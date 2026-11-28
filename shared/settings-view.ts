@@ -47,7 +47,7 @@ export const SYSTEM_SWITCHES: SystemSwitch[] = [
   { key: "skipEmpty", group: "Auslieferung", title: "Leere Felder nicht mitschicken", text: "Bei der Übergabe an Käufer bleiben Angaben ohne Inhalt weg, statt als leeres Feld anzukommen." },
   { key: "duplicate", group: "Doppelte Kontakte", title: "Kein Käufer bekommt denselben Kontakt zweimal", text: "Vor der Übergabe wird geprüft, ob der Käufer diesen Kontakt (gleiche E-Mail-Adresse oder Telefonnummer) schon bekommen hat. Wenn ja, geht der Lead an den nächsten." },
   { key: "uploadUpdate", group: "Doppelte Kontakte", title: "Vorhandene Kontakte beim Hochladen aktualisieren", text: "An: Steht ein Kontakt aus einer neuen Liste schon drin (gleiche E-Mail-Adresse oder Telefonnummer), werden seine Angaben aufgefrischt. Aus: Er bleibt, wie er ist. Doppelt angelegt wird er in keinem Fall." },
-  { key: "preping", group: "Ablehnungen", title: "Ablehnungen automatisch als Reklamation erfassen (PrePing)", text: "Lehnt die Schnittstelle eines Käufers einen Lead bei der Übergabe ab, entsteht daraus von selbst eine Reklamation mit 7 Tagen Prüffrist. Bei Lieferanten mit PrePing werden doppelte Kontakte außerdem sofort abgelehnt." },
+  { key: "preping", group: "Ablehnungen", title: "Ablehnungen automatisch als Reklamation erfassen", text: "Lehnt die Schnittstelle eines Käufers einen Lead bei der Übergabe ab, entsteht daraus von selbst eine Reklamation mit 7 Tagen Prüffrist. Bei Lieferanten mit „Doppelte Leads vorab ablehnen“ werden doppelte Kontakte außerdem sofort abgelehnt (Vorab abgelehnt)." },
 ];
 /** Die Schalter in der Reihenfolge ihrer Gruppen: „Auslieferung“, „Doppelte Kontakte“, „Ablehnungen“. */
 export function systemSwitchGroups(): Array<{ group: string; items: SystemSwitch[] }> {

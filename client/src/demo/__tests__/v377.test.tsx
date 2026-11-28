@@ -12,7 +12,7 @@ import type { EndpointTestTarget } from "../../../../shared/endpoint-test";
 /**
  * Version 377 – Leads-Seite: Leiste ohne „Reklamiert“, Reiter und Filter-Knöpfe in einer Zeile, gespeicherte Filter löschen, Import mit Feld zum
  * Hineinziehen, „Testlead senden“ kennt die Schnittstellen der Käufer (Wattfox-Live: nur die Anmeldung). Dashboard: Reiter „Integrationen“,
- * Zeitraum „Erstellt ab“ / „Erstellt vor“. Menü: „Bestellungen“ heißt „Auslieferung“, „Haustür-Erfassung“ ist nicht mehr im Menü.
+ * Zeitraum „Erstellt ab“ / „Erstellt vor“. Menü: „Bestellungen“ heißt „Auslieferung“ (seit v396 „Bestellung“), „Haustür-Erfassung“ ist nicht mehr im Menü.
  * Lieferkette: deutlicher Streifen zum Aufklappen der Stationen.
  */
 function mount() {
@@ -38,17 +38,17 @@ describe("Version 377", () => {
   beforeEach(() => { cleanup(); resetStore(); try { localStorage.removeItem(SAVED); localStorage.removeItem("tanesco.dashboard-period"); localStorage.removeItem("tanesco.dashboard-open-range"); } catch { /* egal */ } });
   afterEach(() => { document.querySelectorAll(".app-confirm-backdrop").forEach((node) => node.remove()); cleanup(); resetStore(); try { localStorage.removeItem(SAVED); localStorage.removeItem("tanesco.dashboard-period"); localStorage.removeItem("tanesco.dashboard-open-range"); } catch { /* egal */ } });
 
-  it("Menü: „Bestellungen“ heißt „Auslieferung“ (die Adresse bleibt), „Haustür-Erfassung“ steht nicht mehr im Menü – die Seite geht über ihre Adresse weiter auf", async () => {
+  it("Menü: „Bestellungen“ heißt „Bestellung“ (bis v395 „Auslieferung“; die Adresse bleibt), „Haustür-Erfassung“ steht nicht mehr im Menü – die Seite geht über ihre Adresse weiter auf", async () => {
     const root = await open("page=Bestellungen");
     const items = texts(root, ".flux-sidebar nav .nav-item > span");
-    expect(items).toContain("Auslieferung"); expect(items).not.toContain("Bestellungen"); expect(items).not.toContain("Haustür-Erfassung"); expect(items).not.toContain("Lieferkette"); /* seit v386 nicht mehr im Menü – die Ketten stehen unter „Auslieferung“ */
-    expect(root.querySelector(".flux-sidebar nav .nav-item.active span")!.textContent).toBe("Auslieferung");
-    expect(root.querySelector(".page-intro h1")!.textContent).toBe("Auslieferung"); expect(root.querySelector(".page-intro p")!.textContent).toContain("Bestellungen und ihre Lieferketten");
+    expect(items).toContain("Bestellung"); expect(items).not.toContain("Auslieferung"); expect(items).not.toContain("Bestellungen"); expect(items).not.toContain("Haustür-Erfassung"); expect(items).not.toContain("Lieferkette"); /* seit v386 nicht mehr im Menü – die Ketten stehen unter „Bestellung“ */
+    expect(root.querySelector(".flux-sidebar nav .nav-item.active span")!.textContent).toBe("Bestellung");
+    expect(root.querySelector(".page-intro h1")!.textContent).toBe("Bestellung"); expect(root.querySelector(".page-intro p")!.textContent).toContain("Bestellungen und ihre Lieferketten");
     expect(root.querySelector(".order-overview-head h2")!.textContent).toBe("Alle Bestellungen"); expect(button(root, "Bestellung anlegen")).toBeTruthy(); // drinnen heißt es weiter Bestellung
     expect(new URLSearchParams(window.location.search).get("page")).toBe("Bestellungen");
     // „Menüpunkte ein- oder ausblenden“ kennt denselben Namen und führt die Haustür-Erfassung nicht mehr
     await click(Array.from(root.querySelectorAll<HTMLButtonElement>(".sidebar-bottom .nav-item")).find((node) => node.textContent === "Menüpunkte"));
-    const switches = texts(root, ".content-area .surface-panel label > span"); expect(switches).toContain("Auslieferung"); expect(switches).not.toContain("Bestellungen"); expect(switches).not.toContain("Haustür-Erfassung");
+    const switches = texts(root, ".content-area .surface-panel label > span"); expect(switches).toContain("Bestellung"); expect(switches).not.toContain("Auslieferung"); expect(switches).not.toContain("Bestellungen"); expect(switches).not.toContain("Haustür-Erfassung");
     // alte Adresse (Lesezeichen): die Seite ist noch da
     cleanup(); const old = await open("page=Haustür-Erfassung"); expect(old.querySelector("h1")!.textContent).toMatch(/Haustür/); expect(texts(old, ".flux-sidebar nav .nav-item > span")).not.toContain("Haustür-Erfassung");
   }, 60_000);
@@ -148,32 +148,33 @@ describe("Version 377", () => {
     Object.assign(endpoint, { url: WATTFOX.leadsUrl }); const test = (await callProcedure("leadops.listEndpointTestTargets", undefined) as EndpointTestTarget[]).find((item) => item.id === endpoint.id)!; expect(test.kind).toBe("wattfox-test");
   }, 60_000);
 
-  it("Dashboard: Der zweite Reiter heißt „Integrationen“; beim Zeitraum gibt es „Erstellt ab“ und „Erstellt vor“ – die Zahlen folgen", async () => {
+  it("Dashboard: Der zweite Reiter heißt „Integrationen“; beim Zeitraum gibt es „Erstellt ab“ und „Erstellt vor“ – die Zahlen folgen (seit v396 als Auswahlfeld, der Tag gleich daneben)", async () => {
     const root = await open("page=Dashboard&period=all", 3000);
     expect(texts(root, ".dashboard-tabs button")).toEqual(["Übersicht", "Integrationen"]);
-    const periods = () => Array.from(root.querySelectorAll<HTMLButtonElement>('[aria-label="Dashboard-Zeitraum"] button')); expect(periods().map((node) => node.textContent)).toEqual(["Heute", "Diese Woche", "Letzte Woche", "Letzte 2 Wochen", "Dieser Monat", "Gesamt", "Erstellt ab", "Erstellt vor", "Eigener Zeitraum"]);
-    const delivered = () => root.querySelector(".db-rail .db-stat strong")!.textContent; const note = () => root.querySelector(".dashboard-range-note strong")!.textContent;
+    const select = () => root.querySelector<HTMLSelectElement>('select[aria-label="Dashboard-Zeitraum"]')!; expect(Array.from(select().options).map((node) => node.textContent)).toEqual(["Heute", "Diese Woche", "Letzte Woche", "Letzte 2 Wochen", "Dieser Monat", "Gesamt", "Erstellt ab …", "Erstellt vor …", "Eigener Zeitraum …"]);
+    const delivered = () => root.querySelector(".db-rail .db-stat strong")!.textContent; const note = () => root.querySelector<HTMLElement>(".db-filterbar .db-range")!;
     const count = async (range: { from: Date; until: Date }) => ((await callProcedure("leadops.statistics", { from: range.from, until: range.until })) as { delivered: number }).delivered;
     const total = await count(dashboardRange("all", "", "")); await until(() => delivered() === total.toLocaleString("de-DE")); expect(delivered()).toBe(total.toLocaleString("de-DE"));
     // Erstellt ab: ein Feld, die Zahlen zählen ab diesem Tag bis jetzt
     const day = (offset: number) => { const date = new Date(); date.setDate(date.getDate() + offset); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`; };
     const german = (value: string) => value.split("-").reverse().join(".");
-    await click(periods().find((node) => node.textContent === "Erstellt ab"), 900);
-    const panel = () => root.querySelector<HTMLElement>(".db-open")!; expect(panel().getAttribute("aria-label")).toBe("Erstellt ab"); expect(panel().querySelectorAll('input[type="date"]')).toHaveLength(1); expect(root.querySelector('[aria-label="Eigener Zeitraum"]')).toBeNull();
+    await change(select(), "since", 900);
+    const panel = () => root.querySelector<HTMLElement>(".db-filterbar .db-days")!; expect(panel().getAttribute("aria-label")).toBe("Erstellt ab"); expect(panel().querySelectorAll('input[type="date"]')).toHaveLength(1); expect(root.querySelector('[aria-label="Eigener Zeitraum"]')).toBeNull();
+    expect(panel().querySelector<HTMLInputElement>('input[aria-label="Dashboard: erstellt ab Tag"]')!.value).toMatch(/^\d{4}-\d{2}-01$/); expect(note().classList.contains("is-invalid")).toBe(false); // vorbelegt: der Monatserste
     await change(panel().querySelector('input[aria-label="Dashboard: erstellt ab Tag"]'), day(-3), 1200);
-    expect(note()).toBe(`ab ${german(day(-3))}`); expect(panel().querySelector(".dashboard-custom-summary")!.textContent).toBe(`4 Tage${german(day(-3))} – heute`);
+    expect(note().textContent).toBe("4 Tage"); expect(note().classList.contains("is-invalid")).toBe(false);
     const since = await count(dashboardRange("since", day(-3), "")); await until(() => delivered() === since.toLocaleString("de-DE")); expect(delivered()).toBe(since.toLocaleString("de-DE"));
     expect(JSON.parse(localStorage.getItem("tanesco.dashboard-open-range")!).since).toBe(day(-3)); expect(localStorage.getItem("tanesco.dashboard-period")).toBe("since"); // die Wahl wird gemerkt
     // ein Tag in der Zukunft: gültig, aber leer
-    await change(panel().querySelector('input[aria-label="Dashboard: erstellt ab Tag"]'), day(5), 1000); expect(panel().querySelector(".dashboard-custom-summary")!.textContent).toContain("liegt in der Zukunft"); await until(() => delivered() === "0"); expect(delivered()).toBe("0");
+    await change(panel().querySelector('input[aria-label="Dashboard: erstellt ab Tag"]'), day(5), 1000); expect(note().textContent).toBe("1 Tag"); await until(() => delivered() === "0"); expect(delivered()).toBe("0");
     // Erstellt vor: alles vor dem Tag – der Tag selbst zählt nicht mit; zusammen mit „ab demselben Tag“ ergibt es alles
-    await click(periods().find((node) => node.textContent === "Erstellt vor"), 900); expect(panel().getAttribute("aria-label")).toBe("Erstellt vor");
+    await change(select(), "before", 900); expect(panel().getAttribute("aria-label")).toBe("Erstellt vor");
     await change(panel().querySelector('input[aria-label="Dashboard: erstellt vor Tag"]'), day(-3), 1200);
-    expect(note()).toBe(`vor ${german(day(-3))}`); expect(panel().querySelector(".dashboard-custom-summary")!.textContent).toBe(`bis ${german(day(-4))}alles davor, ohne Anfang`);
+    expect(note().textContent).toBe(`bis ${german(day(-4))}`);
     const before = await count(dashboardRange("before", "", day(-3))); await until(() => delivered() === before.toLocaleString("de-DE")); expect(delivered()).toBe(before.toLocaleString("de-DE"));
     expect(before + since).toBeGreaterThanOrEqual(total); expect(since).toBeGreaterThan(0); expect(before).toBeGreaterThan(0); expect(before).toBeLessThan(total); // „vor“ und „ab“ demselben Tag teilen alles auf
     // ohne Tag: Hinweis statt Zahlen
-    await change(panel().querySelector('input[aria-label="Dashboard: erstellt vor Tag"]'), "", 600); expect(panel().querySelector(".dashboard-custom-summary")!.classList.contains("is-invalid")).toBe(true); expect(panel().querySelector(".dashboard-custom-summary")!.textContent).toBe("Bitte einen Tag wählen.");
+    await change(panel().querySelector('input[aria-label="Dashboard: erstellt vor Tag"]'), "", 600); expect(note().classList.contains("is-invalid")).toBe(true); expect(note().textContent).toBe("Bitte Tag wählen");
     // der Reiter „Integrationen“ zeigt die Partnerkonten unter eigener Überschrift
     await click(root.querySelectorAll(".dashboard-tabs button")[1], 1500); await until(() => root.querySelectorAll(".pr-card").length > 0); expect(root.querySelector(".page-intro h1")!.textContent).toBe("Integrationen"); expect(new URLSearchParams(window.location.search).get("page")).toBe("Statistik");
   }, 90_000);

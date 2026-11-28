@@ -35,8 +35,13 @@ function dedupeNotes(notes: ApiNoteRow[]): ApiNoteRow[] {
   return out;
 }
 
-export async function apiErrorOverview(db: Db, tenantId: number, options: { days?: number; now?: Date } = {}): Promise<ApiErrorOverview> {
-  const now = options.now ?? new Date(); const days = Math.min(90, Math.max(1, options.days ?? 30)); const since = new Date(now.getTime() - days * 86_400_000);
+/**
+ * v396: Zeitraum wie auf der Leads-Seite – „from“/„until“ (from null = seit Beginn, until null = bis jetzt) statt „days“, dazu die Lead-Kategorie.
+ * Geladen wird ab „from“ bis jetzt: Was nach dem Zeitraum geklappt hat, zählt als gelöst – angezeigt wird nur, was im Zeitraum passiert ist.
+ */
+export async function apiErrorOverview(db: Db, tenantId: number, options: { days?: number; now?: Date; from?: Date | null; until?: Date | null; categoryId?: number | null; categoryIds?: number[] | null } = {}): Promise<ApiErrorOverview> {
+  const now = options.now ?? new Date(); const days = Math.min(90, Math.max(1, options.days ?? 30)); const ranged = options.from !== undefined || options.until !== undefined;
+  const since = ranged ? (options.from ?? new Date(0)) : new Date(now.getTime() - days * 86_400_000);
   const [events, statusNotes, automationNotes, precheck, endpointRows, integrations, categories, supplierRows] = await Promise.all([
     db.select({ id: integrationEvents.id, leadId: integrationEvents.leadId, integrationId: integrationEvents.integrationId, endpointId: integrationEvents.endpointId, eventType: integrationEvents.eventType, responseStatus: integrationEvents.responseStatus, responseBody: integrationEvents.responseBody, externalReference: integrationEvents.externalReference, occurredAt: integrationEvents.occurredAt })
       .from(integrationEvents).where(and(eq(integrationEvents.tenantId, tenantId), gte(integrationEvents.occurredAt, since))).orderBy(desc(integrationEvents.occurredAt)).limit(MAX_EVENTS),
@@ -71,9 +76,9 @@ export async function apiErrorOverview(db: Db, tenantId: number, options: { days
   const campaignRules = needEndpoints.some((endpoint) => endpoint.enabled) ? await leadCampaignRulesFor(db, tenantId, precheckLeads.map((lead) => lead.id)) : new Map<number, LeadCampaignRules>();
   const needs = precheckLeads.flatMap((lead) => endpointNeeds(lead, needEndpoints, categoryById.get(lead.categoryId) ?? null, { campaignRules: campaignRules.get(lead.id) ?? null }).map((need) => ({ ...need, leadId: lead.id })));
   return buildApiErrorOverview({
-    now, days, events, notes, deliveries, categories, integrations, needs,
+    now, days, events, notes, deliveries, categories, integrations, needs, ...(ranged ? { since: options.from ?? null, until: options.until ?? null } : {}), categoryId: options.categoryId ?? null, categoryIds: options.categoryIds ?? null,
     leads: leadRows.filter((lead) => lead.kind === "verkauf").map((lead) => ({ id: lead.id, publicId: lead.publicId, firstName: lead.firstName, lastName: lead.lastName, email: lead.email, phone: lead.phone, postcode: lead.postcode, city: lead.city, country: lead.country, status: lead.status, categoryId: lead.categoryId, supplierName: lead.supplierName ?? (lead.supplierId ? supplierName.get(lead.supplierId) ?? null : null), metadata: lead.metadata, createdAt: lead.createdAt })),
-    endpoints: endpointRows.map((row) => ({ id: row.id, url: row.url, enabled: row.enabled, membershipId: row.membershipId, buyerName: row.company ?? row.name ?? "Käufer", categoryName: categoryName.get(row.categoryId) ?? null })),
+    endpoints: endpointRows.map((row) => ({ id: row.id, url: row.url, enabled: row.enabled, membershipId: row.membershipId, buyerName: row.company ?? row.name ?? "Käufer", categoryName: categoryName.get(row.categoryId) ?? null, categoryId: row.categoryId ?? null })),
   });
 }
 

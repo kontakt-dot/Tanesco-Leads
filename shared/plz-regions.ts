@@ -8,10 +8,10 @@ export type GeoFlowRow = { supplierName: string; buyerName: string; categoryId: 
 export type GeoArea = { plz2: string; label: string; state: string; stateName: string; delivered: number; offered: number; revenue: number; rows: GeoFlowRow[] };
 
 /** Lead-Ströme nach Postleitzone: je Gebiet Lieferant → Kunde je Kategorie. Leads ohne (deutsche) PLZ landen unter „ohne PLZ“. */
-export function computeGeoFlows(events: GeoFlowEvent[], options: { from?: Date; until?: Date; categoryId?: number } = {}) {
+export function computeGeoFlows(events: GeoFlowEvent[], options: { from?: Date; until?: Date; categoryId?: number; /** v396: mehrere Sparten */ categoryIds?: number[] } = {}) {
   const areas = new Map<string, GeoArea>();
   for (const event of events) {
-    if (options.from && event.occurredAt < options.from) continue; if (options.until && event.occurredAt > options.until) continue; if (options.categoryId && event.categoryId !== options.categoryId) continue;
+    if (options.from && event.occurredAt < options.from) continue; if (options.until && event.occurredAt > options.until) continue; if (options.categoryIds?.length ? event.categoryId === null || !options.categoryIds.includes(event.categoryId) : options.categoryId && event.categoryId !== options.categoryId) continue;
     if (event.result !== "angenommen" && event.result !== "angeboten") continue;
     const digits = (event.postcode ?? "").replace(/\D/g, ""); const isGerman = !event.country || event.country.toUpperCase() === "DE";
     const plz2 = isGerman && digits.length === 5 && PLZ2_STATE[digits.slice(0, 2)] ? digits.slice(0, 2) : "--";

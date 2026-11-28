@@ -32,7 +32,8 @@ describe("Version 392", () => {
   it("Menü: Kunden und Team statt Benutzer und Teams; Lead-Operations in der neuen Reihenfolge; Abrechnung über Kommunikation", async () => {
     const root = await open("page=Dashboard");
     const groups = Array.from(root.querySelectorAll<HTMLElement>(".flux-sidebar .nav-group")).map((group) => ({ label: group.querySelector(".nav-group-label")!.textContent, items: texts(group, ".nav-item > span") }));
-    expect(groups.find((group) => group.label === "LEAD-OPERATIONS")!.items).toEqual(["Leads", "Auslieferung", "Automatisierung", "Lead-Kategorien", "Reklamationen", "Tags"]);
+    expect(groups.find((group) => group.label === "LEAD-OPERATIONS")!.items).toEqual(["Leads", "Bestellung", "Automatisierung", "Lead-Kategorien", "Reklamationen", "Tags"]); // seit v396 „Bestellung“
+    expect(groups.find((group) => group.label === "ABRECHNUNG")!.items).toEqual(["Produkte", "Rechnungen"]); // seit v396: Produkte für den Shop
     expect(groups.find((group) => group.label === "ORGANISATION")!.items).toEqual(["Kunden", "Team", "Kooperationen"]);
     const labels = groups.map((group) => group.label); expect(labels.indexOf("ABRECHNUNG")).toBeGreaterThan(-1); expect(labels.indexOf("ABRECHNUNG")).toBeLessThan(labels.indexOf("KOMMUNIKATION"));
     const all = groups.flatMap((group) => group.items); expect(all).not.toContain("Benutzer"); expect(all).not.toContain("Teams");
@@ -115,11 +116,11 @@ describe("Version 392", () => {
     await click(picked.querySelector(".lt-category") ?? picked, 300); expect(root.querySelector(".lt-row.is-selected")).toBeNull(); // zweiter Klick: wieder abgewählt
   }, 40_000);
 
-  it("Dashboard: Filter als zwei schlanke Zeilen – „Zeitraum“ und „Sparte“", async () => {
+  it("Dashboard: Filter schlank – seit v396 Zeitraum und Sparten als zwei Auswahlfelder in einer Zeile", async () => {
     const root = await open("page=Dashboard", 2000);
-    const bar = root.querySelector<HTMLElement>(".db-filterbar")!; expect(bar).toBeTruthy();
-    expect(texts(bar, ".db-filter-label")).toEqual(["Zeitraum", "Sparte"]); expect(bar.querySelectorAll(".db-filter-label svg")).toHaveLength(2);
-    expect(bar.querySelector('[aria-label="Dashboard-Zeitraum"] button.active')).toBeTruthy();
+    const bar = root.querySelector<HTMLElement>(".db-filterbar.is-compact")!; expect(bar).toBeTruthy();
+    expect(bar.querySelector('select[aria-label="Dashboard-Zeitraum"]')).toBeTruthy(); expect(bar.querySelector(".cms-trigger")!.getAttribute("aria-label")).toBe("Sparten wählen: Alle Sparten");
+    expect(bar.querySelectorAll(".db-filter-label")).toHaveLength(0); expect(bar.querySelectorAll("button.active")).toHaveLength(0);
   }, 30_000);
 
   it("Anmeldung: rote Fläche mit dem Versprechen der Plattform, Formular mit Passwort zeigen", async () => {

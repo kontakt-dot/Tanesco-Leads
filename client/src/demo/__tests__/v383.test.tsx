@@ -53,7 +53,7 @@ describe("Version 383 – Statistik je Käufer von selbst", () => {
     expect(node.querySelector(".pr-sync")!.textContent).toContain("Dieser Käufer meldet nichts zurück."); expect(node.querySelector(".pr-sync a")!.textContent).toBe("Käufer öffnen"); expect(node.querySelector(".pr-sync a")!.getAttribute("href")).toBe(`/?page=Kunden&member=${who.membershipId}&tab=tools`);
     // drei Kacheln, keine Gesamtquote, kein Block „Bewertung“; im Balken heißt der Rest „angenommen“
     const tiles = Array.from(node.querySelectorAll('section[aria-label="Zustellung"] .pr-tile')).map((tile) => [tile.querySelector("span")!.textContent, tile.querySelector("strong")!.textContent]);
-    expect(tiles).toEqual([["Geliefert", String(mine.counts.delivered)], ["PrePing abgelehnt", String(mine.counts.rejected)], ["Angenommen", String(mine.counts.accepted)]]); expect(node.querySelector(".pr-tiles")!.className).toContain("is-three");
+    expect(tiles).toEqual([["Geliefert", String(mine.counts.delivered)], ["Vorab abgelehnt", String(mine.counts.rejected)], ["Angenommen", String(mine.counts.accepted)]]); expect(node.querySelector(".pr-tiles")!.className).toContain("is-three");
     expect(node.querySelector('section[aria-label="Bewertung durch den Partner"]')).toBeNull(); expect(texts(node, ".pr-flow li").join(" | ")).toContain(`${mine.counts.accepted} angenommen`); expect(texts(node, ".pr-flow li").join(" ")).not.toContain("ohne Rückmeldung");
     expect(node.querySelector(".pr-quota.is-empty")).toBeTruthy(); expect(Array.from(node.querySelectorAll(".pr-fold summary span")).map((item) => item.textContent)).toEqual(["Kontakte"]);
     // die übrigen Karten bleiben, wie sie waren: Partner mit Rückmeldung behalten Bewertung und Gesamtquote
@@ -84,7 +84,7 @@ describe("Version 383 – Statistik je Käufer von selbst", () => {
     const fold = node.querySelector<HTMLDetailsElement>(".pr-fold")!; expect(fold.querySelector("summary em")!.textContent).toBe(String(mine.counts.delivered));
     await act(async () => { fold.open = true; fireEvent(fold, new Event("toggle")); }); await until(() => node.querySelectorAll(".pr-contacts .pr-table tbody tr").length > 0);
     expect(node.querySelector(".pr-contacts-count")!.textContent).toBe(`${mine.counts.delivered} Kontakte`); expect(node.querySelectorAll(".pr-contacts .pr-table tbody tr")).toHaveLength(mine.counts.delivered);
-    expect(node.querySelector(".pr-contacts .pr-table tbody a")!.getAttribute("href")).toMatch(/^\/\?page=Leads&lead=/); expect(new Set(texts(node, ".pr-contacts .pr-status"))).toEqual(new Set(["Ohne Rückmeldung", "PrePing abgelehnt"]));
+    expect(node.querySelector(".pr-contacts .pr-table tbody a")!.getAttribute("href")).toMatch(/^\/\?page=Leads&lead=/); expect(new Set(texts(node, ".pr-contacts .pr-status"))).toEqual(new Set(["Ohne Rückmeldung", "Vorab abgelehnt"]));
   }, 40_000);
 
   it("ohne Konten und ohne Schnittstellen: Die Seite sagt, wo man einen Käufer einrichtet", async () => {

@@ -5,7 +5,7 @@
  */
 import { and, asc, desc, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import { nanoid } from "nanoid";
-import { deliveryStops, invoiceEvents, invoiceItems, invoicePayments, invoices, leadCategories, leadDeliveries, leads, memberOperationalSettings, memberships, orderOperationalConfigs, tenantSettings, users } from "../drizzle/schema";
+import { deliveryStops, invoiceEvents, invoiceItems, invoicePayments, invoices, leadCategories, leadDeliveries, leads, memberOperationalSettings, memberships, orderOperationalConfigs, shopOrders, tenantSettings, users } from "../drizzle/schema";
 import { SAVED_SECRET } from "../shared/credentials";
 import { buildInvoicePdf, invoiceFileName } from "../shared/invoice-pdf";
 import { berlinMidnight, berlinParts, billingLines, dueDateOf, dunningText, DUNNING_LABEL, euro, formatDate, formatInvoiceNumber, invoiceEmailHtml, invoiceState, invoiceTotals, isDraftNumber, lexofficeContactPayload, lexofficeInvoiceLink, lexofficeVoucherPayload, MAX_DUNNING, missingIssuerFields, missingRecipientFields, money, monthLabel, nextInvoiceSequence, normalizeProfile, periodLabel, round2, statusFromLexoffice, suggestTaxMode, type BillableDelivery, type InvoiceItemInput, type InvoiceProfile, type TaxMode } from "../shared/invoices";
@@ -159,7 +159,7 @@ export async function saveInvoiceDraft(db: Db, tenantId: number, actorUserId: nu
   const inserted = await db.insert(invoices).values({ tenantId, invoiceNumber: `ENTWURF-${nanoid(10).toUpperCase()}`, status: "entwurf", kind: "rechnung", source: input.source ?? "manuell", ...values });
   const id = Number(inserted[0]?.insertId) || fail("Die Rechnung konnte nicht angelegt werden.");
   await writeItems(db, tenantId, id, items);
-  await noteEvent(db, tenantId, id, "angelegt", input.source === "abrechnungslauf" ? "Entwurf aus dem Abrechnungslauf angelegt" : "Entwurf angelegt", actorUserId);
+  await noteEvent(db, tenantId, id, "angelegt", input.source === "abrechnungslauf" ? "Entwurf aus dem Abrechnungslauf angelegt" : input.source === "shop" ? "Aus dem Lead-Shop angelegt" : "Entwurf angelegt", actorUserId);
   return { id };
 }
 async function unlinkDeliveries(db: Db, tenantId: number, invoiceId: number) {
@@ -198,6 +198,11 @@ export async function finalizeInvoice(db: Db, tenantId: number, actorUserId: num
   if (recipientMissing.length) fail(`Es fehlt noch: ${recipientMissing.join(", ")}.`);
   const number = await assignNumber(db, tenantId, id, now, { status: "offen", invoiceDate: now, dueAt: dueDateOf(now, row.paymentTermsDays), finalizedAt: now });
   await noteEvent(db, tenantId, id, "festgeschrieben", `Festgeschrieben als ${number} – fällig am ${formatDate(dueDateOf(now, row.paymentTermsDays))}`, actorUserId);
+  // Shop-Paket mit Guthaben (v396): beim Buchen abgebucht – die Rechnung ist damit bezahlt
+  if (row.source === "shop") {
+    const shop = (await db.select({ paymentMethod: shopOrders.paymentMethod }).from(shopOrders).where(and(eq(shopOrders.tenantId, tenantId), eq(shopOrders.invoiceId, id))).limit(1))[0];
+    if (shop?.paymentMethod === "guthaben") await addPayment(db, tenantId, actorUserId, { invoiceId: id, amount: money(row.amount), paidAt: now, method: "Guthaben", note: "beim Buchen im Shop abgebucht", source: "guthaben" });
+  }
   // Kunden mit Guthaben, Karte oder SEPA je Lead haben bei der Lieferung schon gezahlt
   if (row.membershipId && row.source === "abrechnungslauf") {
     const mode = (await db.select({ paymentMode: memberOperationalSettings.paymentMode }).from(memberOperationalSettings).where(eq(memberOperationalSettings.membershipId, row.membershipId)).limit(1))[0]?.paymentMode;
@@ -292,15 +297,21 @@ export async function remindInvoice(db: Db, tenantId: number, actorUserId: numbe
 
 /* ---------- Abrechnungslauf ---------- */
 
+/** Bestellungen aus Shop-Paketen (v396): ihre Leads sind beim Buchen bezahlt – der Abrechnungslauf rechnet sie nicht noch einmal ab. */
+async function prepaidShopOrderIds(db: Db, tenantId: number): Promise<Set<number>> {
+  const rows = await db.select({ orderId: shopOrders.orderId }).from(shopOrders).where(and(eq(shopOrders.tenantId, tenantId), eq(shopOrders.paymentModel, "prepaid"), isNotNull(shopOrders.orderId)));
+  return new Set(rows.map((row) => row.orderId).filter((value): value is number => Boolean(value)));
+}
 async function buyerDeliveries(db: Db, tenantId: number, user: { id: number; name: string | null; company: string | null }): Promise<BillableDelivery[]> {
-  const fields = { id: leadDeliveries.id, leadId: leadDeliveries.leadId, result: leadDeliveries.result, unitPrice: leadDeliveries.unitPrice, occurredAt: leadDeliveries.occurredAt, invoiceId: leadDeliveries.invoiceId, creditInvoiceId: leadDeliveries.creditInvoiceId, categoryId: leads.categoryId, categoryName: leadCategories.name };
+  const fields = { id: leadDeliveries.id, leadId: leadDeliveries.leadId, orderId: leadDeliveries.orderId, result: leadDeliveries.result, unitPrice: leadDeliveries.unitPrice, occurredAt: leadDeliveries.occurredAt, invoiceId: leadDeliveries.invoiceId, creditInvoiceId: leadDeliveries.creditInvoiceId, categoryId: leads.categoryId, categoryName: leadCategories.name };
   const buyerName = user.company ?? user.name ?? "Käufer";
   const [viaOrder, viaStop, direct] = await Promise.all([
     db.select(fields).from(leadDeliveries).innerJoin(orderOperationalConfigs, eq(orderOperationalConfigs.orderId, leadDeliveries.orderId)).leftJoin(deliveryStops, eq(deliveryStops.id, leadDeliveries.stopId)).innerJoin(leads, eq(leads.id, leadDeliveries.leadId)).leftJoin(leadCategories, eq(leadCategories.id, leads.categoryId)).where(and(eq(leadDeliveries.tenantId, tenantId), eq(orderOperationalConfigs.buyerUserId, user.id), or(isNull(deliveryStops.buyerUserId), eq(deliveryStops.buyerUserId, user.id)))),
     db.select(fields).from(leadDeliveries).innerJoin(deliveryStops, eq(deliveryStops.id, leadDeliveries.stopId)).innerJoin(leads, eq(leads.id, leadDeliveries.leadId)).leftJoin(leadCategories, eq(leadCategories.id, leads.categoryId)).where(and(eq(leadDeliveries.tenantId, tenantId), eq(deliveryStops.buyerUserId, user.id))),
     db.select(fields).from(leadDeliveries).innerJoin(leads, eq(leads.id, leadDeliveries.leadId)).leftJoin(leadCategories, eq(leadCategories.id, leads.categoryId)).where(and(eq(leadDeliveries.tenantId, tenantId), isNull(leadDeliveries.orderId), isNull(leadDeliveries.stopId), eq(leadDeliveries.buyerName, buyerName))),
   ]);
-  return [...viaOrder, ...viaStop, ...direct].map((row) => ({ ...row, categoryName: row.categoryName ?? "Leads" }));
+  const prepaid = await prepaidShopOrderIds(db, tenantId); const seen = new Set<number>();
+  return [...viaOrder, ...viaStop, ...direct].filter((row) => { if (seen.has(row.id) || (row.orderId && prepaid.has(row.orderId))) return false; seen.add(row.id); return true; }).map(({ orderId: _orderId, ...row }) => ({ ...row, categoryName: row.categoryName ?? "Leads" }));
 }
 export async function billingPreview(db: Db, tenantId: number, period: { start: Date; end: Date }) {
   const buyers = await db.select({ membership: memberships, user: users }).from(memberships).innerJoin(users, eq(users.id, memberships.userId)).where(and(eq(memberships.tenantId, tenantId), eq(memberships.partnerType, "käufer")));

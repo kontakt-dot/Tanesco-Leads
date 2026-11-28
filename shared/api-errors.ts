@@ -291,7 +291,7 @@ export type ApiEventRow = { id: number; leadId: number | null; integrationId: nu
 export type ApiDeliveryRow = { leadId: number; buyerName: string; result: string; occurredAt: Date | string };
 /** Vermerk „ohne Abnehmer“ / „nicht möglich“ aus dem Lead-Log oder aus dem Protokoll der Regeln. */
 export type ApiNoteRow = { leadId: number; note: string; occurredAt: Date | string };
-export type ApiEndpointRow = { id: number; url: string; enabled: boolean; buyerName: string; categoryName: string | null; membershipId: number | null };
+export type ApiEndpointRow = { id: number; url: string; enabled: boolean; buyerName: string; categoryName: string | null; membershipId: number | null; categoryId?: number | null };
 export type ApiIntegrationRow = { id: number; name: string; status: string; callbackUrl: string | null };
 
 export type ApiProblemReason = { at: string; kind: ApiErrorKind; title: string; target: string | null; httpStatus: number | null; detail: string | null; parts: Array<{ who: string; why: string }> };
@@ -378,8 +378,15 @@ export function buildApiErrorOverview(input: {
   endpoints: ApiEndpointRow[]; integrations: ApiIntegrationRow[]; categories: Array<{ id: number; name: string }>;
   /** Pflichtangaben der Schnittstellen, die einem Lead fehlen (vorab geprüft, siehe endpointNeeds) */
   needs?: Array<BuyerNeed & { leadId: number }>;
+  /**
+   * v396: Zeitraum und Lead-Kategorie wie auf der Leads-Seite. „since“ ersetzt „days“ (null = seit Beginn), „until“ schneidet oben ab
+   * (gelöst wird trotzdem mit allem, was danach kam – ein später behobenes Problem ist nicht offen). „categoryId“: nur diese Kategorie.
+   */
+  since?: Date | null; until?: Date | null; categoryId?: number | null; categoryIds?: number[] | null;
 }): ApiErrorOverview {
-  const { now } = input; const since = now.getTime() - input.days * 86_400_000;
+  const { now } = input; const since = input.since !== undefined ? (input.since ? input.since.getTime() : 0) : now.getTime() - input.days * 86_400_000;
+  const until = input.until ? input.until.getTime() : Number.POSITIVE_INFINITY; const onlyCategories = input.categoryIds?.length ? new Set(input.categoryIds) : input.categoryId ? new Set([input.categoryId]) : null;
+  const leadCategory = new Map(input.leads.map((lead) => [lead.id, lead.categoryId]));
   const categoryName = new Map(input.categories.map((row) => [row.id, row.name]));
   const endpointById = new Map(input.endpoints.map((row) => [row.id, row])); const integrationById = new Map(input.integrations.map((row) => [row.id, row]));
   const targetOf = (event: ApiEventRow): { name: string | null; link: ApiProblem["targetLink"] } => {
@@ -397,6 +404,7 @@ export function buildApiErrorOverview(input: {
 
   const problems: ApiProblem[] = []; const resolved: ApiResolved[] = [];
   for (const lead of input.leads) {
+    if (onlyCategories && !onlyCategories.has(lead.categoryId)) continue;
     const meta = metaOf(lead.metadata);
     const dismissedAt = typeof meta.apiErrorsDismissedAt === "string" ? time(meta.apiErrorsDismissedAt) || 0 : 0;
     const events = (eventsByLead.get(lead.id) ?? []).slice().sort((a, b) => time(a.occurredAt) - time(b.occurredAt) || a.id - b.id);
@@ -428,7 +436,7 @@ export function buildApiErrorOverview(input: {
       // Durchlauf – nicht ein Käufer, der ablehnte, kurz bevor der nächste im selben Durchlauf nahm.
       const failedRun = lastOk >= since ? notes.filter((note) => time(note.occurredAt) < lastOk).pop() : undefined;
       const failedBefore = lastOk >= since ? (failedRun ? failures.filter((event) => inRun(event, failedRun)).pop() : failures.filter((event) => time(event.occurredAt) < lastOk - RUN_SPAN).pop()) : undefined;
-      if (failedRun || failedBefore) {
+      if ((failedRun || failedBefore) && lastOk <= until) {
         const buyer = okDeliveries.slice().sort((a, b) => time(b.occurredAt) - time(a.occurredAt))[0]?.buyerName ?? null;
         const title = failedBefore ? explainApiError({ status: failedBefore.responseStatus, body: failedBefore.responseBody }).title : explainNoBuyer(failedRun!.note).title;
         resolved.push({ leadId: lead.id, publicId: lead.publicId, name, categoryName: category, title, failedAt: iso((failedBefore ?? failedRun!).occurredAt), solvedAt: new Date(lastOk).toISOString(), buyerName: buyer });
@@ -450,6 +458,7 @@ export function buildApiErrorOverview(input: {
     // Stimmen die Angaben nicht, ist das fast immer der eigentliche Grund – dann zeigt die Zeile auf das Feld
     if (dataProblems.length && info.fix !== "schnittstelle" && info.kind !== "daten") info = { ...info, fix: "lead", field: info.field ?? dataProblems[0].field };
     if (info.kind === "daten" && !info.field && dataProblems.length) info = { ...info, field: dataProblems[0].field };
+    if (time(occurredAt) > until) continue; // nach dem gewählten Zeitraum
     problems.push({
       leadId: lead.id, publicId: lead.publicId, name, categoryName: category, status: lead.status, supplierName: lead.supplierName ?? null,
       kind: info.kind, title: info.title, advice: info.advice, fix: info.fix, field: info.field,
@@ -461,7 +470,7 @@ export function buildApiErrorOverview(input: {
 
   // Zustand je Schnittstelle: echte Übergaben im Zeitraum, dazu die letzte Probe der Erreichbarkeit
   const health: ApiHealthRow[] = [];
-  const windowEvents = input.events.filter((event) => time(event.occurredAt) >= since);
+  const windowEvents = input.events.filter((event) => time(event.occurredAt) >= since && time(event.occurredAt) <= until && (!onlyCategories || !event.leadId || onlyCategories.has(leadCategory.get(event.leadId) ?? -1)));
   const measure = (rows: ApiEventRow[]) => {
     const real = rows.filter((event) => !isHealthCheck(event)); const checks = rows.filter(isHealthCheck).sort((a, b) => (later(a, b) ? -1 : 1));
     const failed = real.filter((event) => !isOk(event)); const ok = real.filter(isOk);
@@ -479,6 +488,7 @@ export function buildApiErrorOverview(input: {
     };
   };
   for (const endpoint of input.endpoints) {
+    if (onlyCategories && endpoint.categoryId && !onlyCategories.has(endpoint.categoryId)) continue; // Schnittstelle einer anderen Kategorie
     const rows = windowEvents.filter((event) => event.endpointId === endpoint.id);
     if (!endpoint.enabled && !rows.length) continue;
     health.push({ key: `e${endpoint.id}`, kind: "kaeufer", name: endpoint.buyerName, detail: endpoint.categoryName, host: hostOf(endpoint.url), active: endpoint.enabled, membershipId: endpoint.membershipId, ...measure(rows) });

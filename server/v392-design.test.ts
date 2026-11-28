@@ -131,9 +131,9 @@ describe("Anmeldung und Kundenbereich", () => {
 });
 
 describe("Dashboard-Filter und Leads-Tabelle", () => {
-  it("Dashboard: zwei schlanke Zeilen mit Symbol – „Zeitraum“ und „Sparte“", () => {
+  it("Dashboard: Zeitraum und Sparte dezent – seit v396 in einer Zeile als Auswahlfelder", () => {
     const dashboard = read("../client/src/components/LiveDashboard.tsx");
-    expect(dashboard).toContain('<section className="dashboard-filters db-filterbar" aria-label="Filter">'); expect(dashboard).toContain('<span className="db-filter-label"><CalendarDays aria-hidden="true" />Zeitraum</span>');
+    expect(dashboard).toContain('<section className="db-filterbar is-compact" aria-label="Filter">'); expect(dashboard).toContain('<label className="db-pick"><CalendarDays aria-hidden="true" /><span className="sr-only">Zeitraum</span>');
     expect(block).toContain(".db .db-filterbar{display:grid;gap:8px;margin:0 0 8px;padding:0 2px;border:0!important;background:none!important;box-shadow:none!important}");
   });
   it("Leads: kein Kürzel mehr – Emoji und Name in der Farbe der Kategorie; ein Klick auf die Zeile wählt sie aus und färbt sie zart", () => {

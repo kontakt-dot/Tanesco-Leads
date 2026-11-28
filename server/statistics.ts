@@ -12,14 +12,18 @@ export type StatisticsFilter = {
   from?: Date;
   until?: Date;
   categoryId?: number;
+  /** v396: mehrere Sparten (leer = alle) – hat Vorrang vor categoryId */
+  categoryIds?: number[];
   supplierId?: number;
 };
+/** Passt die Sparte? Mehrere gewählt (categoryIds) oder eine (categoryId) – sonst alle. */
+export const inCategories = (categoryId: number | null | undefined, filter: { categoryId?: number | null; categoryIds?: number[] | null }) => filter.categoryIds?.length ? categoryId !== null && categoryId !== undefined && filter.categoryIds.includes(categoryId) : !filter.categoryId || categoryId === filter.categoryId;
 
 export function filterStatisticsLeads(leads: StatisticsLead[], filter: StatisticsFilter) {
   return leads.filter((lead) => {
     if (filter.from && lead.createdAt < filter.from) return false;
     if (filter.until && lead.createdAt > filter.until) return false;
-    if (filter.categoryId && lead.categoryId !== filter.categoryId) return false;
+    if (!inCategories(lead.categoryId, filter)) return false;
     if (filter.supplierId && lead.supplierId !== filter.supplierId) return false;
     return true;
   });
@@ -73,7 +77,7 @@ const SHIPPED_RESULTS = new Set(["angeboten", "angenommen", "reklamiert"]);
  */
 export function computeDeliveryFigures(deliveries: StatisticsDeliveryEvent[], claims: StatisticsClaimEvent[], filter: StatisticsFilter = {}) {
   const inRange = (at: Date) => (!filter.from || at >= filter.from) && (!filter.until || at <= filter.until);
-  const matches = (row: { categoryId: number | null; supplierId: number | null }) => (!filter.categoryId || row.categoryId === filter.categoryId) && (!filter.supplierId || row.supplierId === filter.supplierId);
+  const matches = (row: { categoryId: number | null; supplierId: number | null }) => inCategories(row.categoryId, filter) && (!filter.supplierId || row.supplierId === filter.supplierId);
   const shipped = deliveries.filter((row) => SHIPPED_RESULTS.has(row.result) && inRange(row.occurredAt) && matches(row));
   const revenue = shipped.filter((row) => row.result === "angeboten" || row.result === "angenommen").reduce((sum, row) => sum + (Number(row.unitPrice ?? 0) || 0), 0);
   return { delivered: new Set(shipped.map((row) => row.leadId)).size, revenue: Math.round(revenue * 100) / 100, claims: claims.filter((row) => inRange(row.createdAt) && matches(row)).length };

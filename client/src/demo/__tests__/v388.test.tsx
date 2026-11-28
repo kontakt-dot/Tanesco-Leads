@@ -26,7 +26,7 @@ describe("Version 388", () => {
     window.history.replaceState(null, "", "/?page=Benutzer&member=2&tab=ansicht"); const root = mount().container;
     await until(() => root.querySelectorAll(".va-areas li").length > 0);
     const items = () => Array.from(root.querySelectorAll<HTMLLIElement>(".va-areas li"));
-    expect(items().map((item) => item.querySelector("b")!.textContent)).toEqual(["Dashboard", "Leads", "Bestellungen", "Rechnungen", "Reklamationen", "Integrationen", "Support", "Einstellungen"]); // v393: Rechnungen (nur Käufer)
+    expect(items().map((item) => item.querySelector("b")!.textContent)).toEqual(["Dashboard", "Leads", "Bestellungen", "Shop", "Rechnungen", "Reklamationen", "Integrationen", "Support", "Einstellungen"]); // v393: Rechnungen, v396: Shop (beides nur Käufer)
     expect(root.textContent).not.toContain("App-Download-Logos"); expect(root.textContent).not.toContain("Marktplatz");
     expect(items().filter((item) => item.querySelector<HTMLInputElement>("input")!.disabled).map((item) => item.querySelector("b")!.textContent)).toEqual(["Dashboard", "Leads", "Einstellungen"]);
     expect(root.querySelector(".va-note")!.textContent).toContain("„Lead-Import“ (Leads hochladen) gibt es nur bei Lieferanten-Zugängen");
@@ -34,16 +34,18 @@ describe("Version 388", () => {
     await click(support.querySelector("input"), 200); expect(support.className).toBe("is-off");
     await click(Array.from(root.querySelectorAll("button")).find((button) => button.textContent === "Speichern"), 900);
     const saved = (getStore().tables.memberOperationalSettings as unknown as Settings[]).find((row) => row.membershipId === 2)!;
-    expect(saved.visibleAreas).toEqual(["Bestellungen", "Rechnungen", "Reklamationen", "Lead-Import", "Integrationen"]);
+    expect(saved.visibleAreas).toEqual(["Bestellungen", "Shop", "Rechnungen", "Reklamationen", "Lead-Import", "Integrationen"]);
   }, 60_000);
 
   it("Leads: in der Leiste „Alle Lead-Kategorien“ statt „Neueste zuerst“ – wählt die Kategorie; sortieren unter „Filter“", async () => {
     window.history.replaceState(null, "", "/?page=Leads"); const root = mount().container;
     await until(() => root.querySelectorAll(".lt-row").length > 0);
-    const pick = root.querySelector<HTMLSelectElement>('select[aria-label="Lead-Kategorie wählen"]')!;
-    expect(pick.options[0].textContent).toBe("Alle Lead-Kategorien"); expect(root.querySelector(".lt-panel select[aria-label='Leadliste sortieren']")?.closest(".lt-filters")).toBeFalsy();
+    // seit v396: eine, mehrere oder alle Kategorien zum Anhaken
+    const pick = root.querySelector<HTMLButtonElement>(".lt-cms .cms-trigger")!;
+    expect(pick.textContent).toContain("Alle Lead-Kategorien"); expect(root.querySelector(".lt-panel select[aria-label='Leadliste sortieren']")?.closest(".lt-filters")).toBeFalsy();
     const before = Number((root.querySelector(".lt-tabs button")?.textContent ?? "").replace(/\D/g, ""));
-    const option = Array.from(pick.options).find((item) => item.textContent === "Photovoltaik")!; await change(pick, option.value, 1200);
+    await click(pick, 300); const option = Array.from(root.querySelectorAll<HTMLButtonElement>(".lt-cms .cms-option")).find((item) => item.querySelector(".cms-name")?.textContent === "☀️ Photovoltaik")!; await click(option, 1200);
+    expect(pick.getAttribute("aria-label")).toBe("Lead-Kategorien wählen: Photovoltaik"); await click(pick, 300);
     const rows = Array.from(root.querySelectorAll(".lt-row")); expect(rows.length).toBeGreaterThan(0);
     expect(rows.every((row) => (row.textContent ?? "").includes("Photovoltaik"))).toBe(true);
     expect(Number((root.querySelector(".lt-tabs button")?.textContent ?? "").replace(/\D/g, ""))).toBeLessThan(before);
@@ -51,6 +53,6 @@ describe("Version 388", () => {
     const panel = root.querySelector<HTMLElement>('.lt-filters[aria-label="Erweiterte Filter"]')!;
     const sort = panel.querySelector<HTMLSelectElement>('select[aria-label="Leadliste sortieren"]')!; expect(sort.closest("label")!.querySelector("span")!.textContent).toBe("Sortierung");
     expect(Array.from(sort.options).map((item) => item.textContent)).toEqual(["Neueste zuerst", "Preis: hoch nach niedrig", "Preis: niedrig nach hoch", "Auslieferung: neueste zuerst", "Auslieferung: älteste zuerst"]);
-    expect(panel.querySelector<HTMLSelectElement>('select[aria-label="Kategorie filtern"]')!.value).toBe(option.value); // beide zeigen dieselbe Kategorie
+    expect(panel.querySelector('select[aria-label="Kategorie filtern"]')).toBeNull(); // seit v396 nicht doppelt: die Kategorie steht nur oben
   }, 60_000);
 });

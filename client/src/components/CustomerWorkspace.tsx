@@ -18,14 +18,15 @@ import { catPill, categoryColor, statusStyle } from "@/lib/colors";
 import { MobileTabBar, useEyebrowIcons, useMobileTables } from "@/components/MobileAppShell";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../server/routers";
-import { ArrowLeft, CalendarDays, Cable, ClipboardList, Download, Eye, EyeOff, FileUp, LayoutDashboard, LifeBuoy, Menu, PackageCheck, Receipt, Settings, ShieldQuestion, UserRoundCog, X } from "lucide-react";
+import { ArrowLeft, CalendarDays, Cable, ClipboardList, Download, Eye, EyeOff, FileUp, LayoutDashboard, LifeBuoy, Menu, PackageCheck, Receipt, Settings, ShieldQuestion, ShoppingBag, UserRoundCog, X } from "lucide-react";
+import ShopPage from "@/components/ShopPage";
 import { euro as euroAmount, formatDate as formatDay, KIND_LABEL as INVOICE_KIND, periodLabel, STATUS_COLOR as INVOICE_STATUS_COLOR, STATUS_LABEL as INVOICE_STATUS_LABEL } from "../../../shared/invoices";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 type Access = inferRouterOutputs<AppRouter>["leadops"]["customerAccess"];
 type CustomerPage = Access["pages"][number];
-const ICONS: Record<CustomerPage, typeof LayoutDashboard> = { Dashboard: LayoutDashboard, Leads: ClipboardList, Bestellungen: PackageCheck, Rechnungen: Receipt, Reklamationen: ShieldQuestion, "Lead-Import": FileUp, Integrationen: Cable, Support: LifeBuoy, Einstellungen: Settings };
+const ICONS: Record<CustomerPage, typeof LayoutDashboard> = { Dashboard: LayoutDashboard, Leads: ClipboardList, Bestellungen: PackageCheck, Shop: ShoppingBag, Rechnungen: Receipt, Reklamationen: ShieldQuestion, "Lead-Import": FileUp, Integrationen: Cable, Support: LifeBuoy, Einstellungen: Settings };
 const money = (value: string | number | null | undefined) => value === null || value === undefined ? "–" : `${Number(value).toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
 const stamp = (value: Date | string) => new Date(value).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" });
 const field = "h-10 w-full rounded-md border border-white/10 bg-slate-900 px-3 text-sm text-slate-100";
@@ -68,6 +69,7 @@ export default function CustomerWorkspace({ access }: { access: Access }) {
         {page === "Dashboard" && <DashboardPage access={access} showNumbers={showNumbers} onOpenLeads={() => navigate("Leads")} />}
         {page === "Leads" && <LeadsPage access={access} showNumbers={showNumbers} />}
         {page === "Bestellungen" && <OrdersPage showNumbers={showNumbers} />}
+        {page === "Shop" && <ShopPage showNumbers={showNumbers} onOpenInvoices={pages.includes("Rechnungen") ? () => navigate("Rechnungen") : undefined} onOpenOrders={pages.includes("Bestellungen") ? () => navigate("Bestellungen") : undefined} />}
         {page === "Rechnungen" && <InvoicesPage showNumbers={showNumbers} />}
         {page === "Reklamationen" && <ClaimsPage showNumbers={showNumbers} />}
         {page === "Lead-Import" && <ImportPage />}
@@ -75,7 +77,7 @@ export default function CustomerWorkspace({ access }: { access: Access }) {
         {page === "Support" && <SupportPage access={access} />}
         {page === "Einstellungen" && <SettingsPage access={access} onPassword={() => setPasswordDialogOpen(true)} />}
       </div>
-      <AssistantLauncher /><MobileTabBar items={[{ page: "Dashboard" as CustomerPage, label: "Start", icon: LayoutDashboard }, { page: "Leads" as CustomerPage, label: "Leads", icon: ClipboardList }, ...(pages.includes("Bestellungen") ? [{ page: "Bestellungen" as CustomerPage, label: "Bestellungen", icon: PackageCheck }] : []), ...(pages.includes("Support") ? [{ page: "Support" as CustomerPage, label: "Support", icon: LifeBuoy }] : [])]} active={page} onSelect={(next) => navigate(next)} onMenu={() => setSidebarOpen(true)} />
+      <AssistantLauncher /><MobileTabBar items={[{ page: "Dashboard" as CustomerPage, label: "Start", icon: LayoutDashboard }, { page: "Leads" as CustomerPage, label: "Leads", icon: ClipboardList }, ...(pages.includes("Bestellungen") ? [{ page: "Bestellungen" as CustomerPage, label: "Bestellungen", icon: PackageCheck }] : []), ...(pages.includes("Shop") ? [{ page: "Shop" as CustomerPage, label: "Shop", icon: ShoppingBag }] : pages.includes("Support") ? [{ page: "Support" as CustomerPage, label: "Support", icon: LifeBuoy }] : [])]} active={page} onSelect={(next) => navigate(next)} onMenu={() => setSidebarOpen(true)} />
     </main>
   </div>;
 }

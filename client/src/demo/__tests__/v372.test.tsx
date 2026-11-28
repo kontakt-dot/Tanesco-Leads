@@ -24,26 +24,28 @@ describe("Version 372", () => {
   beforeEach(() => { cleanup(); resetStore(); });
   afterEach(() => { cleanup(); resetStore(); });
 
-  it("Dashboard: Leiste mit fünf Kennzahlen – Zahl, Balken und eine Zeile, die sie einordnet; die Zahlen stimmen mit der Statistik überein", async () => {
+  it("Dashboard: Leiste mit Kennzahlen (seit v396 drei: Ausgeliefert, Umsatz, Vorab abgelehnt) – Zahl, Balken und eine Zeile, die sie einordnet; die Zahlen stimmen mit der Statistik überein", async () => {
     const root = await open("page=Dashboard&period=all");
     const stats = Array.from(root.querySelectorAll<HTMLElement>(".db-rail .db-stat"));
-    expect(stats.map((node) => node.querySelector(".db-stat-label")!.textContent)).toEqual(["Ausgelieferte Leads", "Umsatz Leads", "Dubletten", "Reklamationen", "PrePing abgelehnt"]);
-    const range = dashboardRange("all", "", ""); const data = await callProcedure("leadops.statistics", { from: range.from, until: range.until }) as { delivered: number; revenue: number; duplicates: number; claims: number };
+    expect(stats.map((node) => node.querySelector(".db-stat-label")!.textContent)).toEqual(["Ausgelieferte Leads", "Umsatz Leads", "Vorab abgelehnt"]); // seit v396 ohne Dubletten und Reklamationen
+    const range = dashboardRange("all", "", ""); const data = await callProcedure("leadops.statistics", { from: range.from, until: range.until }) as { delivered: number; revenue: number };
     const number = (node: Element) => Number(node.querySelector("strong")!.textContent!.replace(/\./g, "").replace(/[^\d,]/g, "").replace(",", "."));
-    expect(number(stats[0])).toBe(data.delivered); expect(number(stats[1])).toBeCloseTo(data.revenue, 2); expect(number(stats[2])).toBe(data.duplicates); expect(number(stats[3])).toBe(data.claims);
+    expect(number(stats[0])).toBe(data.delivered); expect(number(stats[1])).toBeCloseTo(data.revenue, 2);
     expect(stats[0].querySelector("small")!.textContent).toBe("im gesamten Zeitraum"); expect(stats[0].querySelectorAll(".db-spark i")).toHaveLength(24);
-    if (data.delivered) { expect(stats[1].querySelector("small")!.textContent).toMatch(/^Ø [\d.,]+\s€ je Lead$/); expect(stats[3].querySelector("small")!.textContent).toBe(`${Math.round((data.claims / data.delivered) * 100)} % der ausgelieferten Leads`); expect(stats[3].querySelector(".db-meter i")).toBeTruthy(); }
-    expect(stats[2].querySelector("small")!.textContent).toMatch(/^\d+ % von [\d.]+ eingegangenen Leads$/); expect(stats[4].querySelector("small")!.textContent).toMatch(/% der angebotenen Leads$|^nichts angeboten$/);
+    if (data.delivered) expect(stats[1].querySelector("small")!.textContent).toMatch(/^Ø [\d.,]+\s€ je Lead$/);
+    expect(stats[2].querySelector("small")!.textContent).toMatch(/% der angebotenen Leads$|^nichts angeboten$/); expect(stats[2].getAttribute("title")).toMatch(/^Vorab abgelehnt: /);
     expect(root.querySelector(".metric-grid")).toBeNull(); // die fünf einzelnen Karten gibt es nicht mehr
-    // ein Zeitraum mit Tagen: Schnitt am Tag
-    await click(Array.from(root.querySelectorAll<HTMLButtonElement>('.dashboard-segments[aria-label="Dashboard-Zeitraum"] button')).find((node) => node.textContent === "Letzte 2 Wochen"), 1200);
+    // ein Zeitraum mit Tagen: Schnitt am Tag (seit v396 als Auswahlfeld)
+    await act(async () => { fireEvent.change(root.querySelector('select[aria-label="Dashboard-Zeitraum"]')!, { target: { value: "last_two_weeks" } }); }); await settle(1200);
     expect(root.querySelector(".db-rail .db-stat small")!.textContent).toMatch(/^(Ø [\d.,]+ am Tag · 14 Tage|noch nichts ausgeliefert)$/);
   }, 40_000);
 
   it("Dashboard: Zeichen der Kategorie im Filter (der Name bleibt ohne Zeichen), Rang in der Bestellverteilung, Schnittstellen als Ring mit Liste", async () => {
     const root = await open("page=Dashboard&period=all");
-    const pv = Array.from(root.querySelectorAll<HTMLButtonElement>('.dashboard-segments[aria-label="Kategorie"] button')).find((node) => node.textContent === "Photovoltaik")!;
-    expect(pv.getAttribute("data-emoji")).toBe("☀️"); expect(pv.getAttribute("style")).toContain("--cat");
+    // seit v396: Sparten als Auswahl zum Anhaken – je Sparte Zeichen und Farbpunkt
+    await click(root.querySelector(".db-filterbar .cms-trigger"), 300);
+    const pv = Array.from(root.querySelectorAll<HTMLButtonElement>(".cms-pop .cms-option")).find((node) => node.querySelector(".cms-name")?.textContent === "☀️ Photovoltaik")!;
+    expect(pv).toBeTruthy(); expect(pv.querySelector<HTMLElement>(".cms-dot")!.getAttribute("style")).toContain("background"); await click(root.querySelector(".db-filterbar .cms-trigger"), 200);
     const rows = Array.from(root.querySelectorAll("#dashboard-bestellverteilung .dash-table tbody tr")); expect(rows.length).toBeGreaterThan(2);
     expect(rows.map((row) => row.querySelector(".db-order em")!.textContent)).toEqual(rows.map((_, index) => String(index + 1)));
     expect(root.querySelector("#dashboard-bestellverteilung .db-count")!.textContent).toMatch(/^\d+ von \d+$/); expect(rows[0].querySelector(".dash-pill[data-emoji]")).toBeTruthy();

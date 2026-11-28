@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, lte } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lte } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import type { MySql2Database } from "drizzle-orm/mysql2";
 import { InsertUser, leads, memberships, tenants, users } from "../drizzle/schema";
@@ -107,11 +107,12 @@ export async function ensureTenantForUser(userId: number) {
   return ensureTenantForUserWithDb(db, userId);
 }
 
-export async function listRecentLeads(tenantId: number, limit = 10, filter: { categoryId?: number | null; from?: Date | null; until?: Date | null } = {}) {
+export async function listRecentLeads(tenantId: number, limit = 10, filter: { categoryId?: number | null; categoryIds?: number[] | null; from?: Date | null; until?: Date | null } = {}) {
   const db = await getDb();
   if (!db) return [];
   const conditions = [eq(leads.tenantId, tenantId), eq(leads.kind, "verkauf")];
-  if (filter.categoryId) conditions.push(eq(leads.categoryId, filter.categoryId));
+  if (filter.categoryIds?.length) conditions.push(inArray(leads.categoryId, filter.categoryIds)); // v396: mehrere Sparten
+  else if (filter.categoryId) conditions.push(eq(leads.categoryId, filter.categoryId));
   if (filter.from) conditions.push(gte(leads.createdAt, filter.from));
   if (filter.until) conditions.push(lte(leads.createdAt, filter.until));
   return db

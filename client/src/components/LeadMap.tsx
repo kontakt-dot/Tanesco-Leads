@@ -5,6 +5,8 @@ import { trpc } from "@/lib/trpc";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../server/routers";
 import { useMemo, useState } from "react";
+import CategoryMultiSelect from "@/components/CategoryMultiSelect";
+import { CalendarDays } from "lucide-react";
 
 type Geo = inferRouterOutputs<AppRouter>["leadops"]["deliveryGeo"];
 type Zone = { name: string; state: string; x: number; y: number };
@@ -12,13 +14,14 @@ const zones = map.zones as Record<string, Zone>;
 const money = (value: number) => value.toLocaleString("de-DE", { style: "currency", currency: "EUR" });
 
 /** Deutschlandkarte: Bundesländer eingefärbt nach gelieferten Leads, PLZ-Gebiete als Kreise; Klick zeigt Lieferant → Kunde je Sparte. */
-export default function LeadMap({ from, until, categoryId }: { from: Date; until: Date; categoryId?: number }) {
+export default function LeadMap({ from, until, categoryId, categoryIds }: { from: Date; until: Date; categoryId?: number; /** v396: mehrere Sparten aus dem Dashboard */ categoryIds?: number[] }) {
   const categories = trpc.leadops.listCategories.useQuery(undefined, { retry: false });
-  const [ownCategory, setOwnCategory] = useState<number | null | undefined>(undefined); // undefined = folgt dem Dashboard-Filter
-  const effectiveCategory = ownCategory === undefined ? categoryId : ownCategory ?? undefined;
+  const [ownCategories, setOwnCategories] = useState<number[] | undefined>(undefined); // undefined = folgt dem Dashboard-Filter
+  const fromDashboard = categoryIds?.length ? categoryIds : categoryId ? [categoryId] : [];
+  const effectiveCategories = ownCategories === undefined ? fromDashboard : ownCategories;
   const [period, setPeriod] = useState<"dashboard" | "today" | "7d" | "30d" | "all">("dashboard");
   const range = useMemo(() => { const now = new Date(); const start = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()); const end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999); if (period === "today") return { from: start(now), until: end }; if (period === "7d") return { from: start(new Date(now.getTime() - 6 * 86_400_000)), until: end }; if (period === "30d") return { from: start(new Date(now.getTime() - 29 * 86_400_000)), until: end }; if (period === "all") return { from: new Date(2000, 0, 1), until: end }; return { from, until }; }, [period, from, until]);
-  const geo = trpc.leadops.deliveryGeo.useQuery({ from: range.from, until: range.until, categoryId: effectiveCategory }, { retry: false });
+  const geo = trpc.leadops.deliveryGeo.useQuery({ from: range.from, until: range.until, categoryIds: effectiveCategories.length ? effectiveCategories : undefined }, { retry: false });
   const [selected, setSelected] = useState<string | null>(null);
   const [hover, setHover] = useState<string | null>(null);
   const [stateFilter, setStateFilter] = useState<string | null>(null);
@@ -32,8 +35,9 @@ export default function LeadMap({ from, until, categoryId }: { from: Date; until
   const allAreas = (data?.areas ?? []).filter((area) => area.plz2 !== "--");
   const list = stateFilter ? allAreas.filter((area) => area.state === stateFilter) : allAreas;
   return <section className="surface-panel operations-panel lead-map-panel mt-4"><div className="panel-title"><div><span className="eyebrow">LEAD-KARTE</span><h2>Wo fließen die Leads?</h2><p>Bundesländer nach gelieferten Leads eingefärbt, PLZ-Gebiete als Kreise. Klick auf ein Gebiet zeigt, welcher Kunde von welchem Lieferanten Leads bekommen hat – mit Kategorie.</p></div>{data && <span className="text-xs text-slate-500">{data.totals.delivered} geliefert · {data.totals.areas} PLZ-Gebiete{data.totals.offered ? ` · ${data.totals.offered} angeboten` : ""}</span>}</div>
-    <div className="lead-map-controls"><div className="dashboard-segments" role="radiogroup" aria-label="Zeitraum auf der Karte">{([["dashboard", "Wie Dashboard"], ["today", "Heute"], ["7d", "7 Tage"], ["30d", "30 Tage"], ["all", "Gesamt"]] as const).map(([key, label]) => <button key={key} type="button" className={period === key ? "active" : ""} onClick={() => setPeriod(key)}>{label}</button>)}</div>
-    <div className="dashboard-segments lead-map-categories" role="radiogroup" aria-label="Kategorie auf der Karte"><button type="button" className={!effectiveCategory ? "active" : ""} onClick={() => setOwnCategory(null)}>Alle Kategorien</button>{(categories.data ?? []).map((category) => <button key={category.id} type="button" className={effectiveCategory === category.id ? "active" : ""} onClick={() => setOwnCategory(category.id)}><i style={{ background: categoryColor(category) }} />{category.name}</button>)}</div></div>
+    {/* v396: dezent wie oben im Dashboard – zwei schlanke Auswahlfelder in einer Zeile, jede Wahl lädt sofort */}
+    <div className="lead-map-controls db-filterbar is-compact"><label className="db-pick"><CalendarDays aria-hidden="true" /><span className="sr-only">Zeitraum auf der Karte</span><select aria-label="Zeitraum auf der Karte" value={period} onChange={(event) => setPeriod(event.target.value as typeof period)}>{([["dashboard", "Wie im Dashboard"], ["today", "Heute"], ["7d", "Letzte 7 Tage"], ["30d", "Letzte 30 Tage"], ["all", "Gesamt"]] as const).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+      <CategoryMultiSelect categories={categories.data ?? []} value={effectiveCategories} onChange={(next) => setOwnCategories(next)} label="Sparten auf der Karte" className="db-pick-cats" />{ownCategories !== undefined && <button type="button" className="db-follow" onClick={() => setOwnCategories(undefined)}>Wie im Dashboard</button>}</div>
     <div className="lead-map-grid">
       <div className="lead-map-canvas"><svg viewBox={map.viewBox.join(" ")} role="img" aria-label="Deutschlandkarte mit Lead-Verteilung" className="lead-map-svg">
         {map.states.map((state) => { const value = byState.get(state.id); const share = value ? (value.delivered + value.offered) / maxState : 0; const dim = (focus && focus.state !== state.id) || (stateFilter && stateFilter !== state.id); return <path key={state.id} d={state.d} className={`lead-map-state ${stateFilter === state.id ? "is-selected" : ""}`} style={{ fillOpacity: value ? 0.18 + share * 0.55 : 0.06, opacity: dim ? 0.55 : 1, cursor: "pointer" }} onClick={() => { setSelected(null); setStateFilter((current) => current === state.id ? null : state.id); }}><title>{`${state.name}: ${value?.delivered ?? 0} geliefert${value?.offered ? `, ${value.offered} angeboten` : ""}`}</title></path>; })}

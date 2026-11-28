@@ -911,6 +911,13 @@
       "when": 1797480000000,
       "tag": "0129_rechnungen_lexoffice",
       "breakpoints": true
+    },
+    {
+      "idx": 130,
+      "version": "5",
+      "when": 1797490000000,
+      "tag": "0130_produkte_shop",
+      "breakpoints": true
     }
   ]
 }

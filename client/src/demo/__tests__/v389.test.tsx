@@ -83,7 +83,7 @@ describe("Version 389", () => {
     expect(Array.from(root.querySelectorAll(".md-stack > section")).map((node) => node.getAttribute("aria-label"))).toEqual(["Person", "Rechnungsadresse", "Zugang und Schutz"]);
     expect(texts(root, ".md-sec h2")).toEqual(["Person", "Rechnungsadresse", "Zugang & Schutz"]); expect(root.querySelector(".md-stack .eyebrow")).toBeNull();
     const settings = t.memberOperationalSettings.find((row) => row.membershipId === 2);
-    expect(texts(root, ".md-toggle b")).toEqual(settings?.supplierActive ? ["Aktiv", "Duplikat-Schutz", "Eingehendes PrePing"] : ["Aktiv", "Duplikat-Schutz"]);
+    expect(texts(root, ".md-toggle b")).toEqual(settings?.supplierActive ? ["Aktiv", "Duplikat-Schutz", "Doppelte Leads vorab ablehnen"] /* seit v396 in einfachen Worten */ : ["Aktiv", "Duplikat-Schutz"]);
     const guard = Array.from(root.querySelectorAll<HTMLLabelElement>(".md-toggle")).find((node) => node.querySelector("b")!.textContent === "Duplikat-Schutz")!.querySelector<HTMLInputElement>("input")!;
     expect(guard.getAttribute("role")).toBe("switch"); const before = guard.checked;
     await click(guard, 200); expect(guard.checked).toBe(!before);

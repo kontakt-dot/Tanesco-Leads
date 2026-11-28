@@ -10,7 +10,7 @@ import { berlinDay, quotaSentence, quotaWindow, type ReportCard } from "../../..
 import { callPeriodSpan, shiftDay } from "../../../../shared/call-period";
 
 /**
- * Version 378 – Integrationen: „PrePing abgelehnt“ und ein Kontingent je Partnerkonto (je Woche, Tag oder Monat) mit „noch nachschieben“.
+ * Version 378 – Integrationen: „Vorab abgelehnt“ und ein Kontingent je Partnerkonto (je Woche, Tag oder Monat) mit „noch nachschieben“.
  * Gespräche → Agenten: Agenten von Hand löschen und zurückholen (die Gespräche bleiben). Zeitraum in Bestenliste und Gesprächsliste:
  * derselbe Wähler mit „Weitere Zeiträume“ wie auf der Leads-Seite (diese Woche, letzte Woche, letzte 2 Wochen, dieser Monat, letzter Monat, zwischen, ab, vor).
  * Feste Uhr: Donnerstag, 19.11.2026, 15:20 Uhr deutscher Zeit.
@@ -45,12 +45,12 @@ describe("Version 378", () => {
   beforeEach(() => { cleanup(); vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(NOW); resetStore(); forgetLeaderboard(); calm(); });
   afterEach(() => { document.querySelectorAll(".app-confirm-backdrop").forEach((node) => node.remove()); cleanup(); vi.useRealTimers(); window.matchMedia = realMatchMedia; resetStore(); });
 
-  it("Integrationen: „PrePing abgelehnt“ statt „Abgelehnt“ – in Kachel, Balken, Käufer-Tabelle und im Filter der Kontakte", async () => {
+  it("Integrationen: „Vorab abgelehnt“ (bis v395 hieß es „PrePing“) statt „Abgelehnt“ – in Kachel, Balken, Käufer-Tabelle und im Filter der Kontakte", async () => {
     const root = await open("page=Statistik&view=Integrationen"); await until(() => root.querySelectorAll(".pr-card").length > 0);
     const card = root.querySelector<HTMLElement>(".pr-card")!; const counts = (await cardsNow())[0].counts; expect(counts.rejected).toBeGreaterThan(0);
     const tile = Array.from(card.querySelectorAll('section[aria-label="Zustellung"] .pr-tile')).map((node) => [node.querySelector("span")!.textContent, node.querySelector("strong")!.textContent, node.querySelector("small")?.textContent ?? ""])[1];
-    expect(tile[0]).toBe("PrePing abgelehnt"); expect(tile[1]).toBe(String(counts.rejected)); expect(tile[2]).toContain("hatte der Partner schon");
-    expect(texts(card, ":scope > .pr-table-wrap thead th").slice(0, 4)).toEqual(["Käufer", "Geliefert", "PrePing abgelehnt", "Angenommen"]);
+    expect(tile[0]).toBe("Vorab abgelehnt"); expect(tile[1]).toBe(String(counts.rejected)); expect(tile[2]).toContain("hatte der Partner schon");
+    expect(texts(card, ":scope > .pr-table-wrap thead th").slice(0, 4)).toEqual(["Käufer", "Geliefert", "Vorab abgelehnt", "Angenommen"]);
     expect(card.textContent).not.toMatch(/(^|[^g ])Abgelehnt/); // das alte Wort steht nirgends mehr allein da
   }, 40_000);
 
@@ -60,7 +60,7 @@ describe("Version 378", () => {
     expect(quota.sent).toBe(quota.accepted + quota.rejected + quota.pending); expect(quota.open).toBe(Math.max(0, 25 - quota.accepted)); expect(quota.open).toBeGreaterThan(0);
     const box = root.querySelector<HTMLElement>(".pr-card .pr-quota")!; expect(box.className).toContain("is-open");
     expect(box.querySelector(".pr-quota-main strong")!.textContent).toBe(String(quota.open)); expect(box.querySelector(".pr-quota-main")!.textContent).toContain("noch nachschieben");
-    expect(texts(box, ".pr-quota-steps dt")).toEqual(["Bestellt", "Gesendet", "PrePing abgelehnt", "Angenommen"]); expect(texts(box, ".pr-quota-steps dd")).toEqual([25, quota.sent, quota.rejected, quota.accepted].map(String));
+    expect(texts(box, ".pr-quota-steps dt")).toEqual(["Bestellt", "Gesendet", "Vorab abgelehnt", "Angenommen"]); expect(texts(box, ".pr-quota-steps dd")).toEqual([25, quota.sent, quota.rejected, quota.accepted].map(String));
     expect(box.querySelector(".pr-quota-text")!.textContent).toBe(quotaSentence(quota)); expect(quotaSentence(quota)).toContain(`Du musst diese Woche noch ${quota.open} Leads nachschieben.`);
     // unabhängig vom Zeitraum der Seite: Auch mit „Gestern“ zeigt die Karte das Kontingent der laufenden Woche
     expect((await cardsNow({ from: "2020-01-01", to: "2020-01-31" }))[0].quota).toEqual(quota);

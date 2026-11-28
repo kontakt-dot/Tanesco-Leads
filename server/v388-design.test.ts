@@ -14,19 +14,22 @@ const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf
 describe("Sichtbare Bereiche: genau die Seiten des Kundenbereichs", () => {
   it("die Liste deckt sich mit den Seiten, die ein Kunde wirklich sieht – nichts aus der alten Vorlage", () => {
     expect(CUSTOMER_AREAS.map((area) => area.key)).toEqual([...CUSTOMER_PAGES]);
-    expect(CHOOSABLE_AREAS).toEqual(["Bestellungen", "Rechnungen", "Reklamationen", "Lead-Import", "Integrationen", "Support"]); // v393: Rechnungen (nur Käufer)
+    expect(CHOOSABLE_AREAS).toEqual(["Bestellungen", "Shop", "Rechnungen", "Reklamationen", "Lead-Import", "Integrationen", "Support"]); // v393: Rechnungen, v396: Shop (beide nur Käufer)
     expect(BUYER_AREAS).toEqual(CHOOSABLE_AREAS);
-    for (const old of ["Angebote", "Shop", "Marktplatz", "Guthaben", "Pipeline", "Käufe", "E-Mails", "Team", "App-Download-Logos"]) expect(CUSTOMER_AREAS.map((area) => area.key)).not.toContain(old);
+    for (const old of ["Angebote", "Marktplatz", "Guthaben", "Pipeline", "Käufe", "E-Mails", "Team", "App-Download-Logos"]) expect(CUSTOMER_AREAS.map((area) => area.key)).not.toContain(old);
     expect(CUSTOMER_AREAS.filter((area) => area.always).map((area) => area.key)).toEqual(["Dashboard", "Leads", "Einstellungen"]);
   });
   it("was man abhakt, steht wirklich in der Seitenleiste des Kunden – Dashboard, Leads und Einstellungen immer, Lead-Import nur bei Lieferanten", () => {
-    expect(visibleCustomerPages(null, "käufer")).toEqual(["Dashboard", "Leads", "Bestellungen", "Rechnungen", "Reklamationen", "Integrationen", "Support", "Einstellungen"]);
+    expect(visibleCustomerPages(null, "käufer")).toEqual(["Dashboard", "Leads", "Bestellungen", "Shop", "Rechnungen", "Reklamationen", "Integrationen", "Support", "Einstellungen"]); // „Shop“ zeigt customerAccess nur, wenn es dort etwas für ihn gibt (v396)
+    expect(visibleCustomerPages(null, "lieferant")).not.toContain("Shop");
     expect(visibleCustomerPages(null, "lieferant")).not.toContain("Rechnungen"); // Rechnungen nur bei Käufern (v393)
     expect(visibleCustomerPages(["Support"], "käufer")).toEqual(["Dashboard", "Leads", "Support", "Einstellungen"]);
     expect(visibleCustomerPages([], "lieferant")).toEqual(["Dashboard", "Leads", "Einstellungen"]);
     expect(visibleCustomerPages(["Lead-Import"], "lieferant")).toEqual(["Dashboard", "Leads", "Lead-Import", "Einstellungen"]);
     // alte Auswahl mit Namen aus der Vorlage: nur die echten Namen zählen
-    expect(visibleCustomerPages(["Angebote", "Shop", "Reklamationen"], "käufer")).toEqual(["Dashboard", "Leads", "Reklamationen", "Einstellungen"]);
+    expect(visibleCustomerPages(["Angebote", "Marktplatz", "Reklamationen"], "käufer")).toEqual(["Dashboard", "Leads", "Reklamationen", "Einstellungen"]);
+    // „Shop“ gibt es seit v396 wieder als echte Seite (nur Käufer, nur mit freigeschalteten Produkten – das prüft customerAccess)
+    expect(visibleCustomerPages(["Shop", "Reklamationen"], "käufer")).toEqual(["Dashboard", "Leads", "Shop", "Reklamationen", "Einstellungen"]);
   });
   it("Reiter „Ansicht“: Liste aus shared/customer-areas, „immer sichtbar“ gesperrt, Lead-Import nur bei Lieferanten; sichtbare Kategorien wirken auf „Integrationen“", () => {
     const detail = read("../client/src/components/MemberDetail.tsx");
@@ -51,8 +54,8 @@ describe("Leads: Farbe, Knöpfe, Leiste", () => {
   it("Knöpfe im Kopf rechtsbündig; in der Leiste die Lead-Kategorie, die Sortierung steht unter „Filter“", () => {
     const css = read("../client/src/bausteine.css"); const leads = read("../client/src/components/LiveLeads.tsx");
     expect(css).toContain("@media (min-width:761px){.live-leads-workspace>.page-intro.compact>.lead-header-actions{justify-content:flex-end;margin-left:auto}}");
-    expect(leads).toContain('<select aria-label="Lead-Kategorie wählen" className="filter-select lt-control lt-category-pick" value={filters.categoryId}');
-    expect(leads).toContain('<option value="">Alle Lead-Kategorien</option>');
+    // seit v396: eine, mehrere oder alle Kategorien in einem Auswahlfeld zum Anhaken
+    expect(leads).toContain('<CategoryMultiSelect categories={categories.data ?? []} value={categoryIdsOf(filters.categoryId)} onChange={(next) => updateFilters({ categoryId: next.join(",") })} allLabel="Alle Lead-Kategorien"');
     expect(leads).toContain('<label className="lt-field"><span>Sortierung</span><select aria-label="Leadliste sortieren" className="lt-field-control"');
     expect(leads).not.toContain('className="filter-select lt-control" value={sortMode}');
   });

@@ -7460,4 +7460,215 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     } finally { await owner.leadops.restoreAgent({ name: victim.name.toUpperCase() }); }
     expect((await owner.leadops.callStatistics({})).byAgent.map((agent) => agent.name)).toContain(victim.name);
   }, 30000);
+
+  it("v396. Produkte und Lead-Shop: anlegen mit den Prüfungen des Formulars, Käufer freischalten, im Shop buchen – Paket mit Guthaben (Bestellung mit Station 1, bezahlte Rechnung, nicht noch einmal abgerechnet), je Lead über den Abrechnungslauf, Gebiet als Liefergebiet mit Namen; manuelle Freigabe auch bei Doppelklick, Guthaben-Rückbau, zurückziehen, beenden, löschen gesperrt, duplizieren, Rechte – dazu mehrere Sparten und Zeitraum als Filter bei Leads, Dashboard und API-Fehlern", async () => {
+    const { products: productsTable, productBuyers: productBuyersTable, shopOrders: shopTable, orders: ordersTable, orderOperationalConfigs: configsTable, orderEvents: orderEventsTable, deliveryChains: chainsTable, deliveryStops: stopsTable, memberOperationalSettings: memberSettingsTable, balanceTransactions: balanceTable, users: usersTable } = await import("../drizzle/schema");
+    const { deliverLeadNow } = await import("./lead-pipeline");
+    const { berlinParts, monthPeriod } = await import("../shared/invoices");
+    const { readDeliveryArea } = await import("../shared/german-states");
+    const tenantId = S.tenantId as number; const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase(); const company = `V396 Dachwerk ${stamp}`;
+    const denied = /vorbehalten|nicht zur Verfügung|eingeschränkt|darf diese Aktion nicht/;
+    // zwei eigene Sparten, damit keine Kette früherer Schritte mitspielt
+    const catA = (await owner.leadops.createCategory({ shortcode: `S6A${tag}`, name: `V396 Solar ${stamp}`, defaultLeadPrice: "40.00" })).id!;
+    const catB = (await owner.leadops.createCategory({ shortcode: `S6B${tag}`, name: `V396 Wärme ${stamp}`, defaultLeadPrice: "50.00" })).id!;
+    const created = await owner.leadops.createMember({ firstName: "Doris", lastName: "Dach", company, email: `v396-kaeufer-${stamp}@kunde.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
+    const buyer = { membershipId: created.membershipId, userId: (await owner.leadops.getMemberDetail({ membershipId: created.membershipId })).user.id };
+    await db.update(usersTable).set({ billingStreet: "Dachweg 4", billingPostalCode: "80331", billingCity: "München", billingCountry: "DE" }).where(eq(usersTable.id, buyer.userId));
+    const buyerCaller = appRouter.createCaller({ user: { id: buyer.userId } } as never);
+    const endpointOf = (categoryId: number, url: string) => owner.leadops.saveDeliveryEndpoint({ membershipId: buyer.membershipId, categoryId, enabled: true, method: "POST", url, sourceFilterMode: "alle", sourceSupplierIds: [], fieldFilters: [], headers: [], authEnabled: false, auth: null, bodyTemplate: "", omitAutoFields: false, rotate: false, valueMappings: [] });
+    const endpointA = await endpointOf(catA, `https://v348-v396-${stamp}.example/api/leads`); await endpointOf(catB, `https://v396-waerme-${stamp}.example/api/leads`); // „v348-“: S.v348 schaltet Störungen
+    await owner.leadops.saveInvoiceSettings({ prefix: "RE", vatRate: 19, profile: { company: "Tanesco Digital", street: "Beispielstraße 12", postalCode: "10115", city: "Berlin", taxNumber: "12/345/67890", vatId: "DE123456789", iban: "DE02 1203 0000 0000 2020 51", bic: "BYLADEM1001", bankName: "Beispielbank", paymentTermsDays: 14, nextNumber: null } });
+    const ownerMembership = (await owner.leadops.listMembers()).find((row) => row.userId === ownerUserId)!;
+    let seq = 0;
+    const makeLead = async (categoryId: number, postcode: string) => { seq += 1; const inserted = await db.insert(leads).values({ tenantId, publicId: `S6${tag}${seq}`, categoryId, kind: "verkauf", firstName: "Lena", lastName: `Shop${seq}`, email: `v396-${seq}-${stamp}@beispiel.de`, phone: `+49 151 3960${seq} ${1000 + seq}`, postcode, city: "Testort", country: "DE", status: "genehmigt", cost: "0.00", supplierId: null, metadata: {} } as never); return (await db.select().from(leads).where(eq(leads.id, Number(inserted[0].insertId))))[0]; };
+    const deliver = (lead: Awaited<ReturnType<typeof makeLead>>) => deliverLeadNow(db, { tenantId, actorUserId: null, lead });
+    const shopRow = async (id: number) => (await db.select().from(shopTable).where(eq(shopTable.id, id)))[0];
+    const configOf = async (orderId: number) => (await db.select().from(configsTable).where(eq(configsTable.orderId, orderId)))[0];
+    const balance = async () => (await db.select().from(memberSettingsTable).where(eq(memberSettingsTable.membershipId, buyer.membershipId)))[0].prepaidBalance;
+    const catalogIds = async () => (await buyerCaller.leadops.shopCatalog()).products.map((row) => row.id).sort((x, y) => x - y);
+    const base = { description: null, minQuantity: 1, maxQuantity: null, allowOpenEnded: false, selfServiceGeo: false, geoCountry: "DE", geoScope: "nationwide" as const, geoPostalCode: null, geoRadiusKm: null, geoZones: [], geoPrices: [] };
+    const nationwide = { scope: "nationwide" as const };
+    try {
+      // 1. Ohne freigeschaltetes Produkt gibt es keinen Shop
+      expect((await buyerCaller.leadops.customerAccess()).pages).not.toContain("Shop");
+      await expect(buyerCaller.leadops.shopCatalog()).rejects.toThrow("Der Shop ist für diesen Zugang nicht freigegeben.");
+      expect(await buyerCaller.leadops.myShopOrders()).toEqual([]);
+      // 2. Produkt anlegen – mit den Prüfungen des Formulars
+      await expect(owner.leadops.saveShopProduct({ ...base, name: " ", categoryId: catA, price: 40, paymentModel: "prepaid" })).rejects.toThrow("Bitte einen Namen eingeben.");
+      await expect(owner.leadops.saveShopProduct({ ...base, name: "Ohne Sparte", categoryId: null, price: 40, paymentModel: "prepaid" })).rejects.toThrow("Bitte eine Lead-Kategorie wählen.");
+      await expect(owner.leadops.saveShopProduct({ ...base, name: "Umkreis ohne PLZ", categoryId: catA, price: 40, paymentModel: "prepaid", geoScope: "regional", geoRadiusKm: 50 })).rejects.toThrow("Bitte die Geo-Angaben vervollständigen.");
+      await expect(owner.leadops.saveShopProduct({ ...base, name: "Selbst ohne Preise", categoryId: catB, price: 0, paymentModel: "per_lead", selfServiceGeo: true })).rejects.toThrow("Bitte mindestens eine Gebietsart mit Preis freigeben.");
+      await expect(owner.leadops.saveShopProduct({ ...base, name: "Verdreht", categoryId: catA, price: 40, paymentModel: "prepaid", minQuantity: 50, maxQuantity: 20 })).rejects.toThrow(/^Maximalbestellmenge muss eine ganze Zahl ≥ Mindestbestellmenge sein/);
+      expect(await db.select().from(productsTable).where(and(eq(productsTable.tenantId, tenantId), inArray(productsTable.categoryId, [catA, catB])))).toHaveLength(0);
+      const paket = await owner.leadops.saveShopProduct({ ...base, name: `V396 Solar-Paket ${stamp}`, description: "Geprüfte Solar-Leads aus ganz Deutschland", categoryId: catA, price: 40, minQuantity: 10, maxQuantity: 500, paymentModel: "prepaid", buyerIds: [buyer.membershipId, ownerMembership.membershipId] });
+      expect(paket).toMatchObject({ created: true });
+      const abo = await owner.leadops.saveShopProduct({ ...base, name: `V396 Wärme je Lead ${stamp}`, categoryId: catB, price: 0, paymentModel: "per_lead", allowOpenEnded: true, selfServiceGeo: true, geoPrices: [{ scope: "state", price: 55 }, { scope: "regional", price: 60, minRadiusKm: 30 }] });
+      const paketDetail = await owner.leadops.shopProduct({ id: paket.id });
+      expect(paketDetail.buyers.map((row) => row.membershipId)).toEqual([buyer.membershipId]); // nur Käufer lassen sich freischalten
+      expect(paketDetail.product).toMatchObject({ active: true, price: 40, minQuantity: 10, maxQuantity: 500, geoScope: "nationwide", allowOpenEnded: false });
+      expect((await owner.leadops.shopProduct({ id: abo.id })).product).toMatchObject({ price: 55, geoPrices: [{ scope: "regional", price: 60, minRadiusKm: 30 }, { scope: "state", price: 55, minRadiusKm: null }] }); // „ab“-Preis = kleinster Gebietspreis
+      expect(await owner.leadops.shopBuyers()).toEqual(expect.arrayContaining([expect.objectContaining({ membershipId: buyer.membershipId, name: company, active: true })]));
+      // 3. Shop des Käufers: nur freigeschaltete, aktive Produkte – jetzt steht „Shop“ im Menü
+      expect((await buyerCaller.leadops.customerAccess()).pages).toEqual(["Dashboard", "Leads", "Bestellungen", "Shop", "Rechnungen", "Reklamationen", "Integrationen", "Support", "Einstellungen"]);
+      expect(await catalogIds()).toEqual([paket.id]);
+      expect(await owner.leadops.setShopProductBuyers({ id: abo.id, membershipIds: [buyer.membershipId, ownerMembership.membershipId] })).toEqual({ count: 1 });
+      const catalog = await buyerCaller.leadops.shopCatalog();
+      expect(catalog.products.map((row) => row.id).sort((x, y) => x - y)).toEqual([paket.id, abo.id].sort((x, y) => x - y));
+      expect(catalog).toMatchObject({ balance: 0, taxRate: 19, taxMode: "standard", manualApproval: false, company, active: true });
+      expect(catalog.products.find((row) => row.id === abo.id)).toMatchObject({ geoText: "Käufer wählt selbst", selfServiceGeo: true, paymentModel: "per_lead", category: { id: catB } });
+      await expect(invitee.leadops.shopCatalog()).rejects.toThrow("Der Shop ist für diesen Zugang nicht freigegeben."); // anderer Käufer: nichts für ihn freigeschaltet
+      // 4. Buchen: Menge, Gebiet und Zahlungsart werden geprüft – es entsteht nichts halb
+      await expect(buyerCaller.leadops.placeShopOrder({ productId: paket.id, quantity: 5, geo: nationwide, paymentMethod: "rechnung" })).rejects.toThrow("Mindestens 10 Leads.");
+      await expect(buyerCaller.leadops.placeShopOrder({ productId: paket.id, quantity: 600, geo: nationwide, paymentMethod: "rechnung" })).rejects.toThrow("Höchstens 500 Leads.");
+      await expect(buyerCaller.leadops.placeShopOrder({ productId: paket.id, quantity: null, openEnded: true, geo: nationwide, paymentMethod: "rechnung" })).rejects.toThrow("Laufend buchen geht bei diesem Produkt nicht – bitte eine Menge wählen.");
+      await expect(buyerCaller.leadops.placeShopOrder({ productId: paket.id, quantity: 20, geo: nationwide, paymentMethod: "guthaben" })).rejects.toThrow(/^Guthaben: Verfügbar: 0,00\s€ – es fehlen 952,00\s€$/);
+      await expect(buyerCaller.leadops.placeShopOrder({ productId: paket.id, quantity: 20, geo: nationwide, paymentMethod: "karte" })).rejects.toThrow("Kreditkarte: Keine Karte hinterlegt");
+      await expect(buyerCaller.leadops.placeShopOrder({ productId: abo.id, quantity: null, openEnded: true, geo: { scope: "regional", postalCode: "80331", radiusKm: 20 }, paymentMethod: "rechnung" })).rejects.toThrow("Mindest-Radius ist 30 km — weniger ist nicht möglich.");
+      await expect(buyerCaller.leadops.placeShopOrder({ productId: abo.id, quantity: null, openEnded: true, geo: { scope: "zip_prefix", zones: [{ type: "zip_prefix", value: "80" }] }, paymentMethod: "rechnung" })).rejects.toThrow("Diese Gebietsart ist für das Produkt nicht freigegeben.");
+      await expect(buyerCaller.leadops.placeShopOrder({ productId: abo.id, quantity: null, openEnded: true, geo: { scope: "regional", postalCode: "00000", radiusKm: 50 }, paymentMethod: "rechnung" })).rejects.toThrow("Die Postleitzahl 00000 kennen wir nicht.");
+      await expect(buyerCaller.leadops.placeShopOrder({ productId: abo.id, quantity: null, openEnded: true, geo: { scope: "state", zones: [] }, paymentMethod: "rechnung" })).rejects.toThrow("Bitte das Gebiet vervollständigen.");
+      expect(await db.select().from(shopTable).where(eq(shopTable.membershipId, buyer.membershipId))).toHaveLength(0);
+      // 5. Paket mit Guthaben: abgebucht, Bestellung mit Station 1, Rechnung festgeschrieben und gleich bezahlt
+      await owner.leadops.adjustMemberBalance({ membershipId: buyer.membershipId, kind: "aufladung", amount: 1500, description: "V396 Startguthaben" });
+      const paid = await buyerCaller.leadops.placeShopOrder({ productId: paket.id, quantity: 20, geo: nationwide, paymentMethod: "guthaben", note: "Bitte zuerst Leads aus Bayern" });
+      expect(paid).toMatchObject({ status: "aktiv", orderNumber: expect.stringMatching(/^ORD-/), invoiceNumber: expect.stringMatching(/^RE-/) });
+      const paidRow = await shopRow(paid.id);
+      expect(paidRow).toMatchObject({ status: "aktiv", quantity: 20, unitPrice: "40.00", netAmount: "800.00", paymentModel: "prepaid", paymentMethod: "guthaben", geoScope: "nationwide", geoLabel: "Bundesweit", categoryId: catA, note: "Bitte zuerst Leads aus Bayern", decidedBy: null });
+      const order = (await db.select().from(ordersTable).where(eq(ordersTable.id, paidRow.orderId!)))[0];
+      expect(order).toMatchObject({ orderNumber: paid.orderNumber, name: `V396 Solar-Paket ${stamp}`, buyerName: company, categoryId: catA, quantity: 20, unitPrice: "40.00", status: "aktiv" });
+      const config = await configOf(order.id);
+      expect(config).toMatchObject({ buyerUserId: buyer.userId, requestedQuantity: 20, compensateClaims: true, deliveryArea: "landesweit", active: true, advancedFilters: null });
+      expect(config.categoryIds).toEqual([catA]); expect(config.orderNote).toContain("Hinweis des Käufers: Bitte zuerst Leads aus Bayern");
+      expect((await db.select().from(orderEventsTable).where(eq(orderEventsTable.orderId, order.id))).map((row) => row.note)).toContain("Aus dem Lead-Shop gebucht: 20 Leads · Bundesweit.");
+      const chains = await db.select().from(chainsTable).where(eq(chainsTable.orderId, order.id)); expect(chains).toHaveLength(1); expect(chains[0]).toMatchObject({ categoryId: catA, status: "aktiv" });
+      expect((await db.select().from(stopsTable).where(eq(stopsTable.chainId, chains[0].id)))).toEqual([expect.objectContaining({ orderStop: true, position: 1, buyerName: company, buyerUserId: buyer.userId, unitPrice: "40.00", active: true })]);
+      const invoice = await owner.leadops.invoiceDetail({ id: paidRow.invoiceId! });
+      expect(invoice.invoice).toMatchObject({ invoiceNumber: paid.invoiceNumber, status: "bezahlt", open: 0, amount: 952, netAmount: 800, source: "shop", remark: "Bezahlt mit Ihrem Guthaben.", recipientCompany: company, recipientCity: "München" });
+      expect(invoice.items.map((item) => [item.title, item.quantity, item.unitName, item.unitPrice])).toEqual([[`V396 Solar-Paket ${stamp}`, 20, "Leads", 40]]);
+      expect(invoice.payments.map((payment) => [payment.method, payment.amount, payment.source])).toEqual([["Guthaben", 952, "guthaben"]]);
+      expect(invoice.events.map((event) => event.title)).toContain("Aus dem Lead-Shop angelegt");
+      expect(await balance()).toBe("548.00");
+      expect((await db.select().from(balanceTable).where(eq(balanceTable.membershipId, buyer.membershipId))).sort((x, y) => x.id - y.id).map((row) => [row.kind, row.amount])).toEqual([["aufladung", "1500.00"], ["abbuchung", "952.00"]]);
+      expect((await buyerCaller.leadops.myShopOrders()).map((row) => [row.id, row.state, row.stateLabel, row.orderNumber, row.invoice?.number, row.invoice?.status])).toEqual([[paid.id, "aktiv", "Läuft – 0 von 20", paid.orderNumber, paid.invoiceNumber, "bezahlt"]]);
+      expect((await buyerCaller.leadops.customerInvoices()).map((row) => row.id)).toContain(paidRow.invoiceId);
+      expect((await buyerCaller.leadops.customerOrders()).map((row) => row.orderNumber)).toContain(paid.orderNumber);
+      // 6. Ausliefern: Station 1 bekommt den Lead und er zählt zum Paket; eine Störung beim Empfänger steht unter „API-Fehler“
+      S.v348 = "stoerung"; const broken = await makeLead(catA, "80331");
+      expect(await deliver(broken)).toMatchObject({ result: "abgelehnt" }); S.v348 = undefined;
+      const solar = await makeLead(catA, "10115");
+      expect(await deliver(solar)).toMatchObject({ result: "angenommen", buyerName: company, orderId: order.id, unitPrice: "40.00" });
+      expect((await db.select().from(ordersTable).where(eq(ordersTable.id, order.id)))[0].deliveredCount).toBe(1);
+      expect((await buyerCaller.leadops.myShopOrders())[0]).toMatchObject({ state: "aktiv", stateLabel: "Läuft – 1 von 20", delivered: 1, progress: 5 });
+      // 7. Je Lead, laufend, Bundesland selbst gewählt: Liefergebiet „Bayern“ – München ja, Berlin nein; keine Rechnung beim Buchen
+      const perLead = await buyerCaller.leadops.placeShopOrder({ productId: abo.id, quantity: null, openEnded: true, geo: { scope: "state", zones: [{ type: "state", value: "bayern" }] }, paymentMethod: "rechnung" });
+      expect(perLead).toMatchObject({ status: "aktiv", orderNumber: expect.stringMatching(/^ORD-/), invoiceNumber: null });
+      const perLeadRow = await shopRow(perLead.id);
+      expect(perLeadRow).toMatchObject({ quantity: null, unitPrice: "55.00", netAmount: null, paymentModel: "per_lead", geoScope: "state", geoLabel: "Bayern", invoiceId: null });
+      expect(await configOf(perLeadRow.orderId!)).toMatchObject({ deliveryArea: "regional", requestedQuantity: 0, compensateClaims: false, advancedFilters: { minAgeDays: null, maxLeadPrice: null, postcodes: "Bayern", areaLabel: "Bayern" } });
+      const munich = await makeLead(catB, "80331"); const berlin = await makeLead(catB, "10115");
+      expect(await deliver(munich)).toMatchObject({ result: "angenommen", buyerName: company, orderId: perLeadRow.orderId, unitPrice: "55.00" });
+      await expect(deliver(berlin)).rejects.toThrow(`Bestellung ${perLead.orderNumber}: Bundesland außerhalb des Liefergebiets (Bayern)`); // keine weitere Station – der Grund steht im Lead-Log
+      expect(await db.select().from(leadDeliveries).where(eq(leadDeliveries.leadId, berlin.id))).toHaveLength(0);
+      // Umkreis: PLZ im Umkreis kurz geschrieben, das Gebiet in Worten steht an der Station – und bleibt beim Speichern der Bestellung, solange die PLZ dieselben sind
+      const radius = await buyerCaller.leadops.placeShopOrder({ productId: abo.id, quantity: null, openEnded: true, geo: { scope: "regional", postalCode: "80331", radiusKm: 40 }, paymentMethod: "rechnung" });
+      const radiusRow = await shopRow(radius.id); expect(radiusRow).toMatchObject({ status: "aktiv", unitPrice: "60.00", geoLabel: "Umkreis 40 km um 80331" });
+      const radiusConfig = await configOf(radiusRow.orderId!); const radiusFilters = radiusConfig.advancedFilters as { postcodes: string; areaLabel: string };
+      expect(radiusConfig.deliveryArea).toBe("postleitzahlen"); expect(radiusFilters.areaLabel).toBe("Umkreis 40 km um 80331");
+      const area = readDeliveryArea(radiusFilters.postcodes); expect(area.prefixes.length).toBeGreaterThan(3);
+      for (const [plz, inside] of [["80331", true], ["85354", true], ["10115", false], ["90402", false]] as const) expect(area.prefixes.some((prefix) => plz.startsWith(prefix))).toBe(inside); // Freising ja, Berlin und Nürnberg nein
+      const radiusChain = (await db.select().from(chainsTable).where(eq(chainsTable.orderId, radiusRow.orderId!)))[0];
+      const facts = async () => Object.fromEntries((await owner.leadops.chainDetail({ chainId: radiusChain.id, range: "maximal" })).order!.facts.map((fact) => [fact.key, fact.value]));
+      expect(await facts()).toMatchObject({ gebiet: "Umkreis 40 km um 80331", preis: "60,00 € je Lead" });
+      const workspace = (postcodes: string) => ({ orderId: radiusRow.orderId!, name: `V396 Wärme je Lead ${stamp}`, buyerName: company, buyerUserId: buyer.userId, categoryId: catB, categoryIds: [catB], quantity: null, unitPrice: 60, supplierId: null, supplierMode: "alle" as const, supplierIds: [], compensateClaims: false, priority: 1, startsAt: null, endsAt: null, ongoing: true, deliveryDays: ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"], deliveryArea: "postleitzahlen" as const, pauses: [], advancedFilters: { minAgeDays: null, maxLeadPrice: null, postcodes } });
+      await owner.leadops.saveOrderWorkspace(workspace(radiusFilters.postcodes));
+      expect(((await configOf(radiusRow.orderId!)).advancedFilters as { areaLabel?: string | null }).areaLabel).toBe("Umkreis 40 km um 80331");
+      await owner.leadops.saveOrderWorkspace(workspace("80, 81"));
+      expect(((await configOf(radiusRow.orderId!)).advancedFilters as { areaLabel?: string | null }).areaLabel).toBeNull(); // anderes Gebiet – der alte Name gilt nicht mehr
+      expect((await facts()).gebiet).not.toBe("Umkreis 40 km um 80331");
+      // 8. Abrechnungslauf: nur der Lead „je Lead“ – das bezahlte Paket nicht noch einmal
+      const today = berlinParts(new Date()); const month = monthPeriod(today.year, today.month);
+      expect((await owner.leadops.billingPreview({ start: month.start, end: month.end })).rows.find((row) => row.membershipId === buyer.membershipId)).toMatchObject({ leads: 1, credits: 0, net: 55, gross: 65.45 });
+      // 9. Beenden: je Lead geht, ein bezahltes Paket nicht; fremde Buchungen gibt es für andere nicht
+      await expect(buyerCaller.leadops.cancelShopOrder({ id: paid.id })).rejects.toThrow("Bezahlte Pakete lassen sich hier nicht beenden – bitte melde dich bei uns.");
+      await expect(invitee.leadops.cancelShopOrder({ id: perLead.id })).rejects.toThrow("Buchung nicht gefunden.");
+      expect(await buyerCaller.leadops.cancelShopOrder({ id: perLead.id })).toEqual({ status: "storniert" });
+      expect((await db.select().from(ordersTable).where(eq(ordersTable.id, perLeadRow.orderId!)))[0].status).toBe("storniert"); expect((await configOf(perLeadRow.orderId!)).active).toBe(false);
+      await expect(buyerCaller.leadops.cancelShopOrder({ id: perLead.id })).rejects.toThrow("Diese Buchung läuft nicht mehr.");
+      // 10. Manuelle Freigabe: die Buchung wartet; zweimal gleichzeitig freigeben startet sie nur einmal
+      await owner.leadops.saveShopSettings({ manualApproval: true });
+      expect((await buyerCaller.leadops.shopCatalog()).manualApproval).toBe(true);
+      const waiting = await buyerCaller.leadops.placeShopOrder({ productId: paket.id, quantity: 10, geo: nationwide, paymentMethod: "rechnung" });
+      expect(waiting).toEqual({ id: waiting.id, status: "wartet", orderNumber: null, invoiceNumber: null });
+      expect(await owner.leadops.shopWaitingCount()).toEqual({ waiting: 1 }); expect((await owner.leadops.shopProducts()).kpis).toMatchObject({ waiting: 1 });
+      expect((await buyerCaller.leadops.myShopOrders()).find((row) => row.id === waiting.id)).toMatchObject({ state: "wartet", stateLabel: "Wartet auf Freigabe", orderNumber: null, invoice: null });
+      const both = await Promise.allSettled([owner.leadops.decideShopOrder({ id: waiting.id, approve: true }), owner.leadops.decideShopOrder({ id: waiting.id, approve: true })]);
+      expect(both.filter((entry) => entry.status === "fulfilled")).toHaveLength(1);
+      expect(both.filter((entry): entry is PromiseRejectedResult => entry.status === "rejected").map((entry) => (entry.reason as Error).message)).toEqual(["Diese Buchung ist schon entschieden."]);
+      const approvedRow = await shopRow(waiting.id); expect(approvedRow).toMatchObject({ status: "aktiv", decidedBy: ownerUserId });
+      expect(await db.select().from(ordersTable).where(and(eq(ordersTable.tenantId, tenantId), eq(ordersTable.buyerName, company)))).toHaveLength(4); // Paket, je Lead, Umkreis und diese – nicht doppelt
+      const approvedInvoice = await owner.leadops.invoiceDetail({ id: approvedRow.invoiceId! });
+      expect(approvedInvoice.invoice).toMatchObject({ status: "offen", amount: 476, netAmount: 400, remark: null, source: "shop" }); expect(approvedInvoice.payments).toEqual([]);
+      expect(await owner.leadops.shopWaitingCount()).toEqual({ waiting: 0 });
+      // 11. Reicht das Guthaben beim Freigeben nicht mehr, startet nichts: kein Geld weg, keine Bestellung – die Buchung wartet weiter und lässt sich ablehnen
+      const short = await buyerCaller.leadops.placeShopOrder({ productId: paket.id, quantity: 10, geo: nationwide, paymentMethod: "guthaben" });
+      await owner.leadops.adjustMemberBalance({ membershipId: buyer.membershipId, kind: "abbuchung", amount: 300, description: "V396 Ausgleich" });
+      await expect(owner.leadops.decideShopOrder({ id: short.id, approve: true })).rejects.toThrow("Das Guthaben reicht nicht (248,00 € verfügbar, 476,00 € nötig).");
+      expect(await shopRow(short.id)).toMatchObject({ status: "wartet", orderId: null, decidedAt: null, invoiceId: null }); expect(await balance()).toBe("248.00");
+      expect(await owner.leadops.decideShopOrder({ id: short.id, approve: false, note: "Guthaben reicht nicht" })).toMatchObject({ approved: false });
+      expect(await shopRow(short.id)).toMatchObject({ status: "abgelehnt", decisionNote: "Guthaben reicht nicht", decidedBy: ownerUserId });
+      await expect(owner.leadops.decideShopOrder({ id: short.id, approve: true })).rejects.toThrow("Diese Buchung ist schon entschieden.");
+      // 12. Zurückziehen, solange sie wartet – danach lässt sie sich nicht mehr freigeben
+      const withdrawn = await buyerCaller.leadops.placeShopOrder({ productId: abo.id, quantity: null, openEnded: true, geo: { scope: "regional", postalCode: "80331", radiusKm: 30 }, paymentMethod: "rechnung", note: "Erst ab Montag" });
+      expect(withdrawn.status).toBe("wartet"); expect(await buyerCaller.leadops.cancelShopOrder({ id: withdrawn.id })).toEqual({ status: "storniert" });
+      await expect(owner.leadops.decideShopOrder({ id: withdrawn.id, approve: true })).rejects.toThrow("Diese Buchung ist schon entschieden.");
+      await owner.leadops.saveShopSettings({ manualApproval: false });
+      // 13. Löschen nur ohne Buchungen; die Kopie ist inaktiv und hat dieselben Käufer; Ausgeschaltetes verschwindet aus dem Shop; ein neuer Preis gilt nur für neue Buchungen
+      await expect(owner.leadops.deleteShopProduct({ id: paket.id })).rejects.toThrow("Produkt kann nicht gelöscht werden — es wird noch von Bestellungen verwendet. Deaktiviere es stattdessen.");
+      const copy = await owner.leadops.duplicateShopProduct({ id: paket.id }); expect(copy.name).toBe(`Kopie von V396 Solar-Paket ${stamp}`);
+      const copyDetail = await owner.leadops.shopProduct({ id: copy.id });
+      expect(copyDetail.product).toMatchObject({ active: false, price: 40, minQuantity: 10, maxQuantity: 500, paymentModel: "prepaid", categoryId: catA }); expect(copyDetail.buyers.map((row) => row.membershipId)).toEqual([buyer.membershipId]); expect(copyDetail.orders).toBe(0);
+      expect(await catalogIds()).not.toContain(copy.id);
+      expect(await owner.leadops.deleteShopProduct({ id: copy.id })).toEqual({ success: true }); expect(await db.select().from(productBuyersTable).where(eq(productBuyersTable.productId, copy.id))).toHaveLength(0);
+      await owner.leadops.setShopProductActive({ id: abo.id, active: false }); expect(await catalogIds()).toEqual([paket.id]);
+      await expect(buyerCaller.leadops.placeShopOrder({ productId: abo.id, quantity: null, openEnded: true, geo: { scope: "state", zones: [{ type: "state", value: "Bayern" }] }, paymentMethod: "rechnung" })).rejects.toThrow("Dieses Produkt ist im Shop nicht (mehr) verfügbar.");
+      await owner.leadops.saveShopProduct({ ...base, id: paket.id, name: `V396 Solar-Paket ${stamp}`, categoryId: catA, price: 42.5, minQuantity: 10, maxQuantity: 500, paymentModel: "prepaid" });
+      expect((await buyerCaller.leadops.shopCatalog()).products[0]).toMatchObject({ id: paket.id, price: 42.5 }); expect((await owner.leadops.shopProduct({ id: paket.id })).buyers).toHaveLength(1); // Käufer bleiben
+      expect((await db.select().from(ordersTable).where(eq(ordersTable.id, order.id)))[0].unitPrice).toBe("40.00");
+      // 14. Übersicht der Buchungen für die Administratoren
+      const overview = await owner.leadops.shopProducts();
+      const own = overview.orders.filter((row) => row.membershipId === buyer.membershipId);
+      expect(own.map((row) => row.state).sort()).toEqual(["abgelehnt", "aktiv", "aktiv", "aktiv", "storniert", "storniert"]);
+      expect(own.find((row) => row.id === paid.id)).toMatchObject({ buyer: company, orderNumber: paid.orderNumber, invoice: { number: paid.invoiceNumber, status: "bezahlt" }, stateLabel: "Läuft – 1 von 20" });
+      expect(overview.products.find((row) => row.id === paket.id)).toMatchObject({ buyers: 1, orders: 3, geoText: "Bundesweit", active: true });
+      expect(overview.products.find((row) => row.id === abo.id)).toMatchObject({ buyers: 1, orders: 3, geoText: "Käufer wählt selbst", active: false });
+      // 15. Rechte: Produkte, Freigaben und Einstellungen sind Sache der Administratoren
+      await expect(buyerCaller.leadops.shopProducts()).rejects.toThrow(denied);
+      await expect(buyerCaller.leadops.saveShopProduct({ ...base, name: "Selbst gemacht", categoryId: catA, price: 1, paymentModel: "prepaid" })).rejects.toThrow(denied);
+      await expect(buyerCaller.leadops.decideShopOrder({ id: short.id, approve: true })).rejects.toThrow(denied);
+      await expect(buyerCaller.leadops.saveShopSettings({ manualApproval: false })).rejects.toThrow(denied);
+      await expect(invitee.leadops.shopWaitingCount()).rejects.toThrow(denied);
+      // 16. Filter nach mehreren Sparten (Leads, Dashboard) und Zeitraum bei den API-Fehlern
+      const leadIds = async (categoryIds: number[]) => (await owner.leadops.listLeadsPaged({ categoryIds, pageSize: -1 })).rows.map((row) => row.publicId).sort();
+      expect(await leadIds([catA])).toEqual([broken.publicId, solar.publicId].sort()); expect(await leadIds([catB])).toEqual([munich.publicId, berlin.publicId].sort());
+      expect(await leadIds([catA, catB])).toEqual([broken.publicId, solar.publicId, munich.publicId, berlin.publicId].sort());
+      expect((await owner.leadops.dashboard({ categoryIds: [catA, catB] })).leadTotal).toBe(4); expect((await owner.leadops.dashboard({ categoryIds: [catB] })).leadTotal).toBe(2);
+      const hasProblem = async (options: Record<string, unknown>) => (await owner.leadops.apiErrorOverview(options as never)).problems.some((row) => row.publicId === broken.publicId);
+      expect(await hasProblem({ days: 7 })).toBe(true);
+      expect(await hasProblem({ categoryIds: [catA] })).toBe(true); expect(await hasProblem({ categoryIds: [catB] })).toBe(false); expect(await hasProblem({ categoryIds: [catB, catA] })).toBe(true);
+      expect(await hasProblem({ from: new Date(Date.now() - 3_600_000), until: null })).toBe(true);
+      expect(await hasProblem({ from: null, until: new Date(Date.now() - 3_600_000) })).toBe(false); // vor einer Stunde gab es die Störung noch nicht
+      expect(await hasProblem({ from: new Date(Date.now() + 3_600_000), until: null })).toBe(false);
+      const healthOf = async (categoryIds: number[]) => (await owner.leadops.apiErrorOverview({ categoryIds })).health.some((row) => row.key === `e${endpointA.id}`);
+      expect(await healthOf([catA])).toBe(true); expect(await healthOf([catB])).toBe(false); // Schnittstelle einer anderen Sparte
+    } finally {
+      S.v348 = undefined;
+      await owner.leadops.saveShopSettings({ manualApproval: false });
+      const rows = await db.select().from(shopTable).where(eq(shopTable.membershipId, buyer.membershipId)); const orderIds = rows.map((row) => row.orderId).filter((id): id is number => Boolean(id));
+      if (orderIds.length) { await db.update(ordersTable).set({ status: "storniert" }).where(inArray(ordersTable.id, orderIds)); await db.update(configsTable).set({ active: false }).where(inArray(configsTable.orderId, orderIds)); await db.update(chainsTable).set({ status: "inaktiv" }).where(inArray(chainsTable.orderId, orderIds)); }
+      await db.delete(shopTable).where(eq(shopTable.membershipId, buyer.membershipId));
+      const productIds = (await db.select({ id: productsTable.id }).from(productsTable).where(and(eq(productsTable.tenantId, tenantId), inArray(productsTable.categoryId, [catA, catB])))).map((row) => row.id);
+      if (productIds.length) { await db.delete(productBuyersTable).where(inArray(productBuyersTable.productId, productIds)); await db.delete(productsTable).where(inArray(productsTable.id, productIds)); }
+      await owner.leadops.updateMembership({ membershipId: buyer.membershipId, status: "deaktiviert" } as never).catch(() => undefined);
+    }
+  }, 120000);
 });

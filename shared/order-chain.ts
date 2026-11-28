@@ -165,7 +165,9 @@ export function describeOrderStation(input: OrderStationInput): OrderStation {
   const { order, config } = input; const supplier = orderSupplierFilter(config as PlanConfig);
   const categories = orderCategoryIds({ categoryId: input.mainCategoryId }, config as PlanConfig).map(input.categoryName).filter(Boolean);
   const area = readDeliveryArea(typeof (config?.advancedFilters as { postcodes?: unknown } | undefined)?.postcodes === "string" ? String((config!.advancedFilters as { postcodes: string }).postcodes) : null);
-  const areaText = area.states.length ? area.states.join(", ") : area.postcodes.length ? `PLZ ${area.postcodes.join(", ")}` : "Landesweit";
+  // Gebiet aus dem Lead-Shop (v396): steht in Worten dabei („Umkreis 50 km um 60311“) – sonst die PLZ bzw. Bundesländer
+  const areaLabel = typeof (config?.advancedFilters as { areaLabel?: unknown } | undefined)?.areaLabel === "string" ? String((config!.advancedFilters as { areaLabel: string }).areaLabel).trim() : "";
+  const areaText = areaLabel && (area.prefixes.length || area.states.length) ? areaLabel : area.states.length ? area.states.join(", ") : area.postcodes.length ? `PLZ ${area.postcodes.join(", ")}` : "Landesweit";
   const start = day(config?.startsAt); const end = config?.ongoing === false ? day(config?.endsAt) : "";
   const quantity = order.quantity && order.quantity > 0 ? order.quantity : null; const delivered = Math.max(0, Number(order.deliveredCount) || 0);
   const facts: OrderStation["facts"] = [

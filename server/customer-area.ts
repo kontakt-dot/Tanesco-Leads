@@ -7,15 +7,16 @@ import { claims, deliveryEndpoints, deliveryStops, leadCategories, leadDeliverie
 import type { Db } from "./lead-pipeline";
 import { BUYER_AREAS } from "./member-admin";
 import { categoryEmoji } from "../shared/category-emoji";
+import { shopVisibleFor } from "./shop";
 
 /** Seiten des Kundenbereichs in Sidebar-Reihenfolge; Dashboard, Leads und Einstellungen sind immer sichtbar. */
-export const CUSTOMER_PAGES = ["Dashboard", "Leads", "Bestellungen", "Rechnungen", "Reklamationen", "Lead-Import", "Integrationen", "Support", "Einstellungen"] as const; // v393: Rechnungen (nur Käufer)
+export const CUSTOMER_PAGES = ["Dashboard", "Leads", "Bestellungen", "Shop", "Rechnungen", "Reklamationen", "Lead-Import", "Integrationen", "Support", "Einstellungen"] as const; // v393: Rechnungen (nur Käufer) · v396: Shop (nur Käufer)
 export type CustomerPage = (typeof CUSTOMER_PAGES)[number];
 const ALWAYS: CustomerPage[] = ["Dashboard", "Leads", "Einstellungen"];
 
 export function visibleCustomerPages(visibleAreas: unknown, partnerType: "käufer" | "lieferant" | "intern"): CustomerPage[] {
   const areas = Array.isArray(visibleAreas) ? new Set((visibleAreas as unknown[]).map(String)) : new Set<string>(BUYER_AREAS);
-  return CUSTOMER_PAGES.filter((page) => ALWAYS.includes(page) || (areas.has(page) && (page !== "Lead-Import" || partnerType === "lieferant") && (page !== "Rechnungen" || partnerType === "käufer")));
+  return CUSTOMER_PAGES.filter((page) => ALWAYS.includes(page) || (areas.has(page) && (page !== "Lead-Import" || partnerType === "lieferant") && (page !== "Rechnungen" || partnerType === "käufer") && (page !== "Shop" || partnerType === "käufer")));
 }
 
 async function contextFor(db: Db, tenantId: number, userId: number) {
@@ -30,7 +31,10 @@ async function contextFor(db: Db, tenantId: number, userId: number) {
 export async function customerAccess(db: Db, tenantId: number, userId: number) {
   const { membership, user, settings, supplierIds } = await contextFor(db, tenantId, userId);
   const tenant = (await db.select({ name: tenants.name }).from(tenants).where(eq(tenants.id, tenantId)).limit(1))[0];
-  return { membershipId: membership.id, role: membership.role, partnerType: membership.partnerType, status: membership.status, company: user.company ?? user.name ?? "Kunde", name: user.name ?? "", email: user.email ?? "", tenantName: tenant?.name ?? "Tanesco Leads", pages: visibleCustomerPages(settings?.visibleAreas, membership.partnerType), uiRestricted: settings?.uiRestricted ?? false, reclamationPeriodHours: settings?.reclamationPeriodHours ?? 24, isSupplier: supplierIds.length > 0 };
+  // Shop nur, wenn es dort etwas für ihn gibt: ein freigeschaltetes Produkt oder eigene Buchungen (v396)
+  let pages = visibleCustomerPages(settings?.visibleAreas, membership.partnerType);
+  if (pages.includes("Shop") && !(await shopVisibleFor(db, tenantId, membership.id))) pages = pages.filter((page) => page !== "Shop");
+  return { membershipId: membership.id, role: membership.role, partnerType: membership.partnerType, status: membership.status, company: user.company ?? user.name ?? "Kunde", name: user.name ?? "", email: user.email ?? "", tenantName: tenant?.name ?? "Tanesco Leads", pages, uiRestricted: settings?.uiRestricted ?? false, reclamationPeriodHours: settings?.reclamationPeriodHours ?? 24, isSupplier: supplierIds.length > 0 };
 }
 
 /** Lead-IDs, die dieser Zugang sehen darf: als Käufer beliefert (Bestellung oder Stop) und/oder als Lieferant geliefert. */

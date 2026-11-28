@@ -8,7 +8,7 @@ import { CONTACT_FILTERS, CONTACT_STATUS, QUICK_RANGES, QUOTA_PERIODS, REPORT_BA
 /**
  * Statistik „Integrationen“: je Partnerkonto, was aus den gelieferten Leads wurde – geliefert, abgelehnt, angenommen, dann die Bewertung
  * des Partners (offen, anerkannt, storniert, ausgezahlt) mit Provision. Alle Filter stehen in der Adresse; jede Ansicht lässt sich verlinken.
- * Seit v378: „Abgelehnt“ heißt „PrePing abgelehnt“ (der Partner hatte den Kontakt schon), und je Konto lässt sich ein Kontingent eintragen
+ * Seit v378: „Abgelehnt“ heißt „PrePing abgelehnt“ (seit v396 „Vorab abgelehnt“) (der Partner hatte den Kontakt schon), und je Konto lässt sich ein Kontingent eintragen
  * (je Woche, Tag oder Monat) – die Karte zeigt dann, wie viele Leads noch nachzuschieben sind.
  * Seit v383: Jeder Käufer mit Schnittstelle hat von selbst eine Karte – auch ohne Partnerkonto. Fehlt die Rückmeldung des Partners,
  * steht das im Kopf der Karte mit dem Weg zum Käufer, bei dem man sie einrichtet.
@@ -40,7 +40,7 @@ function Tile({ label, value, tone, children }: { label: string; value: string; 
 }
 /** Der Weg der gelieferten Leads als ein Balken: abgelehnt · ohne Rückmeldung · offen · storniert · anerkannt. Meldet der Partner nichts zurück, heißt der Rest schlicht „angenommen“. */
 function Flow({ counts, rated }: { counts: ReportCounts; rated: boolean }) {
-  const parts = [{ key: "rejected", label: "PrePing abgelehnt", value: counts.rejected }, { key: "silent", label: rated ? "ohne Rückmeldung" : "angenommen", value: counts.silent + counts.pending }, { key: "open", label: "offen", value: counts.open }, { key: "cancelled", label: "storniert", value: counts.cancelled }, { key: "confirmed", label: "anerkannt", value: counts.confirmed }].filter((part) => part.value > 0);
+  const parts = [{ key: "rejected", label: "Vorab abgelehnt", value: counts.rejected }, { key: "silent", label: rated ? "ohne Rückmeldung" : "angenommen", value: counts.silent + counts.pending }, { key: "open", label: "offen", value: counts.open }, { key: "cancelled", label: "storniert", value: counts.cancelled }, { key: "confirmed", label: "anerkannt", value: counts.confirmed }].filter((part) => part.value > 0);
   if (!counts.delivered) return null;
   return <div className="pr-flow" role="img" aria-label={`Von ${count(counts.delivered)} gelieferten Leads: ${parts.map((part) => `${count(part.value)} ${part.label}`).join(", ")}`}>
     <div className="pr-flow-bar">{parts.map((part) => <i key={part.key} className={`is-${part.key}`} style={{ flexGrow: part.value }} title={`${count(part.value)} ${part.label} · ${share(part.value, counts.delivered)}`} />)}</div>
@@ -70,7 +70,7 @@ function Contacts({ accountId, query }: { accountId: number; query: Query }) {
 
 /**
  * Kontingent eines Kontos (seit v378): „900 Leads je Woche“. Gezählt wird der laufende Zeitraum – unabhängig vom Zeitraum und von der Sparte oben.
- * Auf das Kontingent zählt nur, was der Partner angenommen hat; was er beim Senden ablehnt („PrePing abgelehnt“), muss nachgeschoben werden.
+ * Auf das Kontingent zählt nur, was der Partner angenommen hat; was er beim Senden ablehnt („Vorab abgelehnt“), muss nachgeschoben werden.
  */
 function Quota({ card }: { card: ReportCard }) {
   const utils = trpc.useUtils(); const quota = card.quota; const accountId = card.account.id;
@@ -97,7 +97,7 @@ function Quota({ card }: { card: ReportCard }) {
       <dl className="pr-quota-steps">
         <div><dt>Bestellt</dt><dd>{count(quota.amount)}</dd></div>
         <div><dt>Gesendet</dt><dd>{count(quota.sent)}</dd></div>
-        <div className={quota.rejected ? "is-rejected" : ""}><dt>PrePing abgelehnt</dt><dd>{count(quota.rejected)}</dd><small>{quota.rejected ? "hatte der Partner schon – zählt nicht" : "der Partner hatte keinen davon schon"}</small></div>
+        <div className={quota.rejected ? "is-rejected" : ""}><dt title="Der Partner wurde vor dem Senden gefragt und hat abgelehnt – meist kannte er den Kontakt schon">Vorab abgelehnt</dt><dd>{count(quota.rejected)}</dd><small>{quota.rejected ? "hatte der Partner schon – zählt nicht" : "der Partner hatte keinen davon schon"}</small></div>
         <div className={quota.accepted ? "is-accepted" : ""}><dt>Angenommen</dt><dd>{count(quota.accepted)}</dd><small>{reached} % des Kontingents</small></div>
       </dl>
     </div>
@@ -124,7 +124,7 @@ function PartnerCard({ card, query, onSync, syncing }: { card: ReportCard; query
     <Flow counts={c} rated={rated} />
     <section className="pr-block" aria-label="Zustellung"><h4>Zustellung</h4><div className={`pr-tiles ${rated ? "" : "is-three"}`}>
       <Tile label="Geliefert" value={count(c.delivered)}>{c.pending ? `${count(c.pending)} noch ohne Ergebnis` : null}</Tile>
-      <Tile label="PrePing abgelehnt" value={count(c.rejected)} tone="calm">{share(c.rejected, c.delivered)} · hatte der Partner schon – sofort beim Senden abgelehnt (meist Dublette)</Tile>
+      <Tile label="Vorab abgelehnt" value={count(c.rejected)} tone="calm">{share(c.rejected, c.delivered)} · hatte der Partner schon – sofort beim Senden abgelehnt (meist Dublette)</Tile>
       <Tile label="Angenommen" value={count(c.accepted)}>{share(c.accepted, c.delivered)} der gelieferten</Tile>
       {/* Die Gesamtquote (anerkannt von geliefert) gibt es nur, wenn der Partner zurückmeldet */}
       {rated && <Tile label="Gesamtquote" value={share(c.confirmed, c.delivered)} tone="good">{count(c.confirmed)} anerkannt von {count(c.delivered)} gelieferten{c.open ? ` · ${count(c.open)} noch offen` : ""}</Tile>}
@@ -139,7 +139,7 @@ function PartnerCard({ card, query, onSync, syncing }: { card: ReportCard; query
       {c.silent > 0 && rated && <li>{count(c.silent)} angenommene {c.silent === 1 ? "Lead" : "Leads"} ohne Rückmeldung: Sie fehlen beim Partner noch, oder der letzte Abgleich hat sie nicht erfasst.</li>}
       {card.unmatched > 0 && <li>{count(card.unmatched)} {card.unmatched === 1 ? "Transaktion" : "Transaktionen"} des Partners ohne unsere Zustellung – sie zählen in keinem Zähler.{card.unmatchedCommission > 0 ? ` Ihre Provision (${euro(card.unmatchedCommission)}) steckt in der Kachel „Provision“.` : ""}</li>}
     </ul>}
-    {card.buyers.length > 0 && <div className="pr-table-wrap"><table className="pr-table"><thead><tr><th>Käufer</th><th className="num">Geliefert</th><th className="num">PrePing abgelehnt</th><th className="num">Angenommen</th>{rated && <><th className="num">Offen</th><th className="num">Anerkannt</th><th className="num">Storniert</th><th className="num">davon ausgezahlt</th><th className="num">Provision</th></>}</tr></thead>
+    {card.buyers.length > 0 && <div className="pr-table-wrap"><table className="pr-table"><thead><tr><th>Käufer</th><th className="num">Geliefert</th><th className="num" title="Der Partner wurde vor dem Senden gefragt und hat abgelehnt – meist kannte er den Kontakt schon">Vorab abgelehnt</th><th className="num">Angenommen</th>{rated && <><th className="num">Offen</th><th className="num">Anerkannt</th><th className="num">Storniert</th><th className="num">davon ausgezahlt</th><th className="num">Provision</th></>}</tr></thead>
       <tbody>{card.buyers.map((row) => <tr key={row.buyerName}><td><b>{row.buyerName}</b></td><td className="num">{count(row.delivered)}</td><td className="num">{count(row.rejected)}</td><td className="num">{count(row.accepted)}</td>{rated && <><td className="num">{count(row.open)}</td><td className="num is-good">{count(row.confirmed)}</td><td className="num is-bad">{count(row.cancelled)}</td><td className="num">{count(row.paid)}</td><td className="num">{euro(row.commission)}</td></>}</tr>)}</tbody></table></div>}
     <div className="pr-folds">
       {card.direct && <Fold title="Direkt beim Partner eingeliefert" counter={card.direct.total}>

@@ -65,12 +65,12 @@ export type ReportFilter = { from: Date; until: Date; basis: ReportBasis; catego
 
 export type ContactStatus = "rejected" | "none" | "open" | "confirmed" | "paid" | "cancelled" | "pending";
 export const CONTACT_STATUS: Record<ContactStatus, { label: string; tone: "good" | "bad" | "calm" }> = {
-  rejected: { label: "PrePing abgelehnt", tone: "bad" }, none: { label: "Ohne Rückmeldung", tone: "calm" }, open: { label: "Offen", tone: "calm" },
+  rejected: { label: "Vorab abgelehnt", tone: "bad" }, none: { label: "Ohne Rückmeldung", tone: "calm" }, open: { label: "Offen", tone: "calm" },
   confirmed: { label: "Bestätigt", tone: "good" }, paid: { label: "Ausgezahlt", tone: "good" }, cancelled: { label: "Storniert", tone: "bad" }, pending: { label: "Ausstehend", tone: "calm" },
 };
 export const CONTACT_FILTERS: Array<{ key: "all" | ContactStatus; label: string }> = [
   { key: "all", label: "Alle" }, { key: "confirmed", label: "Nur bestätigt" }, { key: "paid", label: "Nur ausgezahlt" }, { key: "cancelled", label: "Nur storniert" },
-  { key: "open", label: "Nur offen" }, { key: "none", label: "Ohne Rückmeldung" }, { key: "rejected", label: "Nur PrePing abgelehnt" },
+  { key: "open", label: "Nur offen" }, { key: "none", label: "Ohne Rückmeldung" }, { key: "rejected", label: "Nur vorab abgelehnt" },
 ];
 
 export type ReportCounts = {
