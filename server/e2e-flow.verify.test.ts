@@ -7448,4 +7448,16 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await owner.leadops.updateMembership({ membershipId: buyer.membershipId, status: "deaktiviert" } as never).catch(() => undefined);
     }
   }, 120000);
+
+  it("v394. Gespräche: in der Bestenliste gelöschte Agenten stehen nicht mehr in der Agenten-Auswahl – die Gespräche zählen weiter; zurückholen bringt sie wieder", async () => {
+    const before = await owner.leadops.callStatistics({}); const victim = before.byAgent[0]; expect(victim).toBeTruthy();
+    await owner.leadops.hideAgent({ name: victim.name.toUpperCase() }); // andere Schreibweise – derselbe Agent
+    try {
+      const after = await owner.leadops.callStatistics({});
+      expect(after.byAgent.map((agent) => agent.name)).not.toContain(victim.name); expect(after.byAgent).toHaveLength(before.byAgent.length - 1);
+      expect(after.total).toBe(before.total); expect(after.approved).toBe(before.approved); // die Gespräche bleiben in den Zahlen
+      expect((await owner.leadops.callStatistics({ agentName: victim.name })).total).toBe(victim.total); // gezielt gefiltert zählen sie weiter
+    } finally { await owner.leadops.restoreAgent({ name: victim.name.toUpperCase() }); }
+    expect((await owner.leadops.callStatistics({})).byAgent.map((agent) => agent.name)).toContain(victim.name);
+  }, 30000);
 });

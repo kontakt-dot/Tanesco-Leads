@@ -21,7 +21,7 @@ import { batchCategoryIds, convertRawContact, normalizeRawPhone } from "./raw-da
 import { CONTACT_MAPPING, dialerInfo, extractDialerContact, matchDialerCategory, mergeDialerData, type DialerContact } from "../shared/dialer-contact";
 import { invokeLLM } from "./_core/llm";
 import { cleanSpokenContact, contactFromTranscript, contactParts, EMPTY_INTAKE, intakeVerdict, payloadFieldNames, withSpokenContact, type IntakeCounts, type SpokenContact } from "../shared/dialer-intake";
-import { berlinDay } from "../shared/agent-ranking";
+import { berlinDay, hiddenAgentKeys } from "../shared/agent-ranking";
 import { noteAfterEvaluation } from "./call-notes";
 import { decryptIntegrationSecret, encryptIntegrationSecret } from "./integration-secrets";
 import { triggerLeadAutomations, type Db } from "./lead-pipeline";
@@ -1610,7 +1610,8 @@ export async function callStatistics(db: Db, tenantId: number, filter: CallPerio
   const zeroScores = sql<unknown>`case when ${callRecords.score} = 0 then ${callRecords.criteriaScores} else null end`;
   const rows = await db.select({ id: callRecords.id, status: callRecords.status, decision: callRecords.decision, verdict: callRecords.verdict, score: callRecords.score, criteriaScores: zeroScores, agentName: callRecords.agentName, startedAt: callRecords.startedAt, durationSeconds: callRecords.durationSeconds }).from(callRecords).where(and(...conditions));
   const asList = (value: unknown): unknown[] | null => { if (Array.isArray(value)) return value; if (typeof value !== "string" || !value) return null; try { const parsed: unknown = JSON.parse(value); return Array.isArray(parsed) ? parsed : null; } catch { return null; } };
-  return summarizeCalls(rows.map(({ criteriaScores, ...row }) => { const scores = asList(criteriaScores); return { ...row, unscored: row.status === "bewertet" && Boolean(scores?.length) && criteriaUnscored({ score: row.score, criteriaScores: scores }) }; }), { agentName: filter.agentName ?? null }); // ohne Kriterien-Punkte (werden nachgeholt) nicht als 0 in den Schnitt
+  const hidden = await import("./agent-hidden").then(({ hiddenAgents }) => hiddenAgents(db, tenantId)).catch(() => []); // in der Bestenliste gelöschte Agenten stehen nicht in der Auswahl (v394)
+  return summarizeCalls(rows.map(({ criteriaScores, ...row }) => { const scores = asList(criteriaScores); return { ...row, unscored: row.status === "bewertet" && Boolean(scores?.length) && criteriaUnscored({ score: row.score, criteriaScores: scores }) }; }), { agentName: filter.agentName ?? null, hiddenAgents: hiddenAgentKeys(hidden) }); // ohne Kriterien-Punkte (werden nachgeholt) nicht als 0 in den Schnitt
 }
 
 /** Lead-Kategorien, die in Gesprächen vorkommen (für den Filter) – mit Anzahl. */

@@ -66,13 +66,11 @@ describe("Version 392", () => {
     expect(Array.from(form.querySelectorAll("select")[0].options).map((option) => option.value)).toEqual(["vertriebler", "admin"]);
   }, 40_000);
 
-  it("roter Kopf in jedem Menü – nur die Automatisierung behält ihren", async () => {
-    for (const query of ["page=Leads", "page=Kunden", "page=E-Mails", "page=Rechnungen"]) {
+  it("roter Kopf in jedem Menü – seit v394 auch in der Automatisierung", async () => {
+    for (const query of ["page=Leads", "page=Kunden", "page=E-Mails", "page=Rechnungen", "page=Automatisierung"]) {
       cleanup(); const root = await open(query, 1200);
       expect(root.querySelector(".content-area")!.classList.contains("ph-heads"), query).toBe(true);
     }
-    cleanup(); const automation = await open("page=Automatisierung", 1200);
-    expect(automation.querySelector(".content-area")!.classList.contains("ph-heads")).toBe(false);
   }, 60_000);
 
   it("E-Mails: Kacheln im Kopf filtern das Protokoll, die Suche findet Empfänger, die Willkommensmail ist standardmäßig aus", async () => {

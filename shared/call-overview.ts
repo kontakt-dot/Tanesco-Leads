@@ -5,6 +5,7 @@
  * wer wie viele Gespräche geführt hat. Der Agent-Filter gilt für Zahlen und Verlauf – die Liste der Agenten zeigt immer alle,
  * damit man zwischen ihnen wechseln kann.
  */
+import { nameKey } from "./agent-ranking";
 import { CALL_QUICK_PERIODS, type CallOpenMode, type CallPeriodKey, type CallSpan } from "./call-period";
 export { CALL_MORE_PERIODS, CALL_OPEN_MODES, shiftDay, type CallOpenMode, type CallPeriodKey } from "./call-period";
 export type Mood = "gruen" | "gelb" | "rot" | "offen";
@@ -35,7 +36,8 @@ export const TIMELINE_LIMIT = 240;
 export const AGENT_LIMIT = 400;
 const timeOf = (value: Date | string | null) => (value ? new Date(value).getTime() : 0);
 
-export function summarizeCalls(all: OverviewRow[], filter: { agentName?: string | null } = {}): CallOverview {
+/** `hiddenAgents`: Schlüssel (nameKey) der in der Bestenliste gelöschten Agenten – sie fehlen in der Agenten-Auswahl (v394); ihre Gespräche zählen weiter. */
+export function summarizeCalls(all: OverviewRow[], filter: { agentName?: string | null; hiddenAgents?: ReadonlySet<string> } = {}): CallOverview {
   const rows = filter.agentName ? all.filter((row) => row.agentName === filter.agentName) : all;
   let approved = 0; let review = 0; let rejected = 0; let evaluated = 0; let noConsent = 0; let failed = 0; let talkSeconds = 0; let timed = 0; let scoreSum = 0; let scoreCount = 0;
   for (const row of rows) {
@@ -50,6 +52,7 @@ export function summarizeCalls(all: OverviewRow[], filter: { agentName?: string 
   const tallies = new Map<string, AgentTally>();
   for (const row of all) {
     const name = (row.agentName ?? "").trim(); if (!name) continue;
+    if (filter.hiddenAgents?.size && filter.hiddenAgents.has(nameKey(name))) continue; // gelöschter Agent: nicht in der Auswahl
     const tally = tallies.get(name) ?? { name, total: 0, approved: 0, review: 0, rejected: 0, open: 0, talkSeconds: 0 };
     tally.total += 1; if (row.decision === "freigegeben") tally.approved += 1; else if (row.decision === "pruefen") tally.review += 1; else if (row.decision === "zurueckgewiesen") tally.rejected += 1; else tally.open += 1;
     if (typeof row.durationSeconds === "number" && row.durationSeconds > 0) tally.talkSeconds += row.durationSeconds;

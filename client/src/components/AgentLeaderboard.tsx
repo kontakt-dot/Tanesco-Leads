@@ -185,7 +185,7 @@ export default function AgentLeaderboard({ onShowCalls }: { onShowCalls: (agentN
   const fresh = useMemo(() => new Set(cheer?.keys ?? []), [cheer]);
 
   // Agent von Hand löschen und zurückholen: Gelöscht wird nur der Platz in der Bestenliste – die Gespräche bleiben erhalten
-  const utils = trpc.useUtils(); const reload = () => { seen.clear(); setCheer(null); void utils.leadops.dialerAgentReport.invalidate(); }; // ohne alten Stand: Wer zurückkommt, wird nicht als „neue Leads“ gefeiert
+  const utils = trpc.useUtils(); const reload = () => { seen.clear(); setCheer(null); void utils.leadops.dialerAgentReport.invalidate(); void utils.leadops.callStatistics.invalidate(); }; // ohne alten Stand: Wer zurückkommt, wird nicht als „neue Leads“ gefeiert; die Agenten-Auswahl der Gespräche folgt sofort (v394)
   const hide = trpc.leadops.hideAgent.useMutation({ onSuccess: (result) => { toast.success(`${result.name} ist aus der Bestenliste gelöscht. Die Gespräche bleiben erhalten.`); reload(); }, onError: (error) => { toast.error(error.message); } });
   const restore = trpc.leadops.restoreAgent.useMutation({ onSuccess: (result) => { toast.success(`${result.name} steht wieder in der Bestenliste.`); reload(); }, onError: (error) => { toast.error(error.message); } });
   const removeAgent = async (agent: Agent) => { if (await confirmAction(`${agent.name} aus der Bestenliste löschen? Die Gespräche bleiben erhalten. Unter „Gelöschte Agenten“ kannst du den Agenten jederzeit zurückholen.`, { confirmLabel: "Löschen", danger: true })) hide.mutate({ name: agent.name }); };

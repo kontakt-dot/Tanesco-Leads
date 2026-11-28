@@ -24,8 +24,8 @@ describe("Köpfe aller Menüs im Stil der Käufer-Seite", () => {
     expect(block).toMatch(/\.ph-heads \.page-intro\{[^}]*background:var\(--ph-bg\);color:#ffffff/);
     expect(block).toContain('html:not(.dark) .ph-heads .page-intro h1,html.dark .ph-heads .page-intro h1{color:#ffffff!important');
   });
-  it("gilt in jedem Menü außer der Automatisierung – und im Kundenbereich", () => {
-    expect(shell).toContain('className={`content-area ${page === "Vertriebspipeline" ? "is-wide" : ""} ${page === "Automatisierung" ? "" : "ph-heads"}`} data-page={page}');
+  it("gilt in jedem Menü – seit v394 auch in der Automatisierung (nur ihr Kopf) – und im Kundenbereich", () => {
+    expect(shell).toContain('className={`content-area ${page === "Vertriebspipeline" ? "is-wide" : ""} ph-heads`} data-page={page}');
     expect(read("../client/src/components/CustomerWorkspace.tsx")).toContain('<div className="content-area ph-heads" data-page={page}>');
   });
   it("Rot nur im hellen Design, Lila nur im dunklen; keine zartrosa Flächen", () => {

@@ -140,7 +140,7 @@ export function OrderOverview({ categories }: OrderOverviewProps) {
           <dl className="order-card-facts">
             <div><dt>Preis</dt><dd><b>{formatMoney(Number(order.unitPrice))}</b> je Lead</dd></div>
             <div><dt>Wert</dt><dd title={orderValue !== null ? "Wert der gelieferten Leads von dem der ganzen Bestellung" : "Wert der gelieferten Leads"}>{formatMoney(value)}{orderValue !== null && <> von {formatMoney(orderValue)}</>}</dd></div>
-            <div><dt>Lieferkette</dt><dd title={short.title}><a className="order-card-route" href={orderChainLink(order.id)}>{short.text}</a></dd></div>
+            <div className="is-route"><dt>Lieferkette</dt><dd title={short.title}><a className="order-card-route" href={orderChainLink(order.id)}>{short.text}</a></dd></div>
           </dl>
           <footer className="order-card-foot">{statusSelect}<div className="order-card-actions"><Button size="sm" variant="ghost" className="order-edit" asChild><a href={orderEditLink(order.id)}><Pencil /> Bearbeiten</a></Button><Button size="sm" variant="ghost" className="order-delete" aria-label={`Bestellung ${order.orderNumber} löschen`} title="Löschen" disabled={deleteOrder.isPending} onClick={remove}><Trash2 /></Button></div></footer>
         </article>; }

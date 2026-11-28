@@ -3777,13 +3777,11 @@ html.dark .db .db-filterbar [aria-label="Kategorie"] button.active[style]{backgr
 /* Sparten-Zeile im Dashboard: läuft rechts weich aus, wenn sie weiterrollt */
 .db .db-filterbar [aria-label="Kategorie"]{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 36px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 36px),transparent);padding-right:36px}
 
-/* Leads-Tabelle (v392): Kategorie ohne Kürzel – Emoji und Name in der Farbe der Kategorie (hell etwas dunkler, dunkel etwas heller: gut lesbar).
-   Ein Klick auf die Zeile wählt sie aus; gewählte Zeilen tragen zart die Farbe ihrer Kategorie, links der Streifen in voller Farbe. */
+/* Leads-Tabelle (v392): Kategorie ohne Kürzel – Emoji und ausgeschriebener Name. Seit v394 steht der Name wieder in Schriftfarbe (hell: schwarz),
+   nicht in der Farbe der Kategorie. Ein Klick auf die Zeile wählt sie aus; gewählte Zeilen tragen zart die Farbe ihrer Kategorie. */
 .lt-cat.is-colored{gap:7px}
 .lt-cat.is-colored .lt-cat-emoji{margin-right:0}
-.lt-cat.is-colored .lt-cat-name{font-weight:650}
-html:not(.dark) .lt-cat.is-colored .lt-cat-name{color:color-mix(in srgb,var(--cat) 78%,#000)!important}
-html.dark .lt-cat.is-colored .lt-cat-name{color:color-mix(in srgb,var(--cat) 62%,#fff)!important}
+.lt-cat.is-colored .lt-cat-name{font-weight:600;color:var(--lt-ink)!important}
 @media (hover:hover) and (pointer:fine){.lt-row:not(.lt-skeleton){cursor:pointer}}
 html:not(.dark) .lt-row.is-selected,html:not(.dark) .live-leads-workspace .lt-row.is-selected{background:color-mix(in srgb,var(--cat) 7%,#fff)!important}
 html:not(.dark) .lt-row.is-selected:hover,html:not(.dark) .live-leads-workspace .lt-row.is-selected:hover{background:color-mix(in srgb,var(--cat) 10%,#fff)!important}
@@ -4332,4 +4330,48 @@ html.dark .iv-paper{box-shadow:0 0 0 1px rgba(255,255,255,.08),0 30px 60px -30px
   .iv-list-table .iv-number{min-width:0}
   .iv-list-table td:nth-child(4) .em-when{display:flex;flex-wrap:wrap;gap:0 6px;align-items:baseline}
   .iv-list-table td:nth-child(4) .em-when b::before{content:"fällig ";font-weight:500;color:var(--lt-muted)}
+}
+
+/* ───────── Version 394: Bestellkarte rechts nicht mehr abgeschnitten, Felder der Lead-Kategorie mit Luft rechts, Gespräche-Filter kompakt ───────── */
+/* Bestellkarte: Die Spalte der Angaben darf schrumpfen (vorher drückte die lange Lieferkette alles nach rechts aus der Karte); die Lieferkette bricht auf zwei Zeilen um */
+.order-card-facts{grid-template-columns:minmax(0,1fr)}
+.order-card-facts>div{min-width:0}
+.order-card-facts .is-route{align-items:flex-start;padding:9px 0}
+.order-card-facts .is-route dt{padding-top:1px}
+.order-card-facts .is-route dd{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere;line-height:1.4}
+/* Lead-Kategorien → Felder: Text darf umbrechen, die Aktionen stehen kompakt mit Abstand zum Rand – die Tonne ist ganz zu sehen */
+.pv-category-workspace .table-wrap table.lc-fields-table{width:100%;min-width:0}
+.pv-category-workspace .table-wrap table.lc-fields-table td{white-space:normal;vertical-align:middle}
+.pv-category-workspace .table-wrap table.lc-fields-table th{white-space:normal;vertical-align:bottom;line-height:1.35}
+.pv-category-workspace .table-wrap table.lc-fields-table th:first-child,.pv-category-workspace .table-wrap table.lc-fields-table td:first-child{width:40px}
+.pv-category-workspace .table-wrap table.lc-fields-table th:last-child,.pv-category-workspace .table-wrap table.lc-fields-table td:last-child{width:1%;padding-right:20px;white-space:nowrap}
+.pv-category-workspace .table-wrap table.lc-fields-table td code{overflow-wrap:anywhere}
+.lc-field-actions{display:flex;align-items:center;justify-content:flex-end;gap:2px}
+.lc-field-actions [data-slot="button"]{width:30px;height:30px}
+.lc-field-actions .lc-field-delete{position:relative;margin-left:9px}
+.lc-field-actions .lc-field-delete::before{content:"";position:absolute;left:-7px;top:7px;bottom:7px;width:1px;background:var(--lt-line,rgba(148,163,184,.25))}
+/* Gespräche: Filter kompakt in einer ruhigen Fläche – oben Suche und Zeitraum, darunter die Ergebnis-Zähler mit der Summe, dann Kampagne, Agent,
+   Lead-Kategorie und rechts die Werkzeuge. Die Beschriftungen bleiben für Vorleser im Text; sichtbar steht nur noch „Kampagne“. */
+.cq-list-panel .gq-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;margin:14px 16px 8px;padding:12px 14px;border:1px solid var(--gl-line);border-radius:16px;background:var(--gl-softer)}
+html:not(.dark) .cq-list-panel .gq-toolbar{background:#f8f9fb}
+.cq-list-panel .gq-toolbar .gq-label{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.cq-list-panel .gq-search-row{flex:1 1 360px;gap:8px 10px}
+.cq-list-panel .gq-search{max-width:none;height:36px;background:var(--gl-card)}
+.cq-list-panel .gq-period-row{flex:0 0 auto}
+.cq-list-panel .gq-periods button{height:28px;padding:0 12px}
+html:not(.dark) .cq-list-panel .gq-periods button:not(.active):hover{background:#f2f4f7;color:var(--gl-ink)}
+.cq-list-panel .gq-tally-row{flex:1 1 100%;padding-bottom:10px;border-bottom:1px solid var(--gl-line)}
+.cq-list-panel .gq-tally-item{height:32px}
+.cq-list-panel .cq-campaign-row{flex:0 1 auto;gap:8px}
+.cq-list-panel .cq-campaign-row .gq-label{position:static;width:auto;height:auto;margin:0 2px 0 0;overflow:visible;clip:auto;font-size:11.5px;font-weight:650;color:var(--gl-faint)}
+.cq-list-panel .gq-agent-row{flex:1 1 420px;gap:8px 10px}
+.cq-list-panel .gq-agents{flex:0 0 auto}
+.cq-list-panel .gq-agent-row .gq-category{order:1}
+.cq-list-panel .gq-agent-row .gq-tools{order:2}
+.cq-list-panel .gq-pick-button{height:34px}
+.cq-list-panel .gq-category select{height:34px;min-width:176px;border-radius:11px}
+@media (max-width:760px){
+  .cq-list-panel .gq-toolbar{margin:10px 10px 6px;padding:10px}
+  .cq-list-panel .gq-search-row,.cq-list-panel .gq-period-row,.cq-list-panel .cq-campaign-row,.cq-list-panel .gq-agent-row{flex:1 1 100%}
+  .cq-list-panel .cq-campaign-row .gq-label{width:100%}
 }
