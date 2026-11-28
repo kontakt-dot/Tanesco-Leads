@@ -1226,7 +1226,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     // Kundenbereich („MEIN BEREICH“): Zugang, sichtbare Seiten laut Tab „Ansicht“, Kennzahlen, eigene Leads/Bestellungen/Anbindung
     const access = await buyer.leadops.customerAccess();
     expect(access).toMatchObject({ membershipId, partnerType: "käufer", company: "Kundin Solar GmbH" });
-    expect(access.pages).toEqual(["Dashboard", "Leads", "Bestellungen", "Reklamationen", "Integrationen", "Support", "Einstellungen"]);
+    expect(access.pages).toEqual(["Dashboard", "Leads", "Bestellungen", "Rechnungen", "Reklamationen", "Integrationen", "Support", "Einstellungen"]); // v393: Käufer sehen ihre Rechnungen
     await owner.leadops.updateMemberVisibility({ membershipId, visibleAreas: ["Bestellungen", "Support"], visibleCategoryIds: null });
     expect((await buyer.leadops.customerAccess()).pages).toEqual(["Dashboard", "Leads", "Bestellungen", "Support", "Einstellungen"]);
     const home = await buyer.leadops.customerDashboard();
@@ -7283,4 +7283,169 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       for (const who of [buyer, neighbour, admin]) await owner.leadops.updateMembership({ membershipId: who.membershipId, status: "deaktiviert" } as never).catch(() => undefined);
     }
   }, 90000);
+
+  it("v393. Rechnungen: Abrechnungslauf (jeder Lead einmal), Pflichtangaben, fortlaufende Nummern auch gleichzeitig ohne Lücke, Zahlungen, Storno gibt die Leads frei, Gutschrift für Reklamierte, Kundenbereich und Rechte – lexoffice: Schlüssel geprüft und verschlüsselt, Kunde und Beleg, Zahlungen zurück, Storno als Gutschrift, PDF, Fehler in Klartext", async () => {
+    const { leads: leadsTable, leadDeliveries: deliveriesTable, orders: ordersTable, orderOperationalConfigs: configsTable, invoices: invoicesTable, invoiceItems: itemsTable, invoicePayments: paymentsTable, invoiceEvents: eventsTable, tenantSettings: settingsTable, memberOperationalSettings: memberSettingsTable, users: usersTable } = await import("../drizzle/schema");
+    const { berlinParts, formatInvoiceNumber, lastMonthPeriod, monthPeriod, nextInvoiceSequence } = await import("../shared/invoices");
+    const tenantId = S.tenantId as number; const stamp = Date.now().toString(36).slice(-6); const company = `V393 Sonnendach ${stamp}`;
+    const created = await owner.leadops.createMember({ firstName: "Rita", lastName: "Rechnung", company, email: `v393-kaeufer-${stamp}@kunde.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
+    const buyer = { membershipId: created.membershipId, userId: (await owner.leadops.getMemberDetail({ membershipId: created.membershipId })).user.id };
+    await db.update(usersTable).set({ billingStreet: "Sonnenweg 3", billingPostalCode: "50667", billingCity: "Köln", billingCountry: "DE" }).where(eq(usersTable.id, buyer.userId));
+    const buyerCaller = appRouter.createCaller({ user: { id: buyer.userId } } as never);
+    const leadRows = await db.select({ id: leadsTable.id }).from(leadsTable).where(eq(leadsTable.tenantId, tenantId)).limit(8); expect(leadRows.length).toBe(8); const [l1, l2, l3, l4, l5, l6, l7] = leadRows.map((row) => row.id);
+    const insertId = (result: unknown) => Number((result as Array<{ insertId?: number }>)[0]?.insertId);
+    const last = lastMonthPeriod(new Date()); const today = berlinParts(new Date()); const current = monthPeriod(today.year, today.month);
+    const inLast = (day: number) => new Date(last.start.getTime() + day * 86_400_000 + 3_600_000);
+    const order = insertId(await db.insert(ordersTable).values({ tenantId, orderNumber: `V393-${stamp}`, name: "V393 Rechnung", buyerName: company, categoryId: S.pv.id as number, quantity: null, unitPrice: "45.00", status: "aktiv" }));
+    await db.insert(configsTable).values({ tenantId, orderId: order, buyerUserId: buyer.userId, syncKey: `v393-${stamp}`, active: true });
+    const delivery = (leadId: number, values: { orderId?: number | null; unitPrice: string; result: "angenommen" | "abgelehnt" | "reklamiert"; at: Date }) => ({ tenantId, leadId, orderId: values.orderId ?? null, stopId: null, chainId: null, buyerName: company, unitPrice: values.unitPrice, result: values.result, occurredAt: values.at });
+    await db.insert(deliveriesTable).values([
+      delivery(l1, { orderId: order, unitPrice: "45.00", result: "angenommen", at: inLast(1) }), delivery(l2, { orderId: order, unitPrice: "45.00", result: "angenommen", at: inLast(2) }), delivery(l3, { orderId: order, unitPrice: "45.00", result: "angenommen", at: inLast(3) }),
+      delivery(l1, { orderId: order, unitPrice: "45.00", result: "angenommen", at: inLast(4) }), // derselbe Lead noch einmal – nicht doppelt berechnet
+      delivery(l4, { unitPrice: "39.00", result: "angenommen", at: inLast(5) }), // direkt ohne Bestellung („Ausliefern → An wen?“)
+      delivery(l5, { orderId: order, unitPrice: "45.00", result: "abgelehnt", at: inLast(6) }), // abgelehnt: kein Geld
+      delivery(l6, { orderId: order, unitPrice: "45.00", result: "angenommen", at: new Date(last.start.getTime() - 5 * 86_400_000) }), // vor dem Zeitraum
+    ]);
+    // nachgebautes lexoffice: prüft den Schlüssel bei jeder Anfrage, merkt sich Kontakte und Belege
+    const LEX = "https://lexoffice-e2e.test"; const KEY = `e2e-lexoffice-schluessel-${stamp}-000000000000`;
+    const lex = { requests: [] as Array<{ method: string; path: string; body: any }>, contacts: 0, vouchers: new Map<string, { kind: string; finalized: boolean; number: string; paid: boolean }>(), throttleNext: false, failNext: false };
+    const respond = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+    const lexoffice = async (url: string, init?: RequestInit) => {
+      const parsed = new URL(url); const method = init?.method ?? "GET"; const body = typeof init?.body === "string" ? JSON.parse(init.body) : null; lex.requests.push({ method, path: `${parsed.pathname}${parsed.search}`, body });
+      if (new Headers(init?.headers).get("authorization") !== `Bearer ${KEY}`) return respond(401, { message: "Unauthorized" });
+      if (lex.throttleNext) { lex.throttleNext = false; return respond(429, { message: "Too Many Requests" }); }
+      const path = parsed.pathname;
+      if (path === "/v1/profile") return respond(200, { organizationId: "org-1", companyName: "Sonnendach Buchhaltung", taxType: "net", smallBusiness: false });
+      if (path === "/v1/contacts") { if (method === "GET") return respond(200, { content: [], totalElements: 0 }); lex.contacts += 1; return respond(200, { id: `kontakt-${lex.contacts}`, version: 0 }); }
+      const create = path.match(/^\/v1\/(invoices|credit-notes)$/);
+      if (create && method === "POST") { if (lex.failNext) { lex.failNext = false; return respond(400, { IssueList: [{ i18nKey: "missing_entity", source: "voucherDate" }] }); } const credit = create[1] === "credit-notes"; const id = `${credit ? "lex-gs" : "lex-re"}-${lex.vouchers.size + 1}`; const finalized = parsed.searchParams.get("finalize") === "true"; lex.vouchers.set(id, { kind: create[1], finalized, number: finalized ? `${credit ? "GS" : "RE"}${String(lex.vouchers.size + 1).padStart(4, "0")}` : "", paid: false }); return respond(200, { id, version: 0 }); }
+      const one = path.match(/^\/v1\/(invoices|credit-notes)\/([^/]+)(\/file)?$/);
+      if (one && method === "GET") { const voucher = lex.vouchers.get(one[2]); if (!voucher) return respond(404, {}); if (one[3]) return voucher.finalized ? new Response(new Uint8Array([37, 80, 68, 70, 45, 49, 46, 52]), { status: 200, headers: { "content-type": "application/pdf" } }) : respond(409, {}); return respond(200, { id: one[2], voucherNumber: voucher.number || undefined, voucherStatus: voucher.paid ? "paid" : voucher.finalized ? "open" : "draft" }); }
+      const payment = path.match(/^\/v1\/payments\/([^/]+)$/);
+      if (payment) { const voucher = lex.vouchers.get(payment[1]); if (!voucher) return respond(404, {}); return respond(200, voucher.paid ? { openAmount: 0, paymentStatus: "balanced", voucherStatus: "paid", paidDate: "2026-11-27T10:00:00.000+01:00" } : { openAmount: 100, paymentStatus: "openRevenue", voucherStatus: "open" }); }
+      return respond(404, {});
+    };
+    const env = { url: process.env.LEXOFFICE_API_URL, gap: process.env.LEXOFFICE_MIN_GAP_MS, retry: process.env.LEXOFFICE_RETRY_MS };
+    process.env.LEXOFFICE_API_URL = LEX; process.env.LEXOFFICE_MIN_GAP_MS = "0"; process.env.LEXOFFICE_RETRY_MS = "0";
+    const previousFetch = globalThis.fetch; vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => String(input).startsWith(LEX) ? lexoffice(String(input), init) : previousFetch(input, init));
+    const numbers = async () => (await db.select({ n: invoicesTable.invoiceNumber }).from(invoicesTable).where(eq(invoicesTable.tenantId, tenantId))).map((entry) => entry.n);
+    const nextNumber = async () => formatInvoiceNumber("RE", new Date(), nextInvoiceSequence(await numbers(), "RE", new Date()));
+    const seq = (value: string) => Number(value.split("-").at(-1));
+    const manual = async (title: string, price: number, own = true) => (await owner.leadops.saveInvoiceDraft({ membershipId: own ? buyer.membershipId : null, recipientName: own ? "Rita Rechnung" : "Fremd Firma", recipientCompany: own ? company : `V393 Fremd ${stamp}`, recipientStreet: "Sonnenweg 3", recipientPostalCode: "50667", recipientCity: "Köln", recipientCountry: "DE", taxRate: 19, taxMode: "standard", paymentTermsDays: 7, items: [{ title, quantity: 1, unitPrice: price }] })).id;
+    try {
+      // 1. Abrechnungslauf über den letzten Monat
+      const mine = (await owner.leadops.billingPreview({ start: last.start, end: last.end })).rows.find((entry) => entry.membershipId === buyer.membershipId)!;
+      expect(mine).toMatchObject({ leads: 4, credits: 0, net: 174, gross: 207.06, taxMode: "standard", hasAddress: true, prepaid: false });
+      const run = await owner.leadops.runBilling({ start: last.start, end: last.end, membershipIds: [buyer.membershipId] }); expect(run.created).toBe(1); const draftId = run.ids[0];
+      expect((await db.select().from(deliveriesTable).where(eq(deliveriesTable.invoiceId, draftId))).map((entry) => entry.leadId).sort((x, y) => x - y)).toEqual([l1, l2, l3, l4].sort((x, y) => x - y));
+      expect((await owner.leadops.billingPreview({ start: last.start, end: last.end })).rows.find((entry) => entry.membershipId === buyer.membershipId)).toBeUndefined(); // nichts doppelt
+      // 2. ohne Pflichtangaben kein Festschreiben; Prüfungen der Einstellungen
+      await owner.leadops.saveInvoiceSettings({ prefix: "RE", vatRate: 19, profile: { company: "Tanesco Digital", street: "", postalCode: "", city: "", taxNumber: "", vatId: "" } });
+      await expect(owner.leadops.finalizeInvoice({ id: draftId })).rejects.toThrow("Vor dem Festschreiben fehlen deine Angaben als Rechnungssteller: Anschrift, Steuernummer oder USt-IdNr. Du ergänzt sie unter Rechnungen → Einstellungen.");
+      await expect(owner.leadops.saveInvoiceSettings({ prefix: "RE", vatRate: 19, profile: { iban: "DE00 12" } })).rejects.toThrow("Die IBAN sieht nicht richtig aus.");
+      await expect(owner.leadops.saveInvoiceSettings({ prefix: "RE 2", vatRate: 19, profile: {} })).rejects.toThrow(/Kürzel/);
+      const settings = await owner.leadops.saveInvoiceSettings({ prefix: "RE", vatRate: 19, profile: { company: "Tanesco Digital", street: "Beispielstraße 12", postalCode: "10115", city: "Berlin", taxNumber: "12/345/67890", vatId: "DE123456789", iban: "DE02 1203 0000 0000 2020 51", bic: "BYLADEM1001", bankName: "Beispielbank", paymentTermsDays: 14, nextNumber: null } });
+      expect(settings.missing).toEqual([]); expect(settings.profile.iban).toBe("DE02120300000000202051");
+      // 3. Festschreiben: fortlaufende Nummer, fällig nach dem Zahlungsziel, danach unveränderlich
+      const first = await nextNumber(); expect(await owner.leadops.finalizeInvoice({ id: draftId })).toEqual({ invoiceNumber: first, lexoffice: null });
+      const detail = await owner.leadops.invoiceDetail({ id: draftId });
+      expect(detail.invoice).toMatchObject({ invoiceNumber: first, status: "offen", draft: false, amount: 207.06, netAmount: 174, taxAmount: 33.06, recipientCompany: company, recipientCity: "Köln", source: "abrechnungslauf", customerNumber: `#${String(buyer.membershipId).padStart(6, "0")}` });
+      expect(Math.round((new Date(detail.invoice.dueAt!).getTime() - new Date(detail.invoice.invoiceDate!).getTime()) / 86_400_000)).toBe(14);
+      expect(detail.items.map((item) => item.lineNet).reduce((sum, value) => sum + value, 0)).toBe(174); expect(detail.events.map((event) => event.kind)).toEqual(["festgeschrieben", "angelegt"]);
+      await expect(owner.leadops.saveInvoiceDraft({ id: draftId, recipientName: "X", taxRate: 19, taxMode: "standard", paymentTermsDays: 14, items: [{ title: "X", quantity: 1, unitPrice: 1 }] })).rejects.toThrow(/lassen sich nicht mehr ändern/);
+      await expect(owner.leadops.deleteInvoiceDraft({ id: draftId })).rejects.toThrow(/Nur Entwürfe lassen sich löschen/);
+      const pdf = await owner.leadops.invoicePdf({ id: draftId }); expect(pdf.fileName).toBe(`Rechnung_${first}.pdf`); expect(Buffer.from(pdf.base64, "base64").subarray(0, 5).toString()).toBe("%PDF-");
+      // 4. gleichzeitig festgeschrieben: zwei aufeinanderfolgende Nummern – keine doppelt, keine Lücke
+      const a = await manual("Einrichtung", 100); const b = await manual("Beratung", 80);
+      const parallel = await Promise.all([owner.leadops.finalizeInvoice({ id: a }), owner.leadops.finalizeInvoice({ id: b })]);
+      expect(parallel.map((entry) => seq(entry.invoiceNumber)).sort((x, y) => x - y)).toEqual([seq(first) + 1, seq(first) + 2]);
+      // 5. Zahlungen: Teilzahlung, zu viel geht nicht, Rest → bezahlt
+      await owner.leadops.recordInvoicePayment({ invoiceId: draftId, amount: 100, paidAt: new Date(), method: "Überweisung" });
+      expect((await owner.leadops.invoiceDetail({ id: draftId })).invoice).toMatchObject({ status: "teilbezahlt", open: 107.06, paidAmount: 100 });
+      await expect(owner.leadops.recordInvoicePayment({ invoiceId: draftId, amount: 200, paidAt: new Date(), method: "Überweisung" })).rejects.toThrow(/Offen sind nur noch 107,06/);
+      await owner.leadops.recordInvoicePayment({ invoiceId: draftId, amount: 107.06, paidAt: new Date(), method: "Überweisung", note: "Rest" });
+      expect((await owner.leadops.invoiceDetail({ id: draftId })).invoice).toMatchObject({ status: "bezahlt", open: 0, paidAmount: 207.06 });
+      expect((await owner.leadops.invoiceOverview()).invoices.find((entry) => entry.id === draftId)).toMatchObject({ status: "bezahlt", open: 0 });
+      // 6. Kundenbereich: festgeschriebene eigene Rechnungen, keine Entwürfe, keine fremden; Rechnungen sind Sache der Administratoren
+      const ownDraft = await manual("Noch offen", 10); const foreign = await manual("Fremd", 50, false); await owner.leadops.finalizeInvoice({ id: foreign });
+      expect((await buyerCaller.leadops.customerInvoices()).map((entry) => entry.id).sort((x, y) => x - y)).toEqual([draftId, a, b].sort((x, y) => x - y));
+      expect((await buyerCaller.leadops.customerInvoicePdf({ id: a })).fileName).toMatch(/^Rechnung_RE-/);
+      for (const id of [ownDraft, foreign]) await expect(buyerCaller.leadops.customerInvoicePdf({ id })).rejects.toThrow("Rechnung nicht gefunden.");
+      await expect(buyerCaller.leadops.invoiceOverview()).rejects.toThrow(/vorbehalten|nicht zur Verfügung|eingeschränkt/); await expect(buyerCaller.leadops.finalizeInvoice({ id: ownDraft })).rejects.toThrow(/vorbehalten|nicht zur Verfügung|eingeschränkt/);
+      await expect(invitee.leadops.invoiceDetail({ id: draftId })).rejects.toThrow(/vorbehalten|nicht zur Verfügung|eingeschränkt/);
+      // 7. Storno: Stornorechnung mit eigener Nummer und Minusbetrag, die Leads lassen sich neu abrechnen
+      const storno = await owner.leadops.cancelInvoice({ id: draftId, reason: "Testfall" });
+      expect(storno).toMatchObject({ deleted: false, stornoNumber: await (async () => formatInvoiceNumber("RE", new Date(), seq(first) + 4))(), lexoffice: null });
+      const stornoDetail = await owner.leadops.invoiceDetail({ id: storno.stornoId! });
+      expect(stornoDetail.invoice).toMatchObject({ kind: "storno", amount: -207.06, relatedInvoiceId: draftId, status: "bezahlt" }); expect(stornoDetail.invoice.remark).toBe("Grund: Testfall");
+      const original = await owner.leadops.invoiceDetail({ id: draftId }); expect(original.invoice.status).toBe("storniert"); expect(original.events[0].title).toMatch(/^Storniert mit RE-.* – Testfall · bereits gezahlt: 207,06/);
+      expect(await db.select().from(deliveriesTable).where(eq(deliveriesTable.invoiceId, draftId))).toHaveLength(0);
+      await expect(owner.leadops.cancelInvoice({ id: storno.stornoId! })).rejects.toThrow("Eine Stornorechnung lässt sich nicht stornieren.");
+      await expect(owner.leadops.recordInvoicePayment({ invoiceId: draftId, amount: 1, paidAt: new Date(), method: "Überweisung" })).rejects.toThrow("Zahlungen gibt es nur bei festgeschriebenen Rechnungen.");
+      expect((await owner.leadops.billingPreview({ start: last.start, end: last.end })).rows.find((entry) => entry.membershipId === buyer.membershipId)?.leads).toBe(4);
+      // 8. neuer Lauf, eine berechnete Lieferung wird reklamiert → Gutschrift im nächsten Lauf; Entwurf löschen gibt alles frei
+      const second = (await owner.leadops.runBilling({ start: last.start, end: last.end, membershipIds: [buyer.membershipId] })).ids[0]; await owner.leadops.finalizeInvoice({ id: second });
+      await db.update(deliveriesTable).set({ result: "reklamiert" }).where(and(eq(deliveriesTable.invoiceId, second), eq(deliveriesTable.leadId, l2)));
+      await db.insert(deliveriesTable).values(delivery(l7, { orderId: order, unitPrice: "60.00", result: "angenommen", at: new Date(current.start.getTime() + 3_600_000) }));
+      expect((await owner.leadops.billingPreview({ start: current.start, end: current.end })).rows.find((entry) => entry.membershipId === buyer.membershipId)).toMatchObject({ leads: 1, credits: 1, net: 15 });
+      const third = (await owner.leadops.runBilling({ start: current.start, end: current.end, membershipIds: [buyer.membershipId] })).ids[0];
+      expect((await owner.leadops.invoiceDetail({ id: third })).items.map((item) => [item.kind, item.unitPrice])).toEqual([["leistung", 60], ["gutschrift", -45]]);
+      expect((await db.select().from(deliveriesTable).where(eq(deliveriesTable.creditInvoiceId, third))).map((entry) => entry.leadId)).toEqual([l2]);
+      await owner.leadops.deleteInvoiceDraft({ id: third });
+      expect(await db.select().from(deliveriesTable).where(or(eq(deliveriesTable.invoiceId, third), eq(deliveriesTable.creditInvoiceId, third)))).toHaveLength(0);
+      // 9. lexoffice verbinden: falscher oder unvollständiger Schlüssel wird nicht gespeichert; der richtige verschlüsselt – und kommt nie zurück
+      await expect(owner.leadops.saveLexofficeSettings({ apiKey: `falscher-schluessel-${stamp}-0000000000` })).rejects.toThrow(/lehnt den Schlüssel ab/);
+      await expect(owner.leadops.saveLexofficeSettings({ apiKey: "kurz" })).rejects.toThrow(/nicht nach einem lexoffice-Schlüssel/);
+      expect((await db.select({ key: settingsTable.lexofficeApiKey }).from(settingsTable).where(eq(settingsTable.tenantId, tenantId)))[0].key).toBeNull();
+      const status = await owner.leadops.saveLexofficeSettings({ apiKey: KEY, finalize: true });
+      expect(status).toMatchObject({ connected: true, company: "Sonnendach Buchhaltung", finalize: true, autoSync: false }); expect(JSON.stringify(status)).not.toContain(KEY);
+      const stored = (await db.select({ key: settingsTable.lexofficeApiKey }).from(settingsTable).where(eq(settingsTable.tenantId, tenantId)))[0].key!; expect(stored).toBeTruthy(); expect(stored).not.toContain(KEY);
+      const tenantSettingsView = await owner.leadops.getTenantSettings(); expect(JSON.stringify(tenantSettingsView)).not.toContain(KEY); expect(tenantSettingsView.settings).not.toHaveProperty("lexofficeApiKey"); expect(tenantSettingsView.settings).toMatchObject({ lexofficeConnected: true });
+      for (const view of [await owner.leadops.invoiceSettings(), await owner.leadops.invoiceOverview(), await owner.leadops.invoiceDetail({ id: a })]) expect(JSON.stringify(view)).not.toContain(KEY);
+      expect(await owner.leadops.testLexoffice()).toMatchObject({ ok: true, company: "Sonnendach Buchhaltung" });
+      // 10. übertragen: Kunde wird angelegt (einmal), Beleg festgeschrieben mit Kontakt, Steuer und Leistungszeitraum
+      lex.requests = [];
+      const pushed = await owner.leadops.pushInvoiceToLexoffice({ id: second });
+      expect(pushed).toMatchObject({ lexofficeId: "lex-re-1", lexofficeNumber: "RE0001", status: "open", url: "https://app.lexware.de/permalink/invoices/view/lex-re-1" });
+      expect(lex.requests.map((request) => `${request.method} ${request.path.split("?")[0]}`)).toEqual(["GET /v1/contacts", "GET /v1/contacts", "POST /v1/contacts", "POST /v1/invoices", "GET /v1/invoices/lex-re-1"]);
+      const contactBody = lex.requests[2].body; expect(contactBody).toMatchObject({ version: 0, roles: { customer: {} }, company: { name: company }, addresses: { billing: [{ street: "Sonnenweg 3", zip: "50667", city: "Köln", countryCode: "DE" }] } });
+      const voucherRequest = lex.requests[3]; expect(voucherRequest.path).toBe("/v1/invoices?finalize=true");
+      expect(voucherRequest.body).toMatchObject({ address: { contactId: "kontakt-1" }, taxConditions: { taxType: "net" }, totalPrice: { currency: "EUR" }, shippingConditions: { shippingType: "serviceperiod" }, paymentConditions: { paymentTermDuration: 14 } });
+      expect(voucherRequest.body.voucherDate).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}[+-]\d{2}:00$/); expect(voucherRequest.body.lineItems.map((item: { unitPrice: { netAmount: number; taxRatePercentage: number } }) => item.unitPrice)).toContainEqual({ currency: "EUR", netAmount: 45, taxRatePercentage: 19 });
+      expect((await db.select({ contact: memberSettingsTable.lexofficeContactId }).from(memberSettingsTable).where(eq(memberSettingsTable.membershipId, buyer.membershipId)))[0].contact).toBe("kontakt-1");
+      await expect(owner.leadops.pushInvoiceToLexoffice({ id: second })).rejects.toThrow("Diese Rechnung ist schon in lexoffice.");
+      await expect(owner.leadops.pushInvoiceToLexoffice({ id: ownDraft })).rejects.toThrow("Bitte die Rechnung zuerst festschreiben.");
+      // 11. Zahlungen zurück: in lexoffice noch offen → nichts; bezahlt (nach einmal „zu viele Anfragen“) → hier bezahlt
+      expect(await owner.leadops.syncLexoffice({ id: second })).toMatchObject({ paid: 0, cancelled: 0 });
+      lex.vouchers.get("lex-re-1")!.paid = true; lex.throttleNext = true;
+      expect(await owner.leadops.syncLexoffice({ id: second })).toMatchObject({ paid: 1 });
+      const paidBack = await owner.leadops.invoiceDetail({ id: second }); expect(paidBack.invoice).toMatchObject({ status: "bezahlt", open: 0, lexofficeStatus: "paid" }); expect(paidBack.payments[0]).toMatchObject({ method: "lexoffice", source: "lexoffice" });
+      const file = await owner.leadops.lexofficePdf({ id: second }); expect(file.base64).toBe("JVBERi0xLjQ="); expect(file.fileName).toBe("lexoffice_RE0001.pdf");
+      // 12. Storno einer übertragenen Rechnung geht als Gutschrift mit Bezug nach lexoffice; der Kunde wird nicht noch einmal angelegt
+      await owner.leadops.pushInvoiceToLexoffice({ id: a }); expect(lex.contacts).toBe(1);
+      lex.requests = []; const cancelled = await owner.leadops.cancelInvoice({ id: a, reason: null });
+      expect(cancelled.lexoffice).toEqual({ ok: true }); expect(lex.requests[0]).toMatchObject({ method: "POST", path: "/v1/credit-notes?finalize=true&precedingSalesVoucherId=lex-re-2" });
+      expect(lex.requests[0].body).toMatchObject({ title: "Stornorechnung", address: { contactId: "kontakt-1" } }); expect(lex.requests[0].body.lineItems[0].unitPrice.netAmount).toBe(100);
+      expect((await owner.leadops.invoiceDetail({ id: cancelled.stornoId! })).invoice.lexofficeUrl).toMatch(/^https:\/\/app\.lexware\.de\/permalink\/credit-notes\/view\/lex-gs-/);
+      // 13. Fehler in lexoffice: verständlich gespeichert, ohne Schlüssel; automatisch beim Festschreiben; Abgleich aller offenen
+      lex.failNext = true; await expect(owner.leadops.pushInvoiceToLexoffice({ id: b })).rejects.toThrow("lexoffice meldet: voucherDate fehlt");
+      const failed = await owner.leadops.invoiceDetail({ id: b }); expect(failed.invoice.lexofficeError).toBe("lexoffice meldet: voucherDate fehlt"); expect(failed.events[0]).toMatchObject({ kind: "lexoffice_fehler" }); expect(JSON.stringify(failed)).not.toContain(KEY);
+      await owner.leadops.saveLexofficeSettings({ autoSync: true }); const auto = await manual("Automatisch", 30);
+      expect((await owner.leadops.finalizeInvoice({ id: auto })).lexoffice).toEqual({ ok: true }); expect((await owner.leadops.invoiceDetail({ id: auto })).invoice.lexofficeId).toMatch(/^lex-re-/);
+      expect(await owner.leadops.syncLexoffice()).toMatchObject({ failed: 0 }); expect((await db.select({ at: settingsTable.lexofficeLastSyncAt }).from(settingsTable).where(eq(settingsTable.tenantId, tenantId)))[0].at).toBeTruthy();
+      // 14. trennen: Schlüssel weg, Automatik aus
+      expect(await owner.leadops.saveLexofficeSettings({ apiKey: null })).toMatchObject({ connected: false, autoSync: false });
+      expect((await db.select({ key: settingsTable.lexofficeApiKey }).from(settingsTable).where(eq(settingsTable.tenantId, tenantId)))[0].key).toBeNull();
+      await expect(owner.leadops.pushInvoiceToLexoffice({ id: b })).rejects.toThrow(/lexoffice ist nicht verbunden/);
+    } finally {
+      vi.stubGlobal("fetch", previousFetch);
+      for (const [name, value] of [["LEXOFFICE_API_URL", env.url], ["LEXOFFICE_MIN_GAP_MS", env.gap], ["LEXOFFICE_RETRY_MS", env.retry]] as const) { if (value === undefined) delete process.env[name]; else process.env[name] = value; }
+      const mineIds = (await db.select({ id: invoicesTable.id }).from(invoicesTable).where(and(eq(invoicesTable.tenantId, tenantId), or(eq(invoicesTable.membershipId, buyer.membershipId), like(invoicesTable.recipientCompany, `V393 %${stamp}`))))).map((entry) => entry.id);
+      if (mineIds.length) { for (const table of [itemsTable, paymentsTable, eventsTable]) await db.delete(table).where(inArray(table.invoiceId, mineIds)); await db.delete(invoicesTable).where(inArray(invoicesTable.id, mineIds)); }
+      await db.update(settingsTable).set({ lexofficeApiKey: null, lexofficeCompany: null, lexofficeConnectedAt: null, lexofficeAutoSync: false, lexofficeLastError: null }).where(eq(settingsTable.tenantId, tenantId));
+      await db.delete(deliveriesTable).where(and(eq(deliveriesTable.tenantId, tenantId), eq(deliveriesTable.buyerName, company)));
+      await db.delete(configsTable).where(eq(configsTable.orderId, order)); await db.delete(ordersTable).where(eq(ordersTable.id, order));
+      await owner.leadops.updateMembership({ membershipId: buyer.membershipId, status: "deaktiviert" } as never).catch(() => undefined);
+    }
+  }, 120000);
 });

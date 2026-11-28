@@ -14,13 +14,14 @@ const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf
 describe("Sichtbare Bereiche: genau die Seiten des Kundenbereichs", () => {
   it("die Liste deckt sich mit den Seiten, die ein Kunde wirklich sieht – nichts aus der alten Vorlage", () => {
     expect(CUSTOMER_AREAS.map((area) => area.key)).toEqual([...CUSTOMER_PAGES]);
-    expect(CHOOSABLE_AREAS).toEqual(["Bestellungen", "Reklamationen", "Lead-Import", "Integrationen", "Support"]);
+    expect(CHOOSABLE_AREAS).toEqual(["Bestellungen", "Rechnungen", "Reklamationen", "Lead-Import", "Integrationen", "Support"]); // v393: Rechnungen (nur Käufer)
     expect(BUYER_AREAS).toEqual(CHOOSABLE_AREAS);
     for (const old of ["Angebote", "Shop", "Marktplatz", "Guthaben", "Pipeline", "Käufe", "E-Mails", "Team", "App-Download-Logos"]) expect(CUSTOMER_AREAS.map((area) => area.key)).not.toContain(old);
     expect(CUSTOMER_AREAS.filter((area) => area.always).map((area) => area.key)).toEqual(["Dashboard", "Leads", "Einstellungen"]);
   });
   it("was man abhakt, steht wirklich in der Seitenleiste des Kunden – Dashboard, Leads und Einstellungen immer, Lead-Import nur bei Lieferanten", () => {
-    expect(visibleCustomerPages(null, "käufer")).toEqual(["Dashboard", "Leads", "Bestellungen", "Reklamationen", "Integrationen", "Support", "Einstellungen"]);
+    expect(visibleCustomerPages(null, "käufer")).toEqual(["Dashboard", "Leads", "Bestellungen", "Rechnungen", "Reklamationen", "Integrationen", "Support", "Einstellungen"]);
+    expect(visibleCustomerPages(null, "lieferant")).not.toContain("Rechnungen"); // Rechnungen nur bei Käufern (v393)
     expect(visibleCustomerPages(["Support"], "käufer")).toEqual(["Dashboard", "Leads", "Support", "Einstellungen"]);
     expect(visibleCustomerPages([], "lieferant")).toEqual(["Dashboard", "Leads", "Einstellungen"]);
     expect(visibleCustomerPages(["Lead-Import"], "lieferant")).toEqual(["Dashboard", "Leads", "Lead-Import", "Einstellungen"]);
@@ -29,7 +30,7 @@ describe("Sichtbare Bereiche: genau die Seiten des Kundenbereichs", () => {
   });
   it("Reiter „Ansicht“: Liste aus shared/customer-areas, „immer sichtbar“ gesperrt, Lead-Import nur bei Lieferanten; sichtbare Kategorien wirken auf „Integrationen“", () => {
     const detail = read("../client/src/components/MemberDetail.tsx");
-    expect(detail).toContain('const shown = CUSTOMER_AREAS.filter((area) => !area.onlySupplier || supplier);');
+    expect(detail).toContain('const shown = CUSTOMER_AREAS.filter((area) => (!area.onlySupplier || supplier) && (!area.onlyBuyer || !supplier));'); // v393: Rechnungen nur bei Käufern
     expect(detail).toContain('<input type="checkbox" checked={on} disabled={area.always}');
     expect(detail).toContain("Dashboard, Leads und Einstellungen sieht er immer");
     expect(detail).not.toContain("Voreinstellung des Tenants");

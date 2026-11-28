@@ -130,7 +130,7 @@ function BalanceCard({ membershipId, balance, onDone }: { membershipId: number; 
 function ProfileTab({ data, onDone }: { data: Detail; onDone: () => void }) {
   const { user, membership, settings } = data;
   const kind = membership.role === "admin" || membership.role === "inhaber" ? "admin" : membership.role === "vertrieb" && membership.partnerType === "intern" ? "vertriebler" : "benutzer";
-  const [form, setForm] = useState({ salutation: user.salutation ?? "", firstName: user.firstName ?? (user.name ?? "").split(" ")[0] ?? "", lastName: user.lastName ?? (user.name ?? "").split(" ").slice(1).join(" "), company: user.company ?? "", phone: user.phone ?? "", billingStreet: user.billingStreet ?? "", billingPostalCode: user.billingPostalCode ?? "", billingCity: user.billingCity ?? "", billingCountry: user.billingCountry ?? "DE", kind: kind as "benutzer" | "admin" | "vertriebler", active: membership.status === "aktiv", duplicateProtection: settings.duplicateProtection, inboundPrePing: settings.inboundPrePing });
+  const [form, setForm] = useState({ salutation: user.salutation ?? "", firstName: user.firstName ?? (user.name ?? "").split(" ")[0] ?? "", lastName: user.lastName ?? (user.name ?? "").split(" ").slice(1).join(" "), company: user.company ?? "", phone: user.phone ?? "", billingStreet: user.billingStreet ?? "", billingPostalCode: user.billingPostalCode ?? "", billingCity: user.billingCity ?? "", billingCountry: user.billingCountry ?? "DE", billingVatId: (user as { billingVatId?: string | null }).billingVatId ?? "", kind: kind as "benutzer" | "admin" | "vertriebler", active: membership.status === "aktiv", duplicateProtection: settings.duplicateProtection, inboundPrePing: settings.inboundPrePing });
   const set = (key: keyof typeof form) => (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setForm((current) => ({ ...current, [key]: event.target.value }));
   const save = trpc.leadops.updateMemberProfile.useMutation({ onSuccess: () => { toast.success("Stammdaten gespeichert."); onDone(); }, onError: (error) => toast.error(error.message) });
   const [passwordOpen, setPasswordOpen] = useState(false);
@@ -154,7 +154,8 @@ function ProfileTab({ data, onDone }: { data: Detail; onDone: () => void }) {
         <label className="text-xs text-slate-300 md-wide">Straße + Hausnummer<Input value={form.billingStreet} onChange={set("billingStreet")} /></label>
         <label className="text-xs text-slate-300">PLZ<Input value={form.billingPostalCode} onChange={set("billingPostalCode")} /></label>
         <label className="text-xs text-slate-300">Stadt<Input value={form.billingCity} onChange={set("billingCity")} /></label>
-        <label className="text-xs text-slate-300">Land<select className={field} value={form.billingCountry} onChange={set("billingCountry")}>{["DE", "AT", "CH", "US", "CA", "AU", "TR"].map((code) => <option key={code} value={code}>{code}</option>)}</select></label>
+        <label className="text-xs text-slate-300">Land<select className={field} value={form.billingCountry} onChange={set("billingCountry")}>{["DE", "AT", "CH", "NL", "BE", "LU", "FR", "IT", "ES", "PL", "DK", "US", "CA", "AU", "TR"].map((code) => <option key={code} value={code}>{code}</option>)}</select></label>
+        <label className="text-xs text-slate-300">USt-IdNr.<Input value={form.billingVatId} onChange={set("billingVatId")} placeholder="z. B. ATU12345678" /><span className="mt-1 block text-[11px] text-slate-500">Bei Kunden in einem anderen EU-Land: Rechnung ohne deutsche Umsatzsteuer (Reverse Charge).</span></label>
       </div>
     </section>
     <section className="surface-panel operations-panel md-card" aria-label="Zugang und Schutz">
@@ -168,7 +169,7 @@ function ProfileTab({ data, onDone }: { data: Detail; onDone: () => void }) {
         {supplies ? <Toggle checked={form.inboundPrePing} onChange={(value) => setForm((current) => ({ ...current, inboundPrePing: value }))} label="Eingehendes PrePing" hint="Wenn aus, ist dieser Lieferant vom eingehenden PrePing ausgenommen — seine doppelten Importe werden NICHT mit 409 abgelehnt. Standard: an." /> : null}
       </div>
     </section>
-    <div className="md-savebar"><Button variant="outline" size="sm" onClick={() => setPasswordOpen(true)}>Passwort neu setzen</Button><Button className="flux-button" onClick={() => save.mutate({ membershipId: membership.id, ...form, salutation: form.salutation || null, company: form.company || null, phone: form.phone || null, billingStreet: form.billingStreet || null, billingPostalCode: form.billingPostalCode || null, billingCity: form.billingCity || null, billingCountry: form.billingCountry || null })} disabled={save.isPending}>Speichern</Button></div>
+    <div className="md-savebar"><Button variant="outline" size="sm" onClick={() => setPasswordOpen(true)}>Passwort neu setzen</Button><Button className="flux-button" onClick={() => save.mutate({ membershipId: membership.id, ...form, salutation: form.salutation || null, company: form.company || null, phone: form.phone || null, billingStreet: form.billingStreet || null, billingPostalCode: form.billingPostalCode || null, billingCity: form.billingCity || null, billingCountry: form.billingCountry || null, billingVatId: form.billingVatId.trim() || null })} disabled={save.isPending}>Speichern</Button></div>
     {passwordOpen && <PasswordDialogInline membershipId={membership.id} onClose={() => setPasswordOpen(false)} />}
   </div>;
 }
@@ -321,7 +322,7 @@ function VisibilityTab({ data, onDone }: { data: Detail; onDone: () => void }) {
   const toggleArea = (area: string) => setAreas((current) => { const base = current ?? [...CHOOSABLE_AREAS]; return base.includes(area) ? base.filter((item) => item !== area) : [...base, area]; });
   const categoryOn = (id: number) => categoryIds === null || categoryIds.includes(id);
   const toggleCategory = (id: number) => setCategoryIds((current) => { const base = current ?? data.categories.map((category) => category.id); return base.includes(id) ? base.filter((item) => item !== id) : [...base, id]; });
-  const shown = CUSTOMER_AREAS.filter((area) => !area.onlySupplier || supplier);
+  const shown = CUSTOMER_AREAS.filter((area) => (!area.onlySupplier || supplier) && (!area.onlyBuyer || !supplier)); // Rechnungen nur bei Käufern (v393)
   return <div className="md-stack fx-scope va">
     <section className="surface-panel operations-panel md-card" aria-label="Sichtbare Bereiche"><SectionHead icon={LayoutPanelLeft} title="Sichtbare Bereiche" text="Lege fest, welche Seiten dieser Kunde in seinem Bereich sieht. Dashboard, Leads und Einstellungen sieht er immer – ohne eigene Auswahl sieht er alles." />
       <ul className="va-areas">{shown.map((area) => { const on = area.always || areaOn(area.key);

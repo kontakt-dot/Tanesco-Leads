@@ -9,13 +9,13 @@ import { BUYER_AREAS } from "./member-admin";
 import { categoryEmoji } from "../shared/category-emoji";
 
 /** Seiten des Kundenbereichs in Sidebar-Reihenfolge; Dashboard, Leads und Einstellungen sind immer sichtbar. */
-export const CUSTOMER_PAGES = ["Dashboard", "Leads", "Bestellungen", "Reklamationen", "Lead-Import", "Integrationen", "Support", "Einstellungen"] as const;
+export const CUSTOMER_PAGES = ["Dashboard", "Leads", "Bestellungen", "Rechnungen", "Reklamationen", "Lead-Import", "Integrationen", "Support", "Einstellungen"] as const; // v393: Rechnungen (nur Käufer)
 export type CustomerPage = (typeof CUSTOMER_PAGES)[number];
 const ALWAYS: CustomerPage[] = ["Dashboard", "Leads", "Einstellungen"];
 
 export function visibleCustomerPages(visibleAreas: unknown, partnerType: "käufer" | "lieferant" | "intern"): CustomerPage[] {
   const areas = Array.isArray(visibleAreas) ? new Set((visibleAreas as unknown[]).map(String)) : new Set<string>(BUYER_AREAS);
-  return CUSTOMER_PAGES.filter((page) => ALWAYS.includes(page) || (areas.has(page) && (page !== "Lead-Import" || partnerType === "lieferant")));
+  return CUSTOMER_PAGES.filter((page) => ALWAYS.includes(page) || (areas.has(page) && (page !== "Lead-Import" || partnerType === "lieferant") && (page !== "Rechnungen" || partnerType === "käufer")));
 }
 
 async function contextFor(db: Db, tenantId: number, userId: number) {

@@ -16,7 +16,7 @@ export const SETTING_INFO: Record<Setting, string> = {
   Profil: "Dein Bild, die Darstellung der Software und deine Angaben.",
   Passwort: "Das Passwort für deinen eigenen Zugang.",
   Branding: "Logo, Name, Farbe und die Fußzeile deiner E-Mails.",
-  "Rechnung & Rechtliches": "Rechnungsnummern, Steuersatz und der rechtliche Fußtext.",
+  "Rechnung & Rechtliches": "Rechtlicher Fußtext der E-Mails – Rechnungsangaben stehen unter Rechnungen.",
   Nutzungsbedingungen: "Die Bedingungen der Plattform – und wann sie angenommen wurden.",
   System: "Wie Leads verteilt und übergeben werden – und was mit doppelten Kontakten passiert.",
   Reklamationen: "Die Gründe, aus denen ein Käufer reklamieren kann.",

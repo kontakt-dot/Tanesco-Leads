@@ -88,6 +88,7 @@ import { categoryEmoji, suggestCategoryEmoji } from "../../../shared/category-em
 import { computeDeliveryDistribution, computeDeliveryFigures, computeHourlyDeliverySeries, computeIntegrationStatistics, computeOperationsStatistics, computeStatistics, filterStatisticsLeads } from "../../../server/statistics";
 import { askAssistant, buildAutomationDraft, buildCategoryDraft, buildEmailDraft, buildEmailSeriesDraft, buildIntegrationDraft, buildMessageDraft, chatReply } from "./ai";
 import { buildSeed } from "./seed";
+import { invoicingProcedures } from "./invoicing";
 import { cleanFolderName, folderKey, folderNameIssue, MAX_FOLDERS, planSparteFolders, sortFolders, sortSummary } from "../../../shared/campaign-folders";
 import { clearStore, insert, loadStore, money, randomId, remove, scheduleSave, tokenId, update, type Row, type Store } from "./store";
 
@@ -1172,10 +1173,10 @@ function demoQuestionsFor(campaign: string | null) { const row = campaign ? T().
 
 /* ---------- Kundenbereich: Helfer (Spiegel von server/customer-area.ts) ---------- */
 const effectiveUser = () => (demoSession.impersonatedUserId ? T().users.find((row) => row.id === demoSession.impersonatedUserId) : undefined) ?? currentUser();
-const CUSTOMER_PAGES = ["Dashboard", "Leads", "Bestellungen", "Reklamationen", "Lead-Import", "Integrationen", "Support", "Einstellungen"] as const;
+const CUSTOMER_PAGES = ["Dashboard", "Leads", "Bestellungen", "Rechnungen", "Reklamationen", "Lead-Import", "Integrationen", "Support", "Einstellungen"] as const;
 function visibleCustomerPages(visibleAreas: unknown, partnerType: string) {
   const areas = Array.isArray(visibleAreas) ? new Set((visibleAreas as unknown[]).map(String)) : null;
-  return CUSTOMER_PAGES.filter((page) => ["Dashboard", "Leads", "Einstellungen"].includes(page) || ((areas === null || areas.has(page)) && (page !== "Lead-Import" || partnerType === "lieferant")));
+  return CUSTOMER_PAGES.filter((page) => ["Dashboard", "Leads", "Einstellungen"].includes(page) || ((areas === null || areas.has(page)) && (page !== "Lead-Import" || partnerType === "lieferant") && (page !== "Rechnungen" || partnerType === "käufer")));
 }
 /** Eigene Leads des Kunden: als Käufer beliefert (Bestellung oder Stop) oder als Lieferant geliefert – neueste zuerst. */
 function ownCustomerLeads(user: Row) {
@@ -1725,6 +1726,8 @@ function demoLinkThread(leadId: number, email: string) { const address = email.t
 /** Listen gehören nie in Kopien oder Vorlagen – Stufe/Tag/Alle bleiben erhalten. */
 const demoWithoutLists = (audience: any) => !audience ? { source: "alle" } : audience.source === "liste" ? { source: "liste", listName: null, listNames: [] } : audience;
 const procedures: Record<string, Handler> = {
+  // Rechnungen (v393): eigener Spiegel in ./invoicing.ts – lexoffice wird dort nur simuliert
+  ...invoicingProcedures({ store: () => store, tenantId: () => tenant().id, actorId: () => currentUser().id, effectiveUserId: () => effectiveUser().id }),
   // Im Chat-Build: „Abmelden“ zeigt die neue Anmeldemaske; jede Eingabe meldet den Demo-Inhaber wieder an.
   "auth.me": () => { if (demoSession.loggedOut) return null; const actor = currentUser(); const target = demoSession.impersonatedUserId ? T().users.find((row) => row.id === demoSession.impersonatedUserId) : null; return target ? { ...target, impersonatedBy: { id: actor.id, name: actor.name, email: actor.email } } : { ...actor, impersonatedBy: null }; },
   "auth.logout": () => { demoSession.loggedOut = true; demoSession.impersonatedUserId = null; saveDemoSession(); return { success: true }; },
@@ -3088,7 +3091,7 @@ const NAMES = ["Wegner", "Albers", "Brandt", "Castell", "Dietz", "Engel", "Frank
   "leadops.listInvitations": () => [...T().invitations].sort(byDesc("createdAt")),
   "leadops.revokeInvitation": (input) => { update(store, "invitations", (row) => row.id === input.id, { status: "widerrufen" }); return { success: true }; },
   "leadops.acceptInvitation": (input) => { const invitation = T().invitations.find((row) => row.token === input.token); if (!invitation || invitation.status !== "ausstehend" || invitation.expiresAt < new Date()) fail("Einladung ist ungültig oder abgelaufen."); update(store, "invitations", (row) => row.id === invitation!.id, { status: "angenommen", acceptedAt: new Date() }); return { success: true }; },
-  "leadops.getTenantSettings": () => ({ tenant: tenant(), settings: T().tenantSettings[0] }),
+  "leadops.getTenantSettings": () => { const row = T().tenantSettings[0]; if (!row) return { tenant: tenant(), settings: undefined }; const { lexofficeApiKey, ...settings } = row; return { tenant: tenant(), settings: { ...settings, lexofficeConnected: Boolean(lexofficeApiKey) } }; }, // v393: kein Schlüssel im Browser
   "leadops.updateNavigationPreferences": (input) => { if (!update(store, "tenantSettings", () => true, { navigationHiddenPages: input.hiddenPages })) insert(store, "tenantSettings", { tenantId: tenant().id, navigationHiddenPages: input.hiddenPages }); return { success: true }; },
   "leadops.listTermsAcceptances": () => [...T().termsAcceptances].sort(byDesc("acceptedAt")).map((row) => { const user = T().users.find((user) => user.id === row.acceptedByUserId); return { id: row.id, version: row.version, acceptedAt: row.acceptedAt, acceptedByUserId: row.acceptedByUserId, name: user?.name ?? null, email: user?.email ?? null }; }),
   "leadops.acceptTerms": (input) => { const acceptedAt = new Date(); const existing = T().termsAcceptances.find((row) => row.version === input.version && row.acceptedByUserId === currentUser().id); if (existing) update(store, "termsAcceptances", (row) => row.id === existing.id, { acceptedAt }); else insert(store, "termsAcceptances", { tenantId: tenant().id, acceptedByUserId: currentUser().id, version: input.version, acceptedAt }); update(store, "tenantSettings", () => true, { acceptedTermsVersion: input.version, acceptedTermsAt: acceptedAt }); return { success: true, acceptedAt }; },

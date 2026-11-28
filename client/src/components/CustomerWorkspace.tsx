@@ -18,13 +18,14 @@ import { catPill, categoryColor, statusStyle } from "@/lib/colors";
 import { MobileTabBar, useEyebrowIcons, useMobileTables } from "@/components/MobileAppShell";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../server/routers";
-import { ArrowLeft, CalendarDays, Cable, ClipboardList, Eye, EyeOff, FileUp, LayoutDashboard, LifeBuoy, Menu, PackageCheck, Settings, ShieldQuestion, UserRoundCog, X } from "lucide-react";
+import { ArrowLeft, CalendarDays, Cable, ClipboardList, Download, Eye, EyeOff, FileUp, LayoutDashboard, LifeBuoy, Menu, PackageCheck, Receipt, Settings, ShieldQuestion, UserRoundCog, X } from "lucide-react";
+import { euro as euroAmount, formatDate as formatDay, KIND_LABEL as INVOICE_KIND, periodLabel, STATUS_COLOR as INVOICE_STATUS_COLOR, STATUS_LABEL as INVOICE_STATUS_LABEL } from "../../../shared/invoices";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 type Access = inferRouterOutputs<AppRouter>["leadops"]["customerAccess"];
 type CustomerPage = Access["pages"][number];
-const ICONS: Record<CustomerPage, typeof LayoutDashboard> = { Dashboard: LayoutDashboard, Leads: ClipboardList, Bestellungen: PackageCheck, Reklamationen: ShieldQuestion, "Lead-Import": FileUp, Integrationen: Cable, Support: LifeBuoy, Einstellungen: Settings };
+const ICONS: Record<CustomerPage, typeof LayoutDashboard> = { Dashboard: LayoutDashboard, Leads: ClipboardList, Bestellungen: PackageCheck, Rechnungen: Receipt, Reklamationen: ShieldQuestion, "Lead-Import": FileUp, Integrationen: Cable, Support: LifeBuoy, Einstellungen: Settings };
 const money = (value: string | number | null | undefined) => value === null || value === undefined ? "–" : `${Number(value).toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
 const stamp = (value: Date | string) => new Date(value).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" });
 const field = "h-10 w-full rounded-md border border-white/10 bg-slate-900 px-3 text-sm text-slate-100";
@@ -67,6 +68,7 @@ export default function CustomerWorkspace({ access }: { access: Access }) {
         {page === "Dashboard" && <DashboardPage access={access} showNumbers={showNumbers} onOpenLeads={() => navigate("Leads")} />}
         {page === "Leads" && <LeadsPage access={access} showNumbers={showNumbers} />}
         {page === "Bestellungen" && <OrdersPage showNumbers={showNumbers} />}
+        {page === "Rechnungen" && <InvoicesPage showNumbers={showNumbers} />}
         {page === "Reklamationen" && <ClaimsPage showNumbers={showNumbers} />}
         {page === "Lead-Import" && <ImportPage />}
         {page === "Integrationen" && <IntegrationsPage />}
@@ -142,6 +144,21 @@ function OrdersPage({ showNumbers }: { showNumbers: boolean }) {
     <header className="page-intro compact"><div><span className="eyebrow">MEIN BEREICH</span><h1>Bestellungen</h1><p>Deine laufenden und abgeschlossenen Bestellungen mit Lieferfortschritt.</p></div></header>
     <section className="surface-panel lead-panel overflow-hidden">{orders.isLoading ? <p className="p-6 text-sm text-slate-400">Wird geladen …</p> : orders.error ? <p className="p-6 text-sm text-red-200">{orders.error.message}</p> : !orders.data?.length ? <p className="p-6 text-sm text-slate-400">Noch keine Bestellungen.</p> :
       <div className="overflow-x-auto"><table className="flux-table"><thead><tr><th>Bestellung</th><th>Kategorie</th><th>Fortschritt</th>{showNumbers && <th>Preis je Lead</th>}<th>Status</th><th>Angelegt</th></tr></thead><tbody>{orders.data.map((order) => <tr key={order.id}><td><span className="block font-medium text-slate-100">{order.name || order.orderNumber}</span><span className="text-xs text-slate-500">{order.orderNumber}</span></td><td>{order.categoryName}</td><td><span className="font-mono text-sm">{showNumbers ? (order.quantity ? `${order.deliveredCount} / ${order.quantity}` : `${order.deliveredCount} · unbegrenzt`) : "•••"}</span><div className="mt-1 h-1.5 w-32 overflow-hidden rounded-full bg-slate-950/70"><div className="h-full rounded-full bg-violet-400" style={{ width: order.quantity ? `${Math.min(100, Math.round((order.deliveredCount / Math.max(1, order.quantity)) * 100))}%` : "100%", opacity: order.quantity ? undefined : 0.35 }} /></div></td>{showNumbers && <td>{money(order.unitPrice)}</td>}<td><Badge variant="outline" className={order.status === "aktiv" || order.status === "offen" ? "border-emerald-400/25 bg-emerald-500/10 text-emerald-200" : "border-white/15 text-slate-300"}>{order.status}</Badge></td><td className="whitespace-nowrap text-xs text-slate-400">{new Date(order.createdAt).toLocaleDateString("de-DE")}</td></tr>)}</tbody></table></div>}</section>
+  </>;
+}
+
+/* ------------------------------------------------------------------ Rechnungen (v393) */
+/** Seine Rechnungen: Nummer, Datum, Betrag, Stand – und das PDF zum Herunterladen. Entwürfe sieht er nicht. */
+function InvoicesPage({ showNumbers }: { showNumbers: boolean }) {
+  const utils = trpc.useUtils();
+  const invoices = trpc.leadops.customerInvoices.useQuery(undefined, { retry: false });
+  const download = async (id: number) => { try { const file = await utils.leadops.customerInvoicePdf.fetch({ id }); const bytes = Uint8Array.from(atob(file.base64), (char) => char.charCodeAt(0)); const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" })); const link = document.createElement("a"); link.href = url; link.download = file.fileName; document.body.append(link); link.click(); link.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 1500); } catch (error) { toast.error((error as Error).message); } };
+  const open = (invoices.data ?? []).filter((row) => row.kind === "rechnung" && ["offen", "teilbezahlt", "überfällig"].includes(row.status));
+  return <>
+    <header className="page-intro compact"><div><span className="eyebrow">MEIN BEREICH</span><h1>Rechnungen</h1><p>{open.length ? `${open.length} ${open.length === 1 ? "Rechnung ist" : "Rechnungen sind"} offen – zusammen ${showNumbers ? euroAmount(open.reduce((sum, row) => sum + row.open, 0)) : "•••"}.` : "Deine Rechnungen als PDF – alles bezahlt."}</p></div></header>
+    <section className="surface-panel cw-recent" aria-label="Rechnungen">{invoices.isLoading ? <p className="cw-empty">Wird geladen …</p> : invoices.error ? <p className="cw-empty is-bad">{invoices.error.message}</p> : !invoices.data?.length ? <p className="cw-empty">Noch keine Rechnungen.</p> :
+      <ul className="cw-list cw-invoices">{invoices.data.map((row) => <li key={row.id}><span className="cw-avatar" aria-hidden="true"><Receipt /></span><span className="cw-who"><b>{INVOICE_KIND[row.kind]} {row.invoiceNumber}</b><small>{row.periodStart ? `Leistungszeitraum ${periodLabel(row.periodStart, row.periodEnd)}` : `vom ${formatDay(row.invoiceDate)}`}</small></span><span className="cw-when cw-amount"><b>{showNumbers ? euroAmount(row.amount) : "•••"}</b><small>{row.kind === "rechnung" && row.status !== "bezahlt" && row.status !== "storniert" ? `fällig am ${formatDay(row.dueAt)}` : formatDay(row.invoiceDate)}</small></span>{row.kind === "rechnung" ? <span className="lp-status" style={catPill(INVOICE_STATUS_COLOR[row.status])}><i />{INVOICE_STATUS_LABEL[row.status]}</span> : <span className="lp-status" style={catPill("#98a2b3")}><i />{row.kind === "storno" ? "Storno" : "Gutschrift"}</span>}<button type="button" className="cw-pdf" onClick={() => void download(row.id)} aria-label={`PDF ${row.invoiceNumber} herunterladen`}><Download aria-hidden="true" />PDF</button></li>)}</ul>}
+    </section>
   </>;
 }
 

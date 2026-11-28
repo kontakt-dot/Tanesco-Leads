@@ -904,6 +904,13 @@
       "when": 1797390000000,
       "tag": "0128_ohne_fluxora",
       "breakpoints": true
+    },
+    {
+      "idx": 129,
+      "version": "5",
+      "when": 1797480000000,
+      "tag": "0129_rechnungen_lexoffice",
+      "breakpoints": true
     }
   ]
 }

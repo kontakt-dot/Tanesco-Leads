@@ -26,7 +26,7 @@ describe("Version 388", () => {
     window.history.replaceState(null, "", "/?page=Benutzer&member=2&tab=ansicht"); const root = mount().container;
     await until(() => root.querySelectorAll(".va-areas li").length > 0);
     const items = () => Array.from(root.querySelectorAll<HTMLLIElement>(".va-areas li"));
-    expect(items().map((item) => item.querySelector("b")!.textContent)).toEqual(["Dashboard", "Leads", "Bestellungen", "Reklamationen", "Integrationen", "Support", "Einstellungen"]);
+    expect(items().map((item) => item.querySelector("b")!.textContent)).toEqual(["Dashboard", "Leads", "Bestellungen", "Rechnungen", "Reklamationen", "Integrationen", "Support", "Einstellungen"]); // v393: Rechnungen (nur Käufer)
     expect(root.textContent).not.toContain("App-Download-Logos"); expect(root.textContent).not.toContain("Marktplatz");
     expect(items().filter((item) => item.querySelector<HTMLInputElement>("input")!.disabled).map((item) => item.querySelector("b")!.textContent)).toEqual(["Dashboard", "Leads", "Einstellungen"]);
     expect(root.querySelector(".va-note")!.textContent).toContain("„Lead-Import“ (Leads hochladen) gibt es nur bei Lieferanten-Zugängen");
@@ -34,7 +34,7 @@ describe("Version 388", () => {
     await click(support.querySelector("input"), 200); expect(support.className).toBe("is-off");
     await click(Array.from(root.querySelectorAll("button")).find((button) => button.textContent === "Speichern"), 900);
     const saved = (getStore().tables.memberOperationalSettings as unknown as Settings[]).find((row) => row.membershipId === 2)!;
-    expect(saved.visibleAreas).toEqual(["Bestellungen", "Reklamationen", "Lead-Import", "Integrationen"]);
+    expect(saved.visibleAreas).toEqual(["Bestellungen", "Rechnungen", "Reklamationen", "Lead-Import", "Integrationen"]);
   }, 60_000);
 
   it("Leads: in der Leiste „Alle Lead-Kategorien“ statt „Neueste zuerst“ – wählt die Kategorie; sortieren unter „Filter“", async () => {

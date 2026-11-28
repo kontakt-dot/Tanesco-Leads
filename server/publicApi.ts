@@ -7,6 +7,7 @@ import { checkPhoneNumber, handleWattfoxCallback } from "./partner-accounts";
 import { describeDialerWebhook, ingestDialerCall, recordingForPlayback } from "./call-qa";
 import { authenticateRequest } from "./_core/auth";
 import { ensureTenantForUser } from "./db";
+import { invoiceState, money } from "../shared/invoices";
 import { desc, sql } from "drizzle-orm";
 import { getDb } from "./db";
 import { registerContractRoutes } from "./contract-routes";
@@ -266,7 +267,9 @@ export function registerPublicApiRoutes(app: Express) {
   app.post("/api/leads", (req: Request, res: Response, next) => { req.url = "/api/v1/leads"; next(); });
   app.get("/api/v1/invoices", async (req: Request, res: Response) => {
     const auth = await verifyBearer(req, "invoices:read"); if (!auth) return res.status(401).json({ error: "Unauthorized" });
-    const records = await auth.db.select({ number: invoices.invoiceNumber, recipient: invoices.recipientName, amount: invoices.amount, status: invoices.status, dueAt: invoices.dueAt, createdAt: invoices.createdAt }).from(invoices).where(eq(invoices.tenantId, auth.tenantId));
+    // v393: nur festgeschriebene Rechnungen, mit Netto/Steuer/Brutto, Rechnungsdatum und dem Status, wie er gerade gilt (z. B. überfällig, teilbezahlt)
+    const rows = await auth.db.select().from(invoices).where(eq(invoices.tenantId, auth.tenantId));
+    const records = rows.filter((row) => row.status !== "entwurf").map((row) => { const state = invoiceState(row); return { number: row.invoiceNumber, kind: row.kind, recipient: row.recipientCompany || row.recipientName, netAmount: money(row.netAmount).toFixed(2), taxAmount: money(row.taxAmount).toFixed(2), amount: row.amount, paidAmount: money(row.paidAmount).toFixed(2), openAmount: state.open.toFixed(2), status: state.status, invoiceDate: row.invoiceDate, dueAt: row.dueAt, paidAt: row.paidAt, createdAt: row.createdAt }; });
     return res.json({ invoices: records });
   });
 }

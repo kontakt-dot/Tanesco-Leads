@@ -3,11 +3,12 @@
  * Benutzer → Kunde → Reiter „Ansicht“ → „Sichtbare Bereiche“ zeigt genau diese Liste. Bis v387 standen dort 14 Bereiche aus der alten
  * Vorlage (Angebote, Shop, Marktplatz, Guthaben, Pipeline, Käufe, E-Mails, Team, App-Download-Logos …) – nur fünf davon gab es wirklich.
  */
-export type CustomerArea = { key: string; label: string; hint: string; always?: boolean; onlySupplier?: boolean };
+export type CustomerArea = { key: string; label: string; hint: string; always?: boolean; onlySupplier?: boolean; onlyBuyer?: boolean };
 export const CUSTOMER_AREAS: CustomerArea[] = [
   { key: "Dashboard", label: "Dashboard", hint: "Überblick über seine Leads und Bestellungen", always: true },
   { key: "Leads", label: "Leads", hint: "die Leads, die er bekommen hat", always: true },
   { key: "Bestellungen", label: "Bestellungen", hint: "seine Bestellungen mit Lieferfortschritt" },
+  { key: "Rechnungen", label: "Rechnungen", hint: "seine Rechnungen als PDF – nur bei Käufern", onlyBuyer: true },
   { key: "Reklamationen", label: "Reklamationen", hint: "Leads reklamieren und den Stand sehen" },
   { key: "Lead-Import", label: "Lead-Import", hint: "Leads hochladen – nur bei Lieferanten", onlySupplier: true },
   { key: "Integrationen", label: "Integrationen", hint: "seine Schnittstelle – wohin die Leads gehen" },
