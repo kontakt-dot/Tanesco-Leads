@@ -53,16 +53,11 @@ describe("Version 346", () => {
     await expect(callProcedure("leadops.createTag", { name: "Liste: selbst", color: "#22c55e" })).rejects.toThrow(/vergibt die Software selbst/);
   }, 30_000);
 
-  it("Teams: Farbe über die Palette wählen und ein Team löschen", async () => {
+  it("Teams: seit v392 entfernt – alte Links öffnen den Menüpunkt „Team“ mit den Teammitgliedern", async () => {
     await callProcedure("leadops.createTeam", { name: "Probe-Team", description: "", color: "#5f53ff" });
     const root = await open("page=Teams");
-    await click(Array.from(root.querySelectorAll("button")).find((button) => button.querySelector("strong")?.textContent === "Probe-Team"), 500);
-    const dots = Array.from(root.querySelectorAll<HTMLButtonElement>(".team-color .color-dot")); expect(dots).toHaveLength(12); expect(root.querySelector(".team-color .color-own")).toBeTruthy(); expect(root.querySelector('input[placeholder="#5f53ff"]')).toBeNull(); // kein Feld mehr für den Farbcode
-    await click(dots[1], 200); expect(dots[1].getAttribute("aria-checked")).toBe("true");
-    await click(Array.from(root.querySelectorAll("button")).find((button) => button.textContent === "Stammdaten speichern"), 600);
-    expect(getStore().tables.teams.find((team) => team.name === "Probe-Team")).toMatchObject({ color: "#22c55e" });
-    await click(root.querySelector(".team-delete"), 500); await confirm();
-    expect(getStore().tables.teams.some((team) => team.name === "Probe-Team")).toBe(false); expect(Array.from(root.querySelectorAll("strong")).some((node) => node.textContent === "Probe-Team")).toBe(false);
+    expect(root.querySelector(".page-intro h1")!.textContent).toBe("Team"); expect(root.querySelector(".team-color")).toBeNull(); expect(root.querySelector(".team-delete")).toBeNull();
+    expect(Array.from(root.querySelectorAll("strong")).some((node) => node.textContent === "Probe-Team")).toBe(false);
   }, 30_000);
 
   it("E-Mail-Kampagnen: Alle / Aktiv / Inaktiv filtert die Liste – die Zahlen stehen an den Knöpfen", async () => {
@@ -129,11 +124,11 @@ describe("Version 346", () => {
     await callProcedure("leadops.syncAgentAliases", undefined); expect(getStore().tables.callRecords.find((row) => row.id === loose.id)!.agentName).toBe(looseName);
   }, 40_000);
 
-  it("Leads-Tabelle: Spalte „Kategorie“ mit Kürzel und Name – ohne Emoji; kein Preisfilter mehr", async () => {
+  it("Leads-Tabelle: Spalte „Kategorie“ mit Emoji und Name (seit v392 ohne Kürzel); kein Preisfilter mehr", async () => {
     const root = await open("page=Leads", 1800);
     const header = Array.from(root.querySelectorAll(".lead-panel .lt-head .lt-c")).map((cell) => cell.textContent?.trim()); expect(header).toContain("Kategorie"); expect(header).not.toContain("Typ");
     const cells = Array.from(root.querySelectorAll<HTMLElement>(".lt-row .lt-category")); expect(cells.length).toBeGreaterThan(3);
-    for (const cell of cells.slice(0, 8)) { expect(cell.querySelector(".cat-emoji")).toBeNull(); const code = cell.querySelector(".lt-cat-code")!.textContent ?? ""; const name = cell.querySelector(".lt-cat-name")!.textContent ?? ""; expect(code).toMatch(/^[A-ZÄÖÜ0-9+]{2,6}$/); expect(name.length).toBeGreaterThan(code.length); expect(cell.querySelector(".lt-cat")!.getAttribute("title")).toBe(name); }
+    for (const cell of cells.slice(0, 8)) { expect(cell.querySelector(".lt-cat-code")).toBeNull(); const name = cell.querySelector(".lt-cat-name")!.textContent ?? ""; expect(name.length).toBeGreaterThan(3); expect(cell.querySelector(".lt-cat")!.getAttribute("title")).toBe(name); }
     await click(Array.from(root.querySelectorAll("button")).find((button) => button.textContent?.trim().startsWith("Filter")), 500);
     expect(root.querySelector('input[placeholder="Mindestpreis €"]')).toBeNull(); expect(root.querySelector('input[placeholder="Höchstpreis €"]')).toBeNull(); expect(root.querySelector('input[aria-label="Ausgeliefert bis"]')).toBeTruthy();
   }, 30_000);

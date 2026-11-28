@@ -214,14 +214,14 @@ describe("Version 382 – Einstellungen", () => {
     const panel = root.querySelector(".st-panel")!; expect(panel.querySelector(".st-panel-head h2")!.textContent).toBe("Profil"); expect(panel.querySelector(".st-panel-head p")!.textContent).toBe(SETTING_INFO.Profil);
     expect(texts(panel, ".st-card > h3.fx-h.is-sub")).toEqual(["Profilbild", "Darstellung", "Name und E-Mail-Adresse"]); expect(panel.querySelector(".eyebrow")).toBeNull(); // keine Schilder als Überschrift
     expect(panel.querySelector(".settings-avatar")!.textContent).toContain("Profilbild hochladen");
-    expect(texts(panel, ".st-facts small")).toEqual(["Name", "E-Mail-Adresse"]); expect(panel.querySelector(".st-card:last-child .st-hint")!.textContent).toBe("Beides steht bei deinem Eintrag unter „Benutzer“ – dort im Reiter „Stammdaten“.");
+    expect(texts(panel, ".st-facts small")).toEqual(["Name", "E-Mail-Adresse"]); expect(panel.querySelector(".st-card:last-child .st-hint")!.textContent).toBe("Beides steht bei deinem Eintrag unter „Team“ – dort im Reiter „Stammdaten“.");
     expect(panel.textContent ?? "").not.toMatch(/Mandant|Tenant/);
     // jeder schmale Bereich: Überschrift und Zeile wechseln mit
     for (const name of ["Passwort", "Branding", "System", "E-Mail-Versand"] as const) { await click(Array.from(root.querySelectorAll(".st-menu .settings-tab")).find((node) => node.querySelector("span")?.textContent === name), 900); expect(activeTab(root)).toEqual([name]); expect(root.querySelector(".st-panel-head h2")!.textContent).toBe(name); expect(root.querySelector(".st-panel-head p")!.textContent).toBe(SETTING_INFO[name]); expect(new URLSearchParams(window.location.search).get("setting")).toBe(name); }
     expect(texts(root, ".st-panel h3.fx-h.is-sub").slice(0, 3)).toEqual(["Anbieter und Zugang", "Testmail", "Zustellbarkeit auf einen Blick"]); expect(root.querySelector(".st-panel .eyebrow")).toBeNull();
-    // „Benutzer öffnen“ führt zur Benutzerliste
-    await click(Array.from(root.querySelectorAll(".st-menu .settings-tab")).find((node) => node.querySelector("span")?.textContent === "Profil"), 900); await click(button(root.querySelector(".st-facts")!, "Benutzer öffnen"), 1200);
-    expect(new URLSearchParams(window.location.search).get("page")).toBe("Benutzer");
+    // „Team öffnen“ führt zur Teamliste (seit v392 eigener Menüpunkt)
+    await click(Array.from(root.querySelectorAll(".st-menu .settings-tab")).find((node) => node.querySelector("span")?.textContent === "Profil"), 900); await click(button(root.querySelector(".st-facts")!, "Team öffnen"), 1200);
+    expect(new URLSearchParams(window.location.search).get("page")).toBe("Team");
   });
 
   it("frühere Adressen führen weiter: „E-Mail“ und „Domain“ zum E-Mail-Versand, „Ansicht“ zum Profil, die alten Platzhalter zur Übersicht", async () => {

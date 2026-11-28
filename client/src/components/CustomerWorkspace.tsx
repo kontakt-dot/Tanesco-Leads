@@ -14,10 +14,11 @@ import AppearanceMenu from "@/components/AppearanceMenu";
 import AssistantLauncher from "@/components/AssistantLauncher";
 import HelpButton from "@/components/HelpButton";
 import { trpc } from "@/lib/trpc";
+import { catPill, categoryColor, statusStyle } from "@/lib/colors";
 import { MobileTabBar, useEyebrowIcons, useMobileTables } from "@/components/MobileAppShell";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../server/routers";
-import { Cable, ClipboardList, Eye, EyeOff, FileUp, LayoutDashboard, LifeBuoy, Menu, PackageCheck, Settings, ShieldQuestion, UserRoundCog, X } from "lucide-react";
+import { ArrowLeft, CalendarDays, Cable, ClipboardList, Eye, EyeOff, FileUp, LayoutDashboard, LifeBuoy, Menu, PackageCheck, Settings, ShieldQuestion, UserRoundCog, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
@@ -40,7 +41,7 @@ export default function CustomerWorkspace({ access }: { access: Access }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [showNumbers, setShowNumbers] = useState(false);
   const [passwordDialogOpen, setPasswordDialogOpen] = useState(false);
-  const stopImpersonation = trpc.auth.stopImpersonation.useMutation({ onSuccess: (result) => { const stored = window.sessionStorage.getItem(IMPERSONATION_RETURN_KEY); window.sessionStorage.removeItem(IMPERSONATION_RETURN_KEY); const membershipId = result.membershipId ?? (stored ? Number(stored) : null); window.location.assign(membershipId ? `/?page=Benutzer&member=${membershipId}` : "/?page=Benutzer"); utils.invalidate(); }, onError: (error) => toast.error(error.message) });
+  const stopImpersonation = trpc.auth.stopImpersonation.useMutation({ onSuccess: (result) => { const stored = window.sessionStorage.getItem(IMPERSONATION_RETURN_KEY); window.sessionStorage.removeItem(IMPERSONATION_RETURN_KEY); const membershipId = result.membershipId ?? (stored ? Number(stored) : null); const returnPage = window.sessionStorage.getItem("tanesco.impersonationReturnPage") === "Team" ? "Team" : "Kunden"; window.sessionStorage.removeItem("tanesco.impersonationReturnPage"); window.location.assign(membershipId ? `/?page=${returnPage}&member=${membershipId}` : `/?page=${returnPage}`); utils.invalidate(); }, onError: (error) => toast.error(error.message) });
   useEffect(() => { document.querySelector<HTMLElement>(".flux-sidebar nav .nav-item.active")?.scrollIntoView({ block: "nearest" }); }, [page]);
   useMobileTables();
   useEyebrowIcons();
@@ -60,9 +61,9 @@ export default function CustomerWorkspace({ access }: { access: Access }) {
       </div>
     </aside>
     <main className="workspace">
-      {user?.impersonatedBy && <div className="impersonation-banner" role="status"><span className="flex items-center gap-2"><UserRoundCog className="h-4 w-4" /><span>Du siehst die Plattform als <strong>{access.company}</strong>.</span></span><button type="button" onClick={() => stopImpersonation.mutate()} disabled={stopImpersonation.isPending}>← Zurück zum Admin</button></div>}
+      {user?.impersonatedBy && <div className="impersonation-banner" role="status"><span className="imp-who"><span className="imp-icon" aria-hidden="true"><UserRoundCog /></span><span><span className="imp-line">Du siehst die Plattform als <strong>{access.company}</strong>.</span><small>Genau so, wie dieser Kunde sie sieht – Änderungen gelten für ihn.</small></span></span><button type="button" onClick={() => stopImpersonation.mutate()} disabled={stopImpersonation.isPending}><ArrowLeft aria-hidden="true" />Zurück zum Admin</button></div>}
       <header className="workspace-top"><button className="menu-button" onClick={() => setSidebarOpen((open) => !open)}><Menu /></button><div className="flex-1" /><div className="top-actions"><AppearanceMenu /><HelpButton /><button type="button" aria-label={showNumbers ? "Zahlen ausblenden" : "Zahlen anzeigen"} title={showNumbers ? "Zahlen ausblenden" : "Zahlen anzeigen"} aria-pressed={showNumbers} onClick={() => setShowNumbers((value) => !value)}>{showNumbers ? <Eye /> : <EyeOff />}</button><span className="top-divider" /><div className="profile-orb" role="button" onClick={() => navigate("Einstellungen")}><div className="text-right"><strong>{access.company}</strong><small>{access.name}{access.email ? ` · ${access.email}` : ""}</small></div><span><AvatarContent avatarUrl={(meForAvatar.data as { avatarUrl?: string | null } | null | undefined)?.avatarUrl ?? null} initials={initials} /></span></div></div></header>
-      <div className="content-area">
+      <div className="content-area ph-heads" data-page={page}>
         {page === "Dashboard" && <DashboardPage access={access} showNumbers={showNumbers} onOpenLeads={() => navigate("Leads")} />}
         {page === "Leads" && <LeadsPage access={access} showNumbers={showNumbers} />}
         {page === "Bestellungen" && <OrdersPage showNumbers={showNumbers} />}
@@ -78,22 +79,44 @@ export default function CustomerWorkspace({ access }: { access: Access }) {
 }
 
 
-function Kpi({ label, value }: { label: string; value: string | number }) {
-  return <div className="rounded-xl border border-white/10 bg-white/[.02] p-4"><span className="text-xs uppercase tracking-[.14em] text-slate-500">{label}</span><strong className="mt-2 block text-3xl text-slate-100">{value}</strong></div>;
-}
 
 /* ------------------------------------------------------------------ Dashboard */
+/**
+ * Start im Kundenbereich (v392): der rote Kopf wie auf der Käufer-Seite – mit den vier Zahlen als Kacheln darin und dem Anfangsbuchstaben
+ * der Firma als Wasserzeichen. Darunter die letzten Leads als ruhige Liste. Ausgeblendete Zahlen (Auge oben rechts) stehen als „•••“ da.
+ */
 function DashboardPage({ access, showNumbers, onOpenLeads }: { access: Access; showNumbers: boolean; onOpenLeads: () => void }) {
   const dashboard = trpc.leadops.customerDashboard.useQuery(undefined, { retry: false });
   const kpis = dashboard.data?.kpis;
   const hidden = "•••";
+  const show = (value: number | undefined) => kpis ? (showNumbers ? (value ?? 0).toLocaleString("de-DE") : hidden) : "…";
+  const monthName = new Date().toLocaleDateString("de-DE", { month: "long" });
+  const supplier = access.partnerType === "lieferant";
+  const tiles: Array<{ key: string; icon: typeof LayoutDashboard; label: string; value: string; note: string }> = [
+    { key: "month", icon: CalendarDays, label: supplier ? "Geliefert im " + monthName : "Leads im " + monthName, value: show(kpis?.leadsThisMonth), note: supplier ? "von dir geliefert" : "dir zugestellt" },
+    { key: "total", icon: ClipboardList, label: "Leads gesamt", value: show(kpis?.leadsTotal), note: supplier ? "seit Beginn geliefert" : "seit Beginn zugestellt" },
+    { key: "claims", icon: ShieldQuestion, label: "Offene Reklamationen", value: show(kpis?.openClaims), note: kpis && !kpis.openClaims ? "alles erledigt" : "werden geprüft" },
+    { key: "orders", icon: PackageCheck, label: "Aktive Bestellungen", value: show(kpis?.activeOrders), note: kpis && !kpis.activeOrders ? "gerade keine" : "liefern gerade" },
+  ];
+  const initial = (access.company || "?").replace(/^(die|der|das)\s+/i, "").trim().charAt(0).toUpperCase() || "?";
   return <>
-    <header className="page-intro compact"><div><span className="eyebrow">MEIN BEREICH</span><h1>Hallo {access.company}</h1><p>Übersicht deiner Leads und Bestellungen.</p></div></header>
-    <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4"><Kpi label="Leads diesen Monat" value={kpis ? (showNumbers ? kpis.leadsThisMonth : hidden) : "…"} /><Kpi label="Leads gesamt" value={kpis ? (showNumbers ? kpis.leadsTotal : hidden) : "…"} /><Kpi label="Offene Reklamationen" value={kpis ? (showNumbers ? kpis.openClaims : hidden) : "…"} /><Kpi label="Aktive Bestellungen" value={kpis ? (showNumbers ? kpis.activeOrders : hidden) : "…"} /></div>
-    {!showNumbers && <p className="mt-2 text-xs text-slate-500">Zahlen sind ausgeblendet – über das Auge oben rechts einblenden.</p>}
-    <section className="surface-panel mt-4 p-5"><div className="flex items-center justify-between"><span className="eyebrow">LETZTE LEADS</span><Button size="sm" variant="outline" onClick={onOpenLeads}>Alle Leads</Button></div>
-      {dashboard.isLoading ? <p className="mt-3 text-sm text-slate-400">Wird geladen …</p> : dashboard.error ? <p className="mt-3 text-sm text-red-200">{dashboard.error.message}</p> : !dashboard.data?.recent.length ? <p className="mt-3 text-sm text-slate-400">Noch keine Leads zugewiesen.</p> :
-        <ul className="mt-3 divide-y divide-white/6">{dashboard.data.recent.map((lead) => <li key={lead.id} className="flex flex-wrap items-center gap-3 py-2 text-sm"><span className="font-medium text-slate-100">{lead.name}</span><span className="text-xs text-slate-500">{lead.city}</span><Badge variant="outline" className="border-white/15 text-slate-300">{lead.categoryName}</Badge><Badge variant="outline" className={badgeClass(lead.status)}>{leadStatusLabel[lead.status] ?? lead.status}</Badge><span className="ml-auto text-xs text-slate-500">{showNumbers && lead.unitPrice ? `${money(lead.unitPrice)} · ` : ""}{stamp(lead.deliveredAt)}</span></li>)}</ul>}
+    <header className="page-intro compact cw-hero">
+      <span className="cw-hero-mark" aria-hidden="true">{initial}</span>
+      <div><span className="eyebrow">MEIN BEREICH</span><h1>Hallo {access.company}</h1><p>{supplier ? "Deine gelieferten Leads auf einen Blick." : "Deine Leads und Bestellungen auf einen Blick."}</p></div>
+      <div className="cw-hero-side"><button type="button" className="cw-hero-cta" onClick={onOpenLeads}><ClipboardList aria-hidden="true" />Alle Leads ansehen</button></div>
+      <div className="cw-kpis" aria-label="Deine Zahlen">{tiles.map(({ key, icon: Icon, label, value, note }) => <div key={key} className="cw-kpi"><small><Icon aria-hidden="true" />{label}</small><b className={value === hidden ? "is-hidden" : ""}>{value}</b><em>{note}</em></div>)}</div>
+    </header>
+    {!showNumbers && <p className="cw-hint"><EyeOff aria-hidden="true" />Zahlen sind ausgeblendet – über das Auge oben rechts einblenden.</p>}
+    <section className="surface-panel cw-recent">
+      <div className="cw-recent-head"><div><h2>Letzte Leads</h2><p>{supplier ? "Was du zuletzt geliefert hast." : "Was dir zuletzt zugestellt wurde."}</p></div><Button size="sm" variant="outline" onClick={onOpenLeads}>Alle Leads</Button></div>
+      {dashboard.isLoading ? <p className="cw-empty">Wird geladen …</p> : dashboard.error ? <p className="cw-empty is-bad">{dashboard.error.message}</p> : !dashboard.data?.recent.length ? <p className="cw-empty">{supplier ? "Noch keine Leads geliefert." : "Noch keine Leads zugestellt."}</p> :
+        <ul className="cw-list">{dashboard.data.recent.map((lead) => <li key={lead.id}>
+          <span className="cw-avatar" aria-hidden="true">{lead.name.split(/\s+/).filter(Boolean).map((part) => part[0]).join("").slice(0, 2).toUpperCase() || "?"}</span>
+          <span className="cw-who"><b>{lead.name}</b><small>{lead.city || "ohne Ort"}</small></span>
+          <span className="cw-cat" style={catPill(categoryColor({ id: lead.categoryId, color: lead.categoryColor }))}>{lead.categoryEmoji ? <span aria-hidden="true">{lead.categoryEmoji}</span> : null}{lead.categoryName}</span>
+          <span className="lp-status" style={catPill(statusStyle(lead.status).color)}><i aria-hidden="true" />{leadStatusLabel[lead.status] ?? lead.status}</span>
+          <span className="cw-when">{showNumbers && lead.unitPrice ? <b>{money(lead.unitPrice)}</b> : null}<small>{stamp(lead.deliveredAt)}</small></span>
+        </li>)}</ul>}
     </section>
   </>;
 }

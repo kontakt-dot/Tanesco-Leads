@@ -113,7 +113,7 @@ describe("Version 347", () => {
     const pairs = (node: HTMLElement) => Object.fromEntries(Array.from(node.querySelectorAll(".lead-kv > div")).map((item) => [item.querySelector("dt")!.textContent, item.querySelector("dd")!.textContent]));
     expect(pairs(card("Kontakt"))).toMatchObject({ Name: "Herr Lindner", Adresse: "Rings-Lebener-Straße 116798 Fürstenberg/Havel · DE" });
     // seit v367: Kategorie im Kopf der Seite, der Zeitpunkt des Eingangs unter „Herkunft“
-    expect(root.querySelector(".lp-hero .lp-cat-code")!.textContent).toBe("PV"); expect(root.querySelector(".lp-hero .lp-cat-name")!.textContent).toBe("Photovoltaik"); expect(pairs(card("Herkunft"))).toHaveProperty("Eingegangen");
+    expect(root.querySelector(".lp-hero .lp-cat-code")).toBeNull(); expect(root.querySelector(".lp-hero .lp-cat-name")!.textContent).toBe("Photovoltaik"); // seit v392 ohne Kürzel – Emoji und Name expect(pairs(card("Herkunft"))).toHaveProperty("Eingegangen");
     const fields = pairs(card("Fachfelder")); expect(fields).toMatchObject({ Hausart: "Ein-/Zweifamilienhaus", Dachart: "Flachdach", Stromverbrauch: "3.000 - 4.000 kWh", Stromspeicher: "Weiß nicht", Entscheider: "Ja, Eigentümergemeinschaft", Umsetzung: "1-3 Monate", Anrede: "Herr" });
     for (const technical of ["Source", "Rawbatch", "Callscore", "Callverdict", "Calldecision", "Callrecordid", "Rawcontactid", "Street"]) expect(Object.keys(fields).map((key) => key.toLowerCase())).not.toContain(technical.toLowerCase());
     expect(card("Fachfelder").querySelector(".lead-fields-note")!.textContent).toContain("Aus dem Gespräch übernommen");

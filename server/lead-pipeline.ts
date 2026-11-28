@@ -607,7 +607,7 @@ export async function runAutomationsForLead(db: Db, input: { tenantId: number; a
         summary = `Webhook ausgelöst: HTTP ${exported.responseStatus}`;
       } else if (actionType === "nachricht_senden") {
         if (!source.email) { await log(rule.id, "übersprungen", "Lead hat keine E-Mail-Adresse für die Nachricht."); continue; }
-        await db.insert(emailEvents).values({ tenantId, recipientEmail: source.email, subject: textConfig("subject") || `Fluxora Lead ${source.publicId}`, deliveryStatus: "entwurf" }); summary = "Nachrichtenauftrag als Entwurf erstellt";
+        await db.insert(emailEvents).values({ tenantId, recipientEmail: source.email, subject: textConfig("subject") || `Tanesco Lead ${source.publicId}`, deliveryStatus: "entwurf" }); summary = "Nachrichtenauftrag als Entwurf erstellt";
       } else {
         const actionKey = actionType === "kreditpruefung" ? "creditCheck" : "smartflow"; const actionValue = actionType === "kreditpruefung" ? "angefordert" : textConfig("flowName") || "ausgeführt";
         await db.update(leads).set({ metadata: { ...metadataOf(await currentLead()), [actionKey]: actionValue, lastAutomationRule: rule.name } }).where(eq(leads.id, source.id));

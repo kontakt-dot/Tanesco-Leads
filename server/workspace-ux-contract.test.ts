@@ -175,7 +175,7 @@ describe("Tanesco Leads UX-Verträge", () => {
     expect(source).toContain("<PartnerReport />");
     expect(source).not.toContain("const views"); expect(source).not.toContain("status-tabs"); expect(source).not.toContain("-Perspektive");
     const shell = component("FluxoraWorkspace.tsx");
-    expect(shell).toContain('{ label: "ORGANISATION", pages: ["Teams", "Benutzer", "Kooperationen"] }'); // Menüpunkt „Integrationen“ gibt es nicht mehr
+    expect(shell).toContain('{ label: "ORGANISATION", pages: ["Kunden", "Team", "Kooperationen"] }'); // seit v392: „Benutzer“ geteilt in Kunden und Team, „Teams“ entfällt // Menüpunkt „Integrationen“ gibt es nicht mehr
     expect(shell).not.toContain('{ page: "Integrationen"'); expect(shell).toContain("/?page=Einstellungen&setting=Integrationen"); // alte Links landen in den Einstellungen
   });
 

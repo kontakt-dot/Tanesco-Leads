@@ -65,7 +65,7 @@ describe("ensureTenantForUserWithDb", () => {
     const result = await ensureTenantForUserWithDb(db as never, 42);
 
     expect(insertCalls).toHaveLength(2);
-    expect(insertCalls[0]?.values).toMatchObject({ slug: "workspace-42", name: "Admin Test – Fluxora" });
+    expect(insertCalls[0]?.values).toMatchObject({ slug: "workspace-42", name: "Tanesco Leads" }); // seit v392 ohne „Fluxora“
     expect(insertCalls[1]?.values).toMatchObject({ tenantId: 11, userId: 42, role: "inhaber", status: "aktiv" });
     expect(result).toMatchObject({ tenant: createdTenant, membership: { tenantId: 11, userId: 42, status: "aktiv" } });
   });

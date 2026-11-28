@@ -28,16 +28,17 @@ describe("Version 358", () => {
   beforeEach(() => { cleanup(); resetStore(); });
   afterEach(() => { document.querySelectorAll(".app-confirm-backdrop").forEach((node) => node.remove()); cleanup(); vi.restoreAllMocks(); resetStore(); });
 
-  it("Benutzer: Kunden als Karten, Team als Liste, Filter und Suche; neuer Benutzer ohne Willkommensmail – außer mit Häkchen", async () => {
+  it("Kunden und Team (seit v392 zwei Menüpunkte): Kunden als Karten, Team als Liste, Suche; neuer Kunde ohne Willkommensmail – außer mit Häkchen", async () => {
     const active = tables().memberships.filter((row) => row.status !== "deaktiviert");
-    window.history.replaceState(null, "", "/?page=Benutzer"); let view = mount(); await settle(700);
+    const isSupplier = (row: Row) => row.partnerType === "lieferant" && row.role !== "inhaber";
+    window.history.replaceState(null, "", "/?page=Kunden"); let view = mount(); await settle(700);
     let root = view.container;
     expect(root.querySelectorAll(".bn-card").length).toBe(active.filter(isCustomer).length);
-    expect(root.querySelectorAll(".bn-row").length).toBe(active.filter((row) => !isCustomer(row)).length);
-    const segment = (label: string) => Array.from(root.querySelectorAll<HTMLButtonElement>(".bn-segments button")).find((node) => node.textContent?.startsWith(label));
-    await click(segment("Kunden"), 200); expect(root.querySelectorAll(".bn-row").length).toBe(0); expect(root.querySelectorAll(".bn-card").length).toBeGreaterThan(0);
-    await click(segment("Team"), 200); expect(root.querySelectorAll(".bn-card").length).toBe(0); expect(root.querySelectorAll(".bn-row").length).toBeGreaterThan(0);
-    await click(segment("Alle"), 200);
+    expect(root.querySelectorAll(".bn-row").length).toBe(active.filter(isSupplier).length); // als Liste stehen auf „Kunden“ nur die Lieferanten
+    expect(root.querySelector(".bn-segments")).toBeNull(); // keine Umschalter „Alle / Kunden / Team“ mehr
+    cleanup(); window.history.replaceState(null, "", "/?page=Team"); view = mount(); await settle(700); root = view.container;
+    expect(root.querySelectorAll(".bn-card").length).toBe(0); expect(root.querySelectorAll(".bn-row").length).toBe(active.filter((row) => !isCustomer(row) && !isSupplier(row)).length);
+    cleanup(); window.history.replaceState(null, "", "/?page=Kunden"); view = mount(); await settle(700); root = view.container;
     // jede Karte zeigt Zahlung, Schnittstelle und Anmeldung; Lieferadressen zählen nur eingeschaltete
     const card = root.querySelector<HTMLElement>(".bn-card")!; expect(card.querySelector(".bn-facts")?.textContent).toMatch(/Zahlung.*Schnittstelle.*Anmeldung/);
     const withEndpoint = active.filter(isCustomer).find((member) => tables().deliveryEndpoints.some((endpoint) => endpoint.membershipId === member.id && endpoint.enabled !== false));
@@ -49,8 +50,8 @@ describe("Version 358", () => {
     expect(root.querySelectorAll(".bn-card").length).toBeLessThan(active.filter(isCustomer).length);
     await click(root.querySelector('.bn-search button[aria-label="Suche leeren"]'), 100); expect(root.querySelectorAll(".bn-card").length).toBe(active.filter(isCustomer).length);
 
-    // Neuer Benutzer: Häkchen „Willkommensmail“ ist aus
-    const openDialog = async () => { await click(Array.from(root.querySelectorAll<HTMLButtonElement>("button")).find((node) => node.textContent?.includes("Neuer Benutzer")), 300); return document.querySelector<HTMLElement>(".bn-welcome")!.closest("form")!; };
+    // Neuer Kunde: Häkchen „Willkommensmail“ ist aus
+    const openDialog = async () => { await click(Array.from(root.querySelectorAll<HTMLButtonElement>("button")).find((node) => node.textContent?.includes("Neuer Kunde")), 300); return document.querySelector<HTMLElement>(".bn-welcome")!.closest("form")!; };
     const fill = async (form: HTMLElement, values: Record<string, string>) => { for (const [label, value] of Object.entries(values)) await type(Array.from(form.querySelectorAll("label")).find((node) => node.textContent?.trim().startsWith(label))?.querySelector("input"), value); };
     let form = await openDialog();
     const box = form.querySelector<HTMLInputElement>(".bn-welcome input[type=checkbox]")!; expect(box.checked).toBe(false);
@@ -62,7 +63,7 @@ describe("Version 358", () => {
     const quietMembership = tables().memberships.find((row) => row.userId === quiet.id)!;
     expect(tables().emailEvents.filter((row) => row.membershipId === quietMembership.id)).toHaveLength(0);
     // in der Liste: Karte mit „noch nie angemeldet“
-    cleanup(); window.history.replaceState(null, "", "/?page=Benutzer"); view = mount(); await settle(700); root = view.container;
+    cleanup(); window.history.replaceState(null, "", "/?page=Kunden"); view = mount(); await settle(700); root = view.container;
     const fresh = Array.from(root.querySelectorAll<HTMLElement>(".bn-card")).find((node) => node.querySelector(".bn-card-title b")?.textContent === "Beispiel Solar GmbH")!;
     expect(fresh).toBeTruthy(); expect(fresh.textContent).toContain("noch nie angemeldet"); expect(fresh.textContent).toContain("noch keine");
     // mit Häkchen: Willkommensmail wie bisher

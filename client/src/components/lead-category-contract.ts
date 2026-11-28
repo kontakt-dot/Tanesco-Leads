@@ -33,7 +33,7 @@ export function buildCategoryParameterSheet(input: { name: string; shortcode: st
     "",
     `Shortcode: ${input.shortcode}`,
     ...(integration ? [
-      `Fluxora-Stammintegration: ${integration.name}`,
+      `Tanesco-Stammintegration: ${integration.name}`,
       `Kategoriecode (lead_type_id): ${integration.leadTypeId}`,
       `Tokenvertrag: ${integration.tokenHeader}`,
       "",

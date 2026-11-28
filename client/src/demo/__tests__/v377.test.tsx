@@ -119,7 +119,7 @@ describe("Version 377", () => {
     await change(select(), `e:${first.id}`, 300);
     expect(panel.querySelector(".ld-fixed")!.textContent).toContain(first.categoryName); expect(panel.querySelector(".ld-fixed")!.textContent).toContain("von der Schnittstelle vorgegeben"); expect(panel.querySelector('select[aria-label="Lead-Kategorie auswählen"]')).toBeNull();
     expect(panel.querySelector(".ld-note")!.textContent).toContain("erfundener Lead ohne Kundendaten"); expect(panel.querySelector(".ld-note b")!.textContent).toBe(first.host);
-    expect(panel.querySelector<HTMLAnchorElement>(".ld-note a")!.getAttribute("href")).toBe(`/?page=Benutzer&member=${first.membershipId}&tab=integration`);
+    expect(panel.querySelector<HTMLAnchorElement>(".ld-note a")!.getAttribute("href")).toBe(`/?page=Kunden&member=${first.membershipId}&tab=integration`); // seit v392 „Kunden“
     await click(button(panel, "Testlead senden"), 900); await until(() => panel.querySelector(".ld-result") !== null);
     const result = panel.querySelector(".ld-result")!; expect(result.classList.contains("is-ok")).toBe(true); expect(result.querySelector("strong")!.textContent).toBe("Angekommen (HTTP 200)"); expect(result.querySelector("details")!.textContent).toContain("Gesendete Daten ansehen");
     expect(button(panel, "Schließen")).toBeTruthy(); // das Fenster bleibt offen, bis man es schließt

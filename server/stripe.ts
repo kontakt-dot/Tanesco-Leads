@@ -9,7 +9,7 @@ const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
 export const stripe = stripeKey ? new Stripe(stripeKey) : null;
 
 export const catalog = {
-  marketplaceLead: { name: "Fluxora Marktplatz-Lead", description: "Ein freigegebener Kontakt im Fluxora Marktplatz" },
+  marketplaceLead: { name: "Tanesco Marktplatz-Lead", description: "Ein freigegebener Kontakt im Tanesco Marktplatz" },
 } as const;
 
 export function requireStripe() {

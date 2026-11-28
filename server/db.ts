@@ -82,7 +82,7 @@ export async function ensureTenantForUserWithDb(db: DbLike, userId: number) {
   const slug = `workspace-${userId}`;
   let tenant = (await db.select().from(tenants).where(eq(tenants.slug, slug)).limit(1))[0];
   if (!tenant) {
-    await db.insert(tenants).values({ slug, name: user.name ? `${user.name} – Fluxora` : "Fluxora Operations" });
+    await db.insert(tenants).values({ slug, name: "Tanesco Leads" }); // bis v391 „<Name> – Fluxora“ – der Name steht in den Mails ({{firma_plattform}})
     tenant = (await db.select().from(tenants).where(eq(tenants.slug, slug)).limit(1))[0];
   }
   if (!tenant) return undefined;

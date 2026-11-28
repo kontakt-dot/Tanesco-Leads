@@ -44,7 +44,8 @@ export default function LeadTable({ rows, visible, wide, loading, selectedIds, a
   const columns = LEAD_COLUMNS.filter((column) => visible.includes(column.key));
   const style = { ["--lt-cols" as string]: leadGridTemplate(visible, wide) } as React.CSSProperties;
   const cell = (lead: LeadTableRow, key: LeadColumnKey) => {
-    if (key === "category") return <span className="lt-cat" title={lead.categoryName}><b className="lt-cat-code" style={tint(lead.categoryColor)}>{lead.categoryCode}</b>{lead.categoryEmoji && <span className="lt-cat-emoji" aria-hidden="true">{lead.categoryEmoji}</span>}<span className="lt-cat-name">{lead.categoryName}</span></span>;
+    // v392: ohne Kürzel davor – Emoji und ausgeschriebener Name in der Farbe der Kategorie
+    if (key === "category") return <span className="lt-cat is-colored" title={lead.categoryName} style={tint(lead.categoryColor)}>{lead.categoryEmoji && <span className="lt-cat-emoji" aria-hidden="true">{lead.categoryEmoji}</span>}<span className="lt-cat-name">{lead.categoryName}</span></span>;
     if (key === "email") return lead.email && lead.email !== DASH ? <a className="lt-link" href={`mailto:${lead.email}`} title={lead.email}>{lead.email}</a> : <span className="lt-none">{DASH}</span>;
     if (key === "phone") return lead.phone && lead.phone !== DASH ? <a className="lt-link lt-num" href={`tel:${lead.phone}`}>{lead.phone}</a> : <span className="lt-none">{DASH}</span>;
     if (key === "status") { const status = statusStyle(lead.status); const duplicate = partnerDuplicateOf((lead as { metadata?: unknown }).metadata); return <><span className="lt-pill-status" style={tint(status.color)}><i aria-hidden="true" />{status.label}</span>{duplicate ? <span className="lt-pill-dup" title={`${duplicate.buyerName} kennt den Kontakt schon${duplicate.message ? ` – ${duplicate.message}` : ""}`}>Dublette bei {duplicate.buyerName}</span> : null}</>; }
@@ -67,7 +68,8 @@ export default function LeadTable({ rows, visible, wide, loading, selectedIds, a
         {columns.map((column) => <span key={column.key} className={`lt-c lt-${column.key}`} role="columnheader" title={column.hint}>{column.label}</span>)}
         <span className="lt-c lt-actions" role="columnheader" title="Ansicht öffnen oder das Lead-Log ansehen">Ansicht</span>
       </div>
-      {rows.map((lead) => { const selected = selectedIds.includes(lead.id); const abroad = lead.country && lead.country !== "DE"; return <div key={lead.id} className={`lt-row ${selected ? "is-selected" : ""}`} role="row" data-lead={lead.id} style={tint(lead.categoryColor)}>
+      {/* v392: Ein Klick auf die Zeile (nicht auf Name, Links oder Knöpfe) wählt sie aus – gewählte Zeilen tragen zart die Farbe ihrer Kategorie */}
+      {rows.map((lead) => { const selected = selectedIds.includes(lead.id); const abroad = lead.country && lead.country !== "DE"; return <div key={lead.id} className={`lt-row ${selected ? "is-selected" : ""}`} role="row" data-lead={lead.id} style={tint(lead.categoryColor)} onClick={(event) => { if ((event.target as HTMLElement).closest("a, button, input, label, select, textarea, summary")) return; if (window.getSelection()?.toString()) return; onToggle(lead.id); }}>
         <span className="lt-c lt-select" role="cell"><input aria-label={`Lead ${lead.name} auswählen`} type="checkbox" checked={selected} onChange={() => onToggle(lead.id)} /></span>
         <span className="lt-c lt-id" role="cell"><code>{lead.id}</code></span>
         <span className="lt-c lt-lead" role="cell"><button type="button" className="lt-name" title="Lead-Seite öffnen" onClick={() => onOpenLead(lead.id)}><i className="lt-avatar" aria-hidden="true">{nameInitials(lead.name)}</i><span className="lt-name-text"><strong>{lead.name}</strong><small>{lead.place}{abroad && <span className="lt-flag" title={lead.country}>{lead.flag}</span>}</small></span></button></span>

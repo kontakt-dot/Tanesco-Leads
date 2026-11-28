@@ -7,7 +7,7 @@ describe("Lead-Export an Partnerintegration", () => {
   it("versendet den strukturierten Lead per HTTPS und übernimmt Referenz sowie Rückmeldung", async () => {
     const fetchImpl = vi.fn(async () => new Response("accepted", { status: 201, headers: { "x-request-id": "OUT-4711" } }));
     const result = await dispatchLeadExport({ callbackUrl: "https://partner.example/leads", lead, fetchImpl: fetchImpl as typeof fetch });
-    expect(fetchImpl).toHaveBeenCalledWith("https://partner.example/leads", expect.objectContaining({ method: "POST", headers: expect.objectContaining({ "x-fluxora-lead-reference": "PV-1001" }) }));
+    expect(fetchImpl).toHaveBeenCalledWith("https://partner.example/leads", expect.objectContaining({ method: "POST", headers: expect.objectContaining({ "x-tanesco-lead-reference": "PV-1001" }) }));
     expect(result).toEqual({ eventType: "geliefert", externalReference: "OUT-4711", responseStatus: 201, responseBody: "accepted" });
     expect(buildLeadExportPayload(lead)).toMatchObject({ lead: { publicId: "PV-1001", fields: { dachausrichtung: "Süd" } } });
   });

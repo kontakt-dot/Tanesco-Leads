@@ -216,7 +216,7 @@ describe("Mutationen des Chat-Builds (minimale Eingaben wie im Client)", () => {
 
     // Abschließende Lesezugriffe
     await call("leadops.dashboard"); await call("leadops.statistics", {}); await call("leadops.statisticsDetails", {}); await call("leadops.hourlyDeliverySeries", {});
-    await call("leadops.tenantContext"); await call("system.health"); await call("auth.me"); await call("auth.logout");
+    await call("leadops.tenantContext"); await call("system.health"); await call("auth.me"); await call("auth.logout"); await call("auth.login", { email: "admin@beispiel.example", password: "Beispiel-Passwort1" }); // seit v392 zeigt die Vorschau nach dem Abmelden die Anmeldung – für die Seiten danach wieder anmelden
     expect(getStore().tables.leads.length).toBeGreaterThan(10);
   });
 
@@ -224,7 +224,7 @@ describe("Mutationen des Chat-Builds (minimale Eingaben wie im Client)", () => {
     const errors: string[] = [];
     beforeAll(() => { vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => { const text = args.map((arg) => (arg instanceof Error ? `${arg.message}\n${arg.stack}` : String(arg))).join(" "); if (!ignorable.some((pattern) => pattern.test(text))) errors.push(text); }); });
     afterAll(() => { vi.restoreAllMocks(); });
-    for (const route of ["page=Dashboard", "page=Statistik", "page=Leads", "page=Lead-Kategorien", "page=Tags", "page=Bestellungen", "page=Automatisierung", "page=Reklamationen", "page=Teams", "page=Benutzer", "page=Integrationen", "page=Kooperationen", "page=Support", "page=E-Mails", "page=Marktplatz", "page=Produkte", "page=Käufe", "page=Rechnungen", "page=Einstellungen"]) {
+    for (const route of ["page=Dashboard", "page=Statistik", "page=Leads", "page=Lead-Kategorien", "page=Tags", "page=Bestellungen", "page=Automatisierung", "page=Reklamationen", "page=Kunden", "page=Team", "page=Teams", "page=Benutzer", "page=Integrationen", "page=Kooperationen", "page=Support", "page=E-Mails", "page=Marktplatz", "page=Produkte", "page=Käufe", "page=Rechnungen", "page=Einstellungen"]) {
       it(`rendert ${route} mit veränderten Daten`, async () => {
         errors.length = 0;
         window.history.replaceState(null, "", `/?${route}`);

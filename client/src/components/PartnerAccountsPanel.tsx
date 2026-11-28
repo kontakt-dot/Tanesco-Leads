@@ -50,7 +50,7 @@ function FeedbackOverview({ data, onDone }: { data: Accounts; onDone: () => void
   ];
   return <section className="ie-card" aria-label="Rückmeldungen der Käufer">
     <header className="ie-head"><div><h2 className="fx-h">Rückmeldungen der Käufer</h2><p>Was Käufer zu ihren Leads zurückmelden – Stornos, Status, Provision. Eingerichtet wird das beim Käufer im Reiter „Integration“. Hier siehst du alle auf einen Blick.</p></div><a className="fx-tool" href="/?page=Statistik&view=Integrationen"><BarChart3 aria-hidden="true" /> Im Dashboard ansehen</a></header>
-    {!rows.length ? <p className="ie-empty">Noch keine Rückmeldung eingerichtet. Öffne einen Käufer unter „Benutzer“ und richte sie dort im Reiter „Integration“ ein. <a href="/?page=Benutzer">Zu den Benutzern</a></p>
+    {!rows.length ? <p className="ie-empty">Noch keine Rückmeldung eingerichtet. Öffne einen Käufer unter „Kunden“ und richte sie dort im Reiter „Integration“ ein. <a href="/?page=Kunden">Zu den Benutzern</a></p>
       : <ul className="ie-rows">{rows.map((row) => { const buyerId = data.buyerOf[row.id] ?? null; const member = buyerId ? (members.data ?? []).find((item) => item.userId === buyerId) : undefined; const name = title(row); return <li key={row.id} className={buyerId ? "" : "is-open"} style={{ "--brand": BRAND[row.provider] } as CSSProperties}>
         <span className="bf-mark" aria-hidden="true">{providerName(row.provider).slice(0, 2)}</span>
         <div><b>{name}</b><small>{row.note}{row.enabled ? "" : " · pausiert"}</small></div>
@@ -107,5 +107,5 @@ function PresetsSection() {
 
 /** Kopf der Seite Einstellungen → Integrationen: sagt, wo ein Käufer eingerichtet wird – und was hier bleibt. */
 export function IntegrationSettingsHead() {
-  return <header className="page-intro compact"><div><span className="eyebrow">EINSTELLUNGEN</span><h1>Integrationen</h1><p>Einen Käufer richtest du bei ihm selbst ein: Benutzer → Käufer öffnen → Reiter „Integration“. Dort stehen seine Schnittstelle, die Rückmeldung und die Testleads an einer Stelle. Hier bleibt, was für alle gilt.</p></div><nav className="people-header-actions"><a className="fx-tool" href="/?page=Benutzer"><UserRound aria-hidden="true" /> Zu den Benutzern</a></nav></header>;
+  return <header className="page-intro compact"><div><span className="eyebrow">EINSTELLUNGEN</span><h1>Integrationen</h1><p>Einen Käufer richtest du bei ihm selbst ein: Kunden → Käufer öffnen → Reiter „Integration“. Dort stehen seine Schnittstelle, die Rückmeldung und die Testleads an einer Stelle. Hier bleibt, was für alle gilt.</p></div><nav className="people-header-actions"><a className="fx-tool" href="/?page=Kunden"><UserRound aria-hidden="true" /> Zu den Kunden</a></nav></header>;
 }

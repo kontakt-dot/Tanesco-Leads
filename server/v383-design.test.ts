@@ -56,7 +56,7 @@ describe("Aufbau im Quelltext: eingerichtet wird beim Käufer", () => {
   });
   it("Statistik: eine Karte auch ohne Konto – mit dem Weg zum Käufer; ohne Rückmeldung keine Gesamtquote", () => {
     const report = component("PartnerReport.tsx");
-    expect(report).toContain("export const buyerIntegrationUrl = (membershipId: number) => `/?page=Benutzer&member=${membershipId}&tab=tools`;"); expect(report).toContain("const missing = account.mode !== \"none\" && !account.hasAccess;");
+    expect(report).toContain("export const buyerIntegrationUrl = (membershipId: number) => `/?page=Kunden&member=${membershipId}&tab=tools`;"); // seit v392 „Kunden“ statt „Benutzer“ expect(report).toContain("const missing = account.mode !== \"none\" && !account.hasAccess;");
     expect(report).toContain("const rated = account.mode !== \"none\" && (c.rated > 0 || (account.mode === \"pull\" && account.hasAccess));"); expect(report).toContain("{rated && <Tile label=\"Gesamtquote\"");
     expect(report).toContain("<h3>Noch keine Integration</h3>"); expect(report).not.toContain("Noch kein Partnerkonto"); expect(report).not.toContain("Partnerkonto anlegen");
   });
@@ -95,7 +95,7 @@ describe("Server: Konten ohne Rückmeldung, Schutzregeln, Migration", () => {
 describe("Hilfe: wo die Rückmeldung eingerichtet wird", () => {
   it("eigener Eintrag, steht vorn – und sagt, dass kein Partnerkonto mehr nötig ist", () => {
     expect(HELP_TOPICS.slice(0, 4).map((topic) => topic.id)).toEqual(["passwort-aendern", "reklamationsgruende", "kooperationen", "rueckmeldung-kaeufer"]);
-    for (const question of ["Wo richte ich die Rückmeldung ein?", "Tracking-URL für WattFox erzeugen", "Warum fehlt mein Käufer in der Statistik?", "Wo lege ich ein Partnerkonto an?"]) expect(helpAnswer(question), question).toContain("Benutzer → Käufer öffnen → Reiter „Integration“ → „Rückmeldung des Käufers“");
+    for (const question of ["Wo richte ich die Rückmeldung ein?", "Tracking-URL für WattFox erzeugen", "Warum fehlt mein Käufer in der Statistik?", "Wo lege ich ein Partnerkonto an?"]) expect(helpAnswer(question), question).toContain("Kunden → Käufer öffnen → Reiter „Integration“ → „Rückmeldung des Käufers“");
     expect(helpAnswer("Wo lege ich ein Partnerkonto an?")).toContain("Ein Partnerkonto musst du nicht mehr eigens anlegen.");
     const stats = HELP_TOPICS.find((topic) => topic.id === "integrationen-statistik")!.answer; expect(stats).toContain("Seit Version 383 erscheint jeder solche Käufer von selbst"); expect(stats).not.toContain("Einstellungen → Integrationen → „Plattformen“");
     const api = HELP_TOPICS.find((topic) => topic.id === "integrationen")!.answer; expect(api).toContain("Ein Käufer wird nur noch bei ihm selbst eingerichtet (seit Version 383)"); expect(api).not.toContain("Response-Mapping");

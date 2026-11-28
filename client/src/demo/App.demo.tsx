@@ -4,6 +4,8 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import ErrorBoundary from "@/components/ErrorBoundary";
 import { ThemeProvider } from "@/contexts/ThemeContext";
 import Home from "@/pages/Home";
+import LoginScreen from "@/components/LoginScreen";
+import { trpc } from "@/lib/trpc";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { callProcedure, getStore, resetStore } from "./backend";
@@ -33,6 +35,12 @@ function DemoBadge() {
   </div>;
 }
 
+/** Nach „Abmelden“ zeigt die Vorschau die Anmeldung (seit v392) – mit beliebigen Angaben geht es zurück in die Plattform. */
+function DemoGate() {
+  const me = trpc.auth.me.useQuery(undefined, { retry: false, refetchOnWindowFocus: false });
+  return me.data === null ? <LoginScreen /> : <Home />;
+}
+
 export default function DemoApp() {
-  return <ErrorBoundary><ThemeProvider defaultTheme="dark" switchable><TooltipProvider><Toaster richColors theme="dark" position="top-right" /><UndoBridge /><Home /><DemoBadge /></TooltipProvider></ThemeProvider></ErrorBoundary>;
+  return <ErrorBoundary><ThemeProvider defaultTheme="dark" switchable><TooltipProvider><Toaster richColors theme="dark" position="top-right" /><UndoBridge /><DemoGate /><DemoBadge /></TooltipProvider></ThemeProvider></ErrorBoundary>;
 }

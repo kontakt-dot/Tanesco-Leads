@@ -51,8 +51,8 @@ function ProfileSection() {
   return <div className="st-stack">
     <OwnAvatarSettings />
     <AppearanceSettings />
-    <Card title="Name und E-Mail-Adresse" hint="Beides steht bei deinem Eintrag unter „Benutzer“ – dort im Reiter „Stammdaten“.">
-      <div className="st-facts"><span><small>Name</small><b>{user?.name || "–"}</b></span><span><small>E-Mail-Adresse</small><b>{user?.email || "–"}</b></span><Button type="button" variant="outline" size="sm" onClick={() => openInApp("/?page=Benutzer")}><Users aria-hidden="true" /> Benutzer öffnen</Button></div>
+    <Card title="Name und E-Mail-Adresse" hint="Beides steht bei deinem Eintrag unter „Team“ – dort im Reiter „Stammdaten“.">
+      <div className="st-facts"><span><small>Name</small><b>{user?.name || "–"}</b></span><span><small>E-Mail-Adresse</small><b>{user?.email || "–"}</b></span><Button type="button" variant="outline" size="sm" onClick={() => openInApp("/?page=Team")}><Users aria-hidden="true" /> Team öffnen</Button></div>
     </Card>
   </div>;
 }

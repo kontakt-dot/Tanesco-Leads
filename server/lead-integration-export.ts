@@ -57,7 +57,7 @@ export function stripEmptyValues<T>(value: T): T {
 
 export async function dispatchLeadExport(input: { callbackUrl: string; lead: ExportableLead; externalReference?: string; authMethod?: "api_key" | "bearer" | "basic" | "ohne"; credential?: string; fetchImpl?: typeof fetch; provider?: string; publisherId?: string | null; config?: IntegrationExportConfig; skipEmptyFields?: boolean }) {
   const callbackUrl = assertSafeExportUrl(input.callbackUrl);
-  const headers: Record<string, string> = { "content-type": "application/json", "x-fluxora-lead-reference": input.externalReference ?? input.lead.publicId };
+  const headers: Record<string, string> = { "content-type": "application/json", "x-tanesco-lead-reference": input.externalReference ?? input.lead.publicId /* bis v391 „x-fluxora-lead-reference“ */ };
   if (input.authMethod === "api_key" && input.credential) headers["x-api-key"] = input.credential;
   if (input.authMethod === "bearer" && input.credential) headers.authorization = `Bearer ${input.credential}`;
   if (input.authMethod === "basic" && input.credential) headers.authorization = input.credential.startsWith("Basic ") ? input.credential : `Basic ${Buffer.from(input.credential).toString("base64")}`;

@@ -15,7 +15,7 @@ import { CONTACT_FILTERS, CONTACT_STATUS, QUICK_RANGES, QUOTA_PERIODS, REPORT_BA
  */
 const BRAND: Record<string, string> = { aroundhome: "#f97316", wattfox: "#eab308", leadnodes: "#0ea5e9", enpal: "#22c55e", gohighlevel: "#6366f1", api: "#64748b" };
 /** Der Reiter „Integration“ beim Käufer – dort wird seit v383 alles eingerichtet, auch die Rückmeldung. */
-export const buyerIntegrationUrl = (membershipId: number) => `/?page=Benutzer&member=${membershipId}&tab=tools`;
+export const buyerIntegrationUrl = (membershipId: number) => `/?page=Kunden&member=${membershipId}&tab=tools`;
 const count = (value: number) => value.toLocaleString("de-DE");
 const longDay = (day: string) => { const [y, m, d] = day.split("-"); return `${d}.${m}.${y}`; };
 const stamp = (value: string) => new Date(value).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -191,7 +191,7 @@ export default function PartnerReport() {
       <div className="pr-quick" role="group" aria-label="Schnellwahl"><CalendarRange aria-hidden="true" />{QUICK_RANGES.map((item) => <button key={item.key} type="button" aria-pressed={quick === item.key} className={quick === item.key ? "is-on" : ""} onClick={() => apply(quickRange(item.key, today))}>{item.label}</button>)}</div>
     </section>
     {basis.note && <p className="pr-basis-note"><Info aria-hidden="true" /><span><b>{basis.label}:</b> {basis.note}</span></p>}
-    {report.isLoading ? <div className="pr-skeleton" aria-label="Wird geladen"><i /><i /><i /></div> : report.error ? <p className="pr-note is-bad">{report.error.message}</p> : !cards.length ? <section className="pr-empty"><Cable aria-hidden="true" /><h3>Noch keine Integration</h3><p>Sobald ein Käufer eine Schnittstelle hat, steht hier von selbst, was aus den gelieferten Leads wurde. Du richtest sie beim Käufer ein: Benutzer → Käufer öffnen → Reiter „Integration“.</p><a className="flux-button pr-empty-link" href="/?page=Benutzer">Zu den Benutzern</a></section> : <>
+    {report.isLoading ? <div className="pr-skeleton" aria-label="Wird geladen"><i /><i /><i /></div> : report.error ? <p className="pr-note is-bad">{report.error.message}</p> : !cards.length ? <section className="pr-empty"><Cable aria-hidden="true" /><h3>Noch keine Integration</h3><p>Sobald ein Käufer eine Schnittstelle hat, steht hier von selbst, was aus den gelieferten Leads wurde. Du richtest sie beim Käufer ein: Kunden → Käufer öffnen → Reiter „Integration“.</p><a className="flux-button pr-empty-link" href="/?page=Kunden">Zu den Benutzern</a></section> : <>
       <section className={`pr-rail ${quotas.length ? "has-quota" : ""}`} aria-label="Alle Integrationen zusammen">
         <div className="pr-stat"><span><Cable aria-hidden="true" /> Integrationen</span><strong>{count(cards.length)}</strong><small>{longDay(query.from)} – {longDay(query.to)}</small></div>
         <div className="pr-stat"><span><Send aria-hidden="true" /> Geliefert</span><strong>{count(sum.delivered)}</strong><small>an alle zusammen</small></div>

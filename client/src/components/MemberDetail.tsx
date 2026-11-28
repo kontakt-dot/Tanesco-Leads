@@ -8,7 +8,7 @@ import { Activity, ArrowLeft, Ban, Bell, Building2, CalendarClock, CreditCard, E
 import type React from "react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { roleLabel } from "@/components/MemberDirectory";
+import { IMPERSONATION_RETURN_PAGE_KEY, memberPage, roleLabel } from "@/components/MemberDirectory";
 import IntegrationTab from "@/components/IntegrationTab";
 import { confirmAction } from "@/lib/confirm";
 import { categoryColor } from "@/lib/colors";
@@ -49,7 +49,7 @@ export default function MemberDetail({ membershipId, onBack }: { membershipId: n
   const [tab, setTab] = useState<Tab>(tabFromAddress);
   /** Reiter wählen – steht auch in der Adresse, damit Neuladen und Links beim selben Reiter landen */
   const selectTab = (key: Tab) => { setTab(key); const params = new URLSearchParams(window.location.search); params.set("tab", key); window.history.replaceState(null, "", `/?${params.toString()}`); };
-  const impersonate = trpc.auth.impersonate.useMutation({ onSuccess: async (result) => { window.sessionStorage.setItem("tanesco.impersonationReturn", String(result.membershipId)); await utils.invalidate(); window.location.assign("/?page=Dashboard"); }, onError: (error) => toast.error(error.message) });
+  const impersonate = trpc.auth.impersonate.useMutation({ onSuccess: async (result) => { window.sessionStorage.setItem("tanesco.impersonationReturn", String(result.membershipId)); if (detail.data) window.sessionStorage.setItem(IMPERSONATION_RETURN_PAGE_KEY, memberPage(detail.data.membership)); await utils.invalidate(); window.location.assign("/?page=Dashboard"); }, onError: (error) => toast.error(error.message) });
   const refresh = () => { utils.leadops.getMemberDetail.invalidate({ membershipId }); utils.leadops.listMembers.invalidate(); };
   const setAvatar = trpc.leadops.setMemberAvatar.useMutation({ onSuccess: (result) => { toast.success(result.avatarUrl ? "Profilbild gespeichert." : "Profilbild entfernt."); refresh(); utils.auth.me.invalidate(); utils.leadops.avatarDirectory.invalidate(); utils.leadops.pipelineOwners.invalidate(); }, onError: (error) => toast.error(error.message) });
   if (detail.error) return <section className="surface-panel p-6 text-sm text-red-200">{detail.error.message} <Button variant="ghost" size="sm" onClick={onBack}>Zurück</Button></section>;

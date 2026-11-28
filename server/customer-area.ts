@@ -6,6 +6,7 @@ import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { claims, deliveryEndpoints, deliveryStops, leadCategories, leadDeliveries, leads, memberOperationalSettings, memberships, orderOperationalConfigs, orders, supportTickets, suppliers, tenants, users } from "../drizzle/schema";
 import type { Db } from "./lead-pipeline";
 import { BUYER_AREAS } from "./member-admin";
+import { categoryEmoji } from "../shared/category-emoji";
 
 /** Seiten des Kundenbereichs in Sidebar-Reihenfolge; Dashboard, Leads und Einstellungen sind immer sichtbar. */
 export const CUSTOMER_PAGES = ["Dashboard", "Leads", "Bestellungen", "Reklamationen", "Lead-Import", "Integrationen", "Support", "Einstellungen"] as const;
@@ -48,13 +49,13 @@ export async function customerDashboard(db: Db, tenantId: number, userId: number
   const { delivered, suppliedIds } = await ownLeadIds(db, tenantId, userId, supplierIds);
   const leadIds = Array.from(new Set([...Array.from(delivered.keys()), ...suppliedIds]));
   const rows = leadIds.length ? await db.select({ id: leads.id, publicId: leads.publicId, firstName: leads.firstName, lastName: leads.lastName, city: leads.city, status: leads.status, categoryId: leads.categoryId, createdAt: leads.createdAt }).from(leads).where(inArray(leads.id, leadIds)) : [];
-  const categories = await db.select({ id: leadCategories.id, name: leadCategories.name }).from(leadCategories).where(eq(leadCategories.tenantId, tenantId));
+  const categories = await db.select({ id: leadCategories.id, name: leadCategories.name, color: leadCategories.color, emoji: leadCategories.emoji }).from(leadCategories).where(eq(leadCategories.tenantId, tenantId));
   const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
   const at = (id: number, created: Date) => delivered.get(id)?.at ?? created;
   const openClaims = leadIds.length ? (await db.select({ id: claims.id }).from(claims).where(and(eq(claims.tenantId, tenantId), inArray(claims.leadId, leadIds), inArray(claims.status, ["offen", "in_prüfung"])))).length : 0;
   const activeOrders = (await db.select({ id: orders.id }).from(orders).innerJoin(orderOperationalConfigs, eq(orderOperationalConfigs.orderId, orders.id)).where(and(eq(orders.tenantId, tenantId), eq(orderOperationalConfigs.buyerUserId, userId), inArray(orders.status, ["offen", "aktiv"])))).length;
   const recent = rows.map((row) => ({ ...row, deliveredAt: at(row.id, row.createdAt), unitPrice: delivered.get(row.id)?.price ?? null, categoryName: categories.find((category) => category.id === row.categoryId)?.name ?? "–" })).sort((a, b) => b.deliveredAt.getTime() - a.deliveredAt.getTime());
-  return { kpis: { leadsThisMonth: recent.filter((row) => row.deliveredAt >= monthStart).length, leadsTotal: recent.length, openClaims, activeOrders }, recent: recent.slice(0, 8).map((row) => ({ id: row.id, publicId: row.publicId, name: `${row.firstName ?? ""} ${row.lastName ?? ""}`.trim() || row.publicId, city: row.city ?? "", status: row.status, categoryName: row.categoryName, deliveredAt: row.deliveredAt, unitPrice: row.unitPrice })) };
+  return { kpis: { leadsThisMonth: recent.filter((row) => row.deliveredAt >= monthStart).length, leadsTotal: recent.length, openClaims, activeOrders }, recent: recent.slice(0, 8).map((row) => ({ id: row.id, publicId: row.publicId, name: `${row.firstName ?? ""} ${row.lastName ?? ""}`.trim() || row.publicId, city: row.city ?? "", status: row.status, categoryName: row.categoryName, /** v392: Farbe und Emoji der Sparte für die Liste im Kundenbereich */ categoryId: row.categoryId, categoryColor: categories.find((category) => category.id === row.categoryId)?.color ?? null, categoryEmoji: categoryEmoji(categories.find((category) => category.id === row.categoryId) ?? null), deliveredAt: row.deliveredAt, unitPrice: row.unitPrice })) };
 }
 
 /** Eigene Leads (mit Reklamationsstatus), neueste zuerst. */

@@ -14,7 +14,7 @@ const routes = [
   "page=Dashboard", "page=Statistik", "page=Statistik&view=Käufer", "page=Statistik&view=Lieferanten", "page=Statistik&view=Lieferketten", "page=Statistik&view=Integrationen",
   "page=Leads", "page=Lead-Kategorien", "page=Lead-Kategorien&library=1", "page=Lead-Kategorien&builder=1", "page=Tags",
   "page=Bestellungen", "page=Bestellungen&overview=1", "page=Bestellungen&orderId=1", "page=Lieferkette", "page=E-Mails", "page=Lieferkette&chain=1", "page=Lieferkette&chain=5", "page=Rohdaten", "page=Haustür-Erfassung", "page=Vertriebspipeline", "page=E-Mail-Kampagnen", "page=Verträge", "page=Verträge&vertrag=1", "page=Haustür-Erfassung&view=erfassen", "page=Haustür-Erfassung&view=vertriebler", "page=Haustür-Erfassung&view=einstellungen", "page=Telefonie", "page=Telefonie&view=kampagnen", "page=Telefonie&view=rufnummern", "page=Telefonie&view=einstellungen", "page=Telefonie&view=anrufe", "page=Gespräche", "page=Gespräche&callId=1", "page=Gespräche&view=Einstellungen", "page=Automatisierung", "page=Automatisierung&view=Protokoll",
-  "page=Reklamationen", "page=Reklamationen&claimId=1", "page=Teams", "page=Benutzer", "page=Benutzer&member=2", "page=Benutzer&member=2&tab=lieferant", "page=Benutzer&member=2&tab=reklamation", "page=Benutzer&member=2&tab=tools", "page=Benutzer&view=Partnerprofile", "page=Benutzer&view=Einladungen", "page=Integrationen", "page=Kooperationen",
+  "page=Reklamationen", "page=Reklamationen&claimId=1", "page=Kunden", "page=Team", "page=Kunden&member=2", "page=Team&view=Einladungen", "page=Kunden&view=Partnerprofile", "page=Teams", "page=Benutzer", "page=Benutzer&member=2", "page=Benutzer&member=2&tab=lieferant", "page=Benutzer&member=2&tab=reklamation", "page=Benutzer&member=2&tab=tools", "page=Benutzer&view=Partnerprofile", "page=Benutzer&view=Einladungen", "page=Integrationen", "page=Kooperationen",
   "page=Support", "page=Rechnungen", "page=Rechnungen&invoiceId=1", "page=Einstellungen",
   "page=Einstellungen&setting=System", "page=Einstellungen&setting=Ansicht", "page=Einstellungen&setting=Rechnung+%26+Rechtliches", "page=Einstellungen&setting=API-Dokumentation", "page=Einstellungen&setting=Integrationen", "page=Einstellungen&setting=API-Dokumentation", "page=Einstellungen&setting=Branding", "page=Einstellungen&setting=E-Mail", "page=Einstellungen&setting=Reklamationen", "page=Einstellungen&setting=Zahlung", "page=Einstellungen&setting=Abonnement", "page=Einstellungen&setting=Affiliate", "page=Einstellungen&setting=Nutzungsbedingungen", "page=Einstellungen&setting=Passwort", "page=Einstellungen&setting=Domain", "page=Statistik&view=Bestellungen",
 ];
@@ -52,7 +52,8 @@ describe("Seiten des Chat-Builds", () => {
       expect(html.length).toBeGreaterThan(500);
       // Jede Seite zeigt ihre eigene Überschrift (nicht die einer anderen Seite)
       const page = new URLSearchParams(route).get("page") ?? "Dashboard";
-      const expectedHeading: Record<string, RegExp> = { Benutzer: /Benutzer|Personen/, Teams: /Teams/, Tags: /Tags/, Leads: /Leads|Lead/, Lieferkette: /Lieferkette/, Bestellungen: /Auslieferung/, Statistik: /Integrationen/, Reklamationen: /Reklamationen/, Automatisierung: /Automatisierung/ };
+      const expectedHeading: Record<string, RegExp> = { Benutzer: /^Kunden$/, Teams: /^Team$/, Kunden: /^Kunden$/, Team: /^Team$/, // seit v392: alte Links „Benutzer“ und „Teams“ landen auf Kunden bzw. Team
+        Tags: /Tags/, Leads: /Leads|Lead/, Lieferkette: /Lieferkette/, Bestellungen: /Auslieferung/, Statistik: /Integrationen/, Reklamationen: /Reklamationen/, Automatisierung: /Automatisierung/ };
       const heading = view.container.querySelector("h1")?.textContent ?? "";
       if (page === "Statistik") expect(view.container.querySelector("#dashboard-statistik"), `Statistik-Abschnitt im Dashboard bei ${route}`).not.toBeNull(); // Statistik ist ein Abschnitt des Dashboards
       else if (expectedHeading[page] && !route.includes("&")) expect(heading, `Überschrift bei ${route}`).toMatch(expectedHeading[page]); // Unterseiten (z. B. eine Kette) tragen eigene Titel
@@ -362,8 +363,8 @@ describe("Profilbild – hochladen, überall sehen, entfernen", () => {
     expect(second.view.container.querySelector<HTMLImageElement>(".avatar-upload .avatar-img")?.getAttribute("src")).toBe(TEST_AVATAR);
     expect((getStore().tables.users.find((row) => row.id === rep.userId) as { avatarUrl?: string | null }).avatarUrl).toBe(TEST_AVATAR);
     cleanup();
-    // In der Benutzerliste und in der Pipeline ist das Bild zu sehen
-    window.history.replaceState(null, "", "/?page=Benutzer");
+    // In der Teamliste (seit v392 eigener Menüpunkt „Team“) und in der Pipeline ist das Bild zu sehen
+    window.history.replaceState(null, "", "/?page=Team");
     const list = mount();
     await settle(600);
     expect(list.view.container.querySelectorAll(".member-pic .avatar-img, .bn-mono .avatar-img").length).toBe(2); expect(list.view.container.querySelectorAll(".member-pic, .bn-mono").length).toBeGreaterThan(2);

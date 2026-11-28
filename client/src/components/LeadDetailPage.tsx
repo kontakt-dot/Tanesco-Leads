@@ -10,6 +10,7 @@ import type React from "react";
 import { leadDisplayName, metaLabel, readableLabel, readableValue } from "../../../shared/lead-fields";
 import { formatPhone, nameInitials } from "../../../shared/lead-age";
 import { leadJourney, leadMoney, sinceText } from "../../../shared/lead-journey";
+import { categoryEmoji } from "../../../shared/category-emoji";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { confirmAction } from "@/lib/confirm";
@@ -80,7 +81,7 @@ export default function LeadDetailPage({ publicId, onBack, onOpenLog }: { public
         <div className="lp-identity">
           <i className="lp-avatar" aria-hidden="true">{nameInitials(name)}</i>
           <div className="lp-identity-text">
-            <p className="lp-kicker">{lead.category && <b className="lp-cat-code">{lead.category.shortcode}</b>}<span className="lp-cat-name">{lead.category?.name ?? "Ohne Kategorie"}</span><span className="lp-status" style={tint(status.color)}><i aria-hidden="true" />{status.label}</span></p>
+            <p className="lp-kicker">{/* v392: ohne Kürzel – Emoji und Name in der Farbe der Kategorie, wie in der Leads-Liste */}<span className="lp-cat is-colored">{lead.category && categoryEmoji(lead.category) ? <span className="lp-cat-emoji" aria-hidden="true">{categoryEmoji(lead.category)}</span> : null}<span className="lp-cat-name">{lead.category?.name ?? "Ohne Kategorie"}</span></span><span className="lp-status" style={tint(status.color)}><i aria-hidden="true" />{status.label}</span></p>
             <h1>{name}</h1>
             <p className="lp-facts">
               {(place || abroad) && <span><MapPin aria-hidden="true" />{[place, abroad].filter(Boolean).join(" · ")}</span>}

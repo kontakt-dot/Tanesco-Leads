@@ -43,7 +43,7 @@ describe("Version 375", () => {
     // alte Adresse mit „view“ (Lesezeichen): dieselbe Seite
     cleanup(); const old = await open("page=Statistik&view=Käufer"); await until(() => old.querySelectorAll(".pr-card").length > 0); expect(old.querySelectorAll(".pr-card").length).toBeGreaterThan(0); expect(old.querySelector(".status-tabs")).toBeNull();
     const items = Array.from(old.querySelectorAll(".flux-sidebar nav .nav-item span")).map((node) => node.textContent);
-    expect(items).toContain("Benutzer"); expect(items).toContain("Kooperationen"); expect(items).not.toContain("Integrationen");
+    expect(items).toContain("Kunden"); expect(items).toContain("Team"); expect(items).toContain("Kooperationen"); expect(items).not.toContain("Integrationen"); // seit v392 „Kunden“ und „Team“ statt „Benutzer“
   }, 40000);
 
   it("Alter Link auf den Menüpunkt „Integrationen“ öffnet Einstellungen → Integrationen", async () => {

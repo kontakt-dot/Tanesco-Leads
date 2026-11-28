@@ -88,7 +88,7 @@ export default function ApiErrorsWorkspace() {
             <div><dt>Letzter Fehler</dt><dd title={row.lastErrorAt ? stamp(row.lastErrorAt) : undefined}>{row.lastError ? <>{ago(row.lastErrorAt)} – {row.lastError.title}{row.lastError.httpStatus ? ` (Antwort ${row.lastError.httpStatus})` : ""}</> : "keiner"}</dd></div>
             {row.lastCheck && <div><dt>Letzte Probe</dt><dd title={stamp(row.lastCheck.at)}>{ago(row.lastCheck.at)} – {row.lastCheck.ok ? "erreichbar" : "nicht erreichbar"}</dd></div>}
           </dl>
-          {row.kind === "kaeufer" && row.membershipId ? <a className="af-link" href={`/?page=Benutzer&member=${row.membershipId}&tab=integration`}>Schnittstelle des Käufers öffnen <ExternalLink aria-hidden="true" /></a> : row.kind === "partner" ? <a className="af-link" href="/?page=Integrationen">Integrationen öffnen <ExternalLink aria-hidden="true" /></a> : null}
+          {row.kind === "kaeufer" && row.membershipId ? <a className="af-link" href={`/?page=Kunden&member=${row.membershipId}&tab=integration`}>Schnittstelle des Käufers öffnen <ExternalLink aria-hidden="true" /></a> : row.kind === "partner" ? <a className="af-link" href="/?page=Integrationen">Integrationen öffnen <ExternalLink aria-hidden="true" /></a> : null}
         </li>)}</ul>}
     </section>
 
@@ -115,7 +115,7 @@ export default function ApiErrorsWorkspace() {
 
 function ProblemRow({ problem, selected, onToggle, expanded, onExpand, editing, onEdit, busy, onRetry, onDismiss, onSaved }: { problem: ApiProblem; selected: boolean; onToggle: () => void; expanded: boolean; onExpand: () => void; editing: boolean; onEdit: () => void; busy: boolean; onRetry: () => void; onDismiss: () => void; onSaved: (result: RetryResult | null) => void }) {
   const group = groupOf(problem.kind);
-  const targetHref = problem.targetLink?.kind === "kaeufer" ? `/?page=Benutzer&member=${problem.targetLink.membershipId}&tab=integration` : problem.targetLink?.kind === "integration" ? "/?page=Integrationen" : null;
+  const targetHref = problem.targetLink?.kind === "kaeufer" ? `/?page=Kunden&member=${problem.targetLink.membershipId}&tab=integration` : problem.targetLink?.kind === "integration" ? "/?page=Integrationen" : null;
   const primary = problem.fix === "lead" ? "korrigieren" : problem.fix === "schnittstelle" && targetHref ? "schnittstelle" : problem.fix === "lieferkette" ? "lieferkette" : problem.fix === "keine" ? "erledigt" : "ausliefern";
   return <li className={`af-row is-${group} ${selected ? "is-selected" : ""}`}>
     <label className="af-check"><input type="checkbox" aria-label={`${problem.name} auswählen`} checked={selected} onChange={onToggle} /></label>

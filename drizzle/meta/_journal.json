@@ -897,6 +897,13 @@
       "when": 1797300000000,
       "tag": "0127_echtzeit_spartengruppen",
       "breakpoints": true
+    },
+    {
+      "idx": 128,
+      "version": "5",
+      "when": 1797390000000,
+      "tag": "0128_ohne_fluxora",
+      "breakpoints": true
     }
   ]
 }

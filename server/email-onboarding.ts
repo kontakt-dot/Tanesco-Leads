@@ -113,9 +113,12 @@ export async function deliverMail(mail: { to: string; subject: string; html: str
 export function smtpStatus() { return { configured: Boolean(process.env.SMTP_URL), from: process.env.SMTP_FROM ?? null, appUrl: process.env.APP_URL ?? null }; }
 
 /** Übersicht für die Seite „E-Mails“: Vorlagen, Versandprotokoll mit Benutzer, Kennzahlen. */
-export async function emailOverview(db: Db, tenantId: number, options: { status?: string; limit?: number } = {}) {
+/** Übersicht für die Seite E-Mails. Gefiltert wird nach einem Status oder – für die Kacheln im Kopf (seit v392) – nach mehreren (z. B. „Gesendet“ samt simuliert). */
+export async function emailOverview(db: Db, tenantId: number, options: { status?: string; statuses?: string[]; limit?: number } = {}) {
   const templates = await ensureOnboardingTemplates(db, tenantId);
-  const conditions = [eq(emailEvents.tenantId, tenantId)]; if (options.status) conditions.push(eq(emailEvents.deliveryStatus, options.status as typeof emailEvents.$inferSelect.deliveryStatus));
+  type DeliveryStatus = typeof emailEvents.$inferSelect.deliveryStatus;
+  const wanted = (options.statuses?.length ? options.statuses : options.status ? [options.status] : []) as DeliveryStatus[];
+  const conditions = [eq(emailEvents.tenantId, tenantId)]; if (wanted.length) conditions.push(inArray(emailEvents.deliveryStatus, wanted));
   const events = await db.select().from(emailEvents).where(and(...conditions)).orderBy(desc(emailEvents.createdAt)).limit(options.limit ?? 200);
   const membershipIds = Array.from(new Set(events.map((event) => event.membershipId).filter((id): id is number => typeof id === "number")));
   const people = membershipIds.length ? await db.select({ membershipId: memberships.id, name: users.name, company: users.company, lastSignedIn: users.lastSignedIn }).from(memberships).innerJoin(users, eq(users.id, memberships.userId)).where(inArray(memberships.id, membershipIds)) : [];

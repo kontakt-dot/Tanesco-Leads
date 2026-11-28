@@ -316,7 +316,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const calls = outbound.slice(before);
     expect(calls).toHaveLength(2); // 1× Auslieferung an die Käufer-Integration, 1× Export-Regel
     for (const call of calls) { expect(call.url).toBe("https://crm.partner-solar.example/api/leads"); expect(call.headers["x-api-key"]).toBe("sk-partner-123"); expect(call.body.lead.publicId).toBe(S.leadD); }
-    expect(calls[0].headers["x-fluxora-lead-reference"]).toBe(`${S.orderNumber}/${S.leadD}`);
+    expect(calls[0].headers["x-tanesco-lead-reference"]).toBe(`${S.orderNumber}/${S.leadD}`);
     expect(calls[0].body.lead.fields).toMatchObject({ heizungsart: "Gas", deliveredOrderNumber: S.orderNumber, deliveredUnitPrice: "48.00" });
     const logs = (await owner.leadops.listAutomationExecutionLogs()).filter((l) => l.sourceLeadId === rowD.id).map((l) => `${l.result}: ${l.summary}`).sort();
     expect(logs).toEqual([`ausgeführt: Bestellung ${S.orderNumber} zugeordnet; ausgeliefert an Partner Solar GmbH (API Partner Solar CRM: HTTP 200)`, "ausgeführt: Integration Partner Solar CRM: geliefert (HTTP 200)"]);
@@ -357,7 +357,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const exported = await owner.leadops.exportLeadToPartnerIntegration({ integrationId: S.integrationId, publicId: S.leadA, externalReference: `${S.orderNumber}/${S.leadA}` });
     expect(exported).toMatchObject({ eventType: "geliefert", responseStatus: 200 });
     const call = outbound[outbound.length - 1];
-    expect(call.headers["x-fluxora-lead-reference"]).toBe(`${S.orderNumber}/${S.leadA}`);
+    expect(call.headers["x-tanesco-lead-reference"]).toBe(`${S.orderNumber}/${S.leadA}`);
     expect(call.body.lead).toMatchObject({ publicId: S.leadA, firstName: "Max", postcode: "60311", fields: { heizungsart: "Gas", assignedOrderId: S.orderId } });
     const test = await owner.leadops.sendIntegrationTestLead({ integrationId: S.integrationId, categoryId: S.wp.id });
     expect(test.eventType).toBe("geliefert"); expect(test.publicId).toMatch(/^TEST-/);

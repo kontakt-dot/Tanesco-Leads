@@ -1,6 +1,6 @@
 /**
  * Direkt an einen Käufer senden (v384): Leads → anhaken → „Ausliefern“ → Käufer wählen.
- * Der Lead geht ohne Bestellung und ohne Lieferkette über die Schnittstelle des Käufers (Benutzer → Käufer → Reiter „Integration“).
+ * Der Lead geht ohne Bestellung und ohne Lieferkette über die Schnittstelle des Käufers (Kunden → Käufer → Reiter „Integration“).
  * Gedacht für einzelne Leads, zum Beispiel den ersten echten Lead an einen neuen Käufer – ohne dass eine Bestellung eingeschaltet sein muss.
  * Schutz bleibt: kein Lead doppelt (außer ausdrücklich „erneut“), Kampagne mit eigenem Käufer, Pflichtangaben der Schnittstelle.
  */
@@ -40,7 +40,7 @@ export async function deliverLeadToBuyer(db: Db, input: { tenantId: number; acto
   const handOver = await handOverToBuyerEndpoints(db, { tenantId, buyerUserId: buyer.userId, lead, extraValues: { order_number: orderNumber ?? "", unit_price: unitPrice } });
   if (!handOver.attempted) {
     const category = (await db.select({ name: leadCategories.name }).from(leadCategories).where(eq(leadCategories.id, lead.categoryId)).limit(1))[0];
-    return fail(`Bei ${buyerName} ist für „${category?.name ?? "diese Kategorie"}“ keine Schnittstelle eingeschaltet (Benutzer → ${buyerName} → Reiter „Integration“).`);
+    return fail(`Bei ${buyerName} ist für „${category?.name ?? "diese Kategorie"}“ keine Schnittstelle eingeschaltet (Kunden → ${buyerName} → Reiter „Integration“).`);
   }
   const detail = handOver.results.map((result) => { try { const parsed = JSON.parse(result.body) as { error?: unknown; message?: unknown }; return String(parsed.error ?? parsed.message ?? ""); } catch { return result.error ?? ""; } }).filter(Boolean).join("; ").slice(0, 300);
   if (!handOver.ok) {

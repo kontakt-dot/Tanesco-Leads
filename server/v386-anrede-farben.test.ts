@@ -89,7 +89,7 @@ describe("Farben: dezentes Grau statt Rosa, Kopf im Rot der Knöpfe", () => {
 describe("Menüpunkt „Lieferkette“ ist raus", () => {
   it("nicht mehr im Menü; Hinweise führen zur Auslieferung; alte Links öffnen die Seite weiter", () => {
     const shell = read("../client/src/components/FluxoraWorkspace.tsx");
-    expect(shell).toContain('{ label: "LEAD-OPERATIONS", pages: ["Leads", "Lead-Kategorien", "Tags", "Bestellungen", "Automatisierung", "Reklamationen"] }');
+    expect(shell).toContain('{ label: "LEAD-OPERATIONS", pages: ["Leads", "Bestellungen", "Automatisierung", "Lead-Kategorien", "Reklamationen", "Tags"] }'); // Reihenfolge seit v392
     expect(shell).toContain('page === "Lieferkette"'); // die Seite selbst bleibt erreichbar
     expect(hintText({ kind: "keine_kette", leads: 3, categories: ["Photovoltaik"], categoryIds: [1] })).toMatchObject({ action: "Auslieferung öffnen", page: "Bestellungen" });
     expect(read("../client/src/components/ApiErrorsWorkspace.tsx")).toContain('href="/?page=Bestellungen">Auslieferung öffnen');
