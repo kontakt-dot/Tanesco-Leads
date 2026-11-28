@@ -74,11 +74,11 @@ describe("Farben: dezentes Grau statt Rosa, Kopf im Rot der Knöpfe", () => {
     expect(calls).toContain(".gq-call:hover::before,.gq-call:focus-visible::before,.gq-call.is-selected::before{opacity:1}");
     expect(calls).toContain(".gq-call.is-selected{background:var(--gl-row-on)}");
   });
-  it("Kopf der Auslieferung: genau der Verlauf des Hauptknopfs; die Zahlen rot mit weißer Schrift", () => {
+  it("Kopf der Auslieferung: genau der Verlauf des Hauptknopfs; seit v395 ist die Bestellübersicht darunter weiß", () => {
     expect(styles).toContain("--head-red:linear-gradient(90deg,#bc001d,#fb2c36)");
     expect(read("../client/src/theme-light.css")).toContain("html:not(.dark) .flux-button, html:not(.dark) .flux-button:hover, html:not(.dark) button[class*=\"bg-primary\"], html:not(.dark) .bg-primary, html:not(.dark) .app-confirm-ok { background: linear-gradient(90deg, #bc001d, #fb2c36)");
-    expect(styles).toContain("html:not(.dark) .order-overview-head .order-kpis{border-color:rgba(255,255,255,.34)!important;background:rgba(90,0,12,.2)!important");
-    expect(styles).toContain("html:not(.dark) .order-overview-head .order-kpis b,html:not(.dark) .order-overview-head .order-kpis .is-active b{color:#ffffff!important}");
+    expect(styles).toContain("html:not(.dark) .order-overview-head{border-color:#eaecf0!important;background:#ffffff!important;color:#101828!important}");
+    expect(styles).toContain("html:not(.dark) .order-overview-head .order-kpis{border-color:#e4e7ec!important;background:#f7f8fa!important");
     // Weiß auf dem abgedunkelten hellen Ende (#fb2c36 unter 20 % Dunkelrot): mindestens 4,5 : 1
     const mix = [251, 44, 54].map((channel, index) => Math.round(channel * 0.8 + [90, 0, 12][index] * 0.2));
     const lum = (rgb: number[]) => { const [r, g, b] = rgb.map((value) => { const v = value / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };

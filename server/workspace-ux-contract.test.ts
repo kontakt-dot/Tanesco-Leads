@@ -201,8 +201,8 @@ describe("Tanesco Leads UX-Verträge", () => {
     expect(styles).toContain(".notification.has-new i{width:auto;");
     // Köpfe: ein Rot für alle, Weiß darauf – nur im hellen Design (im dunklen gab es kein Rosa)
     expect(styles).toContain("--head-red:linear-gradient(90deg,#bc001d,#fb2c36)"); /* seit v386: genau das Rot der Hauptknöpfe */
-    for (const head of [".order-overview-head", ".automation-editor-head", ".category-builder-head", ".territory-ai-head"]) expect(styles).toContain(`html:not(.dark) ${head}`);
-    expect(styles).toMatch(/html:not\(\.dark\) \.order-overview-head h2[^{]*\{color:var\(--head-ink\)!important\}/);
+    for (const head of [".automation-editor-head", ".category-builder-head", ".territory-ai-head"]) expect(styles).toContain(`html:not(.dark) ${head}`); // die Bestellübersicht ist seit v395 weiß
+    expect(styles).toMatch(/html:not\(\.dark\) \.automation-editor-head h2[^{]*\{color:var\(--head-ink\)!important\}/);
     // Weiß auf dem hellsten Rot des Verlaufs: mindestens 4,5 : 1 (kleine Schrift)
     const luminance = (hex: string) => { const channel = (index: number) => { const value = parseInt(hex.slice(1 + index * 2, 3 + index * 2), 16) / 255; return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4; }; return 0.2126 * channel(0) + 0.7152 * channel(1) + 0.0722 * channel(2); };
     const contrast = (front: string, back: string) => { const [light, dark] = [luminance(front), luminance(back)].sort((a, b) => b - a); return (light + 0.05) / (dark + 0.05); };

@@ -2425,29 +2425,34 @@ html:not(.dark) .live-leads-workspace{--ld-bad:#b42318;--ld-bad-line:#fecdca;--l
    sind weiß mit rotem Rand; gewählte Dinge (Menüpunkt, Reiter, Kacheln) bleiben zartrot, das hat sich bewährt.
    Weiß auf diesem Rot: mindestens 5,5 : 1 – der Verlauf bleibt deshalb im dunklen Rot (#a80019 … #cf1028), heller würde kleine Schrift unlesbar. */
 html:not(.dark){--head-red:linear-gradient(90deg,#bc001d,#fb2c36); /* v386: genau das Rot der Hauptknöpfe (z. B. „Bestellung anlegen“) */--head-ink:#ffffff;--head-ink-2:#ffe9ec;--head-chip:rgba(255,255,255,.16);--head-chip-line:rgba(255,255,255,.4)}
-html:not(.dark) .order-overview-head,
 html:not(.dark) .automation-editor-head,
 html:not(.dark) .category-builder-head,
 html:not(.dark) .lead-overlay-head,
 html:not(.dark) .territory-ai-head{border-color:transparent!important;background:var(--head-red)!important;color:var(--head-ink)!important}
-html:not(.dark) .order-overview-head h2,html:not(.dark) .automation-editor-head h2,html:not(.dark) .category-builder-head h2,html:not(.dark) .lead-overlay-head h2,html:not(.dark) .territory-ai-head strong{color:var(--head-ink)!important}
-html:not(.dark) .order-overview-head p,html:not(.dark) .automation-editor-head p,html:not(.dark) .category-builder-head p,html:not(.dark) .lead-overlay-head p,html:not(.dark) .territory-ai-head span,html:not(.dark) .territory-ai-head small{color:var(--head-ink-2)!important}
+html:not(.dark) .automation-editor-head h2,html:not(.dark) .category-builder-head h2,html:not(.dark) .lead-overlay-head h2,html:not(.dark) .territory-ai-head strong{color:var(--head-ink)!important}
+html:not(.dark) .automation-editor-head p,html:not(.dark) .category-builder-head p,html:not(.dark) .lead-overlay-head p,html:not(.dark) .territory-ai-head span,html:not(.dark) .territory-ai-head small{color:var(--head-ink-2)!important}
 html:not(.dark) .territory-ai-head>svg{color:var(--head-ink)!important}
 /* Schildchen auf Rot: durchscheinend weiß statt rosa mit roter Schrift */
-html:not(.dark) .order-overview-head .eyebrow,html:not(.dark) .automation-editor-head .eyebrow,html:not(.dark) .category-builder-head .eyebrow,html:not(.dark) .lead-overlay-head .eyebrow,
+html:not(.dark) .automation-editor-head .eyebrow,html:not(.dark) .category-builder-head .eyebrow,html:not(.dark) .lead-overlay-head .eyebrow,
 html:not(.dark) .automation-editor-head [data-slot="badge"]{border-color:var(--head-chip-line)!important;background:var(--head-chip)!important;color:var(--head-ink)!important;box-shadow:none!important}
-html:not(.dark) .order-overview-head .eyebrow svg,html:not(.dark) .automation-editor-head .eyebrow svg,html:not(.dark) .category-builder-head .eyebrow svg,html:not(.dark) .lead-overlay-head .eyebrow svg{color:var(--head-ink)!important}
+html:not(.dark) .automation-editor-head .eyebrow svg,html:not(.dark) .category-builder-head .eyebrow svg,html:not(.dark) .lead-overlay-head .eyebrow svg{color:var(--head-ink)!important}
 /* Knöpfe auf Rot: schlichte Knöpfe weiß beschriftet, der Hauptknopf weiß mit roter Schrift */
 html:not(.dark) .category-builder-head [data-slot="button"],html:not(.dark) .automation-editor-head [data-slot="button"],html:not(.dark) .lead-overlay-head [data-slot="button"]{border-color:var(--head-chip-line)!important;background:transparent!important;color:var(--head-ink)!important;box-shadow:none!important}
 html:not(.dark) .category-builder-head [data-slot="button"]:hover,html:not(.dark) .automation-editor-head [data-slot="button"]:hover,html:not(.dark) .lead-overlay-head [data-slot="button"]:hover{background:var(--head-chip)!important}
 html:not(.dark) .category-builder-head [data-slot="button"] svg,html:not(.dark) .automation-editor-head [data-slot="button"] svg,html:not(.dark) .lead-overlay-head [data-slot="button"] svg{color:var(--head-ink)!important}
-/* v386: Die Zahlen im Kopf der Bestellübersicht (Aktiv, Geliefert, Noch offen, Wert geliefert) stehen im selben Rot, Schrift weiß.
-   Das Kästchen dunkelt das Rot leicht ab – so bleibt weiße kleine Schrift auch am hellen Ende des Verlaufs gut lesbar. */
-html:not(.dark) .order-overview-head .order-kpis{border-color:rgba(255,255,255,.34)!important;background:rgba(90,0,12,.2)!important;box-shadow:none!important}
-html:not(.dark) .order-overview-head .order-kpis>div+div{box-shadow:inset 1px 0 0 rgba(255,255,255,.26)!important}
-html:not(.dark) .order-overview-head .order-kpis dt{color:#ffffff!important}
-html:not(.dark) .order-overview-head .order-kpis b,html:not(.dark) .order-overview-head .order-kpis .is-active b{color:#ffffff!important}
-html:not(.dark) .order-overview-head .order-kpis small{color:#ffe9ec!important}
+/* v395: Der Kopf der Bestellübersicht ist weiß wie der Rest der Fläche – rot ist nur noch der Seitenkopf darüber (vorher v386: roter Balken).
+   Die Zahlen stehen in einem ruhigen grauen Kästchen, „Aktiv“ grün wie im dunklen Design. */
+html:not(.dark) .order-overview-head{border-color:#eaecf0!important;background:#ffffff!important;color:#101828!important}
+html:not(.dark) .order-overview-head h2{color:#101828!important}
+html:not(.dark) .order-overview-head p{color:#667085!important}
+html:not(.dark) .order-overview-head .eyebrow{border-color:#e4e7ec!important;background:#f7f8fa!important;color:#bc001d!important;box-shadow:none!important}
+html:not(.dark) .order-overview-head .eyebrow svg{color:#bc001d!important}
+html:not(.dark) .order-overview-head .order-kpis{border-color:#e4e7ec!important;background:#f7f8fa!important;box-shadow:none!important}
+html:not(.dark) .order-overview-head .order-kpis>div+div{box-shadow:inset 1px 0 0 #e4e7ec!important}
+html:not(.dark) .order-overview-head .order-kpis dt{color:#667085!important}
+html:not(.dark) .order-overview-head .order-kpis b{color:#101828!important}
+html:not(.dark) .order-overview-head .order-kpis .is-active b{color:#079455!important}
+html:not(.dark) .order-overview-head .order-kpis small{color:#667085!important}
 
 /* Rosa Kästen mit Feldern oder Text: weiß, roter Rand links – kein zweites Rot unter dem Kopf */
 html:not(.dark) .automation-flow-node.trigger-node,
@@ -4375,3 +4380,9 @@ html:not(.dark) .cq-list-panel .gq-periods button:not(.active):hover{background:
   .cq-list-panel .gq-search-row,.cq-list-panel .gq-period-row,.cq-list-panel .cq-campaign-row,.cq-list-panel .gq-agent-row{flex:1 1 100%}
   .cq-list-panel .cq-campaign-row .gq-label{width:100%}
 }
+
+/* ───────── Version 395: Zähler in den Reitern der roten (dunkel: lila) Köpfe gut lesbar – z. B. „Verträge / Vorlagen 4“ ─────────
+   Vorher stand dunkle Schrift auf dem durchscheinenden Rot. Jetzt: weiße Zahl auf hellem Glas; im gewählten (weißen) Reiter die Zahl weiß
+   auf der Farbe des Kopfes. Die Bestellübersicht unter dem Kopf ist weiß (Regeln bei den roten Köpfen weiter oben). */
+html:not(.dark) .ph-heads .page-intro .dashboard-segments button .count,html.dark .ph-heads .page-intro .dashboard-segments button .count{min-width:20px;padding:1px 7px;border-radius:999px;background:rgba(255,255,255,.24)!important;color:#ffffff!important;font-size:11px;font-weight:750;text-align:center;font-variant-numeric:tabular-nums}
+html:not(.dark) .ph-heads .page-intro .dashboard-segments button.active .count,html.dark .ph-heads .page-intro .dashboard-segments button.active .count{background:var(--ph-btn-ink)!important;color:#ffffff!important}
