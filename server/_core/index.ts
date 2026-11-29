@@ -54,6 +54,7 @@ async function startServer() {
   setTimeout(() => { void (async () => { try { const { getDb } = await import("../db"); const db = await getDb(); if (!db) return; const { tidyListNames } = await import("../sales-outreach"); const changes = await tidyListNames(db); if (changes.length) console.log(`[Listen] ${changes.length} Listennamen aufgeräumt`); } catch (error) { console.error("[Listen] Aufräumen fehlgeschlagen:", error instanceof Error ? error.message : error); } })(); }, 5_000);
   startDeliveryScheduler(); // Lieferintervalle + Wiederholungen (DELIVERY_SCHEDULER_INTERVAL_MINUTES, Standard 15, 0 = aus)
   void import("../invoicing").then((module) => module.startLexofficeSync()); // Zahlstand der Rechnungen aus lexoffice (LEXOFFICE_SYNC_MINUTES, Standard 30, 0 = aus)
+  void import("../shop").then((module) => module.startShopRhythmBilling()); // v397: Shop-Buchungen „Je Lead“ wöchentlich / alle 2 Wochen abrechnen (SHOP_BILLING_MINUTES, Standard 60, 0 = aus)
   registerFileRoutes(app);
   app.use("/api/telephony", express.urlencoded({ extended: false }));
   registerTelephonyRoutes(app);

@@ -4668,3 +4668,29 @@ html:not(.dark) .lo-tile.is-active .lo-dot{box-shadow:0 0 0 2px rgba(255,255,255
 .sp-field,.pd-field{align-content:start}
 .pd-price.is-on{box-shadow:none}
 .af .af-toolbar .af-control{background-image:var(--lt-caret)!important;background-repeat:no-repeat!important;background-position:right 14px center!important;background-size:12px 12px!important;border:1px solid var(--lt-line-2)!important}
+/* ───────── Version 397: Zahlungsrhythmus „Je Lead“ – im Produkt freigeben (Häkchen je Rhythmus), beim Buchen wählen ───────── */
+.pd-rhythm{display:grid;gap:10px;padding:12px 14px 14px;border:1px solid var(--lt-line);border-radius:14px;background:var(--lt-head)}
+.pd-rhythm-title{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px;font-size:13.5px;font-weight:700;color:var(--lt-ink)}
+.pd-rhythm-title i{font-size:12px;font-style:normal;font-weight:500;color:var(--lt-muted)}
+.pd-rhythm-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.pd-rhythm-option{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:10px;padding:11px 12px;border:1px solid var(--lt-line-2);border-radius:12px;background:var(--lt-field);font:inherit;text-align:left;cursor:pointer;transition:border-color .15s,box-shadow .15s}
+.pd-rhythm-option:focus-visible{outline:2px solid var(--lt-accent-strong);outline-offset:2px}
+.pd-rhythm-option.is-on{border-color:var(--lt-accent-strong);box-shadow:inset 0 0 0 1px var(--lt-accent-strong)}
+.pd-rhythm-box{display:grid;place-items:center;width:18px;height:18px;margin-top:1px;border:1.5px solid var(--lt-line-2);border-radius:5px;background:var(--lt-field);color:#fff}
+.pd-rhythm-option.is-on .pd-rhythm-box{border-color:var(--lt-accent-strong);background:var(--lt-accent-strong)}
+.pd-rhythm-box svg{width:12px;height:12px;stroke-width:3}
+.pd-rhythm-option b{display:block;font-size:13.5px;font-weight:700;color:var(--lt-ink)}
+.pd-rhythm-option small{display:block;margin-top:1px;font-size:12px;line-height:1.35;color:var(--lt-muted)}
+.pd-rhythm-note{font-size:12.5px;line-height:1.45;color:var(--lt-muted)}
+.pd-rhythm-short{display:block;margin-top:2px;font-size:11.5px;color:var(--lt-muted);white-space:nowrap}
+.sp-rhythm{display:grid;gap:8px;margin-bottom:14px}
+.sp-rhythm-title{font-size:13px;font-weight:700;color:var(--lt-ink)}
+.sp-rhythm-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.sp-rhythm-option{display:grid;grid-template-columns:auto auto minmax(0,1fr);align-items:center;gap:10px;padding:12px 13px;border:1px solid var(--lt-line-2);border-radius:14px;background:var(--lt-field);cursor:pointer;transition:border-color .15s,box-shadow .15s}
+.sp-rhythm-option input{width:16px;height:16px;margin:0;accent-color:var(--lt-accent-strong)}
+.sp-rhythm-option>svg{width:18px;height:18px;color:var(--lt-accent)}
+.sp-rhythm-option b{display:block;font-size:13.5px;font-weight:700;color:var(--lt-ink)}
+.sp-rhythm-option small{display:block;font-size:12px;line-height:1.35;color:var(--lt-muted)}
+.sp-rhythm-option.is-on{border-color:var(--lt-accent-strong);box-shadow:inset 0 0 0 1px var(--lt-accent-strong)}
+.sp-rhythm .sp-fixed span{color:var(--lt-muted)}
+@media (max-width:760px){.pd-rhythm-options,.sp-rhythm-options{grid-template-columns:minmax(0,1fr)}}

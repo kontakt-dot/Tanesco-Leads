@@ -5,11 +5,11 @@ import { confirmAction } from "@/lib/confirm";
 import { trpc } from "@/lib/trpc";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../server/routers";
-import { ArrowLeft, Check, CheckCircle2, Clock3, CreditCard, Download, FileText, Infinity as InfinityIcon, Landmark, MapPin, Minus, PackageCheck, Plus, Receipt, ShieldCheck, ShoppingBag, Trash2, Wallet, X, type LucideIcon } from "lucide-react";
+import { ArrowLeft, CalendarClock, Check, CheckCircle2, Clock3, CreditCard, Download, FileText, Infinity as InfinityIcon, Landmark, MapPin, Minus, PackageCheck, Plus, Receipt, ShieldCheck, ShoppingBag, Trash2, Wallet, X, type LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { GERMAN_STATE_NAMES } from "../../../shared/german-states";
-import { euroText, fromPrice, GEO_SCOPE_HINT, GEO_SCOPE_LABEL, geoLabel, normalizeZones, PAYMENT_METHOD_LABEL, PAYMENT_MODEL_HINT, PAYMENT_MODEL_LABEL, paymentOptions, productGeo, SHOP_STATUS_COLOR, shopQuote, unitPriceFor, type GeoChoice, type GeoScope, type GeoZone, type PaymentMethod, type ShopProductInput } from "../../../shared/shop";
+import { BILLING_INTERVAL_HINT, BILLING_INTERVAL_LABEL, BILLING_INTERVAL_WORD, euroText, fromPrice, GEO_SCOPE_HINT, GEO_SCOPE_LABEL, geoLabel, INTERVAL_INVOICE_TEXT, intervalsText, normalizeIntervals, normalizeZones, PAYMENT_METHOD_LABEL, PAYMENT_MODEL_HINT, PAYMENT_MODEL_LABEL, paymentOptions, productGeo, SHOP_STATUS_COLOR, shopQuote, unitPriceFor, type BillingInterval, type GeoChoice, type GeoScope, type GeoZone, type PaymentMethod, type ShopProductInput } from "../../../shared/shop";
 
 /**
  * Lead-Shop im Kundenbereich (Version 396): Produkte wie in einem Online-Shop – Karte mit Kategorie, Preis je Lead, Menge und Gebiet,
@@ -38,7 +38,7 @@ export function ShopProductCard({ product, onBuy, preview = false }: { product: 
     <ul className="sp-facts">
       <li><MapPin aria-hidden="true" /><span>{product.selfServiceGeo ? `Gebiet wählst du selbst · ${product.geoPrices.map((item) => GEO_SCOPE_LABEL[item.scope]).join(", ")}` : product.geoText ?? geoLabel(productGeo(product))}</span></li>
       <li><PackageCheck aria-hidden="true" /><span>{quantityText(product)}</span></li>
-      <li><ShieldCheck aria-hidden="true" /><span>{product.paymentModel === "prepaid" ? "Reklamierte Leads werden ersetzt" : "Bezahlt wird, was geliefert wird"}</span></li>
+      <li><ShieldCheck aria-hidden="true" /><span>{product.paymentModel === "prepaid" ? "Reklamierte Leads werden ersetzt" : `Bezahlt wird, was geliefert wird – ${intervalsText(normalizeIntervals(product.billingIntervals))}`}</span></li>
     </ul>
     {onBuy && <Button className="flux-button sp-buy" onClick={onBuy}><ShoppingBag /> Konfigurieren &amp; buchen</Button>}
   </article>;
@@ -48,7 +48,7 @@ export default function ShopPage({ showNumbers, onOpenInvoices, onOpenOrders }: 
   const catalog = trpc.leadops.shopCatalog.useQuery(undefined, { retry: false });
   const purchases = trpc.leadops.myShopOrders.useQuery(undefined, { retry: false });
   const [tab, setTab] = useState<"produkte" | "kaeufe">(() => new URLSearchParams(window.location.search).get("view") === "kaeufe" ? "kaeufe" : "produkte");
-  const [selected, setSelected] = useState<number | null>(null); const [placed, setPlaced] = useState<(Placed & { productName: string }) | null>(null);
+  const [selected, setSelected] = useState<number | null>(null); const [placed, setPlaced] = useState<(Placed & { productName: string; interval: BillingInterval | null }) | null>(null);
   const products = catalog.data?.products ?? []; const rows = purchases.data ?? [];
   const product = products.find((item) => item.id === selected) ?? null;
   const running = rows.filter((row) => row.state === "aktiv").length; const waiting = rows.filter((row) => row.state === "wartet").length;
@@ -74,7 +74,7 @@ export default function ShopPage({ showNumbers, onOpenInvoices, onOpenOrders }: 
     </div>}
 
     {placed ? <Success placed={placed} onPurchases={() => open("kaeufe")} onShop={() => open("produkte")} onOrders={onOpenOrders} onInvoices={onOpenInvoices} />
-    : product && catalog.data ? <Checkout key={product.id} product={product} catalog={catalog.data} onBack={() => setSelected(null)} onPlaced={(result) => { setPlaced({ ...result, productName: product.name }); setSelected(null); window.scrollTo?.({ top: 0 }); }} />
+    : product && catalog.data ? <Checkout key={product.id} product={product} catalog={catalog.data} onBack={() => setSelected(null)} onPlaced={(result, interval) => { setPlaced({ ...result, productName: product.name, interval }); setSelected(null); window.scrollTo?.({ top: 0 }); }} />
     : tab === "produkte" ? (catalog.isLoading ? <p className="em-loading">Wird geladen …</p> : catalog.error ? <p className="em-loading is-bad">{catalog.error.message}</p> : !products.length ? <section className="surface-panel em-empty"><span className="em-empty-icon" aria-hidden="true"><ShoppingBag /></span><b>Gerade ist kein Produkt für dich freigeschaltet</b><p>Sobald wir dir ein Lead-Paket freischalten, steht es hier und du kannst es selbst buchen. Melde dich gern, wenn du Leads brauchst.</p></section>
       : <>{catalog.data && !catalog.data.active && <div className="sp-banner" role="status"><X aria-hidden="true" />Dein Zugang ist gerade nicht aktiv – Buchungen sind erst wieder möglich, wenn er freigeschaltet ist.</div>}
         <section className="sp-grid" aria-label="Produkte">{products.map((item) => <ShopProductCard key={item.id} product={item} onBuy={() => { setSelected(item.id); window.scrollTo?.({ top: 0 }); }} />)}</section></>)
@@ -95,19 +95,21 @@ function blankGeo(scope: GeoScope, product: ShopProduct): GeoChoice {
   return { scope, zones: [] };
 }
 
-function Checkout({ product, catalog, onBack, onPlaced }: { product: ShopProduct; catalog: Catalog; onBack: () => void; onPlaced: (result: Placed) => void }) {
+function Checkout({ product, catalog, onBack, onPlaced }: { product: ShopProduct; catalog: Catalog; onBack: () => void; onPlaced: (result: Placed, interval: BillingInterval | null) => void }) {
   const utils = trpc.useUtils();
   const [quantity, setQuantity] = useState(String(Math.max(product.minQuantity, 1)));
+  // v397: Zahlungsrhythmus bei „Je Lead“ – aus denen, die das Produkt erlaubt
+  const rhythms = normalizeIntervals(product.billingIntervals); const [rhythm, setRhythm] = useState<BillingInterval>(rhythms[0]);
   const [openEnded, setOpenEnded] = useState(false);
   const [geo, setGeo] = useState<GeoChoice>(() => firstGeo(product));
   const [prefixText, setPrefixText] = useState("");
   const [note, setNote] = useState("");
-  const quote = useMemo(() => shopQuote(product, { quantity: openEnded ? null : Number(quantity) || null, openEnded, geo }, { rate: catalog.taxRate, mode: catalog.taxMode }), [product, quantity, openEnded, geo, catalog.taxRate, catalog.taxMode]);
-  const options = useMemo(() => paymentOptions({ paymentModel: product.paymentModel, memberPaymentMode: catalog.paymentMode, balance: catalog.balance, gross: quote.gross }), [product.paymentModel, catalog.paymentMode, catalog.balance, quote.gross]);
+  const quote = useMemo(() => shopQuote(product, { quantity: openEnded ? null : Number(quantity) || null, openEnded, geo, interval: rhythm }, { rate: catalog.taxRate, mode: catalog.taxMode }), [product, quantity, openEnded, geo, rhythm, catalog.taxRate, catalog.taxMode]);
+  const options = useMemo(() => paymentOptions({ paymentModel: product.paymentModel, memberPaymentMode: catalog.paymentMode, balance: catalog.balance, gross: quote.gross, interval: quote.interval }), [product.paymentModel, catalog.paymentMode, catalog.balance, quote.gross, quote.interval]);
   const [method, setMethod] = useState<PaymentMethod | null>(null);
   const chosen = options.find((option) => option.method === method && option.enabled) ?? options.find((option) => option.enabled) ?? null;
   useEffect(() => { if (chosen && chosen.method !== method) setMethod(chosen.method); }, [chosen, method]);
-  const place = trpc.leadops.placeShopOrder.useMutation({ onSuccess: async (result) => { await Promise.all([utils.leadops.myShopOrders.invalidate(), utils.leadops.shopCatalog.invalidate(), utils.leadops.customerInvoices.invalidate(), utils.leadops.customerOrders.invalidate()]); toast.success(result.status === "wartet" ? "Bestellung erstellt – wartet auf Freigabe." : "Bestellung erstellt."); onPlaced(result); }, onError: (error) => toast.error(error.message) });
+  const place = trpc.leadops.placeShopOrder.useMutation({ onSuccess: async (result) => { await Promise.all([utils.leadops.myShopOrders.invalidate(), utils.leadops.shopCatalog.invalidate(), utils.leadops.customerInvoices.invalidate(), utils.leadops.customerOrders.invalidate()]); toast.success(result.status === "wartet" ? "Bestellung erstellt – wartet auf Freigabe." : "Bestellung erstellt."); onPlaced(result, quote.interval); }, onError: (error) => toast.error(error.message) });
   const min = product.minQuantity; const max = product.maxQuantity;
   const count = Number(quantity) || 0;
   const step = (delta: number) => setQuantity(String(Math.min(max ?? 1_000_000, Math.max(min, (count || min) + delta))));
@@ -118,7 +120,7 @@ function Checkout({ product, catalog, onBack, onPlaced }: { product: ShopProduct
   const setZones = (next: GeoZone[]) => setGeo({ ...geo, zones: next });
   const blocked = !catalog.active || !chosen || quote.errors.length > 0;
   const taxNote = catalog.taxMode === "reverse_charge" ? "Steuerschuldnerschaft des Leistungsempfängers" : catalog.taxMode === "kleinunternehmer" ? "keine Umsatzsteuer (Kleinunternehmer)" : catalog.taxMode === "steuerfrei" ? "steuerfrei" : null;
-  const submit = () => { if (blocked || !chosen) return; place.mutate({ productId: product.id, quantity: openEnded ? null : count, openEnded, geo: { ...geo, zones: normalizeZones(geo.scope, geo.zones) }, paymentMethod: chosen.method, note: note.trim() || null }); };
+  const submit = () => { if (blocked || !chosen) return; place.mutate({ productId: product.id, quantity: openEnded ? null : count, openEnded, geo: { ...geo, zones: normalizeZones(geo.scope, geo.zones) }, paymentMethod: chosen.method, note: note.trim() || null, billingInterval: product.paymentModel === "per_lead" ? quote.interval : null }); };
 
   return <div className="sp-checkout">
     <button type="button" className="sp-back" onClick={onBack}><ArrowLeft aria-hidden="true" /> Alle Produkte</button>
@@ -159,7 +161,10 @@ function Checkout({ product, catalog, onBack, onPlaced }: { product: ShopProduct
         </section>
 
         <section className="surface-panel sp-step" aria-labelledby="sp-step-zahlung">
-          <header><em aria-hidden="true">3</em><div><h3 id="sp-step-zahlung">Zahlungsart</h3><p>{product.paymentModel === "prepaid" ? "Das Paket wird beim Buchen bezahlt – mit Guthaben oder auf Rechnung." : "Abgerechnet wird jeder gelieferte Lead – einmal im Monat."}</p></div></header>
+          <header><em aria-hidden="true">3</em><div><h3 id="sp-step-zahlung">Zahlungsart</h3><p>{product.paymentModel === "prepaid" ? "Das Paket wird beim Buchen bezahlt – mit Guthaben oder auf Rechnung." : rhythms.length > 1 ? "Abgerechnet wird jeder gelieferte Lead – du wählst, wie oft." : `Abgerechnet wird jeder gelieferte Lead – ${BILLING_INTERVAL_WORD[rhythms[0]]}.`}</p></div></header>
+          {product.paymentModel === "per_lead" && <div className="sp-rhythm"><span className="sp-rhythm-title">Wie oft bezahlst du?</span>
+            {rhythms.length > 1 ? <div className="sp-rhythm-options" role="radiogroup" aria-label="Zahlungsrhythmus">{rhythms.map((item) => <label key={item} className={`sp-rhythm-option ${rhythm === item ? "is-on" : ""}`}><input type="radio" name="sp-rhythm" checked={rhythm === item} onChange={() => setRhythm(item)} /><CalendarClock aria-hidden="true" /><span><b>{BILLING_INTERVAL_LABEL[item]}</b><small>{BILLING_INTERVAL_HINT[item]}</small></span></label>)}</div>
+            : <p className="sp-fixed"><CalendarClock aria-hidden="true" /><b>{BILLING_INTERVAL_LABEL[rhythms[0]]}</b><span>· {BILLING_INTERVAL_HINT[rhythms[0]]}</span></p>}</div>}
           <div className="sp-pay" role="radiogroup" aria-label="Zahlungsart">{options.map((option) => { const Icon = PAY_ICON[option.method]; return <label key={option.method} className={`sp-pay-option ${chosen?.method === option.method ? "is-on" : ""} ${option.enabled ? "" : "is-disabled"}`}><input type="radio" name="sp-pay" disabled={!option.enabled} checked={chosen?.method === option.method} onChange={() => setMethod(option.method)} /><Icon aria-hidden="true" /><span><b>{option.label}</b><small>{option.note}</small></span></label>; })}</div>
           <label className="sp-field sp-note"><span>Hinweis an uns (optional)</span><textarea className="fx-field" rows={2} maxLength={500} placeholder="z. B. Start erst ab Montag, bestimmte Region bevorzugt …" value={note} onChange={(event) => setNote(event.target.value)} /></label>
         </section>
@@ -173,6 +178,7 @@ function Checkout({ product, catalog, onBack, onPlaced }: { product: ShopProduct
           <div><dt>Menge</dt><dd>{openEnded ? "laufend" : count ? leadsText(count) : "–"}</dd></div>
           <div><dt>Gebiet</dt><dd className="sp-sum-area">{quote.geoLabel}</dd></div>
           <div><dt>Zahlung</dt><dd>{chosen ? chosen.label : "–"}</dd></div>
+          {quote.interval && <div><dt>Abrechnung</dt><dd>{BILLING_INTERVAL_LABEL[quote.interval]}</dd></div>}
           {quote.net !== null && <><div className="sp-sum-line"><dt>{product.paymentModel === "per_lead" ? "Netto (höchstens)" : "Netto"}</dt><dd>{euroText(quote.net)}</dd></div>
             <div><dt>{taxNote ?? `USt. ${catalog.taxRate.toLocaleString("de-DE")} %`}</dt><dd>{euroText(quote.tax ?? 0)}</dd></div>
             <div className="sp-sum-total"><dt>Gesamt</dt><dd>{euroText(quote.gross ?? 0)}</dd></div></>}
@@ -180,19 +186,20 @@ function Checkout({ product, catalog, onBack, onPlaced }: { product: ShopProduct
         </dl>
         {quote.errors.length > 0 && <p className="sp-sum-error" role="alert">{quote.errors[0]}</p>}
         <Button className="flux-button sp-place" disabled={blocked || place.isPending} onClick={submit}><Check /> {place.isPending ? "Wird gebucht …" : "Verbindlich buchen"}</Button>
-        <p className="sp-small">{catalog.manualApproval ? "Wir prüfen deine Buchung kurz und schalten sie frei. " : "Die Lieferung startet sofort. "}{product.paymentModel === "prepaid" ? "Die Rechnung kommt als PDF unter „Rechnungen“." : "Am Monatsende kommt die Rechnung für die gelieferten Leads."}</p>
+        <p className="sp-small">{catalog.manualApproval ? "Wir prüfen deine Buchung kurz und schalten sie frei. " : "Die Lieferung startet sofort. "}{product.paymentModel === "prepaid" ? "Die Rechnung kommt als PDF unter „Rechnungen“." : INTERVAL_INVOICE_TEXT[quote.interval ?? "monthly"]}</p>
       </aside>
     </div>
   </div>;
 }
 
-function Success({ placed, onPurchases, onShop, onOrders, onInvoices }: { placed: Placed & { productName: string }; onPurchases: () => void; onShop: () => void; onOrders?: () => void; onInvoices?: () => void }) {
+function Success({ placed, onPurchases, onShop, onOrders, onInvoices }: { placed: Placed & { productName: string; interval: BillingInterval | null }; onPurchases: () => void; onShop: () => void; onOrders?: () => void; onInvoices?: () => void }) {
   const waiting = placed.status === "wartet";
   return <section className="surface-panel sp-done" role="status">
     <span className={`sp-done-mark ${waiting ? "is-wait" : ""}`} aria-hidden="true">{waiting ? <Clock3 /> : <CheckCircle2 />}</span>
     <h2>Bestellung erstellt.</h2>
     <p>{waiting ? <>„{placed.productName}“ wartet kurz auf unsere Freigabe. Den Stand siehst du unter „Meine Käufe“.</> : <>„{placed.productName}“ läuft{placed.orderNumber ? <> als Bestellung <b>{placed.orderNumber}</b></> : null} – die Leads kommen ab jetzt automatisch zu dir.</>}</p>
     {placed.invoiceNumber && <p className="sp-done-invoice"><Receipt aria-hidden="true" /> Rechnung <b>{placed.invoiceNumber}</b> liegt als PDF unter „Rechnungen“.</p>}
+    {!placed.invoiceNumber && placed.interval && <p className="sp-done-invoice"><CalendarClock aria-hidden="true" /> {INTERVAL_INVOICE_TEXT[placed.interval]}</p>}
     <div className="sp-done-actions"><Button className="flux-button" onClick={onPurchases}><Receipt /> Meine Käufe</Button>{!waiting && onOrders && <Button variant="outline" onClick={onOrders}><PackageCheck /> Zu den Bestellungen</Button>}{placed.invoiceNumber && onInvoices && <Button variant="outline" onClick={onInvoices}><FileText /> Rechnung ansehen</Button>}<Button variant="ghost" onClick={onShop}><ShoppingBag /> Weiter einkaufen</Button></div>
   </section>;
 }
@@ -203,7 +210,7 @@ function Purchases({ rows, loading, error, showNumbers, invoicesAllowed, onShop 
   const cancel = trpc.leadops.cancelShopOrder.useMutation({ onSuccess: async (result) => { await Promise.all([utils.leadops.myShopOrders.invalidate(), utils.leadops.customerOrders.invalidate()]); toast.success(result.status === "storniert" ? "Erledigt." : "Gespeichert."); }, onError: (problem) => toast.error(problem.message) });
   const download = async (id: number) => { try { const file = await utils.leadops.customerInvoicePdf.fetch({ id }); const bytes = Uint8Array.from(atob(file.base64), (char) => char.charCodeAt(0)); const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" })); const link = document.createElement("a"); link.href = url; link.download = file.fileName; document.body.append(link); link.click(); link.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 1500); } catch (problem) { toast.error(problem instanceof Error ? problem.message : "Die Rechnung konnte nicht geladen werden."); } };
   const stop = async (row: Purchase) => { const waiting = row.status === "wartet"; if (await confirmAction(waiting ? `Buchung „${row.productName}“ zurückziehen?` : `Laufende Buchung „${row.productName}“ beenden? Danach kommen keine neuen Leads mehr.`, { confirmLabel: waiting ? "Zurückziehen" : "Beenden", danger: true })) cancel.mutate({ id: row.id }); };
-  const payState = (row: Purchase) => row.status === "wartet" ? "nach der Freigabe" : row.invoice ? (row.invoice.status === "bezahlt" ? "Bezahlt" : row.invoice.status === "storniert" ? "Storniert" : "Zahlung offen") : row.paymentModel === "per_lead" ? "monatlich je Lead" : row.status === "aktiv" ? "Rechnung folgt" : "–";
+  const payState = (row: Purchase) => row.status === "wartet" ? "nach der Freigabe" : row.invoice ? (row.invoice.status === "bezahlt" ? "Bezahlt" : row.invoice.status === "storniert" ? "Storniert" : "Zahlung offen") : row.paymentModel === "per_lead" ? `${BILLING_INTERVAL_WORD[row.billingInterval ?? "monthly"]} je Lead` : row.status === "aktiv" ? "Rechnung folgt" : "–";
   return <section className="surface-panel em-log sp-purchases" aria-label="Meine Käufe">
     <div className="em-log-head"><div><h2>Meine Käufe</h2><p>{rows.length ? `${rows.length} ${rows.length === 1 ? "Buchung" : "Buchungen"} – die neueste steht oben.` : "Hier stehen deine Buchungen aus dem Shop."}</p></div></div>
     {loading ? <p className="em-loading">Wird geladen …</p> : error ? <p className="em-loading is-bad">{error}</p> : !rows.length ? <div className="em-empty"><span className="em-empty-icon" aria-hidden="true"><Receipt /></span><b>Noch nichts gekauft</b><p>Im Shop findest du die Lead-Pakete, die für dich freigeschaltet sind.</p><Button size="sm" className="flux-button" onClick={onShop}><ShoppingBag /> Zum Shop</Button></div> :

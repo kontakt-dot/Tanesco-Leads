@@ -176,7 +176,7 @@ describe("Version 396 – Produkte, Lead-Shop und Filter", () => {
     // Der Bereich „Filter“: keine Wiederholung von Sparte, Käufer, Lieferant und Zeitraum – dafür der Preis
     await click(button(toolbar, /^Filter/), 500);
     const panel = root.querySelector<HTMLElement>('.lt-filters[aria-label="Erweiterte Filter"]')!;
-    expect(texts(panel, ".lt-field > span")).toEqual(["Preis von (€)", "Preis bis (€)", "Zuordnung", "Auslieferung", "Ausgeliefert ab", "Ausgeliefert bis", "Land", "Sortierung"]);
+    expect(texts(panel, ".lt-field > span")).toEqual(["Preis von (€)", "Preis bis (€)", "Zuordnung", "Auslieferung", "Ausgeliefert ab", "Ausgeliefert bis", "Land", "Bundesland", "PLZ-Gebiet", "Sortierung"]); // seit v397 mit Bundesland und PLZ-Gebiet
     await type(panel.querySelector('input[aria-label="Preis von"]'), "30", 1200);
     expect(clean(button(toolbar, /^Filter/)?.textContent)).toBe("Filter (1)"); expect(found()).toBeLessThanOrEqual(both.total);
   }, 45_000);
@@ -190,7 +190,9 @@ describe("Version 396 – Produkte, Lead-Shop und Filter", () => {
     expect(bar.querySelector(".cms-trigger")!.getAttribute("aria-label")).toBe("Lead-Kategorien wählen: Alle Lead-Kategorien");
     const target = all.problems[0].categoryName; const count = all.problems.filter((problem) => problem.categoryName === target).length;
     await click(bar.querySelector(".cms-trigger"), 300);
-    await click(Array.from(root.querySelectorAll<HTMLButtonElement>(".cms-pop .cms-option:not(.is-all)")).find((option) => clean(option.querySelector(".cms-name")?.textContent).endsWith(target)), 1500);
+    // genau diese Kategorie – „Wärmepumpe“ darf nicht „Photovoltaik & Wärmepumpe“ treffen (Name ohne Zeichen davor)
+    const nameOf = (option: Element) => { const name = clean(option.querySelector(".cms-name")?.textContent); return name === target ? name : name.split(" ").slice(1).join(" "); };
+    await click(Array.from(root.querySelectorAll<HTMLButtonElement>(".cms-pop .cms-option:not(.is-all)")).find((option) => nameOf(option) === target), 1500);
     await until(() => texts(root, ".af-meta").every((meta) => meta.startsWith(`${target} ·`)));
     expect(texts(root, ".af-meta").length).toBeGreaterThan(0); expect(texts(root, ".af-meta").every((meta) => meta.startsWith(`${target} ·`))).toBe(true); expect(texts(root, ".af-meta").length).toBeLessThanOrEqual(count);
     // „Ab …“ zeigt ein Feld für den Tag

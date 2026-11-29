@@ -41,8 +41,8 @@ export function invoicingProcedures(env: Env): Record<string, Handler> {
     const orderIds = new Set(T().orderOperationalConfigs.filter((config) => config.buyerUserId === user.id).map((config) => config.orderId));
     const stopOwner = (stopId: number | null | undefined) => (stopId ? T().deliveryStops.find((stop) => stop.id === stopId)?.buyerUserId ?? null : null);
     const buyerName = user.company ?? user.name ?? "Käufer";
-    // v396: Leads aus Shop-Paketen sind beim Buchen bezahlt – der Abrechnungslauf rechnet sie nicht noch einmal ab
-    const prepaid = new Set((T().shopOrders ?? []).filter((row) => row.tenantId === env.tenantId() && row.paymentModel === "prepaid" && row.orderId).map((row) => row.orderId));
+    // v396: Leads aus Shop-Paketen sind beim Buchen bezahlt – der Abrechnungslauf rechnet sie nicht noch einmal ab; v397: „Je Lead“ wöchentlich / alle 2 Wochen rechnet der Shop selbst ab
+    const prepaid = new Set((T().shopOrders ?? []).filter((row) => row.tenantId === env.tenantId() && row.orderId && (row.paymentModel === "prepaid" || (row.paymentModel === "per_lead" && (row.billingInterval === "weekly" || row.billingInterval === "biweekly")))).map((row) => row.orderId));
     return T().leadDeliveries.filter((row) => { if (row.orderId && prepaid.has(row.orderId)) return false; const owner = stopOwner(row.stopId); return Boolean((row.orderId && orderIds.has(row.orderId) && (!owner || owner === user.id)) || (row.stopId && owner === user.id) || (!row.orderId && !row.stopId && row.buyerName === buyerName)); })
       .map((row) => { const lead = T().leads.find((item) => item.id === row.leadId); const category = lead ? T().leadCategories.find((item) => item.id === lead.categoryId) : undefined; return { id: Number(row.id), leadId: Number(row.leadId), result: String(row.result), unitPrice: row.unitPrice ?? 0, occurredAt: row.occurredAt, categoryId: category?.id ?? null, categoryName: category?.name ?? "Leads", invoiceId: row.invoiceId ?? null, creditInvoiceId: row.creditInvoiceId ?? null }; });
   };
@@ -79,7 +79,7 @@ export function invoicingProcedures(env: Env): Record<string, Handler> {
     const values = { membershipId: input.membershipId ?? null, recipientName: String(input.recipientName).trim().slice(0, 160), recipientCompany: clip(input.recipientCompany, 160), recipientStreet: clip(input.recipientStreet, 200), recipientPostalCode: clip(input.recipientPostalCode, 16), recipientCity: clip(input.recipientCity, 120), recipientCountry: String(clip(input.recipientCountry, 2) ?? "DE").toUpperCase(), recipientEmail: clip(input.recipientEmail, 320), recipientVatId: clip(input.recipientVatId, 32), periodStart: input.periodStart ? new Date(input.periodStart) : null, periodEnd: input.periodEnd ? new Date(input.periodEnd) : null, taxRate: Number(input.taxRate).toFixed(2), taxMode: input.taxMode, paymentTermsDays: Number(input.paymentTermsDays) || 0, intro: clip(input.intro, 2000), remark: clip(input.remark, 2000), netAmount: totals.net.toFixed(2), taxAmount: totals.tax.toFixed(2), amount: totals.gross.toFixed(2) };
     if (input.id) { const current = invoiceOf(input.id); if (current.status !== "entwurf") fail("Festgeschriebene Rechnungen lassen sich nicht mehr ändern – storniere sie und lege eine neue an."); update(env.store(), "invoices", (row) => row.id === input.id, values); writeItems(input.id, items); return { id: input.id as number }; }
     const created = insert(env.store(), "invoices", { tenantId: env.tenantId(), invoiceNumber: draftNumber(), status: "entwurf", kind: "rechnung", source: input.source ?? "manuell", paidAmount: "0.00", dunningLevel: 0, ...values, updatedAt: new Date() });
-    writeItems(created.id, items); note(created.id, "angelegt", input.source === "abrechnungslauf" ? "Entwurf aus dem Abrechnungslauf angelegt" : input.source === "shop" ? "Aus dem Lead-Shop angelegt" : "Entwurf angelegt");
+    writeItems(created.id, items); note(created.id, "angelegt", input.eventTitle ?? (input.source === "abrechnungslauf" ? "Entwurf aus dem Abrechnungslauf angelegt" : input.source === "shop" ? "Aus dem Lead-Shop angelegt" : "Entwurf angelegt"));
     return { id: created.id };
   };
   const push = (id: number) => {
@@ -137,6 +137,8 @@ export function invoicingProcedures(env: Env): Record<string, Handler> {
     "leadops.deleteInvoiceDraft": (input) => deleteDraft(input.id),
     "leadops.finalizeInvoice": (input) => finalize(input.id),
     "leadops.recordInvoicePayment": (input) => addPayment({ ...input, paidAt: new Date(input.paidAt), source: "manuell" }),
+    /** v397: nur intern für den Shop – Zahlung vom Guthaben (wie server/shop.ts payFromBalance, lässt sich nicht von Hand entfernen) */
+    "intern.guthabenZahlung": (input) => addPayment({ invoiceId: input.invoiceId, amount: input.amount, paidAt: new Date(input.paidAt), method: "Guthaben", note: input.note ?? null, source: "guthaben" }),
     "leadops.deleteInvoicePayment": (input) => { const payment = T().invoicePayments.find((row) => row.id === input.paymentId) ?? fail("Zahlung nicht gefunden."); const row = invoiceOf(payment.invoiceId); remove(env.store(), "invoicePayments", (item) => item.id === payment.id); const paid = round2(Math.max(0, money(row.paidAmount) - money(payment.amount))); update(env.store(), "invoices", (item) => item.id === row.id, { paidAmount: paid.toFixed(2), status: paid > 0 ? "teilbezahlt" : "offen", paidAt: null }); note(row.id, "zahlung", `Zahlung über ${euro(payment.amount)} entfernt`); return { success: true }; },
     "leadops.cancelInvoice": (input) => {
       const row = invoiceOf(input.id); const now = new Date();

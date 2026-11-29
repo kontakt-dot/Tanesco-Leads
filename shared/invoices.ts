@@ -149,8 +149,34 @@ export function monthPeriod(year: number, month: number) {
   return { start, end: new Date(next.getTime() - 1) };
 }
 export function lastMonthPeriod(now = new Date()) { const { year, month } = berlinParts(now); return month === 1 ? monthPeriod(year - 1, 12) : monthPeriod(year, month - 1); }
+/** Kalendertag (deutsche Zeit) um Tage verschieben – gerechnet auf dem Kalender, nicht in Stunden (Sommer-/Winterzeit). */
+function shiftCalendarDay(parts: { year: number; month: number; day: number }, days: number) { const date = new Date(Date.UTC(parts.year, parts.month - 1, parts.day + days)); return { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1, day: date.getUTCDate() }; }
+/** Montag 00:00 (deutsche Zeit) der Woche, in der der Zeitpunkt liegt. */
+export function weekStartOf(date: Date) { const parts = berlinParts(date); const weekday = (new Date(Date.UTC(parts.year, parts.month - 1, parts.day)).getUTCDay() + 6) % 7; const monday = shiftCalendarDay(parts, -weekday); return berlinMidnight(monday.year, monday.month, monday.day); }
+/** Fester Anfang der 14-Tage-Abschnitte („alle 2 Wochen“): Montag, 1. Januar 2024. */
+const TWO_WEEK_ANCHOR = { year: 2024, month: 1, day: 1 };
+/**
+ * Abrechnungszeitraum für „Wöchentlich“ (Montag bis Sonntag) und „Alle 2 Wochen“ (14 Tage ab einem Montag, fest ab dem 1. Januar 2024) –
+ * der Zeitraum, in dem der Zeitpunkt liegt (v397).
+ */
+export function rhythmPeriodOf(interval: "weekly" | "biweekly", date: Date) {
+  const monday = berlinParts(weekStartOf(date));
+  let first = monday;
+  if (interval === "biweekly") { const days = Math.round((Date.UTC(monday.year, monday.month - 1, monday.day) - Date.UTC(TWO_WEEK_ANCHOR.year, TWO_WEEK_ANCHOR.month - 1, TWO_WEEK_ANCHOR.day)) / 86_400_000); first = shiftCalendarDay(monday, -(((days % 14) + 14) % 14)); }
+  const next = shiftCalendarDay(first, interval === "weekly" ? 7 : 14);
+  return { start: berlinMidnight(first.year, first.month, first.day), end: new Date(berlinMidnight(next.year, next.month, next.day).getTime() - 1) };
+}
+/** Der zuletzt abgeschlossene Zeitraum (der vor dem laufenden) – den rechnet die Software am Montag ab. */
+export function lastRhythmPeriod(interval: "weekly" | "biweekly", now = new Date()) { return rhythmPeriodOf(interval, new Date(rhythmPeriodOf(interval, now).start.getTime() - 1)); }
 export const formatDate = (value: Date | string | null | undefined) => value ? new Date(value).toLocaleDateString("de-DE", { timeZone: "Europe/Berlin", day: "2-digit", month: "2-digit", year: "numeric" }) : "–";
-export const periodLabel = (start: Date | string | null | undefined, end: Date | string | null | undefined) => start && end ? `${formatDate(start)} – ${formatDate(end)}` : start ? formatDate(start) : "";
+/**
+ * Ende eines Leistungszeitraums, wie es gemeint ist (v397): Die Datenbank speichert ganze Sekunden und rundet 23:59:59,999 auf 00:00 des
+ * nächsten Tages – ein Ende genau um Mitternacht (deutsche Zeit) gehört darum noch zum Vortag.
+ */
+export function periodEndOf(value: Date | string): Date { const date = new Date(value); const parts = berlinParts(date); return berlinMidnight(parts.year, parts.month, parts.day).getTime() === date.getTime() ? new Date(date.getTime() - 1) : date; }
+/** Auf ganze Sekunden abgerundet – so speichert die Datenbank den Zeitpunkt, ohne ihn auf den nächsten Tag zu runden. */
+export const wholeSecond = (value: Date | string | null | undefined) => value ? new Date(Math.floor(new Date(value).getTime() / 1000) * 1000) : null;
+export const periodLabel = (start: Date | string | null | undefined, end: Date | string | null | undefined) => start && end ? `${formatDate(start)} – ${formatDate(periodEndOf(end))}` : start ? formatDate(start) : "";
 const MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
 export const monthLabel = (date: Date) => { const { year, month } = berlinParts(date); return `${MONTHS[month - 1]} ${year}`; };
 /** Datum im Format, das lexoffice erwartet: 2026-11-30T00:00:00.000+01:00 (deutsche Zeit). */
@@ -245,7 +271,7 @@ export function lexofficeVoucherPayload(invoice: LexofficeInvoiceSource, items: 
   const lineItems = items.map((item) => item.kind === "text"
     ? { type: "text", name: item.title.slice(0, 255), description: item.description ?? undefined }
     : { type: "custom", name: item.title.slice(0, 255), description: item.description ?? undefined, quantity: Number(item.quantity), unitName: item.unitName || "Stück", unitPrice: { currency: "EUR", netAmount: credit ? Math.abs(money(item.unitPrice)) : money(item.unitPrice), taxRatePercentage: rate }, discountPercentage: 0 });
-  const shipping = invoice.periodStart && invoice.periodEnd ? { shippingType: "serviceperiod", shippingDate: lexofficeDate(invoice.periodStart), shippingEndDate: lexofficeDate(invoice.periodEnd) } : { shippingType: "service", shippingDate: lexofficeDate(invoice.invoiceDate) };
+  const shipping = invoice.periodStart && invoice.periodEnd ? { shippingType: "serviceperiod", shippingDate: lexofficeDate(invoice.periodStart), shippingEndDate: lexofficeDate(periodEndOf(invoice.periodEnd)) } : { shippingType: "service", shippingDate: lexofficeDate(invoice.invoiceDate) };
   return {
     archived: false, voucherDate: lexofficeDate(invoice.invoiceDate), address, lineItems, totalPrice: { currency: "EUR" }, taxConditions: { taxType: LEXOFFICE_TAX_TYPE[invoice.taxMode] },
     ...(credit ? {} : { paymentConditions: { paymentTermLabel: invoice.paymentTermsDays > 0 ? `Zahlbar innerhalb von ${invoice.paymentTermsDays} Tagen ohne Abzug.` : "Zahlbar sofort ohne Abzug.", paymentTermDuration: invoice.paymentTermsDays } }),

@@ -10,6 +10,26 @@ export const GERMAN_STATES: Record<string, string[]> = {
   Brandenburg: ["01", "03", "04", "14", "15", "16", "17", "19", "39"], "Mecklenburg-Vorpommern": ["17", "18", "19", "23"], Sachsen: ["01", "02", "04", "07", "08", "09"], "Sachsen-Anhalt": ["06", "29", "38", "39"], Thüringen: ["04", "07", "36", "96", "98", "99"],
 };
 export const GERMAN_STATE_NAMES = Object.keys(GERMAN_STATES);
+/** Kürzel der Bundesländer, wie sie in den PLZ-Daten stehen (shared/data/plz-geo.json). */
+export const GERMAN_STATE_CODES: Record<string, string> = { "Baden-Württemberg": "BW", Bayern: "BY", Berlin: "BE", Brandenburg: "BB", Bremen: "HB", Hamburg: "HH", Hessen: "HE", "Mecklenburg-Vorpommern": "MV", Niedersachsen: "NI", "Nordrhein-Westfalen": "NW", "Rheinland-Pfalz": "RP", Saarland: "SL", Sachsen: "SN", "Sachsen-Anhalt": "ST", "Schleswig-Holstein": "SH", Thüringen: "TH" };
+/** Bundesländer alphabetisch – für Auswahlfelder. */
+export const GERMAN_STATES_SORTED = [...GERMAN_STATE_NAMES].sort((a, b) => a.localeCompare(b, "de"));
+
+/**
+ * Liegt eine PLZ in einem Bundesland? (Filter der Leads, v397) Genau über die PLZ-Daten (Kürzel je PLZ), sonst – für PLZ, die dort fehlen –
+ * grob über die ersten zwei Ziffern. Nur deutsche, fünfstellige PLZ.
+ */
+export function postcodeInState(postcode: string | null | undefined, state: string, codeOf?: (plz: string) => string | null | undefined): boolean {
+  const plz = String(postcode ?? "").replace(/\s/g, ""); if (!/^\d{5}$/.test(plz) || !GERMAN_STATES[state]) return false;
+  const code = codeOf?.(plz); if (code) return code === GERMAN_STATE_CODES[state];
+  return GERMAN_STATES[state].includes(plz.slice(0, 2));
+}
+/** PLZ-Gebiete aus einer Eingabe wie „60, 61 635“: Anfänge aus 1–5 Ziffern, ohne Doppelte (höchstens 50). */
+export function parsePostcodePrefixes(text: string | null | undefined): string[] {
+  return Array.from(new Set(String(text ?? "").split(/[\s,;]+/).map((part) => part.trim()).filter((part) => /^\d{1,5}$/.test(part)))).slice(0, 50);
+}
+/** Beginnt die PLZ mit einem der Anfänge? */
+export const postcodeHasPrefix = (postcode: string | null | undefined, prefixes: string[]) => { const plz = String(postcode ?? "").replace(/\s/g, ""); return prefixes.some((prefix) => plz.startsWith(prefix)); };
 
 export type DeliveryArea = { /** PLZ-Anfänge, die passen (Bundesländer übersetzt, Ziffern wie eingetragen) */ prefixes: string[]; /** erkannte Bundesländer */ states: string[]; /** eingetragene PLZ-Anfänge */ postcodes: string[]; /** was weder Bundesland noch Ziffern ist */ unknown: string[] };
 /**

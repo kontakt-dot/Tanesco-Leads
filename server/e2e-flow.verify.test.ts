@@ -7671,4 +7671,118 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await owner.leadops.updateMembership({ membershipId: buyer.membershipId, status: "deaktiviert" } as never).catch(() => undefined);
     }
   }, 120000);
+
+  it("v397. Zahlungsrhythmus „Je Lead“: im Produkt freigeben (mindestens einer), beim Buchen wählen – wöchentlich schreibt die Software die Rechnung für die abgeschlossene Woche selbst (festgeschrieben, einmal je Lieferung, Gutschrift für reklamierte, mit Guthaben gleich bezahlt, auch nach dem Beenden), monatlich bleibt im Abrechnungslauf – dazu Leads nach Bundesland (genau nach PLZ) und PLZ-Gebiet filtern", async () => {
+    const { products: productsTable, productBuyers: productBuyersTable, shopOrders: shopTable, orders: ordersTable, orderOperationalConfigs: configsTable, deliveryChains: chainsTable, memberOperationalSettings: memberSettingsTable, users: usersTable } = await import("../drizzle/schema");
+    const { deliverLeadNow } = await import("./lead-pipeline");
+    const { runShopRhythmBilling } = await import("./shop");
+    const { berlinParts, lastRhythmPeriod, monthPeriod, periodLabel } = await import("../shared/invoices");
+    const tenantId = S.tenantId as number; const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase(); const company = `V397 Wärmewerk ${stamp}`;
+    const cat = (await owner.leadops.createCategory({ shortcode: `S7A${tag}`, name: `V397 Wärme ${stamp}`, defaultLeadPrice: "50.00" })).id!;
+    const catMonthly = (await owner.leadops.createCategory({ shortcode: `S7B${tag}`, name: `V397 Fenster ${stamp}`, defaultLeadPrice: "30.00" })).id!;
+    const created = await owner.leadops.createMember({ firstName: "Wim", lastName: "Woche", company, email: `v397-kaeufer-${stamp}@kunde.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
+    const buyer = { membershipId: created.membershipId, userId: (await owner.leadops.getMemberDetail({ membershipId: created.membershipId })).user.id };
+    await db.update(usersTable).set({ billingStreet: "Wochenweg 7", billingPostalCode: "60311", billingCity: "Frankfurt am Main", billingCountry: "DE" }).where(eq(usersTable.id, buyer.userId));
+    const buyerCaller = appRouter.createCaller({ user: { id: buyer.userId } } as never);
+    const endpointOf = (categoryId: number, url: string) => owner.leadops.saveDeliveryEndpoint({ membershipId: buyer.membershipId, categoryId, enabled: true, method: "POST", url, sourceFilterMode: "alle", sourceSupplierIds: [], fieldFilters: [], headers: [], authEnabled: false, auth: null, bodyTemplate: "", omitAutoFields: false, rotate: false, valueMappings: [] });
+    await endpointOf(cat, `https://v397-waerme-${stamp}.example/api/leads`); await endpointOf(catMonthly, `https://v397-fenster-${stamp}.example/api/leads`);
+    await owner.leadops.saveInvoiceSettings({ prefix: "RE", vatRate: 19, profile: { company: "Tanesco Digital", street: "Beispielstraße 12", postalCode: "10115", city: "Berlin", taxNumber: "12/345/67890", vatId: "DE123456789", iban: "DE02 1203 0000 0000 2020 51", bic: "BYLADEM1001", bankName: "Beispielbank", paymentTermsDays: 14, nextNumber: null } });
+    let seq = 0;
+    const makeLead = async (categoryId: number, postcode: string, country = "DE") => { seq += 1; const inserted = await db.insert(leads).values({ tenantId, publicId: `S7${tag}${seq}`, categoryId, kind: "verkauf", firstName: "Wanda", lastName: `Woche${seq}`, email: `v397-${seq}-${stamp}@beispiel.de`, phone: `+49 151 3970${seq} ${2000 + seq}`, postcode, city: "Testort", country, status: "genehmigt", cost: "0.00", supplierId: null, metadata: {} } as never); return (await db.select().from(leads).where(eq(leads.id, Number(inserted[0].insertId))))[0]; };
+    const deliver = (lead: Awaited<ReturnType<typeof makeLead>>) => deliverLeadNow(db, { tenantId, actorUserId: null, lead });
+    const deliveryOf = async (leadId: number) => (await db.select().from(leadDeliveries).where(eq(leadDeliveries.leadId, leadId)))[0];
+    const shopRow = async (id: number) => (await db.select().from(shopTable).where(eq(shopTable.id, id)))[0];
+    const configOf = async (orderId: number) => (await db.select().from(configsTable).where(eq(configsTable.orderId, orderId)))[0];
+    const balance = async () => (await db.select().from(memberSettingsTable).where(eq(memberSettingsTable.membershipId, buyer.membershipId)))[0].prepaidBalance;
+    const billFor = async (at: Date) => (await runShopRhythmBilling(db, at, { tenantId })).created.filter((row) => row.membershipId === buyer.membershipId);
+    const base = { description: null, minQuantity: 1, maxQuantity: null, allowOpenEnded: true, selfServiceGeo: false, geoCountry: "DE", geoScope: "nationwide" as const, geoPostalCode: null, geoRadiusKm: null, geoZones: [], geoPrices: [] };
+    const nationwide = { scope: "nationwide" as const };
+    try {
+      // 1. Produkt: „Je Lead“ braucht mindestens einen Rhythmus – gespeichert in fester Reihenfolge; ohne Angabe monatlich wie bisher; Pakete zahlen einmal vorab
+      await expect(owner.leadops.saveShopProduct({ ...base, name: "Ohne Rhythmus", categoryId: cat, price: 38, paymentModel: "per_lead", billingIntervals: [] })).rejects.toThrow("Bitte mindestens einen Zahlungsrhythmus wählen.");
+      const abo = await owner.leadops.saveShopProduct({ ...base, name: `V397 Wärme laufend ${stamp}`, categoryId: cat, price: 38, paymentModel: "per_lead", billingIntervals: ["weekly", "monthly"], buyerIds: [buyer.membershipId] });
+      expect((await owner.leadops.shopProduct({ id: abo.id })).product.billingIntervals).toEqual(["monthly", "weekly"]);
+      const fenster = await owner.leadops.saveShopProduct({ ...base, name: `V397 Fenster ${stamp}`, categoryId: catMonthly, price: 30, paymentModel: "per_lead", buyerIds: [buyer.membershipId] });
+      expect((await owner.leadops.shopProduct({ id: fenster.id })).product.billingIntervals).toEqual(["monthly"]);
+      const paket = await owner.leadops.saveShopProduct({ ...base, allowOpenEnded: false, name: `V397 Paket ${stamp}`, categoryId: catMonthly, price: 30, minQuantity: 5, paymentModel: "prepaid", billingIntervals: ["weekly"] });
+      expect((await owner.leadops.shopProduct({ id: paket.id })).product.billingIntervals).toEqual(["monthly"]);
+      expect((await buyerCaller.leadops.shopCatalog()).products.find((row) => row.id === abo.id)?.billingIntervals).toEqual(["monthly", "weekly"]);
+      // 2. Buchen: nur freigegebene Rhythmen, ohne Angabe der erste; der Rhythmus steht an Buchung und Bestellung
+      await expect(buyerCaller.leadops.placeShopOrder({ productId: abo.id, quantity: null, openEnded: true, geo: nationwide, paymentMethod: "rechnung", billingInterval: "biweekly" })).rejects.toThrow("Dieser Zahlungsrhythmus ist für das Produkt nicht freigegeben.");
+      await expect(buyerCaller.leadops.placeShopOrder({ productId: abo.id, quantity: null, openEnded: true, geo: nationwide, paymentMethod: "rechnung", billingInterval: "taeglich" as never })).rejects.toThrow();
+      expect(await db.select().from(shopTable).where(eq(shopTable.membershipId, buyer.membershipId))).toHaveLength(0);
+      const weekly = await buyerCaller.leadops.placeShopOrder({ productId: abo.id, quantity: null, openEnded: true, geo: nationwide, paymentMethod: "rechnung", billingInterval: "weekly" });
+      const weeklyRow = await shopRow(weekly.id); expect(weeklyRow).toMatchObject({ status: "aktiv", paymentModel: "per_lead", billingInterval: "weekly", invoiceId: null });
+      expect((await configOf(weeklyRow.orderId!)).orderNote).toContain("· Abrechnung wöchentlich");
+      const monthly = await buyerCaller.leadops.placeShopOrder({ productId: fenster.id, quantity: null, openEnded: true, geo: nationwide, paymentMethod: "rechnung" });
+      const monthlyRow = await shopRow(monthly.id); expect(monthlyRow).toMatchObject({ status: "aktiv", billingInterval: "monthly" });
+      expect((await buyerCaller.leadops.myShopOrders()).find((row) => row.id === weekly.id)).toMatchObject({ billingInterval: "weekly" });
+      expect((await owner.leadops.shopProducts()).orders.find((row) => row.id === monthly.id)).toMatchObject({ billingInterval: "monthly" });
+      // 3. Ausliefern: drei Wärme-Leads an die wöchentliche Buchung, ein Fenster-Lead an die monatliche – geliefert in der abgeschlossenen Woche
+      const heat = [await makeLead(cat, "60311"), await makeLead(cat, "63741"), await makeLead(cat, "80331")];
+      for (const lead of heat) expect(await deliver(lead)).toMatchObject({ result: "angenommen", orderId: weeklyRow.orderId, unitPrice: "38.00" });
+      const window = await makeLead(catMonthly, "10115"); expect(await deliver(window)).toMatchObject({ result: "angenommen", orderId: monthlyRow.orderId, unitPrice: "30.00" });
+      const lastWeek = lastRhythmPeriod("weekly", new Date()); const inLastWeek = (hours: number) => new Date(lastWeek.start.getTime() + hours * 3_600_000);
+      const heatDeliveries: number[] = []; for (const [index, lead] of heat.entries()) { const row = await deliveryOf(lead.id); heatDeliveries.push(row.id); await db.update(leadDeliveries).set({ occurredAt: inLastWeek(10 + index) }).where(eq(leadDeliveries.id, row.id)); }
+      await db.update(leadDeliveries).set({ occurredAt: inLastWeek(12) }).where(eq(leadDeliveries.id, (await deliveryOf(window.id)).id));
+      // 4. Abrechnungslauf: nur der monatliche Lead – die wöchentlichen rechnet die Software selbst
+      const runMonth = (() => { const parts = berlinParts(inLastWeek(12)); return monthPeriod(parts.year, parts.month); })();
+      expect((await owner.leadops.billingPreview({ start: runMonth.start, end: runMonth.end })).rows.find((row) => row.membershipId === buyer.membershipId)).toMatchObject({ leads: 1, credits: 0, net: 30, gross: 35.7 });
+      // 5. Montag: Rechnung für die abgeschlossene Woche – festgeschrieben und offen; ein zweiter Lauf schreibt nichts doppelt
+      const first = await billFor(new Date());
+      expect(first).toEqual([expect.objectContaining({ interval: "weekly", leads: 3, credits: 0, net: 114, paid: false, invoiceNumber: expect.stringMatching(/^RE-/) })]);
+      const firstInvoice = await owner.leadops.invoiceDetail({ id: first[0].invoiceId });
+      expect(firstInvoice.invoice).toMatchObject({ status: "offen", source: "shop", netAmount: 114, amount: 135.66, recipientCompany: company, remark: `Abrechnung wöchentlich aus dem Lead-Shop (${periodLabel(lastWeek.start, lastWeek.end)}).` });
+      expect(new Date(firstInvoice.invoice.periodStart!).getTime()).toBe(lastWeek.start.getTime()); expect(new Date(firstInvoice.invoice.periodEnd!).getTime()).toBe(Math.floor(lastWeek.end.getTime() / 1000) * 1000); // ganze Sekunden: 23:59:59 – nicht auf Montag gerundet
+      expect(firstInvoice.items.map((item) => [item.kind, item.title, item.quantity, item.unitPrice])).toEqual([["leistung", `Leads V397 Wärme ${stamp}`, 3, 38]]);
+      expect(firstInvoice.events.map((event) => event.title)).toContain("Abrechnung wöchentlich aus dem Lead-Shop angelegt"); expect(firstInvoice.payments).toEqual([]);
+      expect((await db.select().from(leadDeliveries).where(inArray(leadDeliveries.id, heatDeliveries))).map((row) => row.invoiceId)).toEqual([first[0].invoiceId, first[0].invoiceId, first[0].invoiceId]);
+      expect((await deliveryOf(window.id)).invoiceId).toBeNull(); // der monatliche Lead wartet auf den Abrechnungslauf
+      expect((await buyerCaller.leadops.customerInvoices()).map((row) => row.id)).toContain(first[0].invoiceId);
+      expect(await billFor(new Date())).toEqual([]);
+      // 6. Eine Woche später: zwei neue Leads, der reklamierte wird gutgeschrieben – eine Rechnung
+      await db.update(leadDeliveries).set({ result: "reklamiert" }).where(eq(leadDeliveries.id, heatDeliveries[0]));
+      const more = [await makeLead(cat, "60313"), await makeLead(cat, "35037")];
+      for (const lead of more) expect(await deliver(lead)).toMatchObject({ result: "angenommen", orderId: weeklyRow.orderId });
+      const second = await billFor(new Date(Date.now() + 7 * 86_400_000));
+      expect(second).toEqual([expect.objectContaining({ leads: 2, credits: 1, net: 38, paid: false })]);
+      expect((await owner.leadops.invoiceDetail({ id: second[0].invoiceId })).items.map((item) => [item.kind, item.quantity, item.unitPrice])).toEqual([["leistung", 2, 38], ["gutschrift", 1, -38]]);
+      expect((await deliveryOf(heat[0].id)).creditInvoiceId).toBe(second[0].invoiceId);
+      // 7. Beendet und neu mit Guthaben (Vorkasse): die Rechnung ist gleich bezahlt und das Guthaben sinkt – reicht es nicht, bleibt sie offen
+      const late = await makeLead(cat, "60316"); expect(await deliver(late)).toMatchObject({ result: "angenommen", orderId: weeklyRow.orderId });
+      expect(await buyerCaller.leadops.cancelShopOrder({ id: weekly.id })).toEqual({ status: "storniert" });
+      await owner.leadops.updateMemberBillingSettings({ membershipId: buyer.membershipId, paymentMode: "vorkasse", billingInterval: "30_tage", paymentTermsDays: 14, taxRatePercent: null });
+      await owner.leadops.adjustMemberBalance({ membershipId: buyer.membershipId, kind: "aufladung", amount: 100, description: "V397 Guthaben" });
+      const prepaid = await buyerCaller.leadops.placeShopOrder({ productId: abo.id, quantity: null, openEnded: true, geo: nationwide, paymentMethod: "guthaben", billingInterval: "weekly" });
+      const prepaidRow = await shopRow(prepaid.id); expect(prepaidRow).toMatchObject({ status: "aktiv", paymentMethod: "guthaben", billingInterval: "weekly" });
+      const topped = [await makeLead(cat, "60318"), await makeLead(cat, "60320")];
+      for (const lead of topped) expect(await deliver(lead)).toMatchObject({ result: "angenommen", orderId: prepaidRow.orderId });
+      const third = await billFor(new Date(Date.now() + 7 * 86_400_000));
+      expect(third.map((row) => [row.leads, row.net, row.paid]).sort()).toEqual([[1, 38, false], [2, 76, true]]); // die beendete Buchung (Rechnung) und die neue (Guthaben) – getrennt
+      const paidInvoice = await owner.leadops.invoiceDetail({ id: third.find((row) => row.paid)!.invoiceId });
+      expect(paidInvoice.invoice).toMatchObject({ status: "bezahlt", open: 0, amount: 90.44 });
+      expect(paidInvoice.payments.map((payment) => [payment.method, payment.amount, payment.source, payment.note])).toEqual([["Guthaben", 90.44, "guthaben", "automatisch vom Guthaben abgebucht"]]);
+      expect(await balance()).toBe("9.56");
+      const last = await makeLead(cat, "60322"); expect(await deliver(last)).toMatchObject({ result: "angenommen", orderId: prepaidRow.orderId });
+      const fourth = await billFor(new Date(Date.now() + 14 * 86_400_000));
+      expect(fourth).toEqual([expect.objectContaining({ leads: 1, net: 38, paid: false })]); expect((await owner.leadops.invoiceDetail({ id: fourth[0].invoiceId })).invoice).toMatchObject({ status: "offen", amount: 45.22 }); expect(await balance()).toBe("9.56");
+      expect((await deliveryOf(window.id)).invoiceId).toBeNull(); // monatlich nie im Rhythmus
+      // 8. Leads nach Bundesland (genau nach PLZ – 63741 Aschaffenburg ist Bayern, 63… sonst oft Hessen) und PLZ-Gebiet (Anfänge)
+      const ids = async (input: Record<string, unknown>) => (await owner.leadops.listLeadsPaged({ categoryIds: [cat, catMonthly], pageSize: -1, ...input } as never)).rows.map((row) => row.publicId).sort();
+      const pub = (list: Array<{ publicId: string }>) => list.map((lead) => lead.publicId).sort();
+      const hessen = [heat[0], ...more, late, ...topped, last];
+      expect(await ids({ state: "Bayern" })).toEqual(pub([heat[1], heat[2]])); expect(await ids({ state: "Hessen" })).toEqual(pub(hessen)); expect(await ids({ state: "Berlin" })).toEqual(pub([window]));
+      expect(await ids({ postcodePrefixes: ["63", "35"] })).toEqual(pub([heat[1], more[1]])); expect(await ids({ postcodePrefixes: ["603"] })).toEqual(pub([heat[0], more[0], late, ...topped, last]));
+      expect(await ids({ state: "Hessen", postcodePrefixes: ["35"] })).toEqual(pub([more[1]])); expect(await ids({ state: "Bayern", country: "AT" })).toEqual([]);
+      const vienna = await makeLead(cat, "10115", "AT"); expect(await ids({ state: "Berlin" })).toEqual(pub([window])); expect(await ids({ postcodePrefixes: ["101"] })).toEqual(pub([window, vienna]));
+      await expect(owner.leadops.listLeadsPaged({ state: "Atlantis" } as never)).rejects.toThrow("Unbekanntes Bundesland."); await expect(owner.leadops.listLeadsPaged({ postcodePrefixes: ["6a"] } as never)).rejects.toThrow();
+    } finally {
+      const rows = await db.select().from(shopTable).where(eq(shopTable.membershipId, buyer.membershipId)); const orderIds = rows.map((row) => row.orderId).filter((id): id is number => Boolean(id));
+      if (orderIds.length) { await db.update(ordersTable).set({ status: "storniert" }).where(inArray(ordersTable.id, orderIds)); await db.update(configsTable).set({ active: false }).where(inArray(configsTable.orderId, orderIds)); await db.update(chainsTable).set({ status: "inaktiv" }).where(inArray(chainsTable.orderId, orderIds)); }
+      await db.delete(shopTable).where(eq(shopTable.membershipId, buyer.membershipId));
+      const productIds = (await db.select({ id: productsTable.id }).from(productsTable).where(and(eq(productsTable.tenantId, tenantId), inArray(productsTable.categoryId, [cat, catMonthly])))).map((row) => row.id);
+      if (productIds.length) { await db.delete(productBuyersTable).where(inArray(productBuyersTable.productId, productIds)); await db.delete(productsTable).where(inArray(productsTable.id, productIds)); }
+      await owner.leadops.updateMembership({ membershipId: buyer.membershipId, status: "deaktiviert" } as never).catch(() => undefined);
+    }
+  }, 120000);
 });

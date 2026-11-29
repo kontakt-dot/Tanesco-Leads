@@ -4,12 +4,14 @@
  * Admin: Produkte anlegen, bearbeiten, duplizieren, (de)aktivieren, löschen (nur ohne Buchungen), Käufer freischalten, Buchungen freigeben.
  * Käufer: im Shop die freigeschalteten, aktiven Produkte sehen, Menge/Gebiet/Zahlungsart wählen und verbindlich buchen.
  * Aus einer Buchung wird eine Bestellung (Liefergebiet als PLZ-Liste, Station 1 der Lieferkette). Pakete bekommen sofort ihre Rechnung
- * (mit Guthaben bezahlt oder offen), „je Lead“ rechnet der Abrechnungslauf ab. Gerechnet wird in shared/shop.ts.
+ * (mit Guthaben bezahlt oder offen), „je Lead“ rechnet der Abrechnungslauf ab – oder, seit Version 397, die Software selbst jede Woche bzw.
+ * alle zwei Wochen (Zahlungsrhythmus, den der Käufer beim Buchen wählt). Gerechnet wird in shared/shop.ts.
  */
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { balanceTransactions, invoices, leadCategories, memberOperationalSettings, memberships, orderEvents, orderOperationalConfigs, orders, productBuyers, products, shopOrders, tenantSettings, users } from "../drizzle/schema";
-import { geoDeliveryFilter, geoLabel, normalizeZones, paymentOptions, shopOrderState, shopQuote, validateProduct, type GeoChoice, type GeoPrice, type GeoScope, type PaymentMethod, type ShopProductInput } from "../shared/shop";
+import { BILLING_INTERVAL_WORD, geoDeliveryFilter, geoLabel, normalizeIntervals, normalizeZones, paymentOptions, shopOrderState, shopQuote, validateProduct, type BillingInterval, type GeoChoice, type GeoPrice, type GeoScope, type PaymentMethod, type ShopProductInput } from "../shared/shop";
+import { billingLines, lastRhythmPeriod, money as moneyOf, periodLabel, rhythmPeriodOf } from "../shared/invoices";
 import type { PlaceLookup } from "../shared/territories";
 import * as activity from "./activity";
 import * as invoicing from "./invoicing";
@@ -44,6 +46,7 @@ export function productInputOf(row: ProductRow): ShopProductInput & { id: number
     id: row.id, name: row.name, description: row.description ?? null, categoryId: row.categoryId ?? null, price: money(row.price), minQuantity: row.minQuantity ?? 1, maxQuantity: row.maxQuantity ?? null, paymentModel: row.paymentModel ?? "prepaid", allowOpenEnded: Boolean(row.allowOpenEnded),
     selfServiceGeo: Boolean(row.selfServiceGeo), geoCountry: row.geoCountry ?? "DE", geoScope: scope, geoPostalCode: row.geoPostalCode ?? null, geoRadiusKm: row.geoRadiusKm ?? null,
     geoZones: normalizeZones(scope, asList(row.geoZones)), geoPrices: asList<GeoPrice>(row.geoPrices), active: row.status === "aktiv",
+    billingIntervals: (row.paymentModel ?? "prepaid") === "per_lead" ? normalizeIntervals(asList(row.billingIntervals)) : ["monthly"],
   };
 }
 async function productOf(db: Db, tenantId: number, id: number) { return (await db.select().from(products).where(and(eq(products.id, id), eq(products.tenantId, tenantId))).limit(1))[0] ?? fail("Produkt nicht gefunden."); }
@@ -51,7 +54,7 @@ async function categoriesOf(db: Db, tenantId: number) { return db.select({ id: l
 const geoTextOf = (input: ShopProductInput) => input.selfServiceGeo ? "Käufer wählt selbst" : geoLabel({ scope: input.geoScope, postalCode: input.geoPostalCode, radiusKm: input.geoRadiusKm, zones: input.geoZones });
 function shopOrderView(shop: ShopRow, order?: { status?: string | null; deliveredCount?: number | null } | null) {
   const state = shopOrderState(shop, order ?? null);
-  return { id: shop.id, productId: shop.productId, productName: shop.productName, membershipId: shop.membershipId, orderId: shop.orderId, invoiceId: shop.invoiceId, status: shop.status, state: state.key, stateLabel: state.label, delivered: state.delivered, progress: state.progress, quantity: shop.quantity, unitPrice: money(shop.unitPrice), netAmount: shop.netAmount === null ? null : money(shop.netAmount), paymentModel: shop.paymentModel, paymentMethod: shop.paymentMethod, geoScope: shop.geoScope, geoLabel: shop.geoLabel, note: shop.note, decisionNote: shop.decisionNote, decidedAt: shop.decidedAt, createdAt: shop.createdAt, categoryId: shop.categoryId };
+  return { id: shop.id, productId: shop.productId, productName: shop.productName, membershipId: shop.membershipId, orderId: shop.orderId, invoiceId: shop.invoiceId, status: shop.status, state: state.key, stateLabel: state.label, delivered: state.delivered, progress: state.progress, quantity: shop.quantity, unitPrice: money(shop.unitPrice), netAmount: shop.netAmount === null ? null : money(shop.netAmount), paymentModel: shop.paymentModel, paymentMethod: shop.paymentMethod, billingInterval: (shop.billingInterval ?? null) as BillingInterval | null, geoScope: shop.geoScope, geoLabel: shop.geoLabel, note: shop.note, decisionNote: shop.decisionNote, decidedAt: shop.decidedAt, createdAt: shop.createdAt, categoryId: shop.categoryId };
 }
 
 /* ---------- Admin ---------- */
@@ -104,7 +107,7 @@ export type SaveProductInput = ShopProductInput & { id?: number; active?: boolea
 export async function saveProduct(db: Db, tenantId: number, input: SaveProductInput) {
   const { errors, product } = validateProduct(input); if (errors.length) fail(errors[0]);
   const category = (await db.select({ id: leadCategories.id }).from(leadCategories).where(and(eq(leadCategories.id, product.categoryId!), eq(leadCategories.tenantId, tenantId))).limit(1))[0]; if (!category) fail("Bitte eine Lead-Kategorie wählen.");
-  const values = { name: product.name, description: product.description ?? null, categoryId: product.categoryId, price: product.price.toFixed(2), minQuantity: product.minQuantity, maxQuantity: product.maxQuantity, paymentModel: product.paymentModel, allowOpenEnded: product.allowOpenEnded, selfServiceGeo: product.selfServiceGeo, geoCountry: product.geoCountry, geoScope: product.geoScope, geoPostalCode: product.geoPostalCode ?? null, geoRadiusKm: product.geoRadiusKm ?? null, geoZones: product.geoZones, geoPrices: product.geoPrices };
+  const values = { name: product.name, description: product.description ?? null, categoryId: product.categoryId, price: product.price.toFixed(2), minQuantity: product.minQuantity, maxQuantity: product.maxQuantity, paymentModel: product.paymentModel, allowOpenEnded: product.allowOpenEnded, selfServiceGeo: product.selfServiceGeo, geoCountry: product.geoCountry, geoScope: product.geoScope, geoPostalCode: product.geoPostalCode ?? null, geoRadiusKm: product.geoRadiusKm ?? null, geoZones: product.geoZones, geoPrices: product.geoPrices, billingIntervals: product.billingIntervals ?? ["monthly"] };
   let id = input.id;
   if (id) { await productOf(db, tenantId, id); await db.update(products).set({ ...values, ...(input.active === undefined ? {} : { status: input.active ? "aktiv" as const : "inaktiv" as const }) }).where(and(eq(products.id, id), eq(products.tenantId, tenantId))); }
   else { const inserted = await db.insert(products).values({ tenantId, ...values, status: input.active === false ? "inaktiv" : "aktiv" }); id = Number(inserted[0]?.insertId) || fail("Das Produkt konnte nicht angelegt werden."); }
@@ -170,7 +173,7 @@ export async function myShopOrders(db: Db, tenantId: number, userId: number) {
   return rows.map(({ shop, order, invoice }) => ({ ...shopOrderView(shop, order), orderNumber: order?.orderNumber ?? null, invoice: invoice?.id && invoice.status !== "entwurf" ? { id: invoice.id, number: invoice.number ?? "", status: invoice.status ?? "offen", amount: money(invoice.amount) } : null }));
 }
 
-export type PlaceOrderInput = { productId: number; quantity: number | null; openEnded?: boolean; geo: GeoChoice; paymentMethod: PaymentMethod; note?: string | null };
+export type PlaceOrderInput = { productId: number; quantity: number | null; openEnded?: boolean; geo: GeoChoice; paymentMethod: PaymentMethod; note?: string | null; /** v397: Zahlungsrhythmus bei „Je Lead“ */ billingInterval?: BillingInterval | null };
 /** Verbindlich buchen: prüft Produkt, Menge, Gebiet und Zahlungsart und legt die Buchung an – ohne „Manuelle Freigabe“ läuft sie sofort. */
 export async function placeShopOrder(db: Db, tenantId: number, userId: number, input: PlaceOrderInput) {
   const context = await buyerContext(db, tenantId, userId);
@@ -179,15 +182,15 @@ export async function placeShopOrder(db: Db, tenantId: number, userId: number, i
   if (!assigned || assigned.product.status !== "aktiv") fail("Dieses Produkt ist im Shop nicht (mehr) verfügbar.");
   const product = productInputOf(assigned!.product);
   if (!product.categoryId) fail("Dieses Produkt hat keine Lead-Kategorie – bitte melde dich bei uns.");
-  const quote = shopQuote(product, { quantity: input.quantity, openEnded: input.openEnded, geo: input.geo }, { rate: context.billing.taxRate, mode: context.billing.taxMode });
+  const quote = shopQuote(product, { quantity: input.quantity, openEnded: input.openEnded, geo: input.geo, interval: input.billingInterval ?? null }, { rate: context.billing.taxRate, mode: context.billing.taxMode });
   if (quote.errors.length) fail(quote.errors[0]);
-  const option = paymentOptions({ paymentModel: product.paymentModel, memberPaymentMode: context.paymentMode, balance: context.balance, gross: quote.gross }).find((item) => item.method === input.paymentMethod);
+  const option = paymentOptions({ paymentModel: product.paymentModel, memberPaymentMode: context.paymentMode, balance: context.balance, gross: quote.gross, interval: quote.interval }).find((item) => item.method === input.paymentMethod);
   if (!option?.enabled) fail(option?.note ? `${option.label}: ${option.note}` : "Diese Zahlungsart ist nicht möglich.");
   const filter = geoDeliveryFilter(quote.geo, await plzLookup()); if (filter.error) fail(filter.error);
   const settings = await invoicing.settingsRow(db, tenantId);
-  const inserted = await db.insert(shopOrders).values({ tenantId, productId: product.id, membershipId: context.membership.id, status: "wartet", productName: product.name.slice(0, 160), categoryId: product.categoryId!, quantity: quote.quantity, unitPrice: quote.unitPrice.toFixed(2), netAmount: quote.net === null ? null : quote.net.toFixed(2), paymentModel: product.paymentModel, paymentMethod: input.paymentMethod, geoScope: quote.geo.scope, geo: quote.geo, geoLabel: quote.geoLabel.slice(0, 300), note: String(input.note ?? "").trim().slice(0, 500) || null });
+  const inserted = await db.insert(shopOrders).values({ tenantId, productId: product.id, membershipId: context.membership.id, status: "wartet", productName: product.name.slice(0, 160), categoryId: product.categoryId!, quantity: quote.quantity, unitPrice: quote.unitPrice.toFixed(2), netAmount: quote.net === null ? null : quote.net.toFixed(2), paymentModel: product.paymentModel, paymentMethod: input.paymentMethod, geoScope: quote.geo.scope, geo: quote.geo, geoLabel: quote.geoLabel.slice(0, 300), note: String(input.note ?? "").trim().slice(0, 500) || null, billingInterval: quote.interval });
   const id = Number(inserted[0]?.insertId) || fail("Die Buchung konnte nicht angelegt werden.");
-  await activity.logActivity(db, tenantId, { kind: "bestellung", title: `Shop: ${buyerName(context.user)} hat „${product.name}“ gebucht – ${quote.quantity ? `${quote.quantity} Leads` : "laufend"}`, detail: `${quote.geoLabel} · ${euro(quote.unitPrice)} je Lead${settings.shopManualApproval ? " · wartet auf Freigabe" : ""}`, actorUserId: userId, refType: "shopOrder", refId: id });
+  await activity.logActivity(db, tenantId, { kind: "bestellung", title: `Shop: ${buyerName(context.user)} hat „${product.name}“ gebucht – ${quote.quantity ? `${quote.quantity} Leads` : "laufend"}`, detail: `${quote.geoLabel} · ${euro(quote.unitPrice)} je Lead${quote.interval ? ` · Abrechnung ${BILLING_INTERVAL_WORD[quote.interval]}` : ""}${settings.shopManualApproval ? " · wartet auf Freigabe" : ""}`, actorUserId: userId, refType: "shopOrder", refId: id });
   if (settings.shopManualApproval) return { id, status: "wartet" as const, orderNumber: null, invoiceNumber: null };
   try { const done = await activateShopOrder(db, tenantId, null, id); return { id, status: "aktiv" as const, orderNumber: done.orderNumber, invoiceNumber: done.invoiceNumber }; }
   catch (error) { await db.update(shopOrders).set({ status: "abgelehnt", decidedAt: new Date(), decisionNote: (error instanceof Error ? error.message : "Fehler beim Starten").slice(0, 300) }).where(eq(shopOrders.id, id)); throw error; }
@@ -218,7 +221,7 @@ export async function activateShopOrder(db: Db, tenantId: number, actorUserId: n
     const orderNumber = `ORD-${nanoid(8).toUpperCase()}`; const company = buyerName(member.user);
     const insertedOrder = await db.insert(orders).values({ tenantId, orderNumber, name: shop.productName.slice(0, 160), buyerName: company.slice(0, 160), categoryId: shop.categoryId, quantity: shop.quantity, unitPrice: money(shop.unitPrice).toFixed(2), status: "aktiv" });
     const orderId = Number(insertedOrder[0]?.insertId) || fail("Die Bestellung konnte nicht angelegt werden.");
-    await db.insert(orderOperationalConfigs).values({ tenantId, orderId, orderNote: `Aus dem Lead-Shop: ${shop.productName} · ${shop.geoLabel}${shop.note ? ` · Hinweis des Käufers: ${shop.note}` : ""}`.slice(0, 2000), buyerUserId: member.user.id, categoryIds: [shop.categoryId], requestedQuantity: shop.quantity ?? 0, compensateClaims: shop.paymentModel === "prepaid", ongoing: true, deliveryDays: ALL_DAYS, deliveryArea: geo.scope === "nationwide" ? "landesweit" : geo.scope === "state" ? "regional" : "postleitzahlen", advancedFilters: filter.postcodes ? { minAgeDays: null, maxLeadPrice: null, postcodes: filter.postcodes, areaLabel: filter.label } : null, syncKey: `sync_${nanoid(18)}`, active: true });
+    await db.insert(orderOperationalConfigs).values({ tenantId, orderId, orderNote: `Aus dem Lead-Shop: ${shop.productName} · ${shop.geoLabel}${shop.paymentModel === "per_lead" && shop.billingInterval ? ` · Abrechnung ${BILLING_INTERVAL_WORD[shop.billingInterval as BillingInterval]}` : ""}${shop.note ? ` · Hinweis des Käufers: ${shop.note}` : ""}`.slice(0, 2000), buyerUserId: member.user.id, categoryIds: [shop.categoryId], requestedQuantity: shop.quantity ?? 0, compensateClaims: shop.paymentModel === "prepaid", ongoing: true, deliveryDays: ALL_DAYS, deliveryArea: geo.scope === "nationwide" ? "landesweit" : geo.scope === "state" ? "regional" : "postleitzahlen", advancedFilters: filter.postcodes ? { minAgeDays: null, maxLeadPrice: null, postcodes: filter.postcodes, areaLabel: filter.label } : null, syncKey: `sync_${nanoid(18)}`, active: true });
     await db.insert(orderEvents).values({ tenantId, orderId, eventType: "erstellt", actorUserId: actorUserId ?? member.user.id, note: `Aus dem Lead-Shop gebucht: ${shop.quantity ? `${shop.quantity} Leads` : "laufend"} · ${shop.geoLabel}.` });
     await db.update(shopOrders).set({ orderId }).where(eq(shopOrders.id, shop.id));
     await syncOrderChains(db, tenantId, orderId, { mode: "background" }).catch((error) => console.error("[shop] Lieferkette:", error instanceof Error ? error.message : error));
@@ -262,4 +265,67 @@ export async function cancelShopOrder(db: Db, tenantId: number, userId: number, 
   if (shop.orderId) { await db.update(orders).set({ status: "storniert" }).where(eq(orders.id, shop.orderId)); await db.update(orderOperationalConfigs).set({ active: false }).where(eq(orderOperationalConfigs.orderId, shop.orderId)); await db.insert(orderEvents).values({ tenantId, orderId: shop.orderId, eventType: "pausiert", actorUserId: userId, note: "Vom Käufer im Shop beendet." }); }
   await activity.logActivity(db, tenantId, { kind: "bestellung", title: `Shop: ${buyerName(context.user)} hat „${shop.productName}“ beendet`, detail: shop.geoLabel, actorUserId: userId, refType: "shopOrder", refId: id });
   return { status: "storniert" as const };
+}
+
+/* ---------- Abrechnung im Rhythmus (v397) ---------- */
+
+type RhythmGroup = { tenantId: number; membershipId: number; interval: "weekly" | "biweekly"; method: PaymentMethod; shops: ShopRow[] };
+/** Mit Guthaben: Rechnungsbetrag in einem Schritt abbuchen – nur, wenn das Guthaben reicht. Sonst bleibt die Rechnung offen. */
+async function payFromBalance(db: Db, tenantId: number, membershipId: number, invoiceId: number, now: Date) {
+  const invoice = (await db.select({ amount: invoices.amount, number: invoices.invoiceNumber }).from(invoices).where(eq(invoices.id, invoiceId)).limit(1))[0]; const gross = moneyOf(invoice?.amount);
+  if (!invoice || !(gross > 0)) return false;
+  const result = await db.update(memberOperationalSettings).set({ prepaidBalance: sql`${memberOperationalSettings.prepaidBalance} - ${gross.toFixed(2)}` }).where(and(eq(memberOperationalSettings.membershipId, membershipId), sql`${memberOperationalSettings.prepaidBalance} >= ${gross.toFixed(2)}`));
+  if (affected(result) !== 1) return false;
+  await db.insert(balanceTransactions).values({ tenantId, membershipId, kind: "abbuchung", amount: gross.toFixed(2), description: `Shop: Rechnung ${invoice.number}`.slice(0, 320), actorUserId: null });
+  await invoicing.addPayment(db, tenantId, null, { invoiceId, amount: gross, paidAt: now, method: "Guthaben", note: "automatisch vom Guthaben abgebucht", source: "guthaben" });
+  return true;
+}
+async function billRhythmGroup(db: Db, group: RhythmGroup, now: Date) {
+  const period = lastRhythmPeriod(group.interval, now);
+  const orderIds = group.shops.map((shop) => shop.orderId).filter((id): id is number => Boolean(id));
+  const rows = await invoicing.orderDeliveries(db, group.tenantId, orderIds);
+  // alles bis zum Ende des abgeschlossenen Zeitraums, was noch nicht abgerechnet ist – auch aus früheren Zeiträumen, falls ein Lauf ausfiel
+  const open = rows.filter((row) => (row.result === "angenommen" || row.result === "angeboten") && !row.invoiceId && new Date(row.occurredAt).getTime() <= period.end.getTime());
+  const earliest = open.reduce((min, row) => Math.min(min, new Date(row.occurredAt).getTime()), period.start.getTime());
+  const start = earliest < period.start.getTime() ? rhythmPeriodOf(group.interval, new Date(earliest)).start : period.start;
+  const lines = billingLines(rows, { start, end: period.end });
+  if (!lines.items.length) return null;
+  const [info, settings] = await Promise.all([invoicing.customerBillingInfo(db, group.tenantId, group.membershipId), invoicing.settingsRow(db, group.tenantId)]);
+  const rhythm = BILLING_INTERVAL_WORD[group.interval];
+  const remark = [`Abrechnung ${rhythm} aus dem Lead-Shop (${periodLabel(start, period.end)}).`, SHOP_REMARK[group.method] && group.method !== "guthaben" ? SHOP_REMARK[group.method] : null].filter(Boolean).join(" ");
+  const draft = await invoicing.saveInvoiceDraft(db, group.tenantId, null, { ...info, periodStart: start, periodEnd: period.end, intro: invoicing.profileOf(settings).intro, remark, items: lines.items, source: "shop", eventTitle: `Abrechnung ${rhythm} aus dem Lead-Shop angelegt` });
+  // Zwei Läufe zugleich (zwei Server): Wer die Lieferungen nicht alle bekommt, räumt seinen Entwurf wieder weg – nichts wird doppelt berechnet
+  const linked = await invoicing.linkDeliveries(db, group.tenantId, draft.id, lines.billIds, lines.creditIds);
+  if (linked.billed !== lines.billIds.length || linked.credited !== lines.creditIds.length) { await invoicing.deleteInvoiceDraft(db, group.tenantId, draft.id); return null; }
+  let invoiceNumber: string | null = null;
+  try { invoiceNumber = (await invoicing.finalizeInvoice(db, group.tenantId, null, draft.id, now)).invoiceNumber; } catch (error) { console.warn("[shop] Rechnung im Rhythmus bleibt Entwurf:", error instanceof Error ? error.message : error); }
+  const paid = invoiceNumber && group.method === "guthaben" ? await payFromBalance(db, group.tenantId, group.membershipId, draft.id, now) : false;
+  const member = (await db.select({ user: users }).from(memberships).innerJoin(users, eq(users.id, memberships.userId)).where(eq(memberships.id, group.membershipId)).limit(1))[0];
+  await activity.logActivity(db, group.tenantId, { kind: "bestellung", title: `Shop: ${invoiceNumber ? `Rechnung ${invoiceNumber}` : "Rechnung als Entwurf"} für ${member ? buyerName(member.user) : "Kunde"} (${rhythm})`, detail: `${lines.leads} ${lines.leads === 1 ? "Lead" : "Leads"}${lines.credits ? ` · ${lines.credits} gutgeschrieben` : ""} · ${periodLabel(start, period.end)}${group.method === "guthaben" ? (paid ? " · vom Guthaben bezahlt" : " · Guthaben reichte nicht – Rechnung offen") : ""}`, actorUserId: null, refType: "invoice", refId: draft.id });
+  return { invoiceId: draft.id, invoiceNumber, membershipId: group.membershipId, interval: group.interval, leads: lines.leads, credits: lines.credits, net: lines.net, paid };
+}
+/**
+ * Buchungen „Je Lead“ mit „Wöchentlich“ oder „Alle 2 Wochen“ bekommen nach jedem abgeschlossenen Zeitraum ihre Rechnung: die gelieferten
+ * Leads (jeder einmal) und Gutschriften für reklamierte – je Kunde, Rhythmus und Zahlungsart eine Rechnung. Festgeschrieben, sobald deine
+ * Angaben als Rechnungssteller vollständig sind (sonst Entwurf); mit Guthaben gleich bezahlt, wenn es reicht. Was abgerechnet ist, kommt nie
+ * noch einmal – darum darf der Lauf beliebig oft starten.
+ */
+export async function runShopRhythmBilling(db: Db, now = new Date(), options: { tenantId?: number } = {}) {
+  const rows = await db.select().from(shopOrders).where(and(eq(shopOrders.paymentModel, "per_lead"), inArray(shopOrders.billingInterval, ["weekly", "biweekly"]), isNotNull(shopOrders.orderId), inArray(shopOrders.status, ["aktiv", "storniert"]), ...(options.tenantId ? [eq(shopOrders.tenantId, options.tenantId)] : [])));
+  const groups = new Map<string, RhythmGroup>();
+  for (const shop of rows) { const interval = shop.billingInterval as "weekly" | "biweekly"; const key = `${shop.tenantId}|${shop.membershipId}|${interval}|${shop.paymentMethod}`; const group = groups.get(key) ?? { tenantId: shop.tenantId, membershipId: shop.membershipId, interval, method: shop.paymentMethod, shops: [] }; group.shops.push(shop); groups.set(key, group); }
+  const created: Array<NonNullable<Awaited<ReturnType<typeof billRhythmGroup>>>> = [];
+  for (const group of Array.from(groups.values())) {
+    try { const done = await billRhythmGroup(db, group, now); if (done) created.push(done); }
+    catch (error) { console.warn("[shop] Abrechnung im Rhythmus:", error instanceof Error ? error.message : error); }
+  }
+  return { invoices: created.length, created };
+}
+let rhythmTimer: ReturnType<typeof setInterval> | null = null;
+/** Regelmäßig nachsehen, ob ein Zeitraum abgeschlossen ist (SHOP_BILLING_MINUTES, Standard 60, 0 = aus) – kurz nach dem Start einmal. */
+export function startShopRhythmBilling(minutes = Number(process.env.SHOP_BILLING_MINUTES ?? 60)) {
+  if (!Number.isFinite(minutes) || minutes <= 0 || rhythmTimer) return;
+  const tick = async () => { try { const { getDb } = await import("./db"); const db = await getDb(); if (db) await runShopRhythmBilling(db); } catch (error) { console.warn("[shop] Abrechnung im Rhythmus:", error instanceof Error ? error.message : error); } };
+  setTimeout(() => { void tick(); }, 90_000).unref?.();
+  rhythmTimer = setInterval(() => { void tick(); }, minutes * 60_000); rhythmTimer.unref?.();
 }

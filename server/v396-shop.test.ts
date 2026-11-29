@@ -127,7 +127,7 @@ describe("Oberfläche, Rechte und Anbindung", () => {
   });
   it("Abrechnung: Paket-Leads nicht doppelt abrechnen, Paket mit Guthaben ist bezahlt", () => {
     const invoicing = read("./invoicing.ts");
-    expect(invoicing).toContain("async function prepaidShopOrderIds(");
+    expect(invoicing).toContain("async function selfBilledShopOrderIds("); // seit v397 auch „Je Lead“ wöchentlich / alle 2 Wochen
     expect(invoicing).toContain('if (shop?.paymentMethod === "guthaben") await addPayment(');
   });
   it("„PrePing abgelehnt“ heißt „Vorab abgelehnt“ – mit Erklärung; Dashboard ohne Dubletten und Reklamationen", () => {

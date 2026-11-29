@@ -8,7 +8,7 @@ import { nanoid } from "nanoid";
 import { deliveryStops, invoiceEvents, invoiceItems, invoicePayments, invoices, leadCategories, leadDeliveries, leads, memberOperationalSettings, memberships, orderOperationalConfigs, shopOrders, tenantSettings, users } from "../drizzle/schema";
 import { SAVED_SECRET } from "../shared/credentials";
 import { buildInvoicePdf, invoiceFileName } from "../shared/invoice-pdf";
-import { berlinMidnight, berlinParts, billingLines, dueDateOf, dunningText, DUNNING_LABEL, euro, formatDate, formatInvoiceNumber, invoiceEmailHtml, invoiceState, invoiceTotals, isDraftNumber, lexofficeContactPayload, lexofficeInvoiceLink, lexofficeVoucherPayload, MAX_DUNNING, missingIssuerFields, missingRecipientFields, money, monthLabel, nextInvoiceSequence, normalizeProfile, periodLabel, round2, statusFromLexoffice, suggestTaxMode, type BillableDelivery, type InvoiceItemInput, type InvoiceProfile, type TaxMode } from "../shared/invoices";
+import { berlinMidnight, berlinParts, billingLines, dueDateOf, wholeSecond, dunningText, DUNNING_LABEL, euro, formatDate, formatInvoiceNumber, invoiceEmailHtml, invoiceState, invoiceTotals, isDraftNumber, lexofficeContactPayload, lexofficeInvoiceLink, lexofficeVoucherPayload, MAX_DUNNING, missingIssuerFields, missingRecipientFields, money, monthLabel, nextInvoiceSequence, normalizeProfile, periodLabel, round2, statusFromLexoffice, suggestTaxMode, type BillableDelivery, type InvoiceItemInput, type InvoiceProfile, type TaxMode } from "../shared/invoices";
 import { deliverMail } from "./email-onboarding";
 import { decryptIntegrationSecret, encryptIntegrationSecret } from "./integration-secrets";
 import type { Db } from "./lead-pipeline";
@@ -132,6 +132,7 @@ export async function customerBillingInfo(db: Db, tenantId: number, membershipId
 export type DraftInput = {
   id?: number; membershipId?: number | null; recipientName: string; recipientCompany?: string | null; recipientStreet?: string | null; recipientPostalCode?: string | null; recipientCity?: string | null; recipientCountry?: string | null; recipientEmail?: string | null; recipientVatId?: string | null;
   periodStart?: Date | null; periodEnd?: Date | null; taxRate: number; taxMode: TaxMode; paymentTermsDays: number; intro?: string | null; remark?: string | null; items: InvoiceItemInput[]; source?: "manuell" | "abrechnungslauf" | "shop";
+  /** Eintrag im Verlauf beim Anlegen (sonst der Standard je Quelle) */ eventTitle?: string;
 };
 const clip = (value: string | null | undefined, max: number) => { const text = String(value ?? "").trim(); return text ? text.slice(0, max) : null; };
 function checkDraft(input: DraftInput) {
@@ -150,7 +151,7 @@ async function writeItems(db: Db, tenantId: number, invoiceId: number, items: In
 }
 export async function saveInvoiceDraft(db: Db, tenantId: number, actorUserId: number | null, input: DraftInput) {
   const items = checkDraft(input); const totals = invoiceTotals(items, input.taxRate, input.taxMode);
-  const values = { membershipId: input.membershipId ?? null, recipientName: input.recipientName.trim().slice(0, 160), recipientCompany: clip(input.recipientCompany, 160), recipientStreet: clip(input.recipientStreet, 200), recipientPostalCode: clip(input.recipientPostalCode, 16), recipientCity: clip(input.recipientCity, 120), recipientCountry: (clip(input.recipientCountry, 2) ?? "DE").toUpperCase(), recipientEmail: clip(input.recipientEmail, 320), recipientVatId: clip(input.recipientVatId, 32)?.replace(/\s+/g, "").toUpperCase() ?? null, periodStart: input.periodStart ?? null, periodEnd: input.periodEnd ?? null, taxRate: Math.max(0, Math.min(100, input.taxRate)).toFixed(2), taxMode: input.taxMode, paymentTermsDays: Math.max(0, Math.min(365, Math.round(input.paymentTermsDays))), intro: clip(input.intro, 2000), remark: clip(input.remark, 2000), netAmount: totals.net.toFixed(2), taxAmount: totals.tax.toFixed(2), amount: totals.gross.toFixed(2) };
+  const values = { membershipId: input.membershipId ?? null, recipientName: input.recipientName.trim().slice(0, 160), recipientCompany: clip(input.recipientCompany, 160), recipientStreet: clip(input.recipientStreet, 200), recipientPostalCode: clip(input.recipientPostalCode, 16), recipientCity: clip(input.recipientCity, 120), recipientCountry: (clip(input.recipientCountry, 2) ?? "DE").toUpperCase(), recipientEmail: clip(input.recipientEmail, 320), recipientVatId: clip(input.recipientVatId, 32)?.replace(/\s+/g, "").toUpperCase() ?? null, periodStart: wholeSecond(input.periodStart), periodEnd: wholeSecond(input.periodEnd), /* v397: ganze Sekunden – sonst rundet die Datenbank das Ende auf den nächsten Tag */ taxRate: Math.max(0, Math.min(100, input.taxRate)).toFixed(2), taxMode: input.taxMode, paymentTermsDays: Math.max(0, Math.min(365, Math.round(input.paymentTermsDays))), intro: clip(input.intro, 2000), remark: clip(input.remark, 2000), netAmount: totals.net.toFixed(2), taxAmount: totals.tax.toFixed(2), amount: totals.gross.toFixed(2) };
   if (input.id) {
     const current = await invoiceOf(db, tenantId, input.id); if (current.status !== "entwurf") fail("Festgeschriebene Rechnungen lassen sich nicht mehr ändern – storniere sie und lege eine neue an.");
     await db.update(invoices).set(values).where(eq(invoices.id, input.id)); await writeItems(db, tenantId, input.id, items);
@@ -159,7 +160,7 @@ export async function saveInvoiceDraft(db: Db, tenantId: number, actorUserId: nu
   const inserted = await db.insert(invoices).values({ tenantId, invoiceNumber: `ENTWURF-${nanoid(10).toUpperCase()}`, status: "entwurf", kind: "rechnung", source: input.source ?? "manuell", ...values });
   const id = Number(inserted[0]?.insertId) || fail("Die Rechnung konnte nicht angelegt werden.");
   await writeItems(db, tenantId, id, items);
-  await noteEvent(db, tenantId, id, "angelegt", input.source === "abrechnungslauf" ? "Entwurf aus dem Abrechnungslauf angelegt" : input.source === "shop" ? "Aus dem Lead-Shop angelegt" : "Entwurf angelegt", actorUserId);
+  await noteEvent(db, tenantId, id, "angelegt", input.eventTitle ?? (input.source === "abrechnungslauf" ? "Entwurf aus dem Abrechnungslauf angelegt" : input.source === "shop" ? "Aus dem Lead-Shop angelegt" : "Entwurf angelegt"), actorUserId);
   return { id };
 }
 async function unlinkDeliveries(db: Db, tenantId: number, invoiceId: number) {
@@ -215,7 +216,7 @@ export async function finalizeInvoice(db: Db, tenantId: number, actorUserId: num
 
 /* ---------- Zahlungen ---------- */
 
-async function addPayment(db: Db, tenantId: number, actorUserId: number | null, input: { invoiceId: number; amount: number; paidAt: Date; method: string; note?: string | null; source: "manuell" | "lexoffice" | "guthaben" }) {
+export async function addPayment(db: Db, tenantId: number, actorUserId: number | null, input: { invoiceId: number; amount: number; paidAt: Date; method: string; note?: string | null; source: "manuell" | "lexoffice" | "guthaben" }) {
   const row = await invoiceOf(db, tenantId, input.invoiceId);
   if (row.status === "entwurf" || row.status === "storniert" || row.kind !== "rechnung") fail("Zahlungen gibt es nur bei festgeschriebenen Rechnungen.");
   const amount = round2(input.amount); if (!(amount > 0)) fail("Bitte einen Betrag größer als 0 € eingeben.");
@@ -297,10 +298,26 @@ export async function remindInvoice(db: Db, tenantId: number, actorUserId: numbe
 
 /* ---------- Abrechnungslauf ---------- */
 
-/** Bestellungen aus Shop-Paketen (v396): ihre Leads sind beim Buchen bezahlt – der Abrechnungslauf rechnet sie nicht noch einmal ab. */
-async function prepaidShopOrderIds(db: Db, tenantId: number): Promise<Set<number>> {
-  const rows = await db.select({ orderId: shopOrders.orderId }).from(shopOrders).where(and(eq(shopOrders.tenantId, tenantId), eq(shopOrders.paymentModel, "prepaid"), isNotNull(shopOrders.orderId)));
+/**
+ * Bestellungen aus dem Shop, die der Abrechnungslauf nicht abrechnet: Pakete (beim Buchen bezahlt, v396) und Buchungen „Je Lead“ mit
+ * wöchentlichem oder 14-tägigem Rhythmus – die rechnet die Software selbst ab (v397, server/shop.ts). „Je Lead“ monatlich bleibt im Lauf.
+ */
+async function selfBilledShopOrderIds(db: Db, tenantId: number): Promise<Set<number>> {
+  const rows = await db.select({ orderId: shopOrders.orderId }).from(shopOrders).where(and(eq(shopOrders.tenantId, tenantId), isNotNull(shopOrders.orderId), or(eq(shopOrders.paymentModel, "prepaid"), and(eq(shopOrders.paymentModel, "per_lead"), inArray(shopOrders.billingInterval, ["weekly", "biweekly"])))));
   return new Set(rows.map((row) => row.orderId).filter((value): value is number => Boolean(value)));
+}
+/** Lieferungen bestimmter Bestellungen in der Form des Abrechnungslaufs (für die Abrechnung im Rhythmus, v397). */
+export async function orderDeliveries(db: Db, tenantId: number, orderIds: number[]): Promise<BillableDelivery[]> {
+  if (!orderIds.length) return [];
+  const rows = await db.select({ id: leadDeliveries.id, leadId: leadDeliveries.leadId, result: leadDeliveries.result, unitPrice: leadDeliveries.unitPrice, occurredAt: leadDeliveries.occurredAt, invoiceId: leadDeliveries.invoiceId, creditInvoiceId: leadDeliveries.creditInvoiceId, categoryId: leads.categoryId, categoryName: leadCategories.name }).from(leadDeliveries).innerJoin(leads, eq(leads.id, leadDeliveries.leadId)).leftJoin(leadCategories, eq(leadCategories.id, leads.categoryId)).where(and(eq(leadDeliveries.tenantId, tenantId), inArray(leadDeliveries.orderId, orderIds)));
+  return rows.map((row) => ({ ...row, categoryName: row.categoryName ?? "Leads" }));
+}
+/** Lieferungen an eine Rechnung hängen – nur solche, die noch an keiner hängen. Gibt zurück, wie viele es waren. */
+export async function linkDeliveries(db: Db, tenantId: number, invoiceId: number, billIds: number[], creditIds: number[]) {
+  const affected = (result: unknown) => Number((result as unknown as [{ affectedRows?: number }])[0]?.affectedRows ?? 0);
+  const billed = billIds.length ? affected(await db.update(leadDeliveries).set({ invoiceId }).where(and(eq(leadDeliveries.tenantId, tenantId), inArray(leadDeliveries.id, billIds), isNull(leadDeliveries.invoiceId)))) : 0;
+  const credited = creditIds.length ? affected(await db.update(leadDeliveries).set({ creditInvoiceId: invoiceId }).where(and(eq(leadDeliveries.tenantId, tenantId), inArray(leadDeliveries.id, creditIds), isNull(leadDeliveries.creditInvoiceId)))) : 0;
+  return { billed, credited };
 }
 async function buyerDeliveries(db: Db, tenantId: number, user: { id: number; name: string | null; company: string | null }): Promise<BillableDelivery[]> {
   const fields = { id: leadDeliveries.id, leadId: leadDeliveries.leadId, orderId: leadDeliveries.orderId, result: leadDeliveries.result, unitPrice: leadDeliveries.unitPrice, occurredAt: leadDeliveries.occurredAt, invoiceId: leadDeliveries.invoiceId, creditInvoiceId: leadDeliveries.creditInvoiceId, categoryId: leads.categoryId, categoryName: leadCategories.name };
@@ -310,7 +327,7 @@ async function buyerDeliveries(db: Db, tenantId: number, user: { id: number; nam
     db.select(fields).from(leadDeliveries).innerJoin(deliveryStops, eq(deliveryStops.id, leadDeliveries.stopId)).innerJoin(leads, eq(leads.id, leadDeliveries.leadId)).leftJoin(leadCategories, eq(leadCategories.id, leads.categoryId)).where(and(eq(leadDeliveries.tenantId, tenantId), eq(deliveryStops.buyerUserId, user.id))),
     db.select(fields).from(leadDeliveries).innerJoin(leads, eq(leads.id, leadDeliveries.leadId)).leftJoin(leadCategories, eq(leadCategories.id, leads.categoryId)).where(and(eq(leadDeliveries.tenantId, tenantId), isNull(leadDeliveries.orderId), isNull(leadDeliveries.stopId), eq(leadDeliveries.buyerName, buyerName))),
   ]);
-  const prepaid = await prepaidShopOrderIds(db, tenantId); const seen = new Set<number>();
+  const prepaid = await selfBilledShopOrderIds(db, tenantId); const seen = new Set<number>();
   return [...viaOrder, ...viaStop, ...direct].filter((row) => { if (seen.has(row.id) || (row.orderId && prepaid.has(row.orderId))) return false; seen.add(row.id); return true; }).map(({ orderId: _orderId, ...row }) => ({ ...row, categoryName: row.categoryName ?? "Leads" }));
 }
 export async function billingPreview(db: Db, tenantId: number, period: { start: Date; end: Date }) {

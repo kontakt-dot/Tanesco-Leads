@@ -918,6 +918,13 @@
       "when": 1797490000000,
       "tag": "0130_produkte_shop",
       "breakpoints": true
+    },
+    {
+      "idx": 131,
+      "version": "5",
+      "when": 1797500000000,
+      "tag": "0131_zahlungsrhythmus",
+      "breakpoints": true
     }
   ]
 }

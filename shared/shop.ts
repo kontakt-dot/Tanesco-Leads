@@ -16,6 +16,30 @@ export const GEO_SCOPE_HINT: Record<GeoScope, string> = { nationwide: "Leads aus
 export type PaymentModel = "prepaid" | "per_lead";
 export const PAYMENT_MODEL_LABEL: Record<PaymentModel, string> = { prepaid: "Paket", per_lead: "Je Lead" };
 export const PAYMENT_MODEL_HINT: Record<PaymentModel, string> = { prepaid: "Feste Menge, vorab bezahlt – mit Guthaben oder auf Rechnung.", per_lead: "Bezahlt wird je gelieferter Lead – monatlich abgerechnet." };
+/**
+ * Zahlungsrhythmus bei „Je Lead“ (v397): Wie oft der Käufer die gelieferten Leads bezahlt. „Monatlich“ rechnet wie bisher der Abrechnungslauf ab;
+ * „Wöchentlich“ (jeden Montag für die Woche davor) und „Alle 2 Wochen“ (jeden zweiten Montag) schreibt die Software selbst (server/shop.ts).
+ */
+export type BillingInterval = "monthly" | "biweekly" | "weekly";
+export const BILLING_INTERVALS: BillingInterval[] = ["monthly", "biweekly", "weekly"];
+export const BILLING_INTERVAL_LABEL: Record<BillingInterval, string> = { monthly: "Monatlich", biweekly: "Alle 2 Wochen", weekly: "Wöchentlich" };
+export const BILLING_INTERVAL_HINT: Record<BillingInterval, string> = { monthly: "Rechnung am Monatsende", biweekly: "Rechnung jeden zweiten Montag", weekly: "Rechnung jeden Montag" };
+/** Im Satz: „Abrechnung wöchentlich“, „… alle 2 Wochen …“ */
+export const BILLING_INTERVAL_WORD: Record<BillingInterval, string> = { monthly: "monatlich", biweekly: "alle 2 Wochen", weekly: "wöchentlich" };
+/** Erlaubte Rhythmen bereinigen: nur bekannte, ohne Doppelte, feste Reihenfolge – leer heißt „Monatlich“ (so wie bis Version 396). */
+export function normalizeIntervals(value: unknown): BillingInterval[] {
+  const list = Array.isArray(value) ? value.map(String) : [];
+  const picked = BILLING_INTERVALS.filter((interval) => list.includes(interval));
+  return picked.length ? picked : ["monthly"];
+}
+/** „monatlich, alle 2 Wochen oder wöchentlich“ – für Karte und Hinweise. */
+export function intervalsText(list: BillingInterval[]): string {
+  const words = normalizeIntervals(list).map((interval) => BILLING_INTERVAL_WORD[interval]);
+  return words.length > 1 ? `${words.slice(0, -1).join(", ")} oder ${words[words.length - 1]}` : words[0];
+}
+/** Wann kommt die Rechnung? – Satz für Kasse, Zusammenfassung und Erfolgsseite. */
+export const INTERVAL_INVOICE_TEXT: Record<BillingInterval, string> = { monthly: "Am Monatsende kommt die Rechnung für die gelieferten Leads.", biweekly: "Alle zwei Wochen (montags) kommt die Rechnung für die gelieferten Leads.", weekly: "Jeden Montag kommt die Rechnung für die Leads der Woche davor." };
+
 export type PaymentMethod = "guthaben" | "rechnung" | "karte" | "sepa";
 export const PAYMENT_METHODS: PaymentMethod[] = ["guthaben", "rechnung", "karte", "sepa"];
 export const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = { guthaben: "Guthaben", rechnung: "Auf Rechnung", karte: "Kreditkarte", sepa: "SEPA-Lastschrift" };
@@ -33,6 +57,8 @@ export type GeoChoice = { scope: GeoScope; postalCode?: string | null; radiusKm?
 export type ShopProductInput = {
   name: string; description?: string | null; categoryId: number | null; price: number; minQuantity: number; maxQuantity: number | null; paymentModel: PaymentModel; allowOpenEnded: boolean;
   selfServiceGeo: boolean; geoCountry: string; geoScope: GeoScope; geoPostalCode?: string | null; geoRadiusKm?: number | null; geoZones: GeoZone[]; geoPrices: GeoPrice[];
+  /** v397: Zahlungsrhythmen, die der Käufer bei „Je Lead“ wählen darf (fehlt = nur monatlich) */
+  billingIntervals?: BillingInterval[];
 };
 
 const round2 = (value: number) => Math.round((value + (value >= 0 ? Number.EPSILON : -Number.EPSILON)) * 100) / 100;
@@ -167,18 +193,20 @@ export function validateProduct(input: ShopProductInput): { errors: string[]; pr
     prices = GEO_SCOPES.flatMap((scope) => prices.filter((item) => item.scope === scope));
     if (!prices.length) errors.push("Bitte mindestens eine Gebietsart mit Preis freigeben.");
   } else if (!geoComplete({ scope: input.geoScope, postalCode: input.geoPostalCode, radiusKm: input.geoRadiusKm, zones })) errors.push("Bitte die Geo-Angaben vervollständigen.");
+  if (input.paymentModel === "per_lead" && Array.isArray(input.billingIntervals) && !BILLING_INTERVALS.some((interval) => input.billingIntervals!.includes(interval))) errors.push("Bitte mindestens einen Zahlungsrhythmus wählen.");
   const product: ShopProductInput = {
     name, description: String(input.description ?? "").trim().slice(0, 2000) || null, categoryId: input.categoryId, price: input.selfServiceGeo ? fromPrice({ price: 0, selfServiceGeo: true, geoPrices: prices }) : round2(Number.isFinite(price) ? price : 0),
     minQuantity: Number.isInteger(min) ? min : 1, maxQuantity: max, paymentModel: input.paymentModel === "per_lead" ? "per_lead" : "prepaid", allowOpenEnded: input.paymentModel === "per_lead" && Boolean(input.allowOpenEnded),
     selfServiceGeo: Boolean(input.selfServiceGeo), geoCountry: country, geoScope: input.selfServiceGeo ? "nationwide" : input.geoScope,
     geoPostalCode: !input.selfServiceGeo && input.geoScope === "regional" ? String(input.geoPostalCode ?? "").trim() : null, geoRadiusKm: !input.selfServiceGeo && input.geoScope === "regional" ? Math.round(Number(input.geoRadiusKm) || 0) : null,
     geoZones: input.selfServiceGeo ? [] : zones, geoPrices: input.selfServiceGeo ? prices : [],
+    billingIntervals: input.paymentModel === "per_lead" ? normalizeIntervals(input.billingIntervals) : ["monthly"], // Pakete werden einmal vorab bezahlt
   };
   return { errors, product };
 }
 
-export type QuoteInput = { quantity: number | null; openEnded?: boolean; geo: GeoChoice };
-export type Quote = { unitPrice: number; quantity: number | null; openEnded: boolean; net: number | null; tax: number | null; gross: number | null; geo: GeoChoice; geoLabel: string; errors: string[] };
+export type QuoteInput = { quantity: number | null; openEnded?: boolean; geo: GeoChoice; /** v397: Zahlungsrhythmus bei „Je Lead“ (fehlt = der erste erlaubte) */ interval?: BillingInterval | null };
+export type Quote = { unitPrice: number; quantity: number | null; openEnded: boolean; net: number | null; tax: number | null; gross: number | null; geo: GeoChoice; geoLabel: string; interval: BillingInterval | null; errors: string[] };
 /**
  * Preis einer Buchung: Preis je Lead (Gebietsart), Menge (Mindest-/Höchstmenge oder laufend), Netto/Steuer/Brutto.
  * Bei „laufend“ (nur je Lead) gibt es keinen Gesamtbetrag – es zählt, was geliefert wird.
@@ -203,9 +231,15 @@ export function shopQuote(product: ShopProductInput, input: QuoteInput, tax: { r
     else if (quantity < product.minQuantity) errors.push(`Mindestens ${product.minQuantity} Leads.`);
     else if (product.maxQuantity && quantity > product.maxQuantity) errors.push(`Höchstens ${product.maxQuantity} Leads.`);
   }
+  let interval: BillingInterval | null = null;
+  if (product.paymentModel === "per_lead") {
+    const allowed = normalizeIntervals(product.billingIntervals);
+    if (input.interval && !allowed.includes(input.interval)) errors.push("Dieser Zahlungsrhythmus ist für das Produkt nicht freigegeben.");
+    interval = input.interval && allowed.includes(input.interval) ? input.interval : allowed[0];
+  }
   const unitPrice = unit ?? 0; const rate = tax.mode && tax.mode !== "standard" ? 0 : Math.max(0, Number(tax.rate) || 0);
   const net = quantity !== null ? round2(unitPrice * quantity) : null; const taxAmount = net !== null ? round2(net * rate / 100) : null;
-  return { unitPrice, quantity, openEnded, net, tax: taxAmount, gross: net !== null && taxAmount !== null ? round2(net + taxAmount) : null, geo, geoLabel: geoLabel(geo), errors };
+  return { unitPrice, quantity, openEnded, net, tax: taxAmount, gross: net !== null && taxAmount !== null ? round2(net + taxAmount) : null, geo, geoLabel: geoLabel(geo), interval, errors };
 }
 
 export type PaymentOption = { method: PaymentMethod; label: string; enabled: boolean; note: string };
@@ -215,7 +249,7 @@ export type PaymentOption = { method: PaymentMethod; label: string; enabled: boo
  *  - Je Lead: monatliche Rechnung, bei „nur Guthaben“ mit dem Guthaben verrechnet, Karte/SEPA wenn hinterlegt.
  *  - Gesperrte Kunden können nicht bestellen.
  */
-export function paymentOptions(input: { paymentModel: PaymentModel; memberPaymentMode?: string | null; balance: number; gross: number | null }): PaymentOption[] {
+export function paymentOptions(input: { paymentModel: PaymentModel; memberPaymentMode?: string | null; balance: number; gross: number | null; /** v397: Rhythmus bei „Je Lead“ */ interval?: BillingInterval | null }): PaymentOption[] {
   const mode = input.memberPaymentMode ?? "standard";
   if (mode === "gesperrt") return PAYMENT_METHODS.map((method) => ({ method, label: PAYMENT_METHOD_LABEL[method], enabled: false, note: "Bestellungen sind für deinen Zugang gerade gesperrt – bitte melde dich bei uns." }));
   const balance = round2(Number(input.balance) || 0); const gross = input.gross ?? 0;
@@ -225,8 +259,9 @@ export function paymentOptions(input: { paymentModel: PaymentModel; memberPaymen
     { method: "karte", label: PAYMENT_METHOD_LABEL.karte, enabled: mode === "karte_pro_lead", note: mode === "karte_pro_lead" ? "Hinterlegte Karte wird belastet" : "Keine Karte hinterlegt" },
     { method: "sepa", label: PAYMENT_METHOD_LABEL.sepa, enabled: mode === "sepa_pro_lead", note: mode === "sepa_pro_lead" ? "Wird per Lastschrift eingezogen" : "Kein SEPA-Mandat hinterlegt" },
   ];
+  const when = input.interval === "weekly" ? "Jeden Montag für die Leads der Woche davor" : input.interval === "biweekly" ? "Alle 2 Wochen für die gelieferten Leads" : "Am Monatsende für alle gelieferten Leads";
   return [
-    { method: "rechnung", label: "Monatliche Rechnung", enabled: mode !== "vorkasse", note: mode === "vorkasse" ? "Bei dir läuft die Bezahlung über Guthaben." : "Am Monatsende für alle gelieferten Leads" },
+    { method: "rechnung", label: PAYMENT_METHOD_LABEL.rechnung, enabled: mode !== "vorkasse", note: mode === "vorkasse" ? "Bei dir läuft die Bezahlung über Guthaben." : when },
     { method: "guthaben", label: PAYMENT_METHOD_LABEL.guthaben, enabled: mode === "vorkasse", note: mode === "vorkasse" ? `Wird mit deinem Guthaben verrechnet (${euroText(balance)})` : "Nur bei Bezahlung über Guthaben" },
     { method: "karte", label: PAYMENT_METHOD_LABEL.karte, enabled: mode === "karte_pro_lead", note: mode === "karte_pro_lead" ? "Hinterlegte Karte wird je Lead belastet" : "Keine Karte hinterlegt" },
     { method: "sepa", label: PAYMENT_METHOD_LABEL.sepa, enabled: mode === "sepa_pro_lead", note: mode === "sepa_pro_lead" ? "Je Lead per Lastschrift" : "Kein SEPA-Mandat hinterlegt" },

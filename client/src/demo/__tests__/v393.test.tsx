@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import DemoApp from "../App.demo";
 import { localDemoLink } from "../link";
 import { callProcedure, getStore, resetStore } from "../backend";
-import { formatInvoiceNumber, nextInvoiceSequence } from "../../../../shared/invoices";
+import { berlinMidnight, berlinParts, formatInvoiceNumber, nextInvoiceSequence } from "../../../../shared/invoices";
 
 /**
  * Version 393 – Rechnungen „extrem professionell“ und lexoffice: Liste mit Kacheln, Beleg wie gedruckt, Entwurf → Festschreiben mit
@@ -85,7 +85,9 @@ describe("Version 393 – Rechnungen und lexoffice", () => {
   }, 60_000);
 
   it("Abrechnungslauf: je Kunde, was geliefert und noch nicht abgerechnet ist – Entwürfe anlegen markiert die Lieferungen, Löschen gibt sie frei", async () => {
-    const end = new Date(); const start = new Date(end.getTime() - 60 * 86_400_000);
+    // ganze Tage nach deutscher Zeit – genau so rechnen die Felder „von“ und „bis“ (sonst hängt die Zahl von der Uhrzeit ab)
+    const today = berlinParts(new Date()); const first60 = berlinParts(new Date(Date.now() - 60 * 86_400_000));
+    const start = berlinMidnight(first60.year, first60.month, first60.day); const end = new Date(berlinMidnight(today.year, today.month, today.day + 1).getTime() - 1);
     const before = (await callProcedure("leadops.billingPreview", { start, end })) as { rows: Array<{ membershipId: number; leads: number; name: string }> };
     expect(before.rows.length).toBeGreaterThan(0);
     const root = await open("page=Rechnungen&view=abrechnungslauf", 2000); await until(() => Boolean(root.querySelector(".iv-run-months")));

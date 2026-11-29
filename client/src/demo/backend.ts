@@ -15,7 +15,8 @@ import { contactFromTranscript, contactParts, EMPTY_INTAKE, intakeVerdict, paylo
 import { berlinDay as intakeDay } from "../../../shared/agent-ranking";
 import { isListTag, LIST_TAG_RESERVED } from "../../../shared/list-tags";
 import { keepHiddenFilter, type DialerLeadFilter } from "../../../shared/dialer-lead-filter";
-import { GERMAN_STATES } from "../../../shared/german-states";
+import { GERMAN_STATES, postcodeHasPrefix, postcodeInState } from "../../../shared/german-states";
+import { loadPlzGeo } from "@/lib/plz-geo";
 import { NO_BUYER_REASON, deliversForOrder, describeOrderStation, orderCategoryIds, orderChainName, orderGate, orderHasBuyer, orderSupplierFilter, planOrderChains, type PlanConfig } from "../../../shared/order-chain";
 import { chainLinkGroups, chainLinksSaved, chainSignature, extraStops, planChainCopy, relinkChains, stopBuyerKey, type RouteRule, type RouteStop } from "../../../shared/order-route";
 import { missingDefaultReasons } from "../../../shared/default-reasons";
@@ -2370,14 +2371,17 @@ const procedures: Record<string, Handler> = {
     return { rows: Array.from(grouped.values()).sort((a, b) => b.delivered - a.delivered), orders: [...T().orders].sort(byDesc("createdAt")).map((order) => ({ id: order.id, orderNumber: order.orderNumber, name: order.name, buyerName: order.buyerName, status: order.status })) };
   },
   "leadops.listLeads": (input) => salesLeads().filter((lead) => (!input?.status || lead.status === input.status) && (!input?.query || like(lead.publicId, input.query) || like(lead.firstName, input.query) || like(lead.lastName, input.query) || like(lead.city, input.query) || like(lead.email, input.query))).sort(byDesc("createdAt")).slice(0, 100),
-  "leadops.listLeadsPaged": (input) => {
+  "leadops.listLeadsPaged": async (input) => {
+    // v397: Bundesland genau je PLZ (PLZ-Daten wie auf dem Server), PLZ-Gebiete als Anfänge
+    const geo = input.state ? await loadPlzGeo().catch(() => null) : null; const prefixes: string[] | null = Array.isArray(input.postcodePrefixes) && input.postcodePrefixes.length ? input.postcodePrefixes : null;
+    if (input.state && !GERMAN_STATES[input.state]) fail("Unbekanntes Bundesland.");
     const createdFrom = asDate(input.createdFrom); const createdTo = asDate(input.createdTo); const deliveredFrom = asDate(input.deliveredFrom); const deliveredTo = asDate(input.deliveredTo);
     // Der Status wird erst nach den übrigen Filtern angewandt – so gibt es die Zahlen je Reiter für dieselben Filter (wie auf dem Server)
     const matching = salesLeads().filter((lead) => (Array.isArray(input.categoryIds) && input.categoryIds.length ? input.categoryIds.includes(lead.categoryId) : !input.categoryId || lead.categoryId === input.categoryId) && (!input.buyerId || lead.assignedUserId === input.buyerId) && (!input.supplierId || lead.supplierId === input.supplierId) && (!input.country || lead.country === input.country) && (!input.city || like(lead.city, input.city)) && (!input.postcode || like(lead.postcode, input.postcode)) && (!input.email || like(lead.email, input.email)) && (!input.phone || like(lead.phone, input.phone)) && (!createdFrom || lead.createdAt >= createdFrom) && (!createdTo || lead.createdAt <= createdTo) && (input.minPrice === undefined || Number(lead.cost) >= input.minPrice) && (input.maxPrice === undefined || Number(lead.cost) <= input.maxPrice) && (input.assignment !== "mit_kaeufer" || lead.assignedUserId) && (input.assignment !== "ohne_kaeufer" || !lead.assignedUserId) && (input.assignment !== "mit_lieferant" || lead.supplierId) && (input.assignment !== "ohne_lieferant" || !lead.supplierId) && (!input.query || [lead.publicId, lead.firstName, lead.lastName, [lead.firstName, lead.lastName].filter(Boolean).join(" "), lead.city, lead.email, lead.phone, lead.postcode].some((value) => like(value, input.query)))).sort(byDesc("createdAt"));
     const duplicateIds = getDuplicateLeadIds(T().leads);
     const latest = new Map<number, Row>(); for (const delivery of [...T().leadDeliveries].sort(byDesc("occurredAt"))) if (!latest.has(delivery.leadId)) latest.set(delivery.leadId, delivery);
     const buyerNameById = new Map(T().memberships.map((membership) => { const user = T().users.find((row) => row.id === membership.userId); return [membership.userId, user?.name ?? user?.email ?? `Käufer #${membership.userId}`]; }));
-    const inFilters = matching.filter((lead) => { const delivery = latest.get(lead.id); if (deliveredFrom && (!delivery || delivery.occurredAt < deliveredFrom)) return false; if (deliveredTo && (!delivery || delivery.occurredAt > deliveredTo)) return false; if (input.deliveryResult && delivery?.result !== input.deliveryResult) return false; return true; });
+    const inFilters = matching.filter((lead) => { if (input.state && ((lead.country && lead.country !== "DE") || !postcodeInState(lead.postcode, input.state, (plz) => geo?.entries.get(plz)?.state))) return false; if (prefixes && !postcodeHasPrefix(lead.postcode, prefixes)) return false; const delivery = latest.get(lead.id); if (deliveredFrom && (!delivery || delivery.occurredAt < deliveredFrom)) return false; if (deliveredTo && (!delivery || delivery.occurredAt > deliveredTo)) return false; if (input.deliveryResult && delivery?.result !== input.deliveryResult) return false; return true; });
     const counts = emptyLeadCounts(); counts.alle = inFilters.length; for (const lead of inFilters) { if (lead.status in counts) counts[lead.status as LeadStatusKey] += 1; if (duplicateIds.has(lead.id)) counts.dubletten += 1; }
     const filtered = inFilters.filter((lead) => (input.duplicatesOnly ? duplicateIds.has(lead.id) : true) && (!input.status || lead.status === input.status));
     const pageSize = input.pageSize === -1 ? Math.max(1, filtered.length) : input.pageSize ?? 25; const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize)); const page = Math.min(input.page ?? 1, pageCount);

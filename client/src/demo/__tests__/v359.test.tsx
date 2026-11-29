@@ -67,8 +67,8 @@ describe("Version 359", () => {
     const panel = () => root.querySelector<HTMLElement>('.lt-filters[aria-label="Erweiterte Filter"]');
     expect(panel()).toBeTruthy(); expect(panel()!.querySelector(".lt-filters-head b")!.textContent).toBe("Erweiterte Filter");
     // seit v396: Kategorie, Käufer, Lieferant und Zeitraum stehen in der ersten Zeile – hier nur, was es dort nicht gibt (dazu der Preis)
-    expect(Array.from(panel()!.querySelectorAll(".lt-field > span")).map((node) => node.textContent)).toEqual(["Preis von (€)", "Preis bis (€)", "Zuordnung", "Auslieferung", "Ausgeliefert ab", "Ausgeliefert bis", "Land", "Sortierung"]);
-    expect(panel()!.querySelectorAll(".lt-field-control")).toHaveLength(8);
+    expect(Array.from(panel()!.querySelectorAll(".lt-field > span")).map((node) => node.textContent)).toEqual(["Preis von (€)", "Preis bis (€)", "Zuordnung", "Auslieferung", "Ausgeliefert ab", "Ausgeliefert bis", "Land", "Bundesland", "PLZ-Gebiet", "Sortierung"]); // v397: Bundesland und PLZ-Gebiet
+    expect(panel()!.querySelectorAll(".lt-field-control")).toHaveLength(10);
     expect(Array.from(panel()!.querySelectorAll("button")).some((button) => button.textContent === "Alle zurücksetzen")).toBe(false); // nichts gesetzt
     expect(getStore().tables.leads.some((lead) => !(lead as { assignedUserId?: number | null }).assignedUserId)).toBe(true);
     await change(panel()!.querySelector('select[aria-label="Zuordnung filtern"]'), "mit_kaeufer");
