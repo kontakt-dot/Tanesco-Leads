@@ -187,7 +187,7 @@ export function validateProduct(input: ShopProductInput): { errors: string[]; pr
       if (!GEO_SCOPES.includes(entry.scope) || seen.has(entry.scope)) continue; seen.add(entry.scope);
       const value = Number(entry.price); if (!Number.isFinite(value) || value < 0 || value > 100_000) { errors.push(`Bitte einen gültigen Preis für „${GEO_SCOPE_LABEL[entry.scope]}“ eingeben.`); continue; }
       const minRadius = entry.minRadiusKm === null || entry.minRadiusKm === undefined || Number(entry.minRadiusKm) === 0 ? null : Math.round(Number(entry.minRadiusKm));
-      if (minRadius !== null && (minRadius < 1 || minRadius > 1000)) { errors.push("Der Mindest-Radius liegt zwischen 1 und 1000 km."); continue; }
+      if (minRadius !== null && (!Number.isFinite(minRadius) || minRadius < 1 || minRadius > 1000)) { errors.push("Der Mindest-Radius liegt zwischen 1 und 1000 km."); continue; }
       prices.push({ scope: entry.scope, price: round2(value), minRadiusKm: entry.scope === "regional" || entry.scope === "multi_radius" ? minRadius : null });
     }
     prices = GEO_SCOPES.flatMap((scope) => prices.filter((item) => item.scope === scope));

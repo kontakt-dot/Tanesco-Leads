@@ -82,6 +82,22 @@ export function computeDeliveryFigures(deliveries: StatisticsDeliveryEvent[], cl
   const revenue = shipped.filter((row) => row.result === "angeboten" || row.result === "angenommen").reduce((sum, row) => sum + (Number(row.unitPrice ?? 0) || 0), 0);
   return { delivered: new Set(shipped.map((row) => row.leadId)).size, revenue: Math.round(revenue * 100) / 100, claims: claims.filter((row) => inRange(row.createdAt) && matches(row)).length };
 }
+/**
+ * v399: „Ausgelieferte Leads“ je Lead-Kategorie – dieselbe Zählung wie computeDeliveryFigures (jeder Lead einmal, nach dem Zeitpunkt
+ * der Auslieferung, Umsatz ohne Reklamierte); die stärkste Kategorie zuerst. Die Summe der Zahlen ist „delivered“.
+ */
+export function computeDeliveredByCategory(deliveries: StatisticsDeliveryEvent[], filter: StatisticsFilter = {}): Array<{ categoryId: number | null; delivered: number; revenue: number }> {
+  const inRange = (at: Date) => (!filter.from || at >= filter.from) && (!filter.until || at <= filter.until);
+  const perCategory = new Map<number | null, { leads: Set<number>; revenue: number }>();
+  for (const row of deliveries) {
+    if (!SHIPPED_RESULTS.has(row.result) || !inRange(row.occurredAt) || !inCategories(row.categoryId, filter) || (filter.supplierId && row.supplierId !== filter.supplierId)) continue;
+    const entry = perCategory.get(row.categoryId) ?? { leads: new Set<number>(), revenue: 0 };
+    entry.leads.add(row.leadId); if (row.result === "angeboten" || row.result === "angenommen") entry.revenue += Number(row.unitPrice ?? 0) || 0;
+    perCategory.set(row.categoryId, entry);
+  }
+  return Array.from(perCategory.entries()).map(([categoryId, entry]) => ({ categoryId, delivered: entry.leads.size, revenue: Math.round(entry.revenue * 100) / 100 }))
+    .sort((a, b) => b.delivered - a.delivered || b.revenue - a.revenue || (a.categoryId ?? Number.MAX_SAFE_INTEGER) - (b.categoryId ?? Number.MAX_SAFE_INTEGER));
+}
 
 export type StatisticsDelivery = { leadId: number; buyerName: string; supplierName: string | null; chainName: string | null; stopName: string | null; result: "angeboten" | "angenommen" | "abgelehnt" | "übersprungen" | "reklamiert"; unitPrice: number };
 
@@ -135,6 +151,66 @@ export function computeHourlyDeliverySeries(events: Array<HourlyDeliveryEvent & 
 
 export type DistributionEvent = { occurredAt: Date; result: string; unitPrice: string | number | null; categoryId: number | null; categoryName: string | null; categoryColor?: string | null; supplierName: string | null; buyerName: string };
 /** Verteilung Lieferant → Käufer je Sparte: wie viele Leads wurden angenommen (und angeboten), welcher Umsatz. */
+/** v399: Bestellverteilung – ein Auslieferungs-Ereignis mit Bestellung, Käufer, Lieferant, Kette, Kategorie und (falls reklamiert) der Reklamation. */
+export type OrderDistributionEvent = {
+  leadId: number; orderId: number | null; orderNumber: string | null; orderName: string | null; buyerName: string; supplierName: string | null;
+  categoryId: number | null; categoryName: string | null; categoryColor: string | null; chainName: string | null;
+  result: string; unitPrice: string | number | null; occurredAt: Date; claimId?: number | null; claimStatus?: string | null; claimCreatedAt?: Date | null;
+};
+export type OrderDistributionRow = {
+  orderId: number | null; orderNumber: string; orderName: string; buyerName: string; supplierName: string; categoryId: number | null; categoryName: string; categoryColor: string | null; chainName: string | null; hasChain: boolean;
+  /** an den Käufer geschickt: angenommen oder vorab abgelehnt */ pushed: number; /** vorab abgelehnt */ rejected: number; /** beim Käufer angekommen (auch wenn später reklamiert) */ accepted: number;
+  /** Reklamationen, die im Zeitraum eingegangen sind */ claims: number; /** davon zu Leads, die vor dem Zeitraum ausgeliefert wurden */ claimsOlder: number;
+  /** angenommene Leads, die der Käufer storniert hat (Rückmeldung des Käufers) */ cancelled: number; /** angenommen ohne (nicht abgelehnte) Reklamation */ remaining: number; revenue: number;
+  /** bis v398: alle Ereignisse bzw. alles außer angenommen/abgelehnt */ delivered: number; open: number;
+};
+const SENT_RESULTS = new Set(["angeboten", "angenommen", "abgelehnt", "reklamiert"]);
+/**
+ * v399: Bestellverteilung mit den Kennzahlen wie in der Auswertung der Käufer – Gepusht, vorab abgelehnt, angenommen, Reklamationen (davon ältere),
+ * übrig nach Reklamationen, storniert, Umsatz – je Bestellung, Käufer, Lieferant, Kette und Kategorie; dazu die Summe.
+ * Auslieferungen zählen nach ihrem Zeitpunkt, Reklamationen nach ihrem Eingang (auch zu älteren Leads); „übrig“ betrachtet alle Reklamationen
+ * zu den angenommenen Leads des Zeitraums, abgelehnte Reklamationen zählen nicht. Stärkste Bestellung (meiste gepusht) zuerst.
+ */
+export function computeOrderDistribution(events: OrderDistributionEvent[], options: { from?: Date; until?: Date; categoryId?: number; categoryIds?: number[]; orderId?: number; cancelledLeadIds?: ReadonlySet<number>; /** Reklamation je Lead – für reklamierte Auslieferungen ohne Verweis (ältere Daten) */ claimsByLead?: ReadonlyMap<number, { id: number; status: string; createdAt: Date }> } = {}) {
+  const inRange = (at: Date | null | undefined) => Boolean(at) && (!options.from || at! >= options.from) && (!options.until || at! <= options.until);
+  const inScope = (event: OrderDistributionEvent) => (options.categoryIds?.length ? event.categoryId !== null && options.categoryIds.includes(event.categoryId) : !options.categoryId || event.categoryId === options.categoryId) && (!options.orderId || event.orderId === options.orderId);
+  const grouped = new Map<string, OrderDistributionRow & { claimIds: Set<number> }>();
+  const rowOf = (event: OrderDistributionEvent) => {
+    const key = `${event.orderId ?? "none"}|${event.buyerName}|${event.supplierName ?? "Ohne Lieferant"}|${event.chainName ?? ""}|${event.categoryId ?? "x"}`;
+    let row = grouped.get(key);
+    if (!row) { row = { orderId: event.orderId, orderNumber: event.orderNumber ?? "Ohne Bestellung", orderName: event.orderName ?? "Nicht zugeordnet", buyerName: event.buyerName, supplierName: event.supplierName ?? "Ohne Lieferant", categoryId: event.categoryId ?? null, categoryName: event.categoryName ?? "Ohne Sparte", categoryColor: event.categoryColor ?? null, chainName: event.chainName ?? null, hasChain: Boolean(event.chainName), pushed: 0, rejected: 0, accepted: 0, claims: 0, claimsOlder: 0, cancelled: 0, remaining: 0, revenue: 0, delivered: 0, open: 0, claimIds: new Set() }; grouped.set(key, row); }
+    return row;
+  };
+  for (const raw of events) {
+    if (!inScope(raw)) continue;
+    // reklamiert, aber ohne Verweis auf die Reklamation (ältere Daten): die Reklamation des Leads nehmen – sonst fehlte sie bei „Reklamationen“, „übrig“ zöge sie aber ab
+    const fallback = !raw.claimId && raw.result === "reklamiert" ? options.claimsByLead?.get(raw.leadId) : undefined;
+    const event: OrderDistributionEvent = fallback ? { ...raw, claimId: fallback.id, claimStatus: fallback.status, claimCreatedAt: fallback.createdAt } : raw;
+    const delivered = inRange(event.occurredAt);
+    const claimIn = Boolean(event.claimId) && inRange(event.claimCreatedAt);
+    if (!delivered && !claimIn) continue;
+    const row = rowOf(event);
+    if (delivered) {
+      row.delivered += 1; if (event.result === "angenommen") { /* wie bisher */ } else if (event.result !== "abgelehnt") row.open += 1;
+      if (SENT_RESULTS.has(event.result)) row.pushed += 1;
+      if (event.result === "abgelehnt") row.rejected += 1;
+      if (SHIPPED_RESULTS.has(event.result)) {
+        row.accepted += 1;
+        if (event.result !== "reklamiert") row.revenue += Number(event.unitPrice ?? 0) || 0;
+        const claimed = event.claimId ? event.claimStatus !== "abgelehnt" : event.result === "reklamiert";
+        if (!claimed) row.remaining += 1;
+        if (options.cancelledLeadIds?.has(event.leadId)) row.cancelled += 1;
+      }
+    }
+    if (claimIn && !row.claimIds.has(event.claimId!)) { row.claimIds.add(event.claimId!); row.claims += 1; if (!delivered && options.from && event.occurredAt < options.from) row.claimsOlder += 1; }
+    else if (delivered && !event.claimId && event.result === "reklamiert") row.claims += 1; // reklamiert ohne gespeicherte Reklamation (ältere Daten): zählt zum Zeitpunkt der Auslieferung – so passen „Reklamationen“ und „übrig“ zusammen
+  }
+  const rows: OrderDistributionRow[] = Array.from(grouped.values()).map(({ claimIds: _claimIds, ...row }) => ({ ...row, revenue: Math.round(row.revenue * 100) / 100 }))
+    .sort((a, b) => b.pushed - a.pushed || b.accepted - a.accepted || b.claims - a.claims || a.orderName.localeCompare(b.orderName, "de"));
+  const sum = (key: "pushed" | "rejected" | "accepted" | "claims" | "claimsOlder" | "cancelled" | "remaining" | "revenue") => rows.reduce((total, row) => total + row[key], 0);
+  return { rows, totals: { pushed: sum("pushed"), rejected: sum("rejected"), accepted: sum("accepted"), claims: sum("claims"), claimsOlder: sum("claimsOlder"), cancelled: sum("cancelled"), remaining: sum("remaining"), revenue: Math.round(sum("revenue") * 100) / 100 } };
+}
+
 export function computeDeliveryDistribution(events: DistributionEvent[], options: { from?: Date; until?: Date; categoryId?: number } = {}) {
   const grouped = new Map<string, { supplierName: string; buyerName: string; categoryId: number | null; categoryName: string; categoryColor: string | null; delivered: number; offered: number; revenue: number }>();
   for (const event of events) {

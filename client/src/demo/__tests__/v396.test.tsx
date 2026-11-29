@@ -149,8 +149,8 @@ describe("Version 396 – Produkte, Lead-Shop und Filter", () => {
     expect(JSON.parse(localStorage.getItem("tanesco.dashboard-categories") ?? "[]")).toEqual(picked.map((category) => category.id)); // die Wahl wird gemerkt
     // „Alle Sparten“ hebt die Auswahl auf
     await click(root.querySelector(".cms-pop .cms-option.is-all"), 1200); expect(bar.querySelector(".cms-trigger")!.getAttribute("aria-label")).toBe("Sparten wählen: Alle Sparten");
-    // Bestellverteilung: „Lieferweg“ statt „Weg“
-    expect(texts(root, "#dashboard-bestellverteilung th")).toContain("Lieferweg");
+    // Bestellverteilung: „Lieferweg“ statt „Weg“ (seit v399 zusammen mit dem Lieferanten in einer Spalte)
+    expect(texts(root, "#dashboard-bestellverteilung th")).toContain("Lieferant · Lieferweg");
   }, 45_000);
 
   it("Leads: Sparten (mehrere), Käufer und Lieferant stehen in der ersten Zeile – „Filter“ zeigt nur, was oben nicht steht, dazu Preis von/bis", async () => {

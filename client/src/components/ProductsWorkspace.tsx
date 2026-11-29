@@ -123,7 +123,8 @@ function ProductEditor({ id, categories, onBack, onSaved }: { id: number | null;
   const input = useMemo(() => toInput(draft), [draft]);
   const check = useMemo(() => validateProduct(input), [input]);
   const save = trpc.leadops.saveShopProduct.useMutation({ onSuccess: async (result) => { await Promise.all([utils.leadops.shopProducts.invalidate(), utils.leadops.shopProduct.invalidate()]); toast.success(result.created ? "Produkt erfolgreich erstellt." : "Produkt aktualisiert."); onSaved(result.id); }, onError: (error) => toast.error(error.message) });
-  const submit = () => { setShown(true); if (check.errors.length) { toast.error(check.errors[0]); return; } save.mutate({ ...input, description: input.description ?? null, geoPostalCode: input.geoPostalCode ?? null, geoRadiusKm: input.geoRadiusKm ?? null }); };
+  // v399: die geprüfte Fassung senden (check.product) – bis v398 ging das rohe Formular raus, mit dem leeren Preisfeld „Bundesweit“ eines fest vorgegebenen Gebiets als „keine Zahl“; der Server lehnte jedes neue Produkt ab („geoPrices 1 – price fehlt.“)
+  const submit = () => { setShown(true); if (check.errors.length) { toast.error(check.errors[0]); return; } const product = check.product; save.mutate({ ...product, id: input.id, active: input.active, buyerIds: input.buyerIds, description: product.description ?? null, geoPostalCode: product.geoPostalCode ?? null, geoRadiusKm: product.geoRadiusKm ?? null }); };
   const category = categories.find((item) => String(item.id) === draft.categoryId) ?? null;
   const assigned = (buyers.data ?? []).filter((buyer) => draft.buyerIds.includes(buyer.membershipId));
   const candidates = (buyers.data ?? []).filter((buyer) => !draft.buyerIds.includes(buyer.membershipId) && (!buyerQuery.trim() || [buyer.name, buyer.person, buyer.email].some((value) => String(value ?? "").toLowerCase().includes(buyerQuery.trim().toLowerCase())))).slice(0, 8);

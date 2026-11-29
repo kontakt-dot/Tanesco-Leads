@@ -1,0 +1,96 @@
+import { trpc } from "@/lib/trpc";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { createTRPCClient } from "@trpc/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AppRouter } from "../../../../server/routers";
+import DemoApp from "../App.demo";
+import { localDemoLink } from "../link";
+import { callProcedure, getStore, resetStore } from "../backend";
+
+/**
+ * Version 399 – Produkte lassen sich wieder anlegen (das leere Gebietspreis-Feld eines fest vorgegebenen Gebiets ging als „keine Zahl“ mit,
+ * der Server lehnte ab: „geoPrices 1 – price fehlt.“ – die Vorschau prüft solche Eingaben jetzt genauso), die Kachel „Ausgelieferte Leads“
+ * zeigt die Lead-Kategorien, und das Menü „Neuer Vertrag“ wird vom Seitenkopf nicht mehr abgeschnitten.
+ */
+function mount() {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = trpc.createClient({ links: [localDemoLink()] });
+  return render(<trpc.Provider client={client} queryClient={queryClient}><QueryClientProvider client={queryClient}><DemoApp /></QueryClientProvider></trpc.Provider>);
+}
+async function settle(ms: number) { await act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); }); }
+async function until(check: () => boolean, tries = 40) { for (let index = 0; index < tries && !check(); index += 1) await settle(150); }
+const click = async (node: Element | null | undefined, wait = 500) => { expect(node).toBeTruthy(); await act(async () => { fireEvent.click(node!); }); await settle(wait); };
+const type = async (node: Element | null | undefined, value: string, wait = 300) => { expect(node).toBeTruthy(); await act(async () => { fireEvent.change(node!, { target: { value } }); }); await settle(wait); };
+const open = async (query: string, wait = 1800) => { window.history.replaceState(null, "", `/?${query}`); const view = mount(); await settle(wait); return view.container; };
+const clean = (value: string | null | undefined) => (value ?? "").replace(/[  ]/g, " ").replace(/\s+/g, " ").trim();
+const button = (root: ParentNode, label: string | RegExp) => Array.from(root.querySelectorAll<HTMLButtonElement>("button")).find((node) => typeof label === "string" ? clean(node.textContent) === label : label.test(clean(node.textContent)));
+type Row = Record<string, any>;
+const table = (name: string) => (getStore().tables as unknown as Record<string, Row[]>)[name];
+const param = (name: string) => new URLSearchParams(window.location.search).get(name);
+const field = (root: ParentNode, label: string) => Array.from(root.querySelectorAll<HTMLLabelElement>("label.pd-field")).find((node) => clean(node.querySelector(":scope > span")?.textContent) === label)!.querySelector<HTMLInputElement>("input,select,textarea")!;
+
+describe("Version 399 – Produkte anlegen, Kategorien im Dashboard, Menü im Seitenkopf", () => {
+  beforeEach(() => { cleanup(); resetStore(); vi.spyOn(console, "error").mockImplementation(() => {}); try { localStorage.removeItem("tanesco.dashboard-categories"); localStorage.removeItem("tanesco.dashboard-period"); } catch { /* egal */ } });
+  afterEach(() => { cleanup(); vi.restoreAllMocks(); resetStore(); });
+
+  it("Neues Produkt wie im Bild (Paket, Gebiet fest bundesweit) lässt sich anlegen (mit Käufer); „keine Zahl“ in einer Aktion lehnt auch die Vorschau ab", async () => {
+    const root = await open("page=Produkte", 2000); await until(() => root.querySelectorAll(".pd-row").length > 0);
+    await click(button(root, /Neues Produkt/), 900); await until(() => Boolean(root.querySelector(".pd-editor")));
+    await type(field(root, "Name"), "solar"); await type(field(root, "Lead-Preis (EUR je Lead)"), "49");
+    await click(button(root, /Käufer zuweisen/), 300); await type(root.querySelector('input[aria-label="Käufer suchen"]'), "Vektor", 300); await click(button(root.querySelector(".pd-picker")!, /Zuweisen/), 300);
+    await click(button(root, "Erstellen"), 1200); await until(() => Boolean(param("productId")));
+    expect(Array.from(document.querySelectorAll("[data-sonner-toast]")).map((node) => clean(node.textContent)).join(" ")).not.toMatch(/geoPrices|Gebietspreis|keine gültige Zahl/);
+    const created = table("products").find((row) => row.name === "solar")!;
+    expect(created).toMatchObject({ price: "49.00", selfServiceGeo: false, geoScope: "nationwide", status: "aktiv" }); expect(created.geoPrices ?? []).toEqual([]);
+    // „keine Zahl“ in einer Aktion: die Vorschau lehnt sie ab wie der echte Server – mit einem verständlichen Satz
+    const client = createTRPCClient<AppRouter>({ links: [localDemoLink()] });
+    await expect(client.leadops.saveShopProduct.mutate({ name: "kaputt", description: null, categoryId: created.categoryId, price: 10, minQuantity: 1, maxQuantity: null, paymentModel: "prepaid", allowOpenEnded: false, selfServiceGeo: false, geoCountry: "DE", geoScope: "nationwide", geoPostalCode: null, geoRadiusKm: null, geoZones: [], geoPrices: [{ scope: "nationwide", price: Number.NaN }] }))
+      .rejects.toThrow("Gebietspreis 1 – Preis ist keine gültige Zahl. (Vorschau: Der echte Server lehnt diese Eingabe ab.)");
+    expect(table("products").some((row) => row.name === "kaputt")).toBe(false);
+  }, 60_000);
+
+  it("Dashboard: unter „Ausgelieferte Leads“ stehen die Lead-Kategorien mit ihrer Zahl – die stärkste zuerst, höchstens vier, der Rest als „+ n weitere“", async () => {
+    // derselbe Zeitraum wie im Dashboard („Gesamt“ = bis jetzt) – sonst zählten Auslieferungen später am Tag schon mit (je nach Uhrzeit des Laufs)
+    const figures = await callProcedure("leadops.statistics", { from: new Date(0), until: new Date() }) as { delivered: number; deliveredByCategory: Array<{ categoryId: number | null; delivered: number }> };
+    expect(figures.deliveredByCategory.length).toBeGreaterThan(1); expect(figures.deliveredByCategory.reduce((sum, row) => sum + row.delivered, 0)).toBe(figures.delivered);
+    const nameOf = (id: number | null) => table("leadCategories").find((row) => row.id === id)?.name ?? "Ohne Kategorie";
+    const root = await open("page=Dashboard&period=all", 2500); await until(() => Boolean(root.querySelector(".db-stat .db-cats")));
+    const tile = root.querySelector(".db-rail .db-stat")!; expect(clean(tile.querySelector(".db-stat-label")?.textContent)).toBe("Ausgelieferte Leads");
+    expect(clean(tile.querySelector("strong")?.textContent)).toBe(figures.delivered.toLocaleString("de-DE"));
+    const pills = Array.from(tile.querySelectorAll(".db-cats .dash-pill.cat-strong"));
+    expect(pills.map((pill) => pill.getAttribute("aria-label"))).toEqual(figures.deliveredByCategory.slice(0, 4).map((row) => `${nameOf(row.categoryId)}: ${row.delivered.toLocaleString("de-DE")} ${row.delivered === 1 ? "Lead" : "Leads"}`));
+    expect(pills.map((pill) => clean(pill.querySelector("b")?.textContent))).toEqual(figures.deliveredByCategory.slice(0, 4).map((row) => row.delivered.toLocaleString("de-DE")));
+    expect(pills.every((pill) => (pill as HTMLElement).style.getPropertyValue("--cat"))).toBe(true); // jede Kategorie in ihrer eigenen Farbe
+    const more = tile.querySelector(".db-cats .db-cats-more");
+    if (figures.deliveredByCategory.length > 4) expect(clean(more?.textContent)).toBe(`+ ${figures.deliveredByCategory.length - 4} weitere`); else expect(more).toBeNull();
+    // die anderen Kacheln bekommen keine Liste
+    expect(root.querySelectorAll(".db-rail .db-cats")).toHaveLength(1);
+  }, 60_000);
+
+  it("Bestellverteilung: Gepusht, vorab abgelehnt, angenommen, Reklamationen, übrig nach Reklamationen, Stornorate, Annahmerate und Umsatz – je Zeile und als Summe", async () => {
+    const root = await open("page=Dashboard&period=all", 2500); await until(() => root.querySelectorAll("#dashboard-bestellverteilung .dash-table tbody tr").length > 0);
+    const data = await callProcedure("leadops.orderDeliveryStatistics", { from: new Date(0), until: new Date() }) as { rows: Array<Record<string, any>>; totals: Record<string, number> };
+    const section = root.querySelector("#dashboard-bestellverteilung")!;
+    expect(Array.from(section.querySelectorAll("thead th")).map((node) => clean(node.textContent))).toEqual(["Bestellung · Käufer", "Lieferant · Lieferweg", "Kategorie", "Gepusht", "Vorab abgelehnt", "Angenommen", "Reklamationen", "Übrig nach Reklamationen", "Stornorate", "Annahmerate", "Umsatz"]);
+    expect(Array.from(section.querySelectorAll("thead th")).slice(3, 10).every((node) => node.getAttribute("title"))).toBe(true); // jede Kennzahl erklärt sich beim Drüberfahren
+    const count = (value: number) => value.toLocaleString("de-DE"); const rate = (part: number, whole: number) => whole > 0 ? `${((part / whole) * 100).toLocaleString("de-DE", { maximumFractionDigits: 1 })} %` : "–";
+    const money = (value: number) => value.toLocaleString("de-DE", { style: "currency", currency: "EUR" });
+    const figures = (row: Record<string, number>) => [count(row.pushed), row.rejected ? count(row.rejected) : "–", count(row.accepted), `${count(row.claims)}${row.claimsOlder ? ` davon ${count(row.claimsOlder)} ${row.claimsOlder === 1 ? "älterer" : "ältere"}` : ""}`, count(row.remaining), rate(row.cancelled, row.accepted), rate(row.accepted, row.pushed), money(row.revenue)].map(clean); // geschützte Leerzeichen wie im Bild bereinigt
+    const cells = (tr: Element) => Array.from(tr.querySelectorAll("td")).slice(-8).map((td) => clean(td.textContent));
+    const rows = Array.from(section.querySelectorAll("tbody tr")); expect(rows).toHaveLength(Math.min(10, data.rows.length));
+    rows.forEach((tr, index) => expect(cells(tr)).toEqual(figures(data.rows[index] as Record<string, number>)));
+    expect(data.rows.map((row) => row.pushed)).toEqual([...data.rows.map((row) => row.pushed)].sort((a, b) => b - a)); // meiste gepusht zuerst
+    const total = section.querySelector("tfoot tr")!; expect(clean(total.querySelector("th")?.textContent)).toMatch(/^Gesamt/); expect(cells(total)).toEqual(figures(data.totals));
+    expect(data.totals.accepted).toBe(data.rows.reduce((sum, row) => sum + row.accepted, 0)); expect(data.totals.remaining).toBeLessThanOrEqual(data.totals.accepted);
+  }, 60_000);
+
+  it("Verträge: „Neuer Vertrag“ klappt das Menü auf, „Mit KI schreiben“ öffnet die KI", async () => {
+    const root = await open("page=Verträge", 2200); await until(() => Boolean(button(root, /Neuer Vertrag/)));
+    await click(button(root, /Neuer Vertrag/), 400);
+    const menu = root.querySelector(".page-intro .starter-menu"); expect(menu).toBeTruthy();
+    expect(clean(menu!.querySelector("button.is-ai strong")?.textContent)).toBe("Mit KI schreiben");
+    await click(menu!.querySelector("button.is-ai"), 600); await until(() => Boolean(document.querySelector(".ct-ai-dialog")));
+    expect(document.querySelector(".ct-ai-dialog")).toBeTruthy(); expect(root.querySelector(".starter-menu")).toBeNull();
+  }, 60_000);
+});

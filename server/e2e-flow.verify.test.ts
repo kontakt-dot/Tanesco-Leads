@@ -7843,4 +7843,28 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await owner.leadops.updateMembership({ membershipId: buyer.membershipId, status: "deaktiviert" } as never).catch(() => undefined);
     }
   }, 120000);
+  it("v399. Produkt anlegen wie im Formular: das leere Gebietspreis-Feld eines fest vorgegebenen Gebiets stört nicht mehr (bis v398: „geoPrices 1 – price fehlt.“) – danach sieht der Käufer den Shop; Gebiet zur Wahl mit leerem Preis gibt einen verständlichen Satz; Dashboard: Ausgelieferte je Lead-Kategorie", async () => {
+    const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase();
+    const cat = (await owner.leadops.createCategory({ shortcode: `S9A${tag}`, name: `V399 Solar ${stamp}`, defaultLeadPrice: "40.00" })).id!;
+    const created = await owner.leadops.createMember({ firstName: "Wanda", lastName: "Fuchs", company: `V399 Energie ${stamp}`, email: `v399-kaeufer-${stamp}@kunde.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
+    const buyerCaller = appRouter.createCaller({ user: { id: (await owner.leadops.getMemberDetail({ membershipId: created.membershipId })).user.id } } as never);
+    expect((await buyerCaller.leadops.customerAccess()).pages).not.toContain("Shop"); // noch nichts freigeschaltet – kein Menüpunkt „Shop“
+    // genau die Eingabe des Formulars bis v398: Paket, Gebiet fest bundesweit – und das leere Preisfeld „Bundesweit“ als „keine Zahl“
+    const fromForm = { name: `V399 solar ${stamp}`, description: "solar", categoryId: cat, price: 49, minQuantity: 1, maxQuantity: null, paymentModel: "prepaid" as const, allowOpenEnded: false, selfServiceGeo: false, geoCountry: "DE", geoScope: "nationwide" as const, geoPostalCode: null, geoRadiusKm: 50, geoZones: [], geoPrices: [{ scope: "nationwide" as const, price: Number.NaN, minRadiusKm: null }], active: true, buyerIds: [created.membershipId], billingIntervals: ["monthly" as const] };
+    const saved = await owner.leadops.saveShopProduct(fromForm);
+    expect(saved.created).toBe(true);
+    expect((await owner.leadops.shopProduct({ id: saved.id })).product).toMatchObject({ name: fromForm.name, price: 49, selfServiceGeo: false, geoScope: "nationwide", geoPrices: [] });
+    await expect(owner.leadops.saveShopProduct({ ...fromForm, id: saved.id, description: "solar, geändert" })).resolves.toMatchObject({ id: saved.id, created: false }); // bearbeiten genauso
+    // der Käufer sieht jetzt den Shop – mit genau diesem Produkt
+    expect((await buyerCaller.leadops.customerAccess()).pages).toContain("Shop");
+    expect((await buyerCaller.leadops.shopCatalog()).products.map((row) => row.name)).toEqual([fromForm.name]);
+    // Gebiet zur Wahl mit leerem Preisfeld: ein verständlicher Satz statt „geoPrices 1 – price fehlt.“
+    await expect(owner.leadops.saveShopProduct({ ...fromForm, name: `V399 Wahl ${stamp}`, selfServiceGeo: true })).rejects.toThrow("Bitte einen gültigen Preis für „Bundesweit“ eingeben.");
+    // Dashboard: Ausgelieferte je Lead-Kategorie – zusammen genau „Ausgelieferte Leads“, die stärkste zuerst
+    const figures = await owner.leadops.statistics({});
+    expect(figures.deliveredByCategory.length).toBeGreaterThan(0); expect(figures.deliveredByCategory.reduce((sum, row) => sum + row.delivered, 0)).toBe(figures.delivered);
+    const counts = figures.deliveredByCategory.map((row) => row.delivered); expect([...counts].sort((a, b) => b - a)).toEqual(counts);
+    await owner.leadops.setShopProductActive({ id: saved.id, active: false }).catch(() => undefined);
+    await owner.leadops.updateMembership({ membershipId: created.membershipId, status: "deaktiviert" } as never).catch(() => undefined);
+  }, 120000);
 });

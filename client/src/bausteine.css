@@ -1614,6 +1614,28 @@ html:not(.dark) .db-stat.is-warn .db-meter i{background:#d97706}
 .db-spark{position:absolute;right:18px;top:18px;display:flex;align-items:flex-end;gap:2px;width:42%;max-width:190px;height:46px;pointer-events:none}
 .db-spark i{flex:1 1 0;min-width:2px;border-radius:2px 2px 0 0;background:linear-gradient(180deg,var(--lt-accent),color-mix(in srgb,var(--lt-accent-strong) 55%,transparent))}
 .db-spark i.is-none{background:var(--lt-chip)}
+/* v399: Lead-Kategorien in der Kachel „Ausgelieferte Leads“ – dieselben Farbpillen wie in der Bestellverteilung, die Zahl fett dahinter */
+.db-cats{display:flex;flex-wrap:wrap;gap:6px;margin-top:3px;max-width:100%}
+.db-cats .dash-pill{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.db-cats .dash-pill b{margin-left:6px;font-weight:800;font-variant-numeric:tabular-nums}
+.db-cats .db-cats-more{border-color:var(--lt-line);background:transparent;color:var(--lt-muted);font-weight:600;cursor:default}
+/* v399: Bestellverteilung mit Gepusht, Reklamationen (davon ältere), Übrig nach Reklamationen, Storno- und Annahmerate – die Summe als letzte Zeile */
+/* Kopf der Kennzahlen zweizeilig statt breit; Bestellung, Käufer und Lieferant kürzen statt umbrechen (ganzer Text beim Drüberfahren) – so passt die Tabelle ohne Seitwärtsrollen */
+.db .db-orders th{vertical-align:bottom;text-transform:none!important;letter-spacing:0!important;font-size:11.5px;font-weight:600}
+.db .db-orders th.num{white-space:normal;min-width:64px;max-width:104px;line-height:1.3;hyphens:manual}
+.db .db-orders .db-order strong,.db .db-orders .db-order small{display:block;max-width:230px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.db .db-orders .db-supply{display:grid;gap:5px;justify-items:start;width:200px;max-width:200px}
+.db .db-orders .db-supply>span:first-child{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.db .db-orders .db-supply .dash-pill{max-width:100%}
+.db .db-orders .db-th-info{display:inline-block;width:12px;height:12px;margin-left:4px;vertical-align:-2px;opacity:.55}
+.db .db-orders td.num{white-space:nowrap}
+.db .db-orders td.num b.db-good{color:var(--lt-good)!important}
+.db .db-orders td.num b.db-bad{color:var(--fx-bad)!important}
+.db .db-orders td.num b.db-muted,.db .db-orders td.num.db-muted{color:var(--lt-muted)!important}
+.db .db-orders .db-older{font-size:11px;font-weight:500;color:var(--lt-muted)}
+.db .db-orders tfoot th,.db .db-orders tfoot td{border-top:1px solid var(--lt-line-2);border-bottom:0;background:var(--lt-head);font-weight:700;color:var(--lt-ink)}
+.db .db-orders tfoot th{text-align:left;border-bottom-color:transparent!important}
+.db .db-orders tfoot small{font-weight:500;color:var(--lt-muted)}
 
 /* Überschriften der Bereiche */
 .db .panel-title h2{font-size:18px;font-weight:720;letter-spacing:-.02em;color:var(--lt-ink)}
@@ -3710,9 +3732,15 @@ html:not(.dark) .order-steps.surface-panel button.active{background:#f7f8fa!impo
    dunklen Teil des Verlaufs; Knöpfe rechts sind weiß (Hauptknopf) oder dunkel durchscheinend – so bleibt alles gut lesbar. */
 html:not(.dark){--ph-bg:linear-gradient(118deg,#9f0018 0%,#c4001f 46%,#fb2c36 100%);--ph-shadow:rgba(16,24,40,.38);--ph-ink-2:#ffe4e8;--ph-btn-ink:#bc001d;--ph-glass:rgba(80,0,10,.24);--ph-glass-hover:rgba(80,0,10,.36);--ph-line:rgba(255,255,255,.42)}
 html.dark{--ph-bg:linear-gradient(118deg,#271d73 0%,#4536c8 52%,#7a6dff 100%);--ph-shadow:rgba(30,18,120,.85);--ph-ink-2:#e2deff;--ph-btn-ink:#3a2db4;--ph-glass:rgba(10,6,40,.28);--ph-glass-hover:rgba(10,6,40,.42);--ph-line:rgba(255,255,255,.34)}
-.ph-heads .page-intro{position:relative;isolation:isolate;overflow:hidden;align-items:center;gap:16px 28px;padding:24px 28px;border:0;border-radius:22px;background:var(--ph-bg);color:#ffffff;box-shadow:0 30px 60px -44px var(--ph-shadow)}
-.ph-heads .page-intro::before{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(115% 150% at 100% 0%,rgba(255,255,255,.22),transparent 48%),radial-gradient(80% 120% at 0% 100%,rgba(0,0,0,.2),transparent 58%);pointer-events:none}
-.ph-heads .page-intro::after{content:"";position:absolute;top:-120px;right:-60px;z-index:-1;width:320px;height:320px;border:46px solid rgba(255,255,255,.055);border-radius:50%;pointer-events:none}
+/* v399: Der Kopf schneidet nichts mehr ab (bis v398 overflow:hidden) – sonst verschwand ein Menü wie „Neuer Vertrag“ hinter seiner Kante.
+   Der Ring oben rechts ist deshalb jetzt ein Verlauf in ::before, der von selbst in der abgerundeten Fläche bleibt. Ist ein Menü offen, liegt der Kopf über dem Inhalt darunter. */
+.ph-heads .page-intro{position:relative;isolation:isolate;overflow:visible;align-items:center;gap:16px 28px;padding:24px 28px;border:0;border-radius:22px;background:var(--ph-bg);color:#ffffff;box-shadow:0 30px 60px -44px var(--ph-shadow)}
+.ph-heads .page-intro::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;background:radial-gradient(circle at calc(100% - 100px) 40px,transparent 113.5px,rgba(255,255,255,.055) 114px,rgba(255,255,255,.055) 160px,transparent 160.5px),radial-gradient(115% 150% at 100% 0%,rgba(255,255,255,.22),transparent 48%),radial-gradient(80% 120% at 0% 100%,rgba(0,0,0,.2),transparent 58%);pointer-events:none}
+.ph-heads .page-intro::after{content:none}
+.ph-heads .page-intro:has(.starter-menu){z-index:30}
+/* das Menü selbst nicht über die halbe Seite ziehen – die Erklärungen brechen um */
+.starter-menu{width:max-content;max-width:min(460px,calc(100vw - 32px))}
+.starter-menu small{white-space:normal}
 html:not(.dark) .ph-heads .page-intro h1,html.dark .ph-heads .page-intro h1{color:#ffffff!important;text-shadow:0 2px 18px rgba(0,0,0,.14)}
 html:not(.dark) .ph-heads .page-intro p,html.dark .ph-heads .page-intro p{color:var(--ph-ink-2)!important}
 html:not(.dark) .ph-heads .page-intro .eyebrow,html.dark .ph-heads .page-intro .eyebrow{display:inline-flex;align-items:center;gap:6px;padding:4px 11px 4px 9px;border:1px solid var(--ph-line)!important;border-radius:999px;background:rgba(255,255,255,.15)!important;color:#ffffff!important;box-shadow:none!important}
@@ -3744,10 +3772,10 @@ html.dark .ph-heads .page-intro input::placeholder{color:rgba(255,255,255,.62)}
 html:not(.dark) .ph-heads .page-intro .pipeline-head-quote,html.dark .ph-heads .page-intro .pipeline-head-quote{border:1px solid var(--ph-line)!important;background:var(--ph-glass)!important;color:#ffffff!important;box-shadow:none!important}
 html:not(.dark) .ph-heads .page-intro .pipeline-head-quote *,html.dark .ph-heads .page-intro .pipeline-head-quote *{color:inherit!important}
 .ph-heads .pipeline-page .page-intro{padding:14px 20px;border-radius:18px}
-.ph-heads .pipeline-page .page-intro::after{display:none}
+.ph-heads .pipeline-page .page-intro::before{background:radial-gradient(115% 150% at 100% 0%,rgba(255,255,255,.22),transparent 48%),radial-gradient(80% 120% at 0% 100%,rgba(0,0,0,.2),transparent 58%)}
 @media (max-width:760px){
   .ph-heads .page-intro{padding:18px 16px 18px;border-radius:18px}
-  .ph-heads .page-intro::after{top:-90px;right:-90px;width:220px;height:220px;border-width:32px}
+  .ph-heads .page-intro::before{background:radial-gradient(circle at calc(100% - 20px) 20px,transparent 77.5px,rgba(255,255,255,.055) 78px,rgba(255,255,255,.055) 110px,transparent 110.5px),radial-gradient(115% 150% at 100% 0%,rgba(255,255,255,.22),transparent 48%),radial-gradient(80% 120% at 0% 100%,rgba(0,0,0,.2),transparent 58%)}
 }
 @media (prefers-reduced-motion:reduce){.ph-heads .page-intro [data-slot="button"]{transition:none}}
 /* Dashboard: Filter dezenter (v392) – keine Kachel mehr, zwei schlanke Zeilen. Gewählt: weiße Pille mit roter Schrift (hell) bzw. zart lila (dunkel);
