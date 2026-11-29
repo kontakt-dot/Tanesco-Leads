@@ -1,3 +1,5 @@
+import type { PlatformMoney } from "../shared/partner-report";
+
 export type StatisticsLead = {
   status: "neu" | "genehmigt" | "zugewiesen" | "reklamiert" | "fehlerhaft" | "deaktiviert" | "hängend";
   cost: number;
@@ -97,6 +99,42 @@ export function computeDeliveredByCategory(deliveries: StatisticsDeliveryEvent[]
   }
   return Array.from(perCategory.entries()).map(([categoryId, entry]) => ({ categoryId, delivered: entry.leads.size, revenue: Math.round(entry.revenue * 100) / 100 }))
     .sort((a, b) => b.delivered - a.delivered || b.revenue - a.revenue || (a.categoryId ?? Number.MAX_SAFE_INTEGER) - (b.categoryId ?? Number.MAX_SAFE_INTEGER));
+}
+
+/** v400: eine Auslieferung mit ihrem Käufer – für die Aufteilung des Umsatzes in Firmenkunden und Plattformen */
+export type RevenueDeliveryEvent = StatisticsDeliveryEvent & { buyerName: string; buyerUserId: number | null };
+export type RevenueSplit = {
+  /** Firmenkunden: Lead-Preise der Auslieferungen an Käufer, die keine Plattform sind – ohne Reklamierte (wie bisher „Umsatz Leads“) · Leads dazu */
+  companies: number; companyLeads: number;
+  /** von welchen Firmenkunden der Umsatz kommt (Name wie in der Auslieferung) – der mit dem meisten Umsatz zuerst */
+  byCompany: Array<{ name: string; revenue: number; leads: number }>;
+  /** Plattformen: das Geld, das sie zahlen (anerkannte Leads mit Provision) – dazu offene Leads und wie viele Leads an sie gingen */
+  platforms: number; platformConfirmedLeads: number; platformOpen: number; platformOpenLeads: number; platformDelivered: number;
+  byPlatform: PlatformMoney["byPlatform"];
+  /** Firmenkunden + Plattformen */
+  total: number;
+};
+const buyerKey = (name: string | null | undefined) => (name ?? "").trim().toLowerCase();
+/**
+ * v400: Umsatz in zwei Teilen. Firmenkunden zahlen den Lead-Preis der Auslieferung; bei Plattformen (Aroundhome, WattFox) zählt das Geld,
+ * das sie für die Leads wirklich zahlen – ihre Lieferungen tauchen beim Lead-Preis deshalb nicht auf. Plattform-Käufer erkennt man an der
+ * Nummer ihres Käufer-Kontos oder an ihrem Namen (Lieferungen ohne Bestellung und Station).
+ */
+export function computeRevenueSplit(deliveries: RevenueDeliveryEvent[], platform: PlatformMoney, filter: StatisticsFilter = {}): RevenueSplit {
+  const inRange = (at: Date) => (!filter.from || at >= filter.from) && (!filter.until || at <= filter.until);
+  const ids = new Set(platform.buyerUserIds); const names = new Set(platform.buyerNames.map(buyerKey).filter(Boolean));
+  const isPlatform = (row: RevenueDeliveryEvent) => (row.buyerUserId !== null && ids.has(row.buyerUserId)) || names.has(buyerKey(row.buyerName));
+  let companies = 0; const companyLeads = new Set<number>(); const platformLeads = new Set<number>(); const perCompany = new Map<string, { name: string; revenue: number; leads: Set<number> }>();
+  for (const row of deliveries) {
+    if (!SHIPPED_RESULTS.has(row.result) || !inRange(row.occurredAt) || !inCategories(row.categoryId, filter) || (filter.supplierId && row.supplierId !== filter.supplierId)) continue;
+    if (isPlatform(row)) { platformLeads.add(row.leadId); continue; }
+    const price = row.result === "angeboten" || row.result === "angenommen" ? Number(row.unitPrice ?? 0) || 0 : 0;
+    companyLeads.add(row.leadId); companies += price;
+    const name = (row.buyerName ?? "").trim() || "Ohne Namen"; const company = perCompany.get(buyerKey(name)) ?? { name, revenue: 0, leads: new Set<number>() }; company.revenue += price; company.leads.add(row.leadId); perCompany.set(buyerKey(name), company);
+  }
+  const round = (value: number) => Math.round(value * 100) / 100;
+  const byCompany = Array.from(perCompany.values()).map((row) => ({ name: row.name, revenue: round(row.revenue), leads: row.leads.size })).sort((a, b) => b.revenue - a.revenue || b.leads - a.leads || a.name.localeCompare(b.name, "de"));
+  return { companies: round(companies), companyLeads: companyLeads.size, byCompany, platforms: platform.confirmed, platformConfirmedLeads: platform.confirmedLeads, platformOpen: platform.open, platformOpenLeads: platform.openLeads, platformDelivered: platformLeads.size, byPlatform: platform.byPlatform, total: round(companies + platform.confirmed) };
 }
 
 export type StatisticsDelivery = { leadId: number; buyerName: string; supplierName: string | null; chainName: string | null; stopName: string | null; result: "angeboten" | "angenommen" | "abgelehnt" | "übersprungen" | "reklamiert"; unitPrice: number };

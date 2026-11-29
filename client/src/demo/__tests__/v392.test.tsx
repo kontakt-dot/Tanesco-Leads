@@ -32,7 +32,7 @@ describe("Version 392", () => {
   it("Menü: Kunden und Team statt Benutzer und Teams; Lead-Operations in der neuen Reihenfolge; Abrechnung über Kommunikation", async () => {
     const root = await open("page=Dashboard");
     const groups = Array.from(root.querySelectorAll<HTMLElement>(".flux-sidebar .nav-group")).map((group) => ({ label: group.querySelector(".nav-group-label")!.textContent, items: texts(group, ".nav-item > span") }));
-    expect(groups.find((group) => group.label === "LEAD-OPERATIONS")!.items).toEqual(["Leads", "Bestellung", "Automatisierung", "Lead-Kategorien", "Reklamationen", "Tags"]); // seit v396 „Bestellung“
+    expect(groups.find((group) => group.label === "LEAD-OPERATIONS")!.items).toEqual(["Leads", "Bestellung", "Lead-Kategorien", "Automatisierung", "Reklamationen", "Tags"]); // seit v396 „Bestellung“, seit v400 Lead-Kategorien vor Automatisierung
     expect(groups.find((group) => group.label === "ABRECHNUNG")!.items).toEqual(["Produkte", "Rechnungen"]); // seit v396: Produkte für den Shop
     expect(groups.find((group) => group.label === "ORGANISATION")!.items).toEqual(["Kunden", "Team", "Kooperationen"]);
     const labels = groups.map((group) => group.label); expect(labels.indexOf("ABRECHNUNG")).toBeGreaterThan(-1); expect(labels.indexOf("ABRECHNUNG")).toBeLessThan(labels.indexOf("KOMMUNIKATION"));

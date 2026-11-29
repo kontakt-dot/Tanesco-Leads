@@ -7867,4 +7867,46 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     await owner.leadops.setShopProductActive({ id: saved.id, active: false }).catch(() => undefined);
     await owner.leadops.updateMembership({ membershipId: created.membershipId, status: "deaktiviert" } as never).catch(() => undefined);
   }, 120000);
+  it("v400. Dashboard: Umsatz aus Firmenkunden (Lead-Preise) und aus Plattformen (das Geld, das WattFox zahlt) – Lieferungen an die Plattform zählen nicht als Firmenkunden-Umsatz; Käufer-Zugänge sehen die Zahlen nicht", async () => {
+    const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase(); const stepStart = new Date(Date.now() - 1000);
+    const cat = (await owner.leadops.createCategory({ shortcode: `S4B${tag}`, name: `V400 Wärme ${stamp}`, defaultLeadPrice: "40.00" })).id!;
+    const company = await owner.leadops.createMember({ firstName: "Fiona", lastName: "Firma", company: `V400 Firma ${stamp}`, email: `v400-firma-${stamp}@kunde.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
+    const platformBuyer = await owner.leadops.createMember({ firstName: "Paul", lastName: "Plattform", company: `V400 Plattform ${stamp}`, email: `v400-plattform-${stamp}@kunde.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
+    const companyUserId = (await owner.leadops.getMemberDetail({ membershipId: company.membershipId })).user.id; const platformUserId = (await owner.leadops.getMemberDetail({ membershipId: platformBuyer.membershipId })).user.id;
+    expect(await owner.leadops.revenueSplit({ categoryIds: [cat] })).toMatchObject({ companies: 0, companyLeads: 0, platforms: 0, platformDelivered: 0, total: 0 });
+    // drei Leads der neuen Sparte: zwei an die Firma (40 € angenommen, 55 € reklamiert), einer an den zweiten Käufer (Lead-Preis 35 €)
+    const lead = async (n: number) => { const result = await db.insert(leads).values({ tenantId: S.tenantId, publicId: `V4${tag}${n}`, categoryId: cat, kind: "verkauf", firstName: "Vera", lastName: `Vierhundert ${n}`, email: `v400-${stamp}-${n}@lead.example`, country: "DE", status: "zugewiesen", cost: "40.00" }); return Number((result as unknown as [{ insertId: number }])[0].insertId); };
+    const ids = [await lead(1), await lead(2), await lead(3)]; const now = new Date();
+    await db.insert(leadDeliveries).values([
+      { tenantId: S.tenantId, leadId: ids[0], buyerName: `V400 Firma ${stamp}`, unitPrice: "40.00", result: "angenommen", occurredAt: now },
+      { tenantId: S.tenantId, leadId: ids[1], buyerName: `V400 Firma ${stamp}`, unitPrice: "55.00", result: "reklamiert", occurredAt: now },
+      { tenantId: S.tenantId, leadId: ids[2], buyerName: `V400 Plattform ${stamp}`, unitPrice: "35.00", result: "angenommen", occurredAt: now },
+    ]);
+    // ohne Plattform-Konto ist jeder Käufer ein Firmenkunde – zusammen die bisherigen „Umsatz Leads“ (ohne Reklamierte)
+    expect(await owner.leadops.revenueSplit({ categoryIds: [cat] })).toMatchObject({ companies: 75, companyLeads: 3, platforms: 0, platformDelivered: 0 });
+    expect((await owner.leadops.statistics({ categoryIds: [cat] })).revenue).toBe(75);
+    // der zweite Käufer bekommt ein WattFox-Konto: jetzt ist er eine Plattform – sein Lead-Preis zählt nicht mehr bei den Firmenkunden
+    const { partnerAccounts: accountsTable } = await import("../drizzle/schema"); const { handleWattfoxCallback } = await import("./partner-accounts");
+    const wf = await owner.leadops.createWattfoxAccount({ label: `V400 ${stamp}`, reclaimOnCancel: false, reclaimReasonId: null }); await owner.leadops.updatePartnerAccount({ id: wf.id, buyerUserId: platformUserId });
+    expect(await owner.leadops.revenueSplit({ categoryIds: [cat] })).toMatchObject({ companies: 40, companyLeads: 2, platforms: 0, platformDelivered: 1 });
+    // WattFox meldet den Lead als anerkannt mit 55,50 € – das ist der Umsatz aus Plattformen (nach dem Tag des Leads; Haustür und Leads ohne Zustellung nach dem Transaktionsdatum)
+    const token = (await db.select().from(accountsTable).where(eq(accountsTable.id, wf.id)))[0].trackingToken!;
+    expect((await handleWattfoxCallback(db, token, { lead_id: `V4${tag}3`, order: `V400-${tag}`, status: "confirmed", amount: "55,50" })).status).toBe(200);
+    const window = { from: stepStart, until: new Date(Date.now() + 60_000) };
+    const paid = await owner.leadops.revenueSplit(window); // ohne Sparte: das Geld kommt dazu (andere Lieferungen im selben Moment zählen bei den Firmenkunden mit – deshalb deren Prüfung mit Sparte)
+    expect(paid).toMatchObject({ platforms: 55.5, platformConfirmedLeads: 1, platformOpenLeads: 0 }); expect(paid.total).toBe(Math.round((paid.companies + 55.5) * 100) / 100);
+    expect(await owner.leadops.revenueSplit({ ...window, categoryIds: [cat] })).toMatchObject({ companies: 40, companyLeads: 2, platformDelivered: 1, platforms: 0 }); // mit Sparte: der Lead ohne Zustellung über die Schnittstelle hat keine Sparte – wie auf der Seite „Plattformen“
+    expect(paid.byPlatform).toEqual([{ name: "WattFox", confirmed: 55.5, confirmedLeads: 1, openLeads: 0 }]);
+    // dieselbe Summe wie die Kachel „Provision“ der Plattformen-Seite
+    const card = (await owner.leadops.partnerReport({})).cards.find((item) => item.account.id === wf.id)!; expect(card.counts.commission).toBe(55.5);
+    // storniert: kein Geld mehr
+    await handleWattfoxCallback(db, token, { lead_id: `V4${tag}3`, order: `V400-${tag}`, status: "cancelled", note: "INVALID_OTHER" });
+    expect(await owner.leadops.revenueSplit(window)).toMatchObject({ platforms: 0, platformConfirmedLeads: 0 });
+    // Käufer-Zugänge (Kundenbereich) sehen die Umsatz-Zahlen nicht
+    const companyCaller = appRouter.createCaller({ user: { id: companyUserId } } as never);
+    await expect(companyCaller.leadops.revenueSplit({})).rejects.toThrow("internen Zugängen vorbehalten");
+    await db.update(leads).set({ status: "deaktiviert" }).where(inArray(leads.id, ids)); // spätere Prüfungen zählen offene Leads
+    await owner.leadops.updatePartnerAccount({ id: wf.id, buyerUserId: null, enabled: false }).catch(() => undefined);
+    for (const member of [company, platformBuyer]) await owner.leadops.updateMembership({ membershipId: member.membershipId, status: "deaktiviert" } as never).catch(() => undefined);
+  }, 120000);
 });

@@ -7,7 +7,8 @@ import DemoApp from "../App.demo";
 import { localDemoLink } from "../link";
 import { callProcedure, getStore, resetStore } from "../backend";
 import { WATTFOX_TEMPLATE } from "../../../../shared/wattfox";
-import type { ReportCard } from "../../../../shared/partner-report";
+import { berlinDay, type ReportCard } from "../../../../shared/partner-report";
+import { dashboardRange } from "@/lib/dashboardPeriod";
 
 /**
  * Version 383 – Integration an einer Stelle: beim Käufer. Die Statistik zeigt jeden Käufer mit Schnittstelle von selbst (auch ohne Konto,
@@ -33,12 +34,14 @@ const call = (path: string, input?: unknown) => callProcedure(path, input) as Pr
 const said = (text: string) => (document.body.textContent ?? "").includes(text);
 const confirmOk = async () => { await until(() => Boolean(document.querySelector(".app-confirm-ok"))); await click(document.querySelector(".app-confirm-ok"), 1200); };
 const before = (first: Element, second: Element) => Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
-const cardsNow = async () => (await call("leadops.partnerReport", {})).cards as ReportCard[];
+/** seit v400 kommt der Zeitraum der Plattformen aus der Leiste des Dashboards – die Tests öffnen sie mit „Letzte 30 Tage“ */
+const last30 = () => { const range = dashboardRange("last_30", "", ""); return { from: berlinDay(range.from), to: berlinDay(range.until) }; };
+const cardsNow = async () => (await call("leadops.partnerReport", last30())).cards as ReportCard[];
 /** Der Käufer der Vorschau mit eigener Schnittstelle (Nordlicht Energie): sein Benutzer-Eintrag und sein Benutzer. */
 const buyer = () => { const endpoint = table("deliveryEndpoints")[0]; const membership = table("memberships").find((row) => row.id === endpoint.membershipId)!; return { membershipId: membership.id as number, userId: membership.userId as number, endpointId: endpoint.id as number }; };
 const accountsOf = (userId: number) => table("partnerAccounts").filter((row) => row.buyerUserId === userId);
 const card = (root: ParentNode, title: string) => Array.from(root.querySelectorAll<HTMLElement>(".pr-card")).find((node) => node.querySelector("h3")?.textContent === title)!;
-const STATS = "page=Statistik&view=Integrationen";
+const STATS = "page=Statistik&view=Integrationen&period=last_30";
 
 describe("Version 383 – Statistik je Käufer von selbst", () => {
   beforeEach(() => { cleanup(); resetStore(); });
@@ -60,8 +63,8 @@ describe("Version 383 – Statistik je Käufer von selbst", () => {
     const first = card(root, "Aroundhome (Account 1)"); expect(first.className).not.toContain("is-own"); expect(first.querySelector('section[aria-label="Bewertung durch den Partner"]')).toBeTruthy(); expect(first.querySelectorAll('section[aria-label="Zustellung"] .pr-tile')).toHaveLength(4); expect(texts(first, ".pr-flow li").join(" ")).toContain("ohne Rückmeldung");
     expect(card(root, "WattFox").querySelector(".pr-card-head p")!.textContent).toBe("Käufer: Sonnenwerk Süd"); expect(card(root, "Leadnodes").querySelector(".pr-sync")!.textContent).toContain("Für Leadnodes gibt es noch keinen Rückkanal – die Anbindung folgt.");
     // Leiste: „Integrationen“ zählt alle Karten
-    const rail = Array.from(root.querySelectorAll(".pr-rail .pr-stat")).map((stat) => [(stat.querySelector("span")!.textContent ?? "").trim(), stat.querySelector("strong")!.firstChild!.textContent]); expect(rail[0]).toEqual(["Integrationen", "5"]); expect(rail[1]).toEqual(["Geliefert", String(cards.reduce((sum, item) => sum + item.counts.delivered, 0))]);
-    expect(root.querySelector(".pr-rail")!.getAttribute("aria-label")).toBe("Alle Integrationen zusammen");
+    const rail = Array.from(root.querySelectorAll(".pr-rail .pr-stat")).map((stat) => [(stat.querySelector("span")!.textContent ?? "").trim(), stat.querySelector("strong")!.firstChild!.textContent]); expect(rail[0]).toEqual(["Plattformen", "5"]); // seit v400 „Plattformen“ expect(rail[1]).toEqual(["Geliefert", String(cards.reduce((sum, item) => sum + item.counts.delivered, 0))]);
+    expect(root.querySelector(".pr-rail")!.getAttribute("aria-label")).toBe("Alle Plattformen zusammen");
     expect(table("partnerAccounts")).toHaveLength(0); // ansehen legt nichts an
   }, 40_000);
 

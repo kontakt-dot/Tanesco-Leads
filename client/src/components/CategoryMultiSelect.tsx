@@ -1,4 +1,4 @@
-import { categoryColor } from "@/lib/colors";
+import { catPill, categoryColor } from "@/lib/colors";
 import { Check, ChevronDown, Filter } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { categoryEmoji } from "../../../shared/category-emoji";
@@ -6,7 +6,11 @@ import { categoryEmoji } from "../../../shared/category-emoji";
 /**
  * Sparten wählen (v396): ein schlankes Auswahlfeld statt einer Knopfleiste – aufgeklappt eine Liste zum Anhaken.
  * Keine, eine, mehrere oder alle Sparten; jede Änderung gilt sofort (kein „Anwenden“). Leere Auswahl = alle Sparten.
+ * v400 (Dashboard): mit `caption` als Feld der Leiste – „Sparten“ vor der Auswahl; mit `pills` stehen die gewählten Sparten
+ * als farbige Schilder im Feld (höchstens drei, dann „+ n“) statt „3 Sparten“.
  */
+/** v400: so viele gewählte Sparten stehen als Schild im Feld – der Rest als „+ n“ */
+const SHOWN_PILLS = 3;
 type Category = { id: number; name: string; color?: string | null; emoji?: string | null; shortcode?: string | null };
 export const categorySummary = (categories: Category[], value: number[], allLabel = "Alle Sparten") => {
   const picked = categories.filter((category) => value.includes(category.id));
@@ -15,7 +19,7 @@ export const categorySummary = (categories: Category[], value: number[], allLabe
   return `${picked.length} Sparten`;
 };
 
-export default function CategoryMultiSelect({ categories, value, onChange, allLabel = "Alle Sparten", label = "Sparten wählen", className }: { categories: Category[]; value: number[]; onChange: (next: number[]) => void; allLabel?: string; label?: string; className?: string }) {
+export default function CategoryMultiSelect({ categories, value, onChange, allLabel = "Alle Sparten", label = "Sparten wählen", className, caption, pills = false }: { categories: Category[]; value: number[]; onChange: (next: number[]) => void; allLabel?: string; label?: string; className?: string; /** v400: Überschrift im großen Feld */ caption?: string; /** v400: gewählte Sparten als Schilder */ pills?: boolean }) {
   const [open, setOpen] = useState(false); const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -27,10 +31,14 @@ export default function CategoryMultiSelect({ categories, value, onChange, allLa
   const all = !value.length || value.length === categories.length;
   const toggle = (id: number) => { const next = value.includes(id) ? value.filter((item) => item !== id) : [...value, id]; onChange(next.length === categories.length ? [] : next); };
   const single = value.length === 1 ? categories.find((category) => category.id === value[0]) : undefined;
+  const picked = all ? [] : categories.filter((category) => value.includes(category.id)); const summary = categorySummary(categories, value, allLabel);
+  // v400: mit Schildern nennt die Ansage alle gewählten Sparten beim Namen (auch ab drei)
+  const spoken = pills && picked.length ? picked.map((category) => category.name).join(", ") : summary;
   return <div className={`cms ${open ? "is-open" : ""} ${className ?? ""}`} ref={ref}>
-    <button type="button" className={`cms-trigger ${all ? "" : "is-set"}`} aria-haspopup="listbox" aria-expanded={open} aria-label={`${label}: ${categorySummary(categories, value, allLabel)}`} onClick={() => setOpen((current) => !current)}>
-      {single ? <i className="cms-dot" style={{ background: categoryColor(single) }} aria-hidden="true" /> : <Filter aria-hidden="true" />}
-      <span>{categorySummary(categories, value, allLabel)}</span>{!all && value.length > 2 && <b className="cms-count">{value.length}</b>}<ChevronDown className="cms-caret" aria-hidden="true" />
+    <button type="button" className={`cms-trigger ${all ? "" : "is-set"} ${caption ? "has-caption" : ""}`} aria-haspopup="listbox" aria-expanded={open} aria-label={`${label}: ${spoken}`} onClick={() => setOpen((current) => !current)}>
+      {caption ? <><span className="cms-badge" aria-hidden="true"><Filter /></span><span className="cms-text"><small>{caption}</small>{pills && picked.length ? <span className="cms-pills" role="list" aria-label="Gewählte Sparten">{picked.slice(0, SHOWN_PILLS).map((category) => <span key={category.id} role="listitem" className="dash-pill cat-strong" data-emoji={categoryEmoji(category) || undefined} style={catPill(categoryColor(category))} title={category.name}><span className="cms-pill-name">{category.name}</span></span>)}{picked.length > SHOWN_PILLS && <span role="listitem" className="dash-pill cms-more" title={picked.slice(SHOWN_PILLS).map((category) => category.name).join(", ")}>+ {picked.length - SHOWN_PILLS}</span>}</span> : null}<b className={`cms-sum ${pills && picked.length ? "has-pills" : ""}`}>{summary}</b></span></>
+        : <>{single ? <i className="cms-dot" style={{ background: categoryColor(single) }} aria-hidden="true" /> : <Filter aria-hidden="true" />}<span>{summary}</span>{!all && value.length > 2 && <b className="cms-count">{value.length}</b>}</>}
+      <ChevronDown className="cms-caret" aria-hidden="true" />
     </button>
     {open && <div className="cms-pop" role="listbox" aria-multiselectable="true" aria-label={label}>
       <button type="button" role="option" aria-selected={all} className={`cms-option is-all ${all ? "is-on" : ""}`} onClick={() => onChange([])}><span className="cms-box" aria-hidden="true">{all && <Check />}</span><span className="cms-name">{allLabel}</span></button>

@@ -38,7 +38,7 @@ type StagedLeadAction = "" | "deliver" | "buyer" | "supplier" | "automation" | "
 type LeadFilters = { categoryId: string; buyerId: string; supplierId: string; country: "" | "DE" | "AT" | "CH"; /** v397 */ state: string; postcodePrefix: string; city: string; postcode: string; email: string; phone: string; createdFrom: string; createdTo: string; deliveredFrom: string; deliveredTo: string; minPrice: string; maxPrice: string; assignment: "alle" | "mit_kaeufer" | "ohne_kaeufer" | "mit_lieferant" | "ohne_lieferant"; deliveryResult: "" | "angeboten" | "angenommen" | "abgelehnt" | "übersprungen" };
 type LeadSortMode = "created-desc" | "price-asc" | "price-desc" | "delivered-asc" | "delivered-desc";
 /** Zeitraum der Leads-Tabelle: die festen Zeiträume (auch „Letzter Monat“), „Erstellt zwischen …“ (eigene Spanne), „Erstellt ab …“ (ab einem Tag) und „Erstellt vor …“ (vor einem Tag, ohne ihn) */
-type LeadPeriod = DashboardPeriod | "since" | "before";
+type LeadPeriod = Exclude<DashboardPeriod, "last_7" | "last_30"> | "since" | "before"; // „Letzte 7/30 Tage“ gibt es (noch) nur im Dashboard
 const OPEN_PERIODS: Array<LeadPeriod | ""> = ["custom", "since", "before"];
 type SavedLeadView = { id: string; name: string; filters: LeadFilters; activePeriod: LeadPeriod | ""; sortMode: LeadSortMode };
 const emptyForm: CreateForm = { categoryId: "", firstName: "", lastName: "", email: "", phone: "", city: "", postcode: "", metadata: {} };
@@ -55,7 +55,7 @@ const countryFlag = (country: string) => country === "AT" ? "🇦🇹" : country
 const shortStamp = (value: Date | string | null | undefined) => value ? new Date(value).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(",", "") : "—";
 const EXPORT_LIMIT = 5000;
 
-function datePreset(preset: Exclude<DashboardPeriod, "custom">) {
+function datePreset(preset: Exclude<LeadPeriod, "custom">) {
   const range = dashboardRange(preset, "", "");
   return { from: asDateInput(range.from), to: asDateInput(range.until) };
 }
@@ -102,7 +102,7 @@ export default function LiveLeads() {
   const panelFilterCount = Object.entries(filters).filter(([key, value]) => !TOOLBAR_FILTERS.has(key as keyof LeadFilters) && (key === "assignment" ? value !== "alle" : Boolean(value))).length + (sortMode !== "created-desc" ? 1 : 0);
   const buyerOptions = (members.data ?? []).filter((member) => member.status === "aktiv" && (member as { partnerType?: string }).partnerType !== "lieferant" && (member as { partnerType?: string }).partnerType !== "intern");
   const updateFilters = (changes: Partial<LeadFilters>) => setFilters((current) => ({ ...current, ...changes }));
-  const applyDatePreset = (preset: Exclude<DashboardPeriod, "custom">) => { const range = datePreset(preset); updateFilters({ createdFrom: range.from, createdTo: range.to }); setActivePeriod(preset); setCustomPeriodOpen(false); };
+  const applyDatePreset = (preset: Exclude<LeadPeriod, "custom">) => { const range = datePreset(preset); updateFilters({ createdFrom: range.from, createdTo: range.to }); setActivePeriod(preset); setCustomPeriodOpen(false); };
   useEffect(() => { setPage(1); setSelectedIds([]); setStagedAction(""); setStagedTargetId(""); }, [filterKey, pageSize, query, status]);
   useEffect(() => {
     try { window.localStorage.setItem("tanesco-lead-hidden-columns", JSON.stringify(hiddenColumns)); } catch { /* Speicher kann im privaten Browsermodus deaktiviert sein. */ }

@@ -37,7 +37,7 @@ describe("Köpfe aller Menüs im Stil der Käufer-Seite", () => {
 
 describe("Menü: Kunden und Team, neue Reihenfolge", () => {
   it("Lead-Operations: Leads, Auslieferung, Automatisierung, Lead-Kategorien, Reklamationen, Tags", () => {
-    expect(shell).toContain('{ label: "LEAD-OPERATIONS", pages: ["Leads", "Bestellungen", "Automatisierung", "Lead-Kategorien", "Reklamationen", "Tags"] }');
+    expect(shell).toContain('{ label: "LEAD-OPERATIONS", pages: ["Leads", "Bestellungen", "Lead-Kategorien", "Automatisierung", "Reklamationen", "Tags"] }'); // seit v400 Lead-Kategorien vor Automatisierung
   });
   it("Organisation: Kunden, Team, Kooperationen – „Benutzer“ und „Teams“ gibt es nicht mehr", () => {
     expect(shell).toContain('{ label: "ORGANISATION", pages: ["Kunden", "Team", "Kooperationen"] }');
@@ -133,7 +133,8 @@ describe("Anmeldung und Kundenbereich", () => {
 describe("Dashboard-Filter und Leads-Tabelle", () => {
   it("Dashboard: Zeitraum und Sparte dezent – seit v396 in einer Zeile als Auswahlfelder", () => {
     const dashboard = read("../client/src/components/LiveDashboard.tsx");
-    expect(dashboard).toContain('<section className="db-filterbar is-compact" aria-label="Filter">'); expect(dashboard).toContain('<label className="db-pick"><CalendarDays aria-hidden="true" /><span className="sr-only">Zeitraum</span>');
+    // seit v400 als schlanke Leiste mittig (Zeitraum und Sparten mit Überschrift im Feld) – weiterhin eine Zeile
+    expect(dashboard).toContain('<section className="db-filterbar is-compact is-hero" aria-label="Filter">'); expect(dashboard).toContain('<span className="db-seg-badge" aria-hidden="true"><CalendarDays /></span><span className="db-seg-text" aria-hidden="true"><small>Zeitraum</small>');
     expect(block).toContain(".db .db-filterbar{display:grid;gap:8px;margin:0 0 8px;padding:0 2px;border:0!important;background:none!important;box-shadow:none!important}");
   });
   it("Leads: kein Kürzel mehr – Emoji und Name in der Farbe der Kategorie; ein Klick auf die Zeile wählt sie aus und färbt sie zart", () => {

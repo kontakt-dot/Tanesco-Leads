@@ -48,7 +48,7 @@ import { offerStatusAfterApprovedClaim } from "../../../server/marketplace";
 import { evaluateOrderEligibility, orderBlocks } from "../../../server/order-eligibility";
 import { PLACEHOLDERS, buildEndpointBody, endpointNeeds, evaluateResponseRules, leadFilterValues, leadTemplateValues, selectEndpoints } from "../../../server/outbound-templates";
 import { isTestAddress, isWattfoxTemplate, wattfoxTestLeads } from "../../../shared/wattfox";
-import { assembleReport, berlinBound, berlinDay as partnerDay, buildPartnerReport, guessProvider, isDay, listPartnerContacts, quickRange, type QuotaPeriod, type ReportAccount, type ReportBasis } from "../../../shared/partner-report";
+import { assembleReport, berlinBound, berlinDay as partnerDay, buildPartnerReport, computePlatformMoney, guessProvider, isDay, listPartnerContacts, quickRange, type QuotaPeriod, type ReportAccount, type ReportBasis } from "../../../shared/partner-report";
 import { samplePartnerData } from "./partner-sample";
 import { SAVED_SECRET, isPlainCredential } from "../../../shared/credentials";
 import { gluedAddressError, hasGluedAddress } from "../../../shared/endpoint-url";
@@ -86,7 +86,7 @@ import { answerQuestionsHeuristically, decideByQuestions, DEFAULT_QUALIFICATION_
 import { CALL_STATUS_LABELS, DISPOSITIONS, dispositionLabel } from "../../../shared/dialer";
 import { effectiveAutoNotes, formatCallNote, heuristicCallSummary } from "../../../shared/call-notes";
 import { categoryEmoji, suggestCategoryEmoji } from "../../../shared/category-emoji";
-import { computeDeliveredByCategory, computeOrderDistribution, computeDeliveryDistribution, computeDeliveryFigures, computeHourlyDeliverySeries, computeIntegrationStatistics, computeOperationsStatistics, computeStatistics, filterStatisticsLeads } from "../../../server/statistics";
+import { computeDeliveredByCategory, computeOrderDistribution, computeDeliveryDistribution, computeDeliveryFigures, computeRevenueSplit, computeHourlyDeliverySeries, computeIntegrationStatistics, computeOperationsStatistics, computeStatistics, filterStatisticsLeads } from "../../../server/statistics";
 import { askAssistant, buildAutomationDraft, buildCategoryDraft, buildEmailDraft, buildEmailSeriesDraft, buildIntegrationDraft, buildMessageDraft, chatReply } from "./ai";
 import { buildSeed } from "./seed";
 import { invoicingProcedures } from "./invoicing";
@@ -1378,10 +1378,10 @@ const partnerHolder = (buyerUserId: number) => T().partnerAccounts.find((row) =>
 const assertPartnerBuyer = (buyerUserId: number) => { if (!T().memberships.some((row) => row.userId === buyerUserId)) fail("Der Käufer wurde nicht gefunden."); };
 
 /** Zeitraum und Zeitbasis der Statistik „Integrationen“ – wie reportFilter auf dem Server: ohne Angabe die letzten 30 Tage nach Zustelldatum. */
-function partnerRange(query: { from?: string | null; to?: string | null; basis?: ReportBasis | null; categoryId?: number | null }) {
+function partnerRange(query: { from?: string | null; to?: string | null; basis?: ReportBasis | null; categoryId?: number | null; categoryIds?: number[] | null }) {
   const today = partnerDay(new Date()); const fallback = quickRange("last30", today);
   let from = isDay(query.from) ? query.from : fallback.from; let to = isDay(query.to) ? query.to : fallback.to; if (from > to) [from, to] = [to, from];
-  return { filter: { from: berlinBound(from), until: berlinBound(to, true), basis: query.basis ?? "delivery", categoryId: query.categoryId ?? null } as const, from, to, today };
+  return { filter: { from: berlinBound(from), until: berlinBound(to, true), basis: query.basis ?? "delivery", categoryId: query.categoryId ?? null, categoryIds: query.categoryIds?.length ? query.categoryIds : null } as const, from, to, today }; // v400: mehrere Sparten wie am Server
 }
 
 /* ------------------------------------------------------------------ API-Fehler (Spiegel von server/api-errors.ts) */
@@ -1809,6 +1809,15 @@ const procedures: Record<string, Handler> = {
     const deliveries = T().leadDeliveries.filter((row) => leadById.has(row.leadId as number)).map((row) => { const lead = leadById.get(row.leadId as number)!; return { leadId: row.leadId as number, result: String(row.result), unitPrice: row.unitPrice as string | number | null, occurredAt: new Date(row.occurredAt as Date), categoryId: (lead.categoryId as number | null) ?? null, supplierId: (lead.supplierId as number | null) ?? null }; });
     const claimRows = T().claims.filter((row) => leadById.has(row.leadId as number)).map((row) => { const lead = leadById.get(row.leadId as number)!; return { leadId: row.leadId as number, createdAt: new Date(row.createdAt as Date), categoryId: (lead.categoryId as number | null) ?? null, supplierId: (lead.supplierId as number | null) ?? null }; });
     return { ...computeStatistics(filterStatisticsLeads(normalized, filter)), ...computeDeliveryFigures(deliveries, claimRows, filter), deliveredByCategory: computeDeliveredByCategory(deliveries, filter) }; // v399: wie am Server
+  },
+  // v400: Umsatz aus Firmenkunden und aus Plattformen – wie am Server; das Geld der Plattformen kommt aus denselben Daten wie die Plattformen-Seite der Vorschau
+  "leadops.revenueSplit": (input) => {
+    const categoryIds: number[] | undefined = Array.isArray(input?.categoryIds) && input.categoryIds.length ? input.categoryIds : undefined; const from = asDate(input?.from); const until = asDate(input?.until);
+    const leadById = new Map(salesLeads().map((lead) => [lead.id as number, lead]));
+    const buyerOfDelivery = (row: Row) => { const stop = T().deliveryStops.find((item) => item.id === row.stopId); const config = row.orderId ? T().orderOperationalConfigs.find((item) => item.orderId === row.orderId) : undefined; return ((stop?.buyerUserId ?? config?.buyerUserId) ?? null) as number | null; };
+    const deliveries = T().leadDeliveries.filter((row) => leadById.has(row.leadId as number)).map((row) => { const lead = leadById.get(row.leadId as number)!; return { leadId: row.leadId as number, result: String(row.result), unitPrice: row.unitPrice as string | number | null, occurredAt: new Date(row.occurredAt as Date), categoryId: (lead.categoryId as number | null) ?? null, supplierId: (lead.supplierId as number | null) ?? null, buyerName: String(row.buyerName ?? ""), buyerUserId: buyerOfDelivery(row) }; });
+    const platform = computePlatformMoney({ ...partnerData(), from: from ?? new Date(0), until: until ?? new Date(), categoryIds: categoryIds ?? null });
+    return computeRevenueSplit(deliveries, platform, { from, until, categoryIds });
   },
   "leadops.hourlyDeliverySeries": (input) => {
     const leadCategory = new Map(T().leads.map((lead) => [lead.id, lead.categoryId])); const categoryName = new Map(T().leadCategories.map((row) => [row.id, row.name]));

@@ -1620,19 +1620,24 @@ html:not(.dark) .db-stat.is-warn .db-meter i{background:#d97706}
 .db-cats .dash-pill b{margin-left:6px;font-weight:800;font-variant-numeric:tabular-nums}
 .db-cats .db-cats-more{border-color:var(--lt-line);background:transparent;color:var(--lt-muted);font-weight:600;cursor:default}
 /* v399: Bestellverteilung mit Gepusht, Reklamationen (davon ältere), Übrig nach Reklamationen, Storno- und Annahmerate – die Summe als letzte Zeile */
-/* Kopf der Kennzahlen zweizeilig statt breit; Bestellung, Käufer und Lieferant kürzen statt umbrechen (ganzer Text beim Drüberfahren) – so passt die Tabelle ohne Seitwärtsrollen */
-.db .db-orders th{vertical-align:bottom;text-transform:none!important;letter-spacing:0!important;font-size:11.5px;font-weight:600}
-.db .db-orders th.num{white-space:normal;min-width:64px;max-width:104px;line-height:1.3;hyphens:manual}
-.db .db-orders .db-order strong,.db .db-orders .db-order small{display:block;max-width:230px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.db .db-orders .db-supply{display:grid;gap:5px;justify-items:start;width:200px;max-width:200px}
+/* v400: Überschriften in einer Zeile und kurz (voller Name und Erklärung beim Klick auf ⓘ); Bestellung, Käufer und Lieferant kürzen statt umbrechen – so passt die Tabelle ohne Seitwärtsrollen */
+.db .db-orders th{vertical-align:bottom;white-space:nowrap;text-transform:none!important;letter-spacing:0!important;font-size:11.5px;font-weight:600}
+.db .db-orders .db-th{display:inline-flex;align-items:center;gap:2px}
+.db .db-orders th.num{text-align:right}
+.db .db-orders th.num .db-th{justify-content:flex-end}
+.db .db-orders th.num,.db .db-orders td.num{padding-left:8px;padding-right:8px}
+.db .db-orders .dash-bar{width:34px;margin-right:6px}
+.db .db-orders .dash-pill.cat-strong{max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.db .db-orders .db-order strong,.db .db-orders .db-order small{display:block;max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.db .db-orders .db-supply{display:grid;gap:5px;justify-items:start;width:170px;max-width:170px}
 .db .db-orders .db-supply>span:first-child{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .db .db-orders .db-supply .dash-pill{max-width:100%}
-.db .db-orders .db-th-info{display:inline-block;width:12px;height:12px;margin-left:4px;vertical-align:-2px;opacity:.55}
+
 .db .db-orders td.num{white-space:nowrap}
 .db .db-orders td.num b.db-good{color:var(--lt-good)!important}
 .db .db-orders td.num b.db-bad{color:var(--fx-bad)!important}
 .db .db-orders td.num b.db-muted,.db .db-orders td.num.db-muted{color:var(--lt-muted)!important}
-.db .db-orders .db-older{font-size:11px;font-weight:500;color:var(--lt-muted)}
+.db .db-orders .db-older{display:block;margin-top:2px;font-size:11px;font-weight:500;color:var(--lt-muted)}
 .db .db-orders tfoot th,.db .db-orders tfoot td{border-top:1px solid var(--lt-line-2);border-bottom:0;background:var(--lt-head);font-weight:700;color:var(--lt-ink)}
 .db .db-orders tfoot th{text-align:left;border-bottom-color:transparent!important}
 .db .db-orders tfoot small{font-weight:500;color:var(--lt-muted)}
@@ -4483,7 +4488,18 @@ html:not(.dark) .lo-tile.is-active .lo-dot{box-shadow:0 0 0 2px rgba(255,255,255
 .db-follow{height:32px;padding:0 10px;border:0;border-radius:9px;background:transparent;color:var(--lt-accent);font:inherit;font-size:12.5px;font-weight:650;cursor:pointer}
 .db-follow:hover{background:var(--lt-hover)}
 .db .lead-map-controls.db-filterbar.is-compact{margin:6px 0 12px}
-.db-stat-info{width:13px!important;height:13px!important;margin-left:2px;color:var(--lt-faint)!important;cursor:help}
+/* v400: ⓘ ist ein Knopf – Klick oder Tippen zeigt die Erklärung (InfoTip) */
+.info-tip-trigger{display:inline-grid;place-items:center;flex:none;width:18px;height:18px;margin:-3px 0 -3px 1px;padding:0;border:0;border-radius:999px;background:transparent;color:inherit;opacity:.6;cursor:pointer;vertical-align:middle}
+.info-tip-trigger svg{width:13px;height:13px}
+.info-tip-trigger:hover,.info-tip-trigger:focus-visible,.info-tip-trigger[data-state="open"]{opacity:1;background:var(--lt-chip,rgba(127,127,127,.14))}
+.info-tip-trigger:focus-visible{outline:2px solid currentColor;outline-offset:1px}
+[data-slot="popover-content"].info-tip{display:grid;gap:4px;width:auto;max-width:min(300px,calc(100vw - 24px));padding:10px 12px;border-radius:10px;font-size:12.5px;line-height:1.45;text-transform:none;letter-spacing:0;text-align:left;white-space:normal}
+[data-slot="popover-content"].info-tip strong{font-size:12.5px;font-weight:700}
+html:not(.dark) [data-slot="popover-content"].info-tip{background:#fff;color:#1d2433;border:1px solid #e4e7ec;box-shadow:0 14px 34px -14px rgba(16,24,40,.28)}
+html:not(.dark) [data-slot="popover-content"].info-tip span{color:#475467}
+html.dark [data-slot="popover-content"].info-tip{background:#1d1935;color:#f1efff;border:1px solid rgba(167,139,250,.32);box-shadow:0 18px 40px -16px rgba(0,0,0,.7)}
+html.dark [data-slot="popover-content"].info-tip span{color:#c9c3ec}
+.db-stat-info{width:16px!important;height:16px!important;margin-left:2px;color:var(--lt-faint)!important}
 .db-rail{grid-template-columns:1.3fr repeat(2,minmax(0,1fr))}
 @media (max-width:1300px){.db-rail{grid-template-columns:repeat(3,minmax(0,1fr))}.db-stat:first-child{grid-column:auto;border-bottom:0}.db-stat:nth-child(2){border-left:1px solid var(--lt-line)}}
 @media (max-width:760px){.db-rail{grid-template-columns:minmax(0,1fr)}.db-stat+.db-stat{border-left:0!important;border-top:1px solid var(--lt-line)}.db-pick,.db .db-pick select,.db-filterbar .cms,.db-filterbar .cms-trigger{width:100%;max-width:none}}
@@ -4722,3 +4738,73 @@ html:not(.dark) .lo-tile.is-active .lo-dot{box-shadow:0 0 0 2px rgba(255,255,255
 .sp-rhythm-option.is-on{border-color:var(--lt-accent-strong);box-shadow:inset 0 0 0 1px var(--lt-accent-strong)}
 .sp-rhythm .sp-fixed span{color:var(--lt-muted)}
 @media (max-width:760px){.pd-rhythm-options,.sp-rhythm-options{grid-template-columns:minmax(0,1fr)}}
+
+
+/* ───────── Version 400: Dashboard – eine schlanke Leiste für Übersicht und Plattformen, Umsatz in zwei Kacheln ───────── */
+/* EINE Leiste für Übersicht und Plattformen: links unter dem Kopf, schlank und dezent (kleine Zeichen, normale Schrift), eine Zeile.
+   Die Felder sind so breit wie ihr Inhalt; jedes ist als Ganzes anklickbar. Bei den Plattformen kommt „Zeitraum nach“ dazu. */
+.db .db-filterbar.is-compact.is-hero{position:relative;z-index:6;display:flex;flex-wrap:nowrap;align-items:center;gap:0;width:fit-content;max-width:100%;min-height:48px;margin:0 0 16px;padding:4px;border-radius:14px}
+html:not(.dark) .db .db-filterbar.is-hero{border:1px solid #e4e7ec!important;background:#ffffff!important;box-shadow:0 1px 2px rgba(16,24,40,.05),0 8px 20px -14px rgba(16,24,40,.18)!important}
+html.dark .db .db-filterbar.is-hero{border:1px solid rgba(255,255,255,.1)!important;background:rgba(255,255,255,.035)!important;box-shadow:0 14px 30px -22px rgba(0,0,0,.8)!important}
+.db-filterbar.is-hero .db-seg{position:relative;display:flex;align-items:center;gap:9px;flex:0 0 auto;min-width:0;min-height:38px;margin:0;padding:0 12px 0 5px;border-radius:10px;cursor:pointer;transition:background-color .15s ease}
+.db-filterbar.is-hero .cms.db-seg-cats{flex:0 1 auto;max-width:600px} /* die Sparten dürfen schmaler werden – ihre Schilder kürzen sich */
+.db-filterbar.is-hero .db-seg-period{min-width:max-content} /* der Name des Zeitraums wird nie abgeschnitten – auch neben eigenen Tagen */
+.db-filterbar.is-hero :is(.db-seg-period,.db-seg-basis):hover,.db-filterbar.is-hero :is(.db-seg-period,.db-seg-basis):focus-within,.db-filterbar.is-hero .cms.db-seg-cats:hover,.db-filterbar.is-hero .cms.db-seg-cats.is-open{background:var(--lt-hover)}
+.db-filterbar.is-hero .db-seg:has(>select:focus-visible),.db-filterbar.is-hero .cms-trigger.has-caption:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--lt-accent-strong)!important}
+.db-filterbar.is-hero .db-seg>select{position:absolute;inset:0;z-index:1;width:100%;height:100%;margin:0;padding:0;border:0;border-radius:inherit;opacity:0;cursor:pointer;-webkit-appearance:none;appearance:none;font-size:16px}
+.db-seg-line{flex:none;align-self:stretch;width:1px;margin:8px 4px;background:var(--lt-line)}
+.db-seg-badge,.cms-trigger.has-caption .cms-badge{flex:none;display:grid;place-items:center;width:28px;height:28px;overflow:visible;border-radius:8px}
+.db-seg-badge svg,.cms-badge svg{width:15px;height:15px}
+html:not(.dark) .db-seg-badge,html:not(.dark) .cms-badge{background:#f2f4f7;color:#bc001d}
+html.dark .db-seg-badge,html.dark .cms-badge{background:rgba(130,120,255,.16);color:#b9b2ff}
+.db-seg-text,.cms-trigger.has-caption .cms-text{display:flex;align-items:center;gap:8px;flex:1 1 auto;min-width:0;overflow:hidden;text-align:left}
+.db-seg-text small,.cms-trigger.has-caption .cms-text small{flex:none;font-size:12px;font-weight:550;line-height:1.2;color:var(--lt-muted);white-space:nowrap}
+.db-seg-text b,.cms-trigger.has-caption .cms-sum{min-width:0;overflow:hidden;font-size:13.5px;font-weight:700;letter-spacing:-.005em;line-height:1.25;color:var(--lt-ink);white-space:nowrap;text-overflow:ellipsis}
+.db-seg-caret{flex:none;width:15px;height:15px;margin-left:auto;color:var(--lt-muted)}
+/* Sparten: gewählte Sparten als kleine farbige Schilder (höchstens drei, dann „+ n“) */
+.db-filterbar.is-hero .cms.db-seg-cats{display:flex;padding:0}
+.db-filterbar.is-hero .cms-trigger.has-caption{display:flex;align-items:center;gap:9px;width:100%;min-width:0;max-width:none;height:auto;min-height:38px;padding:0 12px 0 5px;border:0!important;border-radius:10px;background:transparent!important;box-shadow:none!important;color:var(--lt-ink)}
+.cms-trigger.has-caption .cms-caret{width:15px!important;height:15px!important;margin-left:auto}
+.cms-trigger.has-caption .cms-pills{display:flex;flex:0 1 auto;flex-wrap:nowrap;align-items:center;gap:5px;min-width:0;overflow:hidden}
+.cms-trigger.has-caption .cms-pills .dash-pill{flex:0 1 auto;min-width:64px;max-width:150px;overflow:hidden;font-size:11.5px;white-space:nowrap}
+.cms-trigger.has-caption .cms-pills .cms-pill-name{display:block;flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cms-trigger.has-caption .cms-pills .cms-more{flex:none;min-width:0;font-weight:700}
+.cms-trigger.has-caption .cms-sum.has-pills{display:none}
+.db-filterbar.is-hero .cms-pop{top:calc(100% + 10px);left:0;min-width:min(300px,100%)}
+/* eigene Tage und die Zahl der Tage stehen gleich hinter dem Zeitraum */
+.db-filterbar.is-hero .db-days{flex:none;height:34px;margin:0 4px 0 2px}
+.db-filterbar.is-hero .db-range{flex:none;margin:0 10px 0 4px;white-space:nowrap}
+/* „Zurücksetzen“: nur sichtbar, wenn etwas anders ist als am Anfang */
+.db-reset{display:inline-flex;flex:none;align-items:center;gap:6px;height:32px;margin:0 4px 0 6px;padding:0 10px;border:0;border-radius:9px;background:transparent;color:var(--lt-muted);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;transition:background-color .15s ease,color .15s ease}
+.db-reset:hover,.db-reset:focus-visible{background:var(--lt-hover);color:var(--lt-ink);outline:none}
+.db-reset svg{width:14px;height:14px}
+/* Umsatz je Firmenkunde bzw. je Plattform: Name gekürzt, Betrag grün */
+.db-plats .dash-pill{display:inline-flex;align-items:center;max-width:100%}
+.db-plats .db-plat-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* Kacheln: Ausgelieferte Leads, Umsatz aus Firmenkunden, Umsatz aus Plattformen („Vorab abgelehnt“ steht seit v400 nur noch in der Bestellverteilung) */
+.db-rail{grid-template-columns:1.3fr repeat(2,minmax(0,1fr))}
+.db-plats{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}
+.db-plats .dash-pill{overflow:hidden;white-space:nowrap;cursor:default}
+.db-plats .dash-pill b{margin-left:6px;font-weight:800;font-variant-numeric:tabular-nums;color:var(--lt-good)}
+@media (max-width:1100px){.db-rail{grid-template-columns:repeat(2,minmax(0,1fr))}.db-rail .db-stat:first-child{grid-column:1/-1;border-bottom:1px solid var(--lt-line)}.db-rail .db-stat:nth-child(2){border-left:0}.db-rail .db-stat:nth-child(3){border-left:1px solid var(--lt-line)}}
+/* Handy: Zeitraum und Sparten als zwei Hälften in einer Zeile (nur Zeichen und Wert); eigene Tage, „Zeitraum nach“ und „Zurücksetzen“ darunter */
+@media (max-width:760px){
+  .db .db-filterbar.is-compact.is-hero{flex-wrap:wrap;width:100%;min-height:46px;margin:0 0 14px;padding:3px;border-radius:12px}
+  .db-filterbar.is-hero .db-seg,.db-filterbar.is-hero .cms-trigger.has-caption{gap:7px;min-height:38px;padding:0 8px 0 4px}
+  .db-filterbar.is-hero .db-seg{flex:1 1 40%}
+  .db .db-filterbar.is-hero .cms.db-seg-cats{flex:1 1 40%;width:auto;max-width:none;padding:0}
+  .db-filterbar.is-hero .db-seg-period{min-width:0}
+  .db-seg-line{margin:8px 2px}
+  .db-seg-text small,.cms-trigger.has-caption .cms-text small{display:none}
+  .db-seg-badge,.cms-trigger.has-caption .cms-badge{width:26px;height:26px}
+  .cms-trigger.has-caption .cms-pills{display:none}
+  .cms-trigger.has-caption .cms-sum.has-pills{display:block}
+  .db-filterbar.is-hero .db-days{order:5;flex:1 1 100%;justify-content:center;margin:4px 4px 2px}
+  .db-filterbar.is-hero .db-range{order:6;flex:1 1 100%;margin:2px 4px 6px;text-align:center}
+  .db-filterbar.is-hero .db-range:not(.is-invalid){display:none}
+  .db-filterbar.is-hero .db-seg-basis{order:7;flex:1 1 calc(100% - 44px)} /* eigene zweite Zeile – daneben passt „Zurücksetzen“ */
+  .db-filterbar.is-hero .db-reset{order:8;margin:0 2px;padding:0 9px}.db-filterbar.is-hero .db-reset span{display:none} /* nur das Zeichen – die zwei Hälften behalten ihren Platz */
+  .db-filterbar.is-hero .db-seg-line:has(+.db-seg-basis){display:none}
+  .db-rail{grid-template-columns:minmax(0,1fr)}.db-rail .db-stat+.db-stat{border-left:0!important;border-top:1px solid var(--lt-line)}.db-rail .db-stat:first-child{border-bottom:0}
+}
+@media (prefers-reduced-motion:reduce){.db-filterbar.is-hero .db-seg{transition:none}}

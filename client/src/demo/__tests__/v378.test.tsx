@@ -8,6 +8,7 @@ import { localDemoLink } from "../link";
 import { callProcedure, getStore, resetStore } from "../backend";
 import { berlinDay, quotaSentence, quotaWindow, type ReportCard } from "../../../../shared/partner-report";
 import { callPeriodSpan, shiftDay } from "../../../../shared/call-period";
+import { dashboardRange } from "@/lib/dashboardPeriod";
 
 /**
  * Version 378 – Integrationen: „Vorab abgelehnt“ und ein Kontingent je Partnerkonto (je Woche, Tag oder Monat) mit „noch nachschieben“.
@@ -30,7 +31,9 @@ const texts = (root: ParentNode, selector: string) => Array.from(root.querySelec
 const button = (root: ParentNode, text: string) => Array.from(root.querySelectorAll<HTMLButtonElement>("button")).find((node) => (node.textContent ?? "").includes(text));
 type Row = Record<string, any>;
 const table = (name: string) => (getStore().tables as unknown as Record<string, Row[]>)[name];
-const cardsNow = async (input: Record<string, unknown> = {}) => (await callProcedure("leadops.partnerReport", input) as { cards: ReportCard[] }).cards;
+/** seit v400 kommt der Zeitraum der Plattformen aus der Leiste des Dashboards – die Tests öffnen sie mit „Letzte 30 Tage“ */
+const last30 = () => { const range = dashboardRange("last_30", "", ""); return { from: berlinDay(range.from), to: berlinDay(range.until) }; };
+const cardsNow = async (input: Record<string, unknown> = {}) => (await callProcedure("leadops.partnerReport", { ...last30(), ...input }) as { cards: ReportCard[] }).cards;
 type Agent = { name: string; rank: number | null; approved: number; calls: number };
 type Board = { period: string; span: { kind: string; fromDay: string | null; toDay: string | null }; agents: Agent[]; totals: { agents: number; approved: number; calls: number; approvedBefore: number | null }; hiddenAgents: Array<{ name: string; calls: number; approved: number; by: string | null }>; recentWins: Array<{ name: string | null }> };
 const boardOf = (input: Record<string, unknown>) => callProcedure("leadops.dialerAgentReport", input) as Promise<Board>;
@@ -46,7 +49,7 @@ describe("Version 378", () => {
   afterEach(() => { document.querySelectorAll(".app-confirm-backdrop").forEach((node) => node.remove()); cleanup(); vi.useRealTimers(); window.matchMedia = realMatchMedia; resetStore(); });
 
   it("Integrationen: „Vorab abgelehnt“ (bis v395 hieß es „PrePing“) statt „Abgelehnt“ – in Kachel, Balken, Käufer-Tabelle und im Filter der Kontakte", async () => {
-    const root = await open("page=Statistik&view=Integrationen"); await until(() => root.querySelectorAll(".pr-card").length > 0);
+    const root = await open("page=Statistik&view=Integrationen&period=last_30"); await until(() => root.querySelectorAll(".pr-card").length > 0);
     const card = root.querySelector<HTMLElement>(".pr-card")!; const counts = (await cardsNow())[0].counts; expect(counts.rejected).toBeGreaterThan(0);
     const tile = Array.from(card.querySelectorAll('section[aria-label="Zustellung"] .pr-tile')).map((node) => [node.querySelector("span")!.textContent, node.querySelector("strong")!.textContent, node.querySelector("small")?.textContent ?? ""])[1];
     expect(tile[0]).toBe("Vorab abgelehnt"); expect(tile[1]).toBe(String(counts.rejected)); expect(tile[2]).toContain("hatte der Partner schon");
@@ -55,7 +58,7 @@ describe("Version 378", () => {
   }, 40_000);
 
   it("Kontingent: Die Karte rechnet „noch nachschieben“ aus dem laufenden Zeitraum – nur Angenommene zählen, die Leiste oben zählt alle Kontingente zusammen", async () => {
-    const root = await open("page=Statistik&view=Integrationen"); await until(() => root.querySelectorAll(".pr-card").length > 0);
+    const root = await open("page=Statistik&view=Integrationen&period=last_30"); await until(() => root.querySelectorAll(".pr-card").length > 0);
     const cards = await cardsNow(); const first = cards[0]; const quota = first.quota!; expect(quota).toMatchObject({ amount: 25, period: "week", ...quotaWindow("week", berlinDay(new Date())) });
     expect(quota.sent).toBe(quota.accepted + quota.rejected + quota.pending); expect(quota.open).toBe(Math.max(0, 25 - quota.accepted)); expect(quota.open).toBeGreaterThan(0);
     const box = root.querySelector<HTMLElement>(".pr-card .pr-quota")!; expect(box.className).toContain("is-open");
@@ -72,7 +75,7 @@ describe("Version 378", () => {
   }, 40_000);
 
   it("Kontingent eintragen, ändern (je Tag, Woche, Monat) und entfernen – gespeichert am Partnerkonto", async () => {
-    const root = await open("page=Statistik&view=Integrationen"); await until(() => root.querySelectorAll(".pr-card").length > 0);
+    const root = await open("page=Statistik&view=Integrationen&period=last_30"); await until(() => root.querySelectorAll(".pr-card").length > 0);
     const cards = await cardsNow(); const index = cards.findIndex((item) => !item.quota); expect(index).toBeGreaterThanOrEqual(0); const accountId = cards[index].account.id;
     const card = () => root.querySelectorAll<HTMLElement>(".pr-card")[index];
     await click(button(card(), "Kontingent eintragen"), 400);

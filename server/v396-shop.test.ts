@@ -132,7 +132,7 @@ describe("Oberfläche, Rechte und Anbindung", () => {
   });
   it("„PrePing abgelehnt“ heißt „Vorab abgelehnt“ – mit Erklärung; Dashboard ohne Dubletten und Reklamationen", () => {
     const dashboard = read("../client/src/components/LiveDashboard.tsx");
-    expect(dashboard).toContain('label="Vorab abgelehnt" hint={PREPING_HINT}');
+    expect(dashboard).not.toContain('label="Vorab abgelehnt"'); expect(dashboard).toContain('{ key: "rejected", label: "Abgelehnt", name: "Vorab abgelehnt", hint: PREPING_HINT.replace(/^Vorab abgelehnt: /, "") }'); // seit v400 ohne eigene Kachel – „Vorab abgelehnt“ steht in der Bestellverteilung
     expect(dashboard).not.toContain('label="Dubletten"'); expect(dashboard).not.toContain('label="Reklamationen"');
     expect(dashboard).not.toContain("PrePing abgelehnt</");
     expect(read("../shared/partner-report.ts")).toContain('rejected: { label: "Vorab abgelehnt", tone: "bad" }');
@@ -140,9 +140,9 @@ describe("Oberfläche, Rechte und Anbindung", () => {
   });
   it("Dashboard und Karte: Zeitraum und Sparten in einer Zeile, Sparten mehrfach wählbar", () => {
     const dashboard = read("../client/src/components/LiveDashboard.tsx");
-    expect(dashboard).toContain('<section className="db-filterbar is-compact" aria-label="Filter">');
+    expect(dashboard).toContain('<section className="db-filterbar is-compact is-hero" aria-label="Filter">'); // seit v400 als schlanke Leiste mittig
     expect(dashboard).toContain("<CategoryMultiSelect categories={categories.data ?? []} value={pickedIds} onChange={setCategoryIds}");
-    expect(read("../client/src/components/LeadMap.tsx")).toContain('<div className="lead-map-controls db-filterbar is-compact">');
+    expect(read("../client/src/components/LeadMap.tsx")).not.toContain("lead-map-controls"); // seit v400 folgt die Karte der Leiste oben – keine eigenen Filter mehr
     expect(routers).toMatch(/orderDeliveryStatistics: leadopsProcedure\.input\(z\.object\(\{[^}]*categoryIds: z\.array/);
   });
   it("API-Fehler: Zeitraum wie bei Leads und Lead-Kategorie in einer Zeile", () => {

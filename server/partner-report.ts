@@ -8,15 +8,15 @@ import { and, eq, inArray, ne, or, isNull } from "drizzle-orm";
 import { deliveryEndpoints, integrationEvents, leadCategories, leads, memberships, partnerAccounts, partnerTransactions, users } from "../drizzle/schema";
 import { leadDisplayName } from "../shared/lead-fields";
 import { HEALTH_CHECK } from "../shared/api-errors";
-import { assembleReport, berlinBound, berlinDay, buildPartnerReport, endpointAccount, isDay, listPartnerContacts, quickRange, type ContactStatus, type RawAccount, type RawEndpoint, type ReportBasis, type ReportFilter, type ReportLead, type ReportTransaction, type QuotaPeriod } from "../shared/partner-report";
+import { assembleReport, berlinBound, berlinDay, buildPartnerReport, computePlatformMoney, endpointAccount, isDay, listPartnerContacts, quickRange, type ContactStatus, type RawAccount, type RawEndpoint, type ReportBasis, type ReportFilter, type ReportLead, type ReportTransaction, type QuotaPeriod } from "../shared/partner-report";
 import type { Db } from "./lead-pipeline";
 
-export type ReportQuery = { from?: string | null; to?: string | null; basis?: ReportBasis | null; categoryId?: number | null };
+export type ReportQuery = { from?: string | null; to?: string | null; basis?: ReportBasis | null; categoryId?: number | null; /** v400: mehrere Sparten (Leiste des Dashboards) */ categoryIds?: number[] | null };
 /** Zeitraum und Zeitbasis aus der Anfrage – ohne Angabe die letzten 30 Tage nach Zustelldatum; vertauschte Tage werden gedreht. */
 export function reportFilter(query: ReportQuery, now = new Date()): { filter: ReportFilter; from: string; to: string; today: string } {
   const today = berlinDay(now); const fallback = quickRange("last30", today);
   let from = isDay(query.from) ? query.from : fallback.from; let to = isDay(query.to) ? query.to : fallback.to; if (from > to) [from, to] = [to, from];
-  return { filter: { from: berlinBound(from), until: berlinBound(to, true), basis: query.basis ?? "delivery", categoryId: query.categoryId ?? null }, from, to, today };
+  return { filter: { from: berlinBound(from), until: berlinBound(to, true), basis: query.basis ?? "delivery", categoryId: query.categoryId ?? null, categoryIds: query.categoryIds?.length ? query.categoryIds : null }, from, to, today };
 }
 
 export { endpointAccount } from "../shared/partner-report";
@@ -48,6 +48,12 @@ async function loadReportRows(db: Db, tenantId: number) {
 export async function partnerReport(db: Db, tenantId: number, query: ReportQuery) {
   const range = reportFilter(query); const rows = await loadReportRows(db, tenantId);
   return { from: range.from, to: range.to, today: range.today, basis: range.filter.basis, categoryId: range.filter.categoryId ?? null, cards: buildPartnerReport({ ...rows, filter: range.filter, today: range.today }) };
+}
+
+/** v400: Geld der Plattformen im Zeitraum des Dashboards (Kachel „Umsatz aus Plattformen“) – aus denselben Zeilen wie die Plattformen-Seite. */
+export async function platformMoney(db: Db, tenantId: number, range: { from?: Date; until?: Date; categoryIds?: number[] | null }) {
+  const rows = await loadReportRows(db, tenantId);
+  return computePlatformMoney({ ...rows, from: range.from ?? new Date(0), until: range.until ?? new Date(), categoryIds: range.categoryIds ?? null });
 }
 
 /**

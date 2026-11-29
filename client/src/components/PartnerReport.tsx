@@ -24,7 +24,9 @@ function ago(value: Date | string | null): string {
   if (seconds < 60) return `vor ${seconds} Sek.`; const minutes = Math.round(seconds / 60); if (minutes < 60) return `vor ${minutes} Min.`;
   const hours = Math.round(minutes / 60); if (hours < 48) return `vor ${hours} Std.`; return `vor ${Math.round(hours / 24)} Tagen`;
 }
-type Query = { from: string; to: string; basis: ReportBasis; categoryId: number | null };
+type Query = { from: string; to: string; basis: ReportBasis; categoryId: number | null; /** v400: mehrere Sparten aus der Leiste des Dashboards */ categoryIds?: number[] | null };
+/** v400: Filter aus der Leiste des Dashboards (dieselbe für Übersicht und Plattformen) – Tage in deutscher Zeit (JJJJ-MM-TT). */
+export type ReportFilters = { from: string; to: string; basis: ReportBasis; categoryIds: number[] | null };
 function readQuery(): Partial<Query> {
   const params = new URLSearchParams(window.location.search); const basis = params.get("basis") as ReportBasis | null; const leadType = Number(params.get("leadType"));
   return { from: isDay(params.get("from")) ? params.get("from")! : undefined, to: isDay(params.get("to")) ? params.get("to")! : undefined, basis: REPORT_BASES.some((item) => item.key === basis) ? basis! : undefined, categoryId: Number.isInteger(leadType) && leadType > 0 ? leadType : undefined };
@@ -55,7 +57,7 @@ function Fold({ title, counter, children, onOpen }: { title: string; counter: nu
 function Contacts({ accountId, query }: { accountId: number; query: Query }) {
   const [status, setStatus] = useState<"all" | ContactStatus>("all"); const [typed, setTyped] = useState(""); const [search, setSearch] = useState(""); const [limit, setLimit] = useState(50);
   useEffect(() => { const timer = window.setTimeout(() => { setSearch(typed.trim()); setLimit(50); }, 300); return () => window.clearTimeout(timer); }, [typed]);
-  const list = trpc.leadops.partnerContacts.useQuery({ accountId, from: query.from, to: query.to, basis: query.basis, categoryId: query.categoryId, status, search: search || undefined, offset: 0, limit }, { retry: false, placeholderData: (previous) => previous });
+  const list = trpc.leadops.partnerContacts.useQuery({ accountId, from: query.from, to: query.to, basis: query.basis, categoryId: query.categoryId, categoryIds: query.categoryIds ?? undefined, status, search: search || undefined, offset: 0, limit }, { retry: false, placeholderData: (previous) => previous });
   const rows = list.data?.rows ?? []; const total = list.data?.total ?? 0;
   return <div className="pr-contacts">
     <div className="pr-contacts-tools"><select aria-label="Status" className="filter-select" value={status} onChange={(event) => { setStatus(event.target.value as "all" | ContactStatus); setLimit(50); }}>{CONTACT_FILTERS.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select>
@@ -164,13 +166,18 @@ function PartnerCard({ card, query, onSync, syncing }: { card: ReportCard; query
   </article>;
 }
 
-export default function PartnerReport() {
+/**
+ * `filters` (v400): Im Dashboard kommen Zeitraum, Sparten und „Zeitraum nach“ aus der gemeinsamen Leiste oben – dann zeigt die Auswertung
+ * keine eigenen Filter mehr (vorher doppelt: Sparte, Von/Bis, Schnellwahl). Ohne `filters` bringt sie ihre Filter wie bisher selbst mit.
+ */
+export default function PartnerReport({ filters }: { filters?: ReportFilters } = {}) {
   const utils = trpc.useUtils(); const today = berlinDay(new Date()); const standard = quickRange("last30", today);
-  const [query, setQuery] = useState<Query>(() => { const read = readQuery(); let from = read.from ?? standard.from; let to = read.to ?? standard.to; if (from > to) [from, to] = [to, from]; return { from, to, basis: read.basis ?? "delivery", categoryId: read.categoryId ?? null }; });
+  const [ownQuery, setQuery] = useState<Query>(() => { const read = readQuery(); let from = read.from ?? standard.from; let to = read.to ?? standard.to; if (from > to) [from, to] = [to, from]; return { from, to, basis: read.basis ?? "delivery", categoryId: read.categoryId ?? null }; });
+  const query: Query = filters ? { from: filters.from, to: filters.to, basis: filters.basis, categoryId: null, categoryIds: filters.categoryIds } : ownQuery;
   const [draft, setDraft] = useState({ from: query.from, to: query.to });
   const apply = (next: Partial<Query>) => { const merged = { ...query, ...next }; if (merged.from > merged.to) [merged.from, merged.to] = [merged.to, merged.from]; setQuery(merged); setDraft({ from: merged.from, to: merged.to }); writeQuery(merged, merged.from === standard.from && merged.to === standard.to); };
   const categories = trpc.leadops.listCategories.useQuery(undefined, { retry: false });
-  const report = trpc.leadops.partnerReport.useQuery({ from: query.from, to: query.to, basis: query.basis, categoryId: query.categoryId }, { retry: false, refetchInterval: 120_000, placeholderData: (previous) => previous });
+  const report = trpc.leadops.partnerReport.useQuery({ from: query.from, to: query.to, basis: query.basis, categoryId: query.categoryId, categoryIds: query.categoryIds ?? undefined }, { retry: false, refetchInterval: 120_000, placeholderData: (previous) => previous });
   const [syncingId, setSyncingId] = useState<number | null>(null);
   const sync = trpc.leadops.syncAroundhomeAccount.useMutation({ onSuccess: (result) => { toast.success(result.summary); utils.leadops.partnerReport.invalidate(); utils.leadops.partnerContacts.invalidate(); }, onError: (error) => toast.error(error.message), onSettled: () => setSyncingId(null) });
   const quick = activeQuickRange(query.from, query.to, today); const basis = REPORT_BASES.find((item) => item.key === query.basis)!;
@@ -180,7 +187,7 @@ export default function PartnerReport() {
   // Kontingente aller Konten zusammen: wie viel noch nachzuschieben ist (nur Konten, bei denen eins eingetragen ist)
   const quotas = cards.filter((card) => card.quota); const pushLeft = quotas.reduce((total, card) => total + card.quota!.open, 0);
   return <div className="fx-scope pr">
-    <section className="pr-filter" aria-label="Filter">
+    {!filters && <section className="pr-filter" aria-label="Filter">
       <div className="pr-filter-row">
         <label>Sparte<select className="filter-select" value={query.categoryId ?? ""} onChange={(event) => apply({ categoryId: Number(event.target.value) || null })}><option value="">Alle Sparten</option>{sorted.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label>
         <label>Von<input type="date" className="pr-date" value={draft.from} max={draft.to || undefined} onChange={(event) => setDraft({ ...draft, from: event.target.value })} /></label>
@@ -189,13 +196,13 @@ export default function PartnerReport() {
         <label className="pr-basis">Zeitraum nach<select className="filter-select" value={query.basis} onChange={(event) => apply({ basis: event.target.value as ReportBasis })}>{REPORT_BASES.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select></label>
       </div>
       <div className="pr-quick" role="group" aria-label="Schnellwahl"><CalendarRange aria-hidden="true" />{QUICK_RANGES.map((item) => <button key={item.key} type="button" aria-pressed={quick === item.key} className={quick === item.key ? "is-on" : ""} onClick={() => apply(quickRange(item.key, today))}>{item.label}</button>)}</div>
-    </section>
+    </section>}
     {basis.note && <p className="pr-basis-note"><Info aria-hidden="true" /><span><b>{basis.label}:</b> {basis.note}</span></p>}
     {report.isLoading ? <div className="pr-skeleton" aria-label="Wird geladen"><i /><i /><i /></div> : report.error ? <p className="pr-note is-bad">{report.error.message}</p> : !cards.length ? <section className="pr-empty"><Cable aria-hidden="true" /><h3>Noch keine Integration</h3><p>Sobald ein Käufer eine Schnittstelle hat, steht hier von selbst, was aus den gelieferten Leads wurde. Du richtest sie beim Käufer ein: Kunden → Käufer öffnen → Reiter „Integration“.</p><a className="flux-button pr-empty-link" href="/?page=Kunden">Zu den Benutzern</a></section> : <>
-      <section className={`pr-rail ${quotas.length ? "has-quota" : ""}`} aria-label="Alle Integrationen zusammen">
-        <div className="pr-stat"><span><Cable aria-hidden="true" /> Integrationen</span><strong>{count(cards.length)}</strong><small>{longDay(query.from)} – {longDay(query.to)}</small></div>
+      <section className={`pr-rail ${quotas.length ? "has-quota" : ""}`} aria-label="Alle Plattformen zusammen">
+        <div className="pr-stat"><span><Cable aria-hidden="true" /> Plattformen</span><strong>{count(cards.length)}</strong><small>{query.from < "2000-01-01" ? `bis ${longDay(query.to)}` : query.from === query.to ? longDay(query.from) : `${longDay(query.from)} – ${longDay(query.to)}`}</small></div>
         <div className="pr-stat"><span><Send aria-hidden="true" /> Geliefert</span><strong>{count(sum.delivered)}</strong><small>an alle zusammen</small></div>
-        <div className="pr-stat is-good"><span><BadgeCheck aria-hidden="true" /> Anerkannt</span><strong>{count(sum.confirmed)} <em>{share(sum.confirmed, sum.delivered)}</em></strong><small>{sum.open ? `${count(sum.open)} noch offen` : "Gesamtquote aller Integrationen"}</small></div>
+        <div className="pr-stat is-good"><span><BadgeCheck aria-hidden="true" /> Anerkannt</span><strong>{count(sum.confirmed)} <em>{share(sum.confirmed, sum.delivered)}</em></strong><small>{sum.open ? `${count(sum.open)} noch offen` : "Gesamtquote aller Plattformen"}</small></div>
         <div className="pr-stat"><span><Wallet aria-hidden="true" /> Provision</span><strong>{euro(sum.commission)}</strong><small>{sum.confirmed ? `Ø ${euro(sum.matched / sum.confirmed)} je anerkanntem Lead` : "noch keine anerkannten Leads"}</small></div>
         {quotas.length > 0 && <div className={`pr-stat is-push ${pushLeft ? "is-open" : "is-good"}`}><span><PackagePlus aria-hidden="true" /> Noch nachschieben</span><strong>{count(pushLeft)}</strong><small>{pushLeft ? `für ${quotas.filter((card) => card.quota!.open > 0).length} von ${quotas.length} ${quotas.length === 1 ? "Kontingent" : "Kontingenten"} – laufender Zeitraum` : `${quotas.length === 1 ? "das Kontingent ist" : `alle ${quotas.length} Kontingente sind`} erfüllt`}</small></div>}
       </section>

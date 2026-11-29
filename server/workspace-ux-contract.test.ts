@@ -172,7 +172,7 @@ describe("Tanesco Leads UX-Verträge", () => {
 
   it("Statistik zeigt nur noch Integrationen (seit v375) – keine Reiter für Käufer, Lieferanten, Bestellungen, Lieferketten", () => {
     const source = component("StatisticsWorkspace.tsx");
-    expect(source).toContain("<PartnerReport />");
+    expect(source).toContain("<PartnerReport filters={filters} />"); // seit v400 mit den Filtern der Leiste oben im Dashboard
     expect(source).not.toContain("const views"); expect(source).not.toContain("status-tabs"); expect(source).not.toContain("-Perspektive");
     const shell = component("FluxoraWorkspace.tsx");
     expect(shell).toContain('{ label: "ORGANISATION", pages: ["Kunden", "Team", "Kooperationen"] }'); // seit v392: „Benutzer“ geteilt in Kunden und Team, „Teams“ entfällt // Menüpunkt „Integrationen“ gibt es nicht mehr

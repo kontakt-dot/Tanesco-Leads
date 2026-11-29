@@ -131,9 +131,13 @@ describe("Version 396 – Produkte, Lead-Shop und Filter", () => {
   it("Dashboard: Zeitraum und Sparten als schlanke Auswahl in einer Zeile – mehrere Sparten zugleich, sofort geladen; oben nur Ausgeliefert, Umsatz und Vorab abgelehnt (mit Erklärung)", async () => {
     const root = await open("page=Dashboard", 2500); await until(() => Boolean(root.querySelector(".db-filterbar.is-compact")));
     const bar = root.querySelector<HTMLElement>(".db-filterbar")!; expect(bar.querySelectorAll("select")).toHaveLength(1); expect(bar.querySelector(".cms-trigger")).toBeTruthy(); expect(bar.querySelectorAll(".segment-tab, .dashboard-segments")).toHaveLength(0);
-    expect(Array.from(bar.querySelector<HTMLSelectElement>('select[aria-label="Dashboard-Zeitraum"]')!.options).map((option) => option.textContent)).toEqual(["Heute", "Diese Woche", "Letzte Woche", "Letzte 2 Wochen", "Dieser Monat", "Gesamt", "Erstellt ab …", "Erstellt vor …", "Eigener Zeitraum …"]);
-    expect(texts(root, ".db-rail .db-stat-label")).toEqual(["Ausgelieferte Leads", "Umsatz Leads", "Vorab abgelehnt"]);
-    expect(root.querySelector(".db-rail .db-stat:last-child")!.getAttribute("title")).toMatch(/^Vorab abgelehnt: Bevor ein Lead rausgeht, wird der Käufer kurz gefragt/);
+    expect(Array.from(bar.querySelector<HTMLSelectElement>('select[aria-label="Dashboard-Zeitraum"]')!.options).map((option) => option.textContent)).toEqual(["Heute", "Gestern", "Letzte 7 Tage", "Letzte 30 Tage", "Diese Woche", "Letzte Woche", "Letzte 2 Wochen", "Dieser Monat", "Letzter Monat", "Gesamt", "Erstellt ab …", "Erstellt vor …", "Eigener Zeitraum …"] /* seit v400 dieselbe Auswahl wie bei den Plattformen, in Gruppen */);
+    expect(texts(root, ".db-rail .db-stat-label")).toEqual(["Ausgelieferte Leads", "Umsatz aus Firmenkunden", "Umsatz aus Plattformen"]); // seit v400 Umsatz in zwei Kacheln, „Vorab abgelehnt“ nur noch in der Bestellverteilung
+    await type(bar.querySelector('select[aria-label="Dashboard-Zeitraum"]'), "all", 1200); await until(() => root.querySelectorAll("#dashboard-bestellverteilung thead th").length > 0);
+    const rejectedHead = Array.from(root.querySelectorAll<HTMLElement>("#dashboard-bestellverteilung thead th")).find((th) => clean(th.textContent) === "Abgelehnt")!;
+    await click(rejectedHead.querySelector(".info-tip-trigger"), 400); // seit v400 erklärt sich die Spalte per Klick auf ⓘ
+    expect(clean(document.querySelector('[data-slot="popover-content"].info-tip')?.textContent)).toMatch(/^Vorab abgelehnt\s*Bevor ein Lead rausgeht, wird der Käufer kurz gefragt/);
+    await click(rejectedHead.querySelector(".info-tip-trigger"), 300);
     expect(clean(root.querySelector(".db-rail")?.textContent)).not.toContain("PrePing");
     // Gesamt, dann zwei Sparten – es lädt sofort, ohne „Anwenden“
     await type(bar.querySelector('select[aria-label="Dashboard-Zeitraum"]'), "all", 1200);
@@ -150,7 +154,7 @@ describe("Version 396 – Produkte, Lead-Shop und Filter", () => {
     // „Alle Sparten“ hebt die Auswahl auf
     await click(root.querySelector(".cms-pop .cms-option.is-all"), 1200); expect(bar.querySelector(".cms-trigger")!.getAttribute("aria-label")).toBe("Sparten wählen: Alle Sparten");
     // Bestellverteilung: „Lieferweg“ statt „Weg“ (seit v399 zusammen mit dem Lieferanten in einer Spalte)
-    expect(texts(root, "#dashboard-bestellverteilung th")).toContain("Lieferant · Lieferweg");
+    expect(texts(root, "#dashboard-bestellverteilung th")).toContain("Lieferant"); // seit v400 kurz – Lieferweg und Erklärung beim ⓘ
   }, 45_000);
 
   it("Leads: Sparten (mehrere), Käufer und Lieferant stehen in der ersten Zeile – „Filter“ zeigt nur, was oben nicht steht, dazu Preis von/bis", async () => {

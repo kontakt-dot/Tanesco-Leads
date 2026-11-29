@@ -54,7 +54,7 @@ describe("Seiten des Chat-Builds", () => {
       const page = new URLSearchParams(route).get("page") ?? "Dashboard";
       const expectedHeading: Record<string, RegExp> = { Benutzer: /^Kunden$/, Teams: /^Team$/, Kunden: /^Kunden$/, Team: /^Team$/, // seit v392: alte Links „Benutzer“ und „Teams“ landen auf Kunden bzw. Team
         Tags: /Tags/, Leads: /Leads|Lead/, Lieferkette: /Lieferkette/, Bestellungen: /^Bestellung$/, Produkte: /^Produkte$/, // seit v396: Menüpunkt und Überschrift „Bestellung“
-        Statistik: /Integrationen/, Reklamationen: /Reklamationen/, Automatisierung: /Automatisierung/ };
+        Statistik: /Plattformen/, Reklamationen: /Reklamationen/, Automatisierung: /Automatisierung/ };
       const heading = view.container.querySelector("h1")?.textContent ?? "";
       if (page === "Statistik") expect(view.container.querySelector("#dashboard-statistik"), `Statistik-Abschnitt im Dashboard bei ${route}`).not.toBeNull(); // Statistik ist ein Abschnitt des Dashboards
       else if (expectedHeading[page] && !route.includes("&")) expect(heading, `Überschrift bei ${route}`).toMatch(expectedHeading[page]); // Unterseiten (z. B. eine Kette) tragen eigene Titel

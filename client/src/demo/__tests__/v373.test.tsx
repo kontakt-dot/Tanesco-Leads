@@ -5,12 +5,16 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import DemoApp from "../App.demo";
 import { localDemoLink } from "../link";
 import { callProcedure, resetStore } from "../backend";
-import { berlinDay, euro, quickRange, share, type ReportCard } from "../../../../shared/partner-report";
+import { berlinDay, euro, share, type ReportCard } from "../../../../shared/partner-report";
+import { dashboardRange } from "@/lib/dashboardPeriod";
 
 /**
  * Version 373 – Statistik „Integrationen“: je Partnerkonto eine Karte mit zwei Blöcken Kennzahlen (Zustellung, Bewertung durch den Partner),
- * Käufer-Tabelle und Bereichen zum Aufklappen; Filter (Sparte, Zeitraum, Zeitbasis, Schnellwahl) stehen in der Adresse.
+ * Käufer-Tabelle und Bereichen zum Aufklappen. Seit v400 kommen Zeitraum, Sparten und „Zeitraum nach“ aus der Leiste des Dashboards (dieselbe wie
+ * in der Übersicht) – die Tests öffnen die Seite mit „Letzte 30 Tage“, wie die Auswertung früher von selbst.
  */
+/** Die Tage, die das Dashboard bei „Letzte 30 Tage“ an die Auswertung gibt (deutsche Zeit). */
+const last30 = () => { const range = dashboardRange("last_30", "", ""); return { from: berlinDay(range.from), to: berlinDay(range.until) }; };
 function mount() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const client = trpc.createClient({ links: [localDemoLink()] });
@@ -20,15 +24,17 @@ async function settle(ms: number) { await act(async () => { await new Promise((r
 async function until(check: () => boolean, tries = 40) { for (let index = 0; index < tries && !check(); index += 1) await settle(150); }
 const click = async (node: Element | null | undefined, wait = 600) => { expect(node).toBeTruthy(); await act(async () => { fireEvent.click(node!); }); await settle(wait); };
 const open = async (query: string, wait = 2800) => { window.history.replaceState(null, "", `/?${query}`); const view = mount(); await settle(wait); return view.container; };
-const reportNow = async (input: Record<string, unknown> = {}) => (await callProcedure("leadops.partnerReport", input) as { cards: ReportCard[]; from: string; to: string }).cards;
+const reportNow = async (input: Record<string, unknown> = {}) => (await callProcedure("leadops.partnerReport", { ...last30(), ...input }) as { cards: ReportCard[]; from: string; to: string }).cards;
+const clean = (value: string | null | undefined) => (value ?? "").replace(/[\u00a0\u202f]/g, " ").replace(/\s+/g, " ").trim();
 const tiles = (card: Element, block: string) => Array.from(card.querySelectorAll(`section[aria-label="${block}"] .pr-tile`)).map((node) => [node.querySelector("span")!.textContent, node.querySelector("strong")!.textContent, node.querySelector("small")?.textContent ?? ""]);
 
 describe("Version 373", () => {
-  beforeEach(() => { cleanup(); resetStore(); });
+  // seit v400 merkt sich das Dashboard Zeitraum und Sparten – jeder Test fängt ohne gemerkte Wahl an
+  beforeEach(() => { cleanup(); resetStore(); try { localStorage.removeItem("tanesco.dashboard-categories"); localStorage.removeItem("tanesco.dashboard-period"); } catch { /* egal */ } });
   afterEach(() => { cleanup(); resetStore(); });
 
   it("Integrationen: je Konto acht Kennzahlen mit Quoten nach Formel, Balken, Käufer-Tabelle – Konto ohne Zugang und selbst meldender Partner haben ihren eigenen Kopf", async () => {
-    const root = await open("page=Statistik&view=Integrationen"); await until(() => root.querySelectorAll(".pr-card").length > 0);
+    const root = await open("page=Statistik&view=Integrationen&period=last_30"); await until(() => root.querySelectorAll(".pr-card").length > 0);
     const cards = await reportNow(); const dom = Array.from(root.querySelectorAll<HTMLElement>(".pr-card")); expect(dom.map((node) => node.querySelector("h3")!.textContent)).toEqual(["Aroundhome (Account 1)", "Aroundhome (D2D Account)", "WattFox", "Leadnodes", "Nordlicht Energie"]); // seit v383 am Ende: der Käufer mit eigener Schnittstelle aus dem Speicher der Vorschau
     const c = cards[0].counts; expect(c.delivered).toBeGreaterThan(20); expect(c.rejected + c.accepted + c.pending).toBe(c.delivered); expect(c.rated).toBe(c.open + c.confirmed + c.cancelled); expect(c.silent).toBe(c.accepted - c.rated);
     expect(tiles(dom[0], "Zustellung")).toEqual([["Geliefert", String(c.delivered), ""], ["Vorab abgelehnt", String(c.rejected), `${share(c.rejected, c.delivered)} · hatte der Partner schon – sofort beim Senden abgelehnt (meist Dublette)`], ["Angenommen", String(c.accepted), `${share(c.accepted, c.delivered)} der gelieferten`], ["Gesamtquote", share(c.confirmed, c.delivered), `${c.confirmed} anerkannt von ${c.delivered} gelieferten${c.open ? ` · ${c.open} noch offen` : ""}`]]);
@@ -47,26 +53,27 @@ describe("Version 373", () => {
     const sum = cards.reduce((total, card) => total + card.counts.delivered, 0); expect(root.querySelectorAll(".pr-rail .pr-stat strong")[1].textContent).toBe(String(sum));
   }, 40_000);
 
-  it("Filter stehen in der Adresse: Schnellwahl, Zeitbasis mit Erklärung, Sparte – „Anwenden“ erst nach einer Änderung", async () => {
-    const root = await open("page=Statistik&view=Integrationen"); await until(() => root.querySelectorAll(".pr-card").length > 0);
-    const today = berlinDay(new Date()); const quick = (label: string) => Array.from(root.querySelectorAll<HTMLButtonElement>(".pr-quick button")).find((node) => node.textContent === label)!; const params = () => new URLSearchParams(window.location.search);
-    expect(Array.from(root.querySelectorAll(".pr-quick button")).map((node) => node.textContent)).toEqual(["Heute", "Gestern", "Letzte 7 Tage", "Letzte 30 Tage", "Diese Woche", "Letzte Woche", "Dieser Monat", "Letzter Monat", "Maximal"]);
-    expect(quick("Letzte 30 Tage").getAttribute("aria-pressed")).toBe("true"); expect(params().get("from")).toBeNull(); expect(root.querySelector(".pr-basis-note")).toBeNull();
-    const applyButton = () => Array.from(root.querySelectorAll<HTMLButtonElement>(".pr-filter button")).find((node) => node.textContent === "Anwenden")!; expect(applyButton().disabled).toBe(true);
-    await click(quick("Letzte 7 Tage")); const week = quickRange("last7", today); expect(params().get("from")).toBe(week.from); expect(params().get("to")).toBe(week.to); expect(quick("Letzte 7 Tage").className).toContain("is-on");
-    const seven = await reportNow({ from: week.from, to: week.to }); await until(() => root.querySelector(".pr-card .pr-tile strong")!.textContent === String(seven[0].counts.delivered)); expect(root.querySelector(".pr-card .pr-tile strong")!.textContent).toBe(String(seven[0].counts.delivered));
-    // Zeitbasis: Bearbeitungsdatum – Erklärung erscheint, Offen ist 0
-    const basis = root.querySelector<HTMLSelectElement>(".pr-basis select")!; await act(async () => { fireEvent.change(basis, { target: { value: "processed" } }); }); await settle(700);
+  it("Filter kommen aus der Leiste oben (seit v400, wie in der Übersicht): Zeitraum, „Zeitraum nach“ mit Erklärung, Sparten – keine eigenen Filter mehr", async () => {
+    const root = await open("page=Statistik&view=Integrationen&period=last_30"); await until(() => root.querySelectorAll(".pr-card").length > 0);
+    const bar = root.querySelector<HTMLElement>(".db-filterbar.is-hero")!; const params = () => new URLSearchParams(window.location.search); const first = () => root.querySelector(".pr-card .pr-tile strong")!.textContent;
+    expect(root.querySelector(".pr-filter")).toBeNull(); expect(root.querySelector(".pr-quick")).toBeNull(); expect(root.querySelector(".pr-basis-note")).toBeNull();
+    expect(bar.querySelectorAll("select")).toHaveLength(2); expect(clean(bar.querySelector(".db-seg-basis .db-seg-text b")?.textContent)).toBe("Zustelldatum");
+    // Zeitraum: „Letzte 7 Tage“ – die Karten rechnen mit genau diesen Tagen
+    await act(async () => { fireEvent.change(bar.querySelector('select[aria-label="Dashboard-Zeitraum"]')!, { target: { value: "last_7" } }); }); await settle(700); expect(params().get("period")).toBe("last_7");
+    const range = dashboardRange("last_7", "", ""); const week = { from: berlinDay(range.from), to: berlinDay(range.until) };
+    const seven = await reportNow(week); await until(() => first() === String(seven[0].counts.delivered)); expect(first()).toBe(String(seven[0].counts.delivered));
+    expect(clean(root.querySelectorAll(".pr-rail .pr-stat small")[0]?.textContent)).toBe(`${week.from.split("-").reverse().join(".")} – ${week.to.split("-").reverse().join(".")}`);
+    // „Zeitraum nach“: Bearbeitungsdatum – Erklärung erscheint, Offen ist 0, die Wahl steht in der Adresse
+    await act(async () => { fireEvent.change(bar.querySelector('select[aria-label="Zeitraum nach"]')!, { target: { value: "processed" } }); }); await settle(700);
     expect(params().get("basis")).toBe("processed"); expect(root.querySelector(".pr-basis-note")!.textContent).toContain("Bearbeitungsdatum:"); expect(tiles(root.querySelector(".pr-card")!, "Bewertung durch den Partner")[0][1]).toBe("0");
-    // Von ändern → „Anwenden“ wird frei und übernimmt
-    const from = root.querySelector<HTMLInputElement>('.pr-filter input[type="date"]')!; await act(async () => { fireEvent.change(from, { target: { value: "2026-01-01" } }); }); await settle(100); expect(applyButton().disabled).toBe(false); await click(applyButton()); expect(params().get("from")).toBe("2026-01-01"); expect(applyButton().disabled).toBe(true);
-    // Sparte
-    const sparte = root.querySelector<HTMLSelectElement>(".pr-filter select")!; expect(sparte.options[0].textContent).toBe("Alle Sparten"); const names = Array.from(sparte.options).slice(1).map((option) => option.textContent!); expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b, "de")));
-    await act(async () => { fireEvent.change(sparte, { target: { value: sparte.options[1].value } }); }); await settle(600); expect(params().get("leadType")).toBe(sparte.options[1].value);
+    // Sparten (mehrere möglich): die Karten zählen nur Leads dieser Sparten
+    await click(bar.querySelector(".db-seg-cats .cms-trigger"), 300); const option = root.querySelector<HTMLButtonElement>(".cms-pop .cms-option:not(.is-all)")!; const name = clean(option.querySelector(".cms-name")?.textContent); await click(option, 900);
+    const picked = (await callProcedure("leadops.listCategories", undefined) as Array<{ id: number; name: string }>).find((category) => name.endsWith(category.name))!;
+    const narrowed = await reportNow({ ...week, basis: "processed", categoryIds: [picked.id] }); await until(() => first() === String(narrowed[0].counts.delivered)); expect(first()).toBe(String(narrowed[0].counts.delivered));
   }, 40_000);
 
   it("Aufklappen: Kontakte laden erst dann – Statusfilter, Suche und Zähler; Stornogründe ergeben die Kachel „Storniert“; D2D nach Vertriebler und Tag", async () => {
-    const root = await open("page=Statistik&view=Integrationen"); await until(() => root.querySelectorAll(".pr-card").length > 0); const cards = await reportNow();
+    const root = await open("page=Statistik&view=Integrationen&period=last_30"); await until(() => root.querySelectorAll(".pr-card").length > 0); const cards = await reportNow();
     const card = root.querySelector<HTMLElement>(".pr-card")!; const fold = (scope: Element, title: string) => Array.from(scope.querySelectorAll<HTMLDetailsElement>(".pr-fold")).find((node) => node.querySelector("summary span")!.textContent === title)!;
     expect(Array.from(card.querySelectorAll(".pr-fold summary")).map((node) => `${node.querySelector("span")!.textContent} ${node.querySelector("em")!.textContent}`)).toEqual([`Sparten beim Partner ${cards[0].counts.rated}`, `Kampagnen (wie auf der Gutschrift) ${cards[0].counts.confirmed}`, `Kontakte ${cards[0].counts.delivered}`, `Stornogründe ${cards[0].counts.cancelled}`]);
     const contacts = fold(card, "Kontakte"); expect(contacts.querySelector(".pr-contacts")).toBeNull();

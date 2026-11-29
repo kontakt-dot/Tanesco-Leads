@@ -17,6 +17,7 @@ function mount() {
   return render(<trpc.Provider client={client} queryClient={queryClient}><QueryClientProvider client={queryClient}><DemoApp /></QueryClientProvider></trpc.Provider>);
 }
 async function settle(ms: number) { await act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); }); }
+async function until(check: () => boolean, tries = 40) { for (let index = 0; index < tries && !check(); index += 1) await settle(150); }
 const click = async (node: Element | null | undefined, wait = 600) => { expect(node).toBeTruthy(); await act(async () => { fireEvent.click(node!); }); await settle(wait); };
 const open = async (query: string, wait = 2800) => { window.history.replaceState(null, "", `/?${query}`); const view = mount(); await settle(wait); return view.container; };
 
@@ -27,13 +28,16 @@ describe("Version 372", () => {
   it("Dashboard: Leiste mit Kennzahlen (seit v396 drei: Ausgeliefert, Umsatz, Vorab abgelehnt) – Zahl, Balken und eine Zeile, die sie einordnet; die Zahlen stimmen mit der Statistik überein", async () => {
     const root = await open("page=Dashboard&period=all");
     const stats = Array.from(root.querySelectorAll<HTMLElement>(".db-rail .db-stat"));
-    expect(stats.map((node) => node.querySelector(".db-stat-label")!.textContent)).toEqual(["Ausgelieferte Leads", "Umsatz Leads", "Vorab abgelehnt"]); // seit v396 ohne Dubletten und Reklamationen
+    await until(() => !/–/.test(stats[1].querySelector("strong")!.textContent ?? "–"));
+    expect(stats.map((node) => node.querySelector(".db-stat-label")!.textContent)).toEqual(["Ausgelieferte Leads", "Umsatz aus Firmenkunden", "Umsatz aus Plattformen"]); // seit v396 ohne Dubletten und Reklamationen, seit v400 Umsatz in zwei Kacheln und ohne „Vorab abgelehnt“ (steht in der Bestellverteilung)
     const range = dashboardRange("all", "", ""); const data = await callProcedure("leadops.statistics", { from: range.from, until: range.until }) as { delivered: number; revenue: number };
+    const split = await callProcedure("leadops.revenueSplit", { from: range.from, until: range.until }) as { companies: number; companyLeads: number; platforms: number };
     const number = (node: Element) => Number(node.querySelector("strong")!.textContent!.replace(/\./g, "").replace(/[^\d,]/g, "").replace(",", "."));
-    expect(number(stats[0])).toBe(data.delivered); expect(number(stats[1])).toBeCloseTo(data.revenue, 2);
+    expect(number(stats[0])).toBe(data.delivered); expect(number(stats[1])).toBeCloseTo(split.companies, 2); expect(number(stats[2])).toBeCloseTo(split.platforms, 2);
+    expect(split.companies).toBeLessThanOrEqual(data.revenue); // Lead-Preise an Plattformen zählen bei den Firmenkunden nicht mit
     expect(stats[0].querySelector("small")!.textContent).toBe("im gesamten Zeitraum"); expect(stats[0].querySelectorAll(".db-spark i")).toHaveLength(24);
-    if (data.delivered) expect(stats[1].querySelector("small")!.textContent).toMatch(/^Ø [\d.,]+\s€ je Lead$/);
-    expect(stats[2].querySelector("small")!.textContent).toMatch(/% der angebotenen Leads$|^nichts angeboten$/); expect(stats[2].getAttribute("title")).toMatch(/^Vorab abgelehnt: /);
+    if (split.companyLeads) expect(stats[1].querySelector("small")!.textContent).toMatch(/^Ø [\d.,]+\s€ je Lead · [\d.]+ Leads?$/);
+    expect(stats[2].querySelector(".info-tip-trigger")!.getAttribute("aria-label")).toBe("Erklärung: Umsatz aus Plattformen"); // seit v400 Erklärung per Klick auf ⓘ
     expect(root.querySelector(".metric-grid")).toBeNull(); // die fünf einzelnen Karten gibt es nicht mehr
     // ein Zeitraum mit Tagen: Schnitt am Tag (seit v396 als Auswahlfeld)
     await act(async () => { fireEvent.change(root.querySelector('select[aria-label="Dashboard-Zeitraum"]')!, { target: { value: "last_two_weeks" } }); }); await settle(1200);

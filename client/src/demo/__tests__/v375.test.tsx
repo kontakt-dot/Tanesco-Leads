@@ -37,8 +37,8 @@ describe("Version 375", () => {
     expect(root.querySelector("#dashboard-statistik .pr")).toBeTruthy(); expect(root.querySelectorAll(".pr-card").length).toBeGreaterThan(0);
     expect(root.querySelector("#dashboard-statistik .status-tabs")).toBeNull(); expect(root.querySelector(".pr-views")).toBeNull();
     expect(root.textContent).not.toContain("Käufer, Lieferanten und Bestellungen im Vergleich"); expect(root.textContent).not.toContain("-Perspektive");
-    expect(root.querySelector(".page-intro h1")!.textContent).toBe("Integrationen"); expect(root.querySelector(".page-intro .eyebrow")!.textContent).toContain("PARTNER-PLATTFORMEN"); // seit v377 heißt der Reiter „Integrationen“ (vorher „Statistik“)
-    expect(Array.from(root.querySelectorAll(".dashboard-tabs button")).map((node) => node.textContent?.trim())).toEqual(["Übersicht", "Integrationen"]);
+    expect(root.querySelector(".page-intro h1")!.textContent).toBe("Plattformen"); expect(root.querySelector(".page-intro .eyebrow")!.textContent).toContain("PARTNER-PLATTFORMEN"); // seit v377 heißt der Reiter „Integrationen“ (vorher „Statistik“), seit v400 „Plattformen“
+    expect(Array.from(root.querySelectorAll(".dashboard-tabs button")).map((node) => node.textContent?.trim())).toEqual(["Übersicht", "Plattformen"]); // seit v400 „Plattformen“
     expect(root.querySelector(".page-intro p")!.textContent).toContain("bei deinen Partnern");
     // alte Adresse mit „view“ (Lesezeichen): dieselbe Seite
     cleanup(); const old = await open("page=Statistik&view=Käufer"); await until(() => old.querySelectorAll(".pr-card").length > 0); expect(old.querySelectorAll(".pr-card").length).toBeGreaterThan(0); expect(old.querySelector(".status-tabs")).toBeNull();

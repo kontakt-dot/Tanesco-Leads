@@ -150,8 +150,8 @@ describe("Version 377", () => {
 
   it("Dashboard: Der zweite Reiter heißt „Integrationen“; beim Zeitraum gibt es „Erstellt ab“ und „Erstellt vor“ – die Zahlen folgen (seit v396 als Auswahlfeld, der Tag gleich daneben)", async () => {
     const root = await open("page=Dashboard&period=all", 3000);
-    expect(texts(root, ".dashboard-tabs button")).toEqual(["Übersicht", "Integrationen"]);
-    const select = () => root.querySelector<HTMLSelectElement>('select[aria-label="Dashboard-Zeitraum"]')!; expect(Array.from(select().options).map((node) => node.textContent)).toEqual(["Heute", "Diese Woche", "Letzte Woche", "Letzte 2 Wochen", "Dieser Monat", "Gesamt", "Erstellt ab …", "Erstellt vor …", "Eigener Zeitraum …"]);
+    expect(texts(root, ".dashboard-tabs button")).toEqual(["Übersicht", "Plattformen"]); // seit v400 „Plattformen“
+    const select = () => root.querySelector<HTMLSelectElement>('select[aria-label="Dashboard-Zeitraum"]')!; expect(Array.from(select().options).map((node) => node.textContent)).toEqual(["Heute", "Gestern", "Letzte 7 Tage", "Letzte 30 Tage", "Diese Woche", "Letzte Woche", "Letzte 2 Wochen", "Dieser Monat", "Letzter Monat", "Gesamt", "Erstellt ab …", "Erstellt vor …", "Eigener Zeitraum …"] /* seit v400 dieselbe Auswahl wie bei den Plattformen, in Gruppen */);
     const delivered = () => root.querySelector(".db-rail .db-stat strong")!.textContent; const note = () => root.querySelector<HTMLElement>(".db-filterbar .db-range")!;
     const count = async (range: { from: Date; until: Date }) => ((await callProcedure("leadops.statistics", { from: range.from, until: range.until })) as { delivered: number }).delivered;
     const total = await count(dashboardRange("all", "", "")); await until(() => delivered() === total.toLocaleString("de-DE")); expect(delivered()).toBe(total.toLocaleString("de-DE"));
@@ -176,7 +176,7 @@ describe("Version 377", () => {
     // ohne Tag: Hinweis statt Zahlen
     await change(panel().querySelector('input[aria-label="Dashboard: erstellt vor Tag"]'), "", 600); expect(note().classList.contains("is-invalid")).toBe(true); expect(note().textContent).toBe("Bitte Tag wählen");
     // der Reiter „Integrationen“ zeigt die Partnerkonten unter eigener Überschrift
-    await click(root.querySelectorAll(".dashboard-tabs button")[1], 1500); await until(() => root.querySelectorAll(".pr-card").length > 0); expect(root.querySelector(".page-intro h1")!.textContent).toBe("Integrationen"); expect(new URLSearchParams(window.location.search).get("page")).toBe("Statistik");
+    await click(root.querySelectorAll(".dashboard-tabs button")[1], 1500); await until(() => root.querySelectorAll(".pr-card").length > 0); expect(root.querySelector(".page-intro h1")!.textContent).toBe("Plattformen"); expect(new URLSearchParams(window.location.search).get("page")).toBe("Statistik");
   }, 90_000);
 
   it("Gespräch: „Lead öffnen“ öffnet wirklich die Lead-Seite (vorher landete der Klick nur auf der Liste)", async () => {
