@@ -212,7 +212,7 @@ export function registerPublicApiRoutes(app: Express) {
   // über eine Kopie bei uns (höchstens einen Tag): Nur so lässt sich in der Aufnahme vor- und zurückspulen (sendFile beantwortet Teil-Abrufe).
   app.get("/api/aufnahmen/:callId", async (req: Request, res: Response) => {
     let tenantId = 0; let db: Awaited<ReturnType<typeof getDb>> = null;
-    try { const user = await authenticateRequest(req); const context = await ensureTenantForUser(user.id); db = await getDb(); if (!context || !db) return res.status(403).send("Kein Zugriff."); tenantId = context.tenant.id; }
+    try { const user = await authenticateRequest(req); const context = await ensureTenantForUser(user.id); db = await getDb(); if (!context || !db) return res.status(403).send("Kein Zugriff."); /* v398: Aufnahmen nur für interne Zugänge – nie für Käufer oder Lieferanten */ if (context.membership.partnerType === "käufer" || context.membership.partnerType === "lieferant") return res.status(403).send("Kein Zugriff."); tenantId = context.tenant.id; }
     catch { return res.status(403).send("Bitte anmelden."); }
     try {
       const found = await recordingForPlayback(db!, tenantId, Number(req.params.callId)); if (!found) return res.status(404).send("Zu diesem Gespräch liegt keine Aufnahme vor.");

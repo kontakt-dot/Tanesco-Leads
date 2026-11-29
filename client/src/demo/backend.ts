@@ -24,7 +24,7 @@ import { missingDefaultReasons } from "../../../shared/default-reasons";
 const ORDER_STATION_LOCKED_TEXT = "Station 1 kommt aus der Bestellung. Käufer und Preis änderst du in der Bestellung – löschen oder verschieben lässt sie sich hier nicht.";
 import { deliversByItself, emptyLeadCounts, leadsOverview, overviewHints, PULSE_LIMIT, type LeadStatusKey, type OverviewHint } from "../../../shared/lead-overview";
 import { leadExportTable } from "../../../shared/lead-export";
-import { callAnswerList, cleanFieldValues, extraMetaFields, fieldOptions, fieldsFromTranscript, fieldsToRead, isPlaceholder, realText, tidySalutation, type LeadFieldDef } from "../../../shared/lead-fields";
+import { callAnswerList, cleanFieldValues, conversationFieldKeys, extraMetaFields, fieldOptions, fieldsFromTranscript, fieldsToRead, isPlaceholder, realText, tidySalutation, type LeadFieldDef } from "../../../shared/lead-fields";
 import { matchesCallSearch } from "../../../shared/call-search";
 import { aliasesOf, aliasKey, aliasProblem, learnAliases, mergeAliases, readAliases, resolveAlias, sameSpelling, tidyAgentName, type AgentAlias, type AliasPair } from "../../../shared/agent-alias";
 import { isJunkAgentName } from "../../../shared/agent-names";
@@ -46,7 +46,7 @@ import { buildLeadAuditLog } from "../../../server/lead-audit-assembly";
 import { computeDashboardKpis, makeCsv } from "../../../server/leadops";
 import { offerStatusAfterApprovedClaim } from "../../../server/marketplace";
 import { evaluateOrderEligibility, orderBlocks } from "../../../server/order-eligibility";
-import { PLACEHOLDERS, buildEndpointBody, endpointNeeds, evaluateResponseRules, leadTemplateValues, selectEndpoints } from "../../../server/outbound-templates";
+import { PLACEHOLDERS, buildEndpointBody, endpointNeeds, evaluateResponseRules, leadFilterValues, leadTemplateValues, selectEndpoints } from "../../../server/outbound-templates";
 import { isTestAddress, isWattfoxTemplate, wattfoxTestLeads } from "../../../shared/wattfox";
 import { assembleReport, berlinBound, berlinDay as partnerDay, buildPartnerReport, guessProvider, isDay, listPartnerContacts, quickRange, type QuotaPeriod, type ReportAccount, type ReportBasis } from "../../../shared/partner-report";
 import { samplePartnerData } from "./partner-sample";
@@ -1458,8 +1458,9 @@ function retryDeliveriesNow(rows: Row[], allowRepeat?: boolean) {
 function handOverToBuyerEndpoints(buyerUserId: number, lead: Row) {
   const membership = T().memberships.find((row) => row.userId === buyerUserId); if (!membership) return null;
   const category = T().leadCategories.find((row) => row.id === lead.categoryId);
-  const values = leadTemplateValues(lead as any, category ? { name: category.name, shortcode: category.shortcode } : null);
-  const targets = selectEndpoints(T().deliveryEndpoints.filter((row) => row.membershipId === membership.id && row.categoryId === lead.categoryId) as any[], lead.supplierId ?? null, values);
+  const templateCategory = category ? { name: category.name, shortcode: category.shortcode, conversationKeys: conversationFieldKeys(T().categoryFields.filter((row) => row.categoryId === lead.categoryId) as unknown as Array<{ fieldKey: string; label: string }>) } : null; // v398: Felder mit Gesprächs-Namen gehen nie mit
+  const values = leadTemplateValues(lead as any, templateCategory);
+  const targets = selectEndpoints(T().deliveryEndpoints.filter((row) => row.membershipId === membership.id && row.categoryId === lead.categoryId) as any[], lead.supplierId ?? null, leadFilterValues(lead as any, templateCategory)); // v398: Filter prüfen alle Felder, gesendet wird ohne Gesprächsdaten
   if (!targets.length) return null;
   const settings = memberSettings(membership.id); const results: Array<{ status: number; body: string; ok: boolean; url: string }> = [];
   // Wie ein echter Empfänger: falsche E-Mail-Adresse oder Rufnummer wird mit dem Namen des Feldes abgelehnt – so lässt sich „Korrigieren und noch einmal ausliefern“ ausprobieren

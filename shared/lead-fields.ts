@@ -82,10 +82,42 @@ export const isTechnicalMeta = (key: string): boolean => TECHNICAL.has(key);
 
 /** Reine Merker der Software über ihre eigene Arbeit – sie gehen nie an einen Käufer oder Partner mit (auch nicht als „weitere Felder“). */
 const NEVER_SENT = new Set(["apiErrorsDismissedAt", "callFieldsAt", "callFieldsTries", "callFieldsCallId"]);
-/** Zusatzfelder eines Leads für die Übergabe nach außen: alles wie bisher, nur ohne die Merker der Software. */
-export function outboundMeta(metadata: unknown): Record<string, unknown> {
+
+/*
+ * Gesprächsdaten (v398) – gehen nie nach außen: nicht an Käufer (Wattfox, Aroundhome, Shop-Käufer), nicht an Lieferanten oder Partner,
+ * weder bei der Auslieferung noch über Vorlagen, Exporte, Webhooks oder Integrationen. Dazu zählen Aufnahme-Links, Abschrift, Kurzfassung,
+ * Bewertung und Entscheidung der KI, Agent, Ergebnis und Notiz im Dialer. Erkannt wird am Namen des Feldes UND am Wert (ein Link auf eine
+ * Aufnahme geht auch dann nicht mit, wenn das Feld einen ganz anderen Namen hat). Intern bleibt alles sichtbar.
+ */
+const CONVERSATION_KEYS = new Set(["callScore", "callVerdict", "callDecision", "callRecordId", "callExtractedAt", "callFieldsAt", "callFieldsTries", "callFieldsCallId", "dialerResult", "dialerNote", "dialerCallbackAt", "dialerContactId"]);
+/** Feldnamen der Software in camelCase („callScore“, „dialerNote“) – nur mit Großbuchstaben danach, damit z. B. „callback“ nicht mitgemeint ist. */
+const CONVERSATION_CAMEL = /^(call|dialer|agent|transcript|recording)[A-Z0-9_]/;
+const CONVERSATION_NAME = /record|aufzeich|aufnahme|mitschnitt|sprachauf|sprachnachricht|(^|[^a-z])voice|audio|transkri|transcri|abschrift|gespr(ä|ae)ch|telefonat|call[\s_-]*(id|score|verdict|decision|summary|notes?|result|qa|rating|analysis|record)|dialer|disposition|agent|telefonist|callcenter|bewertung|analyse|analysis|zusammenfassung|kurzfassung|summary|sentiment|stimmung/i;
+/** Ein Link auf eine Aufnahme (Dialer, Voicefile, Audiodatei). */
+const CONVERSATION_LINK = /https?:\/\/\S*(ondialer|voicefile|recording|aufnahme|aufzeichnung|mitschnitt|\/records?\/|\/audio\/|\.(mp3|wav|ogg|oga|m4a|aac|webm|opus|flac|wma|amr)(\?|#|$|\s|"))/i;
+/** Wörter, in denen ein Gesprächswort nur zufällig steckt („Kontaktaufnahme“, „Zustimmung“, „Agentur“) – sie bleiben normale Lead-Felder. */
+const NOT_CONVERSATION = /kontaktaufnahme|(zu|ab|be|ein|über|ueber)stimmung|agentur/gi;
+/** Ist dieses Zusatzfeld ein Teil des Gesprächs (Name)? Gilt genauso für den Namen eines Feldes der Lead-Kategorie („Notiz vom Telefonat“). */
+export const isConversationKey = (key: string): boolean => typeof key === "string" && (CONVERSATION_KEYS.has(key) || CONVERSATION_CAMEL.test(key) || CONVERSATION_NAME.test(key.replace(NOT_CONVERSATION, " ")));
+/** Steckt im Wert ein Link auf eine Aufnahme (auch in einer Liste oder einem Objekt)? */
+export function isConversationValue(value: unknown): boolean {
+  if (typeof value === "string") return CONVERSATION_LINK.test(value);
+  if (value && typeof value === "object") { try { return CONVERSATION_LINK.test(JSON.stringify(value)); } catch { return false; } }
+  return false;
+}
+/** Felder einer Lead-Kategorie, die nach Gespräch klingen – am Schlüssel ODER am Namen (z. B. „Notiz vom Telefonat“ mit dem Schlüssel „notiz2“). */
+export function conversationFieldKeys(fields: Iterable<{ fieldKey: string; label?: string | null }>): string[] {
+  const out: string[] = []; for (const field of Array.from(fields)) if (field && typeof field.fieldKey === "string" && (isConversationKey(field.fieldKey) || isConversationKey(field.label ?? ""))) out.push(field.fieldKey); return out;
+}
+/** Zusatzfelder ohne jede Gesprächsangabe – für alles, was ein Käufer, Lieferant oder Partner zu sehen bekommt. `alsoHidden`: Felder der Kategorie mit Gesprächs-Namen. */
+export function withoutConversation(metadata: unknown, alsoHidden: Iterable<string> = []): Record<string, unknown> {
   if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return {};
-  return Object.fromEntries(Object.entries(metadata as Record<string, unknown>).filter(([key]) => !NEVER_SENT.has(key)));
+  const hidden = new Set(Array.from(alsoHidden));
+  return Object.fromEntries(Object.entries(metadata as Record<string, unknown>).filter(([key, value]) => !hidden.has(key) && !isConversationKey(key) && !isConversationValue(value)));
+}
+/** Zusatzfelder eines Leads für die Übergabe nach außen: ohne die Merker der Software und ohne Gesprächsdaten (v398). */
+export function outboundMeta(metadata: unknown, alsoHidden: Iterable<string> = []): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(withoutConversation(metadata, alsoHidden)).filter(([key]) => !NEVER_SENT.has(key)));
 }
 
 const META_LABELS: Record<string, string> = { street: "Straße", company: "Firma", anrede: "Anrede", salutation: "Anrede", dialerResult: "Ergebnis im Dialer", dialerNote: "Notiz im Dialer", dialerCallbackAt: "Rückruf laut Dialer", utm_source: "Quelle (Anzeige)", utm_campaign: "Kampagne (Anzeige)", utm_medium: "Medium (Anzeige)" };

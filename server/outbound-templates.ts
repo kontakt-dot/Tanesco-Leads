@@ -2,7 +2,7 @@
  * Reine Template-, Filter- und Mapping-Logik der ausgehenden API-Calls – ohne Node-/Datenbankabhängigkeiten,
  * damit Server und Browser-Demo dieselben Regeln nutzen.
  */
-import { leadSalutation, outboundMeta, realText } from "../shared/lead-fields";
+import { isConversationKey, leadSalutation, outboundMeta, realText } from "../shared/lead-fields";
 import { isWattfoxTemplate, wattfoxLeadId, wattfoxOrigin, wattfoxPayload, wattfoxTemplateOptions } from "../shared/wattfox";
 import { internationalPhone, nationalPhone, repairedPhone } from "../shared/phone";
 import { normalizePostcode } from "../shared/postcode";
@@ -21,14 +21,35 @@ export const PLACEHOLDERS = ["lead_id", "lead_number", "salutation", "first_name
 
 /* ------------------------------------------------------------------ Vorlagen */
 
-export function leadTemplateValues(lead: TemplateLead, category?: { name: string; shortcode: string } | null, extra: Record<string, unknown> = {}) {
-  const custom = outboundMeta(lead.metadata); // ohne die Merker der Software (z. B. „API-Fehler abgehakt am …“)
+/** Zurückgehaltene Felder (v398): nicht aufzählbar, damit sie nie im Body landen – Platzhalter dafür werden leer eingesetzt. */
+const WITHHELD = Symbol("zurückgehalten");
+/** Kategorie des Leads bei der Übergabe; `conversationKeys`: Felder der Kategorie mit Gesprächs-Namen – sie gehen nie mit (v398). */
+export type TemplateCategory = { name: string; shortcode: string; conversationKeys?: readonly string[] };
+export function leadTemplateValues(lead: TemplateLead, category?: TemplateCategory | null, extra: Record<string, unknown> = {}) {
+  const custom = outboundMeta(lead.metadata, category?.conversationKeys ?? []); // ohne die Merker der Software (z. B. „API-Fehler abgehakt am …“) und ohne Gesprächsdaten (v398)
   const street = String(custom.street ?? custom.strasse ?? "");
   const match = /^(.*?)[\s,]*(\d+[a-zA-Z]?(?:[-/]\d+[a-zA-Z]?)?)\s*$/.exec(street);
   const values: Record<string, unknown> = { lead_id: lead.publicId, lead_number: lead.id, salutation: leadSalutation(custom) ?? realText(custom.salutation, 20) ?? realText(custom.anrede, 20) ?? "", /* v386: erkannte Anrede aus „salutation“ ODER „anrede“ – ein leerer Wert im ersten Feld verdeckt die echte Anrede nicht mehr */ first_name: lead.firstName ?? "", last_name: lead.lastName ?? "", email: lead.email ?? "", phone: repairedPhone(lead.phone, lead.country) /* v390: nie „49…“ ohne Plus – kaputte Formen werden „+49…“ */, phone_e164: internationalPhone(lead.phone, lead.country) ?? "", phone_national: nationalPhone(lead.phone, lead.country) ?? "", street, street_name: match ? match[1].trim() : street, house_number: match ? match[2] : "", postal_code: normalizePostcode(lead.postcode, lead.country) ?? "", city: lead.city ?? "", country_code: lead.country ?? "DE", lead_type: category?.name ?? "", lead_type_shortcode: category?.shortcode ?? "", date: new Date(lead.createdAt).toISOString(), ...extra };
   for (const [key, value] of Object.entries(custom)) values[`custom_data.${key}`] = value;
+  const raw = lead.metadata && typeof lead.metadata === "object" && !Array.isArray(lead.metadata) ? Object.keys(lead.metadata as Record<string, unknown>) : [];
+  Object.defineProperty(values, WITHHELD, { value: new Set(raw.filter((key) => !(key in custom)).map((key) => `custom_data.${key}`)), enumerable: false });
   return values;
 }
+
+/**
+ * Werte zum PRÜFEN der Feldfilter einer Schnittstelle (v398): wie leadTemplateValues, dazu die Felder, die nie mitgehen (z. B. „nur Leads
+ * mit Aufnahme“ oder „Entscheidung = freigegeben“). Diese Werte entscheiden nur, OB ein Lead an die Schnittstelle geht – gesendet werden
+ * immer die Werte aus leadTemplateValues, also ohne Gesprächsdaten.
+ */
+export function leadFilterValues(lead: TemplateLead, category?: TemplateCategory | null, extra: Record<string, unknown> = {}) {
+  const values = leadTemplateValues(lead, category, extra);
+  const raw = lead.metadata && typeof lead.metadata === "object" && !Array.isArray(lead.metadata) ? lead.metadata as Record<string, unknown> : {};
+  for (const [key, value] of Object.entries(raw)) if (!(`custom_data.${key}` in values)) values[`custom_data.${key}`] = value;
+  return values;
+}
+
+/** Platzhalter für ein Gesprächsfeld („{{custom_data.recording}}“, „{{custom_data.callScore}}“) – wird immer leer eingesetzt (v398). */
+const isConversationPlaceholder = (key: string) => isConversationKey(key.startsWith("custom_data.") ? key.slice("custom_data.".length) : key);
 
 const jsonEscape = (value: unknown) => JSON.stringify(value === undefined || value === null ? "" : typeof value === "object" ? JSON.stringify(value) : String(value)).slice(1, -1);
 
@@ -41,8 +62,9 @@ export function applyValueMappings(values: Record<string, unknown>, valueMapping
 }
 
 export function renderTemplate(template: string, values: Record<string, unknown>, valueMappings: ValueMapping[] = []) {
-  const mapped = applyValueMappings(values, valueMappings);
-  return template.replace(/\{\{\s*([a-zA-Z0-9_.]+)\s*\}\}/g, (whole, key: string) => (key in mapped ? jsonEscape(mapped[key]) : whole));
+  const mapped = applyValueMappings(values, valueMappings); const withheld = (values as Record<symbol, Set<string> | undefined>)[WITHHELD];
+  const conversationPlaceholder = (key: string) => withheld?.has(key) || isConversationPlaceholder(key);
+  return template.replace(/\{\{\s*([a-zA-Z0-9_.]+)\s*\}\}/g, (whole, key: string) => (key in mapped ? jsonEscape(mapped[key]) : conversationPlaceholder(key) ? "" : whole));
 }
 
 /** Baut den Request-Body: gerendertes Template (JSON) + automatische Felder lead_id/lead_number, sofern nicht abgeschaltet. */
@@ -71,10 +93,10 @@ export type NeedEndpoint = Pick<EndpointLike, "enabled" | "bodyTemplate" | "omit
  */
 export function endpointNeeds(lead: TemplateLead & { categoryId: number; supplierId?: number | null }, endpoints: NeedEndpoint[], category?: { name: string; shortcode: string } | null, options: { campaignRules?: LeadCampaignRules | null } = {}): Array<{ buyer: string; missing: string[] }> {
   const relevant = endpoints.filter((endpoint) => endpoint.enabled && endpoint.categoryId === lead.categoryId && isWattfoxTemplate(endpoint.bodyTemplate)); if (!relevant.length) return [];
-  const values = leadTemplateValues(lead, category); const out: Array<{ buyer: string; missing: string[] }> = [];
+  const values = leadTemplateValues(lead, category); const filterValues = leadFilterValues(lead, category); const out: Array<{ buyer: string; missing: string[] }> = [];
   for (const endpoint of relevant) {
     if (options.campaignRules && campaignDeliverySkip(options.campaignRules, endpoint.buyerUserId ?? null)) continue;
-    if (!matchesSourceFilter(endpoint, lead.supplierId ?? null) || !matchesFieldFilters(endpoint.fieldFilters as FieldFilter[] | null, values)) continue;
+    if (!matchesSourceFilter(endpoint, lead.supplierId ?? null) || !matchesFieldFilters(endpoint.fieldFilters as FieldFilter[] | null, filterValues)) continue;
     const missing = buildEndpointBody(endpoint, values).missing ?? [];
     if (missing.length && !out.some((need) => need.buyer === endpoint.buyerName)) out.push({ buyer: endpoint.buyerName, missing });
   }

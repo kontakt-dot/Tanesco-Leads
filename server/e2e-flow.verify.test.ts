@@ -419,7 +419,8 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const viewerId = (await db.select({ id: users.id }).from(users).where(eq(users.name, "Nur Lesen")))[0].id;
     const viewer = appRouter.createCaller({ user: { id: viewerId } } as never);
     await viewer.leadops.acceptInvitation({ token: viewerInvite.token });
-    expect((await viewer.leadops.listLeadsPaged({ page: 1, pageSize: 10 })).total).toBe(0); // Lieferanten-Partner ohne zugeordnetes Lieferantenprofil sieht keine Leads
+    await expect(viewer.leadops.listLeadsPaged({ page: 1, pageSize: 10 })).rejects.toThrow("internen Zugängen vorbehalten"); // v398: Partner nutzen nur den Kundenbereich
+    expect(await viewer.leadops.customerLeads({})).toEqual([]); // Lieferanten-Partner ohne zugeordnetes Lieferantenprofil sieht keine Leads
     await expect(viewer.leadops.deleteLeads({ publicIds: [S.leadC], reason: "nicht erlaubt" })).rejects.toThrow("darf diese Aktion nicht ausführen");
     await expect(viewer.leadops.importLead({ categoryId: S.wp.id, firstName: "Nein" })).rejects.toThrow("darf diese Aktion nicht ausführen");
     S.viewerId = viewerId; S.viewerMembershipId = (await db.select().from(memberships).where(and(eq(memberships.tenantId, S.tenantId), eq(memberships.userId, viewerId))))[0].id;
@@ -547,15 +548,13 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
 
   it("11. Datensicht für Partner: Käufer sehen nur ihre gelieferten Leads, Lieferanten nur eigene; UI-Restriktionen", async () => {
     // Käufer (invitee, Bestellung S.orderId)
-    const buyerView = await invitee.leadops.listLeadsPaged({ page: 1, pageSize: 100 });
-    const buyerIds = buyerView.rows.map((r) => r.publicId);
+    // v398: Partner sehen ihre Leads nur im Kundenbereich – die internen Ansichten (Leadliste, Dashboard, Lead-Log, Export, Reklamationsliste) sind gesperrt
+    const buyerIds = (await invitee.leadops.customerLeads({})).map((r) => r.publicId);
     expect(buyerIds).toEqual(expect.arrayContaining([S.leadA, S.leadB, S.leadD]));
     expect(buyerIds).not.toContain(S.leadC); expect(buyerIds).not.toContain(S.leadE);
-    expect(buyerView.total).toBe(buyerIds.length);
-    expect((await invitee.leadops.dashboard()).leads.every((l) => buyerIds.includes(l.publicId))).toBe(true);
-    expect(await invitee.leadops.getLeadAuditLog({ publicId: S.leadC })).toEqual([]); // fremder Lead ist unsichtbar
-    expect((await invitee.leadops.exportLeadsCsv({}))).not.toContain(S.leadC);
-    expect((await invitee.leadops.listClaims({})).every((c) => buyerIds.includes(c.leadPublicId!))).toBe(true);
+    expect((await invitee.leadops.customerDashboard()).recent.every((l) => buyerIds.includes(l.publicId))).toBe(true);
+    for (const blocked of [() => invitee.leadops.listLeadsPaged({ page: 1, pageSize: 100 }), () => invitee.leadops.dashboard(), () => invitee.leadops.getLeadAuditLog({ publicId: S.leadA }), () => invitee.leadops.exportLeadsCsv({}), () => invitee.leadops.listClaims({})]) await expect(blocked()).rejects.toThrow("internen Zugängen vorbehalten");
+    expect((await invitee.leadops.customerClaims()).every((c) => buyerIds.includes(c.leadPublicId))).toBe(true);
     await expect(invitee.leadops.importLead({ categoryId: S.wp.id, firstName: "Nein" })).rejects.toThrow("steht Käufer-Zugängen nicht zur Verfügung");
     const claim = await invitee.leadops.createClaim({ leadId: (await leadRow(S.leadD)).id, reason: "Nicht erreichbar" });
     expect(claim.claimId).toBeGreaterThan(0);
@@ -564,7 +563,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     // UI-Restriktionen: nur Reklamationen und Support
     const memberSettings = { membershipId: S.membership.id, emailNotifications: true, paymentMode: "standard" as const, deliveryPaused: false, claimRefundMode: "standard" as const, prepaidBalance: 0, individualLeadCommission: null, disabledCategoryIds: [] };
     await owner.leadops.updateMemberOperationalSettings({ ...memberSettings, uiRestricted: true });
-    await expect(invitee.leadops.exportLeadsCsv({})).rejects.toThrow("eingeschränkt");
+    await expect(invitee.leadops.cancelShopOrder({ id: 999999 })).rejects.toThrow("eingeschränkt"); // v398: Export ist ohnehin gesperrt – geprüft an einer erlaubten Aktion
     expect((await invitee.leadops.createTicket({ subject: "Frage zur Lieferung", requesterName: "Partner Solar GmbH" })).ticketNumber).toMatch(/^SUP-/);
     await owner.leadops.updateMemberOperationalSettings({ ...memberSettings, uiRestricted: false });
 
@@ -581,8 +580,9 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const supplierUser = appRouter.createCaller({ user: { id: S.viewerId } } as never);
     const own = await supplierUser.leadops.importLead({ categoryId: S.wp.id, firstName: "Eigener", lastName: "Lead", supplierId: S.supplierId, metadata: { heizungsart: "Strom" } }); // fremde supplierId wird durch das eigene Profil ersetzt
     expect((await leadRow(own.publicId)).supplierId).toBe(supplier.id);
-    const supplierView = await supplierUser.leadops.listLeadsPaged({ page: 1, pageSize: 100 });
-    expect(supplierView.rows.map((r) => r.publicId)).toEqual([own.publicId]);
+    // v398: Lieferanten-Zugänge sehen ihre Leads nur im eigenen Bereich – die interne Leadliste ist gesperrt
+    await expect(supplierUser.leadops.listLeadsPaged({ page: 1, pageSize: 100 })).rejects.toThrow("internen Zugängen vorbehalten");
+    expect((await supplierUser.leadops.customerLeads({})).map((r) => r.publicId)).toEqual([own.publicId]);
     await expect(supplierUser.leadops.deliverLead({ publicId: own.publicId })).rejects.toThrow("steht Lieferanten-Zugängen nicht zur Verfügung");
   });
 
@@ -1221,7 +1221,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect((await owner.leadops.getOrderWorkspace({ orderId: order.orderId })).order.deliveredCount).toBe(1);
     // Käufer sieht seinen Lead, aber nicht die Callcenter-Bereiche
     const buyer = appRouter.createCaller({ user: { id: detail.user.id } } as never);
-    expect((await buyer.leadops.listLeadsPaged({ page: 1, pageSize: 20 })).rows.some((item) => item.publicId === lead.publicId)).toBe(true);
+    await expect(buyer.leadops.listLeadsPaged({ page: 1, pageSize: 20 })).rejects.toThrow("internen Zugängen vorbehalten"); // v398: nur der Kundenbereich (customerLeads)
     await expect(buyer.leadops.listRawBatches()).rejects.toThrow("vorbehalten");
     // Kundenbereich („MEIN BEREICH“): Zugang, sichtbare Seiten laut Tab „Ansicht“, Kennzahlen, eigene Leads/Bestellungen/Anbindung
     const access = await buyer.leadops.customerAccess();
@@ -1234,15 +1234,14 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect((await buyer.leadops.customerLeads({})).map((item) => item.publicId)).toEqual([lead.publicId]);
     expect((await buyer.leadops.customerOrders()).map((item) => [item.orderNumber, item.deliveredCount])).toEqual([[order.orderNumber, 1]]);
     expect((await buyer.leadops.customerEndpoints()).endpoints.map((item) => item.url)).toEqual(["https://kundin-crm.example/api/leads"]);
-    await expect(buyer.leadops.customerLeads({})).resolves.toBeTruthy(); await expect(buyer.leadops.chainOverview({ range: "heute" })).resolves.toBeTruthy(); // Abfragen bleiben erlaubt, Admin-Akten nicht
+    await expect(buyer.leadops.customerLeads({})).resolves.toBeTruthy(); await expect(buyer.leadops.chainOverview({ range: "heute" })).rejects.toThrow("internen Zugängen vorbehalten"); // v398: nur die Abfragen des Kundenbereichs
     await expect(buyer.leadops.getMemberDetail({ membershipId })).rejects.toThrow("vorbehalten");
     // Lead-Seite: alle relevanten Informationen auf einen Blick (auch für den Käufer selbst, eingeschränkt auf seine Leads)
     const page = await owner.leadops.getLeadDetail({ publicId: lead.publicId });
     expect(page).toMatchObject({ publicId: lead.publicId, status: "zugewiesen", category: { name: S.pv.name }, internal: true });
     expect(page.category).toHaveProperty("color"); // v367: Kreis und Kopf der Lead-Seite in der Farbe der Kategorie
     expect(page.deliveries[0]).toMatchObject({ buyerName: "Kundin Solar GmbH", unitPrice: "39.00", result: "angenommen" }); expect(page.deliveries[0].orderNumber).toBe(order.orderNumber);
-    const seenByBuyer = await buyer.leadops.getLeadDetail({ publicId: lead.publicId });
-    expect(seenByBuyer.publicId).toBe(lead.publicId); expect(seenByBuyer.internal).toBe(false); // v367: Einkauf, Verkauf und Marge nur intern
+    await expect(buyer.leadops.getLeadDetail({ publicId: lead.publicId })).rejects.toThrow("internen Zugängen vorbehalten"); // v398: die Lead-Seite ist intern (Felder, Lead-Log, Gesprächsdaten)
     // E-Mail-Automatik: Willkommensmail sofort (ohne SMTP simuliert), Erinnerungen geplant; nach Anmeldung werden fällige Erinnerungen übersprungen
     const mails = await owner.leadops.emailOverview({});
     const mine = mails.events.filter((event) => event.membershipId === membershipId);
@@ -6037,8 +6036,8 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       now = await overview(); expect(now).toMatchObject({ deliveredToday: before.deliveredToday + 1, deliveredWeek: before.deliveredWeek + 1 }); expect(now.valueWeek).toBeCloseTo(before.valueWeek + 27.5, 2);
 
       // (h) Ein Käufer sieht nur die Zahlen seiner eigenen Leads – keine Preise, keine Hinweise, nichts über Reklamationen anderer
-      const partner = await buyer.leadops.leadsOverview();
-      expect(partner).toMatchObject({ total: 2, delivered: 2, ready: 0, valueWeek: 0, deliveredToday: 0, deliveredWeek: 0, claimsOpen: 0, oldestReadyAt: null, hints: [] }); expect(partner.status).toMatchObject({ zugewiesen: 2, genehmigt: 0 }); expect(partner.days).toHaveLength(14); expect(partner.today).toBe(2);
+      await expect(buyer.leadops.leadsOverview()).rejects.toThrow("internen Zugängen vorbehalten"); // v398: Käufer sehen ihre Zahlen nur im Kundenbereich
+      expect((await buyer.leadops.customerDashboard()).kpis.leadsTotal).toBeGreaterThanOrEqual(2);
     } finally {
       if (ruleId) await owner.leadops.updateAutomationRule({ id: ruleId, status: "pausiert" });
       if (chainId) await owner.leadops.deleteDeliveryChain({ chainId });
@@ -6626,7 +6625,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const start = outbound.length;
     expect(await owner.leadops.sendWattfoxTestLeads({ membershipId, id: endpoint.id })).toMatchObject({ sent: 3, ok: 3, total: 3 });
     const pv = outbound.slice(start).find((call) => call.url === WATTFOX.leadsUrl && (call.body as { productId?: number }).productId === 2)!.body as { stromverbrauch?: unknown; notes?: string };
-    expect(pv.stromverbrauch).toBe(5000); expect(String(pv.notes)).toContain("Stromverbrauch laut Gespräch: 4.000 - 6.000 kWh");
+    expect(pv.stromverbrauch).toBe(5000); expect(String(pv.notes)).toContain("Stromverbrauch laut Kunde: 4.000 - 6.000 kWh");
     // (b) gespeichert: Benutzername lesbar, Passwort verdeckt; unverändert speichern behält beides
     const listed = async () => (await owner.leadops.getMemberIntegration({ membershipId })).endpoints.find((row) => row.id === endpoint.id)!;
     expect((await listed()).auth?.credentials).toEqual([{ name: "user", value: "testfirma" }, { name: "pass", value: "••••••••" }]);
@@ -7086,7 +7085,8 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       // (a) die Liste nennt Käufer und Preis der reklamierten Lieferung – auch bei der zweiten Reklamation desselben Leads; Käufer-Zugänge sehen beides nicht
       const all = await owner.leadops.listClaims({ categoryId: cat.id }); expect(all.map((row) => row.id).sort((x, y) => x - y)).toEqual([cA, cB, cC, cD, cE, cF1, cF2].sort((x, y) => x - y));
       expect(all.every((row) => row.buyerName === erster && row.unitPrice === "40.00")).toBe(true);
-      const partnerRows = await invitee.leadops.listClaims({}); expect(partnerRows.length).toBeGreaterThan(0); expect(partnerRows.every((row) => row.buyerName === null && row.unitPrice === null)).toBe(true);
+      const partnerRows = await invitee.leadops.customerClaims(); expect(partnerRows.length).toBeGreaterThan(0); expect(partnerRows.every((row) => !("buyerName" in row) && !("unitPrice" in row))).toBe(true); // v398: Partner sehen Reklamationen nur im Kundenbereich
+      await expect(invitee.leadops.listClaims({})).rejects.toThrow("internen Zugängen vorbehalten");
       // (b) einzeln ablehnen: die Lieferung gilt wieder als angenommen, der Lead hat seinen Status von vorher – beides steht im Lead-Log
       expect(await owner.leadops.resolveClaim({ claimId: cB, status: "abgelehnt" })).toEqual({ success: true, reinjected: false });
       expect((await rowsOf(b.id)).map((row) => [row.result, row.claimId])).toEqual([["angenommen", null]]); expect(await statusOf(b.id)).toBe("zugewiesen");
@@ -7782,6 +7782,64 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await db.delete(shopTable).where(eq(shopTable.membershipId, buyer.membershipId));
       const productIds = (await db.select({ id: productsTable.id }).from(productsTable).where(and(eq(productsTable.tenantId, tenantId), inArray(productsTable.categoryId, [cat, catMonthly])))).map((row) => row.id);
       if (productIds.length) { await db.delete(productBuyersTable).where(inArray(productBuyersTable.productId, productIds)); await db.delete(productsTable).where(inArray(productsTable.id, productIds)); }
+      await owner.leadops.updateMembership({ membershipId: buyer.membershipId, status: "deaktiviert" } as never).catch(() => undefined);
+    }
+  }, 120000);
+  it("v398. Gesprächsdaten gehen nie nach außen: Auslieferung ohne Aufnahme-Link, Bewertung, Agent und Dialer-Notiz – weder im Standard-Body noch über Platzhalter; Feldfilter dürfen sie prüfen; Käufer- und Lieferanten-Zugänge kommen nur an den Kundenbereich", async () => {
+    const tenantId = S.tenantId as number; const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase();
+    const cat = (await owner.leadops.createCategory({ shortcode: `S8A${tag}`, name: `V398 Solar ${stamp}`, defaultLeadPrice: "40.00" })).id!;
+    await owner.leadops.addCategoryField({ categoryId: cat, label: "Notiz vom Telefonat", fieldKey: "notiz2", fieldType: "text" }); // neutraler Schlüssel, Gesprächs-Name
+    const created = await owner.leadops.createMember({ firstName: "Klaus", lastName: "Käufer", company: `V398 Dachwerk ${stamp}`, email: `v398-kaeufer-${stamp}@kunde.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
+    const buyer = { membershipId: created.membershipId, userId: (await owner.leadops.getMemberDetail({ membershipId: created.membershipId })).user.id };
+    const buyerCaller = appRouter.createCaller({ user: { id: buyer.userId } } as never);
+    const endpoint = (url: string, bodyTemplate: string, fieldFilters: Array<{ field: string; op: "gleich" | "enthaelt"; value: string }> = []) => owner.leadops.saveDeliveryEndpoint({ membershipId: buyer.membershipId, categoryId: cat, enabled: true, method: "POST", url, sourceFilterMode: "alle", sourceSupplierIds: [], fieldFilters, headers: [], authEnabled: false, auth: null, bodyTemplate, omitAutoFields: false, rotate: false, valueMappings: [] });
+    const plainUrl = `https://v398-standard-${stamp}.example/api/leads`; const templateUrl = `https://v398-vorlage-${stamp}.example/api/leads`;
+    await endpoint(plainUrl, "", [{ field: "custom_data.callDecision", op: "gleich", value: "freigegeben" }]); // Standard-Body, nur freigegebene Gespräche (Filter auf ein Gesprächsfeld)
+    await endpoint(templateUrl, JSON.stringify({ name: "{{first_name}} {{last_name}}", dach: "{{custom_data.dachneigung}}", aufnahme: "{{custom_data.recording}}", datei: "{{custom_data.pv_record_file}}", link: "{{custom_data.datei_link}}", punkte: "{{custom_data.callScore}}", agent: "{{custom_data.agent}}", notiz: "{{custom_data.dialerNote}}", bemerkung: "{{custom_data.notiz2}}", erreichbar: "{{custom_data.erreichbarkeit}}" }));
+    const conversation = { recording: "https://leadshome.ondialer.com/rec/v398-abc", pv_record_file: "https://download.voicefile.de/f/v398.wav", datei_link: "https://cdn.example.org/files/v398-call.mp3", callScore: 87, callVerdict: "verkaufbar", callDecision: "freigegeben", callRecordId: 987654, dialerNote: "Will das Angebot bis Freitag", dialerResult: "Termin vereinbart", agent: "Agent Alpha", "Gesprächsnotiz": "Kunde wirkt sehr interessiert", transcript_summary: "Kurzfassung des Telefonats", notiz2: "Agent meint: wirkt unsicher" };
+    let seq = 0;
+    const makeLead = async (meta: Record<string, unknown>) => { seq += 1; const inserted = await db.insert(leads).values({ tenantId, publicId: `S8${tag}${seq}`, categoryId: cat, kind: "verkauf", firstName: "Gerda", lastName: `Gespräch${seq}`, email: `v398-${seq}-${stamp}@beispiel.de`, phone: `+49 151 3980${seq} ${3000 + seq}`, postcode: "60311", city: "Frankfurt am Main", country: "DE", status: "genehmigt", cost: "0.00", supplierId: null, metadata: { dachneigung: "30°", erreichbarkeit: "abends", ...meta } } as never); return (await db.select().from(leads).where(eq(leads.id, Number(inserted[0].insertId))))[0]; };
+    const leaks = (body: unknown) => { const text = JSON.stringify(body); return ["ondialer", "voicefile", "v398-call.mp3", "verkaufbar", "Agent Alpha", "Angebot bis Freitag", "Termin vereinbart", "sehr interessiert", "Kurzfassung des Telefonats", "wirkt unsicher", "callScore", "callDecision", "987654"].filter((part) => text.includes(part)); };
+    // Bestellung des Käufers – die Auslieferung läuft über die Lieferkette (Station 1 = Bestellung), wie im Betrieb
+    const company = `V398 Dachwerk ${stamp}`; const order = await owner.leadops.createOrder({ name: `V398 ${stamp}`, buyerName: company, categoryId: cat, quantity: 20, unitPrice: 40, status: "aktiv" });
+    await owner.leadops.saveOrderWorkspace({ orderId: order.orderId, name: `V398 ${stamp}`, buyerName: company, buyerUserId: buyer.userId, categoryId: cat, categoryIds: [cat], quantity: 20, unitPrice: 40, supplierId: null, supplierMode: "alle", supplierIds: [], deliveryInterval: "sofort", compensateClaims: true, priority: 1, realtimeDelivery: true, startsAt: null, endsAt: null, ongoing: true, deliveryDays: ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"], deliveryArea: "landesweit", pauses: [], advancedFilters: { minAgeDays: null, maxLeadPrice: null, postcodes: null } });
+    await owner.leadops.setOrderWorkspaceActive({ orderId: order.orderId, active: true });
+    try {
+      // 1. Freigegebenes Gespräch: beide Schnittstellen bekommen den Lead – ohne jede Gesprächsangabe
+      const approved = await makeLead(conversation);
+      const before = outbound.length;
+      await owner.leadops.deliverLead({ publicId: approved.publicId, orderId: order.orderId });
+      const sent = outbound.slice(before);
+      const plain = sent.find((call) => call.url === plainUrl)!; const templated = sent.find((call) => call.url === templateUrl)!;
+      expect(plain).toBeTruthy(); expect(templated).toBeTruthy(); // der Filter „Entscheidung = freigegeben“ greift, obwohl das Feld nie mitgeht
+      expect(plain.body).toMatchObject({ lead_id: approved.publicId, first_name: "Gerda", custom_data: { dachneigung: "30°", erreichbarkeit: "abends" } });
+      expect(Object.keys(plain.body.custom_data).filter((key) => !key.startsWith("optIn")).sort()).toEqual(["dachneigung", "erreichbarkeit"]); expect(leaks(plain.body)).toEqual([]);
+      expect(templated.body).toEqual({ lead_id: approved.publicId, lead_number: approved.id, name: "Gerda Gespräch1", dach: "30°", aufnahme: "", datei: "", link: "", punkte: "", agent: "", notiz: "", bemerkung: "", erreichbar: "abends" }); // Platzhalter für Gesprächsfelder bleiben leer – auch für das Feld „Notiz vom Telefonat“
+      expect((await db.select().from(leads).where(eq(leads.id, approved.id)))[0].status).toBe("zugewiesen");
+      // 2. Zurückgewiesenes Gespräch: der Filter hält den Lead von der ersten Schnittstelle fern – die Vorlage bekommt ihn, wieder ohne Gesprächsdaten
+      const rejected = await makeLead({ ...conversation, callDecision: "zurueckgewiesen" });
+      const second = outbound.length;
+      await owner.leadops.deliverLead({ publicId: rejected.publicId, orderId: order.orderId });
+      const sentAgain = outbound.slice(second);
+      expect(sentAgain.some((call) => call.url === plainUrl)).toBe(false); expect(sentAgain.some((call) => call.url === templateUrl)).toBe(true); expect(leaks(sentAgain.find((call) => call.url === templateUrl)!.body)).toEqual([]);
+      // 3. Intern bleibt alles da
+      expect((await owner.leadops.getLeadDetail({ publicId: approved.publicId })).metadata).toMatchObject({ recording: conversation.recording, callScore: 87, agent: "Agent Alpha", notiz2: conversation.notiz2 });
+      // 3b. Lead-Tabelle zum Herunterladen (CSV/Excel): ohne Gesprächsfelder – auch nicht als weitere Felder
+      const table = await owner.leadops.exportLeadsTable({ publicIds: [approved.publicId] });
+      expect(table.columns).not.toContain("Notiz vom Telefonat"); expect(leaks(table)).toEqual([]); expect(JSON.stringify(table.rows)).toContain("30°");
+      // 4. Der Käufer-Zugang kommt nur an den Kundenbereich – und dort steht nichts aus dem Gespräch
+      const mine = await buyerCaller.leadops.customerLeads({});
+      expect(mine.map((row) => row.publicId).sort()).toEqual([approved.publicId, rejected.publicId].sort()); expect(leaks(mine)).toEqual([]); expect(Object.keys(mine[0])).not.toContain("metadata");
+      expect(leaks(await buyerCaller.leadops.customerDashboard())).toEqual([]);
+      const blocked: Array<() => Promise<unknown>> = [() => buyerCaller.leadops.getLeadDetail({ publicId: approved.publicId }), () => buyerCaller.leadops.getLeadAuditLog({ publicId: approved.publicId }), () => buyerCaller.leadops.listLeadDeliveries({ publicId: approved.publicId }), () => buyerCaller.leadops.listPipelineNotes({ publicId: approved.publicId }), () => buyerCaller.leadops.pipelineHistory({ publicId: approved.publicId }), () => buyerCaller.leadops.pipelineLeadDetail({ publicId: approved.publicId }), () => buyerCaller.leadops.listOptIns({ publicId: approved.publicId }), () => buyerCaller.leadops.optInPdf({ id: 1 }), () => buyerCaller.leadops.listLeads({}), () => buyerCaller.leadops.listLeadsPaged({ page: 1, pageSize: 20 }), () => buyerCaller.leadops.leadsOverview(), () => buyerCaller.leadops.globalSearch({ query: "Gerda" }), () => buyerCaller.leadops.dashboard()];
+      for (const call of blocked) await expect(call()).rejects.toThrow("internen Zugängen vorbehalten");
+      await expect(buyerCaller.leadops.exportLeadsTable({ publicIds: [approved.publicId] })).rejects.toThrow("steht Käufer-Zugängen nicht zur Verfügung");
+      // der Kundenbereich selbst läuft weiter
+      await expect(buyerCaller.leadops.customerAccess()).resolves.toMatchObject({ partnerType: "käufer" }); await expect(buyerCaller.leadops.listCategories()).resolves.toBeTruthy(); await expect(buyerCaller.leadops.customerOrders()).resolves.toBeTruthy();
+    } finally {
+      const { deliveryEndpoints: endpointsTable } = await import("../drizzle/schema");
+      await db.update(endpointsTable).set({ enabled: false }).where(and(eq(endpointsTable.tenantId, tenantId), eq(endpointsTable.categoryId, cat)));
+      await owner.leadops.setOrderWorkspaceActive({ orderId: order.orderId, active: false }).catch(() => undefined);
       await owner.leadops.updateMembership({ membershipId: buyer.membershipId, status: "deaktiviert" } as never).catch(() => undefined);
     }
   }, 120000);

@@ -12,7 +12,7 @@ describe("Wattfox: Leads im Format von Wattfox", () => {
     expect(missing).toEqual([]);
     expect(payload).toMatchObject({ productId: 2, salutation: "Herr", firstname: "Max", lastname: "Testmann", street: "Teststraße 1", zip: "79110", city: "Freiburg", country: "DE", implementation: "1 bis 3 Monate", ph_artdesgebaeude: "Ein-/Zweifamilienhaus", ph_ausrichtungderflaeche: "Süd", ph_alterderflaeche: "bis 25 Jahre alt", ph_dachflaeche: "60", ph_stromspeicher: "Ja", stromverbrauch: 5000 });
     expect(payload.childinterests).toBeUndefined(); expect(payload.otherinterests).toBeUndefined();
-    expect(String(payload.notes)).toContain("TESTLEAD"); expect(String(payload.notes)).toContain("Dachalter laut Gespräch: Unter 30 Jahre"); expect(String(payload.notes)).toContain("Erreichbarkeit: nachmittags");
+    expect(String(payload.notes)).toContain("TESTLEAD"); expect(String(payload.notes)).toContain("Dachalter laut Kunde: Unter 30 Jahre"); expect(String(payload.notes)).toContain("Erreichbarkeit: nachmittags");
     expect(Object.keys(payload).some((key) => key.startsWith("hz_") || key.startsWith("wp_"))).toBe(false);
   });
 
@@ -21,7 +21,7 @@ describe("Wattfox: Leads im Format von Wattfox", () => {
     expect(products).toEqual({ main: "wp", extra: null }); expect(missing).toEqual([]);
     expect(payload).toMatchObject({ productId: 20, childinterests: [6], implementation: "1 bis 3 Monate", hz_gebaeudetyp: "Ein- / Zweifamilienhaus", hz_bisherigeheizung: ["Gasheizung"], hz_taetigkeit: "Austausch / Modernisierung", hz_groessederflaeche: 161, hz_personen: "3-4 Personen", wp_artderpumpe: "Luft-Wärmepumpe", wp_waermeabgabesystem: ["Fußbodenheizung"] });
     expect(payload.otherinterests).toBeUndefined();
-    expect(String(payload.notes)).toContain("Beheizte Fläche laut Gespräch: 141-180 qm");
+    expect(String(payload.notes)).toContain("Beheizte Fläche laut Kunde: 141-180 qm");
     expect(Object.keys(payload).some((key) => key.startsWith("ph_"))).toBe(false);
   });
 
@@ -177,7 +177,7 @@ describe("Interesse an beidem aus dem anderen Fragebogen (v356)", () => {
 
   it("„Freistehendes“ zählt als Ein-/Zweifamilienhaus; nur Stromkosten im Monat → kein Stromverbrauch, die Kosten mit Einheit im Hinweisfeld", () => {
     const { payload } = wattfoxPayload({ ...lead, "custom_data.pv_hausart": "", "custom_data.pv_stromverbrauch": "", "custom_data.pv_monatliche_stromkosten": "120" });
-    expect(payload.ph_artdesgebaeude).toBe("Ein-/Zweifamilienhaus"); expect(String(payload.notes)).toContain("Gebäude laut Gespräch: Freistehendes");
+    expect(payload.ph_artdesgebaeude).toBe("Ein-/Zweifamilienhaus"); expect(String(payload.notes)).toContain("Gebäude laut Kunde: Freistehendes");
     expect(payload.stromverbrauch).toBeUndefined(); expect(String(payload.notes)).toContain("Monatliche Stromkosten: 120 € im Monat"); // als Zahl hielte Wattfox 120 für kWh
   });
 });
@@ -190,9 +190,9 @@ describe("Stromverbrauch als Zahl (v362)", () => {
     expect(wattfoxConsumption("ca. 4000")).toEqual({ value: 4000, exact: false }); expect(wattfoxConsumption("3,5 - 4,5")).toEqual({ value: 4, exact: false });
     expect(wattfoxConsumption("weiß nicht")).toBeNull(); expect(wattfoxConsumption("")).toBeNull(); expect(wattfoxConsumption(null)).toBeNull();
     const { payload } = wattfoxPayload(byLabel("PV 1"));
-    expect(payload.stromverbrauch).toBe(5000); expect(String(payload.notes)).toContain("Stromverbrauch laut Gespräch: 4.000 - 6.000 kWh");
+    expect(payload.stromverbrauch).toBe(5000); expect(String(payload.notes)).toContain("Stromverbrauch laut Kunde: 4.000 - 6.000 kWh");
     const unknown = wattfoxPayload({ ...byLabel("PV 1"), "custom_data.stromverbrauch": "weiß nicht" }).payload;
-    expect(unknown.stromverbrauch).toBeUndefined(); expect(String(unknown.notes)).toContain("Stromverbrauch laut Gespräch: weiß nicht");
+    expect(unknown.stromverbrauch).toBeUndefined(); expect(String(unknown.notes)).toContain("Stromverbrauch laut Kunde: weiß nicht");
   });
 
   it("alle Testleads: Zahlenfelder sind ganze Zahlen (so nimmt die Testumgebung von Wattfox sie an)", () => {

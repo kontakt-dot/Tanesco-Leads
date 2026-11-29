@@ -238,7 +238,14 @@ export const ASSIGN_DELIVER_NOW = 50;
 const OPERATOR_MUTATIONS = new Set(["importLead", "startLeadImportBatch", "finishLeadImportBatch", "undoLeadImportBatch", "updateLeadStatus", "duplicateLeads", "deactivateLeads", "assignLeadsToSupplier", "assignLeadsToMember", "assignLeadsToAutomation", "assignLeadsToDeliveryChain", "assignLeadsToOrder", "assignLeadTag", "removeLeadTag", "deliverLead", "correctLead", "retryLeadDeliveries", "dismissApiErrors", "runLeadAutomation", "exportLeadToPartnerIntegration", "sendIntegrationTestLead", "createClaim", "resolveClaim", "bulkResolveClaims", "updateClaimDeadline", "createTicket", "updateTicketStatus", "recordEmailEvent", "addMarketplaceOffer", "updateMarketplacePrice", "removeMarketplaceOffer", "createMarketplaceCheckout", "exportSelectedLeadsCsv", "exportLeadsTable", "exportLeadsCsv", "reviewCall", "reevaluateCall", "fetchCallTimeline", "linkCallToLead", "simulateCall", "startDialerSession", "updateDialerSession", "placeManualCall", "nextDialerCall", "runPredictiveTick", "endDialerCall", "markCallConsent", "setCallDisposition", "convertRawContact", "discardRawContact", "restoreRawContact", "createD2dCapture", "retryD2dCapture", "exportD2dCsv"]);
 const SELF_SERVICE_MUTATIONS = new Set(["acceptInvitation", "acceptTerms", "updateNavigationPreferences"]);
 /** Externe Partner (Käufer/Lieferanten) dürfen unabhängig von ihrer Rolle nur diese Aktionen ausführen (Datensicht: siehe leadScope). */
-const PARTNER_MUTATIONS: Record<"käufer" | "lieferant", Set<string>> = { käufer: new Set(["placeShopOrder", "cancelShopOrder", /* v396: Lead-Shop */ "createClaim", "createTicket", "createMarketplaceCheckout", "exportSelectedLeadsCsv", "exportLeadsTable", "exportLeadsCsv", "recordEmailEvent"]), lieferant: new Set(["importLead", "startLeadImportBatch", "finishLeadImportBatch", "undoLeadImportBatch", "createTicket", "exportSelectedLeadsCsv", "exportLeadsTable", "exportLeadsCsv"]) };
+/** v398: ohne die Lead-Exporte – der Kundenbereich nutzt sie nicht, und der Tabellen-Export enthielt die Felder der Lead-Kategorien. */
+const PARTNER_MUTATIONS: Record<"käufer" | "lieferant", Set<string>> = { käufer: new Set(["placeShopOrder", "cancelShopOrder", /* v396: Lead-Shop */ "createClaim", "createTicket", "createMarketplaceCheckout", "recordEmailEvent"]), lieferant: new Set(["importLead", "startLeadImportBatch", "finishLeadImportBatch", "undoLeadImportBatch", "createTicket"]) };
+/**
+ * v398: Käufer- und Lieferanten-Zugänge (Kundenbereich, auch der Shop) dürfen NUR diese Abfragen nutzen – genau die, die der Kundenbereich
+ * braucht. Alles andere ist intern: Lead-Seite und Lead-Log, Gespräche, Notizen, Einwilligungen, Pipeline, E-Mails, Statistik … So kommt
+ * ein Kunde auch über die Schnittstelle der App nicht an Gesprächsdaten. Die Abfragen hier geben keine Zusatzfelder eines Leads heraus.
+ */
+const PARTNER_QUERIES = new Set(["customerAccess", "customerDashboard", "customerLeads", "customerOrders", "customerClaims", "customerTickets", "customerEndpoints", "customerInvoices", "customerInvoicePdf", "myShopOrders", "shopCatalog", "listCategories", "listReclamationReasons", "avatarDirectory", "tenantContext"]);
 /** „UI-Restriktionen“ (Käufer-Einstellungen): nur lesen plus Reklamationen/Support-Tickets. */
 const UI_RESTRICTED_MUTATIONS = new Set(["createClaim", "createTicket"]);
 /** Abfragen, die Daten nach außen geben und daher für eingeschränkte Partner ebenfalls gesperrt sind. */
@@ -249,23 +256,25 @@ const RESTRICTED_QUERIES = new Set(["shopProducts", "shopProduct", "shopBuyers",
 const ADMIN_ONLY_QUERIES = new Set(["shopProducts", "shopProduct", "shopBuyers", "shopWaitingCount", /* v396: Produkte */ "invoiceOverview", "invoiceDetail", "invoicePdf", "invoiceSettings", "billingPreview", "customerBillingInfo", "lexofficePdf", /* v393: Rechnungen */ "revealSupplierToken", "getMemberDetail", "listMemberActivity", "listSupplierCommissions", "getMemberIntegration", "getBuyerFeedback", "listEndpointTestTargets", "listPartnerAccounts", "getCallQaSettings", "getTelephonySettings", "listIntegrationPresets", "integrationPresetRequirements"]);
 const leadopsProcedure = protectedProcedure.use(async ({ ctx, next, type, path }) => {
   const name = path.split(".").pop() ?? path;
-  if (type !== "mutation" && !RESTRICTED_QUERIES.has(name)) return next();
   if (SELF_SERVICE_MUTATIONS.has(name)) return next();
+  // v398: auch bei freien Abfragen erst nachsehen, ob es ein Käufer- oder Lieferanten-Zugang ist (dann gilt die Liste PARTNER_QUERIES)
   const context = await ensureTenantForUser(ctx.user.id);
-  if (!context) throw new TRPCError({ code: "FORBIDDEN", message: "Für diesen Benutzer ist kein aktiver Mandant hinterlegt." });
+  if (!context) { if (type !== "mutation" && !RESTRICTED_QUERIES.has(name)) return next(); throw new TRPCError({ code: "FORBIDDEN", message: "Für diesen Benutzer ist kein aktiver Mandant hinterlegt." }); }
   const role = context.membership.role;
   const partnerType = context.membership.partnerType;
   if (partnerType === "käufer" || partnerType === "lieferant") {
+    if (ADMIN_ONLY_QUERIES.has(name)) throw new TRPCError({ code: "FORBIDDEN", message: "Diese Ansicht ist Administratoren des Lead-Bereichs vorbehalten." });
+    if (type !== "mutation" && (INTERNAL_QUERIES.has(name) || !PARTNER_QUERIES.has(name))) throw new TRPCError({ code: "FORBIDDEN", message: "Diese Ansicht ist internen Zugängen vorbehalten." });
+    if (type !== "mutation" && !RESTRICTED_QUERIES.has(name)) return next();
     const db = await getDb();
     const settings = db ? (await db.select({ uiRestricted: memberOperationalSettings.uiRestricted }).from(memberOperationalSettings).where(eq(memberOperationalSettings.membershipId, context.membership.id)).limit(1))[0] : undefined;
     if (settings?.uiRestricted && !UI_RESTRICTED_MUTATIONS.has(name)) throw new TRPCError({ code: "FORBIDDEN", message: "Ihr Zugang ist eingeschränkt (UI-Restriktionen): nur Reklamationen und Support-Anfragen sind möglich." });
-    if (ADMIN_ONLY_QUERIES.has(name)) throw new TRPCError({ code: "FORBIDDEN", message: "Diese Ansicht ist Administratoren des Lead-Bereichs vorbehalten." });
-    if (INTERNAL_QUERIES.has(name)) throw new TRPCError({ code: "FORBIDDEN", message: "Diese Ansicht ist internen Zugängen vorbehalten." });
     if (type !== "mutation") return next();
     if (role === "viewer") throw new TRPCError({ code: "FORBIDDEN", message: `Die Rolle „${role}“ darf diese Aktion nicht ausführen.` });
     if (!PARTNER_MUTATIONS[partnerType].has(name)) throw new TRPCError({ code: "FORBIDDEN", message: `Diese Aktion steht ${partnerType === "käufer" ? "Käufer" : "Lieferanten"}-Zugängen nicht zur Verfügung.` });
     return next();
   }
+  if (type !== "mutation" && !RESTRICTED_QUERIES.has(name)) return next();
   if (role === "inhaber" || role === "admin") return next();
   if (ADMIN_ONLY_QUERIES.has(name)) throw new TRPCError({ code: "FORBIDDEN", message: "Diese Ansicht ist Administratoren des Lead-Bereichs vorbehalten." });
   if (type !== "mutation") return next();

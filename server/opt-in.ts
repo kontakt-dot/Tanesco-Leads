@@ -347,7 +347,7 @@ export async function optInProof(db: Db, ref: { tenantId?: number; optInId?: num
   const lead = (await db.select().from(leads).where(eq(leads.id, row.leadId)).limit(1))[0]; if (!lead) return null;
   const settings = await optInSettingsFor(db, row.tenantId);
   const { buildOptInPdf } = await import("../shared/opt-in-pdf");
-  const buffer = buildOptInPdf({ optIn: optInView(row, null), lead: { name: nameOf(lead), publicId: lead.publicId, phone: lead.phone, email: lead.email, street: (lead as { street?: string | null }).street ?? (metaOf(lead).street as string | undefined) ?? null, postcode: lead.postcode, city: lead.city, category: await categoryName(db, lead.categoryId) }, company: { name: settings.companyName || row.companyName || "", address: settings.companyAddress, revokeEmail: settings.revokeEmail, privacyUrl: settings.privacyUrl } });
+  const buffer = buildOptInPdf({ /* v398: über den Link (Käufer) ohne Inhalte aus dem Gespräch */ audience: ref.proofToken ? "kaeufer" : "intern", optIn: optInView(row, null), lead: { name: nameOf(lead), publicId: lead.publicId, phone: lead.phone, email: lead.email, street: (lead as { street?: string | null }).street ?? (metaOf(lead).street as string | undefined) ?? null, postcode: lead.postcode, city: lead.city, category: await categoryName(db, lead.categoryId) }, company: { name: settings.companyName || row.companyName || "", address: settings.companyAddress, revokeEmail: settings.revokeEmail, privacyUrl: settings.privacyUrl } });
   return { buffer, fileName: `${row.number}-Einwilligungsnachweis.pdf`, number: row.number };
 }
 export const OPT_IN_DEFAULTS = DEFAULT_OPT_IN_SETTINGS;

@@ -16,8 +16,13 @@ const stamp = (value: Date | string | null | undefined) => (value ? new Date(val
 const day = (value: Date | string | null | undefined) => (value ? new Date(value).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Europe/Berlin" }) : "–");
 const seconds = (value: number | null | undefined) => (value === null || value === undefined ? null : `${Math.floor(value / 60)}:${String(value % 60).padStart(2, "0")} min`);
 
-export function buildOptInPdf(input: { optIn: ProofOptIn; lead: ProofLead; company: ProofCompany }): ArrayBuffer {
-  const { optIn, lead, company } = input;
+/**
+ * `audience` (v398): „intern“ (Standard) zeigt alles. „kaeufer“ ist der Nachweis hinter dem Link, den Käufer bekommen – ohne jeden Inhalt
+ * aus dem Gespräch: keine zitierte Stelle, keine Stelle in der Aufnahme, kein Agent und keine Notiz des Agenten, keine Namen anderer Käufer.
+ * Wer, was, wann, wie, die Prüfung der Pflichtbestandteile und die Aufbewahrung bleiben drin.
+ */
+export function buildOptInPdf(input: { optIn: ProofOptIn; lead: ProofLead; company: ProofCompany; audience?: "intern" | "kaeufer" }): ArrayBuffer {
+  const { optIn, lead, company } = input; const forBuyer = input.audience === "kaeufer";
   const doc = new jsPDF({ unit: "mm", format: "a4" });
   const width = PAGE.width - PAGE.margin * 2; let y = PAGE.margin;
   const ensure = (needed: number) => { if (y + needed > PAGE.height - PAGE.margin) { doc.addPage(); y = PAGE.margin; } };
@@ -43,7 +48,7 @@ export function buildOptInPdf(input: { optIn: ProofOptIn; lead: ProofLead; compa
   row("Einholendes Unternehmen", `${company.name || optIn.companyName || "–"}${company.address ? `, ${company.address}` : ""}`);
   row("Einwilligung gilt", optIn.grantedTo === "kaeufer" ? `für den Fachbetrieb${optIn.buyerName ? ` „${optIn.buyerName}“` : " (Ersatzformulierung – Name per SMS mitgeteilt)"}` : OPT_IN_GRANTEE_LABEL[optIn.grantedTo]);
   row("Anfrage", lead.category);
-  row("Eingeholt durch", optIn.collectedBy);
+  if (!forBuyer) row("Eingeholt durch", optIn.collectedBy);
 
   heading("Was");
   text(optIn.consentText, FONT.body, "italic", [40, 40, 60], 3);
@@ -54,9 +59,9 @@ export function buildOptInPdf(input: { optIn: ProofOptIn; lead: ProofLead; compa
   const source = (optIn.source ?? {}) as Record<string, unknown>;
   if (optIn.kind === "sprache") {
     row("Art", String(source.via) === "dialer" ? "Sprachaufnahme im Gespräch (nur der Einwilligungsabschnitt aufgezeichnet)" : "Sprachaufnahme – Einwilligungsstelle in der Gesprächsaufzeichnung");
-    if (optIn.recordingStartSec !== null && optIn.recordingStartSec !== undefined) row("Stelle in der Aufnahme", `ab ${seconds(optIn.recordingStartSec)}${optIn.recordingEndSec !== null && optIn.recordingEndSec !== undefined ? ` bis ${seconds(optIn.recordingEndSec)}` : ""}`);
+    if (!forBuyer && optIn.recordingStartSec !== null && optIn.recordingStartSec !== undefined) row("Stelle in der Aufnahme", `ab ${seconds(optIn.recordingStartSec)}${optIn.recordingEndSec !== null && optIn.recordingEndSec !== undefined ? ` bis ${seconds(optIn.recordingEndSec)}` : ""}`);
     row("Aufnahme", optIn.recordingUrl ? "liegt vor (Audio-Datei beim einholenden Unternehmen)" : "keine Audio-Datei");
-    if (optIn.attest) row("Bestätigung des Agenten", `Zustimmung zur Aufnahme: ${optIn.attest.aufnahme ? "ja" : "nein"} · Eindeutiges Ja: ${optIn.attest.ja ? "ja" : "nein"}${optIn.attest.note ? ` · ${optIn.attest.note}` : ""}`);
+    if (!forBuyer && optIn.attest) row("Bestätigung des Agenten", `Zustimmung zur Aufnahme: ${optIn.attest.aufnahme ? "ja" : "nein"} · Eindeutiges Ja: ${optIn.attest.ja ? "ja" : "nein"}${optIn.attest.note ? ` · ${optIn.attest.note}` : ""}`);
   } else if (optIn.kind === "sms") {
     row("Art", "Bestätigung per SMS-Link");
     row("SMS an", optIn.smsPhone); row("SMS gesendet", stamp(optIn.smsSentAt));
@@ -66,16 +71,17 @@ export function buildOptInPdf(input: { optIn: ProofOptIn; lead: ProofLead; compa
     const responses = Array.isArray(source.responses) ? (source.responses as Array<{ key: string; checked: boolean }>) : [];
     if (responses.length) row("Häkchen", responses.map((item) => `${item.key}: ${item.checked ? "gesetzt" : "nicht gesetzt"}`).join(" · "));
   }
-  if (optIn.quote) { gap(1); text("Zitierte Stelle:", FONT.small, "bold", [90, 90, 110]); text(`„${optIn.quote}“`, FONT.body, "italic", [40, 40, 60], 3); }
+  if (forBuyer && optIn.kind === "sprache") row("Gesprächsinhalte", "Aufnahme und Abschrift bleiben beim einholenden Unternehmen und werden nicht weitergegeben.");
+  if (!forBuyer && optIn.quote) { gap(1); text("Zitierte Stelle:", FONT.small, "bold", [90, 90, 110]); text(`„${optIn.quote}“`, FONT.body, "italic", [40, 40, 60], 3); }
 
   heading("Prüfung der Pflichtbestandteile");
   const checks = optIn.checks;
-  for (const key of CHECK_KEYS) text(`${checks?.[key] ? "✓" : "✗"}  ${CHECK_LABEL[key]}`, FONT.body, "normal", checks?.[key] ? [21, 128, 61] : [185, 28, 28], 2);
-  row("Geprüft durch", checks?.by === "ki" ? "KI-Prüfung der Abschrift" : checks?.by === "regeln" ? "Regelprüfung" : checks?.by === "agent" ? "Bestätigung des Agenten" : "noch nicht geprüft");
-  if (optIn.warning) text(`Hinweis: ${optIn.warning}`, FONT.small, "italic", [180, 83, 9]);
+  for (const key of CHECK_KEYS) text(`${checks?.[key] ? "erfüllt" : "fehlt"}:  ${CHECK_LABEL[key]}` /* v398: ✓/✗ kennt die PDF-Schrift nicht */, FONT.body, "normal", checks?.[key] ? [21, 128, 61] : [185, 28, 28], 2);
+  row("Geprüft durch", forBuyer ? (checks?.by ? "das einholende Unternehmen" : "noch nicht geprüft") : checks?.by === "ki" ? "KI-Prüfung der Abschrift" : checks?.by === "regeln" ? "Regelprüfung" : checks?.by === "agent" ? "Bestätigung des Agenten" : "noch nicht geprüft");
+  if (!forBuyer && optIn.warning) text(`Hinweis: ${optIn.warning}`, FONT.small, "italic", [180, 83, 9]);
 
   heading("Verwendung und Aufbewahrung");
-  if (optIn.usages.length) for (const usage of optIn.usages.slice(-20)) text(`${stamp(usage.at)} – ${usage.kind === "zustellung" ? "Zustellung" : usage.kind === "angebot" ? "Angebot" : "Export"}${usage.buyerName ? ` an ${usage.buyerName}` : ""}`, FONT.body, "normal", [16, 24, 40], 2); else text("Noch keine Verwendung (Zustellung) protokolliert.", FONT.body, "normal", [90, 90, 110], 2);
+  if (optIn.usages.length) for (const usage of optIn.usages.slice(-20)) text(`${stamp(usage.at)} – ${usage.kind === "zustellung" ? "Zustellung" : usage.kind === "angebot" ? "Angebot" : "Export"}${usage.buyerName && !forBuyer ? ` an ${usage.buyerName}` : ""}`, FONT.body, "normal", [16, 24, 40], 2); else text("Noch keine Verwendung (Zustellung) protokolliert.", FONT.body, "normal", [90, 90, 110], 2);
   row("Letzte Verwendung", optIn.lastUsedAt ? stamp(optIn.lastUsedAt) : null);
   row("Aufbewahrung bis", `${day(optIn.retainUntil)} (${RETENTION_YEARS} Jahre ab Erteilung und nach jeder Verwendung neu)`);
   if (optIn.revokedAt) { gap(1); text(`WIDERRUFEN am ${stamp(optIn.revokedAt)}${optIn.revokeNote ? ` – ${optIn.revokeNote}` : ""}. Keine weitere Kontaktaufnahme auf Grundlage dieser Einwilligung.`, FONT.body, "bold", [185, 28, 28]); }

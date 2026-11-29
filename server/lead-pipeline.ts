@@ -20,7 +20,7 @@ import { decryptIntegrationSecret } from "./integration-secrets";
 import { dispatchLeadExport, type ExportableLead, type IntegrationExportConfig } from "./lead-integration-export";
 import { evaluateOrderEligibility, orderBlocks } from "./order-eligibility";
 import { conditionsMatch, selectNextChain, type FieldCondition } from "./routing";
-import { extractPartnerReference, handOverToBuyerEndpoints, notifySupplierReturn } from "./outbound-endpoints";
+import { conversationKeysOf, extractPartnerReference, handOverToBuyerEndpoints, notifySupplierReturn } from "./outbound-endpoints";
 import { suppliers } from "../drizzle/schema";
 import { logActivity } from "./activity";
 import { NOT_POSSIBLE_PREFIX } from "../shared/api-errors";
@@ -68,7 +68,7 @@ export async function exportLeadToIntegration(db: Db, input: { tenantId: number;
     if (!integration.callbackUrl) throw new Error("Für diese aktive Partnerintegration ist keine Exportadresse hinterlegt.");
     if (authMethod !== "ohne" && !integration.credentialsEncrypted) throw new Error("Für diese Integration fehlt ein Zugangsschlüssel.");
     const settings = input.settings ?? await loadDeliverySettings(db, input.tenantId);
-    result = await dispatchLeadExport({ callbackUrl: integration.callbackUrl, lead, externalReference: input.externalReference, authMethod, credential: integration.credentialsEncrypted ? decryptIntegrationSecret(integration.credentialsEncrypted) : undefined, provider: integration.provider, publisherId: integration.publisherId, config, skipEmptyFields: settings.skipEmptyApiFields });
+    result = await dispatchLeadExport({ callbackUrl: integration.callbackUrl, lead: { ...lead, conversationKeys: await conversationKeysOf(db, lead.categoryId) }, externalReference: input.externalReference, authMethod, credential: integration.credentialsEncrypted ? decryptIntegrationSecret(integration.credentialsEncrypted) : undefined, provider: integration.provider, publisherId: integration.publisherId, config, skipEmptyFields: settings.skipEmptyApiFields });
   } catch (error) {
     result = { eventType: "abgelehnt", externalReference: input.externalReference ?? lead.publicId, responseStatus: undefined, responseBody: error instanceof Error ? error.message.slice(0, 5000) : "Unbekannter Exportfehler" };
   }
@@ -603,7 +603,7 @@ export async function runAutomationsForLead(db: Db, input: { tenantId: number; a
         summary = `Integration ${integration.name}: ${exported.eventType} (HTTP ${exported.responseStatus ?? "–"})`;
       } else if (actionType === "webhook_ausloesen") {
         const url = textConfig("url"); if (!url) { await log(rule.id, "übersprungen", "Webhook-URL fehlt."); continue; }
-        const exported = await dispatchLeadExport({ callbackUrl: url, lead: await currentLead(), externalReference: source.publicId, authMethod: (textConfig("authMethod") || "ohne") as "api_key" | "bearer" | "basic" | "ohne", credential: textConfig("credential") || undefined });
+        const hookLead = await currentLead(); const exported = await dispatchLeadExport({ callbackUrl: url, lead: { ...hookLead, conversationKeys: await conversationKeysOf(db, hookLead.categoryId) }, externalReference: source.publicId, authMethod: (textConfig("authMethod") || "ohne") as "api_key" | "bearer" | "basic" | "ohne", credential: textConfig("credential") || undefined });
         summary = `Webhook ausgelöst: HTTP ${exported.responseStatus}`;
       } else if (actionType === "nachricht_senden") {
         if (!source.email) { await log(rule.id, "übersprungen", "Lead hat keine E-Mail-Adresse für die Nachricht."); continue; }

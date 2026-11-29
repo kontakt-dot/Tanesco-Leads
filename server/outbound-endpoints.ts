@@ -7,14 +7,14 @@
  *  - Fehlerantworten laufen durch das Response-Mapping → Reklamationsgrund (siehe evaluateResponseRules).
  */
 import { and, eq } from "drizzle-orm";
-import { deliveryEndpoints, integrationEvents, leadCategories, leads, memberOperationalSettings, memberships, partnerResponseRules, reclamationReasons, supplierReturnWebhooks, type DeliveryEndpoint, type PartnerResponseRule } from "../drizzle/schema";
+import { categoryFields, deliveryEndpoints, integrationEvents, leadCategories, leads, memberOperationalSettings, memberships, partnerResponseRules, reclamationReasons, supplierReturnWebhooks, type DeliveryEndpoint, type PartnerResponseRule } from "../drizzle/schema";
 import { decryptIntegrationSecret, encryptIntegrationSecret } from "./integration-secrets";
-import { leadSalutation } from "../shared/lead-fields";
+import { conversationFieldKeys, leadSalutation } from "../shared/lead-fields";
 import { isWattfoxTemplate } from "../shared/wattfox";
 import type { Db, LeadRow } from "./lead-pipeline";
 
 export { PLACEHOLDERS, leadTemplateValues, renderTemplate, buildEndpointBody, matchesFieldFilters, matchesSourceFilter, selectEndpoints, extractPartnerReference, evaluateResponseRules, type FieldFilter, type ValueMapping, type HeaderPair, type AuthConfig } from "./outbound-templates";
-import { buildEndpointBody, evaluateResponseRules, leadTemplateValues, readPath, selectEndpoints, extractPartnerReference, type AuthConfig, type HeaderPair } from "./outbound-templates";
+import { buildEndpointBody, evaluateResponseRules, leadFilterValues, leadTemplateValues, readPath, selectEndpoints, extractPartnerReference, type AuthConfig, type HeaderPair } from "./outbound-templates";
 
 /* ------------------------------------------------------------------ Anmeldung per Token */
 
@@ -103,14 +103,24 @@ export async function loadBuyerEndpoints(db: Db, tenantId: number, buyerUserId: 
   return { membership, endpoints, rules, mappingEnabled: settings[0]?.responseMappingEnabled ?? false };
 }
 
+/** Felder der Lead-Kategorie, die nach Gespräch klingen (v398) – am Schlüssel oder am Namen; sie gehen nie mit, auch nicht über Platzhalter. */
+export async function conversationKeysOf(db: Db, categoryId: number): Promise<string[]> {
+  return conversationFieldKeys(await db.select({ fieldKey: categoryFields.fieldKey, label: categoryFields.label }).from(categoryFields).where(eq(categoryFields.categoryId, categoryId)));
+}
+/** Kategorie für die Übergabe: Name, Kürzel und die Felder mit Gesprächs-Namen. */
+async function deliveryCategory(db: Db, categoryId: number) {
+  const [rows, conversationKeys] = await Promise.all([db.select({ name: leadCategories.name, shortcode: leadCategories.shortcode }).from(leadCategories).where(eq(leadCategories.id, categoryId)).limit(1), conversationKeysOf(db, categoryId)]);
+  return rows[0] ? { ...rows[0], conversationKeys } : undefined;
+}
+
 export type BuyerHandOver = { attempted: boolean; ok: boolean; status: number | undefined; results: EndpointSendResult[]; partnerReference: string | null; matchedRule: (PartnerResponseRule & { reasonName: string; forwardToNextStop: boolean }) | null; summary: string };
 
 /** Übergabe eines Leads an alle passenden Endpoints des Käufers; protokolliert jede Antwort und speichert die Partner-Referenz. */
 export async function handOverToBuyerEndpoints(db: Db, input: { tenantId: number; buyerUserId: number; lead: LeadRow; extraValues?: Record<string, unknown>; skipEmptyFields?: boolean; fetchImpl?: typeof fetch }): Promise<BuyerHandOver> {
   const loaded = await loadBuyerEndpoints(db, input.tenantId, input.buyerUserId, input.lead.categoryId);
-  const category = (await db.select({ name: leadCategories.name, shortcode: leadCategories.shortcode }).from(leadCategories).where(eq(leadCategories.id, input.lead.categoryId)).limit(1))[0];
-  let values = leadTemplateValues(input.lead, category, input.extraValues);
-  const targets = selectEndpoints(loaded.endpoints, input.lead.supplierId, values);
+  const category = await deliveryCategory(db, input.lead.categoryId);
+  let values = leadTemplateValues(input.lead, category, input.extraValues); // v398: ohne Gesprächsdaten – nur das geht raus
+  const targets = selectEndpoints(loaded.endpoints, input.lead.supplierId, leadFilterValues(input.lead, category, input.extraValues)); // Filter dürfen alle Felder prüfen
   if (!targets.length) return { attempted: false, ok: false, status: undefined, results: [], partnerReference: null, matchedRule: null, summary: "kein passender Endpoint" };
   // v386: Braucht eine Schnittstelle die Anrede (Wattfox bei Photovoltaik) und fehlt sie, wird sie vor dem Senden ergänzt –
   // aus dem Gespräch, der Kurzfassung oder dem Vornamen. So klappt auch „Erneut ausliefern“ unter „API-Fehler“ ohne Korrigieren.
@@ -147,7 +157,7 @@ export async function notifySupplierReturn(db: Db, input: { tenantId: number; su
   if (!membership) return null;
   const hook = (await db.select().from(supplierReturnWebhooks).where(and(eq(supplierReturnWebhooks.tenantId, input.tenantId), eq(supplierReturnWebhooks.membershipId, membership.id), eq(supplierReturnWebhooks.categoryId, input.lead.categoryId))).limit(1))[0];
   if (!hook?.enabled || !hook.url) return null;
-  const category = (await db.select({ name: leadCategories.name, shortcode: leadCategories.shortcode }).from(leadCategories).where(eq(leadCategories.id, input.lead.categoryId)).limit(1))[0];
+  const category = await deliveryCategory(db, input.lead.categoryId);
   const values = leadTemplateValues(input.lead, category, { returned: true, return_reason: input.reason ?? "", reclaim_reason: input.reason ?? "", reclaim_reason_label: input.reason ?? "", reclaim_reason_labels: input.reason ?? "" });
   const pseudo = { bodyTemplate: hook.bodyTemplate, omitAutoFields: hook.omitAutoFields, valueMappings: null } as Pick<DeliveryEndpoint, "bodyTemplate" | "omitAutoFields" | "valueMappings">;
   const built = buildEndpointBody(pseudo, values);

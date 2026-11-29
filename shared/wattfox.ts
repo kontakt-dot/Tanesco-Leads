@@ -19,7 +19,7 @@
  * Bewusst ohne Datenbank: Server, Vorschau und Tests nutzen dieselbe Logik.
  */
 import { categoryProducts } from "./dialer-contact";
-import { isTechnicalMeta, metaLabel } from "./lead-fields";
+import { isConversationKey, isConversationValue, isTechnicalMeta, metaLabel } from "./lead-fields";
 import { internationalPhone } from "./phone";
 import { heatPumpCategoryFields, pvCategoryFields } from "../server/category-fields";
 
@@ -152,6 +152,7 @@ export function wattfoxLabel(key: string): string {
 export function wattfoxExtraAllowed(key: string, value: string): boolean {
   const name = norm(key); const words = key.replace(/([a-zäöüß])([A-ZÄÖÜ])/g, "$1 $2").split(/[^A-Za-z0-9ÄÖÜäöüß]+/).map(norm).filter(Boolean);
   if (!name || MAIN_FIELDS.has(name) || isTechnicalMeta(key) || NEVER_PARTS.test(name) || words.some((word) => NEVER_WORDS.has(word))) return false;
+  if (isConversationKey(key) || isConversationValue(value)) return false; // v398: nichts aus dem Gespräch (Notiz, Kurzfassung, Agent, Aufnahme …)
   if (/(^|[_\s.-])id$/i.test(key) || /(At|_at)$/.test(key)) return false; // Nummern und Zeitstempel der Software
   if (/https?:\/\/|www\./i.test(value) || value.length > 500) return false; // Links (z. B. zu einer Aufnahme) und lange Texte (Transkript)
   return true;
@@ -392,7 +393,7 @@ export function wattfoxPayload(values: Values): { payload: WattfoxPayload; produ
   const fields = fieldsOf(values); const products = wattfoxProducts(values);
   const withPv = products.main === "pv" || products.extra === "pv"; const withWp = products.main === "wp" || products.extra === "wp";
   const notes: string[] = []; const note = (label: string, value: string | null | undefined) => { if (value) notes.push(`${label}: ${value}`); };
-  const exactOr = (label: string, raw: string | null, mapped: { exact: boolean } | null) => { if (raw && mapped && !mapped.exact) note(`${label} laut Gespräch`, raw); };
+  const exactOr = (label: string, raw: string | null, mapped: { exact: boolean } | null) => { if (raw && mapped && !mapped.exact) note(`${label} laut Kunde`, raw); };
 
   const implementationRaw = products.main === "pv" ? fields.get("umsetzung", "pv_umsetzung", "umsetzungszeitraum", "installationszeitraum", "wp_installationszeitraum") : fields.get("installationszeitraum", "wp_installationszeitraum", "umsetzung", "pv_umsetzung", "umsetzungszeitraum");
   const implementation = wattfoxImplementation(implementationRaw);
@@ -439,8 +440,8 @@ export function wattfoxPayload(values: Values): { payload: WattfoxPayload; produ
       stromverbrauch: consumption?.value, // nur als Zahl (kWh im Jahr) – Stromkosten im Monat stehen im Hinweisfeld, als Zahl hielte Wattfox sie für kWh
     });
     exactOr("Gebäude", buildingRaw, building); exactOr("Dachausrichtung", orientationRaw, orientation); exactOr("Dachalter", ageRaw ?? (older ? `älter als 30 Jahre: ${older}` : null), age); exactOr("Stromspeicher", storageRaw, storage); exactOr("Dachneigung", pitchRaw, pitch);
-    if (acquisitionRaw && !/kauf|miet|pacht|leasing/i.test(plain(acquisitionRaw))) note("Kauf oder Miete laut Gespräch", acquisitionRaw);
-    if (consumptionRaw && !consumption) note("Stromverbrauch laut Gespräch", consumptionRaw); else exactOr("Stromverbrauch", consumptionRaw, consumption);
+    if (acquisitionRaw && !/kauf|miet|pacht|leasing/i.test(plain(acquisitionRaw))) note("Kauf oder Miete laut Kunde", acquisitionRaw);
+    if (consumptionRaw && !consumption) note("Stromverbrauch laut Kunde", consumptionRaw); else exactOr("Stromverbrauch", consumptionRaw, consumption);
     note("Monatliche Stromkosten", withUnit(fields.get("monatliche_stromkosten", "pv_monatliche_stromkosten"), "€ im Monat"));
     note("Dachart", fields.get("dachart", "pv_dachart")); note("Dachmaterial", fields.get("dachmaterial", "pv_dachmaterial")); note("Bestandsanlage", fields.get("bestandsanlage", "pv_bestandsanlage"));
     note("Wallbox", fields.get("wallbox", "pv_wallbox")); note("Finanzierung gewünscht", fields.get("finanzierung", "pv_finanzierung"));
@@ -471,7 +472,7 @@ export function wattfoxPayload(values: Values): { payload: WattfoxPayload; produ
       wp_artderpumpe: pump?.value,
       wp_waermeabgabesystem: distribution?.values,
     });
-    exactOr("Gebäude", buildingRaw, building); if (heatingRaw && !heating.exact) note("Heizung laut Gespräch", heatingRaw);
+    exactOr("Gebäude", buildingRaw, building); if (heatingRaw && !heating.exact) note("Heizung laut Kunde", heatingRaw);
     exactOr("Beheizte Fläche", areaRaw, area); exactOr("Wärmepumpe", pumpRaw, pump); exactOr("Wärmeverteilung", distributionRaw, distribution);
     note("Geplantes Heizsystem", fields.get("geplantes_heizsystem", "wp_geplantes_heizsystem")); note("Warmwasser", fields.get("warmwasser_system", "wp_warmwasser_system"));
     note("Termin erwünscht", fields.get("termin_erwuenscht", "wp_termin_erwuenscht"));
@@ -481,7 +482,7 @@ export function wattfoxPayload(values: Values): { payload: WattfoxPayload; produ
   note("Hauptmotivation", fields.get("hauptmotivation", "pv_hauptmotivation", "wp_hauptmotivation"));
   note("Erreichbarkeit", fields.get("erreichbarkeit", "pv_erreichbarkeit", "wp_erreichbarkeit"));
   note("Hinweis", fields.get("kommentare", "wp_kommentare", "info", "pv_info", "wp_info"));
-  note("Notiz des Agenten", fields.get("dialerNote"));
+  // v398: keine „Notiz des Agenten“ mehr – sie stammt aus dem Gespräch und geht nie an Käufer
   // weitere Rufnummern des Kunden (z. B. Festnetz neben dem Handy) – ebenfalls international
   const mainPhone = String(payload.phone ?? ""); const otherPhones: string[] = [];
   for (const name of ["telefon", "telefonnummer", "telefon_2", "telefon2", "mobil", "mobilnummer", "handy", "handynummer", "festnetz", "festnetznummer", "zweitnummer", "weitere_rufnummer"]) { const raw = fields.get(name); const number = raw ? internationalPhone(raw, String(payload.country ?? "DE")) : null; if (number && number !== mainPhone && !otherPhones.includes(number)) otherPhones.push(number); }
