@@ -4420,15 +4420,11 @@ html:not(.dark) .cq-list-panel .gq-periods button:not(.active):hover{background:
 html:not(.dark) .ph-heads .page-intro .dashboard-segments button .count,html.dark .ph-heads .page-intro .dashboard-segments button .count{min-width:20px;padding:1px 7px;border-radius:999px;background:rgba(255,255,255,.24)!important;color:#ffffff!important;font-size:11px;font-weight:750;text-align:center;font-variant-numeric:tabular-nums}
 html:not(.dark) .ph-heads .page-intro .dashboard-segments button.active .count,html.dark .ph-heads .page-intro .dashboard-segments button.active .count{background:var(--ph-btn-ink)!important;color:#ffffff!important}
 
-/* ───────── Version 396: gewählte Kachel der Leads-Leiste in der Farbe der Köpfe (Wunsch 28.11.: „der graue Hintergrund stört“) ─────────
-   Hell: Tanesco-Rot mit weißer Schrift wie die Seitenköpfe, der Balken unten weiß. Dunkel bleibt die lila Tönung. */
-html:not(.dark) .lo-tile.is-active{background:var(--ph-bg);box-shadow:0 18px 34px -26px var(--ph-shadow)}
-html:not(.dark) .lo-tile.is-active:hover{background:var(--ph-bg);filter:brightness(.96)}
-html:not(.dark) .lo-tile.is-active .lo-label{color:rgba(255,255,255,.88)!important}
-html:not(.dark) .lo-tile.is-active strong{color:#ffffff!important}
-html:not(.dark) .lo-tile.is-active .lo-insight,html:not(.dark) .lo-tile.is-active .lo-insight *{color:rgba(255,255,255,.86)!important}
-html:not(.dark) .lo-tile.is-active::after{background:rgba(255,255,255,.92)}
-html:not(.dark) .lo-tile.is-active .lo-dot{box-shadow:0 0 0 2px rgba(255,255,255,.9)}
+/* ───────── Version 396: gewählte Kachel der Leads-Leiste (Wunsch 28.11.: „der graue Hintergrund stört“) – bis v400 rot gefüllt mit weißer Schrift ─────────
+   Version 401 (Wunsch 30.11.: „entfern den Hintergrund, die Farbe Rot“): ohne Füllung – weiß wie die anderen Kacheln, also weder grau noch rot.
+   Gewählt erkennt man an der roten Zahl und dem roten Balken unten (Grundregeln der Leiste); dunkel bleibt die lila Tönung. */
+html:not(.dark) .lo-tile.is-active{background:transparent}
+html:not(.dark) .lo-tile.is-active:hover{background:var(--lt-hover)}
 
 /* ───────── Version 396: API-Fehler – Suche, Zeitraum und Lead-Kategorie in einer Werkzeugzeile wie bei den Leads ───────── */
 .af-toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:8px;margin:0 0 14px;padding:14px 16px;border:1px solid var(--lt-line);border-radius:18px;background:var(--lt-tile)}

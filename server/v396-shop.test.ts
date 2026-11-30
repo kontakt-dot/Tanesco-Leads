@@ -162,6 +162,7 @@ describe("Oberfläche, Rechte und Anbindung", () => {
     const rules = Array.from(block.matchAll(/([^{}]+)\{([^{}]*)\}/g)).map((match) => ({ selector: match[1].replace(/\s+/g, " ").trim(), body: match[2] })).filter((rule) => !rule.selector.startsWith("@"));
     for (const rule of rules) { if (/#bc001d|#e3001b|#c4001f|#fb2c36|#9f0018/i.test(rule.body)) expect(rule.selector).toMatch(/html:not\(\.dark\)/); if (/#7a70f5|#a39bff|#8278ff|#6258df|rgba\(130,120,255/i.test(rule.body)) expect(rule.selector).toMatch(/html\.dark/); }
     expect(block).toContain("background-position:right 14px center!important");
-    expect(block).toContain("html:not(.dark) .lo-tile.is-active{background:var(--ph-bg)");
+    expect(block).toContain("html:not(.dark) .lo-tile.is-active{background:transparent}"); // seit v401 ohne rote Füllung – weiß, gewählt an roter Zahl und rotem Balken
+    expect(block).not.toContain("html:not(.dark) .lo-tile.is-active strong{color:#ffffff!important}"); // keine weiße Schrift mehr (wäre auf Weiß unsichtbar)
   });
 });
