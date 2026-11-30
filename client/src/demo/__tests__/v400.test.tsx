@@ -55,8 +55,8 @@ describe("Version 400 – Dashboard: eine Leiste für beide Reiter, Umsatz in zw
     await click(bar().querySelector(".db-reset"), 900); expect(value()).toBe(defaultName); expect(bar().querySelector(".db-reset")).toBeNull();
     // Reiter „Plattformen“: dieselbe Leiste mit „Zeitraum nach“ – die Auswertung hat keine eigenen Filter mehr und rechnet mit dem Zeitraum oben
     await change(select(), "last_7", 600);
-    const tabs = Array.from(root.querySelectorAll<HTMLButtonElement>(".dashboard-tabs button")); expect(tabs.map((node) => clean(node.textContent))).toEqual(["Übersicht", "Plattformen"]);
-    await click(tabs[1], 1500); await until(() => root.querySelectorAll(".pr-card").length > 0); expect(clean(root.querySelector(".page-intro h1")?.textContent)).toBe("Plattformen");
+    const tabs = Array.from(root.querySelectorAll<HTMLButtonElement>(".dashboard-tabs button")); expect(tabs.map((node) => clean(node.textContent))).toEqual(["Übersicht", "Firmenkunden", "Plattformen"]); // seit v409 dazu „Firmenkunden“
+    await click(tabs[2], 1500); await until(() => root.querySelectorAll(".pr-card").length > 0); expect(clean(root.querySelector(".page-intro h1")?.textContent)).toBe("Plattformen");
     expect(value()).toBe("Letzte 7 Tage"); expect(root.querySelector(".pr-filter")).toBeNull(); expect(root.querySelector(".pr-quick")).toBeNull();
     expect(value(".db-seg-basis")).toBe("Zustelldatum"); expect(clean(bar().querySelector(".db-seg-basis .db-seg-text small")?.textContent)).toBe("Zeitraum nach");
     const week = dashboardRange("last_7", "", ""); const days = { from: berlinDay(week.from), to: berlinDay(week.until) };

@@ -8035,4 +8035,30 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     await expect(owner.leadops.syncAroundhomeAccount({ id: empty.id })).rejects.toThrow("Für dieses Konto fehlen Publisher-ID und Zugangstoken");
     for (const id of [saved.id, wrong.id, empty.id]) await owner.leadops.updatePartnerAccount({ id, enabled: false }).catch(() => undefined);
   });
+
+  it("v409. Firmenkunden: der Bericht passt zu „Umsatz aus Firmenkunden“ (Plattformen außen vor), nur für interne Zugänge; unter Leads steht, was die Plattform zahlt", async () => {
+    const range = { from: new Date(Date.UTC(2020, 0, 1)), until: new Date() };
+    const [report, split] = await Promise.all([owner.leadops.companyReport(range), owner.leadops.revenueSplit(range)]);
+    expect(report.totals.leads).toBeGreaterThan(0);
+    expect([report.totals.revenue, report.totals.leads]).toEqual([split.companies, split.companyLeads]);
+    expect(report.customers.filter((row) => row.leads > 0).map((row) => row.name.trim().toLowerCase()).sort()).toEqual(split.byCompany.filter((row) => row.leads > 0).map((row) => row.name.trim().toLowerCase()).sort());
+    expect(Math.round(report.customers.reduce((sum, row) => sum + row.revenue, 0) * 100) / 100).toBe(report.totals.revenue);
+    expect(report.customers.reduce((sum, row) => sum + row.rejected, 0)).toBe(report.totals.rejected);
+    expect(report.timeline.length).toBeGreaterThan(0); expect(["day", "week", "month"]).toContain(report.unit);
+    await expect(invitee.leadops.companyReport(range)).rejects.toThrow("internen Zugängen vorbehalten");
+    // Preis der Plattform: ein Lead, zu dem WattFox eine Provision meldet – der Preis beim Lead bleibt
+    const created = await owner.leadops.importLead({ categoryId: S.wp.id, firstName: "Preis", lastName: "Plattform", supplierId: S.supplierId, metadata: { heizungsart: "Strom" } });
+    const lead = await leadRow(created.publicId);
+    const account = await owner.leadops.createWattfoxAccount({ label: "WattFox v409", reclaimOnCancel: false, reclaimReasonId: null });
+    const find = async () => (await owner.leadops.listLeadsPaged({ page: 1, pageSize: 25, query: created.publicId })).rows.find((row) => row.publicId === created.publicId)!;
+    expect((await find()).platform).toBeNull();
+    await db.insert(partnerTransactions).values({ tenantId: S.tenantId, accountId: account.id, externalId: `v409-${created.publicId}`, reference: created.publicId, leadId: lead.id, status: "open", transactionAt: new Date(Date.now() - 3 * 86_400_000), commission: "0.00" });
+    expect((await find()).platform).toMatchObject({ provider: "wattfox", partner: "WattFox", status: "open", commission: 0, paid: false });
+    await db.update(partnerTransactions).set({ status: "confirmed", commission: "92.50", processedAt: new Date(Date.now() - 86_400_000) }).where(eq(partnerTransactions.externalId, `v409-${created.publicId}`));
+    const confirmed = await find(); expect(confirmed.platform).toMatchObject({ status: "confirmed", commission: 92.5, paid: false }); expect(confirmed.cost).toBe(lead.cost);
+    await db.update(partnerTransactions).set({ paidAt: new Date() }).where(eq(partnerTransactions.externalId, `v409-${created.publicId}`));
+    expect((await find()).platform).toMatchObject({ status: "confirmed", commission: 92.5, paid: true });
+    await db.update(leads).set({ status: "deaktiviert" }).where(eq(leads.id, lead.id));
+    await owner.leadops.updatePartnerAccount({ id: account.id, enabled: false }).catch(() => undefined);
+  });
 });

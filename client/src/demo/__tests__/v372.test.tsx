@@ -35,7 +35,7 @@ describe("Version 372", () => {
     const number = (node: Element) => Number(node.querySelector("strong")!.textContent!.replace(/\./g, "").replace(/[^\d,]/g, "").replace(",", "."));
     expect(number(stats[0])).toBe(data.delivered); expect(number(stats[1])).toBeCloseTo(split.companies, 2); expect(number(stats[2])).toBeCloseTo(split.platforms, 2); expect(number(stats[3])).toBeCloseTo(split.total, 2);
     expect(split.companies).toBeLessThanOrEqual(data.revenue); // Lead-Preise an Plattformen zählen bei den Firmenkunden nicht mit
-    expect(stats[0].querySelector("small")!.textContent).toBe("im gesamten Zeitraum"); expect(stats[0].querySelectorAll(".db-spark i")).toHaveLength(24);
+    expect(stats[0].querySelector("small")!.textContent).toBe("im gesamten Zeitraum"); expect(stats[0].querySelector(".db-spark svg .lg-line")?.getAttribute("d")).toMatch(/^M[\d.]+,[\d.]+C/); // seit v409 ein kleiner Graph statt 24 Balken
     if (split.companyLeads) expect(stats[1].querySelector("small")!.textContent).toMatch(/^Ø [\d.,]+\s€ je Lead · [\d.]+ Leads?$/);
     expect(stats[2].querySelector(".info-tip-trigger")!.getAttribute("aria-label")).toBe("Erklärung: Umsatz aus Plattformen"); // seit v400 Erklärung per Klick auf ⓘ
     expect(root.querySelector(".metric-grid")).toBeNull(); // die fünf einzelnen Karten gibt es nicht mehr

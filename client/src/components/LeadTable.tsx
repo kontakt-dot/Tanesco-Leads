@@ -5,10 +5,12 @@ import { currency } from "@/lib/leadOps";
 import { statusStyle } from "@/lib/colors";
 import { LEAD_COLUMNS, leadGridTemplate, type LeadColumnKey } from "@/lib/leadColumns";
 import { arrivalLabel, nameInitials } from "../../../shared/lead-age";
+import { platformPriceView, type PlatformPrice } from "../../../shared/platform-price";
 
 /** Eine Zeile der Leads-Tabelle – fertig aufbereitet (Texte, Farben, Zeiten). */
 export type LeadTableRow = {
   id: string; flag: string; name: string; place: string; email: string; phone: string; status: string; price: number;
+  /** v409: was die Plattform für den Lead zahlt (aus ihrer Rückmeldung) – steht statt des Preises beim Lead in der Spalte „Preis“ */ platform?: PlatformPrice | null;
   supplier: string; buyer: string; categoryName: string; categoryCode: string; categoryColor: string;
   /** Emoji der Kategorie (eigenes oder aus dem Namen vorgeschlagen, z. B. ☀️ für Photovoltaik) – steht vor dem Namen */ categoryEmoji?: string;
   /** Wann der Lead vom Lieferanten ankam */ received: string; receivedFull: string;
@@ -57,6 +59,8 @@ export default function LeadTable({ rows, visible, wide, loading, selectedIds, a
     }
     if (key === "buyer") return lead.buyer && lead.buyer !== DASH ? <span className="lt-two"><span className="lt-text" title={lead.buyer}>{lead.buyer}</span>{lead.delivered !== DASH && <small title="An den Käufer ausgeliefert">{lead.delivered}</small>}</span> : <span className="lt-none">{DASH}</span>;
     if (key === "assigned") return lead.assigned && lead.assigned !== DASH ? <span className="lt-num lt-soft">{lead.assigned}</span> : <span className="lt-none">{DASH}</span>;
+    // v409: Hat eine Plattform (WattFox, Aroundhome) zurückgemeldet, steht hier ihr Geld: anerkannt mit Provision, ausgezahlt, noch in Prüfung oder storniert
+    if (lead.platform) { const view = platformPriceView(lead.platform, lead.price); return <span className={`lt-two lt-price-platform is-${lead.platform.status}${lead.platform.paid ? " is-paid" : ""}`} title={view.title}><span className={view.amount ? "lt-pill-price" : "lt-pill-price is-zero"}>{view.amount === null ? "offen" : currency(view.amount)}</span><small>{view.note}</small></span>; }
     return <span className={lead.price > 0 ? "lt-pill-price" : "lt-pill-price is-zero"}>{currency(lead.price)}</span>;
   };
   return <div className={`lt-wrap ${wide ? "is-wide" : ""}`}>

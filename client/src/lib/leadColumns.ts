@@ -11,7 +11,7 @@ export const LEAD_COLUMNS = [
   { key: "delivered", label: "Geliefert", min: 104, track: "minmax(104px,.85fr)", hint: "Wann der Lead vom Lieferanten bei uns ankam" },
   { key: "buyer", label: "Käufer", min: 112, track: "minmax(112px,1fr)", hint: "An wen der Lead ging – darunter der Zeitpunkt" },
   { key: "assigned", label: "Zugewiesen", min: 110, track: "minmax(110px,.85fr)", hint: "Wann der Lead einem Käufer zugewiesen wurde" },
-  { key: "price", label: "Preis", min: 88, track: "88px", hint: "Preis des Leads" },
+  { key: "price", label: "Preis", min: 88, track: "88px", hint: "Preis des Leads – ging er an eine Plattform (WattFox, Aroundhome), steht hier, was sie dafür zahlt" },
 ] as const;
 export type LeadColumnKey = (typeof LEAD_COLUMNS)[number]["key"];
 export const LEAD_COLUMN_KEYS = LEAD_COLUMNS.map((column) => column.key) as LeadColumnKey[];

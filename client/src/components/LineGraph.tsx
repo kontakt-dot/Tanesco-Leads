@@ -1,0 +1,96 @@
+import { useId, useState } from "react";
+
+/**
+ * v409: Graphen statt Balken (Wunsch 30.11.: „bau ein Graphen ein und keine Balken“). Eine geglättete Linie – im dunklen Design mit
+ * leuchtender Fläche darunter, im hellen nur die Linie (keine rosa Flächen). Die Linie liegt in einem SVG, das sich der Breite anpasst; Punkte,
+ * Beschriftungen und die Klickflächen liegen als HTML darüber – so bleiben die Punkte rund und die Schrift scharf.
+ * Jeder Abschnitt ist ein Knopf: Drüberfahren zeigt Linie und Karte mit den Zahlen, Klick wählt ihn (z. B. eine Stunde im Stundenverlauf).
+ */
+export type GraphPoint = { key: string | number; tick?: string; value: number; second?: number; title: string };
+
+const W = 1000; const H = 200; const TOP = 14;
+const fixed = (value: number) => String(Math.round(value * 10) / 10);
+
+/** Glatter Linienzug durch die Punkte – monoton (wie „monotone X“): Die Kurve schießt nie über einen Wert hinaus und taucht nie unter die Null. */
+export function smoothPath(points: Array<[number, number]>): string {
+  const n = points.length; if (!n) return ""; if (n === 1) return `M${fixed(points[0][0])},${fixed(points[0][1])}`;
+  const slope: number[] = []; const width: number[] = [];
+  for (let index = 0; index < n - 1; index += 1) { width[index] = points[index + 1][0] - points[index][0]; slope[index] = width[index] ? (points[index + 1][1] - points[index][1]) / width[index] : 0; }
+  const tangent: number[] = new Array(n).fill(0); tangent[0] = slope[0]; tangent[n - 1] = slope[n - 2];
+  for (let index = 1; index < n - 1; index += 1) tangent[index] = slope[index - 1] * slope[index] <= 0 ? 0 : (slope[index - 1] + slope[index]) / 2;
+  for (let index = 0; index < n - 1; index += 1) {
+    if (slope[index] === 0) { tangent[index] = 0; tangent[index + 1] = 0; continue; }
+    const a = tangent[index] / slope[index]; const b = tangent[index + 1] / slope[index]; const sum = a * a + b * b;
+    if (sum > 9) { const k = 3 / Math.sqrt(sum); tangent[index] = k * a * slope[index]; tangent[index + 1] = k * b * slope[index]; }
+  }
+  let path = `M${fixed(points[0][0])},${fixed(points[0][1])}`;
+  for (let index = 0; index < n - 1; index += 1) {
+    const step = width[index] / 3; const [x0, y0] = points[index]; const [x1, y1] = points[index + 1];
+    path += `C${fixed(x0 + step)},${fixed(y0 + tangent[index] * step)} ${fixed(x1 - step)},${fixed(y1 - tangent[index + 1] * step)} ${fixed(x1)},${fixed(y1)}`;
+  }
+  return path;
+}
+
+/** Runde Obergrenze und Schritt der Hilfslinien (1, 2, 2,5, 5 × 10ⁿ) – höchstens vier Linien, nur ganze Zahlen. */
+export function graphScale(max: number): { top: number; step: number } {
+  const target = Math.max(1, max) / 4; const power = Math.pow(10, Math.floor(Math.log10(target))); const unit = target / power;
+  const step = Math.max(1, (unit <= 1 ? 1 : unit <= 2 ? 2 : unit <= 2.5 ? 2.5 : unit <= 5 ? 5 : 10) * power);
+  const whole = step < 1 ? 1 : Number.isInteger(step) ? step : Math.ceil(step);
+  return { top: Math.max(whole, Math.ceil(Math.max(1, max) / whole) * whole), step: whole };
+}
+
+/** Kleiner Verlauf ohne Achsen (z. B. oben rechts in der Kachel „Ausgelieferte Leads“): Linie mit Fläche, der höchste Wert als Punkt. */
+export function Sparkline({ values, className = "", title }: { values: number[]; className?: string; title?: string }) {
+  const gradient = useId().replace(/:/g, "");
+  if (!values.length || !values.some((value) => value > 0)) return null;
+  const max = Math.max(...values); const n = values.length;
+  const points = values.map((value, index): [number, number] => [n === 1 ? W / 2 : (index / (n - 1)) * W, H - (value / max) * (H - TOP)]);
+  const line = smoothPath(points); const peak = values.indexOf(max);
+  return <span className={`lg-spark ${className}`} aria-hidden="true" title={title}>
+    <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none"><defs><linearGradient id={gradient} x1="0" y1="0" x2="0" y2="1"><stop offset="0%" className="lg-area-top" /><stop offset="100%" className="lg-area-bottom" /></linearGradient></defs>
+      <path className="lg-area" d={`${line}L${W},${H}L0,${H}Z`} fill={`url(#${gradient})`} /><path className="lg-line" d={line} vectorEffect="non-scaling-stroke" /></svg>
+    <i className="lg-spark-peak" style={{ left: `${(points[peak][0] / W) * 100}%`, top: `${(points[peak][1] / H) * 100}%` }} />
+  </span>;
+}
+
+/**
+ * Der große Graph: Hauptwerte als Linie (mit Fläche), wahlweise zweite Werte gestrichelt (z. B. „vorab abgelehnt“). Beschriftet werden nur der
+ * höchste Punkt und der gewählte bzw. berührte – nicht jeder. Links leise Hilfslinien mit Zahlen, unten die Zeitpunkte („tick“).
+ */
+export function LineGraph({ points, label, mainName, secondName, selected = null, onSelect, className = "", format = (value: number) => value.toLocaleString("de-DE") }: { points: GraphPoint[]; label: string; mainName: string; secondName?: string; selected?: string | number | null; onSelect?: (key: string | number) => void; className?: string; format?: (value: number) => string }) {
+  const gradient = useId().replace(/:/g, ""); const [hover, setHover] = useState<number | null>(null);
+  const n = points.length; if (!n) return null;
+  const max = Math.max(...points.map((point) => Math.max(point.value, point.second ?? 0)));
+  const { top, step } = graphScale(max);
+  const x = (index: number) => ((index + 0.5) / n) * W; const y = (value: number) => H - (value / top) * (H - TOP);
+  const left = (index: number) => `${((index + 0.5) / n) * 100}%`; const height = (value: number) => `${(y(value) / H) * 100}%`;
+  const line = smoothPath(points.map((point, index) => [x(index), y(point.value)]));
+  const hasSecond = points.some((point) => (point.second ?? 0) > 0);
+  const second = hasSecond ? smoothPath(points.map((point, index) => [x(index), y(point.second ?? 0)])) : "";
+  const peak = max > 0 ? points.findIndex((point) => point.value === Math.max(...points.map((item) => item.value))) : -1;
+  const chosen = points.findIndex((point) => point.key === selected); const active = hover ?? (chosen >= 0 ? chosen : null);
+  const marks = Array.from(new Set([peak, active].filter((index): index is number => index !== null && index >= 0 && points[index].value > 0)));
+  const ticks: number[] = []; for (let value = step; value <= top; value += step) ticks.push(value);
+  const tip = hover !== null ? points[hover] : null; const tipLines = tip ? tip.title.split("\n") : [];
+  return <div className={`lg ${className}`} role="group" aria-label={label}>
+    <div className="lg-plot" onMouseLeave={() => setHover(null)}>
+      <div className="lg-grid" aria-hidden="true">{ticks.map((value) => <span key={value} style={{ top: height(value) }}><em>{format(value)}</em></span>)}<span className="is-base" style={{ top: "100%" }} /></div>
+      <svg className="lg-svg" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
+        <defs><linearGradient id={gradient} x1="0" y1="0" x2="0" y2="1"><stop offset="0%" className="lg-area-top" /><stop offset="100%" className="lg-area-bottom" /></linearGradient></defs>
+        <path className="lg-area" d={`${line}L${fixed(x(n - 1))},${H}L${fixed(x(0))},${H}Z`} fill={`url(#${gradient})`} />
+        {hasSecond && <path className="lg-line is-second" d={second} vectorEffect="non-scaling-stroke" />}
+        <path className="lg-line" d={line} vectorEffect="non-scaling-stroke" />
+      </svg>
+      {active !== null && <span className="lg-cross" style={{ left: left(active) }} aria-hidden="true" />}
+      <div className="lg-dots" aria-hidden="true">
+        {hasSecond && points.map((point, index) => (point.second ?? 0) > 0 ? <i key={`second-${point.key}`} className="lg-dot is-second" style={{ left: left(index), top: height(point.second ?? 0) }} /> : null)}
+        {points.map((point, index) => point.value > 0 || index === active ? <i key={point.key} className={`lg-dot${index === active ? " is-active" : ""}${index === peak ? " is-peak" : ""}`} style={{ left: left(index), top: height(point.value) }} /> : null)}
+        {marks.map((index) => <b key={`mark-${points[index].key}`} className={`lg-mark${index === active ? " is-active" : ""}`} style={{ left: left(index), top: height(points[index].value) }}>{format(points[index].value)}</b>)}
+      </div>
+      <div className="lg-hits">{points.map((point, index) => <button key={point.key} type="button" className={`lg-hit${index === chosen ? " is-selected" : ""}`} aria-label={point.title} aria-pressed={onSelect ? index === chosen : undefined} onMouseEnter={() => setHover(index)} onFocus={() => setHover(index)} onBlur={() => setHover(null)} onClick={() => onSelect?.(point.key)} />)}</div>
+      {tip && hover !== null && <div className={`lg-tip${(hover + 0.5) / n > 0.62 ? " is-left" : ""}`} style={{ left: left(hover) }} role="status"><strong>{tipLines[0]}</strong>{tipLines.slice(1, 7).map((text, index) => <span key={index}>{text}</span>)}{tipLines.length > 7 && <span>+ {tipLines.length - 7} weitere</span>}</div>}
+    </div>
+    <div className="lg-ticks" aria-hidden="true">{points.map((point, index) => point.tick ? <span key={point.key} style={{ left: left(index) }}>{point.tick}</span> : null)}</div>
+    <div className="lg-key" aria-hidden="true"><span><i />{mainName}</span>{hasSecond && secondName && <span><i className="is-second" />{secondName}</span>}</div>
+  </div>;
+}

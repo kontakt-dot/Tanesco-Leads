@@ -87,6 +87,8 @@ import { answerQuestionsHeuristically, decideByQuestions, DEFAULT_QUALIFICATION_
 import { CALL_STATUS_LABELS, DISPOSITIONS, dispositionLabel } from "../../../shared/dialer";
 import { effectiveAutoNotes, formatCallNote, heuristicCallSummary } from "../../../shared/call-notes";
 import { categoryEmoji, suggestCategoryEmoji } from "../../../shared/category-emoji";
+import { computeCompanyReport } from "../../../server/company-report";
+import { platformPriceByLead } from "../../../shared/platform-price";
 import { computeDeliveredByCategory, computeOrderDistribution, computeDeliveryDistribution, computeDeliveryFigures, computeRevenueSplit, computeHourlyDeliverySeries, computeIntegrationStatistics, computeOperationsStatistics, computeStatistics, filterStatisticsLeads } from "../../../server/statistics";
 import { askAssistant, buildAutomationDraft, buildCategoryDraft, buildEmailDraft, buildEmailSeriesDraft, buildIntegrationDraft, buildMessageDraft, chatReply } from "./ai";
 import { buildSeed } from "./seed";
@@ -1820,6 +1822,19 @@ const procedures: Record<string, Handler> = {
     const platform = computePlatformMoney({ ...partnerData(), from: from ?? new Date(0), until: until ?? new Date(), categoryIds: categoryIds ?? null });
     return computeRevenueSplit(deliveries, platform, { from, until, categoryIds });
   },
+  // v409: Reiter „Firmenkunden“ – dieselbe Rechnung wie am Server (Käufer ohne Plattformen, je Lead einmal, Umsatz = Lead-Preise, Auslieferungen bis zum Ende des Zeitraums)
+  "leadops.companyReport": (input) => {
+    const categoryIds: number[] | undefined = Array.isArray(input?.categoryIds) && input.categoryIds.length ? input.categoryIds : undefined; const from = asDate(input?.from); const until = asDate(input?.until);
+    const leadById = new Map(salesLeads().map((lead) => [lead.id as number, lead])); const claimById = new Map(T().claims.map((claim) => [claim.id as number, claim]));
+    const buyerOfDelivery = (row: Row) => { const stop = T().deliveryStops.find((item) => item.id === row.stopId); const config = row.orderId ? T().orderOperationalConfigs.find((item) => item.orderId === row.orderId) : undefined; return ((stop?.buyerUserId ?? config?.buyerUserId) ?? null) as number | null; };
+    const text = (value: unknown) => (typeof value === "string" ? value : null);
+    const deliveries = T().leadDeliveries.filter((row) => leadById.has(row.leadId as number) && (!until || new Date(row.occurredAt as Date) <= until)).map((row) => { const lead = leadById.get(row.leadId as number)!; const claim = row.claimId ? claimById.get(row.claimId as number) : undefined; return { leadId: row.leadId as number, result: String(row.result), unitPrice: row.unitPrice as string | number | null, occurredAt: new Date(row.occurredAt as Date), categoryId: (lead.categoryId as number | null) ?? null, buyerName: String(row.buyerName ?? ""), buyerUserId: buyerOfDelivery(row), claimId: (row.claimId as number | null) ?? null, claimStatus: claim ? String(claim.status) : null, publicId: text(lead.publicId), firstName: text(lead.firstName), lastName: text(lead.lastName), company: text(lead.company), postcode: text(lead.postcode), city: text(lead.city) }; });
+    const userById = new Map(T().users.map((user) => [user.id as number, user]));
+    const buyers = T().memberships.filter((row) => row.partnerType === "käufer").map((row) => { const user = userById.get(row.userId as number); return { userId: row.userId as number, membershipId: row.id as number, name: text(user?.name) || text(user?.email), status: String(row.status) }; });
+    const orders = T().orders.filter((row) => row.status === "offen" || row.status === "aktiv").map((row) => { const config = T().orderOperationalConfigs.find((item) => item.orderId === row.id); return { id: row.id as number, buyerName: text(row.buyerName), buyerUserId: (config?.buyerUserId as number | null | undefined) ?? null, categoryId: (row.categoryId as number | null) ?? null, quantity: (row.quantity as number | null | undefined) ?? null, deliveredCount: Number(row.deliveredCount ?? 0), status: String(row.status), active: config ? Boolean(config.active) : null }; });
+    const platform = computePlatformMoney({ ...partnerData(), from: from ?? new Date(0), until: until ?? new Date(), categoryIds: categoryIds ?? null });
+    return computeCompanyReport({ deliveries, buyers, orders, platforms: platform }, { from, until, categoryIds });
+  },
   "leadops.hourlyDeliverySeries": (input) => {
     const leadCategory = new Map(T().leads.map((lead) => [lead.id, lead.categoryId])); const categoryName = new Map(T().leadCategories.map((row) => [row.id, row.name]));
     const ids: number[] | null = Array.isArray(input.categoryIds) && input.categoryIds.length ? input.categoryIds : null; // v396: mehrere Sparten
@@ -2396,7 +2411,14 @@ const procedures: Record<string, Handler> = {
     const counts = emptyLeadCounts(); counts.alle = inFilters.length; for (const lead of inFilters) { if (lead.status in counts) counts[lead.status as LeadStatusKey] += 1; if (duplicateIds.has(lead.id)) counts.dubletten += 1; }
     const filtered = inFilters.filter((lead) => (input.duplicatesOnly ? duplicateIds.has(lead.id) : true) && (!input.status || lead.status === input.status));
     const pageSize = input.pageSize === -1 ? Math.max(1, filtered.length) : input.pageSize ?? 25; const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize)); const page = Math.min(input.page ?? 1, pageCount);
-    return { rows: filtered.slice((page - 1) * pageSize, page * pageSize).map((lead) => { const delivery = latest.get(lead.id); return { ...lead, buyerName: lead.assignedUserId ? buyerNameById.get(lead.assignedUserId) ?? delivery?.buyerName ?? null : delivery?.buyerName ?? null, deliveredAt: delivery?.occurredAt ?? null, deliveryResult: delivery?.result ?? null }; }), total: filtered.length, page, pageCount, counts, duplicateIds: Array.from(duplicateIds) };
+    const pageRows = filtered.slice((page - 1) * pageSize, page * pageSize);
+    // v409: was die Plattform für den Lead zahlt – wie am Server; in der Vorschau aus den Beispieldaten der Plattformen, nur für Leads, die an eine Plattform gingen
+    // (welche Plattform, sagt der Käufer der Auslieferung – die Beispieldaten verteilen die Leads selbst auf ihre Konten)
+    const partners = partnerData(); const providerOf = new Map(partners.accounts.map((account) => [account.id, account.provider]));
+    const platformNames = new Set(computePlatformMoney({ ...partners, from: new Date(0), until: new Date(), categoryIds: null }).buyerNames.map((name) => name.trim().toLowerCase()));
+    const sampleTx = new Map(partners.transactions.filter((tx) => tx.leadId !== null).map((tx) => [tx.leadId as number, tx]));
+    const platformPrice = platformPriceByLead(pageRows.flatMap((lead) => { const buyer = String(latest.get(lead.id)?.buyerName ?? ""); const tx = sampleTx.get(lead.id as number); if (!tx || !platformNames.has(buyer.trim().toLowerCase())) return []; return [{ id: tx.id, leadId: lead.id as number, provider: /wattfox/i.test(buyer) ? "wattfox" : /aroundhome/i.test(buyer) ? "aroundhome" : providerOf.get(tx.accountId) ?? "", status: tx.status, commission: tx.commission, transactionAt: tx.transactionAt, processedAt: tx.processedAt, paidAt: tx.paidAt }]; }));
+    return { rows: pageRows.map((lead) => { const delivery = latest.get(lead.id); return { ...lead, buyerName: lead.assignedUserId ? buyerNameById.get(lead.assignedUserId) ?? delivery?.buyerName ?? null : delivery?.buyerName ?? null, deliveredAt: delivery?.occurredAt ?? null, deliveryResult: delivery?.result ?? null, platform: platformPrice.get(lead.id as number) ?? null }; }), total: filtered.length, page, pageCount, counts, duplicateIds: Array.from(duplicateIds) };
   },
   "leadops.importLead": (input) => {
     if (!input.firstName && !input.lastName) fail("Vorname oder Nachname ist erforderlich.");
