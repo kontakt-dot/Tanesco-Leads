@@ -1,0 +1,155 @@
+import { trpc } from "@/lib/trpc";
+import { Check, Headphones, Play, Trophy } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { toast } from "sonner";
+import { heardPercent, heardSeconds, isHeard, mergeRanges, milestoneBadges, milestoneMessage, nextListenMilestone, toNextMilestone, type HeardRange } from "../../../shared/call-training";
+
+/**
+ * Einarbeitung (v410) auf der Seite „Gespräche“:
+ * - Karte über der Liste: wie viele Gespräche warten, das nächste (das älteste zuerst), die eigenen Zahlen, die Abzeichen und das Team.
+ * - Im Gespräch: wie weit es angehört ist (ab 80 % zählt es), und nach dem Anhören ein Haken – bei 10, 25, 50, 100 … eine Erfolgsmeldung.
+ */
+const de = (value: number) => value.toLocaleString("de-DE");
+const DAY = new Intl.DateTimeFormat("de-DE", { day: "numeric", month: "long" });
+/** „seit 2 Stunden“ – wie lange das älteste Gespräch schon wartet (ausgeschrieben: der Satz endet damit). */
+export function waitedText(at: Date | string | null | undefined, now: number = Date.now()): string {
+  if (!at) return ""; const minutes = Math.max(0, Math.round((now - new Date(at).getTime()) / 60_000));
+  if (minutes < 1) return "seit gerade eben"; if (minutes < 60) return minutes === 1 ? "seit einer Minute" : `seit ${minutes} Minuten`;
+  const hours = Math.round(minutes / 60); if (hours < 24) return hours === 1 ? "seit einer Stunde" : `seit ${hours} Stunden`;
+  const days = Math.round(hours / 24); return days === 1 ? "seit einem Tag" : `seit ${days} Tagen`;
+}
+
+/* ─────────────── Mithören: was gelaufen ist, wird gesammelt und gemeldet ─────────────── */
+
+export type ListenSnapshot = { percent: number; heard: boolean };
+export type ListenStart = { ranges: HeardRange[]; heard: boolean; percent: number; durationSeconds: number | null } | null | undefined;
+export type ListenTracker = { onHeard: (from: number, to: number, length: number) => void; subscribe: (listener: (snapshot: ListenSnapshot) => void) => () => void; snapshot: () => ListenSnapshot };
+/**
+ * Sammelt, welche Stellen der Aufnahme gelaufen sind, und meldet sie: alle 10 % (mindestens alle 5 Sekunden), sofort beim Erreichen von
+ * 80 % und beim Verlassen des Gesprächs. Die Seite wird dafür nicht neu gezeichnet – nur die kleine Anzeige darunter.
+ * `loud`: in der Einarbeitung gibt es nach jedem angehörten Gespräch einen Haken und bei den Marken eine Erfolgsmeldung.
+ */
+export function useListenTracker(callId: number, start: ListenStart, loud: boolean) {
+  const utils = trpc.useUtils(); const utilsRef = useRef(utils); utilsRef.current = utils;
+  const ranges = useRef<HeardRange[]>([]); const length = useRef(0); const sent = useRef(0); const percent = useRef(0); const heardRef = useRef(false); const askedHeard = useRef(false);
+  const busy = useRef(false); const again = useRef(false); const loudRef = useRef(loud); loudRef.current = loud;
+  const listeners = useRef(new Set<(snapshot: ListenSnapshot) => void>());
+  const [heard, setHeard] = useState(false); const [party, setParty] = useState<number | null>(null);
+  const notify = useCallback(() => { const snapshot = { percent: percent.current, heard: heardRef.current }; listeners.current.forEach((listener) => listener(snapshot)); }, []);
+  // Stand vom Server (auch von einem früheren Besuch) – einmal übernehmen
+  const seeded = useRef(false);
+  useEffect(() => {
+    if (seeded.current || !start) return; seeded.current = true;
+    if (start.durationSeconds && !length.current) length.current = start.durationSeconds;
+    ranges.current = mergeRanges([...start.ranges, ...ranges.current], length.current || null); sent.current = Math.max(sent.current, heardSeconds(start.ranges));
+    percent.current = Math.max(percent.current, start.percent, heardPercent(ranges.current, length.current)); if (start.heard) { heardRef.current = true; setHeard(true); }
+    notify();
+  }, [start, notify]);
+  const flush = useCallback((force = false) => {
+    const covered = heardSeconds(ranges.current); const reached = !heardRef.current && !askedHeard.current && isHeard(ranges.current, length.current); // 80 % erreicht: sofort melden (einmal)
+    if (covered - sent.current < (force ? 1 : Math.max(5, length.current * 0.1)) && !reached) return;
+    if (busy.current) { again.current = true; return; }
+    busy.current = true; sent.current = covered; if (reached) askedHeard.current = true;
+    const utils = utilsRef.current;
+    void utils.client.leadops.reportCallListening.mutate({ callId, ranges: ranges.current.map(([from, to]) => [from, to] as [number, number]), duration: length.current || null })
+      .then((result) => {
+        percent.current = Math.max(percent.current, result.percent);
+        if (result.heard && !heardRef.current) { heardRef.current = true; setHeard(true); }
+        notify();
+        if (result.justHeard) {
+          void utils.leadops.callTraining.invalidate();
+          if (loudRef.current) { if (result.milestone) setParty(result.milestone); else toast.success(`Angehört ✓ – ${de(result.total)} ${result.total === 1 ? "Gespräch" : "Gespräche"} insgesamt. ${toNextMilestone(result.total)}`); }
+        }
+      })
+      .catch(() => { sent.current = 0; askedHeard.current = false; }) // nicht angekommen: beim nächsten Mal alles noch einmal
+      .finally(() => { busy.current = false; if (again.current) { again.current = false; flush(); } });
+  }, [callId, notify]);
+  const onHeard = useCallback((from: number, to: number, total: number) => {
+    if (total > 0) length.current = total;
+    ranges.current = mergeRanges([...ranges.current, [from, to]], length.current || null);
+    const next = heardPercent(ranges.current, length.current); if (next > percent.current) { percent.current = next; notify(); }
+    flush();
+  }, [flush, notify]);
+  useEffect(() => () => flush(true), [flush]); // beim Verlassen: den Rest noch melden
+  const tracker = useMemo<ListenTracker>(() => ({ onHeard, subscribe: (listener) => { listeners.current.add(listener); return () => { listeners.current.delete(listener); }; }, snapshot: () => ({ percent: percent.current, heard: heardRef.current }) }), [onHeard]);
+  return { tracker, heard, party, closeParty: useCallback(() => setParty(null), []) };
+}
+
+/** Anzeige unter dem Abspieler: wie weit angehört – mit der Marke bei 80 %. Zeichnet nur sich selbst neu. */
+export function ListenMeter({ tracker, locked }: { tracker: ListenTracker; locked: boolean }) {
+  const [snap, setSnap] = useState<ListenSnapshot>(() => tracker.snapshot());
+  useEffect(() => { setSnap(tracker.snapshot()); return tracker.subscribe(setSnap); }, [tracker]);
+  const shown = snap.heard ? Math.max(80, snap.percent) : snap.percent;
+  return <div className={`tr-meter ${snap.heard ? "is-heard" : ""}`}>
+    <span className="tr-meter-bar" aria-hidden="true"><i style={{ width: `${shown}%` }} /><b /></span>
+    <span className="tr-meter-text">{snap.heard ? <><Check aria-hidden="true" />Angehört – zählt für deine Erfolge</> : <>Angehört: <b>{shown} %</b> · ab 80 % {locked ? "kannst du entscheiden" : "zählt es"}</>}</span>
+    <span className="sr-only" role="status">{snap.heard ? "Gespräch angehört." : ""}</span>
+  </div>;
+}
+
+/* ─────────────── Erfolgsmeldung ─────────────── */
+
+const PIECES = Array.from({ length: 72 }, (_, index) => ({ left: (index * 37 + 11) % 100, delay: ((index * 7) % 18) / 10, duration: 2.4 + ((index * 5) % 9) / 6, drift: ((index * 13) % 21) - 10, spin: 260 + ((index * 47) % 400), tone: index % 5, wide: index % 3 === 0 }));
+/** Großer Moment bei 10, 25, 50, 100 … angehörten Gesprächen: Konfetti, Abzeichen, ein Satz – schließt mit „Weiter“, Esc oder nach 12 Sekunden. */
+export function MilestoneParty({ value, onClose }: { value: number; onClose: () => void }) {
+  const message = milestoneMessage(value); const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    button.current?.focus();
+    const timer = window.setTimeout(onClose, 12_000); const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey); return () => { window.clearTimeout(timer); window.removeEventListener("keydown", onKey); };
+  }, [onClose]);
+  if (typeof document === "undefined") return null;
+  return createPortal(<div className="tr-party" role="dialog" aria-modal="true" aria-labelledby="tr-party-title" aria-describedby="tr-party-text" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <div className="tr-confetti" aria-hidden="true">{PIECES.map((piece, index) => <i key={index} className={`is-c${piece.tone} ${piece.wide ? "is-wide" : ""}`} style={{ left: `${piece.left}%`, animationDelay: `${piece.delay}s`, animationDuration: `${piece.duration}s`, ["--drift" as string]: `${piece.drift}vw`, ["--spin" as string]: `${piece.spin}deg` }} />)}</div>
+    <div className="tr-party-card">
+      <span className="tr-medal" aria-hidden="true"><Trophy /><b>{de(value)}</b></span>
+      <h2 id="tr-party-title">{message.title}</h2>
+      <p id="tr-party-text">{message.text}</p>
+      <p className="tr-party-next">Nächstes Ziel: {de(nextListenMilestone(value))} Gespräche</p>
+      <button ref={button} type="button" className="tr-party-go" onClick={onClose}>Weiter</button>
+    </div>
+  </div>, document.body);
+}
+
+/* ─────────────── Karte über der Gesprächsliste ─────────────── */
+
+/** Abzeichen: geschaffte Marken mit Haken, die nächste hervorgehoben, dahinter die übernächste(n). */
+export function MilestoneBadges({ total }: { total: number }) {
+  return <ol className="tr-badges" aria-label="Erfolgsmeldungen">{milestoneBadges(total).map((badge) => <li key={badge.value} className={badge.reached ? "is-reached" : badge.next ? "is-next" : ""} title={badge.reached ? `${de(badge.value)} Gespräche angehört – geschafft` : badge.next ? `Als Nächstes: ${de(badge.value)} – ${toNextMilestone(total)}` : `${de(badge.value)} Gespräche`}>
+    <span className="tr-badge-icon" aria-hidden="true">{badge.reached ? <Check /> : <Trophy />}</span><b>{de(badge.value)}</b><span className="sr-only">{badge.reached ? " – geschafft" : badge.next ? " – als Nächstes" : ""}</span>
+  </li>)}</ol>;
+}
+function Ring({ total, progress }: { total: number; progress: number }) {
+  const radius = 44; const around = 2 * Math.PI * radius;
+  return <div className="tr-ring" role="img" aria-label={`${de(total)} ${total === 1 ? "Gespräch" : "Gespräche"} angehört`}>
+    <svg viewBox="0 0 100 100" aria-hidden="true"><circle className="tr-ring-track" cx="50" cy="50" r={radius} /><circle className="tr-ring-fill" cx="50" cy="50" r={radius} strokeDasharray={`${(around * progress).toFixed(2)} ${around.toFixed(2)}`} transform="rotate(-90 50 50)" /></svg>
+    <span className="tr-ring-num"><b>{de(total)}</b><small>angehört</small></span>
+  </div>;
+}
+/** Die Karte zeigt sich nur, solange die Einarbeitung läuft. */
+export function TrainingCard({ onOpen }: { onOpen: (callId: number) => void }) {
+  const overview = trpc.leadops.callTraining.useQuery(undefined, { retry: false, refetchInterval: 30_000 });
+  const data = overview.data; if (!data?.on) return null;
+  const { me } = data; const span = Math.max(1, me.next - me.previous); const progress = Math.max(0, Math.min(1, (me.total - me.previous) / span));
+  const since = data.since ? new Date(data.since) : null;
+  return <section className="tr-card" aria-labelledby="tr-card-title">
+    <div className="tr-top">
+      <Ring total={me.total} progress={progress} />
+      <div className="tr-main">
+        <h2 id="tr-card-title"><Headphones aria-hidden="true" />Einarbeitung{since ? <span className="tr-since">läuft seit {DAY.format(since)}</span> : null}</h2>
+        <p className="tr-lead">{data.waiting ? <>Die KI schlägt vor, ein Mensch entscheidet. <b>{data.waiting === 1 ? "1 Gespräch wartet" : `${de(data.waiting)} Gespräche warten`}</b> aufs Anhören{data.next ? <> – das älteste {waitedText(data.next.at)}</> : null}.</> : <>Alles angehört – gerade wartet kein Gespräch. Neue Gespräche erscheinen hier von selbst.</>}</p>
+        <div className="tr-actions">{data.next && <button type="button" className="tr-go" onClick={() => onOpen(data.next!.callId)}><Play aria-hidden="true" />Nächstes Gespräch anhören</button>}<span className="tr-goal">{toNextMilestone(me.total)}</span></div>
+      </div>
+      <dl className="tr-stats">
+        <div><dt>Heute angehört</dt><dd>{de(me.today)}</dd></div>
+        <div><dt>Entschieden</dt><dd>{de(me.decided)}</dd></div>
+        <div><dt>Einig mit der KI</dt><dd>{me.agreement === null ? "–" : `${me.agreement} %`}</dd></div>
+      </dl>
+    </div>
+    <MilestoneBadges total={me.total} />
+    {data.team.length > 0 && <div className="tr-team"><h3>Team seit Beginn der Einarbeitung</h3>
+      <table className="no-stack"><thead><tr><th scope="col">Name</th><th scope="col">Angehört</th><th scope="col">Entschieden</th><th scope="col">Einig mit der KI</th></tr></thead>
+        <tbody>{data.team.map((row) => <tr key={row.userId} className={row.me ? "is-me" : ""}><th scope="row">{row.name}{row.me ? <small> (du)</small> : null}</th><td>{de(row.heard)}</td><td>{de(row.decided)}</td><td>{row.agreement === null ? "–" : `${row.agreement} %`}</td></tr>)}</tbody></table></div>}
+  </section>;
+}

@@ -1,0 +1,100 @@
+/**
+ * Einarbeitung (v410): Die KI bewertet weiter, entscheidet aber nichts selbst. Jedes neue Gespräch wartet „Zur Prüfung“, bis jemand es
+ * angehört und von Hand entschieden hat (Regeln und Rechnen in shared/call-training.ts).
+ *
+ * Hier: wer welches Gespräch wie weit angehört hat (abgespielte Stellen je Gespräch und Person), die Warteschlange, die Zahlen für die Karte
+ * „Einarbeitung“ über der Gesprächsliste und die Erfolgsmeldungen (10, 25, 50, 100 … angehörte Gespräche).
+ */
+import { and, asc, eq, gte, inArray, isNotNull, ne, notInArray, sql } from "drizzle-orm";
+import { callListens, callQaConfigs, callRecords, users } from "../drizzle/schema";
+import { berlinDay } from "../shared/agent-ranking";
+import { agreementPercent, heardPercent, heardSeconds, isHeard, isListenMilestone, mergeRanges, nextListenMilestone, previousListenMilestone, readRanges, TRIAL_CALL_PROVIDERS, type HeardRange } from "../shared/call-training";
+import type { Db } from "./lead-pipeline";
+
+/** Läuft die Einarbeitung – und seit wann? */
+export async function trainingConfig(db: Db, tenantId: number): Promise<{ on: boolean; since: Date | null }> {
+  const row = (await db.select({ on: callQaConfigs.trainingMode, since: callQaConfigs.trainingSince }).from(callQaConfigs).where(eq(callQaConfigs.tenantId, tenantId)).limit(1))[0];
+  return { on: Boolean(row?.on), since: row?.since ?? null };
+}
+
+/** Wie weit hat diese Person das Gespräch angehört? */
+export async function listenState(db: Db, tenantId: number, callId: number, userId: number) {
+  const row = (await db.select().from(callListens).where(and(eq(callListens.tenantId, tenantId), eq(callListens.callId, callId), eq(callListens.userId, userId))).limit(1))[0];
+  if (!row) return { percent: 0, heard: false, ranges: [] as HeardRange[], durationSeconds: null as number | null };
+  const ranges = readRanges(row.ranges);
+  return { percent: Boolean(row.heardAt) ? Math.max(heardPercent(ranges, row.durationSeconds), 80) : heardPercent(ranges, row.durationSeconds), heard: Boolean(row.heardAt), ranges, durationSeconds: row.durationSeconds ?? null };
+}
+export async function hasHeard(db: Db, tenantId: number, callId: number, userId: number): Promise<boolean> {
+  const row = (await db.select({ heardAt: callListens.heardAt }).from(callListens).where(and(eq(callListens.tenantId, tenantId), eq(callListens.callId, callId), eq(callListens.userId, userId))).limit(1))[0];
+  return Boolean(row?.heardAt);
+}
+async function heardCount(db: Db, tenantId: number, userId: number): Promise<number> {
+  return Number((await db.select({ n: sql<number>`count(*)` }).from(callListens).where(and(eq(callListens.tenantId, tenantId), eq(callListens.userId, userId), isNotNull(callListens.heardAt))))[0]?.n ?? 0);
+}
+
+/**
+ * Der Abspieler meldet, welche Stellen gelaufen sind. Sie kommen zu den schon gemeldeten dazu (auch von einem früheren Besuch).
+ * Ab 80 % ist das Gespräch angehört – einmal je Gespräch und Person. Zurück kommen der Stand, die Zahl aller angehörten Gespräche
+ * und – wenn genau jetzt eine Marke erreicht ist – die Marke für die Erfolgsmeldung.
+ */
+export async function recordListening(db: Db, tenantId: number, userId: number, input: { callId: number; ranges: HeardRange[]; duration?: number | null }, now: Date = new Date()) {
+  const call = (await db.select({ id: callRecords.id, durationSeconds: callRecords.durationSeconds }).from(callRecords).where(and(eq(callRecords.id, input.callId), eq(callRecords.tenantId, tenantId))).limit(1))[0];
+  if (!call) throw new Error("Gespräch wurde nicht gefunden.");
+  const find = async () => (await db.select().from(callListens).where(and(eq(callListens.callId, call.id), eq(callListens.userId, userId))).limit(1))[0];
+  const existing = await find();
+  // Länge: was der Abspieler kennt (die Aufnahme selbst) – sonst das schon Gemerkte, sonst die Dauer laut Dialer
+  const reported = input.duration && input.duration > 0 ? input.duration : null;
+  const duration = Math.round(reported ?? existing?.durationSeconds ?? call.durationSeconds ?? 0) || null;
+  const ranges = mergeRanges([...(existing ? readRanges(existing.ranges) : []), ...input.ranges], duration);
+  const justHeard = !existing?.heardAt && isHeard(ranges, duration);
+  const heardAt = existing?.heardAt ?? (justHeard ? now : null);
+  const values = { ranges, heardSeconds: Math.round(heardSeconds(ranges)), durationSeconds: duration, heardAt };
+  if (existing) await db.update(callListens).set(values).where(eq(callListens.id, existing.id));
+  else {
+    try { await db.insert(callListens).values({ tenantId, callId: call.id, userId, ...values }); }
+    catch { const row = await find(); if (row) await db.update(callListens).set({ ...values, heardAt: row.heardAt ?? heardAt }).where(eq(callListens.id, row.id)); } // gleichzeitig angelegt (zwei Meldungen auf einmal)
+  }
+  const total = await heardCount(db, tenantId, userId);
+  return { percent: heardAt ? Math.max(heardPercent(ranges, duration), 80) : heardPercent(ranges, duration), heard: Boolean(heardAt), justHeard, total, milestone: justHeard && isListenMilestone(total) ? total : null, next: nextListenMilestone(total) };
+}
+
+/**
+ * Warteschlange der Einarbeitung: fertig bewertet, „Zur Prüfung“, noch von niemandem entschieden, keine Probe – und erst seit Beginn der
+ * Einarbeitung (ältere Gespräche „Zur Prüfung“ stehen weiter in der Liste, gehören aber nicht dazu).
+ */
+function queueWhere(tenantId: number, since: Date | null) {
+  return and(eq(callRecords.tenantId, tenantId), eq(callRecords.status, "bewertet"), eq(callRecords.decision, "pruefen"), eq(callRecords.decidedBy, "automatisch"), notInArray(callRecords.provider, [...TRIAL_CALL_PROVIDERS]), ...(since ? [gte(callRecords.createdAt, since)] : []));
+}
+
+/**
+ * Karte „Einarbeitung“: läuft sie, wie viele Gespräche warten (und welches als Nächstes dran ist – das älteste zuerst), die eigenen Zahlen
+ * (angehört insgesamt und heute, entschieden, wie oft einig mit der KI) und das Team seit Beginn der Einarbeitung.
+ */
+export async function trainingOverview(db: Db, tenantId: number, userId: number, options: { exclude?: number | null; now?: Date } = {}) {
+  const now = options.now ?? new Date();
+  const { on, since } = await trainingConfig(db, tenantId);
+  const where = queueWhere(tenantId, since);
+  const waiting = Number((await db.select({ n: sql<number>`count(*)` }).from(callRecords).where(where))[0]?.n ?? 0);
+  const next = (await db.select({ id: callRecords.id, startedAt: callRecords.startedAt, createdAt: callRecords.createdAt }).from(callRecords).where(options.exclude ? and(where, ne(callRecords.id, options.exclude)) : where).orderBy(asc(callRecords.createdAt), asc(callRecords.id)).limit(1))[0];
+  // eigene Zahlen
+  const total = await heardCount(db, tenantId, userId);
+  const recent = await db.select({ heardAt: callListens.heardAt }).from(callListens).where(and(eq(callListens.tenantId, tenantId), eq(callListens.userId, userId), gte(callListens.heardAt, new Date(now.getTime() - 36 * 3_600_000))));
+  const today = recent.filter((row) => row.heardAt && berlinDay(row.heardAt) === berlinDay(now)).length;
+  // Team seit Beginn der Einarbeitung: angehört, von Hand entschieden, wie oft wie die KI
+  const heardRows = await db.select({ userId: callListens.userId, n: sql<number>`count(*)` }).from(callListens).where(and(eq(callListens.tenantId, tenantId), isNotNull(callListens.heardAt), ...(since ? [gte(callListens.heardAt, since)] : []))).groupBy(callListens.userId);
+  const decidedRows = await db.select({ userId: callRecords.reviewedByUserId, n: sql<number>`count(*)`, compared: sql<number>`sum(case when ${callRecords.aiDecision} is not null then 1 else 0 end)`, agreed: sql<number>`sum(case when ${callRecords.aiDecision} = ${callRecords.decision} then 1 else 0 end)` }).from(callRecords).where(and(eq(callRecords.tenantId, tenantId), eq(callRecords.decidedBy, "manuell"), isNotNull(callRecords.reviewedByUserId), ...(since ? [gte(callRecords.reviewedAt, since)] : []))).groupBy(callRecords.reviewedByUserId);
+  const ids = Array.from(new Set([...heardRows.map((row) => row.userId), ...decidedRows.map((row) => row.userId!).filter(Boolean)]));
+  const names = new Map((ids.length ? await db.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, ids)) : []).map((row) => [row.id, row.name?.trim() || "Ohne Namen"] as const));
+  const team = ids.map((id) => {
+    const heard = Number(heardRows.find((row) => row.userId === id)?.n ?? 0); const decided = decidedRows.find((row) => row.userId === id);
+    const compared = Number(decided?.compared ?? 0); const agreed = Number(decided?.agreed ?? 0);
+    return { userId: id, name: names.get(id) ?? "Ohne Namen", me: id === userId, heard, decided: Number(decided?.n ?? 0), agreed, compared, agreement: agreementPercent(agreed, compared) };
+  }).sort((a, b) => b.heard - a.heard || b.decided - a.decided || a.name.localeCompare(b.name, "de"));
+  const mine = team.find((row) => row.me);
+  return {
+    on, since, waiting,
+    next: next ? { callId: next.id, at: next.startedAt ?? next.createdAt } : null,
+    me: { total, today, heard: mine?.heard ?? 0, decided: mine?.decided ?? 0, agreed: mine?.agreed ?? 0, compared: mine?.compared ?? 0, agreement: mine?.agreement ?? null, next: nextListenMilestone(total), previous: previousListenMilestone(total) },
+    team,
+  };
+}

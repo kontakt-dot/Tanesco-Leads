@@ -1,0 +1,103 @@
+/**
+ * Einarbeitung (v410) – für Server, Vorschau und Oberfläche gleich.
+ *
+ * - Ist die Einarbeitung an, bewertet die KI jedes neue Gespräch wie gewohnt (Prüffragen, Kriterien, Ampel) – entschieden wird aber nichts
+ *   von selbst: Das Gespräch bleibt „Zur Prüfung“, der Vorschlag der KI steht daneben (`aiDecision`). Ein Mensch hört es an und entscheidet.
+ * - Angehört ist ein Gespräch, wenn mindestens 80 % der Aufnahme wirklich abgespielt wurden. Spulen zählt nicht, das Tempo ist egal,
+ *   und was man an zwei Tagen in zwei Hälften hört, zählt zusammen.
+ * - Wer zuhört, sammelt: Bei 10, 25, 50, 100 … angehörten Gesprächen kommt eine Erfolgsmeldung.
+ */
+export type CallChoice = "freigegeben" | "pruefen" | "zurueckgewiesen";
+/** Abgespielte Stelle der Aufnahme: von – bis (Sekunden). */
+export type HeardRange = [number, number];
+
+/** Ab diesem Anteil der Aufnahme gilt ein Gespräch als angehört. */
+export const HEARD_SHARE = 0.8;
+/** Proben (Text eingefügt, Datei oder Link hochgeladen) – die stehen nicht in der Warteschlange der Einarbeitung. */
+export const TRIAL_CALL_PROVIDERS = ["test", "datei", "link"] as const;
+export const CHOICE_LABEL: Record<CallChoice, string> = { freigegeben: "Freigeben", pruefen: "Zur Prüfung", zurueckgewiesen: "Zurückweisen" };
+export const CHOICE_DONE: Record<CallChoice, string> = { freigegeben: "freigegeben", pruefen: "zur Prüfung gelegt", zurueckgewiesen: "zurückgewiesen" };
+
+const tenth = (value: number, up: boolean) => (up ? Math.ceil(value * 10) : Math.floor(value * 10)) / 10;
+/**
+ * Abgespielte Stellen zusammenfassen: auf die Aufnahme begrenzen, sortieren, Überlappendes und dicht Aneinanderliegendes (bis 0,5 s Lücke –
+ * so viel liegt höchstens zwischen zwei Meldungen des Abspielers) zu einer Stelle verbinden. Ungültiges fällt weg.
+ */
+export function mergeRanges(ranges: ReadonlyArray<readonly [number, number]>, duration?: number | null): HeardRange[] {
+  const end = duration && duration > 0 ? duration : Number.POSITIVE_INFINITY;
+  const clean = ranges
+    .map(([from, to]) => [Math.max(0, Number(from)), Math.min(end, Number(to))] as [number, number])
+    .filter(([from, to]) => Number.isFinite(from) && Number.isFinite(to) && to > from)
+    .map(([from, to]) => [tenth(from, false), Math.min(end, tenth(to, true))] as HeardRange)
+    .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const out: HeardRange[] = [];
+  for (const [from, to] of clean) { const last = out[out.length - 1]; if (last && from <= last[1] + 0.5) { if (to > last[1]) last[1] = to; } else out.push([from, to]); }
+  return out.slice(0, 400);
+}
+/** Wie viele Sekunden der Aufnahme wirklich gelaufen sind. */
+export const heardSeconds = (ranges: ReadonlyArray<readonly [number, number]>) => ranges.reduce((sum, [from, to]) => sum + Math.max(0, to - from), 0);
+/** Anteil in ganzen Prozent (abgerundet – 79,6 % sind noch keine 80). */
+export function heardPercent(ranges: ReadonlyArray<readonly [number, number]>, duration: number | null | undefined): number {
+  if (!duration || duration <= 0) return 0;
+  return Math.max(0, Math.min(100, Math.floor((heardSeconds(ranges) / duration) * 100 + 1e-9)));
+}
+/** Angehört: mindestens 80 % der Aufnahme sind gelaufen. */
+export function isHeard(ranges: ReadonlyArray<readonly [number, number]>, duration: number | null | undefined): boolean {
+  return Boolean(duration && duration > 0) && heardSeconds(ranges) >= duration! * HEARD_SHARE - 0.05;
+}
+/** Gespeicherte Stellen lesen (JSON aus der Datenbank) – alles andere wird verworfen. */
+export function readRanges(value: unknown): HeardRange[] {
+  let list: unknown = value;
+  if (typeof value === "string") { try { list = JSON.parse(value); } catch { list = []; } }
+  if (!Array.isArray(list)) return [];
+  return mergeRanges(list.filter((item): item is [number, number] => Array.isArray(item) && item.length === 2 && item.every((part) => typeof part === "number")));
+}
+
+/* ─────────────── Erfolgsmeldungen ─────────────── */
+
+/** Bei diesen Zahlen angehörter Gespräche gibt es eine Erfolgsmeldung – danach alle 500. */
+export const LISTEN_MILESTONES = [10, 25, 50, 100, 200, 300, 400, 500, 750, 1000] as const;
+const LAST = LISTEN_MILESTONES[LISTEN_MILESTONES.length - 1];
+export function isListenMilestone(count: number): boolean { return (LISTEN_MILESTONES as readonly number[]).includes(count) || (count > LAST && count % 500 === 0); }
+export function nextListenMilestone(count: number): number { const next = LISTEN_MILESTONES.find((value) => value > count); return next ?? (Math.floor(count / 500) + 1) * 500; }
+export function previousListenMilestone(count: number): number { const before = [...LISTEN_MILESTONES].reverse().find((value) => value <= count); return count >= LAST ? Math.max(LAST, Math.floor(count / 500) * 500) : before ?? 0; }
+/** Abzeichen für die Leiste: alle erreichten (höchstens die letzten vier) und die nächsten zwei. */
+export function milestoneBadges(count: number): Array<{ value: number; reached: boolean; next: boolean }> {
+  const all: number[] = [...LISTEN_MILESTONES]; while (all[all.length - 1] <= count + 1000) all.push(all[all.length - 1] + 500);
+  const reached = all.filter((value) => value <= count).slice(-4); const ahead = all.filter((value) => value > count).slice(0, Math.max(2, 6 - reached.length));
+  return [...reached.map((value) => ({ value, reached: true, next: false })), ...ahead.map((value, index) => ({ value, reached: false, next: index === 0 }))];
+}
+const de = (value: number) => value.toLocaleString("de-DE");
+/** Die Erfolgsmeldung zu einer erreichten Zahl. */
+export function milestoneMessage(count: number): { title: string; text: string } {
+  const title = count === 10 ? "Die ersten 10 Gespräche angehört!" : `${de(count)} Gespräche angehört!`;
+  const text = count === 10 ? "Guter Start – du bekommst ein Gefühl dafür, was einen guten Lead ausmacht."
+    : count === 25 ? "Du bist drin. Weiter so!"
+      : count === 50 ? "Stark – ein halbes Hundert."
+        : count === 100 ? "Dreistellig! Du kennst die Gespräche jetzt richtig gut."
+          : count < 500 ? "Auf dich ist Verlass – jedes Gespräch, das du anhörst, macht die Leads besser."
+            : count === 500 ? "Profi-Ohr: Dir entgeht kein Detail mehr."
+              : count < 1000 ? "Unglaublich ausdauernd. Danke dir!"
+                : count === 1000 ? "Tausend Gespräche – das ist Spitzenklasse."
+                  : "Wahnsinn – du bist die Qualitätskontrolle in Person.";
+  return { title, text };
+}
+/** Kurzer Satz zum Stand: „Noch 13 bis 50.“ */
+export function toNextMilestone(count: number): string { const next = nextListenMilestone(count); const rest = next - count; return `Noch ${de(rest)} bis ${de(next)}.`; }
+
+/* ─────────────── Warteschlange ─────────────── */
+
+type CallLike = { status?: string | null; decision?: string | null; decidedBy?: string | null; aiDecision?: string | null; provider?: string | null; createdAt?: Date | string | null };
+/** Von der Einarbeitung angehalten: Die KI hätte anders entschieden, das Gespräch wartet aber auf einen Menschen. */
+export const heldByTraining = (call: CallLike) => call.decision === "pruefen" && call.decidedBy === "automatisch" && Boolean(call.aiDecision) && call.aiDecision !== "pruefen";
+/** Wartet auf eine Entscheidung von Hand (Warteschlange der Einarbeitung): fertig bewertet, „Zur Prüfung“, noch von niemandem entschieden, keine Probe. */
+export function waitsForDecision(call: CallLike, since?: Date | string | null): boolean {
+  if (call.status !== "bewertet" || call.decision !== "pruefen" || call.decidedBy !== "automatisch") return false;
+  if ((TRIAL_CALL_PROVIDERS as readonly string[]).includes(String(call.provider ?? ""))) return false;
+  if (since && call.createdAt && new Date(call.createdAt).getTime() < new Date(since).getTime()) return false;
+  return true;
+}
+/** Die Ampel zeigt bei angehaltenen Gesprächen, was die KI meint – entschieden ist trotzdem noch nichts. */
+export const shownDecision = <T extends CallLike>(call: T): T => (heldByTraining(call) ? { ...call, decision: call.aiDecision } : call);
+/** Einig mit der KI in Prozent (ganze Zahl) – ohne Vergleich null. */
+export const agreementPercent = (agreed: number, compared: number) => (compared > 0 ? Math.round((agreed / compared) * 100) : null);

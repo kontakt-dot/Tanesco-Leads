@@ -23,6 +23,7 @@ import { invokeLLM } from "./_core/llm";
 import { cleanSpokenContact, contactFromTranscript, contactParts, EMPTY_INTAKE, intakeVerdict, payloadFieldNames, withSpokenContact, type IntakeCounts, type SpokenContact } from "../shared/dialer-intake";
 import { berlinDay, hiddenAgentKeys } from "../shared/agent-ranking";
 import { noteAfterEvaluation } from "./call-notes";
+import { hasHeard, listenState, trainingConfig } from "./call-training";
 import { decryptIntegrationSecret, encryptIntegrationSecret } from "./integration-secrets";
 import { triggerLeadAutomations, type Db } from "./lead-pipeline";
 import { readPath } from "./outbound-templates";
@@ -154,8 +155,10 @@ export async function setQualificationAnswer(db: Db, tenantId: number, callId: n
   const current = (record.qualificationAnswers && typeof record.qualificationAnswers === "object" ? record.qualificationAnswers : {}) as Record<string, QualificationAnswer>;
   const next = { ...current, [key]: { answer, ...(note ? { note } : {}) } };
   const byQuestions = record.decidedBy === "manuell" ? null : decideByQuestions(await questionsForCampaign(db, tenantId, record.campaign), next);
-  await db.update(callRecords).set({ qualificationAnswers: next, ...(byQuestions ? { decision: byQuestions.decision, decidedBy: "automatisch" as const, nextStep: byQuestions.reason.slice(0, 320) } : {}) }).where(eq(callRecords.id, callId));
-  return { success: true as const, answers: next, decision: byQuestions?.decision ?? record.decision, reason: byQuestions?.reason ?? null };
+  // Einarbeitung (v410): Eine geänderte Antwort ändert nur den Vorschlag der KI – entschieden wird weiter von Hand
+  const training = byQuestions ? (await ensureCallQaConfig(db, tenantId)).trainingMode : false;
+  await db.update(callRecords).set({ qualificationAnswers: next, ...(byQuestions ? (training ? { aiDecision: byQuestions.decision, nextStep: byQuestions.reason.slice(0, 320) } : { decision: byQuestions.decision, aiDecision: byQuestions.decision, decidedBy: "automatisch" as const, nextStep: byQuestions.reason.slice(0, 320) }) : {}) }).where(eq(callRecords.id, callId));
+  return { success: true as const, answers: next, decision: byQuestions && !training ? byQuestions.decision : record.decision, aiDecision: byQuestions?.decision ?? record.aiDecision ?? null, training, reason: byQuestions?.reason ?? null };
 }
 
 export const DEFAULT_CRITERIA: Criterion[] = [
@@ -187,7 +190,7 @@ export async function getCallQaSettings(db: Db, tenantId: number, appUrl: string
   return { ...config, recordingAuthHeader: config.recordingAuthHeader ? "••••••••" : "", webhookUrl: `${appUrl.replace(/\/+$/, "")}/api/partner/dialer/${config.webhookToken}`, criteria: (Array.isArray(config.criteria) ? config.criteria : DEFAULT_CRITERIA) as Criterion[], fieldMapping: { ...DEFAULT_MAPPING, ...((config.fieldMapping ?? {}) as Record<string, string>) }, decisionRules: (Array.isArray(config.decisionRules) ? config.decisionRules : []) as DecisionRule[], examples: (Array.isArray(config.examples) ? config.examples : []) as ExampleCase[], extractFields: (Array.isArray(config.extractFields) ? config.extractFields : []) as ExtractField[], transcriptionAvailable: { openai: Boolean(process.env.OPENAI_API_KEY), deepgram: Boolean(process.env.DEEPGRAM_API_KEY) } };
 }
 
-export async function saveCallQaSettings(db: Db, tenantId: number, input: { enabled: boolean; consentRequired: boolean; autoApproveThreshold: number; autoRejectThreshold: number; autoDeliver: boolean; criteria: Criterion[]; instructions: string; fieldMapping: Record<string, string>; recordingAuthHeader: string; transcriptionProvider: "auto" | "payload" | "openai" | "deepgram"; transcriptionLanguage: string; retentionDays: number; decisionRules?: DecisionRule[]; examples?: ExampleCase[]; extractFields?: ExtractField[] }) {
+export async function saveCallQaSettings(db: Db, tenantId: number, input: { enabled: boolean; consentRequired: boolean; autoApproveThreshold: number; autoRejectThreshold: number; autoDeliver: boolean; criteria: Criterion[]; instructions: string; fieldMapping: Record<string, string>; recordingAuthHeader: string; transcriptionProvider: "auto" | "payload" | "openai" | "deepgram"; transcriptionLanguage: string; retentionDays: number; decisionRules?: DecisionRule[]; examples?: ExampleCase[]; extractFields?: ExtractField[]; /** Einarbeitung (v410) */ trainingMode?: boolean }) {
   const config = await ensureCallQaConfig(db, tenantId);
   if (input.autoRejectThreshold >= input.autoApproveThreshold) throw new Error("Die Ablehnungs-Schwelle muss unter der Freigabe-Schwelle liegen.");
   const totalWeight = input.criteria.reduce((sum, criterion) => sum + criterion.weight, 0);
@@ -195,7 +198,7 @@ export async function saveCallQaSettings(db: Db, tenantId: number, input: { enab
   const authHeader = input.recordingAuthHeader === "••••••••" ? config.recordingAuthHeader : input.recordingAuthHeader.trim() ? encryptIntegrationSecret(input.recordingAuthHeader.trim()) : null;
   const followed = config.presetKey ? presetByKey(config.presetKey) : undefined; // Texte von Hand geändert → Vorlage wird nicht mehr automatisch nachgezogen
   const presetKey = followed && criteriaTextsEqual(input.criteria, followed.criteria) && (input.instructions ?? "") === followed.instructions ? followed.key : null;
-  await db.update(callQaConfigs).set({ presetKey, enabled: input.enabled, consentRequired: input.consentRequired, autoApproveThreshold: input.autoApproveThreshold, autoRejectThreshold: input.autoRejectThreshold, autoDeliver: input.autoDeliver, criteria: input.criteria, instructions: input.instructions, fieldMapping: input.fieldMapping, recordingAuthHeader: authHeader, transcriptionProvider: input.transcriptionProvider, transcriptionLanguage: input.transcriptionLanguage, retentionDays: input.retentionDays, ...(input.decisionRules ? { decisionRules: input.decisionRules } : {}), ...(input.examples ? { examples: input.examples } : {}), ...(input.extractFields ? { extractFields: input.extractFields.filter((field) => field.key && field.question) } : {}) }).where(eq(callQaConfigs.id, config.id));
+  await db.update(callQaConfigs).set({ presetKey, enabled: input.enabled, consentRequired: input.consentRequired, autoApproveThreshold: input.autoApproveThreshold, autoRejectThreshold: input.autoRejectThreshold, autoDeliver: input.autoDeliver, criteria: input.criteria, instructions: input.instructions, fieldMapping: input.fieldMapping, recordingAuthHeader: authHeader, transcriptionProvider: input.transcriptionProvider, transcriptionLanguage: input.transcriptionLanguage, retentionDays: input.retentionDays, ...(input.decisionRules ? { decisionRules: input.decisionRules } : {}), ...(input.examples ? { examples: input.examples } : {}), ...(input.extractFields ? { extractFields: input.extractFields.filter((field) => field.key && field.question) } : {}), ...(typeof input.trainingMode === "boolean" ? { trainingMode: input.trainingMode, trainingSince: input.trainingMode ? (config.trainingMode && config.trainingSince ? config.trainingSince : new Date()) : null } : {}) }).where(eq(callQaConfigs.id, config.id));
   return { success: true as const };
 }
 
@@ -946,7 +949,7 @@ export async function processCall(db: Db, callId: number, options: { fetchImpl?:
   // Tagesgrenze der KI für Gespräche: Ist sie erreicht, wartet das Gespräch (es geht nichts verloren) und wird später von selbst bewertet
   if (options.auto && await callAiCapReached(db, config.aiDailyCapCents).catch(() => false)) {
     if (call.status !== "bewertet") await db.update(callRecords).set({ status: call.transcript ? "transkribiert" : "eingegangen", error: CAP_WAIT_NOTE }).where(eq(callRecords.id, callId));
-    return { status: "wartet" as const, score: null, verdict: null, decision: "offen" as const, error: CAP_WAIT_NOTE };
+    return { status: "wartet" as const, score: null, verdict: null, decision: "offen" as const, aiDecision: null, error: CAP_WAIT_NOTE };
   }
   try {
     const freshTranscript = call.status === "eingegangen" || !call.transcript;
@@ -980,9 +983,11 @@ export async function processCall(db: Db, callId: number, options: { fetchImpl?:
     const strictness = { freigegeben: 0, pruefen: 1, zurueckgewiesen: 2 } as const;
     if (byQuestions) { decision = byQuestions.decision; if (rule && strictness[decided.decision] > strictness[decision]) decision = decided.decision; } // Kampagnenfragen entscheiden; eine ausdrücklich angelegte Entscheidungsregel darf nur strenger machen
     const nextStep = [byQuestions?.reason, rule ? `Regel: ${rule.label}` : null, evaluation.nextStep].filter(Boolean).join(" · ").slice(0, 320);
+    // Einarbeitung (v410): Die KI schlägt nur vor – das Gespräch wartet „Zur Prüfung“, bis jemand es angehört und von Hand entschieden hat
+    const aiDecision = decision; if (config.trainingMode) decision = "pruefen";
     // Stelle im Gespräch je Prüffrage und Kriterium („bei 1:31“) – nur, wenn es Abschnitte mit Zeit gibt; ein Fehler dabei hält die Bewertung nicht auf
     const marks = segments.length ? await locateMarks(segments, markItems(questions, qualificationAnswers, own.criteria, evaluation.unscored ? [] : evaluation.criteria)).catch(() => ({} as Record<string, number>)) : {};
-    await db.update(callRecords).set({ status: "bewertet", score: evaluation.unscored ? null : evaluation.score, verdict: evaluation.verdict, criteriaScores: evaluation.unscored ? (evaluation.note ? [{ key: CRITERIA_NOTE_KEY, score: 0, evidence: evaluation.note }] : []) : evaluation.criteria, qualificationAnswers, summary: evaluation.summary, redFlags: evaluation.redFlags, nextStep, decision, decidedBy: "automatisch", recheckFrom: null, error: null, ...(segments.length ? { timeline: { segments, marks } satisfies CallTimeline } : {}) }).where(eq(callRecords.id, callId));
+    await db.update(callRecords).set({ status: "bewertet", score: evaluation.unscored ? null : evaluation.score, verdict: evaluation.verdict, criteriaScores: evaluation.unscored ? (evaluation.note ? [{ key: CRITERIA_NOTE_KEY, score: 0, evidence: evaluation.note }] : []) : evaluation.criteria, qualificationAnswers, summary: evaluation.summary, redFlags: evaluation.redFlags, nextStep, decision, aiDecision, decidedBy: "automatisch", recheckFrom: null, error: null, ...(segments.length ? { timeline: { segments, marks } satisfies CallTimeline } : {}) }).where(eq(callRecords.id, callId));
     let target = lead; const fresh = { created: false }; // neu angelegter Lead: Die Regeln laufen erst, wenn die Felder aus dem Gespräch drin sind
     if (!target && call.rawContactId) {
       // Rohdaten-Kontakt: die Freigabe macht ihn zum Lead, Ablehnung verwirft ihn. Über die Regeln ausgeliefert wird nur, wenn die Auslieferung eingeschaltet ist – sonst bleibt der Lead liegen („nur empfangen“)
@@ -1001,14 +1006,14 @@ export async function processCall(db: Db, callId: number, options: { fetchImpl?:
     // Alias-Namen: Nennt der Dialer den echten Namen, wird der Name der Vorstellung gemerkt (daraus lernt die Zuordnung). Läuft das Gespräch unter einem Alias, bekommt es den echten Namen.
     try { const { aliasAfterEvaluation } = await import("./agent-alias"); await aliasAfterEvaluation(db, callId, transcript, evaluation.agentName); } catch (error) { console.error("[Gespräche] Alias-Namen:", error instanceof Error ? error.message : error); }
     await noteAfterEvaluation(db, call.tenantId, callId); // automatische Gesprächsnotiz mit Transkript (Dialer-Anrufe)
-    return { status: "bewertet" as const, score: evaluation.unscored ? null : evaluation.score, verdict: evaluation.verdict, decision, error: null };
+    return { status: "bewertet" as const, score: evaluation.unscored ? null : evaluation.score, verdict: evaluation.verdict, decision, aiDecision: aiDecision as typeof decision | null, error: null };
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unbekannter Fehler";
     // Aufnahme (noch) nicht abrufbar: Dialer melden das Gespräch oft, bevor die Datei fertig ist – bis zu 8 Versuche mit wachsendem Abstand (2 min … 60 min)
     const attempt = (Number(/Versuch (\d+)\//.exec(call.error ?? "")?.[1]) || 0) + 1;
     const retryable = Boolean((error as { retryable?: boolean }).retryable) && attempt <= RECORDING_RETRIES;
     await db.update(callRecords).set({ status: "fehlgeschlagen", error: retryable ? `${message} Neuer Versuch folgt automatisch (Versuch ${attempt}/${RECORDING_RETRIES}).` : message }).where(eq(callRecords.id, callId));
-    return { status: "fehlgeschlagen" as const, score: null, verdict: null, decision: "offen" as const, error: message };
+    return { status: "fehlgeschlagen" as const, score: null, verdict: null, decision: "offen" as const, aiDecision: null, error: message };
   }
 }
 
@@ -1127,10 +1132,12 @@ export async function dialerIntake(db: Db, tenantId: number, now: Date = new Dat
   return { enabled: config.enabled, today: day, week, lastAt: last?.createdAt ?? null, fields: last ? payloadFieldNames(last.payload) : [], contact: last ? contactParts(last.payload, mapping) : null, approvedWithoutLead: openEver, verdict: intakeVerdict({ enabled: config.enabled, today: day, week, lastAt: last?.createdAt ?? null }) };
 }
 
-export async function reviewCall(db: Db, tenantId: number, userId: number, input: { callId: number; decision: "freigegeben" | "pruefen" | "zurueckgewiesen"; note?: string }) {
+export async function reviewCall(db: Db, tenantId: number, userId: number, input: { callId: number; decision: "freigegeben" | "pruefen" | "zurueckgewiesen"; note?: string }, options: { /** Inhaber und Admins: entscheiden auch ohne Anhören */ mayDecideUnheard?: boolean } = {}) {
   const call = (await db.select().from(callRecords).where(and(eq(callRecords.id, input.callId), eq(callRecords.tenantId, tenantId))).limit(1))[0];
   if (!call) throw new Error("Gespräch wurde nicht gefunden.");
   const config = await ensureCallQaConfig(db, tenantId);
+  // Einarbeitung (v410): Freigeben und Zurückweisen erst, wenn diese Person die Aufnahme angehört hat – „Zur Prüfung“ geht immer (z. B. wenn die Aufnahme nicht lädt)
+  if (config.trainingMode && call.recordingUrl && input.decision !== "pruefen" && !options.mayDecideUnheard && !(await hasHeard(db, tenantId, call.id, userId))) throw new Error("Bitte das Gespräch erst anhören – mindestens 80 % der Aufnahme. Danach kannst du freigeben oder zurückweisen.");
   await db.update(callRecords).set({ decision: input.decision, decidedBy: "manuell", reviewedByUserId: userId, reviewedAt: new Date(), reviewNote: input.note?.slice(0, 500) ?? null, recheckFrom: null }).where(eq(callRecords.id, call.id));
   let lead = call.leadId ? (await db.select().from(leads).where(eq(leads.id, call.leadId)).limit(1))[0] : undefined; const fresh = { created: false };
   if (!lead && call.rawContactId) {
@@ -1144,7 +1151,9 @@ export async function reviewCall(db: Db, tenantId: number, userId: number, input
     await applyDecision(db, config, call.id, lead, input.decision, { score: call.score ?? 0, unscored: call.score === null, verdict: call.verdict ?? "unklar", summary: input.note ?? call.summary ?? "" }, userId);
     if (fresh.created && config.autoDeliver) await runNewLeadAutomations(db, tenantId, lead.id, userId);
   }
-  return { success: true as const };
+  // Vorschlag der KI und ob die Entscheidung von Hand dazu passt (für die Rückmeldung in der Einarbeitung)
+  const aiDecision = (call.aiDecision ?? null) as typeof input.decision | null;
+  return { success: true as const, aiDecision, agreed: aiDecision ? aiDecision === input.decision : null };
 }
 
 export async function linkCallToLead(db: Db, tenantId: number, callId: number, publicId: string) {
@@ -1398,9 +1407,15 @@ async function recheckCall(db: Db, candidate: RecheckCandidate, strict: boolean)
   // Nur die neu beantworteten Fragen entscheiden mit – die alten Antworten und die Entscheidung daraus bleiben, wie sie waren
   const added = candidate.missing.filter((question) => !current[question.key] && next[question.key]);
   const by = fresh.decidedBy === "manuell" || !added.length ? null : decideByQuestions(added, next);
+  // Einarbeitung (v410): Ein Gespräch, das auf eine Entscheidung von Hand wartet, bleibt „Zur Prüfung“ – die Nachprüfung ändert nur den Vorschlag der KI
+  if (by && fresh.decision === "pruefen" && fresh.decidedBy === "automatisch" && (await trainingConfig(db, fresh.tenantId)).on) {
+    const stricterAi = (DECISION_RANK[by.decision] ?? 0) > (DECISION_RANK[fresh.aiDecision ?? fresh.decision] ?? 0);
+    await db.update(callRecords).set({ qualificationAnswers: next, recheckedAt: new Date(), ...(stricterAi ? { aiDecision: by.decision, nextStep: `Nachprüfung: ${by.reason}`.slice(0, 320) } : {}) }).where(eq(callRecords.id, fresh.id));
+    return { changed: false };
+  }
   const stricter = Boolean(by && (DECISION_RANK[by.decision] ?? 0) > (DECISION_RANK[fresh.decision] ?? 0));
   const decision = stricter ? by!.decision : fresh.decision;
-  await db.update(callRecords).set({ qualificationAnswers: next, recheckedAt: new Date(), ...(stricter ? { decision, decidedBy: "automatisch" as const, recheckFrom: fresh.decision, nextStep: `Nachprüfung: ${by!.reason}`.slice(0, 320) } : {}) }).where(eq(callRecords.id, fresh.id));
+  await db.update(callRecords).set({ qualificationAnswers: next, recheckedAt: new Date(), ...(stricter ? { decision, aiDecision: by!.decision, decidedBy: "automatisch" as const, recheckFrom: fresh.decision, nextStep: `Nachprüfung: ${by!.reason}`.slice(0, 320) } : {}) }).where(eq(callRecords.id, fresh.id));
   if (!stricter) return { changed: false };
   if (fresh.leadId) {
     const lead = (await db.select().from(leads).where(eq(leads.id, fresh.leadId)).limit(1))[0];
@@ -1587,10 +1602,10 @@ export async function listCalls(db: Db, tenantId: number, filter: { decision?: s
   const defaults = await defaultQuestionsFor(db, tenantId); const questionSets = new Map<string, QualificationQuestion[]>();
   for (const row of await db.select({ name: callQaCampaigns.name, questions: callQaCampaigns.questions }).from(callQaCampaigns).where(eq(callQaCampaigns.tenantId, tenantId))) { const qs = normalizeQuestions(row.questions as QualificationQuestion[] | null); if (qs.length) questionSets.set(row.name, qs); }
   const questionsOf = (campaign: string | null) => (campaign ? questionSets.get(campaign) : undefined) ?? defaults;
-  return rows.map(({ call, leadPublicId, leadName, leadLastName, leadStatus, reviewer, rawFirst, rawLast, rawCompany, categoryName, categoryEmoji }) => ({ id: call.id, recheckFrom: (call.recheckFrom ?? null) as CallRecord["decision"] | null, fulfilment: questionFulfilment(questionsOf(call.campaign), call.qualificationAnswers as Record<string, QualificationAnswer> | null), optIn: optInOf(call.leadId, call.id), leadCategoryId: call.leadCategoryId, category: categoryName ? { id: call.leadCategoryId!, name: categoryName, emoji: categoryEmoji ?? null } : null, externalCallId: call.externalCallId, dialerCampaign: call.dialerCampaign ?? null, provider: call.provider, leadId: call.leadId, rawContactId: call.rawContactId, rawContactName: call.rawContactId ? [rawFirst, rawLast].filter(Boolean).join(" ") || rawCompany || "Rohdaten-Kontakt" : null, leadPublicId, leadName: [leadName, leadLastName].filter(Boolean).join(" ") || null, leadStatus, phone: call.phone, agentName: call.agentName, campaign: call.campaign, direction: call.direction, startedAt: call.startedAt, durationSeconds: call.durationSeconds, consent: call.consent, status: call.status, score: call.score, verdict: call.verdict, decision: call.decision, decidedBy: call.decidedBy, reviewer, reviewedAt: call.reviewedAt, summary: call.summary, nextStep: call.nextStep, error: call.error, createdAt: call.createdAt, qualificationAnswers: (call.qualificationAnswers ?? null) as Record<string, QualificationAnswer> | null }));
+  return rows.map(({ call, leadPublicId, leadName, leadLastName, leadStatus, reviewer, rawFirst, rawLast, rawCompany, categoryName, categoryEmoji }) => ({ id: call.id, recheckFrom: (call.recheckFrom ?? null) as CallRecord["decision"] | null, fulfilment: questionFulfilment(questionsOf(call.campaign), call.qualificationAnswers as Record<string, QualificationAnswer> | null), optIn: optInOf(call.leadId, call.id), leadCategoryId: call.leadCategoryId, category: categoryName ? { id: call.leadCategoryId!, name: categoryName, emoji: categoryEmoji ?? null } : null, externalCallId: call.externalCallId, dialerCampaign: call.dialerCampaign ?? null, provider: call.provider, leadId: call.leadId, rawContactId: call.rawContactId, rawContactName: call.rawContactId ? [rawFirst, rawLast].filter(Boolean).join(" ") || rawCompany || "Rohdaten-Kontakt" : null, leadPublicId, leadName: [leadName, leadLastName].filter(Boolean).join(" ") || null, leadStatus, phone: call.phone, agentName: call.agentName, campaign: call.campaign, direction: call.direction, startedAt: call.startedAt, durationSeconds: call.durationSeconds, consent: call.consent, status: call.status, score: call.score, verdict: call.verdict, decision: call.decision, aiDecision: (call.aiDecision ?? null) as CallRecord["aiDecision"], decidedBy: call.decidedBy, reviewer, reviewedAt: call.reviewedAt, summary: call.summary, nextStep: call.nextStep, error: call.error, createdAt: call.createdAt, qualificationAnswers: (call.qualificationAnswers ?? null) as Record<string, QualificationAnswer> | null }));
 }
 
-export async function getCall(db: Db, tenantId: number, callId: number) {
+export async function getCall(db: Db, tenantId: number, callId: number, viewer?: { userId: number; /** Inhaber und Admins: entscheiden auch ohne Anhören */ mayDecideUnheard: boolean }) {
   const row = (await db.select({ call: callRecords, leadPublicId: leads.publicId, leadName: leads.firstName, leadLastName: leads.lastName, leadStatus: leads.status, reviewer: users.name, rawFirst: rawContacts.firstName, rawLast: rawContacts.lastName, rawCompany: rawContacts.company, rawStatus: rawContacts.status, categoryName: leadCategories.name, categoryEmoji: leadCategories.emoji }).from(callRecords).leftJoin(leads, eq(leads.id, callRecords.leadId)).leftJoin(users, eq(users.id, callRecords.reviewedByUserId)).leftJoin(rawContacts, eq(rawContacts.id, callRecords.rawContactId)).leftJoin(leadCategories, eq(leadCategories.id, callRecords.leadCategoryId)).where(and(eq(callRecords.id, callId), eq(callRecords.tenantId, tenantId))).limit(1))[0];
   if (!row) throw new Error("Gespräch wurde nicht gefunden.");
   const config = await ensureCallQaConfig(db, tenantId);
@@ -1599,7 +1614,9 @@ export async function getCall(db: Db, tenantId: number, callId: number) {
   const questions = await questionsForCampaign(db, tenantId, row.call.campaign);
   const unscored = row.call.status === "bewertet" && criteriaUnscored(row.call); // Kriterien-Punkte fehlen (werden automatisch nachgeholt) – nicht als 0 % zeigen
   const timeline = readTimeline(row.call.timeline); const timelineState = timelineStateOf(row.call);
-  return { ...row.call, timeline: undefined, segments: timeline?.segments ?? [], marks: timeline?.marks ?? {}, timelineState: timelineState.state, timelineNote: timelineState.note, category: row.categoryName ? { id: row.call.leadCategoryId!, name: row.categoryName, emoji: row.categoryEmoji ?? null } : null, criteriaCustom: own.custom, callback: Boolean(row.call.transcript && isCallback(row.call.transcript)), recordingUrl: row.call.recordingUrl ? `/api/aufnahmen/${row.call.id}` : null /* immer über die eigene Adresse: nur so lässt sich spulen, und Zugangsdaten im Link des Dialers bleiben bei uns */, recordingSource: row.call.recordingUrl?.startsWith("file:") ? "datei" as const : row.call.recordingUrl ? "link" as const : null, payload: undefined, autoDeliver: config.autoDeliver, dialer: dialerInfo(row.call.payload, { ...DEFAULT_MAPPING, ...((config.fieldMapping ?? {}) as Record<string, string>) }), questions, fulfilment: questionFulfilment(questions, row.call.qualificationAnswers as Record<string, QualificationAnswer> | null), qualificationAnswers: (row.call.qualificationAnswers ?? {}) as Record<string, QualificationAnswer>, leadPublicId: row.leadPublicId, leadName: [row.leadName, row.leadLastName].filter(Boolean).join(" ") || null, leadStatus: row.leadStatus, rawContact: row.call.rawContactId ? { id: row.call.rawContactId, name: [row.rawFirst, row.rawLast].filter(Boolean).join(" ") || row.rawCompany || "Rohdaten-Kontakt", status: row.rawStatus } : null, reviewer: row.reviewer, criteriaUnscored: unscored, criteriaNote: scores.find((item) => item.key === CRITERIA_NOTE_KEY)?.evidence ?? null, score: unscored ? null : row.call.score, criteria: criteria.map((criterion) => ({ ...criterion, score: unscored ? null : scores.find((item) => item.key === criterion.key)?.score ?? null, evidence: unscored ? "" : scores.find((item) => item.key === criterion.key)?.evidence ?? "" })), redFlags: Array.isArray(row.call.redFlags) ? (row.call.redFlags as string[]) : [] };
+  // Einarbeitung (v410): wie weit die angemeldete Person das Gespräch angehört hat – und ob sie auch ohne Anhören entscheiden darf
+  const listen = viewer ? await listenState(db, tenantId, callId, viewer.userId) : null;
+  return { ...row.call, training: config.trainingMode, mayDecideUnheard: viewer ? viewer.mayDecideUnheard : true, listen, timeline: undefined, segments: timeline?.segments ?? [], marks: timeline?.marks ?? {}, timelineState: timelineState.state, timelineNote: timelineState.note, category: row.categoryName ? { id: row.call.leadCategoryId!, name: row.categoryName, emoji: row.categoryEmoji ?? null } : null, criteriaCustom: own.custom, callback: Boolean(row.call.transcript && isCallback(row.call.transcript)), recordingUrl: row.call.recordingUrl ? `/api/aufnahmen/${row.call.id}` : null /* immer über die eigene Adresse: nur so lässt sich spulen, und Zugangsdaten im Link des Dialers bleiben bei uns */, recordingSource: row.call.recordingUrl?.startsWith("file:") ? "datei" as const : row.call.recordingUrl ? "link" as const : null, payload: undefined, autoDeliver: config.autoDeliver, dialer: dialerInfo(row.call.payload, { ...DEFAULT_MAPPING, ...((config.fieldMapping ?? {}) as Record<string, string>) }), questions, fulfilment: questionFulfilment(questions, row.call.qualificationAnswers as Record<string, QualificationAnswer> | null), qualificationAnswers: (row.call.qualificationAnswers ?? {}) as Record<string, QualificationAnswer>, leadPublicId: row.leadPublicId, leadName: [row.leadName, row.leadLastName].filter(Boolean).join(" ") || null, leadStatus: row.leadStatus, rawContact: row.call.rawContactId ? { id: row.call.rawContactId, name: [row.rawFirst, row.rawLast].filter(Boolean).join(" ") || row.rawCompany || "Rohdaten-Kontakt", status: row.rawStatus } : null, reviewer: row.reviewer, criteriaUnscored: unscored, criteriaNote: scores.find((item) => item.key === CRITERIA_NOTE_KEY)?.evidence ?? null, score: unscored ? null : row.call.score, criteria: criteria.map((criterion) => ({ ...criterion, score: unscored ? null : scores.find((item) => item.key === criterion.key)?.score ?? null, evidence: unscored ? "" : scores.find((item) => item.key === criterion.key)?.evidence ?? "" })), redFlags: Array.isArray(row.call.redFlags) ? (row.call.redFlags as string[]) : [] };
 }
 
 export async function callStatistics(db: Db, tenantId: number, filter: CallPeriod & { campaign?: string | null; agentName?: string | null; categoryId?: number | null; search?: string | null } = {}) {

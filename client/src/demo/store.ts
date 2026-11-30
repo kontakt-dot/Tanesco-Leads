@@ -17,6 +17,7 @@ export const TABLES = [
   "marketplacePriceHistory", "claims", "claimEvents", "supportTickets", "emailTemplates", "emailEvents", "products",
   "invoices", "teamProductAssignments", "productOperationalConfigs", "termsAcceptances", "impersonationSessions",
   "invoiceItems", "invoicePayments", "invoiceEvents", "productBuyers", "shopOrders",
+  "callListens", /* v410: Einarbeitung – wer welches Gespräch angehört hat */
 ] as const;
 
 export type TableName = (typeof TABLES)[number];

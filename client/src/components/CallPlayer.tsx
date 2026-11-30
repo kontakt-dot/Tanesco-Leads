@@ -13,14 +13,14 @@ const SKIP = 10;
 type Media = { currentTime: number; readonly duration: number; readonly paused: boolean; playbackRate: number; play: () => unknown; pause: () => void; load: () => void };
 /** Vorschau ohne Aufnahme (Adresse „vorschau:<Sekunden>“): Dann läuft nur die Uhr – Spulen, Tempo und Zeiten arbeiten wie mit einer Aufnahme, nur ohne Ton. */
 const TICK_MS = 250;
-function previewClock(length: number, on: { time: (seconds: number) => void; play: () => void; pause: () => void }): Media & { stop: () => void } {
+function previewClock(length: number, on: { time: (seconds: number) => void; play: () => void; pause: () => void; /** die Uhr ist von selbst weitergelaufen (nicht gespult) */ heard?: (seconds: number) => void }): Media & { stop: () => void } {
   let at = 0; let rate = 1; let timer: ReturnType<typeof setInterval> | null = null;
   const stop = () => { if (timer !== null) { clearInterval(timer); timer = null; } };
   return {
     get currentTime() { return at; }, set currentTime(value: number) { at = Math.max(0, Math.min(length, value)); },
     get duration() { return length; }, get paused() { return timer === null; },
     get playbackRate() { return rate; }, set playbackRate(value: number) { rate = value; },
-    play() { if (timer !== null) return; if (at >= length) at = 0; on.play(); timer = setInterval(() => { at = Math.min(length, at + (TICK_MS / 1000) * rate); on.time(at); if (at >= length) { stop(); on.pause(); } }, TICK_MS); },
+    play() { if (timer !== null) return; if (at >= length) at = 0; on.play(); timer = setInterval(() => { at = Math.min(length, at + (TICK_MS / 1000) * rate); on.time(at); on.heard?.(at); if (at >= length) { stop(); on.pause(); } }, TICK_MS); },
     pause() { if (timer === null) return; stop(); on.pause(); },
     load() { /* nichts zu laden */ }, stop,
   };
@@ -32,7 +32,7 @@ function previewClock(length: number, on: { time: (seconds: number) => void; pla
  * so lässt sich weiter anhalten und spulen, während man die Prüffragen liest.
  * Die Aufnahme wird erst geholt, wenn jemand sie anhören will (nicht schon beim Öffnen des Gesprächs).
  */
-export const CallPlayer = forwardRef<CallPlayerHandle, { src: string; duration?: number | null; marks?: PlayerMark[]; /** Erklärung unter dem Balken, solange kein Punkt angefasst wird */ hint?: string; onPlay?: () => void; onTime?: (seconds: number) => void }>(function CallPlayer({ src, duration, marks = [], hint, onPlay, onTime }, ref) {
+export const CallPlayer = forwardRef<CallPlayerHandle, { src: string; duration?: number | null; marks?: PlayerMark[]; /** Erklärung unter dem Balken, solange kein Punkt angefasst wird */ hint?: string; onPlay?: () => void; onTime?: (seconds: number) => void; /** v410: eine Stelle ist wirklich gelaufen (von – bis, Sekunden; Spulen zählt nicht) – für „angehört“ */ onHeard?: (from: number, to: number, length: number) => void }>(function CallPlayer({ src, duration, marks = [], hint, onPlay, onTime, onHeard }, ref) {
   const audio = useRef<HTMLAudioElement>(null); const box = useRef<HTMLDivElement>(null);
   const previewLength = previewLengthOf(src); const preview = previewLength > 0;
   const ticker = useRef<ReturnType<typeof previewClock> | null>(null);
@@ -41,19 +41,22 @@ export const CallPlayer = forwardRef<CallPlayerHandle, { src: string; duration?:
   const [playing, setPlaying] = useState(false); const [rate, setRate] = useState(1); const [failed, setFailed] = useState(false); const [loading, setLoading] = useState(false);
   const [away, setAway] = useState(false); const [used, setUsed] = useState(false); const [docked, setDocked] = useState(true); const [pointed, setPointed] = useState<PlayerMark | null>(null);
   // Die Rückrufe der Seite wechseln mit jedem Zeichnen – der Abspieler merkt sich immer die neuesten, ohne deshalb neu zu starten
-  const listeners = useRef({ onPlay, onTime }); listeners.current = { onPlay, onTime };
+  const listeners = useRef({ onPlay, onTime, onHeard }); listeners.current = { onPlay, onTime, onHeard };
   const tellTime = useCallback((seconds: number) => { setTime(seconds); listeners.current.onTime?.(seconds); }, []);
+  // Was wirklich gelaufen ist (v410): zwei Meldungen hintereinander, kleiner Schritt nach vorn – Spulen, Anhalten und Springen setzen neu an
+  const lengthNow = useRef(0); const playedAt = useRef<number | null>(null);
+  const tellHeard = useCallback((seconds: number) => { const before = playedAt.current; playedAt.current = seconds; if (before === null) return; const step = seconds - before; if (step > 0 && step <= 4) listeners.current.onHeard?.(before, seconds, lengthNow.current); }, []);
   const tellPlay = useCallback(() => { setPlaying(true); setFailed(false); listeners.current.onPlay?.(); }, []);
-  const tellPause = useCallback(() => { setPlaying(false); setLoading(false); }, []);
+  const tellPause = useCallback(() => { setPlaying(false); setLoading(false); playedAt.current = null; }, []);
 
   useEffect(() => { if (!preview && duration && duration > 0) setLength((current) => current || duration); }, [duration, preview]);
   useEffect(() => { setTime(0); setPlaying(false); setFailed(false); setLoading(false); setUsed(false); setRate(1); }, [src]); // neue Aufnahme: von vorn, im normalen Tempo
   // Vorschau: statt einer Aufnahme läuft eine Uhr
   useEffect(() => {
     if (!preview) { ticker.current = null; return; }
-    const next = previewClock(previewLength, { time: tellTime, play: tellPlay, pause: tellPause }); ticker.current = next; setLength(previewLength);
+    const next = previewClock(previewLength, { time: tellTime, play: tellPlay, pause: tellPause, heard: tellHeard }); ticker.current = next; setLength(previewLength);
     return () => { next.stop(); if (ticker.current === next) ticker.current = null; };
-  }, [preview, previewLength, src, tellTime, tellPlay, tellPause]);
+  }, [preview, previewLength, src, tellTime, tellPlay, tellPause, tellHeard]);
   // Liegt der Abspieler außerhalb des sichtbaren Bereichs? Dann zeigt sich die kleine Leiste am unteren Rand.
   useEffect(() => { const node = box.current; if (!node || typeof IntersectionObserver === "undefined") return; const observer = new IntersectionObserver((entries) => setAway(!entries[0]?.isIntersecting), { threshold: 0.2 }); observer.observe(node); return () => observer.disconnect(); }, []);
 
@@ -68,6 +71,7 @@ export const CallPlayer = forwardRef<CallPlayerHandle, { src: string; duration?:
     const end = Number.isFinite(element.duration) && element.duration > 0 ? element.duration : length > 0 ? length : seconds;
     const next = Math.max(0, Math.min(end, seconds));
     try { element.currentTime = next; } catch { /* noch nichts geladen – die Stelle gilt, sobald die Aufnahme da ist */ }
+    playedAt.current = null; // gesprungen: zählt nicht als gehört
     setUsed(true); tellTime(next); if (play) start();
   }, [length, media, start, tellTime]);
   useImperativeHandle(ref, () => ({ seek }), [seek]);
@@ -80,6 +84,7 @@ export const CallPlayer = forwardRef<CallPlayerHandle, { src: string; duration?:
     if (step) { event.preventDefault(); seek(time + step); } else if (event.key === "Home") { event.preventDefault(); seek(0); } else if (event.key === "End") { event.preventDefault(); seek(length); } else if (event.key === " ") { event.preventDefault(); toggle(); }
   };
 
+  lengthNow.current = length;
   const share = length > 0 ? Math.max(0, Math.min(100, (time / length) * 100)) : 0;
   const shown = marks.filter((mark) => mark.at >= 0 && (length <= 0 || mark.at <= length));
   const playLabel = loading ? "Die Aufnahme wird geholt – anhalten" : playing ? "Anhalten" : "Abspielen";
@@ -102,7 +107,7 @@ export const CallPlayer = forwardRef<CallPlayerHandle, { src: string; duration?:
 
   return <div ref={box} className={`gq-player-ui ${failed ? "is-failed" : ""}`}>
     {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
-    {!preview && <audio ref={audio} src={src} preload="none" onTimeUpdate={(event) => tellTime(event.currentTarget.currentTime)} onLoadedMetadata={(event) => { const total = event.currentTarget.duration; if (Number.isFinite(total) && total > 0) setLength(total); }} onDurationChange={(event) => { const total = event.currentTarget.duration; if (Number.isFinite(total) && total > 0) setLength(total); }} onPlay={tellPlay} onPlaying={() => setLoading(false)} onCanPlay={() => setLoading(false)} onWaiting={() => setLoading(true)} onPause={tellPause} onEnded={tellPause} onError={() => { setPlaying(false); setLoading(false); setFailed(true); }} />}
+    {!preview && <audio ref={audio} src={src} preload="none" onTimeUpdate={(event) => { const element = event.currentTarget; tellTime(element.currentTime); if (!element.paused && !element.seeking) tellHeard(element.currentTime); else playedAt.current = null; }} onLoadedMetadata={(event) => { const total = event.currentTarget.duration; if (Number.isFinite(total) && total > 0) setLength(total); }} onDurationChange={(event) => { const total = event.currentTarget.duration; if (Number.isFinite(total) && total > 0) setLength(total); }} onPlay={tellPlay} onPlaying={() => setLoading(false)} onCanPlay={() => setLoading(false)} onWaiting={() => setLoading(true)} onPause={tellPause} onEnded={tellPause} onError={() => { setPlaying(false); setLoading(false); setFailed(true); }} />}
     <div className="gq-player-row">{buttons}<button type="button" className="gq-rate" aria-label={`Tempo: ${String(rate).replace(".", ",")}-fach – ändern`} title="Tempo ändern" onClick={speed}>{String(rate).replace(".", ",")}×</button></div>
     {bar(true)}
     {line && !failed && <p className={`gq-scrub-hint ${pointed ? "is-point" : ""}`} aria-live="polite">{line}</p>}
