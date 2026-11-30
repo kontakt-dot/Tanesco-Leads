@@ -4868,3 +4868,19 @@ html.dark .db-seg-badge,html.dark .cms-badge{background:rgba(130,120,255,.16);co
 .wf-legend em{font-style:normal}
 /* v403: Wert der Auswahlliste bei WattFox – Name und Code, genau wie im Portal */
 .wf-fields td .wf-code{display:block;margin:2px 0 0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;color:var(--lt-muted)}
+
+/* ─────────────────────────── Version 405 ───────────────────────────
+   Dashboard: „Ausgelieferte Leads“ aufgeteilt – an Firmenkunden | an Plattformen. Zwei Hälften mit Zahl und stärkstem Käufer, darunter ein
+   schmaler Balken mit dem Anteil. Firmenkunden in der Akzentfarbe (hell Tanesco-Rot, dunkel Lila – über --lt-accent), Plattformen in Tinte. */
+.db-split{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 14px;margin-top:4px;padding-top:10px;border-top:1px solid var(--lt-line)}
+.db-split-part{display:grid;gap:1px;min-width:0;cursor:default}
+.db-split-label{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:650;color:var(--lt-muted);white-space:nowrap}
+.db-split-label svg{flex:none;width:13px;height:13px;color:var(--lt-accent)}
+.db-split-part.is-platforms .db-split-label svg{color:var(--lt-ink-2)}
+.db-split-part b{font-size:19px;font-weight:760;line-height:1.2;letter-spacing:-.02em;color:var(--lt-ink);font-variant-numeric:tabular-nums}
+.db-split-part small{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;color:var(--lt-muted)}
+.db-split-bar{grid-column:1/-1;display:flex;gap:2px;height:4px;border-radius:999px;overflow:hidden;background:var(--lt-line)}
+.db-split-bar i{display:block;height:100%;border-radius:999px}
+.db-split-bar i.is-firms{background:var(--lt-accent)}
+.db-split-bar i.is-platforms{background:color-mix(in srgb,var(--lt-ink) 42%,transparent)}
+.db-split-both{grid-column:1/-1;font-size:11.5px;color:var(--lt-muted)}

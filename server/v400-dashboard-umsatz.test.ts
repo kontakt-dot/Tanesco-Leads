@@ -58,7 +58,7 @@ describe("Version 400 – Umsatz aus Firmenkunden und aus Plattformen", () => {
       row(206, "abgelehnt", 40, 12, 1, "Firma Nord", 3), row(207, "angenommen", 40, 2, 1, "Firma Nord", 3),
     ];
     const money = computePlatformMoney({ accounts, deliveries, transactions, ...range });
-    expect(computeRevenueSplit(rows, money, range)).toEqual({ companies: 70, companyLeads: 3, byCompany: [{ name: "Firma Nord", revenue: 70, leads: 3 }], platforms: 235.5, platformConfirmedLeads: 3, platformOpen: 0, platformOpenLeads: 1, platformDelivered: 2, byPlatform: money.byPlatform, total: 305.5 });
+    expect(computeRevenueSplit(rows, money, range)).toEqual({ companies: 70, companyLeads: 3, byCompany: [{ name: "Firma Nord", revenue: 70, leads: 3 }], platforms: 235.5, platformConfirmedLeads: 3, platformOpen: 0, platformOpenLeads: 1, platformDelivered: 2, byPlatform: money.byPlatform, platformByBuyer: [{ name: "Aroundhome GmbH", leads: 1 }, { name: "wattfox käufer", leads: 1 }], bothLeads: 0, total: 305.5 }); // seit v405 mit den Plattform-Käufern und „an beide“
     expect(computeRevenueSplit(rows, money, { ...range, categoryIds: [1] })).toMatchObject({ companies: 40, companyLeads: 2, platformDelivered: 2 });
     // ohne Plattformen ist jeder Käufer ein Firmenkunde – zusammen genau die alten „Umsatz Leads“
     const none = computePlatformMoney({ accounts: [], deliveries: [], transactions: [], ...range });

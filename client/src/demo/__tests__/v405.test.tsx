@@ -1,0 +1,63 @@
+import { trpc } from "@/lib/trpc";
+import { REVENUE_HINTS } from "@/components/LiveDashboard";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import DemoApp from "../App.demo";
+import { localDemoLink } from "../link";
+import { callProcedure, resetStore } from "../backend";
+
+/**
+ * Version 405 – Dashboard: Unter „Ausgelieferte Leads“ steht, wie viele Leads an Firmenkunden und wie viele an Plattformen gingen –
+ * mit dem stärksten Käufer je Seite (alle beim Drüberfahren) und einem Balken mit dem Anteil. Die Erklärung steht hinter ⓘ.
+ * Alle Namen und Zahlen sind die erfundenen der Vorschau.
+ */
+function providers(node: ReactNode) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = trpc.createClient({ links: [localDemoLink()] });
+  return render(<trpc.Provider client={client} queryClient={queryClient}><QueryClientProvider client={queryClient}>{node}</QueryClientProvider></trpc.Provider>);
+}
+async function settle(ms: number) { await act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); }); }
+async function until(check: () => boolean, tries = 40) { for (let index = 0; index < tries && !check(); index += 1) await settle(150); }
+const open = async (query: string, wait = 2500) => { window.history.replaceState(null, "", `/?${query}`); const view = providers(<DemoApp />); await settle(wait); return view.container; };
+const clean = (text: string | null | undefined) => (text ?? "").replace(/\s+/g, " ").trim();
+const call = (path: string, input?: unknown) => callProcedure(path, input) as Promise<any>;
+
+describe("Version 405 – „Ausgelieferte Leads“ an Firmenkunden und an Plattformen", () => {
+  const forget = () => { try { for (const key of ["tanesco.dashboard-categories", "tanesco.dashboard-period", "tanesco.dashboard-custom-range"]) localStorage.removeItem(key); } catch { /* egal */ } };
+  beforeEach(() => { cleanup(); resetStore(); forget(); });
+  afterEach(() => { cleanup(); resetStore(); forget(); });
+
+  it("zwei Hälften mit Zahl und stärkstem Käufer – zusammen die Zahl der Kachel; alle Käufer beim Drüberfahren; Anteil als Balken", async () => {
+    const before = new Date(); const root = await open("page=Dashboard&period=all"); await until(() => Boolean(root.querySelector(".db-rail .db-split")));
+    const tile = root.querySelector<HTMLElement>(".db-rail .db-stat")!; expect(clean(tile.querySelector(".db-stat-label")?.textContent)).toBe("Ausgelieferte Leads");
+    // derselbe Zeitraum wie die Kachel („Gesamt“ = bis jetzt) – die Vorschau hat auch Auslieferungen später am Tag
+    const split = await call("leadops.revenueSplit", { from: new Date(0), until: before }); const delivered = Number(clean(tile.querySelector("strong")?.textContent).replace(/\./g, ""));
+    expect(split.companyLeads + split.platformDelivered - split.bothLeads).toBe(delivered); expect(split.companyLeads).toBeGreaterThan(0); expect(split.platformDelivered).toBeGreaterThan(0);
+    const parts = Array.from(tile.querySelectorAll<HTMLElement>(".db-split .db-split-part"));
+    expect(parts.map((part) => clean(part.querySelector(".db-split-label")?.textContent))).toEqual(["an Firmenkunden", "an Plattformen"]);
+    expect(parts.map((part) => clean(part.querySelector("b")?.textContent))).toEqual([split.companyLeads, split.platformDelivered].map((value: number) => value.toLocaleString("de-DE")));
+    // darunter der stärkste Käufer je Seite, der Rest als „+ n weitere“; beim Drüberfahren alle mit ihrer Zahl
+    const firms = (split.byCompany as Array<{ name: string; leads: number }>).filter((row) => row.leads > 0).sort((a, b) => b.leads - a.leads || a.name.localeCompare(b.name, "de"));
+    expect(clean(parts[0].querySelector("small")?.textContent)).toBe(`${firms[0].name} ${firms[0].leads}${firms.length > 1 ? ` · + ${firms.length - 1} weitere` : ""}`);
+    for (const firm of firms) expect(parts[0].title).toContain(firm.name);
+    const platforms = split.platformByBuyer as Array<{ name: string; leads: number }>; expect(clean(parts[1].querySelector("small")?.textContent)).toBe(`${platforms[0].name} ${platforms[0].leads}${platforms.length > 1 ? ` · + ${platforms.length - 1} weitere` : ""}`);
+    expect(parts[1].title).toBe(`An Plattformen: ${platforms.map((row) => `${row.name} ${row.leads} ${row.leads === 1 ? "Lead" : "Leads"}`).join(" · ")}`);
+    expect(parts.map((part) => part.getAttribute("aria-label"))).toEqual([`An Firmenkunden: ${split.companyLeads} ${split.companyLeads === 1 ? "Lead" : "Leads"}`, `An Plattformen: ${split.platformDelivered} ${split.platformDelivered === 1 ? "Lead" : "Leads"}`]);
+    // der Balken: Anteile wie die Zahlen
+    const bars = Array.from(tile.querySelectorAll<HTMLElement>(".db-split-bar i")); const sum = split.companyLeads + split.platformDelivered;
+    expect(bars.map((bar) => bar.className)).toEqual(["is-firms", "is-platforms"]); expect(parseFloat(bars[0].style.width)).toBeCloseTo((split.companyLeads / sum) * 100, 3);
+    // die Kategorien stehen weiter darunter; die Aufteilung kommt davor
+    expect(tile.querySelector(".db-split")!.compareDocumentPosition(tile.querySelector(".db-cats")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // ⓘ erklärt die Kachel
+    await act(async () => { fireEvent.click(tile.querySelector(".info-tip-trigger")!); }); await settle(300);
+    const popover = document.querySelector<HTMLElement>('[data-slot="popover-content"].info-tip'); expect(clean(popover?.querySelector("strong")?.textContent)).toBe("Ausgelieferte Leads"); expect(clean(popover?.querySelector("span")?.textContent)).toBe(REVENUE_HINTS.delivered);
+  }, 40_000);
+
+  it("ohne Auslieferung im Zeitraum keine Aufteilung – „noch nichts ausgeliefert“ bleibt allein", async () => {
+    localStorage.setItem("tanesco.dashboard-custom-range", JSON.stringify({ from: "2020-01-01", to: "2020-01-02" })); // ein Zeitraum ohne Auslieferungen
+    const root = await open("page=Dashboard&period=custom"); await until(() => clean(root.querySelector(".db-rail .db-stat small")?.textContent) === "noch nichts ausgeliefert");
+    expect(clean(root.querySelector(".db-rail .db-stat small")?.textContent)).toBe("noch nichts ausgeliefert"); expect(root.querySelector(".db-rail .db-split")).toBeNull();
+  }, 40_000);
+});

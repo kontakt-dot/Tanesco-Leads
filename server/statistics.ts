@@ -111,6 +111,10 @@ export type RevenueSplit = {
   /** Plattformen: das Geld, das sie zahlen (anerkannte Leads mit Provision) – dazu offene Leads und wie viele Leads an sie gingen */
   platforms: number; platformConfirmedLeads: number; platformOpen: number; platformOpenLeads: number; platformDelivered: number;
   byPlatform: PlatformMoney["byPlatform"];
+  /** v405: an welche Plattform-Käufer die Leads gingen (Name wie in der Auslieferung) – für die Kachel „Ausgelieferte Leads“; die meisten zuerst */
+  platformByBuyer: Array<{ name: string; leads: number }>;
+  /** v405: Leads, die im Zeitraum an einen Firmenkunden UND an eine Plattform gingen – sie stehen auf beiden Seiten */
+  bothLeads: number;
   /** Firmenkunden + Plattformen */
   total: number;
 };
@@ -125,16 +129,19 @@ export function computeRevenueSplit(deliveries: RevenueDeliveryEvent[], platform
   const ids = new Set(platform.buyerUserIds); const names = new Set(platform.buyerNames.map(buyerKey).filter(Boolean));
   const isPlatform = (row: RevenueDeliveryEvent) => (row.buyerUserId !== null && ids.has(row.buyerUserId)) || names.has(buyerKey(row.buyerName));
   let companies = 0; const companyLeads = new Set<number>(); const platformLeads = new Set<number>(); const perCompany = new Map<string, { name: string; revenue: number; leads: Set<number> }>();
+  const perPlatformBuyer = new Map<string, { name: string; leads: Set<number> }>();
   for (const row of deliveries) {
     if (!SHIPPED_RESULTS.has(row.result) || !inRange(row.occurredAt) || !inCategories(row.categoryId, filter) || (filter.supplierId && row.supplierId !== filter.supplierId)) continue;
-    if (isPlatform(row)) { platformLeads.add(row.leadId); continue; }
+    if (isPlatform(row)) { platformLeads.add(row.leadId); const name = (row.buyerName ?? "").trim() || "Ohne Namen"; const buyer = perPlatformBuyer.get(buyerKey(name)) ?? { name, leads: new Set<number>() }; buyer.leads.add(row.leadId); perPlatformBuyer.set(buyerKey(name), buyer); continue; }
     const price = row.result === "angeboten" || row.result === "angenommen" ? Number(row.unitPrice ?? 0) || 0 : 0;
     companyLeads.add(row.leadId); companies += price;
     const name = (row.buyerName ?? "").trim() || "Ohne Namen"; const company = perCompany.get(buyerKey(name)) ?? { name, revenue: 0, leads: new Set<number>() }; company.revenue += price; company.leads.add(row.leadId); perCompany.set(buyerKey(name), company);
   }
   const round = (value: number) => Math.round(value * 100) / 100;
   const byCompany = Array.from(perCompany.values()).map((row) => ({ name: row.name, revenue: round(row.revenue), leads: row.leads.size })).sort((a, b) => b.revenue - a.revenue || b.leads - a.leads || a.name.localeCompare(b.name, "de"));
-  return { companies: round(companies), companyLeads: companyLeads.size, byCompany, platforms: platform.confirmed, platformConfirmedLeads: platform.confirmedLeads, platformOpen: platform.open, platformOpenLeads: platform.openLeads, platformDelivered: platformLeads.size, byPlatform: platform.byPlatform, total: round(companies + platform.confirmed) };
+  const platformByBuyer = Array.from(perPlatformBuyer.values()).map((row) => ({ name: row.name, leads: row.leads.size })).sort((a, b) => b.leads - a.leads || a.name.localeCompare(b.name, "de"));
+  const bothLeads = Array.from(companyLeads).filter((leadId) => platformLeads.has(leadId)).length;
+  return { companies: round(companies), companyLeads: companyLeads.size, byCompany, platforms: platform.confirmed, platformConfirmedLeads: platform.confirmedLeads, platformOpen: platform.open, platformOpenLeads: platform.openLeads, platformDelivered: platformLeads.size, byPlatform: platform.byPlatform, platformByBuyer, bothLeads, total: round(companies + platform.confirmed) };
 }
 
 export type StatisticsDelivery = { leadId: number; buyerName: string; supplierName: string | null; chainName: string | null; stopName: string | null; result: "angeboten" | "angenommen" | "abgelehnt" | "übersprungen" | "reklamiert"; unitPrice: number };
