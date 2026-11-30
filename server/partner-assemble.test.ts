@@ -43,7 +43,7 @@ describe("Schnittstelle → Konto", () => {
 describe("Karten zusammenstellen", () => {
   it("ein Käufer mit Schnittstelle bekommt von selbst eine Karte – ohne Konto, mit dem erkannten Partner und dem Weg zu seinem Benutzer-Eintrag", () => {
     const made = assembleReport({ accounts: [], endpoints: [endpoint({ id: 1, bodyTemplate: WATTFOX_TEMPLATE, buyerUserId: 7, membershipId: 70, buyerName: "Sonnenwerk Süd" })], events: [event(1, 1, 100), event(2, 1, 101, "abgelehnt"), event(3, 1, 102, "storniert")] });
-    expect(made.accounts).toEqual([{ id: -7, provider: "wattfox", label: null, buyerName: "Sonnenwerk Süd", mode: "push", hasAccess: false, lastSyncAt: null, lastSyncNote: null, quotaAmount: null, quotaPeriod: null, buyerUserId: 7, membershipId: 70, virtual: true }]);
+    expect(made.accounts).toEqual([{ id: -7, provider: "wattfox", label: null, buyerName: "Sonnenwerk Süd", mode: "push", hasAccess: false, lastSyncAt: null, lastSyncNote: null, quotaAmount: null, quotaPeriod: null, quotas: [], buyerUserId: 7, membershipId: 70, virtual: true }]); // seit v407 mit der Liste der Kontingente (leer)
     expect(made.deliveries.map((row) => [row.accountId, row.leadId, row.result, row.buyerName])).toEqual([[-7, 100, "accepted", "Sonnenwerk Süd"], [-7, 101, "rejected", "Sonnenwerk Süd"], [-7, 102, "rejected", "Sonnenwerk Süd"]]);
   });
   it("je Lead und Karte zählt die letzte Übergabe; Übergaben ohne Lead oder an fremde Schnittstellen zählen nicht", () => {
@@ -71,7 +71,7 @@ describe("Karten zusammenstellen", () => {
   it("eine Zeile „api“ (nur Kontingent) zeigt den Partner, den die Schnittstelle verrät – ohne Zugang, mit Kontingent, als echtes Konto", () => {
     const rows = { accounts: [account({ id: 9, provider: "api", buyerUserId: 7, hasAccess: false, quotaAmount: 40, quotaPeriod: "month" })], endpoints: [endpoint({ id: 1, bodyTemplate: WATTFOX_TEMPLATE, buyerUserId: 7, membershipId: 70, buyerName: "Sonnenwerk Süd" })], events: [event(1, 1, 100), event(2, 1, 101)] };
     const made = assembleReport(rows);
-    expect(made.accounts).toEqual([{ id: 9, provider: "wattfox", label: null, buyerName: "Sonnenwerk Süd", mode: "push", hasAccess: false, lastSyncAt: null, lastSyncNote: null, quotaAmount: 40, quotaPeriod: "month", buyerUserId: 7, membershipId: 70 }]);
+    expect(made.accounts).toEqual([{ id: 9, provider: "wattfox", label: null, buyerName: "Sonnenwerk Süd", mode: "push", hasAccess: false, lastSyncAt: null, lastSyncNote: null, quotaAmount: 40, quotaPeriod: "month", quotas: [{ amount: 40, period: "month", categoryIds: null }], buyerUserId: 7, membershipId: 70 }]); // seit v407: das ältere Kontingent als Liste – für alle Sparten
     expect(made.deliveries.map((row) => row.accountId)).toEqual([9, 9]);
     const plain = assembleReport({ ...rows, endpoints: [endpoint({ id: 1, buyerUserId: 7, membershipId: 70, buyerName: "Haus & Dach GmbH" })] }).accounts[0];
     expect(plain.provider).toBe("api"); expect(plain.mode).toBe("none"); expect(reportTitle(plain)).toBe("Haus & Dach GmbH");

@@ -64,7 +64,7 @@ describe("Version 378", () => {
     const box = root.querySelector<HTMLElement>(".pr-card .pr-quota")!; expect(box.className).toContain("is-open");
     expect(box.querySelector(".pr-quota-main strong")!.textContent).toBe(String(quota.open)); expect(box.querySelector(".pr-quota-main")!.textContent).toContain("noch nachschieben");
     expect(texts(box, ".pr-quota-steps dt")).toEqual(["Bestellt", "Gesendet", "Vorab abgelehnt", "Angenommen"]); expect(texts(box, ".pr-quota-steps dd")).toEqual([25, quota.sent, quota.rejected, quota.accepted].map(String));
-    expect(box.querySelector(".pr-quota-text")!.textContent).toBe(quotaSentence(quota)); expect(quotaSentence(quota)).toContain(`Du musst diese Woche noch ${quota.open} Leads nachschieben.`);
+    expect(box.querySelector(".pr-quota-text")!.textContent).toBe(quotaSentence(quota, "Aroundhome")); expect(quotaSentence(quota)).toContain(`Du musst diese Woche noch ${quota.open} Leads nachschieben.`); // seit v407 mit dem Namen des Partners
     // unabhängig vom Zeitraum der Seite: Auch mit „Gestern“ zeigt die Karte das Kontingent der laufenden Woche
     expect((await cardsNow({ from: "2020-01-01", to: "2020-01-31" }))[0].quota).toEqual(quota);
     // Leiste über allen Konten: die Summe aller offenen Kontingente
@@ -84,7 +84,7 @@ describe("Version 378", () => {
     await click(button(form, "Speichern"), 1200);
     const saved = (await cardsNow()).find((item) => item.account.id === accountId)!.quota!; expect(saved).toMatchObject({ amount: 900, period: "month", ...quotaWindow("month", berlinDay(new Date())) }); expect(saved.open).toBe(900 - saved.accepted);
     expect(table("partnerQuotas").find((row) => row.accountId === accountId)).toMatchObject({ amount: 900, period: "month" });
-    await until(() => Boolean(card().querySelector(".pr-quota.is-open, .pr-quota.is-done"))); expect(card().querySelector(".pr-quota-main strong")!.textContent).toBe(saved.open.toLocaleString("de-DE")); expect(card().querySelector(".pr-quota-text")!.textContent).toBe(quotaSentence(saved));
+    await until(() => Boolean(card().querySelector(".pr-quota.is-open, .pr-quota.is-done"))); expect(card().querySelector(".pr-quota-main strong")!.textContent).toBe(saved.open.toLocaleString("de-DE")); expect(card().querySelector(".pr-quota-text")!.textContent).toBe(quotaSentence(saved, "Aroundhome"));
     // entfernen
     await click(card().querySelector(".pr-quota-edit"), 400); expect((card().querySelector('input[aria-label="Bestellte Leads"]') as HTMLInputElement).value).toBe("900"); await click(button(card(), "Kontingent entfernen"), 1200);
     expect((await cardsNow()).find((item) => item.account.id === accountId)!.quota).toBeNull(); await until(() => Boolean(card().querySelector(".pr-quota.is-empty"))); expect(card().querySelector(".pr-quota.is-empty")).toBeTruthy();

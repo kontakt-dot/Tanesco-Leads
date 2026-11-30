@@ -8,7 +8,7 @@ import { and, eq, inArray, ne, or, isNull } from "drizzle-orm";
 import { deliveryEndpoints, integrationEvents, leadCategories, leads, memberships, partnerAccounts, partnerTransactions, users } from "../drizzle/schema";
 import { leadDisplayName } from "../shared/lead-fields";
 import { HEALTH_CHECK } from "../shared/api-errors";
-import { assembleReport, berlinBound, berlinDay, buildPartnerReport, computePlatformMoney, endpointAccount, isDay, listPartnerContacts, quickRange, type ContactStatus, type RawAccount, type RawEndpoint, type ReportBasis, type ReportFilter, type ReportLead, type ReportTransaction, type QuotaPeriod } from "../shared/partner-report";
+import { assembleReport, berlinBound, berlinDay, buildPartnerReport, cleanQuotaRules, computePlatformMoney, endpointAccount, isDay, listPartnerContacts, quickRange, type ContactStatus, type RawAccount, type RawEndpoint, type ReportBasis, type ReportFilter, type ReportLead, type ReportTransaction, type QuotaPeriod } from "../shared/partner-report";
 import type { Db } from "./lead-pipeline";
 
 export type ReportQuery = { from?: string | null; to?: string | null; basis?: ReportBasis | null; categoryId?: number | null; /** v400: mehrere Sparten (Leiste des Dashboards) */ categoryIds?: number[] | null };
@@ -34,7 +34,7 @@ async function loadReportRows(db: Db, tenantId: number) {
   ]);
   const buyerIds = Array.from(new Set(accountRows.map((row) => row.buyerUserId).filter((id): id is number => typeof id === "number")));
   const buyerRows = buyerIds.length ? await db.select({ id: users.id, name: users.name, company: users.company, membershipId: memberships.id }).from(users).leftJoin(memberships, and(eq(memberships.userId, users.id), eq(memberships.tenantId, tenantId))).where(inArray(users.id, buyerIds)) : [];
-  const rawAccounts: RawAccount[] = accountRows.map((row) => ({ id: row.id, provider: row.provider, label: row.label, buyerUserId: row.buyerUserId, hasAccess: row.provider === "wattfox" ? Boolean(row.trackingToken) : Boolean(row.credentialsEncrypted), lastSyncAt: row.lastSyncAt, lastSyncNote: row.lastSyncSummary, quotaAmount: row.quotaAmount, quotaPeriod: row.quotaPeriod }));
+  const rawAccounts: RawAccount[] = accountRows.map((row) => ({ id: row.id, provider: row.provider, label: row.label, buyerUserId: row.buyerUserId, hasAccess: row.provider === "wattfox" ? Boolean(row.trackingToken) : Boolean(row.credentialsEncrypted), lastSyncAt: row.lastSyncAt, lastSyncNote: row.lastSyncSummary, quotaAmount: row.quotaAmount, quotaPeriod: row.quotaPeriod, quotas: row.quotas }));
   const endpoints: RawEndpoint[] = endpointRows.map((row) => ({ id: row.id, url: row.url, bodyTemplate: row.bodyTemplate, enabled: row.enabled, buyerUserId: row.buyerUserId ?? null, membershipId: row.buyerUserId ? row.membershipId : null, buyerName: row.company ?? row.name ?? null }));
   // nur Übergaben an Schnittstellen, die zu einer Karte führen: zu einem Konto oder zu einem Käufer
   const endpointIds = endpoints.filter((endpoint) => endpoint.buyerUserId || endpointAccount(endpoint, rawAccounts)).map((endpoint) => endpoint.id);
@@ -57,28 +57,38 @@ export async function platformMoney(db: Db, tenantId: number, range: { from?: Da
 }
 
 /**
- * Kontingent eines Partnerkontos setzen oder entfernen (seit v378): „900 Leads je Woche“. `amount` leer oder 0 = kein Kontingent.
+ * Kontingente eines Partnerkontos setzen oder entfernen (seit v378, seit v407 mehrere – jedes mit Sparten): „30 Leads je Woche – Photovoltaik“.
+ * `quotas` ist die ganze Liste (leer = keine). Ohne `quotas` gilt wie bis v406: `amount` + `period` = ein Kontingent für alle Sparten (leer oder 0 = keins).
+ * Eine Sparte, die es im Lead-Bereich nicht gibt, lehnt die Software ab. quotaAmount/quotaPeriod spiegeln das erste Kontingent (für ältere Stellen).
  * Die Auslieferung ändert sich dadurch nicht – das Kontingent ist die Messlatte der Statistik („noch nachschieben“).
  */
-export async function setPartnerQuota(db: Db, tenantId: number, input: { accountId: number; amount: number | null; period: QuotaPeriod }) {
-  const amount = input.amount && input.amount > 0 ? Math.floor(input.amount) : null;
+export async function setPartnerQuota(db: Db, tenantId: number, input: { accountId: number; amount?: number | null; period?: QuotaPeriod; quotas?: Array<{ amount: number; period: QuotaPeriod; categoryIds?: number[] | null }> }) {
+  const rules = input.quotas ? cleanQuotaRules(input.quotas) : input.amount && input.amount > 0 ? [{ amount: Math.min(Math.floor(input.amount), 1_000_000), period: input.period ?? "week", categoryIds: null }] : [];
+  const wanted = Array.from(new Set(rules.flatMap((rule) => rule.categoryIds ?? [])));
+  if (wanted.length) {
+    const known = await db.select({ id: leadCategories.id }).from(leadCategories).where(and(eq(leadCategories.tenantId, tenantId), inArray(leadCategories.id, wanted)));
+    if (known.length !== wanted.length) throw new Error("Eine gewählte Sparte gibt es nicht mehr – bitte die Sparten neu wählen.");
+  }
+  const first = rules[0]; const period: QuotaPeriod = first?.period ?? input.period ?? "week";
+  const columns = { quotas: rules, quotaAmount: first?.amount ?? null, quotaPeriod: period };
+  const result = { success: true as const, quotas: rules, amount: first?.amount ?? null, period };
   if (input.accountId < 0) {
     // Karte eines Käufers ohne Konto (seit v383): Das Kontingent braucht einen Platz – ein Konto „api“ für diesen Käufer, ohne Rückmeldung.
     const buyerUserId = -input.accountId;
     const member = (await db.select({ id: memberships.id }).from(memberships).where(and(eq(memberships.tenantId, tenantId), eq(memberships.userId, buyerUserId))).limit(1))[0];
     if (!member) throw new Error("Der Käufer wurde nicht gefunden.");
     const known = (await db.select({ id: partnerAccounts.id }).from(partnerAccounts).where(and(eq(partnerAccounts.tenantId, tenantId), eq(partnerAccounts.buyerUserId, buyerUserId), ne(partnerAccounts.provider, "hlrlookup"))).orderBy(partnerAccounts.id).limit(1))[0];
-    if (known) { await db.update(partnerAccounts).set({ quotaAmount: amount, quotaPeriod: input.period }).where(eq(partnerAccounts.id, known.id)); return { success: true, amount, period: input.period }; }
-    if (!amount) return { success: true, amount, period: input.period };
-    await db.insert(partnerAccounts).values({ tenantId, provider: "api", buyerUserId, label: null, enabled: true, quotaAmount: amount, quotaPeriod: input.period });
-    return { success: true, amount, period: input.period };
+    if (known) { await db.update(partnerAccounts).set(columns).where(eq(partnerAccounts.id, known.id)); return result; }
+    if (!rules.length) return result;
+    await db.insert(partnerAccounts).values({ tenantId, provider: "api", buyerUserId, label: null, enabled: true, ...columns });
+    return result;
   }
   const account = (await db.select({ id: partnerAccounts.id, provider: partnerAccounts.provider }).from(partnerAccounts).where(and(eq(partnerAccounts.id, input.accountId), eq(partnerAccounts.tenantId, tenantId))).limit(1))[0];
   if (!account || account.provider === "hlrlookup") throw new Error("Das Partnerkonto wurde nicht gefunden.");
-  // Ein Konto „api“ hält nur das Kontingent: ohne Kontingent hat es keinen Zweck mehr – der Käufer behält seine Karte auch ohne Konto
-  if (!amount && account.provider === "api") { await db.delete(partnerAccounts).where(eq(partnerAccounts.id, account.id)); return { success: true, amount, period: input.period }; }
-  await db.update(partnerAccounts).set({ quotaAmount: amount, quotaPeriod: input.period }).where(eq(partnerAccounts.id, account.id));
-  return { success: true, amount, period: input.period };
+  // Ein Konto „api“ hält nur Kontingente: ohne Kontingent hat es keinen Zweck mehr – der Käufer behält seine Karte auch ohne Konto
+  if (!rules.length && account.provider === "api") { await db.delete(partnerAccounts).where(eq(partnerAccounts.id, account.id)); return result; }
+  await db.update(partnerAccounts).set(columns).where(eq(partnerAccounts.id, account.id));
+  return result;
 }
 
 export async function partnerContacts(db: Db, tenantId: number, query: ReportQuery & { accountId: number; status?: "all" | ContactStatus; search?: string; offset?: number; limit?: number }) {

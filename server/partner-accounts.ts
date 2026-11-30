@@ -14,7 +14,7 @@ import { decryptIntegrationSecret, encryptIntegrationSecret } from "./integratio
 import type { Db } from "./lead-pipeline";
 import { upsertDailyStats } from "./d2d";
 import { upsertPartnerTransaction } from "./partner-report";
-import { PARTNER_PROVIDERS, guessProvider } from "../shared/partner-report";
+import { PARTNER_PROVIDERS, guessProvider, readQuotaRules } from "../shared/partner-report";
 import { WATTFOX_KIND, cleanCallbackParams, readWattfoxCallback, wattfoxStatusKind, wattfoxTxStatus, wattfoxWebhookAddress, type WattfoxCallback, type WattfoxKind } from "../shared/wattfox-webhook";
 
 export const SECRET_MASK = "••••••••";
@@ -109,7 +109,8 @@ export async function updatePartnerAccount(db: Db, tenantId: number, input: { id
     const holder = await placeholderAccount(db, tenantId, values.buyerUserId);
     if (holder && holder.id !== id) {
       const target = (await db.select({ quotaAmount: partnerAccounts.quotaAmount }).from(partnerAccounts).where(and(eq(partnerAccounts.id, id), eq(partnerAccounts.tenantId, tenantId))).limit(1))[0];
-      if (target && !target.quotaAmount && holder.quotaAmount) await db.update(partnerAccounts).set({ quotaAmount: holder.quotaAmount, quotaPeriod: holder.quotaPeriod }).where(eq(partnerAccounts.id, id));
+      // v407: die ganze Liste der Kontingente (mit Sparten) geht mit
+      if (target && !target.quotaAmount && holder.quotaAmount) await db.update(partnerAccounts).set({ quotaAmount: holder.quotaAmount, quotaPeriod: holder.quotaPeriod, quotas: holder.quotas ?? null }).where(eq(partnerAccounts.id, id));
       if (target) await db.delete(partnerAccounts).where(eq(partnerAccounts.id, holder.id));
     }
   }
@@ -134,7 +135,7 @@ export async function getBuyerFeedback(db: Db, tenantId: number, membershipId: n
     buyerUserId: member.userId, buyerName: member.company ?? member.name ?? "Käufer", hasEndpoint: endpoints.length > 0,
     /** der Partner, den die Schnittstelle verrät (Vorlage oder Adresse) – als Vorschlag */
     suggested: endpoints.map(guessProvider).find((key) => key !== "api") ?? null,
-    accounts: own.filter((account) => account.provider !== "api").map((account) => { const credentials = readCredentials(account); return { id: account.id, provider: account.provider as Exclude<PartnerAccount["provider"], "hlrlookup" | "api">, label: account.label ?? "", enabled: account.enabled, reclaimOnCancel: account.reclaimOnCancel, reclaimReasonId: account.reclaimReasonId, lastSyncAt: account.lastSyncAt, lastSyncSummary: account.lastSyncSummary, quotaAmount: account.quotaAmount, quotaPeriod: account.quotaPeriod, trackingUrl: account.provider === "wattfox" && account.trackingToken ? `${base}/api/partner/wattfox/${account.trackingToken}` : null, publisherId: account.publisherId ?? "", accessToken: mask(credentials.accessToken), exportUrl: credentials.exportUrl ?? "" }; }),
+    accounts: own.filter((account) => account.provider !== "api").map((account) => { const credentials = readCredentials(account); return { id: account.id, provider: account.provider as Exclude<PartnerAccount["provider"], "hlrlookup" | "api">, label: account.label ?? "", enabled: account.enabled, reclaimOnCancel: account.reclaimOnCancel, reclaimReasonId: account.reclaimReasonId, lastSyncAt: account.lastSyncAt, lastSyncSummary: account.lastSyncSummary, quotaAmount: account.quotaAmount, quotaPeriod: account.quotaPeriod, /* v407 */ quotas: readQuotaRules(account), trackingUrl: account.provider === "wattfox" && account.trackingToken ? `${base}/api/partner/wattfox/${account.trackingToken}` : null, publisherId: account.publisherId ?? "", accessToken: mask(credentials.accessToken), exportUrl: credentials.exportUrl ?? "" }; }),
     unassigned: accounts.filter((account) => !account.buyerUserId && account.provider !== "api").map((account) => ({ id: account.id, provider: account.provider as string, label: account.label ?? "" })),
     reasons,
   };

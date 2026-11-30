@@ -1,10 +1,11 @@
 import { Button } from "@/components/ui/button";
 import { trpc } from "@/lib/trpc";
-import { BadgeCheck, Cable, CalendarRange, Check, ChevronDown, Inbox, Info, KeyRound, PackagePlus, Pencil, RefreshCw, Search, Send, Wallet, X } from "lucide-react";
+import { BadgeCheck, Cable, CalendarRange, Check, ChevronDown, Inbox, Info, KeyRound, PackagePlus, Pencil, Plus, RefreshCw, Search, Send, Wallet, X } from "lucide-react";
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { toast } from "sonner";
+import CategoryMultiSelect from "./CategoryMultiSelect";
 import { WattfoxConnect, WattfoxFold } from "./WattfoxConnect";
-import { CONTACT_FILTERS, CONTACT_STATUS, QUICK_RANGES, QUOTA_PERIODS, REPORT_BASES, activeQuickRange, berlinDay, euro, isDay, providerName, quickRange, quotaPeriod, quotaSentence, share, type ContactStatus, type QuotaPeriod, type ReportBasis, type ReportCard, type ReportCounts } from "../../../shared/partner-report";
+import { CONTACT_FILTERS, CONTACT_STATUS, MAX_QUOTAS, QUICK_RANGES, QUOTA_PERIODS, REPORT_BASES, activeQuickRange, berlinDay, euro, isDay, providerName, quickRange, quotaPeriod, quotaSentence, share, type ContactStatus, type QuotaPeriod, type QuotaRule, type ReportBasis, type ReportCard, type ReportCounts, type ReportQuota } from "../../../shared/partner-report";
 
 /**
  * Statistik „Integrationen“: je Partnerkonto, was aus den gelieferten Leads wurde – geliefert, abgelehnt, angenommen, dann die Bewertung
@@ -77,44 +78,68 @@ function Contacts({ accountId, query }: { accountId: number; query: Query }) {
 }
 
 /**
- * Kontingent eines Kontos (seit v378): „900 Leads je Woche“. Gezählt wird der laufende Zeitraum – unabhängig vom Zeitraum und von der Sparte oben.
- * Auf das Kontingent zählt nur, was der Partner angenommen hat; was er beim Senden ablehnt („Vorab abgelehnt“), muss nachgeschoben werden.
+ * Kontingente eines Kontos (seit v378; seit v407 mehrere, jedes mit eigenen Sparten): „30 Leads je Woche – Photovoltaik“. Gezählt wird der laufende
+ * Zeitraum – unabhängig vom Zeitraum und von den Sparten oben auf der Seite. Auf ein Kontingent zählt nur, was der Partner aus seinen Sparten
+ * angenommen hat; was er beim Senden ablehnt („Vorab abgelehnt“), muss nachgeschoben werden. Leere Sparten = alle Sparten.
  */
-function Quota({ card }: { card: ReportCard }) {
-  const utils = trpc.useUtils(); const quota = card.quota; const accountId = card.account.id;
-  const [editing, setEditing] = useState(false); const [amount, setAmount] = useState(quota ? String(quota.amount) : ""); const [period, setPeriod] = useState<QuotaPeriod>(quota?.period ?? "week");
-  useEffect(() => { if (!editing) { setAmount(quota ? String(quota.amount) : ""); setPeriod(quota?.period ?? "week"); } }, [quota?.amount, quota?.period, editing]);
-  const save = trpc.leadops.setPartnerQuota.useMutation({ onSuccess: (result) => { toast.success(result.amount ? `Kontingent gespeichert: ${count(result.amount)} Leads ${quotaPeriod(result.period).label}.` : "Kontingent entfernt."); setEditing(false); utils.leadops.partnerReport.invalidate(); }, onError: (error) => toast.error(error.message) });
+type Sparte = { id: number; name: string; color?: string | null; emoji?: string | null; shortcode?: string | null };
+/** „alle Sparten“ – oder die Namen der Sparten des Kontingents */
+const quotaSparten = (ids: number[] | null | undefined, categories: Sparte[]): string => {
+  if (!ids?.length) return "alle Sparten";
+  const names = ids.map((id) => categories.find((category) => category.id === id)?.name).filter((name): name is string => Boolean(name));
+  return names.length === ids.length ? names.join(", ") : `${count(ids.length)} ${ids.length === 1 ? "Sparte" : "Sparten"}`;
+};
+function QuotaForm({ rule, categories, who, busy, onSave, onCancel, onRemove }: { rule: QuotaRule | null; categories: Sparte[]; who: string; busy: boolean; onSave: (rule: QuotaRule) => void; onCancel: () => void; onRemove?: () => void }) {
+  const [amount, setAmount] = useState(rule ? String(rule.amount) : ""); const [period, setPeriod] = useState<QuotaPeriod>(rule?.period ?? "week"); const [cats, setCats] = useState<number[]>(rule?.categoryIds ?? []);
   const wanted = Math.floor(Number(amount.replace(/\./g, "").replace(",", ".")) || 0);
-  if (editing) return <form className="pr-quota is-edit" aria-label="Kontingent eintragen" onSubmit={(event) => { event.preventDefault(); if (wanted > 0) save.mutate({ accountId, amount: wanted, period }); }}>
+  return <form className="pr-quota is-edit" aria-label={rule ? "Kontingent ändern" : "Kontingent eintragen"} onSubmit={(event) => { event.preventDefault(); if (wanted > 0) onSave({ amount: wanted, period, categoryIds: cats.length ? cats : null }); }}>
     <div className="pr-quota-form">
       <label>Bestellte Leads<input className="pr-quota-input" inputMode="numeric" autoFocus aria-label="Bestellte Leads" placeholder="z. B. 900" value={amount} onChange={(event) => setAmount(event.target.value.replace(/[^0-9.]/g, ""))} /></label>
       <label>Zeitraum<select className="filter-select" aria-label="Zeitraum des Kontingents" value={period} onChange={(event) => setPeriod(event.target.value as QuotaPeriod)}>{QUOTA_PERIODS.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select></label>
-      <Button type="submit" className="flux-button" disabled={wanted <= 0 || save.isPending}>{save.isPending ? "Speichert …" : "Speichern"}</Button>
-      <Button type="button" variant="ghost" onClick={() => setEditing(false)}>Abbrechen</Button>
-      {quota && <button type="button" className="pr-quota-remove" disabled={save.isPending} onClick={() => save.mutate({ accountId, amount: null, period })}>Kontingent entfernen</button>}
+      {/* v407: für welche Sparten – leer = alle Sparten */}
+      <div className="pr-quota-cats"><span>Sparten</span><CategoryMultiSelect categories={categories} value={cats} onChange={setCats} label="Sparten des Kontingents" allLabel="Alle Sparten" /></div>
+      <Button type="submit" className="flux-button" disabled={wanted <= 0 || busy}>{busy ? "Speichert …" : "Speichern"}</Button>
+      <Button type="button" variant="ghost" onClick={onCancel}>Abbrechen</Button>
+      {onRemove && <button type="button" className="pr-quota-remove" disabled={busy} onClick={onRemove}>Kontingent entfernen</button>}
     </div>
-    <p className="pr-quota-help">So viele Leads soll der Partner {quotaPeriod(period).each} annehmen. Gezählt wird nur, was er angenommen hat – was er beim Senden ablehnt, weil er den Kontakt schon hat, zählt nicht mit.</p>
+    <p className="pr-quota-help">So viele Leads soll {who} {quotaPeriod(period).each} annehmen – {cats.length ? `nur aus ${quotaSparten(cats, categories)}` : "aus allen Sparten"}. Gezählt wird nur, was {who} angenommen hat – was {who} beim Senden ablehnt, weil der Kontakt schon da ist, zählt nicht mit.</p>
   </form>;
-  if (!quota) return <div className="pr-quota is-empty"><PackagePlus aria-hidden="true" /><span><b>Noch kein Kontingent eingetragen.</b> Trag ein, wie viele Leads dieser Partner je Woche, Tag oder Monat bestellt hat – dann steht hier, wie viele du noch nachschieben musst.</span><Button variant="outline" size="sm" onClick={() => setEditing(true)}>Kontingent eintragen</Button></div>;
-  const word = quotaPeriod(quota.period); const reached = Math.min(100, Math.round((quota.accepted / quota.amount) * 100));
-  return <section className={`pr-quota ${quota.open ? "is-open" : "is-done"}`} aria-label={`Kontingent ${word.now}`}>
-    <header className="pr-quota-head"><h4>Kontingent {word.now}<span>{longDay(quota.from)}{quota.from === quota.to ? "" : ` – ${longDay(quota.to)}`} · {count(quota.amount)} Leads {word.label}</span></h4><button type="button" className="pr-quota-edit" onClick={() => setEditing(true)}><Pencil aria-hidden="true" /> ändern</button></header>
+}
+function QuotaBox({ quota, categories, who, onEdit }: { quota: ReportQuota; categories: Sparte[]; who: string; onEdit: () => void }) {
+  const word = quotaPeriod(quota.period); const reached = Math.min(100, Math.round((quota.accepted / quota.amount) * 100)); const sparten = quotaSparten(quota.categoryIds, categories);
+  return <section className={`pr-quota ${quota.open ? "is-open" : "is-done"}`} aria-label={`Kontingent ${word.now} – ${sparten}`}>
+    <header className="pr-quota-head"><h4>Kontingent {word.now}{" "}<span>{longDay(quota.from)}{quota.from === quota.to ? "" : ` – ${longDay(quota.to)}`} · {count(quota.amount)} Leads {word.label}</span></h4><span className={`pr-quota-sparten ${quota.categoryIds?.length ? "is-set" : ""}`} title="Für diese Sparten gilt das Kontingent">{quota.categoryIds?.length ? sparten : "Alle Sparten"}</span><button type="button" className="pr-quota-edit" onClick={onEdit}><Pencil aria-hidden="true" /> ändern</button></header>
     <div className="pr-quota-body">
       <div className="pr-quota-main">{quota.open ? <><strong>{count(quota.open)}</strong><span>noch nachschieben</span></> : <><strong><Check aria-hidden="true" /></strong><span>Kontingent erfüllt</span></>}</div>
       <dl className="pr-quota-steps">
         <div><dt>Bestellt</dt><dd>{count(quota.amount)}</dd></div>
         <div><dt>Gesendet</dt><dd>{count(quota.sent)}</dd></div>
-        <div className={quota.rejected ? "is-rejected" : ""}><dt title="Der Partner wurde vor dem Senden gefragt und hat abgelehnt – meist kannte er den Kontakt schon">Vorab abgelehnt</dt><dd>{count(quota.rejected)}</dd><small>{quota.rejected ? "hatte der Partner schon – zählt nicht" : "der Partner hatte keinen davon schon"}</small></div>
+        <div className={quota.rejected ? "is-rejected" : ""}><dt title={`${who} wurde vor dem Senden gefragt und hat abgelehnt – meist war der Kontakt schon da`}>Vorab abgelehnt</dt><dd>{count(quota.rejected)}</dd><small>{quota.rejected ? `hatte ${who} schon – zählt nicht` : `${who} hatte keinen davon schon`}</small></div>
         <div className={quota.accepted ? "is-accepted" : ""}><dt>Angenommen</dt><dd>{count(quota.accepted)}</dd><small>{reached} % des Kontingents</small></div>
       </dl>
     </div>
     <div className="pr-quota-bar" role="img" aria-label={`${count(quota.accepted)} von ${count(quota.amount)} angenommen`}><i style={{ width: `${Math.max(quota.accepted ? 2 : 0, reached)}%` }} /></div>
-    <p className="pr-quota-text">{quotaSentence(quota)}{quota.pending ? ` ${count(quota.pending)} ${quota.pending === 1 ? "Lead ist" : "Leads sind"} noch ohne Ergebnis.` : ""}</p>
+    <p className="pr-quota-text">{quotaSentence(quota, who)}{quota.pending ? ` ${count(quota.pending)} ${quota.pending === 1 ? "Lead ist" : "Leads sind"} noch ohne Ergebnis.` : ""}</p>
   </section>;
 }
+function Quotas({ card, categories, who }: { card: ReportCard; categories: Sparte[]; who: string }) {
+  const utils = trpc.useUtils(); const accountId = card.account.id; const quotas = card.quotas ?? (card.quota ? [card.quota] : []);
+  const rules: QuotaRule[] = quotas.map((quota) => ({ amount: quota.amount, period: quota.period, categoryIds: quota.categoryIds ?? null }));
+  const [editing, setEditing] = useState<number | "new" | null>(null);
+  const save = trpc.leadops.setPartnerQuota.useMutation({ onSuccess: () => { setEditing(null); void utils.leadops.partnerReport.invalidate(); }, onError: (error) => toast.error(error.message) });
+  const store = (next: QuotaRule[], message: string) => save.mutate({ accountId, quotas: next }, { onSuccess: () => toast.success(message) });
+  const saved = (rule: QuotaRule) => `Kontingent gespeichert: ${count(rule.amount)} Leads ${quotaPeriod(rule.period).label}${rule.categoryIds?.length ? ` – ${quotaSparten(rule.categoryIds, categories)}` : ""}.`;
+  const form = (at: number | "new") => <QuotaForm key={`form-${at}`} rule={at === "new" ? null : rules[at]} categories={categories} who={who} busy={save.isPending} onCancel={() => setEditing(null)}
+    onSave={(rule) => store(at === "new" ? [...rules, rule] : rules.map((item, index) => (index === at ? rule : item)), saved(rule))}
+    onRemove={at === "new" ? undefined : () => store(rules.filter((_, index) => index !== at), "Kontingent entfernt.")} />;
+  if (!quotas.length) return editing === "new" ? form("new") : <div className="pr-quota is-empty"><PackagePlus aria-hidden="true" /><span><b>Noch kein Kontingent eingetragen.</b> Trag ein, wie viele Leads {who} je Woche, Tag oder Monat bestellt hat – für alle Sparten oder je Sparte. Dann steht hier, wie viele du noch nachschieben musst.</span><Button variant="outline" size="sm" onClick={() => setEditing("new")}>Kontingent eintragen</Button></div>;
+  return <div className="pr-quotas">
+    {quotas.map((quota, index) => (editing === index ? form(index) : <QuotaBox key={`${index}-${quota.period}-${(quota.categoryIds ?? []).join(",")}`} quota={quota} categories={categories} who={who} onEdit={() => setEditing(index)} />))}
+    {editing === "new" ? form("new") : rules.length < MAX_QUOTAS && <button type="button" className="pr-quota-add" onClick={() => setEditing("new")}><Plus aria-hidden="true" /> Weiteres Kontingent – zum Beispiel für eine andere Sparte</button>}
+  </div>;
+}
 
-function PartnerCard({ card, query, onSync, syncing }: { card: ReportCard; query: Query; onSync: () => void; syncing: boolean }) {
+function PartnerCard({ card, query, onSync, syncing, categories }: { card: ReportCard; query: Query; onSync: () => void; syncing: boolean; /** v407: für die Sparten der Kontingente */ categories: Sparte[] }) {
   const { account, counts: c } = card; const [contactsOpen, setContactsOpen] = useState(false);
   const own = account.provider === "api"; const partner = providerName(account.provider);
   // Der Partner könnte zurückmelden, aber es ist noch nichts eingerichtet (kein Zugang, keine Adresse) – oder es gibt nur die Schnittstelle des Käufers
@@ -136,7 +161,7 @@ function PartnerCard({ card, query, onSync, syncing }: { card: ReportCard; query
         : own ? <div className="pr-sync is-info"><Info aria-hidden="true" /><span>Dieser Käufer meldet nichts zurück. Die Karte zeigt, was gesendet, vorab abgelehnt und angenommen wurde.{buyerUrl && <> <a href={buyerUrl}>Käufer öffnen</a></>}</span></div>
         : <div className="pr-sync is-info"><KeyRound aria-hidden="true" /><span>Von {partner} kommt noch keine Rückmeldung – die Anbindung folgt. {buyerUrl ? <a href={buyerUrl}>Käufer öffnen</a> : <a href="/?page=Einstellungen&setting=Integrationen">Unter Einstellungen → Integrationen ansehen</a>}</span></div>}</header>
     {wattfox && !live && (connection.data ? <WattfoxConnect card={card} connection={connection.data} /> : connection.error ? <p className="pr-note is-bad">{connection.error.message}</p> : null)}
-    <Quota card={card} />
+    <Quotas card={card} categories={categories} who={who} />
     <Flow counts={c} rated={rated} />
     {/* v406: kinderleicht – zwei Schritte in Worten: was wir geschickt haben, was der Partner daraus gemacht hat; jede Zahl mit einem Satz */}
     <section className="pr-block" aria-label="Gesendet"><h4>Was wir an {who} geschickt haben</h4><div className={`pr-tiles ${rated ? "" : "is-three"}`}>
@@ -212,8 +237,8 @@ export default function PartnerReport({ filters }: { filters?: ReportFilters } =
   const partnerNames = listed.length > 1 ? `${listed.slice(0, -1).join(", ")} und ${listed[listed.length - 1]}` : listed[0] ?? "";
   const rangeText = query.from < "2000-01-01" ? `bis ${longDay(query.to)}` : query.from === query.to ? longDay(query.from) : `${longDay(query.from)} – ${longDay(query.to)}`;
   const one = cards.length === 1; const them = one ? partnerNames : "die Partner"; // „WattFox entscheidet noch“ – bei mehreren „die Partner entscheiden noch“
-  // Kontingente aller Konten zusammen: wie viel noch nachzuschieben ist (nur Konten, bei denen eins eingetragen ist)
-  const quotas = cards.filter((card) => card.quota); const pushLeft = quotas.reduce((total, card) => total + card.quota!.open, 0);
+  // Kontingente aller Konten zusammen: wie viel noch nachzuschieben ist – seit v407 jedes Kontingent einzeln (je Sparte)
+  const quotas = cards.flatMap((card) => card.quotas ?? (card.quota ? [card.quota] : [])); const pushLeft = quotas.reduce((total, quota) => total + quota.open, 0);
   return <div className="fx-scope pr">
     {!filters && <section className="pr-filter" aria-label="Filter">
       <div className="pr-filter-row">
@@ -234,9 +259,9 @@ export default function PartnerReport({ filters }: { filters?: ReportFilters } =
         <div className="pr-stat"><span><Inbox aria-hidden="true" /> Angenommen</span><strong>{count(sum.accepted)}</strong><small>{sum.rejected ? `${count(sum.rejected)} vorab abgelehnt – ${one ? `hatte ${them}` : "hatten die Partner"} schon` : sum.pending ? `${count(sum.pending)} noch ohne Antwort` : sum.delivered ? "alle angekommen" : "noch nichts gesendet"}</small></div>
         <div className="pr-stat is-good"><span><BadgeCheck aria-hidden="true" /> Anerkannt</span><strong>{count(sum.confirmed)} <em title="Anteil an allen gesendeten Leads">{share(sum.confirmed, sum.delivered)}</em></strong><small>{sum.open ? `${count(sum.open)} noch offen – ${one ? `${them} entscheidet` : "die Partner entscheiden"} noch` : sum.confirmed ? `dafür ${one ? `zahlt ${them}` : "zahlen die Partner"}` : "noch nichts anerkannt"}</small></div>
         <div className="pr-stat"><span><Wallet aria-hidden="true" /> Provision</span><strong>{euro(sum.commission)}</strong><small>{sum.confirmed ? `Ø ${euro(sum.matched / sum.confirmed)} je anerkanntem Lead` : "noch nichts anerkannt"}</small></div>
-        {quotas.length > 0 && <div className={`pr-stat is-push ${pushLeft ? "is-open" : "is-good"}`}><span><PackagePlus aria-hidden="true" /> Noch nachschieben</span><strong>{count(pushLeft)}</strong><small>{pushLeft ? `für ${quotas.filter((card) => card.quota!.open > 0).length} von ${quotas.length} ${quotas.length === 1 ? "Kontingent" : "Kontingenten"} – laufender Zeitraum` : `${quotas.length === 1 ? "das Kontingent ist" : `alle ${quotas.length} Kontingente sind`} erfüllt`}</small></div>}
+        {quotas.length > 0 && <div className={`pr-stat is-push ${pushLeft ? "is-open" : "is-good"}`}><span><PackagePlus aria-hidden="true" /> Noch nachschieben</span><strong>{count(pushLeft)}</strong><small>{pushLeft ? `für ${quotas.filter((quota) => quota.open > 0).length} von ${quotas.length} ${quotas.length === 1 ? "Kontingent" : "Kontingenten"} – laufender Zeitraum` : `${quotas.length === 1 ? "das Kontingent ist" : `alle ${quotas.length} Kontingente sind`} erfüllt`}</small></div>}
       </section>
-      {cards.map((card) => <PartnerCard key={card.account.id} card={card} query={query} syncing={syncingId === card.account.id} onSync={() => { setSyncingId(card.account.id); sync.mutate({ id: card.account.id }); }} />)}
+      {cards.map((card) => <PartnerCard key={card.account.id} card={card} query={query} categories={sorted} syncing={syncingId === card.account.id} onSync={() => { setSyncingId(card.account.id); sync.mutate({ id: card.account.id }); }} />)}
     </>}
   </div>;
 }

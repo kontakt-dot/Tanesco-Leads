@@ -51,6 +51,7 @@ export const feedbackKind = (provider: string | null | undefined): FeedbackKind 
 export type ReportAccount = {
   id: number; provider: string; label: string | null; buyerName: string | null; mode: PartnerMode; hasAccess: boolean; lastSyncAt: Date | string | null; lastSyncNote: string | null;
   /** Kontingent (seit v378): so viele angenommene Leads je Tag, Woche oder Monat – leer = keins */ quotaAmount?: number | null; quotaPeriod?: QuotaPeriod | null;
+  /** seit v407: mehrere Kontingente, jedes mit eigenen Sparten (leer = alle Sparten). Fehlt die Liste, gilt das eine Kontingent von oben. */ quotas?: QuotaRule[] | null;
   /** seit v383: der Käufer, über den geliefert wird – mit der Nummer seines Benutzer-Eintrags für den Link „Beim Käufer einrichten“ */ buyerUserId?: number | null; membershipId?: number | null;
   /** seit v383: Karte ohne gespeichertes Konto – der Käufer hat eine Schnittstelle, mehr ist nicht eingerichtet. Ihre Nummer ist die negative Nummer des Käufers. */ virtual?: boolean;
 };
@@ -92,8 +93,10 @@ export type ReportDirect = {
 };
 export type ReportCard = {
   account: ReportAccount; title: string; counts: ReportCounts;
-  /** Kontingent des laufenden Tages, der laufenden Woche oder des laufenden Monats – unabhängig vom Zeitraum und von der Sparte der Seite */
+  /** Kontingent des laufenden Tages, der laufenden Woche oder des laufenden Monats – unabhängig vom Zeitraum und von der Sparte der Seite (seit v407 das erste der Liste) */
   quota: ReportQuota | null;
+  /** seit v407: alle Kontingente der Karte – jedes mit seinen Sparten */
+  quotas: ReportQuota[];
   /** Transaktionen ohne Zustellung im Zeitraum – sie zählen in keinem Zähler; ihre Provision steckt in `counts.commission` */
   unmatched: number; unmatchedCommission: number;
   buyers: ReportBuyerRow[]; direct: ReportDirect | null;
@@ -163,6 +166,8 @@ export const QUOTA_PERIODS: Array<{ key: QuotaPeriod; label: string; now: string
 export const quotaPeriod = (key: string | null | undefined) => QUOTA_PERIODS.find((item) => item.key === key) ?? QUOTA_PERIODS[0];
 export type ReportQuota = {
   amount: number; period: QuotaPeriod;
+  /** seit v407: nur Leads dieser Sparten (unsere Lead-Kategorien) – leer = alle Sparten */
+  categoryIds: number[] | null;
   /** der laufende Zeitraum, beide Tage eingeschlossen (JJJJ-MM-TT) */
   from: string; to: string;
   /** an den Partner geschickt · davon beim Senden abgelehnt (hatte er schon) · angenommen · noch ohne Ergebnis */
@@ -176,32 +181,60 @@ export type ReportQuota = {
 export function quotaWindow(period: QuotaPeriod, today: string): { from: string; to: string } {
   return quickRange(period === "day" ? "today" : period === "month" ? "month" : "week", today);
 }
-export function buildQuota(input: { accountId: number; amount: number | null | undefined; period: QuotaPeriod | null | undefined; deliveries: ReportDelivery[]; today: string }): ReportQuota | null {
+export function buildQuota(input: { accountId: number; amount: number | null | undefined; period: QuotaPeriod | null | undefined; /** seit v407 */ categoryIds?: number[] | null; deliveries: ReportDelivery[]; today: string }): ReportQuota | null {
   const amount = Math.floor(Number(input.amount) || 0); if (amount <= 0) return null;
   const period = quotaPeriod(input.period).key; const window = quotaWindow(period, input.today);
   const from = berlinBound(window.from).getTime(); const until = berlinBound(window.to, true).getTime();
+  const categoryIds = input.categoryIds?.length ? Array.from(new Set(input.categoryIds)).sort((a, b) => a - b) : null; const only = categoryIds ? new Set(categoryIds) : null;
   let sent = 0; let rejected = 0; let accepted = 0; let pending = 0;
   for (const delivery of input.deliveries) {
     if (delivery.accountId !== input.accountId) continue; const at = time(delivery.deliveredAt); if (!(at >= from && at <= until)) continue;
+    if (only && (delivery.categoryId === null || !only.has(delivery.categoryId))) continue; // v407: nur die Sparten des Kontingents
     sent += 1; if (delivery.result === "rejected") rejected += 1; else if (delivery.result === "pending") pending += 1; else accepted += 1;
   }
   const open = Math.max(0, amount - accepted); const daysLeft = Math.max(1, Math.round((Date.UTC(...dayParts(window.to)) - Date.UTC(...dayParts(input.today))) / 86_400_000) + 1);
-  return { amount, period, from: window.from, to: window.to, sent, rejected, accepted, pending, open, over: Math.max(0, accepted - amount), daysLeft, perDay: open ? Math.ceil(open / daysLeft) : 0 };
+  return { amount, period, categoryIds, from: window.from, to: window.to, sent, rejected, accepted, pending, open, over: Math.max(0, accepted - amount), daysLeft, perDay: open ? Math.ceil(open / daysLeft) : 0 };
+}
+
+/**
+ * Kontingente je Karte (seit v407): mehrere, jedes mit Menge, Zeitraum und Sparten – „30 Leads je Woche Photovoltaik, 10 je Woche Wärmepumpe“.
+ * Leere Sparten = alle Sparten. Höchstens zehn je Karte. Überschneiden sich die Sparten zweier Kontingente, zählt ein Lead in beiden.
+ */
+export type QuotaRule = { amount: number; period: QuotaPeriod; categoryIds: number[] | null };
+export const MAX_QUOTAS = 10;
+/** Eine Liste aus der Datenbank oder vom Browser aufräumen: ohne Menge fällt ein Eintrag weg; Sparten ohne Doppelte, aufsteigend; leer = alle. */
+export function cleanQuotaRules(list: unknown): QuotaRule[] {
+  if (!Array.isArray(list)) return [];
+  const out: QuotaRule[] = [];
+  for (const item of list) {
+    if (!item || typeof item !== "object") continue; const row = item as Record<string, unknown>;
+    const amount = Math.floor(Number(row.amount) || 0); if (amount <= 0) continue;
+    const ids = Array.isArray(row.categoryIds) ? Array.from(new Set(row.categoryIds.map(Number).filter((id) => Number.isInteger(id) && id > 0))).sort((a, b) => a - b) : [];
+    out.push({ amount: Math.min(amount, 1_000_000), period: quotaPeriod(typeof row.period === "string" ? row.period : null).key, categoryIds: ids.length ? ids : null });
+    if (out.length >= MAX_QUOTAS) break;
+  }
+  return out;
+}
+/** Die Kontingente eines Kontos: die Liste (seit v407) – sonst das eine Kontingent von früher (Menge und Zeitraum, alle Sparten). */
+export function readQuotaRules(account: { quotas?: unknown; quotaAmount?: number | null; quotaPeriod?: string | null }): QuotaRule[] {
+  if (Array.isArray(account.quotas)) return cleanQuotaRules(account.quotas);
+  const amount = Math.floor(Number(account.quotaAmount) || 0);
+  return amount > 0 ? [{ amount, period: quotaPeriod(account.quotaPeriod).key, categoryIds: null }] : [];
 }
 const dayParts = (day: string): [number, number, number] => { const [y, m, d] = day.split("-").map(Number); return [y, m - 1, d]; };
-/** Der Satz zur Karte: was noch fehlt – in den Worten des Nutzers („noch nachschieben“). */
-export function quotaSentence(quota: ReportQuota): string {
+/** Der Satz zur Karte: was noch fehlt – in den Worten des Nutzers („noch nachschieben“). `who` (seit v407): der Partner beim Namen. */
+export function quotaSentence(quota: ReportQuota, who = "der Partner"): string {
   const word = quotaPeriod(quota.period); const leads = (count: number) => `${count.toLocaleString("de-DE")} ${count === 1 ? "Lead" : "Leads"}`;
   if (!quota.open) return quota.over ? `Kontingent erfüllt – ${leads(quota.over)} mehr angenommen als bestellt.` : `Kontingent erfüllt: ${quota.accepted.toLocaleString("de-DE")} von ${quota.amount.toLocaleString("de-DE")} angenommen.`;
   const pace = quota.period === "day" || quota.daysLeft <= 1 ? "" : ` Das sind ${quota.perDay.toLocaleString("de-DE")} am Tag ${word.until} (noch ${quota.daysLeft} Tage).`;
-  const why = quota.rejected ? ` ${leads(quota.rejected)} hatte der Partner schon – ${quota.rejected === 1 ? "er zählt" : "sie zählen"} nicht.` : "";
+  const why = quota.rejected ? ` ${leads(quota.rejected)} hatte ${who} schon – ${quota.rejected === 1 ? "er zählt" : "sie zählen"} nicht.` : "";
   return `Du musst ${word.now} noch ${leads(quota.open)} nachschieben.${why}${pace}`;
 }
 
 /* ------------------------------------------------------------------ Karten zusammenstellen (seit v383 auch je Käufer) */
 
 /** Was die Statistik aus der Datenbank braucht – roh, noch ohne Rechnung. */
-export type RawAccount = { id: number; provider: string; label: string | null; buyerUserId: number | null; hasAccess: boolean; lastSyncAt: Date | string | null; lastSyncNote: string | null; quotaAmount?: number | null; quotaPeriod?: QuotaPeriod | null };
+export type RawAccount = { id: number; provider: string; label: string | null; buyerUserId: number | null; hasAccess: boolean; lastSyncAt: Date | string | null; lastSyncNote: string | null; quotaAmount?: number | null; quotaPeriod?: QuotaPeriod | null; /** v407: Liste aus der Spalte „quotas“ (JSON) */ quotas?: unknown };
 export type RawEndpoint = { id: number; url: string; bodyTemplate: string | null; enabled: boolean; buyerUserId: number | null; membershipId: number | null; buyerName: string | null };
 export type RawEvent = { id: number; endpointId: number | null; leadId: number | null; categoryId: number | null; eventType: string; occurredAt: Date | string };
 export type RawBuyer = { userId: number; membershipId: number | null; name: string | null };
@@ -259,13 +292,13 @@ export function assembleReport(input: { accounts: RawAccount[]; endpoints: RawEn
   const delivered = new Set(deliveries.map((row) => row.accountId));
   const accounts: ReportAccount[] = input.accounts.map((row) => {
     const provider = row.provider === "api" ? partnerOf(row.buyerUserId) : row.provider;
-    return { id: row.id, provider, label: row.label, buyerName: buyerName(row.buyerUserId) ?? deliveries.find((delivery) => delivery.accountId === row.id)?.buyerName ?? null, mode: providerMode(provider), hasAccess: row.provider === "api" ? false : row.hasAccess, lastSyncAt: row.lastSyncAt, lastSyncNote: row.lastSyncNote, quotaAmount: row.quotaAmount ?? null, quotaPeriod: row.quotaPeriod ?? null, buyerUserId: row.buyerUserId, membershipId: membershipOf(row.buyerUserId) };
+    return { id: row.id, provider, label: row.label, buyerName: buyerName(row.buyerUserId) ?? deliveries.find((delivery) => delivery.accountId === row.id)?.buyerName ?? null, mode: providerMode(provider), hasAccess: row.provider === "api" ? false : row.hasAccess, lastSyncAt: row.lastSyncAt, lastSyncNote: row.lastSyncNote, quotaAmount: row.quotaAmount ?? null, quotaPeriod: row.quotaPeriod ?? null, quotas: readQuotaRules(row), buyerUserId: row.buyerUserId, membershipId: membershipOf(row.buyerUserId) };
   });
   const own: ReportAccount[] = [];
   for (const buyerUserId of Array.from(loose)) {
     const endpoints = ofBuyer.get(buyerUserId) ?? []; if (!endpoints.some((endpoint) => endpoint.enabled) && !delivered.has(-buyerUserId)) continue;
     const provider = partnerOf(buyerUserId);
-    own.push({ id: -buyerUserId, provider, label: null, buyerName: buyerName(buyerUserId) ?? "Käufer", mode: providerMode(provider), hasAccess: false, lastSyncAt: null, lastSyncNote: null, quotaAmount: null, quotaPeriod: null, buyerUserId, membershipId: membershipOf(buyerUserId), virtual: true });
+    own.push({ id: -buyerUserId, provider, label: null, buyerName: buyerName(buyerUserId) ?? "Käufer", mode: providerMode(provider), hasAccess: false, lastSyncAt: null, lastSyncNote: null, quotaAmount: null, quotaPeriod: null, quotas: [], buyerUserId, membershipId: membershipOf(buyerUserId), virtual: true });
   }
   own.sort((a, b) => (a.buyerName ?? "").localeCompare(b.buyerName ?? "", "de") || b.id - a.id);
   const shown = new Set([...accounts, ...own].map((account) => account.id));
@@ -302,9 +335,11 @@ export function buildPartnerReport(input: { accounts: ReportAccount[]; deliverie
     }
     direct.commission = cents(direct.commission); direct.bySub = Array.from(subs.values()).sort((a, b) => b.total - a.total || a.subId.localeCompare(b.subId, "de")); direct.byDay = Array.from(days.values()).map((day) => ({ ...day, commission: cents(day.commission) })).sort((a, b) => b.day.localeCompare(a.day));
     const done = finish(total); done.commission = cents(done.commission + direct.commission);
+    // v407: jedes Kontingent mit seinen Sparten – das erste bleibt als `quota` (wie bis v406)
+    const quotas = (account.quotas ? cleanQuotaRules(account.quotas) : readQuotaRules(account)).map((rule) => buildQuota({ accountId: account.id, amount: rule.amount, period: rule.period, categoryIds: rule.categoryIds, deliveries: input.deliveries, today })).filter((quota): quota is ReportQuota => Boolean(quota));
     return {
       account, title: reportTitle(account), counts: done, unmatched: direct.total, unmatchedCommission: direct.commission,
-      quota: buildQuota({ accountId: account.id, amount: account.quotaAmount, period: account.quotaPeriod, deliveries: input.deliveries, today }),
+      quota: quotas[0] ?? null, quotas,
       buyers: Array.from(buyers, ([buyerName, row]) => ({ buyerName, ...finish(row) })).sort((a, b) => b.delivered - a.delivered || a.buyerName.localeCompare(b.buyerName, "de")),
       direct: direct.total ? direct : null,
       categories: Array.from(categories.values()).map((row) => ({ ...row, commission: cents(row.commission) })).sort((a, b) => b.accepted - a.accepted || a.name.localeCompare(b.name, "de")),

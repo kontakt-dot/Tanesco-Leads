@@ -6328,7 +6328,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect(cancelled373.quota).toBeNull(); expect(cancelled373.account).toMatchObject({ quotaAmount: null, quotaPeriod: "week" });
     await expect(invitee.leadops.setPartnerQuota({ accountId: wfAccount.id, amount: 5, period: "week" })).rejects.toThrow(/nicht zur Verfügung|eingeschränkt/); await expect(owner.leadops.setPartnerQuota({ accountId: 999_999_999, amount: 5, period: "week" })).rejects.toThrow("nicht gefunden");
     const { quotaWindow, quotaSentence, berlinDay: day378 } = await import("../shared/partner-report"); const today378 = day378(new Date());
-    expect(await owner.leadops.setPartnerQuota({ accountId: wfAccount.id, amount: 50, period: "month" })).toEqual({ success: true, amount: 50, period: "month" });
+    expect(await owner.leadops.setPartnerQuota({ accountId: wfAccount.id, amount: 50, period: "month" })).toEqual({ success: true, quotas: [{ amount: 50, period: "month", categoryIds: null }], amount: 50, period: "month" }); // seit v407 mit der Liste
     const month378 = (await cardNow()).quota!; expect(month378).toMatchObject({ amount: 50, period: "month", ...quotaWindow("month", today378) });
     expect(month378.sent).toBe(before373.counts.delivered); expect(month378.rejected).toBe(before373.counts.rejected); expect(month378.rejected).toBeGreaterThanOrEqual(1); expect(month378.accepted + month378.rejected + month378.pending).toBe(month378.sent); // heute geliefert – alles liegt im laufenden Monat
     expect(month378.open).toBe(50 - month378.accepted); expect(month378.over).toBe(0); expect(month378.perDay).toBe(Math.ceil(month378.open / month378.daysLeft)); expect(quotaSentence(month378)).toContain(`noch ${month378.open} Leads nachschieben`); expect(quotaSentence(month378)).toMatch(/hatte der Partner schon/);
@@ -6337,7 +6337,16 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     // je Tag und je Woche; erfüllt, sobald so viele angenommen sind wie bestellt; ohne Zahl ist das Kontingent wieder weg
     await owner.leadops.setPartnerQuota({ accountId: wfAccount.id, amount: month378.accepted, period: "day" }); const day378q = (await cardNow()).quota!; expect(day378q).toMatchObject({ period: "day", from: today378, to: today378, open: 0, over: 0, perDay: 0, daysLeft: 1 }); expect(quotaSentence(day378q)).toMatch(/^Kontingent erfüllt/);
     await owner.leadops.setPartnerQuota({ accountId: wfAccount.id, amount: 1, period: "week" }); expect((await cardNow()).quota).toMatchObject({ period: "week", ...quotaWindow("week", today378), open: 0, over: month378.accepted - 1 });
-    expect(await owner.leadops.setPartnerQuota({ accountId: wfAccount.id, amount: null, period: "week" })).toEqual({ success: true, amount: null, period: "week" }); expect((await cardNow()).quota).toBeNull(); expect((await db.select().from(accountsTable).where(eq(accountsTable.id, wfAccount.id)))[0]).toMatchObject({ quotaAmount: null, quotaPeriod: "week" });
+    // (j) v407: Kontingente je Sparte – mehrere je Karte, jedes zählt nur die Leads seiner Sparten; gespeichert als Liste, die alten Felder spiegeln das erste
+    const v407 = await owner.leadops.setPartnerQuota({ accountId: wfAccount.id, quotas: [{ amount: 50, period: "month", categoryIds: [S.pv.id] }, { amount: 5, period: "week", categoryIds: [S.wp.id, S.wp.id] }] });
+    expect(v407).toEqual({ success: true, quotas: [{ amount: 50, period: "month", categoryIds: [S.pv.id] }, { amount: 5, period: "week", categoryIds: [S.wp.id] }], amount: 50, period: "month" });
+    expect((await db.select().from(accountsTable).where(eq(accountsTable.id, wfAccount.id)))[0]).toMatchObject({ quotaAmount: 50, quotaPeriod: "month", quotas: v407.quotas });
+    const split407 = await cardNow(); const pv407 = (await cardNow({ categoryIds: [S.pv.id] })).counts; const wp407 = (await cardNow({ categoryIds: [S.wp.id] })).counts; // alles heute geliefert – im Monat und in der Woche
+    expect(pv407.delivered).toBeGreaterThan(0); expect(split407.quotas.map((quota) => [quota.categoryIds, quota.sent, quota.accepted])).toEqual([[[S.pv.id], pv407.delivered, pv407.accepted], [[S.wp.id], wp407.delivered, wp407.accepted]]);
+    expect(split407.quota).toEqual(split407.quotas[0]); expect(split407.quotas[0].open).toBe(Math.max(0, 50 - pv407.accepted));
+    await expect(owner.leadops.setPartnerQuota({ accountId: wfAccount.id, quotas: [{ amount: 3, period: "day", categoryIds: [999_999_999] }] })).rejects.toThrow("Eine gewählte Sparte gibt es nicht mehr"); // eine fremde Sparte
+    expect((await cardNow()).quotas).toHaveLength(2); // abgelehnt: nichts geändert
+    expect(await owner.leadops.setPartnerQuota({ accountId: wfAccount.id, amount: null, period: "week" })).toEqual({ success: true, quotas: [], amount: null, period: "week" }); expect((await cardNow()).quota).toBeNull(); expect((await cardNow()).quotas).toEqual([]); expect((await db.select().from(accountsTable).where(eq(accountsTable.id, wfAccount.id)))[0]).toMatchObject({ quotaAmount: null, quotaPeriod: "week", quotas: [] });
     await db.delete(txTable).where(eq(txTable.accountId, wfAccount.id)); await owner.leadops.deletePartnerAccount({ id: wfAccount.id });
     // aufräumen: der Käufer soll in späteren Tests keinen Wattfox-Endpoint mehr haben
     await owner.leadops.deleteDeliveryEndpoint({ membershipId, id: endpoint.id });
@@ -7187,7 +7196,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       expect(await cardOf(quiet.userId)).toBeUndefined(); expect(await rows(own.userId)).toEqual([]); expect(await rows(fox.userId)).toEqual([]); // die Statistik legt beim Lesen nichts an
       const contacts = await owner.leadops.partnerContacts({ accountId: -own.userId }); expect(contacts.total).toBe(3); expect(contacts.rows.map((row) => row.status).sort()).toEqual(["none", "none", "rejected"]);
       // (b) Kontingent an der Karte ohne Konto: es entsteht die Zeile „api“ für diesen Käufer – die Karte bleibt dieselbe, jetzt mit Kontingent
-      expect(await owner.leadops.setPartnerQuota({ accountId: -own.userId, amount: 10, period: "week" })).toEqual({ success: true, amount: 10, period: "week" });
+      expect(await owner.leadops.setPartnerQuota({ accountId: -own.userId, amount: 10, period: "week" })).toEqual({ success: true, quotas: [{ amount: 10, period: "week", categoryIds: null }], amount: 10, period: "week" });
       const holder = await rows(own.userId); expect(holder).toHaveLength(1); expect(holder[0]).toMatchObject({ provider: "api", quotaAmount: 10, quotaPeriod: "week", trackingToken: null, credentialsEncrypted: null });
       const withQuota = (await cardOf(own.userId))!; expect(withQuota.account).toMatchObject({ id: holder[0].id, provider: "api", hasAccess: false }); expect(withQuota.account.virtual).toBeUndefined(); expect(withQuota.title).toBe(`V383 Haus und Dach ${stamp}`);
       expect(withQuota.quota).toMatchObject({ amount: 10, period: "week", sent: 3, accepted: 2, rejected: 1, open: 8 }); expect(withQuota.counts.delivered).toBe(3);

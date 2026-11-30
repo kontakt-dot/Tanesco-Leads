@@ -127,7 +127,7 @@ describe("Statistik Integrationen – Kontingent", () => {
   it("Beispiel des Nutzers: 900 bestellt, 900 gesendet, 80 hatte der Partner schon – 820 angenommen, 80 nachschieben", () => {
     const deliveries = [...many(820, "2026-11-24", "accepted", 1), ...many(80, "2026-11-24", "rejected", 1000)];
     const quota = buildQuota({ accountId: 1, amount: 900, period: "week", deliveries, today })!;
-    expect(quota).toEqual({ amount: 900, period: "week", from: "2026-11-23", to: "2026-11-29", sent: 900, rejected: 80, accepted: 820, pending: 0, open: 80, over: 0, daysLeft: 5, perDay: 16 });
+    expect(quota).toEqual({ amount: 900, period: "week", categoryIds: null, from: "2026-11-23", to: "2026-11-29", sent: 900, rejected: 80, accepted: 820, pending: 0, open: 80, over: 0, daysLeft: 5, perDay: 16 }); // seit v407 mit Sparten (leer = alle)
     expect(quotaSentence(quota)).toBe("Du musst diese Woche noch 80 Leads nachschieben. 80 Leads hatte der Partner schon – sie zählen nicht. Das sind 16 am Tag bis Sonntag (noch 5 Tage).");
   });
 
