@@ -27,7 +27,7 @@ export type PartnerMode = "pull" | "push" | "none";
 export type PartnerProvider = "aroundhome" | "wattfox" | "leadnodes" | "enpal" | "gohighlevel" | "api";
 export const PARTNER_PROVIDERS: Array<{ key: PartnerProvider; name: string; mode: PartnerMode; about: string }> = [
   { key: "aroundhome", name: "Aroundhome", mode: "pull", about: "Wir rufen den Transaktions-Export aus dem Partnerprogramm ab (Publisher-ID und Access-Token oder der komplette Export-Link)." },
-  { key: "wattfox", name: "WattFox", mode: "push", about: "WattFox ruft bei jeder Statusänderung unsere Tracking-URL auf. Es gibt nichts abzurufen." },
+  { key: "wattfox", name: "WattFox", mode: "push", about: "WattFox ruft bei jeder Statusänderung unsere Adresse auf (Webhook im WattFox-Partnerportal). Es gibt nichts abzurufen." },
   { key: "leadnodes", name: "Leadnodes", mode: "none", about: "Abruf per API-Token des Leadnodes-Kontos – die Anbindung folgt, sobald die Beschreibung der Schnittstelle vorliegt." },
   { key: "enpal", name: "Enpal", mode: "none", about: "Die Anbindung folgt, sobald Enpal einen Zugang zum Partner-Portal bereitstellt." },
   { key: "gohighlevel", name: "GoHighLevel", mode: "none", about: "Status aus der Pipeline eines GoHighLevel-Kontos – die Anbindung folgt." },
@@ -40,7 +40,7 @@ export const providerMode = (provider: string): PartnerMode => PARTNER_PROVIDERS
 /** Wege der Rückmeldung, die sich beim Käufer einrichten lassen (seit v383, Benutzer → Käufer → Reiter „Integration“). */
 export type FeedbackKind = "wattfox" | "aroundhome" | "plattform";
 export const FEEDBACK_KINDS: Array<{ key: FeedbackKind; title: string; text: string; action: string; next: string }> = [
-  { key: "wattfox", title: "WattFox", text: "WattFox ruft unsere Adresse auf, sobald sich bei einem Lead etwas ändert.", action: "Adresse für WattFox erzeugen", next: "Du bekommst eine Adresse, die du bei WattFox als Tracking-URL einträgst." },
+  { key: "wattfox", title: "WattFox", text: "WattFox ruft unsere Adresse auf, sobald sich bei einem Lead etwas ändert.", action: "Adresse für WattFox erzeugen", next: "Du bekommst eine Adresse, die du im WattFox-Partnerportal unter Integrationen → Webhooks als Ziel-URL einträgst – die Schritte stehen im Dashboard unter „Plattformen“ auf der Karte von WattFox." },
   { key: "aroundhome", title: "Aroundhome", text: "Wir rufen den Stand der Leads bei Aroundhome ab – alle 15 Minuten.", action: "Zugang speichern", next: "Danach gleicht die Software von selbst ab." },
   { key: "plattform", title: "Leadnodes, Enpal oder GoHighLevel", text: "Der Zugang wird hinterlegt. Die Rückmeldung selbst folgt, sobald die Anbindung fertig ist.", action: "Zugang speichern", next: "Bis dahin zeigt die Statistik geliefert, abgelehnt und angenommen." },
 ];

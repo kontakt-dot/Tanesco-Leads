@@ -4,6 +4,7 @@
  * die Zustellungen hängen an den Leads der Vorschau, damit die Kontakte auf echte Lead-Seiten führen.
  */
 import type { ReportAccount, ReportDelivery, ReportTransaction } from "../../../shared/partner-report";
+import { wattfoxStatusKind, type WattfoxKind } from "../../../shared/wattfox-webhook";
 
 const REASONS = ["Falsche Kontaktdaten", "Kaufwunsch bereits erloschen", "Erinnerungsmail", "Kein Eigentümer", "Anderer Grund"];
 const CATEGORIES = ["solaranlagen", "heizung", "waermepumpe"];
@@ -36,5 +37,22 @@ export function samplePartnerData(leads: Array<{ id: number; categoryId: number 
     const state = pick(index + 500); const status: ReportTransaction["status"] = state < 0.36 ? "confirmed" : state < 0.9 ? "cancelled" : "open"; const day = Math.floor(pick(index + 900) * 14) + 1;
     transactions.push({ id: (txId += 1), accountId: 9002, leadId: null, status, transactionAt: ago(day, 2), processedAt: status === "open" ? null : ago(Math.max(0, day - 1)), paidAt: status === "confirmed" && state < 0.08 ? ago(Math.max(0, day - 1)) : null, commission: status === "confirmed" ? 98 + Math.round(pick(index + 40) * 12) : 0, campaignId: "20977", campaignName: "Haustür Solar", partnerCategory: "solaranlagen", subId: `vertrieb-${String((index % 6) + 1).padStart(2, "0")}`, cancelReason: status === "cancelled" ? REASONS[index % REASONS.length] : null });
   }
+  // v402: WattFox meldet selbst – die letzte Rückmeldung steht im Kopf der Karte (wie auf dem Server am Konto gespeichert)
+  const latest = sampleWattfoxCalls({ transactions, leads: [] })[0];
+  if (latest) { accounts[2].lastSyncAt = latest.at; accounts[2].lastSyncNote = `Bestell-ID ${latest.order}: ${latest.status} → ${latest.kind === "paid" ? "ausgezahlt" : latest.kind === "confirmed" ? "anerkannt" : latest.kind === "cancelled" ? "storniert" : "offen"}`; }
   return { accounts, deliveries, transactions };
+}
+
+/** Eine Rückmeldung von WattFox in der Vorschau – so, wie sie in der Liste „Verbindung zu WattFox“ steht. */
+export type SampleWattfoxCall = { id: number; at: Date; order: string | null; status: string; kind: WattfoxKind; commission: number | null; reason: string | null; leadPublicId: string | null; claimId: number | null };
+/**
+ * v402: Beispiel-Rückmeldungen von WattFox (Konto 9003) – je Beispiel-Transaktion ihr letzter Stand, mit erfundener Bestell-ID.
+ * Offen heißt bei WattFox „Offen“, anerkannt „Bestätigt“ (ausgezahlt „Ausgezahlt“), storniert „Abgelehnt“. Die neueste zuerst.
+ */
+export function sampleWattfoxCalls(input: { transactions: ReportTransaction[]; leads: Array<{ id: number; publicId: string }> }): SampleWattfoxCall[] {
+  const publicIdOf = new Map(input.leads.map((lead) => [lead.id, lead.publicId]));
+  return input.transactions.filter((tx) => tx.accountId === 9003).map((tx) => {
+    const status = tx.status === "open" ? "Offen" : tx.status === "cancelled" ? "Abgelehnt" : tx.paidAt ? "Ausgezahlt" : "Bestätigt";
+    return { id: 90_000 + tx.id, at: new Date((tx.processedAt ?? tx.transactionAt) as Date | string), order: String(418_000 + tx.id * 13), status, kind: wattfoxStatusKind(status), commission: tx.status === "confirmed" ? tx.commission : null, reason: tx.cancelReason, leadPublicId: tx.leadId !== null ? publicIdOf.get(tx.leadId) ?? null : null, claimId: null };
+  }).sort((a, b) => b.at.getTime() - a.at.getTime() || b.id - a.id);
 }

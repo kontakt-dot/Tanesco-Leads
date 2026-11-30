@@ -99,6 +99,7 @@ export async function partnerContacts(db: Db, tenantId: number, query: ReportQue
 export type IncomingTransaction = {
   externalId: string; reference?: string | null; leadId: number | null; status: "open" | "confirmed" | "cancelled";
   transactionAt?: Date | null; processedAt?: Date | null; paidAt?: Date | null; commission?: number | null;
+  /** v402: ausgezahlt, aber ohne Datum vom Partner – gilt nur, wenn die Transaktion noch kein Auszahlungsdatum hat (ein wiederholter Aufruf verschiebt es nicht) */ paidSince?: Date | null;
   campaignId?: string | null; campaignName?: string | null; partnerCategory?: string | null; subId?: string | null; cancelReason?: string | null; raw?: unknown;
 };
 const clip = (value: string | null | undefined, max: number) => { const text = String(value ?? "").trim(); return text ? text.slice(0, max) : null; };
@@ -111,7 +112,7 @@ export async function upsertPartnerTransaction(db: Db, tenantId: number, account
   const known = (await db.select().from(partnerTransactions).where(and(eq(partnerTransactions.accountId, accountId), eq(partnerTransactions.externalId, externalId))).limit(1))[0];
   const decided = tx.status !== "open";
   if (!known) {
-    await db.insert(partnerTransactions).values({ tenantId, accountId, externalId, reference: clip(tx.reference, 160), leadId: tx.leadId, status: tx.status, transactionAt: tx.transactionAt ?? now, processedAt: decided ? tx.processedAt ?? tx.paidAt ?? now : null, paidAt: tx.status === "confirmed" ? tx.paidAt ?? null : null, commission: String(Math.max(0, Number(tx.commission) || 0).toFixed(2)), campaignId: clip(tx.campaignId, 120), campaignName: clip(tx.campaignName, 240), partnerCategory: clip(tx.partnerCategory, 160), subId: clip(tx.subId, 120), cancelReason: tx.status === "cancelled" ? clip(tx.cancelReason, 255) : null, raw: (tx.raw ?? null) as never });
+    await db.insert(partnerTransactions).values({ tenantId, accountId, externalId, reference: clip(tx.reference, 160), leadId: tx.leadId, status: tx.status, transactionAt: tx.transactionAt ?? now, processedAt: decided ? tx.processedAt ?? tx.paidAt ?? now : null, paidAt: tx.status === "confirmed" ? tx.paidAt ?? tx.paidSince ?? null : null, commission: String(Math.max(0, Number(tx.commission) || 0).toFixed(2)), campaignId: clip(tx.campaignId, 120), campaignName: clip(tx.campaignName, 240), partnerCategory: clip(tx.partnerCategory, 160), subId: clip(tx.subId, 120), cancelReason: tx.status === "cancelled" ? clip(tx.cancelReason, 255) : null, raw: (tx.raw ?? null) as never });
     return { created: true, changed: true, newlyCancelled: tx.status === "cancelled" };
   }
   const patch: Partial<typeof partnerTransactions.$inferInsert> = {};
@@ -119,6 +120,7 @@ export async function upsertPartnerTransaction(db: Db, tenantId: number, account
   if (known.status !== tx.status) { patch.status = tx.status; patch.processedAt = decided ? tx.processedAt ?? tx.paidAt ?? now : null; }
   else if (decided && tx.processedAt && (!known.processedAt || known.processedAt.getTime() !== tx.processedAt.getTime())) patch.processedAt = tx.processedAt;
   if (tx.status === "confirmed" && tx.paidAt && (!known.paidAt || known.paidAt.getTime() !== tx.paidAt.getTime())) patch.paidAt = tx.paidAt;
+  else if (tx.status === "confirmed" && !tx.paidAt && tx.paidSince && !known.paidAt) patch.paidAt = tx.paidSince;
   if (tx.status !== "confirmed" && known.paidAt) patch.paidAt = null;
   if (tx.transactionAt && (!known.transactionAt || known.transactionAt.getTime() !== tx.transactionAt.getTime())) patch.transactionAt = tx.transactionAt;
   if (tx.commission !== undefined && tx.commission !== null && Number(known.commission) !== Number(tx.commission)) patch.commission = String(Math.max(0, Number(tx.commission) || 0).toFixed(2));

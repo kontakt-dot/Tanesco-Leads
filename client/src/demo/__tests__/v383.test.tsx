@@ -7,6 +7,7 @@ import DemoApp from "../App.demo";
 import { localDemoLink } from "../link";
 import { callProcedure, getStore, resetStore } from "../backend";
 import { WATTFOX_TEMPLATE } from "../../../../shared/wattfox";
+import { maskWattfoxAddress, wattfoxWebhookAddress } from "../../../../shared/wattfox-webhook";
 import { berlinDay, type ReportCard } from "../../../../shared/partner-report";
 import { dashboardRange } from "@/lib/dashboardPeriod";
 
@@ -131,7 +132,8 @@ describe("Version 383 – Rückmeldung beim Käufer", () => {
     const stored = () => accountsOf(who.userId)[0]; expect(stored()).toMatchObject({ provider: "wattfox", label: "WattFox", buyerUserId: who.userId, reclaimOnCancel: true, enabled: true }); expect(String(stored().trackingToken)).toHaveLength(32);
     expect(said("Adresse für WattFox erzeugt.")).toBe(true); expect(feedback(root).querySelector("form.bf-setup")).toBeNull(); expect(button(feedback(root), "Weitere Rückmeldung einrichten")).toBeTruthy();
     expect(account(root).querySelector("header b")!.textContent).toBe("WattFox"); expect(account(root).querySelector("header small")!.textContent).toBe("WattFox meldet jede Änderung selbst"); expect(account(root).querySelector(".fx-pill")!.textContent).toBe("Eingeschaltet");
-    expect(account(root).querySelector(".bf-url code")!.textContent).toBe(`https://leads.tanesco.example/api/partner/wattfox/${stored().trackingToken}`); expect(account(root).querySelector(".bf-url small")!.textContent).toContain("als Tracking-URL");
+    // seit v402: die Adresse mit den Feldern für den Webhook im WattFox-Partnerportal – gezeigt gekürzt, kopiert ganz
+    expect(account(root).querySelector(".bf-url code")!.textContent).toBe(maskWattfoxAddress(wattfoxWebhookAddress(`https://leads.tanesco.example/api/partner/wattfox/${stored().trackingToken}`))); expect(account(root).querySelector(".bf-url small")!.textContent).toContain("als Ziel-URL");
     // die Statistik: aus der Karte des Käufers ist die Karte des Partners geworden – mit Rückmeldung
     const mine = (await cardsNow()).find((item) => item.account.buyerUserId === who.userId)!; expect(mine.account).toMatchObject({ id: stored().id, provider: "wattfox", mode: "push", hasAccess: true }); expect(mine.title).toBe("WattFox"); expect((await cardsNow()).filter((item) => item.account.buyerUserId === who.userId)).toHaveLength(1);
     // bei Storno reklamieren: an → Grund wählbar; aus → kein Grund

@@ -790,7 +790,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const cancelled = await (await fetch(trackingUrl, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ lead_id: fresh.publicId, status: "cancelled", code: "dup" }) })).json();
     expect(cancelled).toMatchObject({ ok: true, cancelled: true, lead_id: fresh.publicId }); expect(cancelled.reclamation_id).toBeGreaterThan(0);
     expect((await db.select().from(claims).where(eq(claims.id, cancelled.reclamation_id)))[0]).toMatchObject({ reason: "Dublette", status: "offen" });
-    expect((await fetch(`${trackingUrl}?lead_id=GIBTSNICHT&status=cancelled`)).status).toBe(404);
+    const unknownLead = await fetch(`${trackingUrl}?lead_id=GIBTSNICHT&status=cancelled`); expect(unknownLead.status).toBe(200); expect(await unknownLead.json()).toMatchObject({ ok: true, matched: false, lead_id: null }); // seit v402: ohne passenden Lead trotzdem 200 – WattFox führt den Aufruf nicht als Fehler
     expect((await fetch(`${apiBase}/api/partner/wattfox/falscher-token?lead_id=${fresh.publicId}`)).status).toBe(404);
 
     // Telefonnummern-Prüfung: Zugangsdaten, Verbindungstest, ungültige Nummer beim API-Import → fehlerhaft
@@ -7908,5 +7908,65 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     await db.update(leads).set({ status: "deaktiviert" }).where(inArray(leads.id, ids)); // spätere Prüfungen zählen offene Leads
     await owner.leadops.updatePartnerAccount({ id: wf.id, buyerUserId: null, enabled: false }).catch(() => undefined);
     for (const member of [company, platformBuyer]) await owner.leadops.updateMembership({ membershipId: member.membershipId, status: "deaktiviert" } as never).catch(() => undefined);
+  }, 120000);
+  it("v402. WattFox meldet über den Webhook aus dem Partnerportal: Bestell-ID findet den Lead (Partner-Referenz), deutsche Status, Provision mit Komma, unbekannte Bestellungen als Transaktion ohne Lead (200), Storno nur einmal, Verbindung für die Karte", async () => {
+    const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase();
+    const { partnerAccounts: accountsTable, partnerTransactions: txTable, partnerCallbacks: callbackTable } = await import("../drizzle/schema"); const { handleWattfoxCallback, wattfoxConnection } = await import("./partner-accounts");
+    const buyer402 = await owner.leadops.createMember({ firstName: "Wanda", lastName: "Webhook", company: `V402 Plattform ${stamp}`, email: `v402-wattfox-${stamp}@kunde.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
+    const buyerUserId = (await owner.leadops.getMemberDetail({ membershipId: buyer402.membershipId })).user.id;
+    // vor dem Erzeugen: die Karte des Käufers hat noch keine Adresse
+    expect(await owner.leadops.wattfoxConnection({ accountId: -buyerUserId })).toMatchObject({ accountId: null, buyerUserId, hasAddress: false, address: null, total: 0, recent: [] });
+    const created = await owner.leadops.createWattfoxAccount({ label: "", reclaimOnCancel: true, reclaimReasonId: null, buyerUserId });
+    const token = (await db.select().from(accountsTable).where(eq(accountsTable.id, created.id)))[0].trackingToken!;
+    // zwei Leads, die WattFox kennt: Nach der Lieferung steht die Nummer von WattFox als Partner-Referenz am Lead
+    const ref1 = `WF${tag}1`; const ref2 = `WF${tag}2`;
+    const insertLead = async (n: number, reference: string) => { const result = await db.insert(leads).values({ tenantId: S.tenantId, publicId: `V42${tag}${n}`, categoryId: S.pv.id, kind: "verkauf", firstName: "Wilma", lastName: `Webhook ${n}`, email: `v402-${stamp}-${n}@lead.example`, country: "DE", status: "zugewiesen", cost: "40.00", metadata: { partnerReference: reference } }); return Number((result as unknown as [{ insertId: number }])[0].insertId); };
+    const id1 = await insertLead(1, ref1); const id2 = await insertLead(2, ref2);
+    const txOf = async (externalId: string) => (await db.select().from(txTable).where(and(eq(txTable.accountId, created.id), eq(txTable.externalId, externalId))))[0];
+    const notes = async (leadId: number) => (await db.select().from(leadStatusEvents).where(and(eq(leadStatusEvents.leadId, leadId), like(leadStatusEvents.note, "WattFox-Status%")))).length;
+    // (a) „Offen“ – Platzhalter, die WattFox nicht ersetzt hat, zählen als leer
+    const opened = await handleWattfoxCallback(db, token, { bestell_id: ref1, status: "Offen", provision: "#{COMMISSION}", sub_id: "#{SUBID}" });
+    expect(opened).toMatchObject({ status: 200, body: { ok: true, matched: true, lead_id: `V42${tag}1`, status: "open", cancelled: false } });
+    expect(await txOf(ref1)).toMatchObject({ leadId: id1, status: "open", commission: "0.00", subId: null }); expect(await notes(id1)).toBe(1);
+    // (b) „Bestätigt“ mit Provision „87,50“, Zeitpunkt in deutscher Schreibweise und Sparte
+    const when = new Date(Math.floor(Date.now() / 60_000) * 60_000 - 3_600_000); const german = new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/Berlin", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }).format(when).replace(",", "");
+    expect((await handleWattfoxCallback(db, token, { bestell_id: ref1, status: "Bestätigt", provision: "87,50", zeitpunkt: german, sparte: "Photovoltaik" })).body).toMatchObject({ matched: true, status: "confirmed" });
+    const confirmed = await txOf(ref1); expect(confirmed).toMatchObject({ status: "confirmed", commission: "87.50", partnerCategory: "Photovoltaik" }); expect(confirmed.transactionAt!.getTime()).toBe(when.getTime()); expect(await notes(id1)).toBe(2);
+    // (c) derselbe Aufruf noch einmal: nichts ändert sich, kein weiterer Eintrag im Verlauf des Leads
+    await handleWattfoxCallback(db, token, { bestell_id: ref1, status: "Bestätigt", provision: "87,50", zeitpunkt: german, sparte: "Photovoltaik" }); expect(await notes(id1)).toBe(2);
+    // (d) „Ausgezahlt“: anerkannt mit Auszahlungsdatum – ein wiederholter Aufruf verschiebt es nicht
+    await handleWattfoxCallback(db, token, { bestell_id: ref1, status: "Ausgezahlt" }); const paid = await txOf(ref1); expect(paid.status).toBe("confirmed"); expect(paid.paidAt).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 1100)); await handleWattfoxCallback(db, token, { bestell_id: ref1, status: "Ausgezahlt" }); expect((await txOf(ref1)).paidAt!.getTime()).toBe(paid.paidAt!.getTime());
+    // (e) eine Bestellung, die zu keinem Lead passt (z. B. aus einer anderen Software): 200, Transaktion ohne Lead mit ihrer Provision
+    const loose = await handleWattfoxCallback(db, token, { bestell_id: `WF${tag}X`, status: "Bestätigt", provision: "92.00" });
+    expect(loose).toMatchObject({ status: 200, body: { ok: true, matched: false, lead_id: null, status: "confirmed" } }); expect(await txOf(`WF${tag}X`)).toMatchObject({ leadId: null, status: "confirmed", commission: "92.00" });
+    // (f) ohne Bestell-ID und ohne Lead: 200 mit Hinweis, keine Transaktion
+    const empty = await handleWattfoxCallback(db, token, { status: "Offen" }); expect(empty.status).toBe(200); expect(String((empty.body as { hint?: string }).hint)).toContain("bestell_id fehlt");
+    // (g) ältere Feldnamen (order_id, state) und ein Status, den die Software nicht kennt: zählt als offen
+    expect((await handleWattfoxCallback(db, token, { order_id: ref2, state: "7" })).body).toMatchObject({ matched: true, lead_id: `V42${tag}2`, status: "unknown" }); expect(await txOf(ref2)).toMatchObject({ leadId: id2, status: "open" });
+    // (h) „Abgelehnt“: Storno → eine Reklamation (Schalter an) – derselbe Aufruf noch einmal legt keine zweite an
+    const rejected = await handleWattfoxCallback(db, token, { bestell_id: ref1, status: "Abgelehnt", grund: "Dublette" });
+    expect(rejected.body).toMatchObject({ matched: true, cancelled: true, status: "cancelled" }); expect((rejected.body as { reclamation_id?: number }).reclamation_id).toBeGreaterThan(0);
+    expect(await txOf(ref1)).toMatchObject({ status: "cancelled", cancelReason: "Dublette" });
+    const again = await handleWattfoxCallback(db, token, { bestell_id: ref1, status: "Abgelehnt", grund: "Dublette" }); expect((again.body as { reclamation_id?: number }).reclamation_id).toBeUndefined();
+    expect(await db.select().from(claims).where(eq(claims.leadId, id1))).toHaveLength(1);
+    // über die Adresse (GET wie bei WattFox): dieselbe Antwort
+    const viaHttp = await fetch(`${apiBase}/api/partner/wattfox/${token}?bestell_id=${ref2}&status=Offen&provision=&zeitpunkt=&sparte=&sub_id=&grund=`); expect(viaHttp.status).toBe(200); expect(await viaHttp.json()).toMatchObject({ ok: true, matched: true, status: "open" });
+    // die Karte im Reiter „Plattformen“: Stand am Konto, Verbindung mit Adresse (nur Inhaber und Admin) und den letzten Rückmeldungen
+    const account402 = (await db.select().from(accountsTable).where(eq(accountsTable.id, created.id)))[0]; expect(account402.lastSyncAt).toBeTruthy(); expect(account402.lastSyncSummary).toContain(`Bestell-ID ${ref2}: Offen → offen`);
+    const connection = await owner.leadops.wattfoxConnection({ accountId: created.id }); const calls = await db.select().from(callbackTable).where(eq(callbackTable.accountId, created.id));
+    expect(connection).toMatchObject({ accountId: created.id, buyerUserId, hasAddress: true, enabled: true, canManage: true, total: calls.length, unmatched: 2 }); expect(calls).toHaveLength(11);
+    expect(connection.address).toBe(`${(connection.address ?? "").split("/api/")[0]}/api/partner/wattfox/${token}?bestell_id=&status=&provision=&zeitpunkt=&sparte=&sub_id=&grund=`);
+    expect(connection.recent[0]).toMatchObject({ order: ref2, status: "Offen", kind: "open", leadPublicId: `V42${tag}2` }); expect(connection.recent.find((row) => row.claimId)).toMatchObject({ order: ref1, kind: "cancelled", reason: "Dublette" });
+    expect(connection.recent.find((row) => row.order === `WF${tag}X`)).toMatchObject({ kind: "confirmed", commission: 92, leadPublicId: null });
+    expect((await owner.leadops.wattfoxConnection({ accountId: -buyerUserId })).accountId).toBe(created.id); // die Karte über den Käufer findet dasselbe Konto
+    expect((await wattfoxConnection(db, S.tenantId, { accountId: created.id, appUrl: "https://leads.example", canManage: false })).address).toBeNull(); // ohne Adminrechte keine Adresse
+    // Käufer-Zugänge sehen die Verbindung nicht
+    await expect(appRouter.createCaller({ user: { id: buyerUserId } } as never).leadops.wattfoxConnection({ accountId: created.id })).rejects.toThrow("internen Zugängen vorbehalten");
+    // auf der Karte: Bestellungen ohne Lead bei uns zählen mit ihrer Provision (hier liefen alle drei ohne Zustellung über diese Software)
+    const card = (await owner.leadops.partnerReport({})).cards.find((item) => item.account.id === created.id)!; expect(card.unmatched).toBe(3); expect(card.unmatchedCommission).toBe(92);
+    await db.update(leads).set({ status: "deaktiviert" }).where(inArray(leads.id, [id1, id2]));
+    await owner.leadops.updatePartnerAccount({ id: created.id, enabled: false }).catch(() => undefined);
+    await owner.leadops.updateMembership({ membershipId: buyer402.membershipId, status: "deaktiviert" } as never).catch(() => undefined);
   }, 120000);
 });

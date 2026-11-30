@@ -4804,3 +4804,65 @@ html.dark .db-seg-badge,html.dark .cms-badge{background:rgba(130,120,255,.16);co
   .db-rail{grid-template-columns:minmax(0,1fr)}.db-rail .db-stat+.db-stat{border-left:0!important;border-top:1px solid var(--lt-line)}.db-rail .db-stat:first-child{border-bottom:0}
 }
 @media (prefers-reduced-motion:reduce){.db-filterbar.is-hero .db-seg{transition:none}}
+
+/* ─────────────────────────── Version 402 ───────────────────────────
+   Plattformen: WattFox verbinden – auf der Karte von WattFox. Oben (solange nichts angekommen ist) die Adresse mit den Feldern, die Schritte im
+   WattFox-Partnerportal als nummerierte Folge, rechts die Felder und wie die Software den Status zählt. Danach als Bereich zum Aufklappen mit
+   der Liste der letzten Rückmeldungen. Farbe der Karte (--brand) für Kante und Nummern; Rot und Lila nur über --lt-accent. */
+.wf-connect{display:grid;gap:14px;padding:16px 18px 18px;border:1px solid var(--lt-line);border-radius:16px;background:var(--lt-tile);box-shadow:inset 3px 0 0 var(--brand)}
+.wf-connect.is-embedded{padding:12px 2px 2px;border:0;border-radius:0;background:none;box-shadow:none}
+.wf-head{display:flex;align-items:flex-start;gap:12px}
+.wf-icon{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:10px;border:1px solid color-mix(in srgb,var(--brand) 45%,transparent);background:color-mix(in srgb,var(--brand) 16%,transparent);color:var(--lt-ink)}
+.wf-icon svg{width:17px;height:17px}
+.wf-head h4{margin:0;font-size:15px;font-weight:740;letter-spacing:-.01em;color:var(--lt-ink)}
+.wf-head p{margin:3px 0 0;max-width:760px;font-size:13px;line-height:1.55;color:var(--lt-ink-2)}
+.wf-address{display:grid;gap:7px}
+.wf-label{font-size:12px;font-weight:650;color:var(--lt-muted)}
+.wf-address-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.wf-address code{flex:1 1 340px;min-width:0;padding:9px 12px;border:1px solid var(--lt-line-2);border-radius:10px;background:var(--lt-field);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;line-height:1.5;color:var(--lt-ink);overflow-wrap:anywhere}
+.wf-address .flux-button{flex:none}
+.wf-address small{flex:1 1 280px;font-size:12px;line-height:1.5;color:var(--lt-muted)}
+.wf-muted{margin:0;font-size:12.5px;line-height:1.5;color:var(--lt-muted)}
+.wf-wait{display:flex;align-items:flex-start;gap:8px;margin:0;font-size:12.5px;line-height:1.5;color:var(--lt-ink-2)}
+.wf-wait svg{flex:none;width:15px;height:15px;margin-top:2px;color:var(--pr-open)}
+.wf-body{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);align-items:start;gap:18px 26px}
+.wf-steps{display:grid;margin:0;padding:0;list-style:none;counter-reset:wf}
+.wf-steps li{position:relative;display:grid;gap:2px;padding:0 0 15px 38px;counter-increment:wf}
+.wf-steps li:last-child{padding-bottom:0}
+.wf-steps li::before{content:counter(wf);position:absolute;left:0;top:0;display:grid;place-items:center;width:24px;height:24px;border-radius:50%;border:1px solid color-mix(in srgb,var(--brand) 55%,transparent);background:color-mix(in srgb,var(--brand) 20%,transparent);font-size:12px;font-weight:760;color:var(--lt-ink);font-variant-numeric:tabular-nums}
+.wf-steps li::after{content:"";position:absolute;left:12px;top:28px;bottom:3px;width:1px;background:var(--lt-line-2)}
+.wf-steps li:last-child::after{display:none}
+.wf-steps b{font-size:13.5px;font-weight:700;line-height:24px;color:var(--lt-ink)}
+.wf-steps span{font-size:13px;line-height:1.55;color:var(--lt-ink-2)}
+.wf-side{display:grid;gap:12px;min-width:0}
+.wf-fields td{vertical-align:top}
+.wf-fields code,.wf-calls code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;color:var(--lt-ink)}
+.wf-fields td b{display:block}
+.wf-fields td small{display:block;margin:2px 0 0;font-size:11.5px;line-height:1.4}
+.wf-need{white-space:nowrap;font-size:12px}
+.wf-need.is-must{font-weight:700;color:var(--lt-ink)}.wf-need.is-should{font-weight:600;color:var(--lt-ink-2)}.wf-need.is-may{color:var(--lt-muted)}
+.wf-legend{display:flex;flex-wrap:wrap;align-items:center;gap:7px 14px;font-size:12.5px;color:var(--lt-ink-2)}
+.wf-legend>b{flex:1 1 100%;font-size:12px;font-weight:700;color:var(--lt-ink-2)}
+.wf-legend span{display:inline-flex;align-items:center;gap:6px}
+.wf-legend i{font-style:normal;color:var(--lt-muted)}
+.pr-status.is-warn{border-color:var(--fx-warn-line);color:var(--fx-warn)}
+.wf-log{display:grid;gap:10px}
+.wf-live{display:flex;align-items:center;gap:9px;margin:0;font-size:13px;color:var(--lt-ink-2)}
+.wf-live b{font-weight:700;color:var(--lt-ink)}
+.wf-dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--pr-good);box-shadow:0 0 0 3px color-mix(in srgb,var(--pr-good) 22%,transparent)}
+.wf-warn{display:flex;align-items:flex-start;gap:8px;margin:0;padding:9px 12px;border:1px solid var(--fx-warn-line);border-radius:12px;background:var(--fx-warn-bg);font-size:12.5px;line-height:1.5;color:var(--lt-ink-2)}
+.wf-warn svg{flex:none;width:15px;height:15px;margin-top:2px;color:var(--fx-warn)}
+.wf-calls td{white-space:nowrap}
+.wf-calls td small{display:block;max-width:220px;margin:2px 0 0;overflow:hidden;text-overflow:ellipsis}
+.wf-calls td a small{font-family:inherit}
+.wf-howto{border-top:1px solid var(--lt-line);padding-top:10px}
+.wf-howto>summary{display:inline-flex;align-items:center;gap:7px;padding:4px 8px;border-radius:8px;font-size:13px;font-weight:650;color:var(--lt-ink-2);cursor:pointer;list-style:none}
+.wf-howto>summary::-webkit-details-marker{display:none}
+.wf-howto>summary svg{width:15px;height:15px;color:var(--lt-muted);transition:transform .15s;transform:rotate(-90deg)}
+.wf-howto[open]>summary svg{transform:rotate(0)}
+.wf-howto>summary:hover{background:var(--lt-hover);color:var(--lt-ink)}
+.wf-howto>summary:focus-visible{outline:2px solid var(--lt-accent);outline-offset:1px}
+@media (max-width:1100px){.wf-body{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:640px){.wf-connect{padding:14px 14px 16px}.wf-head{gap:10px}.wf-address .flux-button{width:100%;justify-content:center}.wf-steps li{padding-left:34px}}
+@media (prefers-reduced-motion:reduce){.wf-howto>summary svg{transition:none}}
+.wf-legend em{font-style:normal}
