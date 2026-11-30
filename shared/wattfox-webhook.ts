@@ -46,7 +46,9 @@ export const WATTFOX_PORTAL_STEPS: Array<{ title: string; text: string }> = [
   { title: "Adresse kopieren", text: "Klick auf „Adresse kopieren“. Die Adresse enthält schon die fünf Felder, die WattFox füllen soll." },
   { title: "Ziel-Konfiguration anlegen", text: "Im WattFox-Partnerportal: Integrationen → Webhooks → Reiter „Ziel-Konfigurationen“ → „+“. Name zum Beispiel „Tanesco Leads“, Connector type „GET“, bei „Tracking-URL“ die Adresse einfügen. Unter „Parameter“ stehen dann die fünf Felder." },
   { title: "Werte auswählen", text: "Wähl bei jedem Feld rechts den passenden Wert aus der Liste: bestell_id → „Order ID“, status → „Conversion status“, provision → „Commission amount“, zeitpunkt → „Timestamp“, grund → „Note“ (siehe Tabelle). Speichern." },
-  { title: "Regel anlegen", text: "Reiter „Regeln“ → „Regel anlegen“: Name zum Beispiel „Tanesco Leads“, Ziel-Konfiguration „Tanesco Leads“, Ersetzungen leer lassen, Zustellungsart „Serverseite“, Werbefläche und Advertiser „Alle“. Speichern und einschalten." },
+  // v404: WattFox erlaubt nur eine aktive Regel für dieselbe Werbefläche, denselben Advertiser, dasselbe Conversion-Target und dieselbe
+  // Tracking-Kategorie (Fehlermeldung im Portal vom 30.11.2026). Gibt es schon eine Regel mit „Alle“, wird sie umgestellt – nicht verdoppelt.
+  { title: "Regel umstellen oder anlegen", text: "Reiter „Regeln“. Gibt es schon eine aktive Regel mit Werbefläche und Advertiser „Alle“ (zum Beispiel für eine andere Software), bearbeite diese und wähl als Ziel-Konfiguration „Tanesco Leads“ – WattFox erlaubt nur eine aktive Regel für dieselben Einstellungen. Sonst „Regel anlegen“: Name zum Beispiel „Tanesco Leads“, Ziel-Konfiguration „Tanesco Leads“, Ersetzungen leer lassen, Zustellungsart „Serverseite“, Werbefläche und Advertiser „Alle“. Speichern und einschalten." },
   { title: "Prüfen", text: "Sobald sich bei einer Bestellung etwas ändert, ruft WattFox die Adresse auf. Bei WattFox unter „Logs“ steht dann „200 OK“ – und hier erscheint die Rückmeldung in der Liste." },
 ];
 /** So liest die Software den Status – als Legende neben der Anleitung. */

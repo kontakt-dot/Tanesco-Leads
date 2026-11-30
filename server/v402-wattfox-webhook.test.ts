@@ -25,7 +25,7 @@ describe("Version 402 – Adresse und Felder für WattFox", () => {
   });
 
   it("die Schritte im WattFox-Portal: Adresse, Ziel-Konfiguration, Werte auswählen, Regel (Serverseite, Alle), Prüfen in den Logs", () => {
-    expect(WATTFOX_PORTAL_STEPS.map((step) => step.title)).toEqual(["Adresse kopieren", "Ziel-Konfiguration anlegen", "Werte auswählen", "Regel anlegen", "Prüfen"]);
+    expect(WATTFOX_PORTAL_STEPS.map((step) => step.title)).toEqual(["Adresse kopieren", "Ziel-Konfiguration anlegen", "Werte auswählen", "Regel umstellen oder anlegen", "Prüfen"]);
     expect(WATTFOX_PORTAL_STEPS[1].text).toContain("Integrationen → Webhooks → Reiter „Ziel-Konfigurationen“"); expect(WATTFOX_PORTAL_STEPS[1].text).toContain("Connector type „GET“"); expect(WATTFOX_PORTAL_STEPS[1].text).toContain("bei „Tracking-URL“ die Adresse einfügen");
     expect(WATTFOX_PORTAL_STEPS[3].text).toContain("Zustellungsart „Serverseite“"); expect(WATTFOX_PORTAL_STEPS[3].text).toContain("Werbefläche und Advertiser „Alle“");
     expect(WATTFOX_PORTAL_STEPS[4].text).toContain("„200 OK“");

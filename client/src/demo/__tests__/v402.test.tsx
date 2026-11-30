@@ -61,7 +61,7 @@ describe("Version 402 – WattFox verbinden im Reiter „Plattformen“", () => 
     // Adresse und Anleitung: gekürzt gezeigt, ganz kopiert; fünf Schritte; sieben Felder; die Legende
     const howto = fold.querySelector<HTMLDetailsElement>(".wf-howto")!; await act(async () => { howto.open = true; fireEvent(howto, new Event("toggle")); }); await settle(200);
     expect(howto.querySelector(".wf-address code")!.textContent).toBe(maskWattfoxAddress(connection.address)); expect(howto.querySelector(".wf-address code")!.textContent).toContain("••••••••");
-    expect(texts(howto, ".wf-steps li b")).toEqual(["Adresse kopieren", "Ziel-Konfiguration anlegen", "Werte auswählen", "Regel anlegen", "Prüfen"]);
+    expect(texts(howto, ".wf-steps li b")).toEqual(["Adresse kopieren", "Ziel-Konfiguration anlegen", "Werte auswählen", "Regel umstellen oder anlegen", "Prüfen"]);
     // seit v403: die Einträge der Auswahlliste bei WattFox – Name und Code wie im Portal
     expect(texts(howto, ".wf-fields tbody td code")).toEqual(["bestell_id", "status", "provision", "zeitpunkt", "grund"]); expect(texts(howto, ".wf-fields tbody td:nth-child(2) b")).toEqual(["Order ID", "Conversion status", "Commission amount", "Timestamp", "Note"]);
     expect(texts(howto, ".wf-fields tbody .wf-code")).toEqual(["#{ORDER_ID}", "#{CONVERSION_STATUS}", "#{COMM_AMOUNT}", "#{TIME_STAMP}", "#{CONVERSION_NOTE}"]);
@@ -77,7 +77,7 @@ describe("Version 402 – WattFox verbinden im Reiter „Plattformen“", () => 
     expect(node().querySelector("h3")!.textContent).toBe("WattFox"); expect(node().querySelector(".pr-sync")!.textContent).toContain("Gleich hier auf der Karte verbinden.");
     const panel = () => node().querySelector<HTMLElement>(":scope > .wf-connect")!;
     expect(panel().querySelector(".wf-head h4")!.textContent).toBe("WattFox verbinden"); expect(panel().querySelector(".wf-address code")).toBeNull(); expect(panel().querySelector(".wf-wait")).toBeNull();
-    expect(texts(panel(), ".wf-steps li b")).toEqual(["Adresse erzeugen und kopieren", "Ziel-Konfiguration anlegen", "Werte auswählen", "Regel anlegen", "Prüfen"]);
+    expect(texts(panel(), ".wf-steps li b")).toEqual(["Adresse erzeugen und kopieren", "Ziel-Konfiguration anlegen", "Werte auswählen", "Regel umstellen oder anlegen", "Prüfen"]);
     expect(node().querySelector(".wf-fold")).toBeNull(); expect(table("partnerAccounts").filter((row) => row.buyerUserId === who.userId)).toHaveLength(0); // ansehen legt nichts an
     await click(button(panel(), "Adresse für WattFox erzeugen"), 1500); await until(() => table("partnerAccounts").some((row) => row.buyerUserId === who.userId && row.provider === "wattfox"));
     const stored = table("partnerAccounts").find((row) => row.buyerUserId === who.userId && row.provider === "wattfox")!; expect(stored).toMatchObject({ reclaimOnCancel: true, enabled: true }); expect(String(stored.trackingToken)).toHaveLength(32);
