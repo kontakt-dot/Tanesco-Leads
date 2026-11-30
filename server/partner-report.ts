@@ -100,6 +100,7 @@ export type IncomingTransaction = {
   externalId: string; reference?: string | null; leadId: number | null; status: "open" | "confirmed" | "cancelled";
   transactionAt?: Date | null; processedAt?: Date | null; paidAt?: Date | null; commission?: number | null;
   /** v402: ausgezahlt, aber ohne Datum vom Partner – gilt nur, wenn die Transaktion noch kein Auszahlungsdatum hat (ein wiederholter Aufruf verschiebt es nicht) */ paidSince?: Date | null;
+  /** v403: Der Zeitpunkt der Transaktion gilt vom ersten Aufruf an und wird nicht mehr verschoben (WattFox schickt ihn bei jeder Änderung mit). */ keepTransactionAt?: boolean;
   campaignId?: string | null; campaignName?: string | null; partnerCategory?: string | null; subId?: string | null; cancelReason?: string | null; raw?: unknown;
 };
 const clip = (value: string | null | undefined, max: number) => { const text = String(value ?? "").trim(); return text ? text.slice(0, max) : null; };
@@ -122,7 +123,7 @@ export async function upsertPartnerTransaction(db: Db, tenantId: number, account
   if (tx.status === "confirmed" && tx.paidAt && (!known.paidAt || known.paidAt.getTime() !== tx.paidAt.getTime())) patch.paidAt = tx.paidAt;
   else if (tx.status === "confirmed" && !tx.paidAt && tx.paidSince && !known.paidAt) patch.paidAt = tx.paidSince;
   if (tx.status !== "confirmed" && known.paidAt) patch.paidAt = null;
-  if (tx.transactionAt && (!known.transactionAt || known.transactionAt.getTime() !== tx.transactionAt.getTime())) patch.transactionAt = tx.transactionAt;
+  if (tx.transactionAt && (!known.transactionAt || known.transactionAt.getTime() !== tx.transactionAt.getTime()) && !(tx.keepTransactionAt && known.transactionAt)) patch.transactionAt = tx.transactionAt;
   if (tx.commission !== undefined && tx.commission !== null && Number(known.commission) !== Number(tx.commission)) patch.commission = String(Math.max(0, Number(tx.commission) || 0).toFixed(2));
   for (const [key, max] of [["reference", 160], ["campaignId", 120], ["campaignName", 240], ["partnerCategory", 160], ["subId", 120]] as const) { const value = clip(tx[key], max); if (value && known[key] !== value) patch[key] = value; }
   if (tx.status === "cancelled") { const reason = clip(tx.cancelReason, 255); if (reason && known.cancelReason !== reason) patch.cancelReason = reason; }

@@ -13,19 +13,20 @@ const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf
 
 describe("Version 402 – Adresse und Felder für WattFox", () => {
   it("die Adresse bringt die Felder mit – in der Reihenfolge der Tabelle; gezeigt wird sie gekürzt", () => {
-    expect(WATTFOX_WEBHOOK_FIELDS.map((field) => field.key)).toEqual(["bestell_id", "status", "provision", "zeitpunkt", "sparte", "sub_id", "grund"]);
-    expect(WATTFOX_WEBHOOK_FIELDS.map((field) => field.need)).toEqual(["Pflicht", "Pflicht", "Wichtig", "Wenn vorhanden", "Wenn vorhanden", "Wenn vorhanden", "Wenn vorhanden"]);
+    // seit v403 fünf Felder – mit den Einträgen der Auswahlliste, wie sie im WattFox-Portal stehen
+    expect(WATTFOX_WEBHOOK_FIELDS.map((field) => field.key)).toEqual(["bestell_id", "status", "provision", "zeitpunkt", "grund"]);
+    expect(WATTFOX_WEBHOOK_FIELDS.map((field) => field.need)).toEqual(["Pflicht", "Pflicht", "Wichtig", "Gut zu haben", "Gut zu haben"]);
     const address = wattfoxWebhookAddress("https://leads.example/api/partner/wattfox/AbCdEfGh12345678");
-    expect(address).toBe("https://leads.example/api/partner/wattfox/AbCdEfGh12345678?bestell_id=&status=&provision=&zeitpunkt=&sparte=&sub_id=&grund=");
-    expect(wattfoxWebhookAddress("https://leads.example/x?a=1")).toBe("https://leads.example/x?a=1&bestell_id=&status=&provision=&zeitpunkt=&sparte=&sub_id=&grund=");
+    expect(address).toBe("https://leads.example/api/partner/wattfox/AbCdEfGh12345678?bestell_id=&status=&provision=&zeitpunkt=&grund=");
+    expect(wattfoxWebhookAddress("https://leads.example/x?a=1")).toBe("https://leads.example/x?a=1&bestell_id=&status=&provision=&zeitpunkt=&grund=");
     expect(wattfoxWebhookAddress("  ")).toBe("");
-    expect(maskWattfoxAddress(address)).toBe("https://leads.example/api/partner/wattfox/••••••••5678?bestell_id=&status=&provision=&zeitpunkt=&sparte=&sub_id=&grund=");
+    expect(maskWattfoxAddress(address)).toBe("https://leads.example/api/partner/wattfox/••••••••5678?bestell_id=&status=&provision=&zeitpunkt=&grund=");
     expect(maskWattfoxAddress(address)).not.toContain("AbCdEfGh");
   });
 
-  it("die Schritte im WattFox-Portal: Adresse, Ziel-Konfiguration, Platzhalter, Regel (Serverseite, Alle), Prüfen in den Logs", () => {
-    expect(WATTFOX_PORTAL_STEPS.map((step) => step.title)).toEqual(["Adresse kopieren", "Ziel-Konfiguration anlegen", "Platzhalter hineinziehen", "Regel anlegen", "Prüfen"]);
-    expect(WATTFOX_PORTAL_STEPS[1].text).toContain("Integrationen → Webhooks → Reiter „Ziel-Konfigurationen“"); expect(WATTFOX_PORTAL_STEPS[1].text).toContain("Methode GET");
+  it("die Schritte im WattFox-Portal: Adresse, Ziel-Konfiguration, Werte auswählen, Regel (Serverseite, Alle), Prüfen in den Logs", () => {
+    expect(WATTFOX_PORTAL_STEPS.map((step) => step.title)).toEqual(["Adresse kopieren", "Ziel-Konfiguration anlegen", "Werte auswählen", "Regel anlegen", "Prüfen"]);
+    expect(WATTFOX_PORTAL_STEPS[1].text).toContain("Integrationen → Webhooks → Reiter „Ziel-Konfigurationen“"); expect(WATTFOX_PORTAL_STEPS[1].text).toContain("Connector type „GET“"); expect(WATTFOX_PORTAL_STEPS[1].text).toContain("bei „Tracking-URL“ die Adresse einfügen");
     expect(WATTFOX_PORTAL_STEPS[3].text).toContain("Zustellungsart „Serverseite“"); expect(WATTFOX_PORTAL_STEPS[3].text).toContain("Werbefläche und Advertiser „Alle“");
     expect(WATTFOX_PORTAL_STEPS[4].text).toContain("„200 OK“");
     expect(WATTFOX_STATUS_LEGEND.map((item) => `${item.from} → ${WATTFOX_KIND[item.kind].label}`)).toEqual(["Offen → offen", "Bestätigt oder Genehmigt → anerkannt", "Ausgezahlt oder Bezahlt → ausgezahlt", "Abgelehnt oder Storniert → storniert"]);
@@ -77,7 +78,7 @@ describe("Version 402 – was WattFox schickt, lesen", () => {
   it("gespeichert wird höchstens 40 Felder, gekürzt, ohne Felder, die nach Zugangsdaten aussehen", () => {
     const many = Object.fromEntries(Array.from({ length: 60 }, (_, index) => [`f${index}`, "x"]));
     expect(Object.keys(cleanCallbackParams(many))).toHaveLength(40);
-    expect(cleanCallbackParams({ token: "geheim", api_key: "geheim", password: "geheim", status: "Offen", lang: "x".repeat(900), nested: { a: 1 } })).toEqual({ status: "Offen", lang: "x".repeat(500), nested: '{"a":1}' });
+    expect(cleanCallbackParams({ token: "geheim", api_key: "geheim", password: "geheim", key: "geheim", status: "Offen", lang: "x".repeat(900), nested: { a: 1 }, keyword: "bleibt" })).toEqual({ status: "Offen", lang: "x".repeat(500), nested: '{"a":1}', keyword: "bleibt" });
     expect(cleanValue("  Offen ")).toBe("Offen"); expect(cleanValue("null")).toBe(""); expect(cleanValue("-")).toBe(""); expect(cleanValue({})).toBe("");
   });
 });
@@ -109,7 +110,7 @@ describe("Version 402 – Server, Karte und Hilfe", () => {
 
   it("Texte: Webhook statt Tracking-URL; Hilfe-Eintrag „WattFox verbinden“ mit den Schritten", () => {
     expect(PARTNER_PROVIDERS.find((item) => item.key === "wattfox")!.about).toContain("Webhook im WattFox-Partnerportal");
-    expect(FEEDBACK_KINDS.find((item) => item.key === "wattfox")!.next).toContain("Integrationen → Webhooks als Ziel-URL");
+    expect(FEEDBACK_KINDS.find((item) => item.key === "wattfox")!.next).toContain("Integrationen → Webhooks als Tracking-URL einer Ziel-Konfiguration");
     expect(HELP_TOPICS.slice(0, 5).map((topic) => topic.id)).toEqual(["passwort-aendern", "reklamationsgruende", "kooperationen", "rueckmeldung-kaeufer", "wattfox-webhook"]);
     for (const question of ["Wie verbinde ich WattFox mit dem Webhook?", "Was trage ich bei WattFox in der Ziel-Konfiguration ein?", "Welche Platzhalter brauche ich bei WattFox?"]) {
       const answer = helpAnswer(question); expect(answer, question).toContain("Integrationen → Webhooks → Reiter „Ziel-Konfigurationen“"); expect(answer, question).toContain("Zustellungsart „Serverseite“");

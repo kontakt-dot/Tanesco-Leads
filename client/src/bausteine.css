@@ -4866,3 +4866,5 @@ html.dark .db-seg-badge,html.dark .cms-badge{background:rgba(130,120,255,.16);co
 @media (max-width:640px){.wf-connect{padding:14px 14px 16px}.wf-head{gap:10px}.wf-address .flux-button{width:100%;justify-content:center}.wf-steps li{padding-left:34px}}
 @media (prefers-reduced-motion:reduce){.wf-howto>summary svg{transition:none}}
 .wf-legend em{font-style:normal}
+/* v403: Wert der Auswahlliste bei WattFox – Name und Code, genau wie im Portal */
+.wf-fields td .wf-code{display:block;margin:2px 0 0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;color:var(--lt-muted)}

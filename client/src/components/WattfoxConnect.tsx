@@ -11,7 +11,7 @@ import { WATTFOX_KIND, WATTFOX_PORTAL_STEPS, WATTFOX_STATUS_LEGEND, WATTFOX_WEBH
 /**
  * Version 402 – WattFox verbinden, direkt im Reiter „Plattformen“ auf der Karte von WattFox.
  * WattFox meldet jede Änderung an einer Bestellung über einen Webhook aus dem WattFox-Partnerportal (Integrationen → Webhooks).
- * Die Karte zeigt: die Adresse mit den Feldern (erzeugen und kopieren), die Schritte im Portal, welche Platzhalter in welches Feld
+ * Die Karte zeigt: die Adresse mit den Feldern (erzeugen und kopieren), die Schritte im Portal, welcher Wert der Auswahlliste in welches Feld
  * gehören, wie die Software den Status liest – und danach die letzten Rückmeldungen. Die Adresse sehen nur Inhaber und Admin.
  */
 export type WattfoxConnection = inferRouterOutputs<AppRouter>["leadops"]["wattfoxConnection"];
@@ -28,13 +28,13 @@ function ago(value: Date | string | null): string {
 export function WattfoxConnect({ card, connection, embedded = false }: { card: ReportCard; connection: WattfoxConnection | undefined; embedded?: boolean }) {
   const utils = trpc.useUtils(); const account = card.account;
   const create = trpc.leadops.createWattfoxAccount.useMutation({
-    onSuccess: () => { toast.success("Adresse für WattFox erzeugt – jetzt kopieren und bei WattFox als Ziel-URL eintragen."); void utils.leadops.partnerReport.invalidate(); void utils.leadops.wattfoxConnection.invalidate(); void utils.leadops.getBuyerFeedback.invalidate(); },
+    onSuccess: () => { toast.success("Adresse für WattFox erzeugt – jetzt kopieren und bei WattFox als Tracking-URL eintragen."); void utils.leadops.partnerReport.invalidate(); void utils.leadops.wattfoxConnection.invalidate(); void utils.leadops.getBuyerFeedback.invalidate(); },
     onError: (error) => toast.error(error.message),
   });
   const hasAddress = Boolean(connection?.hasAddress); const buyerUserId = connection?.buyerUserId ?? account.buyerUserId ?? null;
   const copy = async () => {
     if (!connection?.address) return;
-    try { await navigator.clipboard.writeText(connection.address); toast.success("Adresse kopiert – jetzt bei WattFox als Ziel-URL einfügen."); }
+    try { await navigator.clipboard.writeText(connection.address); toast.success("Adresse kopiert – jetzt bei WattFox als Tracking-URL einfügen."); }
     catch { toast.error("Kopieren nicht möglich – bitte die Adresse von Hand markieren."); }
   };
   return <section className={`wf-connect ${embedded ? "is-embedded" : ""}`} aria-label="WattFox verbinden">
@@ -50,12 +50,12 @@ export function WattfoxConnect({ card, connection, embedded = false }: { card: R
     </div>
     {hasAddress && connection && connection.total === 0 && <p className="wf-wait"><Hourglass aria-hidden="true" /><span>Wartet auf die erste Rückmeldung von WattFox. Sie kommt, sobald sich bei einer Bestellung etwas ändert.</span></p>}
     <div className="wf-body">
-      <ol className="wf-steps" aria-label="Schritte im WattFox-Partnerportal">{WATTFOX_PORTAL_STEPS.map((step, index) => <li key={step.title}><b>{index === 0 && !hasAddress ? "Adresse erzeugen und kopieren" : step.title}</b><span>{index === 0 && !hasAddress ? "Klick auf „Adresse für WattFox erzeugen“ und dann auf „Adresse kopieren“. Die Adresse enthält schon die Felder, die WattFox füllen soll." : step.text}</span></li>)}</ol>
+      <ol className="wf-steps" aria-label="Schritte im WattFox-Partnerportal">{WATTFOX_PORTAL_STEPS.map((step, index) => <li key={step.title}><b>{index === 0 && !hasAddress ? "Adresse erzeugen und kopieren" : step.title}</b><span>{index === 0 && !hasAddress ? "Klick auf „Adresse für WattFox erzeugen“ und dann auf „Adresse kopieren“. Die Adresse enthält schon die fünf Felder, die WattFox füllen soll." : step.text}</span></li>)}</ol>
       <div className="wf-side">
-        <div className="pr-table-wrap"><table className="pr-table wf-fields"><caption>Felder der Adresse – und welchen Platzhalter du hineinziehst</caption><thead><tr><th>Feld</th><th>Platzhalter bei WattFox</th><th>Nötig</th></tr></thead>
-          <tbody>{WATTFOX_WEBHOOK_FIELDS.map((field) => <tr key={field.key}><td><code>{field.key}</code></td><td><b>{field.placeholder}</b><small>{field.what}</small></td><td className={`wf-need is-${field.need === "Pflicht" ? "must" : field.need === "Wichtig" ? "should" : "may"}`}>{field.need}</td></tr>)}</tbody></table></div>
+        <div className="pr-table-wrap"><table className="pr-table wf-fields"><caption>Felder der Adresse – und welchen Wert du bei WattFox auswählst</caption><thead><tr><th>Feld</th><th>Wert in der Liste bei WattFox</th><th>Nötig</th></tr></thead>
+          <tbody>{WATTFOX_WEBHOOK_FIELDS.map((field) => <tr key={field.key}><td><code>{field.key}</code></td><td><b>{field.placeholder}</b><span className="wf-code">{field.code}</span><small>{field.what}</small></td><td className={`wf-need is-${field.need === "Pflicht" ? "must" : field.need === "Wichtig" ? "should" : "may"}`}>{field.need}</td></tr>)}</tbody></table></div>
         <div className="wf-legend" role="list" aria-label="So zählt die Software den Status"><b>So zählt die Software den Status</b>{WATTFOX_STATUS_LEGEND.map((item) => <span key={item.from} role="listitem">{item.from} <i aria-hidden="true">→</i> <em className={`pr-status is-${WATTFOX_KIND[item.kind].tone}`}>{WATTFOX_KIND[item.kind].label}</em></span>)}</div>
-        <p className="pr-note">Einen anderen Status zählt die Software als offen und zeigt ihn in der Liste. Dann bei WattFox unter „Ersetzungen“ eine Ersetzung anlegen (z. B. „1“ → „bestätigt“) und an die Regel hängen. Eine Regel für eine andere Software darf weiterlaufen – WattFox ruft dann beide Adressen auf.</p>
+        <p className="pr-note">Einen anderen Status zählt die Software als offen und zeigt ihn in der Liste. Dann bei WattFox unter „Ersetzungen“ eine Ersetzung anlegen (z. B. „1“ → „bestätigt“) und an die Regel hängen. Eine Regel für eine andere Software darf weiterlaufen – WattFox ruft dann beide Adressen auf. Den festen Wert „key“ aus einer anderen Verbindung brauchst du hier nicht: Der Schlüssel steckt schon in der Adresse.</p>
       </div>
     </div>
   </section>;

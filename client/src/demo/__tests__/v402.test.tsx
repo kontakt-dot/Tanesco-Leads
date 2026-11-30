@@ -43,7 +43,7 @@ describe("Version 402 – WattFox verbinden im Reiter „Plattformen“", () => 
     const root = await open(STATS); await until(() => Boolean(card(root, "WattFox")?.querySelector(".wf-fold")));
     const node = card(root, "WattFox"); const connection = await call("leadops.wattfoxConnection", { accountId: 9003 });
     expect(connection).toMatchObject({ hasAddress: true, enabled: true, canManage: true, unmatched: 0 }); expect(connection.total).toBeGreaterThan(10);
-    expect(connection.address).toMatch(/^https:\/\/leads\.tanesco\.example\/api\/partner\/wattfox\/[^?]+\?bestell_id=&status=&provision=&zeitpunkt=&sparte=&sub_id=&grund=$/);
+    expect(connection.address).toMatch(/^https:\/\/leads\.tanesco\.example\/api\/partner\/wattfox\/[^?]+\?bestell_id=&status=&provision=&zeitpunkt=&grund=$/);
     expect(node.querySelector(".pr-sync")!.textContent).toMatch(/^WattFox meldet jede Änderung selbst – zuletzt (vor |gerade)/);
     expect(node.querySelector(":scope > .wf-connect")).toBeNull(); // schon verbunden: keine Anleitung oben auf der Karte
     // der Bereich steht als erster zum Aufklappen da – mit der Zahl der Rückmeldungen
@@ -61,10 +61,12 @@ describe("Version 402 – WattFox verbinden im Reiter „Plattformen“", () => 
     // Adresse und Anleitung: gekürzt gezeigt, ganz kopiert; fünf Schritte; sieben Felder; die Legende
     const howto = fold.querySelector<HTMLDetailsElement>(".wf-howto")!; await act(async () => { howto.open = true; fireEvent(howto, new Event("toggle")); }); await settle(200);
     expect(howto.querySelector(".wf-address code")!.textContent).toBe(maskWattfoxAddress(connection.address)); expect(howto.querySelector(".wf-address code")!.textContent).toContain("••••••••");
-    expect(texts(howto, ".wf-steps li b")).toEqual(["Adresse kopieren", "Ziel-Konfiguration anlegen", "Platzhalter hineinziehen", "Regel anlegen", "Prüfen"]);
-    expect(texts(howto, ".wf-fields tbody td code")).toEqual(["bestell_id", "status", "provision", "zeitpunkt", "sparte", "sub_id", "grund"]); expect(texts(howto, ".wf-fields tbody td:nth-child(2) b").slice(0, 3)).toEqual(["Bestell-ID", "Status", "Provision"]);
+    expect(texts(howto, ".wf-steps li b")).toEqual(["Adresse kopieren", "Ziel-Konfiguration anlegen", "Werte auswählen", "Regel anlegen", "Prüfen"]);
+    // seit v403: die Einträge der Auswahlliste bei WattFox – Name und Code wie im Portal
+    expect(texts(howto, ".wf-fields tbody td code")).toEqual(["bestell_id", "status", "provision", "zeitpunkt", "grund"]); expect(texts(howto, ".wf-fields tbody td:nth-child(2) b")).toEqual(["Order ID", "Conversion status", "Commission amount", "Timestamp", "Note"]);
+    expect(texts(howto, ".wf-fields tbody .wf-code")).toEqual(["#{ORDER_ID}", "#{CONVERSION_STATUS}", "#{COMM_AMOUNT}", "#{TIME_STAMP}", "#{CONVERSION_NOTE}"]);
     expect(texts(howto, ".wf-legend em")).toEqual(["offen", "anerkannt", "ausgezahlt", "storniert"]);
-    const writeText = clipboard(); await click(button(howto, "Adresse kopieren"), 400); expect(writeText).toHaveBeenCalledWith(connection.address); expect(said("Adresse kopiert – jetzt bei WattFox als Ziel-URL einfügen.")).toBe(true);
+    const writeText = clipboard(); await click(button(howto, "Adresse kopieren"), 400); expect(writeText).toHaveBeenCalledWith(connection.address); expect(said("Adresse kopiert – jetzt bei WattFox als Tracking-URL einfügen.")).toBe(true);
   }, 40_000);
 
   it("Käufer mit WattFox-Schnittstelle, noch ohne Rückmeldung: oben auf der Karte verbinden – „Adresse für WattFox erzeugen“, dann wartet die Karte auf WattFox", async () => {
@@ -75,11 +77,11 @@ describe("Version 402 – WattFox verbinden im Reiter „Plattformen“", () => 
     expect(node().querySelector("h3")!.textContent).toBe("WattFox"); expect(node().querySelector(".pr-sync")!.textContent).toContain("Gleich hier auf der Karte verbinden.");
     const panel = () => node().querySelector<HTMLElement>(":scope > .wf-connect")!;
     expect(panel().querySelector(".wf-head h4")!.textContent).toBe("WattFox verbinden"); expect(panel().querySelector(".wf-address code")).toBeNull(); expect(panel().querySelector(".wf-wait")).toBeNull();
-    expect(texts(panel(), ".wf-steps li b")).toEqual(["Adresse erzeugen und kopieren", "Ziel-Konfiguration anlegen", "Platzhalter hineinziehen", "Regel anlegen", "Prüfen"]);
+    expect(texts(panel(), ".wf-steps li b")).toEqual(["Adresse erzeugen und kopieren", "Ziel-Konfiguration anlegen", "Werte auswählen", "Regel anlegen", "Prüfen"]);
     expect(node().querySelector(".wf-fold")).toBeNull(); expect(table("partnerAccounts").filter((row) => row.buyerUserId === who.userId)).toHaveLength(0); // ansehen legt nichts an
     await click(button(panel(), "Adresse für WattFox erzeugen"), 1500); await until(() => table("partnerAccounts").some((row) => row.buyerUserId === who.userId && row.provider === "wattfox"));
     const stored = table("partnerAccounts").find((row) => row.buyerUserId === who.userId && row.provider === "wattfox")!; expect(stored).toMatchObject({ reclaimOnCancel: true, enabled: true }); expect(String(stored.trackingToken)).toHaveLength(32);
-    expect(said("Adresse für WattFox erzeugt – jetzt kopieren und bei WattFox als Ziel-URL eintragen.")).toBe(true);
+    expect(said("Adresse für WattFox erzeugt – jetzt kopieren und bei WattFox als Tracking-URL eintragen.")).toBe(true);
     await until(() => Boolean(node()?.querySelector(":scope > .wf-connect .wf-address code")));
     const full = wattfoxWebhookAddress(`https://leads.tanesco.example/api/partner/wattfox/${stored.trackingToken}`);
     expect(panel().querySelector(".wf-address code")!.textContent).toBe(maskWattfoxAddress(full)); expect(panel().querySelector(".wf-address code")!.textContent).not.toContain(String(stored.trackingToken));
@@ -95,7 +97,7 @@ describe("Version 402 – WattFox verbinden im Reiter „Plattformen“", () => 
     const token = String(table("partnerAccounts").find((row) => row.buyerUserId === who.userId && row.provider === "wattfox")!.trackingToken); const full = wattfoxWebhookAddress(`https://leads.tanesco.example/api/partner/wattfox/${token}`);
     const root = await open(`page=Benutzer&member=${who.membershipId}&tab=tools`); await until(() => Boolean(root.querySelector(".bf-url code")));
     expect(root.querySelector(".bf-url > span")!.textContent).toBe("Adresse für WattFox – mit den Feldern"); expect(root.querySelector(".bf-url code")!.textContent).toBe(maskWattfoxAddress(full)); expect(root.querySelector(".bf-url code")!.textContent).not.toContain(token);
-    expect(root.querySelector(".bf-url small")!.textContent).toContain("Im WattFox-Partnerportal unter Integrationen → Webhooks als Ziel-URL eintragen."); expect(root.querySelector(".bf-url small a")!.getAttribute("href")).toBe("/?page=Statistik&view=Integrationen");
+    expect(root.querySelector(".bf-url small")!.textContent).toContain("Im WattFox-Partnerportal unter Integrationen → Webhooks als Tracking-URL einer Ziel-Konfiguration eintragen."); expect(root.querySelector(".bf-url small a")!.getAttribute("href")).toBe("/?page=Statistik&view=Integrationen");
     const writeText = clipboard(); await click(button(root.querySelector(".bf-url")!, "Kopieren"), 400); expect(writeText).toHaveBeenCalledWith(full);
   }, 40_000);
 });

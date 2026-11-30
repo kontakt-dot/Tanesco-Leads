@@ -250,7 +250,8 @@ async function findWattfoxLead(db: Db, tenantId: number, call: WattfoxCallback) 
 
 /**
  * WattFox ruft unsere Adresse auf (Webhook aus dem Partnerportal, GET oder POST), sobald sich bei einer Bestellung etwas ändert (seit v402).
- *  - Felder: bestell_id, status, provision … – oder die älteren Namen (order, lead_id, amount …), siehe shared/wattfox-webhook.ts.
+ *  - Felder: bestell_id, status, provision, zeitpunkt, grund – oder die Namen der Verbindung zu Leadfy (order, status, note, amount, ts)
+ *    und ältere (lead_id, uuid …), siehe shared/wattfox-webhook.ts. Der Zeitpunkt gilt vom ersten Aufruf an (seit v403).
  *  - Der Lead wird über die Bestell-ID gefunden (= Nummer bei WattFox, steht nach der Lieferung als Partner-Referenz am Lead),
  *    über unsere Lead-Nummer oder die Sub-ID.
  *  - Jede Bestell-ID wird eine Transaktion – auch ohne passenden Lead („ohne Lead bei uns“, z. B. aus einer anderen Software).
@@ -265,7 +266,7 @@ export async function handleWattfoxCallback(db: Db, token: string, input: Record
   const lead = await findWattfoxLead(db, account.tenantId, call);
   const shown = call.status || (call.kind === "cancelled" ? "storniert" : "Rückmeldung");
   const externalId = call.order || lead?.publicId || "";
-  const saved = externalId ? await upsertPartnerTransaction(db, account.tenantId, account.id, { externalId, reference: call.order || lead?.publicId || null, leadId: lead?.id ?? null, status: wattfoxTxStatus(call.kind), transactionAt: call.at, processedAt: call.statusAt, paidAt: call.kind === "paid" ? call.statusAt : null, paidSince: call.kind === "paid" ? now : null, commission: call.commission, partnerCategory: call.category || null, subId: call.subId || null, campaignName: call.campaign || null, cancelReason: call.reason || null, raw: params }, now).catch((error) => { console.error("[WattFox] Transaktion speichern:", error instanceof Error ? error.message : error); return null; }) : null;
+  const saved = externalId ? await upsertPartnerTransaction(db, account.tenantId, account.id, { externalId, reference: call.order || lead?.publicId || null, leadId: lead?.id ?? null, status: wattfoxTxStatus(call.kind), transactionAt: call.at, keepTransactionAt: true, processedAt: call.statusAt, paidAt: call.kind === "paid" ? call.statusAt : null, paidSince: call.kind === "paid" ? now : null, commission: call.commission, partnerCategory: call.category || null, subId: call.subId || null, campaignName: call.campaign || null, cancelReason: call.reason || null, raw: params }, now).catch((error) => { console.error("[WattFox] Transaktion speichern:", error instanceof Error ? error.message : error); return null; }) : null;
   let claimId: number | null = null;
   if (lead && call.kind === "cancelled" && (!saved || saved.newlyCancelled)) {
     // ein Storno je Bestellung: Wiederholt WattFox denselben Aufruf, entsteht keine zweite Reklamation

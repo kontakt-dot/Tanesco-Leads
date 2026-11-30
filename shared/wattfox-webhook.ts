@@ -2,15 +2,18 @@
  * WattFox meldet zurück – über die Webhooks im WattFox-Partnerportal (seit v402).
  *
  * Im Portal unter Integrationen → Webhooks gibt es vier Reiter:
- *  - Ziel-Konfigurationen: WOHIN WattFox ruft (Adresse, Methode GET) und welche Felder es mitschickt. Die Werte zieht man als
- *    Platzhalter (Bestell-ID, Status, Provision …) in die Felder.
+ *  - Ziel-Konfigurationen: WOHIN WattFox ruft („Tracking-URL“, Connector type GET) und welche Felder es mitschickt. Den Wert jedes
+ *    Feldes wählt man aus einer Liste (Order ID #{ORDER_ID}, Conversion status #{CONVERSION_STATUS}, Commission amount #{COMM_AMOUNT},
+ *    Timestamp #{TIME_STAMP}, Note #{CONVERSION_NOTE} …) – so steht es im Portal (Bild vom 30.11.2026, v403).
  *  - Regeln: WANN eine Ziel-Konfiguration aufgerufen wird – Zustellungsart „Serverseite“, Werbefläche und Advertiser „Alle“.
  *  - Ersetzungen: Werte umschreiben (z. B. einen Status-Code in ein Wort). Meist nicht nötig.
  *  - Logs: jeder Aufruf mit der Antwort (200 OK = bei uns angekommen).
  *
- * Die Software gibt die Adresse mit leeren Feldern vor (bestell_id, status, provision …). Beim Einfügen erkennt WattFox die Felder;
- * man zieht nur noch die passenden Platzhalter hinein. Gelesen werden auch andere übliche Feldnamen (englisch, ältere Namen der
- * Tracking-URL), damit eine schon angelegte Ziel-Konfiguration weiter funktioniert.
+ * Die Software gibt die Adresse mit leeren Feldern vor (bestell_id, status, provision, zeitpunkt, grund). Beim Einfügen zeigt WattFox
+ * die Felder unter „Parameter“; man wählt nur noch den passenden Wert. Gelesen werden auch andere übliche Feldnamen – auch die der
+ * Verbindung zu Leadfy (order, status, note, amount, ts) –, damit eine kopierte Ziel-Konfiguration ebenso funktioniert.
+ * Leadfy erkennt die Leads nur über die Order ID: Das ist die Nummer, die WattFox beim Senden zurückgibt (wf_leadid) – bei uns die
+ * Partner-Referenz bzw. „Nummer beim Käufer“ im Lead-Log.
  */
 
 /** So zählt die Software einen Status von WattFox. „unknown“ zählt wie offen – die Liste zeigt ihn, damit man ihn zuordnen kann. */
@@ -25,23 +28,24 @@ export const WATTFOX_KIND: Record<WattfoxKind, { label: string; tone: "good" | "
 /** Status der Transaktion in der Statistik: anerkannt (auch ausgezahlt), storniert oder offen (auch unbekannt). */
 export const wattfoxTxStatus = (kind: WattfoxKind): "open" | "confirmed" | "cancelled" => (kind === "confirmed" || kind === "paid" ? "confirmed" : kind === "cancelled" ? "cancelled" : "open");
 
-/** Die Felder der Adresse – in dieser Reihenfolge stehen sie in der Ziel-Konfiguration bei WattFox. */
-export type WattfoxField = { key: string; placeholder: string; need: "Pflicht" | "Wichtig" | "Wenn vorhanden"; what: string };
+/**
+ * Die Felder der Adresse – in dieser Reihenfolge stehen sie in der Ziel-Konfiguration bei WattFox. `placeholder` und `code` sind
+ * genau die Einträge der Auswahlliste im WattFox-Portal (seit v403; vorher geraten: Bestell-ID, Status, Provision …).
+ */
+export type WattfoxField = { key: string; placeholder: string; code: string; need: "Pflicht" | "Wichtig" | "Gut zu haben"; what: string };
 export const WATTFOX_WEBHOOK_FIELDS: WattfoxField[] = [
-  { key: "bestell_id", placeholder: "Bestell-ID", need: "Pflicht", what: "die Nummer bei WattFox – daran erkennt die Software den Lead" },
-  { key: "status", placeholder: "Status", need: "Pflicht", what: "offen, bestätigt, abgelehnt …" },
-  { key: "provision", placeholder: "Provision", need: "Wichtig", what: "was WattFox für den Lead zahlt" },
-  { key: "zeitpunkt", placeholder: "Datum der Bestellung", need: "Wenn vorhanden", what: "wann WattFox den Lead erfasst hat" },
-  { key: "sparte", placeholder: "Conversion-Target oder Produkt", need: "Wenn vorhanden", what: "zum Beispiel Photovoltaik oder Wärmepumpe" },
-  { key: "sub_id", placeholder: "Sub-ID", need: "Wenn vorhanden", what: "eure Kennung bei WattFox" },
-  { key: "grund", placeholder: "Ablehnungsgrund oder Kommentar", need: "Wenn vorhanden", what: "warum WattFox ablehnt oder storniert" },
+  { key: "bestell_id", placeholder: "Order ID", code: "#{ORDER_ID}", need: "Pflicht", what: "die Nummer des Leads bei WattFox – daran erkennt die Software den Lead" },
+  { key: "status", placeholder: "Conversion status", code: "#{CONVERSION_STATUS}", need: "Pflicht", what: "offen, bestätigt, abgelehnt …" },
+  { key: "provision", placeholder: "Commission amount", code: "#{COMM_AMOUNT}", need: "Wichtig", what: "was WattFox für den Lead zahlt" },
+  { key: "zeitpunkt", placeholder: "Timestamp", code: "#{TIME_STAMP}", need: "Gut zu haben", what: "Zeitpunkt der Bestellung – gilt der erste, der ankommt" },
+  { key: "grund", placeholder: "Note", code: "#{CONVERSION_NOTE}", need: "Gut zu haben", what: "Hinweis von WattFox, z. B. warum abgelehnt" },
 ];
 
 /** Die Schritte im WattFox-Partnerportal – so stehen sie auch auf der Karte im Reiter „Plattformen“. */
 export const WATTFOX_PORTAL_STEPS: Array<{ title: string; text: string }> = [
-  { title: "Adresse kopieren", text: "Klick auf „Adresse kopieren“. Die Adresse enthält schon die Felder, die WattFox füllen soll." },
-  { title: "Ziel-Konfiguration anlegen", text: "Im WattFox-Partnerportal: Integrationen → Webhooks → Reiter „Ziel-Konfigurationen“ → „+“. Name zum Beispiel „Tanesco Leads“, Methode GET, bei „Ziel-URL“ die Adresse einfügen. WattFox zeigt die Felder dann darunter an." },
-  { title: "Platzhalter hineinziehen", text: "Zieh die passenden Platzhalter in die Felder – mindestens Bestell-ID, Status und Provision (siehe Tabelle). Felder ohne passenden Platzhalter bleiben leer. Speichern." },
+  { title: "Adresse kopieren", text: "Klick auf „Adresse kopieren“. Die Adresse enthält schon die fünf Felder, die WattFox füllen soll." },
+  { title: "Ziel-Konfiguration anlegen", text: "Im WattFox-Partnerportal: Integrationen → Webhooks → Reiter „Ziel-Konfigurationen“ → „+“. Name zum Beispiel „Tanesco Leads“, Connector type „GET“, bei „Tracking-URL“ die Adresse einfügen. Unter „Parameter“ stehen dann die fünf Felder." },
+  { title: "Werte auswählen", text: "Wähl bei jedem Feld rechts den passenden Wert aus der Liste: bestell_id → „Order ID“, status → „Conversion status“, provision → „Commission amount“, zeitpunkt → „Timestamp“, grund → „Note“ (siehe Tabelle). Speichern." },
   { title: "Regel anlegen", text: "Reiter „Regeln“ → „Regel anlegen“: Name zum Beispiel „Tanesco Leads“, Ziel-Konfiguration „Tanesco Leads“, Ersetzungen leer lassen, Zustellungsart „Serverseite“, Werbefläche und Advertiser „Alle“. Speichern und einschalten." },
   { title: "Prüfen", text: "Sobald sich bei einer Bestellung etwas ändert, ruft WattFox die Adresse auf. Bei WattFox unter „Logs“ steht dann „200 OK“ – und hier erscheint die Rückmeldung in der Liste." },
 ];
@@ -53,7 +57,7 @@ export const WATTFOX_STATUS_LEGEND: Array<{ from: string; kind: WattfoxKind }> =
   { from: "Abgelehnt oder Storniert", kind: "cancelled" },
 ];
 
-/** Adresse für WattFox mit den leeren Feldern – WattFox erkennt sie beim Einfügen in „Ziel-URL“. */
+/** Adresse für WattFox mit den leeren Feldern – WattFox zeigt sie beim Einfügen in „Tracking-URL“ unter „Parameter“. */
 export function wattfoxWebhookAddress(trackingUrl: string): string {
   const base = trackingUrl.trim(); if (!base) return "";
   return `${base}${base.includes("?") ? "&" : "?"}${WATTFOX_WEBHOOK_FIELDS.map((field) => `${field.key}=`).join("&")}`;
@@ -82,7 +86,7 @@ export function cleanCallbackParams(params: Record<string, unknown>): Record<str
   const out: Record<string, string> = {};
   for (const [rawKey, value] of Object.entries(params ?? {})) {
     if (Object.keys(out).length >= 40) break;
-    const key = rawKey.trim().slice(0, 60); if (!key || /token|secret|passw|api_?key|authorization/i.test(key)) continue;
+    const key = rawKey.trim().slice(0, 60); if (!key || /token|secret|passw|api_?key|authorization|signature|^(key|auth|sig|pwd)$/i.test(key)) continue; // v403: auch „key“ (so heißt der Schlüssel bei Leadfy)
     const text = value !== null && typeof value === "object" ? (() => { try { return JSON.stringify(value); } catch { return ""; } })() : typeof value === "string" || typeof value === "number" || typeof value === "boolean" ? String(value) : "";
     out[key] = text.slice(0, 500);
   }

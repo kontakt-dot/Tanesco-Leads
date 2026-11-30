@@ -40,7 +40,7 @@ export const providerMode = (provider: string): PartnerMode => PARTNER_PROVIDERS
 /** Wege der Rückmeldung, die sich beim Käufer einrichten lassen (seit v383, Benutzer → Käufer → Reiter „Integration“). */
 export type FeedbackKind = "wattfox" | "aroundhome" | "plattform";
 export const FEEDBACK_KINDS: Array<{ key: FeedbackKind; title: string; text: string; action: string; next: string }> = [
-  { key: "wattfox", title: "WattFox", text: "WattFox ruft unsere Adresse auf, sobald sich bei einem Lead etwas ändert.", action: "Adresse für WattFox erzeugen", next: "Du bekommst eine Adresse, die du im WattFox-Partnerportal unter Integrationen → Webhooks als Ziel-URL einträgst – die Schritte stehen im Dashboard unter „Plattformen“ auf der Karte von WattFox." },
+  { key: "wattfox", title: "WattFox", text: "WattFox ruft unsere Adresse auf, sobald sich bei einem Lead etwas ändert.", action: "Adresse für WattFox erzeugen", next: "Du bekommst eine Adresse, die du im WattFox-Partnerportal unter Integrationen → Webhooks als Tracking-URL einer Ziel-Konfiguration einträgst – die Schritte stehen im Dashboard unter „Plattformen“ auf der Karte von WattFox." },
   { key: "aroundhome", title: "Aroundhome", text: "Wir rufen den Stand der Leads bei Aroundhome ab – alle 15 Minuten.", action: "Zugang speichern", next: "Danach gleicht die Software von selbst ab." },
   { key: "plattform", title: "Leadnodes, Enpal oder GoHighLevel", text: "Der Zugang wird hinterlegt. Die Rückmeldung selbst folgt, sobald die Anbindung fertig ist.", action: "Zugang speichern", next: "Bis dahin zeigt die Statistik geliefert, abgelehnt und angenommen." },
 ];
