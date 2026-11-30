@@ -92,7 +92,9 @@ describe("Version 373", () => {
     // seit v406: „Direkt bei Aroundhome eingeliefert“ mit denselben Wörtern wie die Karte – Offen, Anerkannt, Storniert, Provision; die Zahl steht am Bereich
     const direct = fold(root.querySelectorAll(".pr-card")[1], "Direkt bei Aroundhome eingeliefert"); const d = cards[1].direct!; expect(direct.querySelector("summary em")!.textContent).toBe(String(cards[1].unmatched));
     expect(Array.from(direct.querySelectorAll(".pr-tile")).map((node) => [node.querySelector("span")!.textContent, node.querySelector("strong")!.textContent])).toEqual([["Offen", String(d.open)], ["Anerkannt", String(d.qualified)], ["Storniert", String(d.cancelled)], ["Provision", euro(d.commission)]]);
-    expect(d.open + d.qualified + d.cancelled).toBe(d.total); expect(Array.from(direct.querySelectorAll("thead th")).map((node) => node.textContent).slice(0, 5)).toEqual(["Vertriebler", "Eingeliefert", "Offen", "Anerkannt", "Storniert"]);
-    expect(Array.from(direct.querySelectorAll("caption")).map((node) => node.textContent)).toEqual(["Nach Vertriebler (Sub-ID)", "Nach Tag"]);
+    const bySub = Array.from(direct.querySelectorAll("table")).find((table) => table.querySelector("caption")?.textContent === "Nach Vertriebler (Sub-ID)")!;
+    expect(d.open + d.qualified + d.cancelled).toBe(d.total); expect(Array.from(bySub.querySelectorAll("thead th")).map((node) => node.textContent).slice(0, 5)).toEqual(["Vertriebler", "Eingeliefert", "Offen", "Anerkannt", "Storniert"]);
+    // seit v408 davor die Stornogründe und die Sparten des Partners (sofern er sie meldet)
+    expect(Array.from(direct.querySelectorAll("caption")).map((node) => node.textContent)).toEqual([...(d.reasons.length ? ["Stornogründe"] : []), ...(d.categories.some((row) => row.name !== "ohne Angabe") ? ["Nach Sparte bei Aroundhome"] : []), "Nach Vertriebler (Sub-ID)", "Nach Tag"]);
   }, 40_000);
 });

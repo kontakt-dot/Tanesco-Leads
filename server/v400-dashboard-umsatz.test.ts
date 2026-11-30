@@ -58,7 +58,7 @@ describe("Version 400 – Umsatz aus Firmenkunden und aus Plattformen", () => {
       row(206, "abgelehnt", 40, 12, 1, "Firma Nord", 3), row(207, "angenommen", 40, 2, 1, "Firma Nord", 3),
     ];
     const money = computePlatformMoney({ accounts, deliveries, transactions, ...range });
-    expect(computeRevenueSplit(rows, money, range)).toEqual({ companies: 70, companyLeads: 3, byCompany: [{ name: "Firma Nord", revenue: 70, leads: 3 }], platforms: 235.5, platformConfirmedLeads: 3, platformOpen: 0, platformOpenLeads: 1, platformDelivered: 2, byPlatform: money.byPlatform, platformByBuyer: [{ name: "Aroundhome GmbH", leads: 1 }, { name: "wattfox käufer", leads: 1 }], bothLeads: 0, total: 305.5 }); // seit v405 mit den Plattform-Käufern und „an beide“
+    expect(computeRevenueSplit(rows, money, range)).toEqual({ companies: 70, companyLeads: 3, byCompany: [{ name: "Firma Nord", revenue: 70, leads: 3 }], platforms: 235.5, platformConfirmedLeads: 3, platformOpen: 0, platformOpenLeads: 1, platformDelivered: 2, byPlatform: money.byPlatform, platformByBuyer: [{ name: "Aroundhome GmbH", leads: 1 }, { name: "wattfox käufer", leads: 1 }], bothLeads: 0, companyByCategory: [{ categoryId: 1, leads: 2 }, { categoryId: 2, leads: 1 }], platformByCategory: [{ categoryId: 1, leads: 2 }], total: 305.5 }); // seit v405 mit den Plattform-Käufern und „an beide“, seit v408 mit den Sparten je Seite
     expect(computeRevenueSplit(rows, money, { ...range, categoryIds: [1] })).toMatchObject({ companies: 40, companyLeads: 2, platformDelivered: 2 });
     // ohne Plattformen ist jeder Käufer ein Firmenkunde – zusammen genau die alten „Umsatz Leads“
     const none = computePlatformMoney({ accounts: [], deliveries: [], transactions: [], ...range });
@@ -72,7 +72,7 @@ describe("Version 400 – Umsatz aus Firmenkunden und aus Plattformen", () => {
     // Dashboard: zwei Kacheln mit Erklärung statt „Umsatz Leads“
     const dashboard = read("../client/src/components/LiveDashboard.tsx");
     expect(dashboard).toContain('label="Umsatz aus Firmenkunden" hint={REVENUE_HINTS.companies}'); expect(dashboard).toContain('label="Umsatz aus Plattformen" hint={REVENUE_HINTS.platforms}');
-    expect(dashboard).toContain('<div className="db-plats db-firms" role="list" aria-label="Umsatz je Firmenkunde">{firms.slice(0, 3).map('); expect(dashboard).not.toContain('label="Vorab abgelehnt"'); // „Vorab abgelehnt“ steht nur noch in der Bestellverteilung
+    expect(dashboard).toContain('<MoneyRows rows={companyRows} label="Umsatz je Firmenkunde" />'); // seit v408 jeder Firmenkunde als eigene Zeile (vorher drei Schilder) expect(dashboard).not.toContain('label="Vorab abgelehnt"'); // „Vorab abgelehnt“ steht nur noch in der Bestellverteilung
     expect(dashboard).not.toContain('label="Umsatz Leads"'); expect(dashboard).toContain("const revenue = trpc.leadops.revenueSplit.useQuery(input, { retry: false, enabled: range.valid });");
     expect(read("../client/src/bausteine.css")).toContain("/* Kacheln: Ausgelieferte Leads, Umsatz aus Firmenkunden, Umsatz aus Plattformen („Vorab abgelehnt“ steht seit v400 nur noch in der Bestellverteilung) */\n.db-rail{grid-template-columns:1.3fr repeat(2,minmax(0,1fr))}");
   });

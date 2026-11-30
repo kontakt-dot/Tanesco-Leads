@@ -124,7 +124,7 @@ describe("Version 383 – Rückmeldung beim Käufer", () => {
     expect(kinds(root).map((item) => item.className.includes("is-on"))).toEqual([true, false, false]); expect(setup(root).querySelector(".bf-kinds em")).toBeNull(); expect(button(setup(root), "Adresse für WattFox erzeugen")).toBeTruthy();
     expect(setup(root).querySelector(".bf-fields")).toBeNull(); expect(setup(root).querySelector(".bf-existing")).toBeNull(); expect(feedback(root).querySelector(".bf-more")).toBeNull();
     // der Weg wechselt die Felder und den Knopf
-    await click(kinds(root)[1].querySelector("input"), 300); expect(texts(setup(root), ".bf-fields .rd-field > span")).toEqual(["Publisher-ID", "Zugangstoken", "Export-Link (so, wie Aroundhome ihn mit dir geteilt hat)"]); expect(button(setup(root), "Zugang speichern")).toBeTruthy();
+    await click(kinds(root)[1].querySelector("input"), 300); expect(texts(setup(root), ".bf-fields .rd-field > span")).toEqual(["Publisher-ID", "Zugangstoken oder Link aus der Daten-API"]); // seit v408 wie im Partnerbereich von Aroundhome expect(button(setup(root), "Zugang speichern")).toBeTruthy();
     await click(kinds(root)[2].querySelector("input"), 300); expect(texts(setup(root), ".bf-fields .rd-field > span")).toEqual(["Plattform", "Zugangsschlüssel (Token)"]); expect(texts(setup(root), ".bf-fields option")).toEqual(["Leadnodes", "Enpal", "GoHighLevel"]);
   }, 40_000);
 
@@ -170,17 +170,19 @@ describe("Version 383 – Rückmeldung beim Käufer", () => {
 
   it("Aroundhome: Zugang eintragen, später ändern und abgleichen – der Zugangstoken erscheint nur gekürzt", async () => {
     const who = buyer(); const root = await open(`page=Benutzer&member=${who.membershipId}&tab=tools`); await until(() => Boolean(setup(root)));
-    await click(kinds(root)[1].querySelector("input"), 300); await submit(setup(root), 500); expect(said("Bitte den Export-Link eintragen – oder Publisher-ID und Zugangstoken.")).toBe(true); expect(accountsOf(who.userId)).toHaveLength(0);
-    const inputs = () => Array.from(setup(root).querySelectorAll<HTMLInputElement>(".bf-fields input")); await type(inputs()[0], "pub-4711"); await type(inputs()[1], "geheimer-zugang-9876"); await type(inputs()[2], "https://export.aroundhome.example/abc");
+    await click(kinds(root)[1].querySelector("input"), 300); await submit(setup(root), 500); expect(said("Bitte Publisher-ID und Zugangstoken eintragen – oder den Link aus der Daten-API von Aroundhome einfügen.")).toBe(true); expect(accountsOf(who.userId)).toHaveLength(0);
+    // seit v408 wie im Partnerbereich von Aroundhome: Publisher-ID und Zugangstoken (aus „Daten-API“) – ein Feld für Token oder Link
+    const inputs = () => Array.from(setup(root).querySelectorAll<HTMLInputElement>(".bf-fields input")); expect(inputs()).toHaveLength(2); await type(inputs()[0], "4711"); await type(inputs()[1], "geheimer-zugang-9876");
     await submit(setup(root), 1200); await until(() => accountsOf(who.userId).length === 1 && Boolean(account(root)));
-    expect(accountsOf(who.userId)[0]).toMatchObject({ provider: "aroundhome", label: "Aroundhome", buyerUserId: who.userId, publisherId: "pub-4711", accessToken: "geheimer-zugang-9876", exportUrl: "https://export.aroundhome.example/abc", enabled: true });
-    const fields = () => Array.from(account(root).querySelectorAll<HTMLInputElement>(".bf-fields input")); expect(fields().map((node) => node.value)).toEqual(["pub-4711", "••••••••9876", "https://export.aroundhome.example/abc"]); expect(account(root).textContent).not.toContain("geheimer-zugang");
+    expect(accountsOf(who.userId)[0]).toMatchObject({ provider: "aroundhome", label: "Aroundhome", buyerUserId: who.userId, publisherId: "4711", accessToken: "geheimer-zugang-9876", exportUrl: "", enabled: true });
+    const fields = () => Array.from(account(root).querySelectorAll<HTMLInputElement>(".bf-fields input")); expect(fields().map((node) => node.value)).toEqual(["4711", ""]); expect(account(root).textContent).not.toContain("geheimer-zugang");
+    expect(account(root).querySelector(".bf-fields label.bf-wide small")!.textContent).toBe("Hinterlegt: ••••••••9876. Feld leer lassen, um es unverändert zu behalten."); expect(fields()[1].placeholder).toBe("Unverändert lassen");
     expect(account(root).querySelector("header small")!.textContent).toContain("alle 15 Minuten"); expect(account(root).querySelector(".bf-sync small")!.textContent).toBe("Noch kein Abgleich."); expect(button(account(root), "Zugang speichern")!.disabled).toBe(true);
     // abgleichen (in der Vorschau nachgestellt)
     await click(button(account(root), "Jetzt abgleichen"), 1200); await until(() => Boolean(accountsOf(who.userId)[0].lastSyncAt)); expect(account(root).querySelector(".bf-sync small")!.textContent).toMatch(/^Zuletzt abgeglichen am \d{2}\.\d{2}\.\d{4}/);
-    // Publisher-ID ändern: der gekürzte Token bleibt der gespeicherte
-    await type(fields()[0], "pub-4712"); expect(button(account(root), "Zugang speichern")!.disabled).toBe(false); expect(button(account(root), "Jetzt abgleichen")!.disabled).toBe(true); // erst speichern
-    await submit(account(root).querySelector("form.bf-fields"), 1200); await until(() => accountsOf(who.userId)[0].publisherId === "pub-4712"); expect(accountsOf(who.userId)[0]).toMatchObject({ publisherId: "pub-4712", accessToken: "geheimer-zugang-9876" });
+    // Publisher-ID ändern: der hinterlegte Token bleibt
+    await type(fields()[0], "4712"); expect(button(account(root), "Zugang speichern")!.disabled).toBe(false); expect(button(account(root), "Jetzt abgleichen")!.disabled).toBe(true); // erst speichern
+    await submit(account(root).querySelector("form.bf-fields"), 1200); await until(() => accountsOf(who.userId)[0].publisherId === "4712"); expect(accountsOf(who.userId)[0]).toMatchObject({ publisherId: "4712", accessToken: "geheimer-zugang-9876" });
     const mine = (await cardsNow()).find((item) => item.account.buyerUserId === who.userId)!; expect(mine.account).toMatchObject({ provider: "aroundhome", mode: "pull", hasAccess: true }); expect(mine.title).toBe("Aroundhome");
   }, 60_000);
 

@@ -38,18 +38,20 @@ describe("Version 405 – „Ausgelieferte Leads“ an Firmenkunden und an Platt
     const parts = Array.from(tile.querySelectorAll<HTMLElement>(".db-split .db-split-part"));
     expect(parts.map((part) => clean(part.querySelector(".db-split-label")?.textContent))).toEqual(["an Firmenkunden", "an Plattformen"]);
     expect(parts.map((part) => clean(part.querySelector("b")?.textContent))).toEqual([split.companyLeads, split.platformDelivered].map((value: number) => value.toLocaleString("de-DE")));
-    // darunter der stärkste Käufer je Seite, der Rest als „+ n weitere“; beim Drüberfahren alle mit ihrer Zahl
+    // darunter in Worten, an wen (seit v408 – bis v407 stand dort „Name Zahl“): bei einem Käufer sein Name, sonst die Zahl der Käufer und der stärkste; beim Drüberfahren alle mit ihrer Zahl
+    const toWhom = (rows: Array<{ name: string; leads: number }>, many: string) => rows.length === 1 ? `an ${rows[0].name}` : `an ${rows.length.toLocaleString("de-DE")} ${many} · ${rows[0].leads.toLocaleString("de-DE")} davon an ${rows[0].name}`;
     const firms = (split.byCompany as Array<{ name: string; leads: number }>).filter((row) => row.leads > 0).sort((a, b) => b.leads - a.leads || a.name.localeCompare(b.name, "de"));
-    expect(clean(parts[0].querySelector("small")?.textContent)).toBe(`${firms[0].name} ${firms[0].leads}${firms.length > 1 ? ` · + ${firms.length - 1} weitere` : ""}`);
-    for (const firm of firms) expect(parts[0].title).toContain(firm.name);
-    const platforms = split.platformByBuyer as Array<{ name: string; leads: number }>; expect(clean(parts[1].querySelector("small")?.textContent)).toBe(`${platforms[0].name} ${platforms[0].leads}${platforms.length > 1 ? ` · + ${platforms.length - 1} weitere` : ""}`);
-    expect(parts[1].title).toBe(`An Plattformen: ${platforms.map((row) => `${row.name} ${row.leads} ${row.leads === 1 ? "Lead" : "Leads"}`).join(" · ")}`);
+    expect(clean(parts[0].querySelector(".db-split-who")?.textContent)).toBe(toWhom(firms, "Firmenkunden"));
+    for (const firm of firms) expect(parts[0].title).toContain(`${firm.name}: ${firm.leads} ${firm.leads === 1 ? "Lead" : "Leads"}`);
+    const platforms = split.platformByBuyer as Array<{ name: string; leads: number }>; expect(clean(parts[1].querySelector(".db-split-who")?.textContent)).toBe(toWhom(platforms, "Plattformen"));
+    expect(parts[1].title).toBe(`An Plattformen: ${platforms.map((row) => `${row.name}: ${row.leads} ${row.leads === 1 ? "Lead" : "Leads"}`).join(" · ")}`);
     expect(parts.map((part) => part.getAttribute("aria-label"))).toEqual([`An Firmenkunden: ${split.companyLeads} ${split.companyLeads === 1 ? "Lead" : "Leads"}`, `An Plattformen: ${split.platformDelivered} ${split.platformDelivered === 1 ? "Lead" : "Leads"}`]);
     // der Balken: Anteile wie die Zahlen
     const bars = Array.from(tile.querySelectorAll<HTMLElement>(".db-split-bar i")); const sum = split.companyLeads + split.platformDelivered;
     expect(bars.map((bar) => bar.className)).toEqual(["is-firms", "is-platforms"]); expect(parseFloat(bars[0].style.width)).toBeCloseTo((split.companyLeads / sum) * 100, 3);
-    // die Kategorien stehen weiter darunter; die Aufteilung kommt davor
-    expect(tile.querySelector(".db-split")!.compareDocumentPosition(tile.querySelector(".db-cats")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // seit v408: der Balken steht über den beiden Hälften; in jeder Hälfte nach „an wen“ ihre Sparten
+    expect(tile.querySelector(".db-split")!.firstElementChild!.className).toBe("db-split-bar");
+    for (const part of parts) expect(part.querySelector(".db-split-who")!.compareDocumentPosition(part.querySelector(".db-split-cats")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // ⓘ erklärt die Kachel
     await act(async () => { fireEvent.click(tile.querySelector(".info-tip-trigger")!); }); await settle(300);
     const popover = document.querySelector<HTMLElement>('[data-slot="popover-content"].info-tip'); expect(clean(popover?.querySelector("strong")?.textContent)).toBe("Ausgelieferte Leads"); expect(clean(popover?.querySelector("span")?.textContent)).toBe(REVENUE_HINTS.delivered);

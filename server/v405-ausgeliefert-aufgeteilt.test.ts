@@ -42,7 +42,7 @@ describe("Version 405 – „Ausgelieferte Leads“: an Firmenkunden und an Plat
     const dashboard = readFileSync(new URL("../client/src/components/LiveDashboard.tsx", import.meta.url), "utf8");
     expect(dashboard).toContain("const shippedTo = split && delivered ? { firms: split.companyLeads, platforms: split.platformDelivered, both: split.bothLeads ?? 0,");
     expect(dashboard).toContain('<span className="db-split-label"><Building2 aria-hidden="true" />an Firmenkunden</span>'); expect(dashboard).toContain('<span className="db-split-label"><Handshake aria-hidden="true" />an Plattformen</span>');
-    expect(dashboard).toContain('label="Ausgelieferte Leads" hint={REVENUE_HINTS.delivered} foot={<>{deliveredSplit}{deliveredFoot}</>}');
+    expect(dashboard).toContain('label="Ausgelieferte Leads" hint={REVENUE_HINTS.delivered} foot={deliveredSplit}'); // seit v408 ohne die Sparten-Liste für alle – die stehen je Seite
     expect(dashboard).toContain("gingen an beide – sie stehen auf beiden Seiten.");
     const css = readFileSync(new URL("../client/src/bausteine.css", import.meta.url), "utf8"); const block = css.slice(css.indexOf("Version 405"));
     expect(block).toContain(".db-split-bar i.is-firms{background:var(--lt-accent)}"); expect(block).not.toMatch(/pink|rosa|#ec4899|#f9a8d4/i);

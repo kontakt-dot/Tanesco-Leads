@@ -4910,3 +4910,24 @@ html.dark .db-seg-badge,html.dark .cms-badge{background:rgba(130,120,255,.16);co
 .pr-quota-cats{display:grid;gap:5px;font-size:12px;font-weight:600;color:var(--lt-ink-2)}
 .pr-quota-cats .cms-trigger{height:40px;min-width:200px}
 @media (max-width:640px){.pr-quota-sparten{margin-left:0}.pr-quota-cats,.pr-quota-cats .cms,.pr-quota-cats .cms-trigger{width:100%;max-width:none}.pr-quota-add{justify-self:stretch;justify-content:center}}
+
+/* ─────────────────────────── Version 408 ───────────────────────────
+   Dashboard: eine vierte Spalte „Gesamtumsatz“. Unter jedem Umsatz stehen die Firmenkunden bzw. Plattformen einzeln untereinander –
+   Name links, Leads klein daneben, Betrag rechts; die Zahl oben ist ihre Summe. In „Ausgelieferte Leads“ steht der Balken jetzt über
+   den beiden Hälften, darunter je Seite in Worten, an wen, und die Sparten. Nur Tokens: hell Tanesco-Rot, dunkel Lila über --lt-accent. */
+.db-rail{grid-template-columns:1.5fr repeat(3,minmax(0,1fr))}
+.db-rows{display:grid;gap:0;margin:4px 0 0;padding:0;list-style:none;border-top:1px solid var(--lt-line)}
+.db-rows li{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"name amount" "meta amount";column-gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid color-mix(in srgb,var(--lt-line) 70%,transparent);cursor:default}
+.db-rows li:last-child{border-bottom:0}
+.db-rows .db-row-name{grid-area:name;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;font-weight:650;color:var(--lt-ink)}
+.db-rows small{grid-area:meta;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;color:var(--lt-muted)}
+.db-rows b{grid-area:amount;font-size:13px;font-weight:760;font-variant-numeric:tabular-nums;color:var(--lt-good);white-space:nowrap}
+.db-rows li.is-more .db-row-name{font-weight:600;color:var(--lt-ink-2)}
+.db-split .db-split-bar{margin-bottom:2px}
+.db-split-who{white-space:normal!important;overflow:visible!important;line-height:1.35}
+.db-split-part{align-content:start}
+.db-split-cats{margin-top:5px;gap:5px}
+.db-split-cats .dash-pill{font-size:11px}
+.db-split-part .db-split-cats .dash-pill b{margin-left:5px;font-size:inherit;font-weight:800;line-height:inherit;letter-spacing:0}
+@media (max-width:1300px){.db-rail{grid-template-columns:repeat(3,minmax(0,1fr))}.db-rail .db-stat:first-child{grid-column:1/-1;border-bottom:1px solid var(--lt-line)}.db-rail .db-stat:nth-child(2){border-left:0}.db-rail .db-stat:nth-child(3),.db-rail .db-stat:nth-child(4){border-left:1px solid var(--lt-line)}}
+@media (max-width:760px){.db-rail{grid-template-columns:minmax(0,1fr)}.db-rail .db-stat:first-child{border-bottom:0}.db-rail .db-stat+.db-stat{border-left:0!important;border-top:1px solid var(--lt-line)}}

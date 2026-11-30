@@ -84,7 +84,7 @@ describe("Version 399", () => {
     expect(computeDeliveredByCategory(deliveries)).toEqual(expect.arrayContaining([{ categoryId: 3, delivered: 1, revenue: 40 }])); expect(computeDeliveredByCategory([])).toEqual([]);
     // Server und Vorschau liefern die Liste mit, das Dashboard zeigt sie unter „Ausgelieferte Leads“
     expect(read("./routers.ts")).toContain("deliveredByCategory: computeDeliveredByCategory(deliveryRows, input)");
-    const dashboard = read("../client/src/components/LiveDashboard.tsx"); expect(dashboard).toContain('label="Ausgelieferte Leads" hint={REVENUE_HINTS.delivered} foot={<>{deliveredSplit}{deliveredFoot}</>}') /* seit v405 mit Aufteilung an Firmenkunden/Plattformen */; expect(dashboard).toContain('aria-label="Ausgeliefert je Lead-Kategorie"');
+    const dashboard = read("../client/src/components/LiveDashboard.tsx"); expect(dashboard).toContain('label="Ausgelieferte Leads" hint={REVENUE_HINTS.delivered} foot={deliveredSplit}') /* seit v408 stehen die Sparten je Seite (an Firmenkunden, an Plattformen) */; expect(dashboard).toContain('catPills(sideCats(split?.companyByCategory), "An Firmenkunden je Sparte")');
   });
 
   it("Bestellverteilung: Gepusht, vorab abgelehnt, angenommen, Reklamationen (davon ältere), übrig nach Reklamationen, Stornorate, Annahmerate und Umsatz – je Zeile und als Summe", () => {

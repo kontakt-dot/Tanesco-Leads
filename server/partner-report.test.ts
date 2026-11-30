@@ -104,7 +104,8 @@ describe("Statistik Integrationen – Transaktionen aus dem Abgleich lesen", () 
       { uuid: "T-3", status: "open", commission: "1.234,50" },
     ] }));
     expect(rows.map((row) => [row.reference, transactionStatus(row), row.commission])).toEqual([["T-1", "confirmed", 93.06], ["T-2", "cancelled", 0], ["T-3", "open", 1234.5]]);
-    expect(rows[0]).toMatchObject({ leadPublicId: "L-100", campaignId: "20418", campaignName: "Solar Herbst", category: "solaranlagen", subId: "rep-3", paidAt: "2026-11-20T08:00:00Z" }); expect(rows[1].reason).toBe("Falsche Kontaktdaten");
+    // seit v408: Zeitpunkte einheitlich als ISO-Text, die Sparte mit großem Anfangsbuchstaben (wie „Alarmanlagen“ aus der Daten-API von Aroundhome)
+    expect(rows[0]).toMatchObject({ leadPublicId: "L-100", campaignId: "20418", campaignName: "Solar Herbst", category: "Solaranlagen", subId: "rep-3", date: "2026-11-11T09:00:00.000Z", paidAt: "2026-11-20T08:00:00.000Z" }); expect(rows[1].reason).toBe("Falsche Kontaktdaten");
     expect(transactionStatus({ status: "ausgezahlt", paidAt: "" })).toBe("confirmed"); expect(transactionStatus({ status: "pending", paidAt: "2026-11-20" })).toBe("confirmed"); expect(transactionStatus({ status: "in Prüfung", paidAt: "" })).toBe("open");
   });
 });

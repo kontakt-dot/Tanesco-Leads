@@ -27,7 +27,7 @@ export const REPORT_BASES: Array<{ key: ReportBasis; label: string; note: string
 export type PartnerMode = "pull" | "push" | "none";
 export type PartnerProvider = "aroundhome" | "wattfox" | "leadnodes" | "enpal" | "gohighlevel" | "api";
 export const PARTNER_PROVIDERS: Array<{ key: PartnerProvider; name: string; mode: PartnerMode; about: string }> = [
-  { key: "aroundhome", name: "Aroundhome", mode: "pull", about: "Wir rufen den Transaktions-Export aus dem Partnerprogramm ab (Publisher-ID und Access-Token oder der komplette Export-Link)." },
+  { key: "aroundhome", name: "Aroundhome", mode: "pull", about: "Wir rufen die Transaktionen aus dem Partnerbereich von Aroundhome ab (Daten-API: Publisher-ID und Zugangstoken – oder der Link aus der Daten-API)." },
   { key: "wattfox", name: "WattFox", mode: "push", about: "WattFox ruft bei jeder Statusänderung unsere Adresse auf (Webhook im WattFox-Partnerportal). Es gibt nichts abzurufen." },
   { key: "leadnodes", name: "Leadnodes", mode: "none", about: "Abruf per API-Token des Leadnodes-Kontos – die Anbindung folgt, sobald die Beschreibung der Schnittstelle vorliegt." },
   { key: "enpal", name: "Enpal", mode: "none", about: "Die Anbindung folgt, sobald Enpal einen Zugang zum Partner-Portal bereitstellt." },
@@ -42,7 +42,7 @@ export const providerMode = (provider: string): PartnerMode => PARTNER_PROVIDERS
 export type FeedbackKind = "wattfox" | "aroundhome" | "plattform";
 export const FEEDBACK_KINDS: Array<{ key: FeedbackKind; title: string; text: string; action: string; next: string }> = [
   { key: "wattfox", title: "WattFox", text: "WattFox ruft unsere Adresse auf, sobald sich bei einem Lead etwas ändert.", action: "Adresse für WattFox erzeugen", next: "Du bekommst eine Adresse, die du im WattFox-Partnerportal unter Integrationen → Webhooks als Tracking-URL einer Ziel-Konfiguration einträgst – die Schritte stehen im Dashboard unter „Plattformen“ auf der Karte von WattFox." },
-  { key: "aroundhome", title: "Aroundhome", text: "Wir rufen den Stand der Leads bei Aroundhome ab – alle 15 Minuten.", action: "Zugang speichern", next: "Danach gleicht die Software von selbst ab." },
+  { key: "aroundhome", title: "Aroundhome", text: "Wir rufen den Stand der Leads bei Aroundhome ab – alle 15 Minuten.", action: "Zugang speichern", next: "Danach gleicht die Software von selbst ab – alle 15 Minuten, die letzten 180 Tage." },
   { key: "plattform", title: "Leadnodes, Enpal oder GoHighLevel", text: "Der Zugang wird hinterlegt. Die Rückmeldung selbst folgt, sobald die Anbindung fertig ist.", action: "Zugang speichern", next: "Bis dahin zeigt die Statistik geliefert, abgelehnt und angenommen." },
 ];
 /** Der Weg der Rückmeldung zu einem Partner – „Eigene Schnittstelle“ und Unbekanntes haben keinen. */
@@ -90,6 +90,10 @@ export type ReportDirect = {
   total: number; qualified: number; cancelled: number; open: number; commission: number;
   bySub: Array<{ subId: string; total: number; qualified: number; cancelled: number; open: number }>;
   byDay: Array<{ day: string; total: number; open: number; confirmed: number; cancelled: number; paid: number; commission: number }>;
+  /** v408: warum der Partner diese Kontakte storniert hat (bei Aroundhome aus der Daten-API) – der häufigste Grund zuerst */
+  reasons: Array<{ reason: string; count: number }>;
+  /** v408: wie der Partner sie einordnet (bei Aroundhome der „Trigger“, z. B. Alarmanlagen) – die meisten zuerst */
+  categories: Array<{ name: string; total: number; open: number; confirmed: number; cancelled: number; commission: number }>;
 };
 export type ReportCard = {
   account: ReportAccount; title: string; counts: ReportCounts;
@@ -322,8 +326,9 @@ export function buildPartnerReport(input: { accounts: ReportAccount[]; deliverie
       if (tx.status === "cancelled") { const reason = tx.cancelReason?.trim() || "ohne Angabe"; reasons.set(reason, (reasons.get(reason) ?? 0) + 1); }
     }
     // Transaktionen ohne Zustellung: Sie zählen in keinem Zähler; ihre Provision steckt in der Kachel Provision (mit Hinweiszeile)
-    const direct: ReportDirect = { total: 0, qualified: 0, cancelled: 0, open: 0, commission: 0, bySub: [], byDay: [] };
+    const direct: ReportDirect = { total: 0, qualified: 0, cancelled: 0, open: 0, commission: 0, bySub: [], byDay: [], reasons: [], categories: [] };
     const subs = new Map<string, ReportDirect["bySub"][number]>(); const days = new Map<string, ReportDirect["byDay"][number]>();
+    const directReasons = new Map<string, number>(); const directCategories = new Map<string, ReportDirect["categories"][number]>(); // v408
     if (!hasCategoryFilter(filter)) for (const tx of loose) {
       if (tx.accountId !== account.id) continue; const date = basisDate(tx, filter.basis); if (!inRange(date, filter)) continue;
       if (filter.basis === "processed" && tx.status === "open") continue; if (filter.basis === "paid" && tx.status !== "confirmed") continue;
@@ -332,8 +337,14 @@ export function buildPartnerReport(input: { accounts: ReportAccount[]; deliverie
       if (tx.subId?.trim()) { const sub = subs.get(tx.subId.trim()) ?? { subId: tx.subId.trim(), total: 0, qualified: 0, cancelled: 0, open: 0 }; sub.total += 1; if (tx.status === "confirmed") sub.qualified += 1; else if (tx.status === "cancelled") sub.cancelled += 1; else sub.open += 1; subs.set(sub.subId, sub); }
       const dayKey = berlinDay(date!); const day = days.get(dayKey) ?? { day: dayKey, total: 0, open: 0, confirmed: 0, cancelled: 0, paid: 0, commission: 0 };
       day.total += 1; if (tx.status === "open") day.open += 1; else if (tx.status === "cancelled") day.cancelled += 1; else { if (paid) day.paid += 1; else day.confirmed += 1; day.commission += tx.commission; } days.set(dayKey, day);
+      // v408: Stornogründe und Sparten des Partners auch für Kontakte, die nicht über uns liefen
+      if (tx.status === "cancelled") { const reason = tx.cancelReason?.trim() || "ohne Angabe"; directReasons.set(reason, (directReasons.get(reason) ?? 0) + 1); }
+      const sparte = tx.partnerCategory?.trim() || "ohne Angabe"; const kind = directCategories.get(sparte) ?? { name: sparte, total: 0, open: 0, confirmed: 0, cancelled: 0, commission: 0 };
+      kind.total += 1; if (tx.status === "open") kind.open += 1; else if (tx.status === "cancelled") kind.cancelled += 1; else { kind.confirmed += 1; kind.commission += tx.commission; } directCategories.set(sparte, kind);
     }
     direct.commission = cents(direct.commission); direct.bySub = Array.from(subs.values()).sort((a, b) => b.total - a.total || a.subId.localeCompare(b.subId, "de")); direct.byDay = Array.from(days.values()).map((day) => ({ ...day, commission: cents(day.commission) })).sort((a, b) => b.day.localeCompare(a.day));
+    direct.reasons = Array.from(directReasons, ([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason, "de"));
+    direct.categories = Array.from(directCategories.values()).map((row) => ({ ...row, commission: cents(row.commission) })).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, "de"));
     const done = finish(total); done.commission = cents(done.commission + direct.commission);
     // v407: jedes Kontingent mit seinen Sparten – das erste bleibt als `quota` (wie bis v406)
     const quotas = (account.quotas ? cleanQuotaRules(account.quotas) : readQuotaRules(account)).map((rule) => buildQuota({ accountId: account.id, amount: rule.amount, period: rule.period, categoryIds: rule.categoryIds, deliveries: input.deliveries, today })).filter((quota): quota is ReportQuota => Boolean(quota));
@@ -451,3 +462,61 @@ export function quickRange(key: QuickRange, today: string): { from: string; to: 
   }
 }
 export const activeQuickRange = (from: string, to: string, today: string): QuickRange | null => QUICK_RANGES.find((item) => { const range = quickRange(item.key, today); return range.from === from && range.to === to; })?.key ?? null;
+
+/**
+ * Aroundhome (seit v408): Der Partnerbereich von Aroundhome (aaa.aroundhome.de) läuft auf der Partnerprogramm-Software „easy Marketing“
+ * (betreut von der Agentur Artefact). Deren Daten-API liefert die Transaktionen je Publisher als CSV:
+ *   https://aaa.aroundhome.de/api/<Zugangstoken>/publisher/<Publisher-ID>/get-orders.csv
+ * Den Zugangstoken findet man im Portal unter „Daten-API“ (ganz unten); die Publisher-ID steht unten links. Der Token steckt im Link –
+ * deshalb wird ein solcher Link nie ganz angezeigt.
+ */
+export const AROUNDHOME_API_BASE = "https://aaa.aroundhome.de";
+/** So viele Tage holt der Abgleich (nach Transaktionsdatum), wenn der Link keinen eigenen Zeitraum hat – Prüfung und Auszahlung dauern Wochen. */
+export const AROUNDHOME_DAYS = 180;
+const DATEN_API = /\/api\/+([^/?#]+)\/publisher\/(\d+)(?=\/|$|\?)/i;
+/** Aus einem Link der Daten-API Zugangstoken und Publisher-ID lesen – sonst null. */
+export function readAroundhomeLink(value: string | null | undefined): { token: string; publisherId: string } | null {
+  const text = String(value ?? "").trim(); if (!/^https?:\/\//i.test(text)) return null;
+  const match = text.match(DATEN_API); if (!match) return null;
+  let token = match[1]; try { token = decodeURIComponent(token); } catch { /* so lassen */ }
+  return token && !token.includes("•") ? { token, publisherId: match[2] } : null;
+}
+/** Ein Link der Daten-API trägt den Zugangstoken – für die Anzeige gekürzt wie jeder Zugang („••••••••“ und die letzten vier Zeichen). */
+export function maskAroundhomeLink(value: string | null | undefined): string {
+  const text = String(value ?? ""); const link = readAroundhomeLink(text); if (!link) return text;
+  return text.replace(DATEN_API, (all, token: string) => all.replace(token, `••••••••${link.token.slice(-4)}`));
+}
+/**
+ * Die Adresse, die der Abgleich aufruft: der hinterlegte Link – oder aus Publisher-ID und Zugangstoken gebaut. Hat ein Link der Daten-API
+ * keinen eigenen Zeitraum, holt er die letzten AROUNDHOME_DAYS Tage nach Transaktionsdatum (Datum wie in der Daten-API: TT.MM.JJJJ).
+ */
+export function aroundhomeExportUrl(input: { exportUrl?: string | null; publisherId?: string | null; accessToken?: string | null; today?: Date }): string | null {
+  const token = String(input.accessToken ?? "").trim(); const publisher = String(input.publisherId ?? "").trim();
+  const base = String(input.exportUrl ?? "").trim() || (token && /^\d+$/.test(publisher) ? `${AROUNDHOME_API_BASE}/api/${encodeURIComponent(token)}/publisher/${publisher}/get-orders.csv` : "");
+  if (!base) return null;
+  if (!/\/get-orders\.csv(?:$|[?#])/i.test(base) || /condition(?:%5B|\[)/i.test(base)) return base;
+  const today = input.today ?? new Date(); const from = new Date(today.getTime() - AROUNDHOME_DAYS * 86_400_000);
+  const day = (date: Date) => berlinDay(date).split("-").reverse().join(".");
+  return `${base}${base.includes("?") ? "&" : "?"}condition[period][from]=${day(from)}&condition[period][to]=${day(today)}&condition[timetype]=0`;
+}
+/**
+ * Was beim Speichern eines Aroundhome-Zugangs gilt (Server und Vorschau gleich). Ein Feld „Zugangstoken oder Link“ genügt:
+ * - ein Link der Daten-API → Zugangstoken und Publisher-ID kommen aus dem Link (der Link selbst wird nicht gespeichert – der Abgleich baut ihn);
+ * - ein anderer Link (z. B. ein Export, den Aroundhome geteilt hat) → wird als Export-Link gespeichert;
+ * - ein Token → ersetzt den alten; leer oder gekürzt („••••…“) → der hinterlegte bleibt.
+ * Das Feld „Export-Link“ (älter) leer = kein Export-Link mehr.
+ */
+export function aroundhomeCredentials(input: { publisherId: string; accessToken: string; exportUrl: string }, previous: { accessToken?: string | null; exportUrl?: string | null }): { publisherId: string; accessToken: string; exportUrl: string } {
+  const typed = input.accessToken.trim(); const linkTyped = input.exportUrl.trim();
+  const isUrl = (value: string) => /^https?:\/\//i.test(value); const masked = (value: string) => value.includes("•");
+  let accessToken = String(previous.accessToken ?? ""); let exportUrl = String(previous.exportUrl ?? ""); let publisherId = input.publisherId.trim();
+  const newToken = Boolean(typed) && !masked(typed) && !isUrl(typed);
+  if (newToken) accessToken = typed;
+  const pasted = [typed, linkTyped].find((value) => isUrl(value) && !masked(value)) ?? "";
+  const link = pasted ? readAroundhomeLink(pasted) : null;
+  if (link) { accessToken = link.token; publisherId = link.publisherId; exportUrl = ""; }
+  else if (pasted) exportUrl = pasted;
+  else if (!linkTyped) exportUrl = "";
+  if (newToken && readAroundhomeLink(exportUrl)) exportUrl = ""; // ein älterer Link der Daten-API trüge noch den alten Token
+  return { publisherId, accessToken, exportUrl };
+}

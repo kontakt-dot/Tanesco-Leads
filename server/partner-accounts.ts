@@ -2,6 +2,8 @@
  * Rückmeldungen der Partner. Eingerichtet werden sie seit v383 beim Käufer (Benutzer → Käufer → Reiter „Integration“ →
  * „Rückmeldung des Käufers“); unter Einstellungen → Integrationen steht nur noch, was für alle gilt.
  *  - Aroundhome: Konten (Publisher-ID, Zugangstoken/Export-Link), Abgleich der Vorgänge, Reklamation bei Storno.
+ *    Seit v408: der Partnerbereich von Aroundhome läuft auf easy Marketing – die Daten-API (…/api/<Token>/publisher/<ID>/get-orders.csv)
+ *    wird aus Publisher-ID und Zugangstoken gebaut; ihr Format (criterion, Status 0–3, Trigger, Datum TT.MM.JJJJ) wird verstanden.
  *  - WattFox: Adresse je Konto (Webhook im WattFox-Partnerportal, seit v402 mit Feldern), eingehende Statusmeldungen → Transaktion,
  *    Storno → Reklamation nach Code-Zuordnung.
  *  - hlrlookup: Telefonnummern-Prüfung beim Import (Zugangsdaten, Verbindungstest).
@@ -14,8 +16,8 @@ import { decryptIntegrationSecret, encryptIntegrationSecret } from "./integratio
 import type { Db } from "./lead-pipeline";
 import { upsertDailyStats } from "./d2d";
 import { upsertPartnerTransaction } from "./partner-report";
-import { PARTNER_PROVIDERS, guessProvider, readQuotaRules } from "../shared/partner-report";
-import { WATTFOX_KIND, cleanCallbackParams, readWattfoxCallback, wattfoxStatusKind, wattfoxTxStatus, wattfoxWebhookAddress, type WattfoxCallback, type WattfoxKind } from "../shared/wattfox-webhook";
+import { PARTNER_PROVIDERS, aroundhomeCredentials, aroundhomeExportUrl, berlinDay, guessProvider, maskAroundhomeLink, readAroundhomeLink, readQuotaRules } from "../shared/partner-report";
+import { WATTFOX_KIND, cleanCallbackParams, parseWhen, readWattfoxCallback, wattfoxStatusKind, wattfoxTxStatus, wattfoxWebhookAddress, type WattfoxCallback, type WattfoxKind } from "../shared/wattfox-webhook";
 
 export const SECRET_MASK = "••••••••";
 type Credentials = { accessToken?: string; exportUrl?: string; apiKey?: string; apiSecret?: string };
@@ -32,7 +34,7 @@ export async function listPartnerAccounts(db: Db, tenantId: number, appUrl: stri
   const hlr = accounts.find((account) => account.provider === "hlrlookup");
   const hlrCredentials = hlr ? readCredentials(hlr) : {};
   return {
-    aroundhome: accounts.filter((account) => account.provider === "aroundhome").map((account) => { const credentials = readCredentials(account); return { id: account.id, label: account.label ?? "", publisherId: account.publisherId ?? "", accessToken: mask(credentials.accessToken), exportUrl: credentials.exportUrl ?? "", reclaimOnCancel: account.reclaimOnCancel, reclaimReasonId: account.reclaimReasonId, enabled: account.enabled, lastSyncAt: account.lastSyncAt, lastSyncSummary: account.lastSyncSummary }; }),
+    aroundhome: accounts.filter((account) => account.provider === "aroundhome").map((account) => { const credentials = readCredentials(account); return { id: account.id, label: account.label ?? "", publisherId: account.publisherId ?? "", accessToken: mask(credentials.accessToken), exportUrl: maskAroundhomeLink(credentials.exportUrl), reclaimOnCancel: account.reclaimOnCancel, reclaimReasonId: account.reclaimReasonId, enabled: account.enabled, lastSyncAt: account.lastSyncAt, lastSyncSummary: account.lastSyncSummary }; }),
     wattfox: accounts.filter((account) => account.provider === "wattfox").map((account) => ({ id: account.id, label: account.label ?? "", trackingUrl: `${appUrl.replace(/\/+$/, "")}/api/partner/wattfox/${account.trackingToken}`, reclaimOnCancel: account.reclaimOnCancel, reclaimReasonId: account.reclaimReasonId, enabled: account.enabled, lastSyncAt: account.lastSyncAt, lastSyncSummary: account.lastSyncSummary })),
     // Weitere Plattformen (Leadnodes, Enpal, GoHighLevel): Konto mit Bezeichnung und Token – der Token erscheint nur gekürzt
     platforms: accounts.filter((account) => ["leadnodes", "enpal", "gohighlevel"].includes(account.provider)).map((account) => ({ id: account.id, provider: account.provider as "leadnodes" | "enpal" | "gohighlevel", label: account.label ?? "", token: mask(readCredentials(account).accessToken), buyerUserId: account.buyerUserId, enabled: account.enabled, lastSyncAt: account.lastSyncAt, lastSyncSummary: account.lastSyncSummary })),
@@ -57,9 +59,10 @@ export async function saveAroundhomeAccount(db: Db, tenantId: number, input: { i
   const existing = input.id ? (await db.select().from(partnerAccounts).where(and(eq(partnerAccounts.id, input.id), eq(partnerAccounts.tenantId, tenantId), eq(partnerAccounts.provider, "aroundhome"))).limit(1))[0] : undefined;
   if (input.id && !existing) throw new Error("Aroundhome-Konto wurde nicht gefunden.");
   const previous = existing ? readCredentials(existing) : {};
-  const accessToken = input.accessToken.startsWith(SECRET_MASK) ? previous.accessToken ?? "" : input.accessToken.trim();
-  const credentials = encryptIntegrationSecret(JSON.stringify({ accessToken, exportUrl: input.exportUrl.trim() }));
-  const values = { tenantId, provider: "aroundhome" as const, label: input.label.trim() || "Aroundhome", publisherId: input.publisherId.trim() || null, credentialsEncrypted: credentials, reclaimOnCancel: input.reclaimOnCancel, reclaimReasonId: input.reclaimReasonId, enabled: input.enabled };
+  // v408: ein Feld „Zugangstoken oder Link“ genügt – ein Link der Daten-API bringt Token und Publisher-ID mit (siehe aroundhomeCredentials)
+  const next = aroundhomeCredentials({ publisherId: input.publisherId, accessToken: input.accessToken, exportUrl: input.exportUrl }, previous);
+  const credentials = encryptIntegrationSecret(JSON.stringify({ accessToken: next.accessToken, exportUrl: next.exportUrl }));
+  const values = { tenantId, provider: "aroundhome" as const, label: input.label.trim() || "Aroundhome", publisherId: next.publisherId || null, credentialsEncrypted: credentials, reclaimOnCancel: input.reclaimOnCancel, reclaimReasonId: input.reclaimReasonId, enabled: input.enabled };
   if (existing) { await db.update(partnerAccounts).set(values).where(eq(partnerAccounts.id, existing.id)); return { id: existing.id }; }
   if (input.buyerUserId) {
     await assertBuyer(db, tenantId, input.buyerUserId);
@@ -135,7 +138,7 @@ export async function getBuyerFeedback(db: Db, tenantId: number, membershipId: n
     buyerUserId: member.userId, buyerName: member.company ?? member.name ?? "Käufer", hasEndpoint: endpoints.length > 0,
     /** der Partner, den die Schnittstelle verrät (Vorlage oder Adresse) – als Vorschlag */
     suggested: endpoints.map(guessProvider).find((key) => key !== "api") ?? null,
-    accounts: own.filter((account) => account.provider !== "api").map((account) => { const credentials = readCredentials(account); return { id: account.id, provider: account.provider as Exclude<PartnerAccount["provider"], "hlrlookup" | "api">, label: account.label ?? "", enabled: account.enabled, reclaimOnCancel: account.reclaimOnCancel, reclaimReasonId: account.reclaimReasonId, lastSyncAt: account.lastSyncAt, lastSyncSummary: account.lastSyncSummary, quotaAmount: account.quotaAmount, quotaPeriod: account.quotaPeriod, /* v407 */ quotas: readQuotaRules(account), trackingUrl: account.provider === "wattfox" && account.trackingToken ? `${base}/api/partner/wattfox/${account.trackingToken}` : null, publisherId: account.publisherId ?? "", accessToken: mask(credentials.accessToken), exportUrl: credentials.exportUrl ?? "" }; }),
+    accounts: own.filter((account) => account.provider !== "api").map((account) => { const credentials = readCredentials(account); return { id: account.id, provider: account.provider as Exclude<PartnerAccount["provider"], "hlrlookup" | "api">, label: account.label ?? "", enabled: account.enabled, reclaimOnCancel: account.reclaimOnCancel, reclaimReasonId: account.reclaimReasonId, lastSyncAt: account.lastSyncAt, lastSyncSummary: account.lastSyncSummary, quotaAmount: account.quotaAmount, quotaPeriod: account.quotaPeriod, /* v407 */ quotas: readQuotaRules(account), trackingUrl: account.provider === "wattfox" && account.trackingToken ? `${base}/api/partner/wattfox/${account.trackingToken}` : null, publisherId: account.publisherId ?? "", accessToken: mask(credentials.accessToken), exportUrl: maskAroundhomeLink(credentials.exportUrl) }; }),
     unassigned: accounts.filter((account) => !account.buyerUserId && account.provider !== "api").map((account) => ({ id: account.id, provider: account.provider as string, label: account.label ?? "" })),
     reasons,
   };
@@ -317,12 +320,17 @@ export async function syncAroundhomeAccount(db: Db, tenantId: number, id: number
   const account = (await db.select().from(partnerAccounts).where(and(eq(partnerAccounts.id, id), eq(partnerAccounts.tenantId, tenantId), eq(partnerAccounts.provider, "aroundhome"))).limit(1))[0];
   if (!account) throw new Error("Aroundhome-Konto wurde nicht gefunden.");
   const { accessToken, exportUrl } = readCredentials(account);
-  if (!exportUrl) throw new Error("Für dieses Konto ist kein Export-Link hinterlegt.");
+  // v408: Link der Daten-API (easy Marketing) aus Publisher-ID und Zugangstoken – oder der hinterlegte Export-Link
+  const url = aroundhomeExportUrl({ exportUrl, publisherId: account.publisherId, accessToken });
+  if (!url) throw new Error("Für dieses Konto fehlen Publisher-ID und Zugangstoken – oder der Link aus der Daten-API von Aroundhome.");
   const headers: Record<string, string> = { accept: "application/json, text/csv;q=0.9, */*;q=0.8" };
-  if (accessToken) headers.authorization = `Bearer ${accessToken}`;
-  const response = await fetchImpl(exportUrl, { headers });
+  if (accessToken && !readAroundhomeLink(url)) headers.authorization = `Bearer ${accessToken}`; // bei der Daten-API steckt der Token schon im Link
+  const response = await fetchImpl(url, { headers });
   const text = await response.text();
-  if (!response.ok) { const summary = `Abruf fehlgeschlagen (HTTP ${response.status})`; await db.update(partnerAccounts).set({ lastSyncAt: new Date(), lastSyncSummary: summary }).where(eq(partnerAccounts.id, account.id)); throw new Error(summary); }
+  const failed = async (summary: string) => { await db.update(partnerAccounts).set({ lastSyncAt: new Date(), lastSyncSummary: summary }).where(eq(partnerAccounts.id, account.id)); throw new Error(summary); };
+  if (!response.ok) await failed(`Abruf fehlgeschlagen (HTTP ${response.status})`);
+  // eine Anmeldeseite statt einer Liste: Zugangstoken oder Publisher-ID stimmen nicht
+  if (/^\s*(<!doctype|<html|<\?xml|<)/i.test(text)) await failed("Aroundhome schickt eine Webseite statt der Liste – Zugangstoken oder Publisher-ID prüfen (Portal → „Daten-API“).");
   const rows = parseTransactions(text);
   let matched = 0; let cancelled = 0; let claimsCreated = 0;
   let stored = 0;
@@ -339,7 +347,8 @@ export async function syncAroundhomeAccount(db: Db, tenantId: number, id: number
     if (result.claimId) claimsCreated += 1;
   }
   // Haustür-Erfassung: Abgleich je Sub-ID und Tag (Aroundhome liefert keine Kontaktdaten)
-  const daily = rows.filter((row) => row.subId).map((row) => { const parsed = row.date ? new Date(row.date) : null; const day = parsed && !Number.isNaN(parsed.getTime()) ? parsed.toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10); const status = CANCEL_PATTERN.test(row.status) ? "cancelled" as const : QUALIFIED_PATTERN.test(row.status) ? "qualified" as const : "open" as const; return { subId: row.subId.slice(0, 64), day, status }; });
+  // v408: der Tag nach deutscher Zeit; „ausgezahlt“ zählt wie „bestätigt“ als qualifiziert
+  const daily = rows.filter((row) => row.subId).map((row) => { const day = berlinDay(row.date ? new Date(row.date) : new Date()); const kind = transactionStatus(row); const status = kind === "cancelled" ? "cancelled" as const : kind === "confirmed" ? "qualified" as const : "open" as const; return { subId: row.subId.slice(0, 64), day, status }; });
   const dailyResult = daily.length ? await upsertDailyStats(db, tenantId, account.id, daily) : { days: 0 };
   const summary = `${rows.length} Vorgänge gelesen, ${matched} zugeordnet, ${stored} neu oder geändert, ${cancelled} storniert, ${claimsCreated} Reklamationen angelegt${dailyResult.days ? `, ${dailyResult.days} Sub-ID-Tage abgeglichen` : ""}`;
   await db.update(partnerAccounts).set({ lastSyncAt: new Date(), lastSyncSummary: summary }).where(eq(partnerAccounts.id, account.id));
@@ -350,7 +359,7 @@ export async function syncAroundhomeAccount(db: Db, tenantId: number, id: number
 export async function syncAllAroundhomeAccounts(db: Db, fetchImpl: typeof fetch = fetch): Promise<{ accounts: number; failed: number }> {
   const rows = await db.select().from(partnerAccounts).where(and(eq(partnerAccounts.provider, "aroundhome"), eq(partnerAccounts.enabled, true)));
   let accounts = 0; let failed = 0;
-  for (const account of rows) { if (!readCredentials(account).exportUrl) continue; accounts += 1; await syncAroundhomeAccount(db, account.tenantId, account.id, fetchImpl).catch((error) => { failed += 1; console.error(`[Aroundhome] Abgleich Konto ${account.id}:`, error instanceof Error ? error.message : error); }); }
+  for (const account of rows) { if (!aroundhomeExportUrl({ ...readCredentials(account), publisherId: account.publisherId })) continue; accounts += 1; await syncAroundhomeAccount(db, account.tenantId, account.id, fetchImpl).catch((error) => { failed += 1; console.error(`[Aroundhome] Abgleich Konto ${account.id}:`, error instanceof Error ? error.message : error); }); }
   return { accounts, failed };
 }
 
@@ -361,18 +370,44 @@ const toDate = (value: string): Date | null => { if (!value) return null; const 
 export const transactionStatus = (row: Pick<Transaction, "status" | "paidAt">): "open" | "confirmed" | "cancelled" => (CANCEL_PATTERN.test(row.status) ? "cancelled" : QUALIFIED_PATTERN.test(row.status) || PAID_PATTERN.test(row.status) || Boolean(row.paidAt) ? "confirmed" : "open");
 
 const pick = (row: Record<string, unknown>, keys: string[]) => { for (const key of keys) { const hit = Object.keys(row).find((item) => item.toLowerCase() === key.toLowerCase()); if (hit && row[hit] !== undefined && row[hit] !== null && row[hit] !== "") return String(row[hit]); } return ""; };
+/** v408: Status der Daten-API von easy Marketing (Aroundhome) – 0 offen, 1 bestätigt, 2 storniert, 3 ausgezahlt. */
+export const EASY_STATUS: Record<string, string> = { "0": "offen", "1": "bestätigt", "2": "storniert", "3": "ausgezahlt" };
+/** v408: Zeitpunkte einheitlich (deutsche Zeit, auch TT.MM.JJJJ und „0000-00-00“ = leer) – als ISO-Text, leer wenn keiner. */
+const when = (value: string) => { const at = parseWhen(value); return at ? at.toISOString() : ""; };
+/** v408: eine CSV-Zeile mit Anführungszeichen („a;"b;c";d“) richtig teilen. */
+function splitCsvLine(line: string, delimiter: string): string[] {
+  const cells: string[] = []; let cell = ""; let quoted = false;
+  for (let index = 0; index < line.length; index += 1) {
+    const char = line[index];
+    if (quoted) { if (char === '"' && line[index + 1] === '"') { cell += '"'; index += 1; } else if (char === '"') quoted = false; else cell += char; }
+    else if (char === '"' && !cell.trim()) { quoted = true; cell = ""; }
+    else if (char === delimiter) { cells.push(cell.trim()); cell = ""; }
+    else cell += char;
+  }
+  cells.push(cell.trim()); return cells;
+}
 
-/** Liest JSON (Array oder { data: [...] }) oder CSV mit Kopfzeile; Spaltennamen werden tolerant erkannt. */
+/**
+ * Liest JSON (Array oder { data: [...] }) oder CSV mit Kopfzeile; Spaltennamen werden tolerant erkannt.
+ * Seit v408 auch die Daten-API von easy Marketing (Aroundhome): criterion (Nummer), trackingtime, processingdate, payoutdate, subid,
+ * status 0–3, reason_of_cancellation, provision, campaign_title, trigger_title (die Sparte bei Aroundhome, z. B. „alarmanlagen“).
+ */
 export function parseTransactions(text: string): Transaction[] {
   let records: Record<string, unknown>[] = [];
-  try { const parsed = JSON.parse(text); const list = Array.isArray(parsed) ? parsed : Array.isArray((parsed as { data?: unknown[] }).data) ? (parsed as { data: unknown[] }).data : Array.isArray((parsed as { transactions?: unknown[] }).transactions) ? (parsed as { transactions: unknown[] }).transactions : []; records = list.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object"); }
+  const body = text.replace(/^\uFEFF/, "");
+  try { const parsed = JSON.parse(body); const list = Array.isArray(parsed) ? parsed : Array.isArray((parsed as { data?: unknown[] }).data) ? (parsed as { data: unknown[] }).data : Array.isArray((parsed as { transactions?: unknown[] }).transactions) ? (parsed as { transactions: unknown[] }).transactions : []; records = list.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object"); }
   catch {
-    const lines = text.split(/\r?\n/).filter((line) => line.trim()); if (lines.length < 2) return [];
-    const delimiter = lines[0].includes(";") ? ";" : ","; const header = lines[0].split(delimiter).map((cell) => cell.replace(/^"|"$/g, "").trim());
-    records = lines.slice(1).map((line) => { const cells = line.split(delimiter).map((cell) => cell.replace(/^"|"$/g, "").trim()); return Object.fromEntries(header.map((key, index) => [key, cells[index] ?? ""])); });
+    const lines = body.split(/\r?\n/).filter((line) => line.trim()); if (lines.length < 2) return [];
+    const delimiter = lines[0].includes(";") ? ";" : lines[0].includes("\t") ? "\t" : ","; const header = splitCsvLine(lines[0], delimiter);
+    records = lines.slice(1).map((line) => { const cells = splitCsvLine(line, delimiter); return Object.fromEntries(header.map((key, index) => [key, cells[index] ?? ""])); });
   }
-  return records.map((row) => ({ reference: pick(row, ["uuid", "inquiry_id", "inquiryId", "vorgangsnummer", "transaction_id", "id"]), leadPublicId: pick(row, ["lead_id", "external_id", "publisher_lead_id", "reference", "external_reference"]), status: pick(row, ["status", "state", "transaction_status"]), reason: pick(row, ["cancellation_reason", "cancel_reason", "storno_grund", "reason", "reason_text", "stornogrund"]), subId: pick(row, ["sub_id", "subid", "sub-id", "publisher_sub_id", "subId", "channel", "tracking_id"]), date: pick(row, ["created_at", "createdAt", "date", "created", "timestamp", "datum", "transaction_date"]),
-    processedAt: pick(row, ["processed_at", "processedAt", "confirmed_at", "cancelled_at", "canceled_at", "updated_at", "bearbeitet_am", "status_date"]), paidAt: pick(row, ["paid_at", "paidAt", "payout_date", "payout_at", "ausgezahlt_am", "paid_date"]),
-    commission: (() => { const value = pick(row, ["commission", "provision", "amount", "payout", "commission_amount", "publisher_commission"]); if (!value) return null; const number = Number(value.replace(/[^\d.,-]/g, "").replace(/\.(?=\d{3}(?:\D|$))/g, "").replace(",", ".")); return Number.isFinite(number) ? number : null; })(),
-    campaignId: pick(row, ["campaign_id", "campaignId", "kampagnen_nr", "program_id"]), campaignName: pick(row, ["campaign_name", "campaign", "campaignName", "kampagne", "program_name"]), category: pick(row, ["category", "product", "kategorie", "sparte", "product_category", "vertical"]), raw: row }));
+  return records.map((row) => {
+    const easy = Object.keys(row).some((key) => /^(criterion|trigger_id|trackingtime)$/i.test(key)); // Daten-API von easy Marketing
+    const rawStatus = pick(row, ["status", "state", "transaction_status"]); const status = easy && EASY_STATUS[rawStatus.trim()] ? EASY_STATUS[rawStatus.trim()] : rawStatus;
+    const category = pick(row, ["category", "product", "kategorie", "sparte", "product_category", "vertical", "trigger_title"]);
+    return { reference: pick(row, ["uuid", "inquiry_id", "inquiryId", "vorgangsnummer", "transaction_id", "criterion", "id"]), leadPublicId: pick(row, ["lead_id", "external_id", "publisher_lead_id", "reference", "external_reference"]), status, reason: pick(row, ["cancellation_reason", "cancel_reason", "storno_grund", "reason", "reason_text", "stornogrund", "reason_of_cancellation"]), subId: pick(row, ["sub_id", "subid", "sub-id", "publisher_sub_id", "subId", "channel", "tracking_id"]), date: when(pick(row, ["created_at", "createdAt", "date", "created", "timestamp", "datum", "transaction_date", "trackingtime"])),
+      processedAt: when(pick(row, ["processed_at", "processedAt", "confirmed_at", "cancelled_at", "canceled_at", "updated_at", "bearbeitet_am", "status_date", "processingdate"])), paidAt: when(pick(row, ["paid_at", "paidAt", "payout_date", "payout_at", "ausgezahlt_am", "paid_date", "payoutdate"])),
+      commission: (() => { const value = pick(row, ["commission", "provision", "amount", "payout", "commission_amount", "publisher_commission"]); if (!value) return null; const number = Number(value.replace(/[^\d.,-]/g, "").replace(/\.(?=\d{3}(?:\D|$))/g, "").replace(",", ".")); return Number.isFinite(number) ? number : null; })(),
+      campaignId: pick(row, ["campaign_id", "campaignId", "kampagnen_nr", "program_id"]), campaignName: pick(row, ["campaign_name", "campaign", "campaignName", "kampagne", "program_name", "campaign_title"]), category: category ? category.charAt(0).toLocaleUpperCase("de-DE") + category.slice(1) : "", raw: row };
+  });
 }

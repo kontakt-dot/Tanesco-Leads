@@ -94,31 +94,42 @@ describe("Version 400 – Dashboard: eine Leiste für beide Reiter, Umsatz in zw
     expect(trigger().querySelector(".cms-pills")).toBeNull(); expect(clean(trigger().querySelector(".cms-sum")?.textContent)).toBe("Alle Sparten"); expect(clean(trigger().querySelector(".cms-text small")?.textContent)).toBe("Sparten");
   }, 60_000);
 
-  it("Umsatz in zwei Kacheln: Firmenkunden (Lead-Preise, je Kunde) und Plattformen (das Geld der Plattformen, je Plattform) – Erklärung per Klick auf ⓘ", async () => {
-    const root = await open("page=Dashboard&period=all", 2500); await until(() => root.querySelectorAll(".db-rail .db-stat").length === 3 && !/–/.test(root.querySelectorAll(".db-rail .db-stat strong")[2]?.textContent ?? "–"));
+  it("Umsatz: Firmenkunden (Lead-Preise) und Plattformen (ihr Geld) – seit v408 je Kunde bzw. Plattform eine Zeile, dazu „Gesamtumsatz“; Erklärung per Klick auf ⓘ", async () => {
+    const root = await open("page=Dashboard&period=all", 2500); await until(() => root.querySelectorAll(".db-rail .db-stat").length === 4 && !/–/.test(root.querySelectorAll(".db-rail .db-stat strong")[3]?.textContent ?? "–"));
     const range = { from: new Date(0), until: new Date() };
-    const split = await callProcedure("leadops.revenueSplit", range) as { companies: number; companyLeads: number; byCompany: Array<{ name: string; revenue: number; leads: number }>; platforms: number; platformConfirmedLeads: number; platformOpenLeads: number; platformDelivered: number; byPlatform: Array<{ name: string; confirmed: number; confirmedLeads: number }> };
-    const figures = await callProcedure("leadops.statistics", range) as { revenue: number };
+    const split = await callProcedure("leadops.revenueSplit", range) as { companies: number; companyLeads: number; byCompany: Array<{ name: string; revenue: number; leads: number }>; platforms: number; platformConfirmedLeads: number; platformOpenLeads: number; platformDelivered: number; byPlatform: Array<{ name: string; confirmed: number; confirmedLeads: number; openLeads: number }>; total: number };
+    const figures = await callProcedure("leadops.statistics", range) as { revenue: number; delivered: number };
     const tiles = Array.from(root.querySelectorAll<HTMLElement>(".db-rail .db-stat"));
-    expect(tiles.map((tile) => clean(tile.querySelector(".db-stat-label")?.textContent))).toEqual(["Ausgelieferte Leads", "Umsatz aus Firmenkunden", "Umsatz aus Plattformen"]); // seit v400 ohne Kachel „Vorab abgelehnt“
-    // von welchen Firmenkunden der Umsatz kommt: die drei stärksten mit Betrag, der Rest als „+ n weitere“
-    const firms = split.byCompany.filter((row) => row.revenue > 0); expect(firms.length).toBeGreaterThan(0); expect(Math.round(firms.reduce((sum, row) => sum + row.revenue, 0) * 100) / 100).toBe(split.companies);
-    expect(Array.from(tiles[1].querySelectorAll(".db-firms .dash-pill:not(.db-cats-more)")).map((pill) => clean(pill.textContent))).toEqual(firms.slice(0, 3).map((row) => `${row.name}${money(row.revenue)}`));
-    if (firms.length > 3) expect(clean(tiles[1].querySelector(".db-firms .db-cats-more")?.textContent)).toBe(`+ ${firms.length - 3} weitere`); else expect(tiles[1].querySelector(".db-firms .db-cats-more")).toBeNull();
+    expect(tiles.map((tile) => clean(tile.querySelector(".db-stat-label")?.textContent))).toEqual(["Ausgelieferte Leads", "Umsatz aus Firmenkunden", "Umsatz aus Plattformen", "Gesamtumsatz"]); // seit v400 ohne Kachel „Vorab abgelehnt“, seit v408 mit „Gesamtumsatz“
+    // Zeilen untereinander: Name, klein die Leads, rechts der Betrag – ab sieben Zeilen die übrigen als „+ n weitere“ mit ihrer Summe
+    const rowsOf = (tile: Element) => Array.from(tile.querySelectorAll(".db-rows > li")).map((li) => [clean(li.querySelector(".db-row-name")?.textContent), clean(li.querySelector("small")?.textContent), clean(li.querySelector("b")?.textContent)]);
+    const leadsWord = (count: number) => `${count.toLocaleString("de-DE")} ${count === 1 ? "Lead" : "Leads"}`;
+    const lines = <T,>(list: T[], line: (row: T) => string[], amount: (row: T) => number) => list.length > 6 ? [...list.slice(0, 5).map(line), [`+ ${list.length - 5} weitere`, "zusammen", money(list.slice(5).reduce((sum, row) => sum + amount(row), 0))]] : list.map(line);
+    // jeder Firmenkunde eine Zeile – die Zahl oben ist ihre Summe, der stärkste zuerst
+    const firms = split.byCompany.filter((row) => row.leads > 0 || row.revenue > 0); expect(firms.length).toBeGreaterThan(1);
+    expect(rowsOf(tiles[1])).toEqual(lines(firms, (row) => [row.name, leadsWord(row.leads), money(row.revenue)], (row) => row.revenue));
+    expect(tiles[1].querySelector(".db-rows")!.getAttribute("aria-label")).toBe("Umsatz je Firmenkunde");
+    expect(Math.round(firms.reduce((sum, row) => sum + row.revenue, 0) * 100) / 100).toBe(split.companies);
     expect(firms.map((row) => row.revenue)).toEqual([...firms.map((row) => row.revenue)].sort((a, b) => b - a)); // der stärkste zuerst
     expect(clean(tiles[1].querySelector("strong")?.textContent)).toBe(money(split.companies)); expect(clean(tiles[2].querySelector("strong")?.textContent)).toBe(money(split.platforms));
     expect(split.platformDelivered).toBeGreaterThan(0); expect(split.platforms).toBeGreaterThan(0); // die Vorschau liefert auch an Aroundhome – dort zählt, was Aroundhome zahlt
     expect(split.companies).toBeLessThan(figures.revenue); // die Lead-Preise der Plattform-Lieferungen stecken nicht mehr im Umsatz der Firmenkunden
     expect(clean(tiles[1].querySelector("small")?.textContent)).toBe(`Ø ${money(split.companies / split.companyLeads)} je Lead · ${split.companyLeads.toLocaleString("de-DE")} Leads`);
     expect(clean(tiles[2].querySelector("small")?.textContent)).toBe(`${split.platformConfirmedLeads} Leads anerkannt${split.platformOpenLeads ? ` · ${split.platformOpenLeads} noch offen` : ""}`);
-    const paying = split.byPlatform.filter((row) => row.confirmed > 0).slice(0, 3);
-    expect(Array.from(tiles[2].querySelectorAll(".db-plats .dash-pill")).map((pill) => clean(pill.textContent))).toEqual(paying.map((row) => `${row.name}${money(row.confirmed)}`));
-    expect(Math.round(paying.reduce((sum, row) => sum + row.confirmed, 0) * 100) / 100).toBe(split.platforms);
+    // jede Plattform eine Zeile – auch ohne Geld; zusammen die Zahl oben
+    expect(rowsOf(tiles[2])).toEqual(lines(split.byPlatform, (row) => [row.name, [row.confirmedLeads ? `${row.confirmedLeads.toLocaleString("de-DE")} anerkannt` : "", row.openLeads ? `${row.openLeads.toLocaleString("de-DE")} offen` : ""].filter(Boolean).join(" · ") || "noch nichts anerkannt", money(row.confirmed)], (row) => row.confirmed));
+    expect(Math.round(split.byPlatform.reduce((sum, row) => sum + row.confirmed, 0) * 100) / 100).toBe(split.platforms);
+    // Gesamtumsatz: beide Teile untereinander, oben die Summe
+    expect(clean(tiles[3].querySelector("strong")?.textContent)).toBe(money(split.total)); expect(split.total).toBeCloseTo(split.companies + split.platforms, 2);
+    expect(rowsOf(tiles[3])).toEqual([["aus Firmenkunden", leadsWord(split.companyLeads), money(split.companies)], ["aus Plattformen", `${leadsWord(split.platformConfirmedLeads)} anerkannt`, money(split.platforms)]]);
+    expect(clean(tiles[3].querySelector("small")?.textContent)).toBe(`Ø ${money(split.total / figures.delivered)} je ausgeliefertem Lead`); expect(tiles[3].className).toContain("is-good");
     // ⓘ: ein Klick zeigt die Erklärung, ein zweiter schließt sie
     await click(tiles[2].querySelector(".info-tip-trigger"), 400); expect(clean(popover()?.querySelector("strong")?.textContent)).toBe("Umsatz aus Plattformen"); expect(clean(popover()?.querySelector("span")?.textContent)).toBe(REVENUE_HINTS.platforms);
     await click(tiles[2].querySelector(".info-tip-trigger"), 400); expect(popover()).toBeNull();
     await click(tiles[1].querySelector(".info-tip-trigger"), 400); expect(clean(popover()?.querySelector("span")?.textContent)).toBe(REVENUE_HINTS.companies);
     await click(tiles[1].querySelector(".info-tip-trigger"), 400);
+    await click(tiles[3].querySelector(".info-tip-trigger"), 400); expect(clean(popover()?.querySelector("strong")?.textContent)).toBe("Gesamtumsatz"); expect(clean(popover()?.querySelector("span")?.textContent)).toBe(REVENUE_HINTS.total);
+    await click(tiles[3].querySelector(".info-tip-trigger"), 400);
   }, 60_000);
 
   it("Bestellverteilung: kurze Überschriften; Klick auf ⓘ zeigt den vollen Namen und die Erklärung, ein zweiter Klick schließt sie", async () => {

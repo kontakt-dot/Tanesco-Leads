@@ -16,7 +16,7 @@ import { and, asc, desc, eq, inArray, like, ne, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 process.env.EMAIL_THROTTLE_OFF = "1"; // Drip und Tageslimit im Kernablauf aus – sonst ginge je Minute nur eine E-Mail raus (eigene Tests: campaign-drip.test.ts, Test 54)
-import { orderOperationalConfigs, undoLog, rawContacts, tenants, leadCategories, categoryFields, apiTokens, automationExecutionLogs, callRecords, claims, emailEvents, integrationEvents, leadCallAttempts, leadDeliveries, leadStatusEvents, leads, memberships, orders, suppliers, users, emailCampaignEvents, emailCampaignRecipients, mailSettings, emailCampaigns, emailSuppressions, inboxMessages, outboundMessages, pipelineEvents, pipelineStageConfigs, pipelineTasks, dialerCalls, phoneNumbers, telephonySettings, mailSenders } from "../drizzle/schema";
+import { orderOperationalConfigs, undoLog, rawContacts, tenants, leadCategories, categoryFields, apiTokens, automationExecutionLogs, callRecords, claims, emailEvents, integrationEvents, leadCallAttempts, leadDeliveries, leadStatusEvents, leads, memberships, orders, suppliers, users, emailCampaignEvents, emailCampaignRecipients, mailSettings, emailCampaigns, emailSuppressions, inboxMessages, outboundMessages, pipelineEvents, pipelineStageConfigs, pipelineTasks, dialerCalls, phoneNumbers, telephonySettings, mailSenders, partnerTransactions } from "../drizzle/schema";
 import { handleSipgateEvent, reconcileSipgateRecordings, sipgateRecordingResponse, sipgateTestHooks, syncSipgateCalls } from "./dialer";
 import { evaluateOrderEligibility } from "./lead-pipeline";
 import { authenticateRequest, verifyPassword } from "./_core/auth";
@@ -125,6 +125,7 @@ beforeAll(async () => {
     outbound.push({ url, method: init?.method ?? "GET", headers, body: parsedBody });
     if (url.endsWith("/login") && (parsedBody as { user?: string } | null)?.user === "falsch-v362") return new Response(JSON.stringify({ error: "invalid credentials" }), { status: 401, headers: { "content-type": "application/json" } }); // falscher Zugang
     if (url.endsWith("/login")) return new Response(JSON.stringify({ auth_token: "tok-12345" }), { status: 200, headers: { "content-type": "application/json" } });
+    if (url.startsWith("https://aaa.aroundhome.de/api/")) return url.includes("/api/falsch-v408/") ? new Response("<!DOCTYPE html><html><head><title>Anmelden</title></head><body>Bitte anmelden</body></html>", { status: 200, headers: { "content-type": "text/html; charset=utf-8" } }) : new Response(S.easyCsv ?? "", { status: 200, headers: { "content-type": "text/csv; charset=utf-8" } }); // v408: Daten-API von easy Marketing (Aroundhome) – ein falscher Token liefert die Anmeldeseite
     if (url.includes("aroundhome-d2d")) return new Response(JSON.stringify({ data: [{ uuid: "d2d-1", status: "qualified", sub_id: "D2D-TEST1", created_at: new Date().toISOString() }, { uuid: "d2d-2", status: "open", sub_id: "D2D-TEST1", created_at: new Date().toISOString() }, { uuid: "d2d-3", status: "cancelled", cancellation_reason: "Kunde nicht erreichbar", sub_id: "D2D-TEST2", created_at: new Date(Date.now() - 24 * 3_600_000).toISOString() }, { uuid: "d2d-4", status: "qualified", sub_id: "D2D-FREMD", created_at: new Date().toISOString() }] }), { status: 200, headers: { "content-type": "application/json" } });
     if (url.includes("aroundhome-export")) return new Response(JSON.stringify({ data: [{ uuid: S.aroundhomeRef ?? "none", status: "cancelled", cancellation_reason: "Kunde nicht erreichbar" }, { uuid: "ah-unbekannt", status: "cancelled", cancellation_reason: "Dublette" }, { uuid: "ah-ok", status: "confirmed" }] }), { status: 200, headers: { "content-type": "application/json" } });
     if (url.includes("recordings-later/")) return S.recordingReady ? new Response(new Uint8Array([73, 68, 51, 3, 0, 0]), { status: 200, headers: { "content-type": "audio/mpeg" } }) : new Response("not ready", { status: 404 }); // Dialer meldet das Gespräch, bevor die Datei fertig ist
@@ -7980,4 +7981,58 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     await owner.leadops.updatePartnerAccount({ id: created.id, enabled: false }).catch(() => undefined);
     await owner.leadops.updateMembership({ membershipId: buyer402.membershipId, status: "deaktiviert" } as never).catch(() => undefined);
   }, 120000);
+
+  it("v408. Aroundhome über die Daten-API (easy Marketing): Link einfügen → Token und Publisher-ID; Abgleich der letzten 180 Tage ohne Bearer; CSV mit Status 0–3, Stornogrund und Sparte; falscher Token → klare Meldung", async () => {
+    const token = "v408ErfundenerToken9876"; // erfunden – echte Zugänge trägt der Nutzer nur selbst in der Software ein
+    S.easyCsv = "﻿" + [
+      "criterion;trackingtime;advertiser_id;campaign_title;campaign_id;project_id;project_title;event;payoutdate;processingdate;salary_id;salary;clicktime;subid;referrer;admedia_id;status;reason_of_cancellation;provision;turnover;trigger_id;trigger_title;basket_count",
+      "e5a1v408eins;25.11.2026 10:15:00;7;Partnerprogramm Test;11;3;Testprojekt;lead;0000-00-00 00:00:00;0000-00-00 00:00:00;1;Lead;25.11.2026 10:10:00;D2D-V408A;;5;0;;186,90;0,00;21;alarmanlagen;1",
+      "e5a1v408zwei;26.11.2026 09:00:00;7;Partnerprogramm Test;11;3;Testprojekt;lead;0000-00-00 00:00:00;27.11.2026 09:30:00;1;Lead;26.11.2026 08:55:00;D2D-V408A;;5;1;;1.186,90;0,00;22;photovoltaik;1",
+      "e5a1v408drei;26.11.2026 11:00:00;7;Partnerprogramm Test;11;3;Testprojekt;lead;0000-00-00 00:00:00;28.11.2026 14:00:00;1;Lead;26.11.2026 10:58:00;D2D-V408B;;5;2;\"Kein Interesse; Kunde nicht erreichbar\";0,00;0,00;23;waermepumpe;1",
+      "e5a1v408vier;02.11.2026 16:20:00;7;Partnerprogramm Test;11;3;Testprojekt;lead;20.11.2026 08:00:00;05.11.2026 12:00:00;1;Lead;02.11.2026 16:18:00;;;5;3;;95,00;0,00;24;dachdecker;1",
+    ].join("\r\n");
+    // ein Feld genügt: der Link aus der Daten-API bringt Zugangstoken und Publisher-ID mit
+    const saved = await owner.leadops.saveAroundhomeAccount({ label: "Aroundhome Daten-API", publisherId: "", accessToken: `https://aaa.aroundhome.de/api/${token}/publisher/987654/get-orders.csv`, exportUrl: "", reclaimOnCancel: false, reclaimReasonId: null, enabled: true });
+    const accounts = await owner.leadops.listPartnerAccounts();
+    expect(accounts.aroundhome.find((row) => row.id === saved.id)).toMatchObject({ publisherId: "987654", accessToken: "••••••••9876", exportUrl: "" });
+    expect(JSON.stringify(accounts)).not.toContain(token); // der Token geht nie zurück an die Oberfläche
+    const before = outbound.length;
+    const sync = await owner.leadops.syncAroundhomeAccount({ id: saved.id });
+    expect(sync).toMatchObject({ rows: 4, matched: 0, cancelled: 0, claimsCreated: 0, dailyDays: 3 });
+    const calls = outbound.slice(before); expect(calls).toHaveLength(1);
+    expect(calls[0].url.startsWith(`https://aaa.aroundhome.de/api/${token}/publisher/987654/get-orders.csv?condition[period][from]=`)).toBe(true);
+    expect(calls[0].url).toMatch(/condition\[period\]\[to\]=\d{2}\.\d{2}\.\d{4}&condition\[timetype\]=0$/);
+    expect(calls[0].headers.authorization).toBeUndefined(); // bei der Daten-API steckt der Token schon im Link
+    const stored = (await db.select().from(partnerTransactions).where(eq(partnerTransactions.accountId, saved.id))).sort((a, b) => a.externalId.localeCompare(b.externalId));
+    expect(stored.map((row) => [row.externalId, row.status, row.commission, row.partnerCategory, row.subId, row.leadId])).toEqual([
+      ["e5a1v408drei", "cancelled", "0.00", "Waermepumpe", "D2D-V408B", null],
+      ["e5a1v408eins", "open", "186.90", "Alarmanlagen", "D2D-V408A", null],
+      ["e5a1v408vier", "confirmed", "95.00", "Dachdecker", null, null],
+      ["e5a1v408zwei", "confirmed", "1186.90", "Photovoltaik", "D2D-V408A", null],
+    ]);
+    const tx = Object.fromEntries(stored.map((row) => [row.externalId, row]));
+    expect(tx.e5a1v408drei.cancelReason).toBe("Kein Interesse; Kunde nicht erreichbar"); // Stornogrund – auch mit Semikolon im Text
+    expect(new Date(tx.e5a1v408eins.transactionAt!).toISOString()).toBe("2026-11-25T09:15:00.000Z"); // deutsche Zeit
+    expect(tx.e5a1v408eins.paidAt).toBeNull(); expect(tx.e5a1v408eins.processedAt).toBeNull(); // „0000-00-00“ = noch leer
+    expect(new Date(tx.e5a1v408vier.paidAt!).toISOString()).toBe("2026-11-20T07:00:00.000Z");
+    expect(new Date(tx.e5a1v408drei.processedAt!).toISOString()).toBe("2026-11-28T13:00:00.000Z");
+    // auf der Karte: direkt bei Aroundhome eingeliefert – mit Stornogründen und Sparten von Aroundhome (nach Transaktionsdatum im November)
+    const card408 = (await owner.leadops.partnerReport({ from: "2026-11-01", to: "2026-11-30", basis: "transaction" })).cards.find((item) => item.account.id === saved.id)!;
+    expect(card408.direct).toMatchObject({ total: 4, open: 1, qualified: 2, cancelled: 1, commission: 1281.9, reasons: [{ reason: "Kein Interesse; Kunde nicht erreichbar", count: 1 }] });
+    expect(card408.direct!.categories.map((row) => [row.name, row.total, row.confirmed, row.cancelled, row.commission])).toEqual([["Alarmanlagen", 1, 0, 0, 0], ["Dachdecker", 1, 1, 0, 95], ["Photovoltaik", 1, 1, 0, 1186.9], ["Waermepumpe", 1, 0, 1, 0]]);
+    // noch einmal abgleichen: nichts doppelt, nichts geändert
+    expect((await owner.leadops.syncAroundhomeAccount({ id: saved.id })).summary).toBe("4 Vorgänge gelesen, 0 zugeordnet, 0 neu oder geändert, 0 storniert, 0 Reklamationen angelegt, 3 Sub-ID-Tage abgeglichen");
+    // bearbeiten ohne neuen Token (gekürzt zurückgeschickt): der hinterlegte bleibt
+    await owner.leadops.saveAroundhomeAccount({ id: saved.id, label: "Aroundhome Account 1", publisherId: "987654", accessToken: "••••••••9876", exportUrl: "", reclaimOnCancel: true, reclaimReasonId: null, enabled: true });
+    await owner.leadops.syncAroundhomeAccount({ id: saved.id });
+    expect(outbound[outbound.length - 1].url).toContain(`/api/${token}/publisher/987654/get-orders.csv?`);
+    // ein falscher Token: Aroundhome schickt die Anmeldeseite → klare Meldung statt „0 Vorgänge“
+    const wrong = await owner.leadops.saveAroundhomeAccount({ label: "Aroundhome falsch", publisherId: "987654", accessToken: "falsch-v408", exportUrl: "", reclaimOnCancel: false, reclaimReasonId: null, enabled: true });
+    await expect(owner.leadops.syncAroundhomeAccount({ id: wrong.id })).rejects.toThrow("Aroundhome schickt eine Webseite statt der Liste");
+    expect((await owner.leadops.listPartnerAccounts()).aroundhome.find((row) => row.id === wrong.id)!.lastSyncSummary).toContain("Zugangstoken oder Publisher-ID prüfen");
+    // ohne Publisher-ID und ohne Link: kein Abruf
+    const empty = await owner.leadops.saveAroundhomeAccount({ label: "Aroundhome leer", publisherId: "", accessToken: "nur-token-v408", exportUrl: "", reclaimOnCancel: false, reclaimReasonId: null, enabled: true });
+    await expect(owner.leadops.syncAroundhomeAccount({ id: empty.id })).rejects.toThrow("Für dieses Konto fehlen Publisher-ID und Zugangstoken");
+    for (const id of [saved.id, wrong.id, empty.id]) await owner.leadops.updatePartnerAccount({ id, enabled: false }).catch(() => undefined);
+  });
 });

@@ -50,22 +50,29 @@ describe("Version 399 – Produkte anlegen, Kategorien im Dashboard, Menü im Se
     expect(table("products").some((row) => row.name === "kaputt")).toBe(false);
   }, 60_000);
 
-  it("Dashboard: unter „Ausgelieferte Leads“ stehen die Lead-Kategorien mit ihrer Zahl – die stärkste zuerst, höchstens vier, der Rest als „+ n weitere“", async () => {
+  it("Dashboard: unter „Ausgelieferte Leads“ stehen die Lead-Kategorien mit ihrer Zahl – seit v408 je Seite (an Firmenkunden, an Plattformen), die stärkste zuerst, höchstens drei, der Rest als „+ n weitere“", async () => {
     // derselbe Zeitraum wie im Dashboard („Gesamt“ = bis jetzt) – sonst zählten Auslieferungen später am Tag schon mit (je nach Uhrzeit des Laufs)
-    const figures = await callProcedure("leadops.statistics", { from: new Date(0), until: new Date() }) as { delivered: number; deliveredByCategory: Array<{ categoryId: number | null; delivered: number }> };
-    expect(figures.deliveredByCategory.length).toBeGreaterThan(1); expect(figures.deliveredByCategory.reduce((sum, row) => sum + row.delivered, 0)).toBe(figures.delivered);
+    const before = new Date();
+    const root = await open("page=Dashboard&period=all", 2500); await until(() => root.querySelectorAll(".db-stat .db-split-cats").length === 2);
+    const split = await callProcedure("leadops.revenueSplit", { from: new Date(0), until: before }) as { companyByCategory: Array<{ categoryId: number | null; leads: number }>; platformByCategory: Array<{ categoryId: number | null; leads: number }> };
     const nameOf = (id: number | null) => table("leadCategories").find((row) => row.id === id)?.name ?? "Ohne Kategorie";
-    const root = await open("page=Dashboard&period=all", 2500); await until(() => Boolean(root.querySelector(".db-stat .db-cats")));
     const tile = root.querySelector(".db-rail .db-stat")!; expect(clean(tile.querySelector(".db-stat-label")?.textContent)).toBe("Ausgelieferte Leads");
-    expect(clean(tile.querySelector("strong")?.textContent)).toBe(figures.delivered.toLocaleString("de-DE"));
-    const pills = Array.from(tile.querySelectorAll(".db-cats .dash-pill.cat-strong"));
-    expect(pills.map((pill) => pill.getAttribute("aria-label"))).toEqual(figures.deliveredByCategory.slice(0, 4).map((row) => `${nameOf(row.categoryId)}: ${row.delivered.toLocaleString("de-DE")} ${row.delivered === 1 ? "Lead" : "Leads"}`));
-    expect(pills.map((pill) => clean(pill.querySelector("b")?.textContent))).toEqual(figures.deliveredByCategory.slice(0, 4).map((row) => row.delivered.toLocaleString("de-DE")));
-    expect(pills.every((pill) => (pill as HTMLElement).style.getPropertyValue("--cat"))).toBe(true); // jede Kategorie in ihrer eigenen Farbe
-    const more = tile.querySelector(".db-cats .db-cats-more");
-    if (figures.deliveredByCategory.length > 4) expect(clean(more?.textContent)).toBe(`+ ${figures.deliveredByCategory.length - 4} weitere`); else expect(more).toBeNull();
-    // die anderen Kacheln bekommen keine Liste
-    expect(root.querySelectorAll(".db-rail .db-cats")).toHaveLength(1);
+    const parts = Array.from(tile.querySelectorAll<HTMLElement>(".db-split .db-split-part")); expect(parts).toHaveLength(2);
+    const sides = [split.companyByCategory, split.platformByCategory]; expect(sides[0].length).toBeGreaterThan(1); expect(sides[1].length).toBeGreaterThan(0);
+    for (let index = 0; index < 2; index += 1) {
+      const rows = sides[index]; const box = parts[index].querySelector(".db-split-cats")!;
+      expect(box.getAttribute("aria-label")).toBe(index === 0 ? "An Firmenkunden je Sparte" : "An Plattformen je Sparte");
+      const pills = Array.from(box.querySelectorAll(".dash-pill.cat-strong"));
+      expect(pills.map((pill) => pill.getAttribute("aria-label"))).toEqual(rows.slice(0, 3).map((row) => `${nameOf(row.categoryId)}: ${row.leads.toLocaleString("de-DE")} ${row.leads === 1 ? "Lead" : "Leads"}`));
+      expect(pills.map((pill) => clean(pill.querySelector("b")?.textContent))).toEqual(rows.slice(0, 3).map((row) => row.leads.toLocaleString("de-DE")));
+      expect(pills.every((pill) => (pill as HTMLElement).style.getPropertyValue("--cat"))).toBe(true); // jede Kategorie in ihrer eigenen Farbe
+      const more = box.querySelector(".db-cats-more");
+      if (rows.length > 3) expect(clean(more?.textContent)).toBe(`+ ${rows.length - 3} weitere`); else expect(more).toBeNull();
+      // jeder Lead hat eine Sparte: zusammen genau die Zahl dieser Seite
+      expect(rows.reduce((sum, row) => sum + row.leads, 0)).toBe(Number(clean(parts[index].querySelector("b")?.textContent).replace(/\./g, "")));
+    }
+    // die anderen Kacheln bekommen keine Sparten
+    expect(root.querySelectorAll(".db-rail .db-cats")).toHaveLength(2);
   }, 60_000);
 
   it("Bestellverteilung: Gepusht, vorab abgelehnt, angenommen, Reklamationen, übrig nach Reklamationen, Stornorate, Annahmerate und Umsatz – je Zeile und als Summe", async () => {
