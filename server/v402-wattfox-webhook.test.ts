@@ -29,7 +29,7 @@ describe("Version 402 – Adresse und Felder für WattFox", () => {
     expect(WATTFOX_PORTAL_STEPS[1].text).toContain("Integrationen → Webhooks → Reiter „Ziel-Konfigurationen“"); expect(WATTFOX_PORTAL_STEPS[1].text).toContain("Connector type „GET“"); expect(WATTFOX_PORTAL_STEPS[1].text).toContain("bei „Tracking-URL“ die Adresse einfügen");
     expect(WATTFOX_PORTAL_STEPS[3].text).toContain("Zustellungsart „Serverseite“"); expect(WATTFOX_PORTAL_STEPS[3].text).toContain("Werbefläche und Advertiser „Alle“");
     expect(WATTFOX_PORTAL_STEPS[4].text).toContain("„200 OK“");
-    expect(WATTFOX_STATUS_LEGEND.map((item) => `${item.from} → ${WATTFOX_KIND[item.kind].label}`)).toEqual(["Offen → offen", "Bestätigt oder Genehmigt → anerkannt", "Ausgezahlt oder Bezahlt → ausgezahlt", "Abgelehnt oder Storniert → storniert"]);
+    expect(WATTFOX_STATUS_LEGEND.map((item) => `${item.from} → ${WATTFOX_KIND[item.kind].label}`)).toEqual(["Offen → Offen", "Bestätigt oder Genehmigt → Anerkannt", "Ausgezahlt oder Bezahlt → Ausgezahlt", "Abgelehnt oder Storniert → Storniert"]); // seit v406 groß wie auf der Karte
   });
 });
 
@@ -100,7 +100,7 @@ describe("Version 402 – Server, Karte und Hilfe", () => {
     expect(accounts).toContain("address: input.canManage && account.trackingToken ? wattfoxWebhookAddress(");
   });
 
-  it("die Karte von WattFox: oben verbinden, solange nichts angekommen ist – danach „Verbindung zu WattFox“ zum Aufklappen", () => {
+  it("die Karte von WattFox: oben verbinden, solange nichts angekommen ist – danach „Meldungen von WattFox“ (bis v405 „Verbindung zu WattFox“) zum Aufklappen", () => {
     expect(report).toContain('const connection = trpc.leadops.wattfoxConnection.useQuery({ accountId: account.id }, { enabled: wattfox, retry: false, refetchInterval: 60_000 });');
     expect(report).toContain("{wattfox && !live && (connection.data ? <WattfoxConnect card={card} connection={connection.data} />");
     expect(report).toContain("{live && connection.data && <WattfoxFold card={card} connection={connection.data} />}");

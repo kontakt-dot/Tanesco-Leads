@@ -2787,11 +2787,11 @@ const procedures: Record<string, Handler> = {
     }
     return { id: insert(store, "partnerAccounts", { tenantId: tenant().id, ...values, buyerUserId: input.buyerUserId ?? null, lastSyncAt: null, lastSyncSummary: null, createdAt: new Date() }).id as number };
   },
-  /** v402: Verbindung zu WattFox (Spiegel von wattfoxConnection in server/partner-accounts.ts) – das Beispielkonto zeigt Beispiel-Rückmeldungen. */
+  /** v402: Verbindung zu WattFox (Spiegel von wattfoxConnection in server/partner-accounts.ts) – das Beispielkonto zeigt Beispiel-Meldungen; seit v406 mit dem Namen des Leads. */
   "leadops.wattfoxConnection": (input) => {
     const base = "https://leads.tanesco.example"; const limit = Math.min(100, Math.max(1, input.limit ?? 25));
     if (input.accountId === 9003) {
-      const calls = sampleWattfoxCalls({ transactions: partnerData().transactions, leads: salesLeads().map((lead) => ({ id: lead.id as number, publicId: String(lead.publicId) })) });
+      const calls = sampleWattfoxCalls({ transactions: partnerData().transactions, leads: salesLeads().map((lead) => ({ id: lead.id as number, publicId: String(lead.publicId), name: [lead.firstName, lead.lastName].filter(Boolean).join(" ") || (lead.company ? String(lead.company) : null) })) });
       return { accountId: 9003 as number | null, buyerUserId: null as number | null, hasAddress: true, enabled: true, canManage: true, address: wattfoxWebhookAddress(`${base}/api/partner/wattfox/vorschau9003adressefuerwattfox`) as string | null, total: calls.length, unmatched: calls.filter((row) => !row.leadPublicId).length, lastAt: (calls[0]?.at ?? null) as Date | null, recent: calls.slice(0, limit) };
     }
     const row = input.accountId < 0 ? T().partnerAccounts.find((item) => item.buyerUserId === -input.accountId && item.provider === "wattfox") : T().partnerAccounts.find((item) => item.id === input.accountId);
@@ -2800,7 +2800,7 @@ const procedures: Record<string, Handler> = {
     if (!account) return { accountId: null as number | null, buyerUserId, hasAddress: false, enabled: false, canManage: true, address: null as string | null, total: 0, unmatched: 0, lastAt: null as Date | null, recent: [] as ReturnType<typeof sampleWattfoxCalls> };
     const calls = T().partnerCallbacks.filter((item) => item.accountId === account.id).slice().sort((a, b) => new Date(b.receivedAt as Date).getTime() - new Date(a.receivedAt as Date).getTime() || (b.id as number) - (a.id as number)).map((item) => {
       const payload = (item.payload && typeof item.payload === "object" ? item.payload : {}) as Record<string, unknown>; const call = readWattfoxCallback(payload); const lead = item.leadId ? T().leads.find((entry) => entry.id === item.leadId) : undefined;
-      return { id: item.id as number, at: new Date(item.receivedAt as Date), order: call.order || null, status: call.status || String(item.status ?? ""), kind: call.kind !== "unknown" ? call.kind : wattfoxStatusKind(String(item.status ?? "")), commission: call.commission, reason: call.reason || ((item.reasonText ?? null) as string | null), leadPublicId: lead ? String(lead.publicId) : null, claimId: (item.claimId ?? null) as number | null };
+      return { id: item.id as number, at: new Date(item.receivedAt as Date), order: call.order || null, status: call.status || String(item.status ?? ""), kind: call.kind !== "unknown" ? call.kind : wattfoxStatusKind(String(item.status ?? "")), commission: call.commission, reason: call.reason || ((item.reasonText ?? null) as string | null), leadPublicId: lead ? String(lead.publicId) : null, leadName: lead ? [lead.firstName, lead.lastName].filter(Boolean).join(" ") || (lead.company ? String(lead.company) : null) : null, claimId: (item.claimId ?? null) as number | null };
     });
     return { accountId: account.id as number | null, buyerUserId, hasAddress: Boolean(account.trackingToken), enabled: account.enabled !== false, canManage: true, address: account.trackingToken ? wattfoxWebhookAddress(`${base}/api/partner/wattfox/${account.trackingToken}`) as string | null : null, total: calls.length, unmatched: calls.filter((item) => !item.leadPublicId).length, lastAt: (calls[0]?.at ?? null) as Date | null, recent: calls.slice(0, limit) };
   },

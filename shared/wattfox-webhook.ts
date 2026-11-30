@@ -16,14 +16,17 @@
  * Partner-Referenz bzw. „Nummer beim Käufer“ im Lead-Log.
  */
 
-/** So zählt die Software einen Status von WattFox. „unknown“ zählt wie offen – die Liste zeigt ihn, damit man ihn zuordnen kann. */
+/**
+ * So zählt die Software einen Status von WattFox. „unknown“ zählt wie offen – die Liste zeigt ihn, damit man ihn zuordnen kann.
+ * Seit v406 dieselben Wörter wie überall im Reiter „Plattformen“ (Offen, Anerkannt, Ausgezahlt, Storniert) – groß geschrieben wie dort.
+ */
 export type WattfoxKind = "open" | "confirmed" | "paid" | "cancelled" | "unknown";
 export const WATTFOX_KIND: Record<WattfoxKind, { label: string; tone: "good" | "bad" | "calm" | "warn" }> = {
-  open: { label: "offen", tone: "calm" },
-  confirmed: { label: "anerkannt", tone: "good" },
-  paid: { label: "ausgezahlt", tone: "good" },
-  cancelled: { label: "storniert", tone: "bad" },
-  unknown: { label: "unbekannt – zählt als offen", tone: "warn" },
+  open: { label: "Offen", tone: "calm" },
+  confirmed: { label: "Anerkannt", tone: "good" },
+  paid: { label: "Ausgezahlt", tone: "good" },
+  cancelled: { label: "Storniert", tone: "bad" },
+  unknown: { label: "Unbekannt – zählt als offen", tone: "warn" },
 };
 /** Status der Transaktion in der Statistik: anerkannt (auch ausgezahlt), storniert oder offen (auch unbekannt). */
 export const wattfoxTxStatus = (kind: WattfoxKind): "open" | "confirmed" | "cancelled" => (kind === "confirmed" || kind === "paid" ? "confirmed" : kind === "cancelled" ? "cancelled" : "open");
@@ -49,7 +52,7 @@ export const WATTFOX_PORTAL_STEPS: Array<{ title: string; text: string }> = [
   // v404: WattFox erlaubt nur eine aktive Regel für dieselbe Werbefläche, denselben Advertiser, dasselbe Conversion-Target und dieselbe
   // Tracking-Kategorie (Fehlermeldung im Portal vom 30.11.2026). Gibt es schon eine Regel mit „Alle“, wird sie umgestellt – nicht verdoppelt.
   { title: "Regel umstellen oder anlegen", text: "Reiter „Regeln“. Gibt es schon eine aktive Regel mit Werbefläche und Advertiser „Alle“ (zum Beispiel für eine andere Software), bearbeite diese und wähl als Ziel-Konfiguration „Tanesco Leads“ – WattFox erlaubt nur eine aktive Regel für dieselben Einstellungen. Sonst „Regel anlegen“: Name zum Beispiel „Tanesco Leads“, Ziel-Konfiguration „Tanesco Leads“, Ersetzungen leer lassen, Zustellungsart „Serverseite“, Werbefläche und Advertiser „Alle“. Speichern und einschalten." },
-  { title: "Prüfen", text: "Sobald sich bei einer Bestellung etwas ändert, ruft WattFox die Adresse auf. Bei WattFox unter „Logs“ steht dann „200 OK“ – und hier erscheint die Rückmeldung in der Liste." },
+  { title: "Prüfen", text: "Sobald sich bei einer Bestellung etwas ändert, ruft WattFox die Adresse auf. Bei WattFox unter „Logs“ steht dann „200 OK“ – und hier erscheint die Meldung in der Liste." },
 ];
 /** So liest die Software den Status – als Legende neben der Anleitung. */
 export const WATTFOX_STATUS_LEGEND: Array<{ from: string; kind: WattfoxKind }> = [

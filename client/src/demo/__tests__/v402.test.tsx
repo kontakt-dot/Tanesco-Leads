@@ -39,24 +39,25 @@ describe("Version 402 – WattFox verbinden im Reiter „Plattformen“", () => 
   beforeEach(() => { cleanup(); resetStore(); try { localStorage.removeItem("tanesco.dashboard-categories"); localStorage.removeItem("tanesco.dashboard-period"); } catch { /* egal */ } });
   afterEach(() => { vi.restoreAllMocks(); cleanup(); resetStore(); });
 
-  it("WattFox hat schon gemeldet: Kopf mit der letzten Rückmeldung, „Verbindung zu WattFox“ mit der Liste, „Weitere anzeigen“, Adresse und Anleitung", async () => {
+  it("WattFox hat schon gemeldet: Kopf mit der letzten Meldung, „Meldungen von WattFox“ (bis v405 „Verbindung zu WattFox“) mit der Liste, „Weitere anzeigen“, Adresse und Anleitung", async () => {
     const root = await open(STATS); await until(() => Boolean(card(root, "WattFox")?.querySelector(".wf-fold")));
     const node = card(root, "WattFox"); const connection = await call("leadops.wattfoxConnection", { accountId: 9003 });
     expect(connection).toMatchObject({ hasAddress: true, enabled: true, canManage: true, unmatched: 0 }); expect(connection.total).toBeGreaterThan(10);
     expect(connection.address).toMatch(/^https:\/\/leads\.tanesco\.example\/api\/partner\/wattfox\/[^?]+\?bestell_id=&status=&provision=&zeitpunkt=&grund=$/);
     expect(node.querySelector(".pr-sync")!.textContent).toMatch(/^WattFox meldet jede Änderung selbst – zuletzt (vor |gerade)/);
     expect(node.querySelector(":scope > .wf-connect")).toBeNull(); // schon verbunden: keine Anleitung oben auf der Karte
-    // der Bereich steht als erster zum Aufklappen da – mit der Zahl der Rückmeldungen
-    expect(texts(node, ".pr-folds > details > summary span")[0]).toBe("Verbindung zu WattFox");
+    // seit v406 steht der Bereich als letzter zum Aufklappen da (die rohen Meldungen nach den Leads) – mit der Zahl der Meldungen
+    const titles = texts(node, ".pr-folds > details > summary span"); expect(titles[0]).toBe("Gesendete Leads"); expect(titles[titles.length - 1]).toBe("Meldungen von WattFox");
     const fold = node.querySelector<HTMLDetailsElement>(".wf-fold")!; expect(fold.querySelector("summary em")!.textContent).toBe(String(connection.total));
     await act(async () => { fold.open = true; fireEvent(fold, new Event("toggle")); }); await settle(300);
-    expect(fold.querySelector(".wf-live")!.textContent).toContain(`${connection.total} Rückmeldungen · letzte`);
+    expect(fold.querySelector(".wf-live")!.textContent).toContain(`${connection.total} Meldungen · letzte`); expect(fold.querySelector(":scope > .pr-fold-body > .pr-note")!.textContent).toBe("Jede Meldung von WattFox, die neueste zuerst: um welchen Lead es geht, welchen Stand er bei uns hat und was WattFox geschrieben hat.");
     const rows = () => Array.from(fold.querySelectorAll<HTMLTableRowElement>(".wf-calls tbody tr"));
-    expect(rows()).toHaveLength(10); expect(fold.querySelector(".pr-more small")!.textContent).toBe(`10 von ${connection.total} Rückmeldungen angezeigt`);
-    // die neueste zuerst: Bestell-ID, Status bei WattFox, wie die Software ihn zählt, Lead mit Link
-    const first = connection.recent[0]; expect(rows()[0].querySelector("code")!.textContent).toBe(first.order); expect(rows()[0].querySelector(".pr-status")!.textContent).toBe(WATTFOX_KIND[first.kind as keyof typeof WATTFOX_KIND].label);
-    expect(rows()[0].querySelector("a")!.getAttribute("href")).toBe(`/?page=Leads&lead=${encodeURIComponent(first.leadPublicId)}`);
-    for (const row of rows()) { const status = row.querySelectorAll("td")[2].firstChild!.textContent!; expect(["Offen", "Bestätigt", "Ausgezahlt", "Abgelehnt"]).toContain(status); expect(row.querySelector(".pr-status")!.textContent).toBe(WATTFOX_KIND[wattfoxStatusKind(status)].label); }
+    expect(rows()).toHaveLength(10); expect(fold.querySelector(".pr-more small")!.textContent).toBe(`10 von ${connection.total} Meldungen angezeigt`);
+    // die neueste zuerst – seit v406 vorn der Lead mit Namen (die Nummer klein darunter), dann Bestell-ID, Zeit, Stand bei uns und was WattFox schreibt
+    expect(texts(fold, ".wf-calls thead th")).toEqual(["Lead", "Bestell-ID", "Gemeldet am", "Stand", "WattFox schreibt", "Provision"]);
+    const first = connection.recent[0]; expect(first.leadName).toBeTruthy(); expect(rows()[0].querySelector("code")!.textContent).toBe(first.order); expect(rows()[0].querySelector(".pr-status")!.textContent).toBe(WATTFOX_KIND[first.kind as keyof typeof WATTFOX_KIND].label);
+    expect(rows()[0].querySelector("a")!.getAttribute("href")).toBe(`/?page=Leads&lead=${encodeURIComponent(first.leadPublicId)}`); expect(rows()[0].querySelector("a b")!.textContent).toBe(first.leadName); expect(rows()[0].querySelector("a small")!.textContent).toBe(first.leadPublicId);
+    for (const row of rows()) { const status = row.querySelectorAll("td")[4].firstChild!.textContent!; expect(["Offen", "Bestätigt", "Ausgezahlt", "Abgelehnt"]).toContain(status); expect(row.querySelector(".pr-status")!.textContent).toBe(WATTFOX_KIND[wattfoxStatusKind(status)].label); expect(["Offen", "Anerkannt", "Ausgezahlt", "Storniert"]).toContain(row.querySelector(".pr-status")!.textContent); }
     await click(button(fold, `Weitere anzeigen (${connection.recent.length - 10})`), 300); expect(rows()).toHaveLength(connection.recent.length); expect(button(fold, `Weitere anzeigen (${connection.recent.length - 10})`)).toBeUndefined();
     // Adresse und Anleitung: gekürzt gezeigt, ganz kopiert; fünf Schritte; sieben Felder; die Legende
     const howto = fold.querySelector<HTMLDetailsElement>(".wf-howto")!; await act(async () => { howto.open = true; fireEvent(howto, new Event("toggle")); }); await settle(200);
@@ -65,7 +66,7 @@ describe("Version 402 – WattFox verbinden im Reiter „Plattformen“", () => 
     // seit v403: die Einträge der Auswahlliste bei WattFox – Name und Code wie im Portal
     expect(texts(howto, ".wf-fields tbody td code")).toEqual(["bestell_id", "status", "provision", "zeitpunkt", "grund"]); expect(texts(howto, ".wf-fields tbody td:nth-child(2) b")).toEqual(["Order ID", "Conversion status", "Commission amount", "Timestamp", "Note"]);
     expect(texts(howto, ".wf-fields tbody .wf-code")).toEqual(["#{ORDER_ID}", "#{CONVERSION_STATUS}", "#{COMM_AMOUNT}", "#{TIME_STAMP}", "#{CONVERSION_NOTE}"]);
-    expect(texts(howto, ".wf-legend em")).toEqual(["offen", "anerkannt", "ausgezahlt", "storniert"]);
+    expect(texts(howto, ".wf-legend em")).toEqual(["Offen", "Anerkannt", "Ausgezahlt", "Storniert"]); // seit v406 dieselben Wörter wie auf der Karte
     const writeText = clipboard(); await click(button(howto, "Adresse kopieren"), 400); expect(writeText).toHaveBeenCalledWith(connection.address); expect(said("Adresse kopiert – jetzt bei WattFox als Tracking-URL einfügen.")).toBe(true);
   }, 40_000);
 
@@ -85,7 +86,7 @@ describe("Version 402 – WattFox verbinden im Reiter „Plattformen“", () => 
     await until(() => Boolean(node()?.querySelector(":scope > .wf-connect .wf-address code")));
     const full = wattfoxWebhookAddress(`https://leads.tanesco.example/api/partner/wattfox/${stored.trackingToken}`);
     expect(panel().querySelector(".wf-address code")!.textContent).toBe(maskWattfoxAddress(full)); expect(panel().querySelector(".wf-address code")!.textContent).not.toContain(String(stored.trackingToken));
-    expect(panel().querySelector(".wf-wait")!.textContent).toBe("Wartet auf die erste Rückmeldung von WattFox. Sie kommt, sobald sich bei einer Bestellung etwas ändert."); expect(texts(panel(), ".wf-steps li b")[0]).toBe("Adresse kopieren");
+    expect(panel().querySelector(".wf-wait")!.textContent).toBe("Wartet auf die erste Meldung von WattFox. Sie kommt, sobald sich bei einer Bestellung etwas ändert."); expect(texts(panel(), ".wf-steps li b")[0]).toBe("Adresse kopieren");
     expect(node().querySelector(".pr-sync")!.textContent).toBe("WattFox hat noch nichts gemeldet. Die Schritte stehen hier auf der Karte.");
     const writeText = clipboard(); await click(button(panel(), "Adresse kopieren"), 400); expect(writeText).toHaveBeenCalledWith(full);
     // ein zweiter Klick beim Käufer erzeugt keine zweite Adresse (je Käufer eine)

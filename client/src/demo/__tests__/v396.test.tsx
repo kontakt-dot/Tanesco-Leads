@@ -209,6 +209,6 @@ describe("Version 396 – Produkte, Lead-Shop und Filter", () => {
     const items = texts(root, ".flux-sidebar nav .nav-item span"); expect(items).toContain("Bestellung"); expect(items).not.toContain("Auslieferung"); expect(items).toContain("Produkte");
     expect(root.querySelector(".page-intro h1")!.textContent).toBe("Bestellung");
     cleanup(); const stats = await open("page=Statistik&view=Integrationen", 2500); await until(() => stats.querySelectorAll(".pr-card").length > 0);
-    const card = stats.querySelector<HTMLElement>(".pr-card")!; expect(texts(card, 'section[aria-label="Zustellung"] .pr-tile span')).toContain("Vorab abgelehnt"); expect(card.textContent).not.toContain("PrePing");
+    const card = stats.querySelector<HTMLElement>(".pr-card")!; expect(texts(card, 'section[aria-label="Gesendet"] .pr-tile span')).toContain("Vorab abgelehnt"); /* seit v406 „Gesendet“ statt „Zustellung“ */ expect(card.textContent).not.toContain("PrePing");
   }, 40_000);
 });

@@ -7959,8 +7959,8 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const connection = await owner.leadops.wattfoxConnection({ accountId: created.id }); const calls = await db.select().from(callbackTable).where(eq(callbackTable.accountId, created.id));
     expect(connection).toMatchObject({ accountId: created.id, buyerUserId, hasAddress: true, enabled: true, canManage: true, total: calls.length, unmatched: 2 }); expect(calls).toHaveLength(11);
     expect(connection.address).toBe(`${(connection.address ?? "").split("/api/")[0]}/api/partner/wattfox/${token}?bestell_id=&status=&provision=&zeitpunkt=&grund=`);
-    expect(connection.recent[0]).toMatchObject({ order: ref2, status: "Offen", kind: "open", leadPublicId: `V42${tag}2` }); expect(connection.recent.find((row) => row.claimId)).toMatchObject({ order: ref1, kind: "cancelled", reason: "Dublette" });
-    expect(connection.recent.find((row) => row.order === `WF${tag}X`)).toMatchObject({ kind: "confirmed", commission: 92, leadPublicId: null });
+    expect(connection.recent[0]).toMatchObject({ order: ref2, status: "Offen", kind: "open", leadPublicId: `V42${tag}2`, leadName: "Wilma Webhook 2" }); // seit v406 mit Namen expect(connection.recent.find((row) => row.claimId)).toMatchObject({ order: ref1, kind: "cancelled", reason: "Dublette" });
+    expect(connection.recent.find((row) => row.order === `WF${tag}X`)).toMatchObject({ kind: "confirmed", commission: 92, leadPublicId: null, leadName: null });
     expect((await owner.leadops.wattfoxConnection({ accountId: -buyerUserId })).accountId).toBe(created.id); // die Karte über den Käufer findet dasselbe Konto
     expect((await wattfoxConnection(db, S.tenantId, { accountId: created.id, appUrl: "https://leads.example", canManage: false })).address).toBeNull(); // ohne Adminrechte keine Adresse
     // Käufer-Zugänge sehen die Verbindung nicht

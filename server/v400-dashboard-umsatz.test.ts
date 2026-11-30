@@ -126,7 +126,7 @@ describe("Version 400 – eine Leiste für Übersicht und Plattformen, Überschr
 
   it("„Plattformen“ statt „Integrationen“ im Dashboard; im Menü die Lead-Kategorien vor der Automatisierung", () => {
     expect(dashboard).toContain('<BarChart3 className="h-3.5 w-3.5" aria-hidden="true" /> Plattformen</button>'); expect(dashboard).not.toMatch(/> Integrationen<\/button>/);
-    expect(read("../client/src/components/PartnerReport.tsx")).toContain('aria-label="Alle Plattformen zusammen"'); expect(read("../client/src/components/StatisticsWorkspace.tsx")).toContain("<h1>Plattformen</h1>");
+    expect(read("../client/src/components/PartnerReport.tsx")).toContain('aria-label="Alle Partner zusammen"'); // seit v406 – darüber stehen die Namen in Worten expect(read("../client/src/components/StatisticsWorkspace.tsx")).toContain("<h1>Plattformen</h1>");
     expect(read("../client/src/components/FluxoraWorkspace.tsx")).toContain('{ label: "LEAD-OPERATIONS", pages: ["Leads", "Bestellungen", "Lead-Kategorien", "Automatisierung", "Reklamationen", "Tags"] }');
   });
 });

@@ -56,16 +56,18 @@ describe("Version 383 – Statistik je Käufer von selbst", () => {
     const node = card(root, "Nordlicht Energie"); expect(node.className).toContain("is-own"); expect(node.querySelector(".pr-card-head .pr-mark svg")).toBeTruthy(); expect(node.querySelector(".pr-card-head p")!.textContent).toBe("Käufer mit eigener Schnittstelle");
     expect(node.querySelector(".pr-sync")!.textContent).toContain("Dieser Käufer meldet nichts zurück."); expect(node.querySelector(".pr-sync a")!.textContent).toBe("Käufer öffnen"); expect(node.querySelector(".pr-sync a")!.getAttribute("href")).toBe(`/?page=Kunden&member=${who.membershipId}&tab=tools`);
     // drei Kacheln, keine Gesamtquote, kein Block „Bewertung“; im Balken heißt der Rest „angenommen“
-    const tiles = Array.from(node.querySelectorAll('section[aria-label="Zustellung"] .pr-tile')).map((tile) => [tile.querySelector("span")!.textContent, tile.querySelector("strong")!.textContent]);
-    expect(tiles).toEqual([["Geliefert", String(mine.counts.delivered)], ["Vorab abgelehnt", String(mine.counts.rejected)], ["Angenommen", String(mine.counts.accepted)]]); expect(node.querySelector(".pr-tiles")!.className).toContain("is-three");
-    expect(node.querySelector('section[aria-label="Bewertung durch den Partner"]')).toBeNull(); expect(texts(node, ".pr-flow li").join(" | ")).toContain(`${mine.counts.accepted} angenommen`); expect(texts(node, ".pr-flow li").join(" ")).not.toContain("ohne Rückmeldung");
-    expect(node.querySelector(".pr-quota.is-empty")).toBeTruthy(); expect(Array.from(node.querySelectorAll(".pr-fold summary span")).map((item) => item.textContent)).toEqual(["Kontakte"]);
+    const tiles = Array.from(node.querySelectorAll('section[aria-label="Gesendet"] .pr-tile')).map((tile) => [tile.querySelector("span")!.textContent, tile.querySelector("strong")!.textContent]); // seit v406 „Gesendet“ statt „Zustellung“
+    expect(tiles).toEqual([["Gesendet", String(mine.counts.delivered)], ["Vorab abgelehnt", String(mine.counts.rejected)], ["Angenommen", String(mine.counts.accepted)]]); expect(node.querySelector('section[aria-label="Gesendet"] h4')!.textContent).toBe("Was wir an Nordlicht Energie geschickt haben"); expect(node.querySelector(".pr-tiles")!.className).toContain("is-three");
+    expect(node.querySelector('section[aria-label="Ergebnis beim Partner"]')).toBeNull(); expect(texts(node, ".pr-flow li").join(" | ")).toContain(`${mine.counts.accepted} angenommen`); expect(texts(node, ".pr-flow li").join(" ")).not.toContain("ohne Rückmeldung");
+    expect(node.querySelector(".pr-quota.is-empty")).toBeTruthy(); expect(Array.from(node.querySelectorAll(".pr-fold summary span")).map((item) => item.textContent)).toEqual(["Gesendete Leads"]); // bis v405 „Kontakte“
     // die übrigen Karten bleiben, wie sie waren: Partner mit Rückmeldung behalten Bewertung und Gesamtquote
-    const first = card(root, "Aroundhome (Account 1)"); expect(first.className).not.toContain("is-own"); expect(first.querySelector('section[aria-label="Bewertung durch den Partner"]')).toBeTruthy(); expect(first.querySelectorAll('section[aria-label="Zustellung"] .pr-tile')).toHaveLength(4); expect(texts(first, ".pr-flow li").join(" ")).toContain("ohne Rückmeldung");
-    expect(card(root, "WattFox").querySelector(".pr-card-head p")!.textContent).toBe("Käufer: Sonnenwerk Süd"); expect(card(root, "Leadnodes").querySelector(".pr-sync")!.textContent).toContain("Für Leadnodes gibt es noch keinen Rückkanal – die Anbindung folgt.");
-    // Leiste: „Integrationen“ zählt alle Karten
-    const rail = Array.from(root.querySelectorAll(".pr-rail .pr-stat")).map((stat) => [(stat.querySelector("span")!.textContent ?? "").trim(), stat.querySelector("strong")!.firstChild!.textContent]); expect(rail[0]).toEqual(["Plattformen", "5"]); // seit v400 „Plattformen“ expect(rail[1]).toEqual(["Geliefert", String(cards.reduce((sum, item) => sum + item.counts.delivered, 0))]);
-    expect(root.querySelector(".pr-rail")!.getAttribute("aria-label")).toBe("Alle Plattformen zusammen");
+    const first = card(root, "Aroundhome (Account 1)"); expect(first.className).not.toContain("is-own"); expect(first.querySelector('section[aria-label="Ergebnis beim Partner"]')).toBeTruthy(); expect(first.querySelectorAll('section[aria-label="Gesendet"] .pr-tile')).toHaveLength(4); expect(texts(first, ".pr-flow li").join(" ")).toContain("ohne Rückmeldung");
+    expect(card(root, "WattFox").querySelector(".pr-card-head p")!.textContent).toBe("Käufer: Sonnenwerk Süd"); expect(card(root, "Leadnodes").querySelector(".pr-sync")!.textContent).toContain("Von Leadnodes kommt noch keine Rückmeldung – die Anbindung folgt."); // seit v406 ohne „Rückkanal“
+    // Leiste: seit v406 steht davor in Worten, welche Partner gemeint sind (statt der Kachel „Plattformen 5“) – die Kacheln folgen dem Weg der Leads
+    const rail = Array.from(root.querySelectorAll(".pr-rail .pr-stat")).map((stat) => [(stat.querySelector("span")!.textContent ?? "").trim(), stat.querySelector("strong")!.firstChild!.textContent]);
+    expect(rail.map((item) => item[0]).slice(0, 4)).toEqual(["Gesendet", "Angenommen", "Anerkannt", "Provision"]); // danach „Noch nachschieben“ (die Vorschau hat Kontingente) expect(rail[0][1]).toBe(cards.reduce((sum, item) => sum + item.counts.delivered, 0).toLocaleString("de-DE"));
+    expect(rail[1][1]).toBe(cards.reduce((sum, item) => sum + item.counts.accepted, 0).toLocaleString("de-DE")); expect(root.querySelector(".pr-rail-cap b")!.textContent).toBe("Alle 5 zusammen:");
+    expect(root.querySelector(".pr-rail")!.getAttribute("aria-label")).toBe("Alle Partner zusammen");
     expect(table("partnerAccounts")).toHaveLength(0); // ansehen legt nichts an
   }, 40_000);
 
@@ -82,12 +84,12 @@ describe("Version 383 – Statistik je Käufer von selbst", () => {
     expect(said("Kontingent entfernt.")).toBe(true); expect(accountsOf(who.userId)).toEqual([]); await until(() => Boolean(node()?.querySelector(".pr-quota.is-empty"))); expect((await cardsNow()).find((item) => item.account.buyerUserId === who.userId)!.account).toMatchObject({ id: -who.userId, virtual: true });
   }, 40_000);
 
-  it("Kontakte der Karte ohne Konto klappen auf und führen zum Lead", async () => {
+  it("„Gesendete Leads“ (bis v405 „Kontakte“) der Karte ohne Konto klappen auf und führen zum Lead", async () => {
     const who = buyer(); const root = await open(STATS); await until(() => root.querySelectorAll(".pr-card").length === 5);
     const mine = (await cardsNow()).find((item) => item.account.buyerUserId === who.userId)!; const node = card(root, "Nordlicht Energie");
     const fold = node.querySelector<HTMLDetailsElement>(".pr-fold")!; expect(fold.querySelector("summary em")!.textContent).toBe(String(mine.counts.delivered));
     await act(async () => { fold.open = true; fireEvent(fold, new Event("toggle")); }); await until(() => node.querySelectorAll(".pr-contacts .pr-table tbody tr").length > 0);
-    expect(node.querySelector(".pr-contacts-count")!.textContent).toBe(`${mine.counts.delivered} Kontakte`); expect(node.querySelectorAll(".pr-contacts .pr-table tbody tr")).toHaveLength(mine.counts.delivered);
+    expect(node.querySelector(".pr-contacts-count")!.textContent).toBe(`${mine.counts.delivered} Leads`); expect(node.querySelectorAll(".pr-contacts .pr-table tbody tr")).toHaveLength(mine.counts.delivered);
     expect(node.querySelector(".pr-contacts .pr-table tbody a")!.getAttribute("href")).toMatch(/^\/\?page=Leads&lead=/); expect(new Set(texts(node, ".pr-contacts .pr-status"))).toEqual(new Set(["Ohne Rückmeldung", "Vorab abgelehnt"]));
   }, 40_000);
 
@@ -95,7 +97,7 @@ describe("Version 383 – Statistik je Käufer von selbst", () => {
     for (const endpoint of table("deliveryEndpoints").slice()) await call("leadops.deleteDeliveryEndpoint", { id: endpoint.id, membershipId: endpoint.membershipId });
     const spy = vi.spyOn(await import("../partner-sample"), "samplePartnerData").mockReturnValue({ accounts: [], deliveries: [], transactions: [] }); expect(await cardsNow()).toEqual([]);
     const root = await open(STATS); await until(() => Boolean(root.querySelector(".pr-empty")));
-    expect(root.querySelector(".pr-empty h3")!.textContent).toBe("Noch keine Integration"); expect(root.querySelector(".pr-empty p")!.textContent).toBe("Sobald ein Käufer eine Schnittstelle hat, steht hier von selbst, was aus den gelieferten Leads wurde. Du richtest sie beim Käufer ein: Kunden → Käufer öffnen → Reiter „Integration“.");
+    expect(root.querySelector(".pr-empty h3")!.textContent).toBe("Noch keine Integration"); expect(root.querySelector(".pr-empty p")!.textContent).toBe("Sobald ein Käufer eine Schnittstelle hat, steht hier von selbst, was aus den gesendeten Leads wurde. Du richtest sie beim Käufer ein: Kunden → Käufer öffnen → Reiter „Integration“.");
     expect(root.querySelector(".pr-empty a")!.getAttribute("href")).toBe("/?page=Kunden"); expect(root.querySelector(".pr-empty")!.textContent).not.toContain("Partnerkonto"); spy.mockRestore();
   }, 40_000);
 });

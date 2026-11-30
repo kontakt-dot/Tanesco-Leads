@@ -51,9 +51,9 @@ describe("Version 378", () => {
   it("Integrationen: „Vorab abgelehnt“ (bis v395 hieß es „PrePing“) statt „Abgelehnt“ – in Kachel, Balken, Käufer-Tabelle und im Filter der Kontakte", async () => {
     const root = await open("page=Statistik&view=Integrationen&period=last_30"); await until(() => root.querySelectorAll(".pr-card").length > 0);
     const card = root.querySelector<HTMLElement>(".pr-card")!; const counts = (await cardsNow())[0].counts; expect(counts.rejected).toBeGreaterThan(0);
-    const tile = Array.from(card.querySelectorAll('section[aria-label="Zustellung"] .pr-tile')).map((node) => [node.querySelector("span")!.textContent, node.querySelector("strong")!.textContent, node.querySelector("small")?.textContent ?? ""])[1];
-    expect(tile[0]).toBe("Vorab abgelehnt"); expect(tile[1]).toBe(String(counts.rejected)); expect(tile[2]).toContain("hatte der Partner schon");
-    expect(texts(card, ":scope > .pr-table-wrap thead th").slice(0, 4)).toEqual(["Käufer", "Geliefert", "Vorab abgelehnt", "Angenommen"]);
+    const tile = Array.from(card.querySelectorAll('section[aria-label="Gesendet"] .pr-tile')) /* seit v406 „Gesendet“ statt „Zustellung“ */.map((node) => [node.querySelector("span")!.textContent, node.querySelector("strong")!.textContent, node.querySelector("small")?.textContent ?? ""])[1];
+    expect(tile[0]).toBe("Vorab abgelehnt"); expect(tile[1]).toBe(String(counts.rejected)); expect(tile[2]).toContain("hatte Aroundhome schon"); // seit v406 steht der Name des Partners im Satz
+    expect(texts(card, ":scope > .pr-table-wrap thead th").slice(0, 4)).toEqual(["Käufer", "Gesendet", "Vorab abgelehnt", "Angenommen"]);
     expect(card.textContent).not.toMatch(/(^|[^g ])Abgelehnt/); // das alte Wort steht nirgends mehr allein da
   }, 40_000);
 

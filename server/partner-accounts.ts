@@ -277,7 +277,7 @@ export async function handleWattfoxCallback(db: Db, token: string, input: Record
     if (lead && (!saved || saved.changed)) await db.insert(leadStatusEvents).values({ tenantId: account.tenantId, leadId: lead.id, previousStatus: lead.status, nextStatus: lead.status, actorUserId: null, note: `WattFox-Status: ${shown}${call.reason ? ` (${call.reason})` : ""}${call.commission ? ` · Provision ${call.commission.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €` : ""}` });
   }
   // Stand am Konto: Wann hat WattFox zuletzt gemeldet? (Kopf der Karte im Reiter „Plattformen“)
-  const summary = `${call.order ? `Bestell-ID ${call.order}` : "Ohne Bestell-ID"}: ${shown} → ${WATTFOX_KIND[call.kind].label}${lead ? ` (Lead ${lead.publicId})` : " (ohne Lead bei uns)"}`;
+  const summary = `${call.order ? `Bestell-ID ${call.order}` : "Ohne Bestell-ID"}: ${shown} → ${WATTFOX_KIND[call.kind].label.toLowerCase()}${lead ? ` (Lead ${lead.publicId})` : " (ohne Lead bei uns)"}`;
   await db.update(partnerAccounts).set({ lastSyncAt: now, lastSyncSummary: summary.slice(0, 500) }).where(eq(partnerAccounts.id, account.id)).catch(() => undefined);
   return { status: 200, body: { ok: true, matched: Boolean(lead), lead_id: lead?.publicId ?? null, status: call.kind, cancelled: call.kind === "cancelled", ...(claimId ? { reclamation_id: claimId } : {}), ...(call.order || lead ? {} : { hint: "bestell_id fehlt – in der Ziel-Konfiguration bei WattFox den Platzhalter Bestell-ID in das Feld bestell_id ziehen" }) } };
 }
@@ -297,7 +297,7 @@ export async function wattfoxConnection(db: Db, tenantId: number, input: { accou
   if (!account) return { accountId: null as number | null, buyerUserId, hasAddress: false, enabled: false, canManage: input.canManage, address: null as string | null, total: 0, unmatched: 0, lastAt: null as Date | null, recent: [] as WattfoxCallbackRow[] };
   const [totals, rows] = await Promise.all([
     db.select({ total: sql<number>`COUNT(*)`, unmatched: sql<number>`SUM(CASE WHEN ${partnerCallbacks.leadId} IS NULL THEN 1 ELSE 0 END)`, lastAt: sql<Date | string | null>`MAX(${partnerCallbacks.receivedAt})` }).from(partnerCallbacks).where(and(eq(partnerCallbacks.tenantId, tenantId), eq(partnerCallbacks.accountId, account.id))),
-    db.select({ id: partnerCallbacks.id, receivedAt: partnerCallbacks.receivedAt, status: partnerCallbacks.status, reasonText: partnerCallbacks.reasonText, payload: partnerCallbacks.payload, leadId: partnerCallbacks.leadId, claimId: partnerCallbacks.claimId, publicId: leads.publicId })
+    db.select({ id: partnerCallbacks.id, receivedAt: partnerCallbacks.receivedAt, status: partnerCallbacks.status, reasonText: partnerCallbacks.reasonText, payload: partnerCallbacks.payload, leadId: partnerCallbacks.leadId, claimId: partnerCallbacks.claimId, publicId: leads.publicId, firstName: leads.firstName, lastName: leads.lastName, company: leads.company })
       .from(partnerCallbacks).leftJoin(leads, eq(leads.id, partnerCallbacks.leadId)).where(and(eq(partnerCallbacks.tenantId, tenantId), eq(partnerCallbacks.accountId, account.id))).orderBy(desc(partnerCallbacks.receivedAt), desc(partnerCallbacks.id)).limit(Math.min(100, Math.max(1, input.limit ?? 25))),
   ]);
   const sum = totals[0]; const lastAt = sum?.lastAt ? new Date(sum.lastAt) : null;
@@ -305,10 +305,11 @@ export async function wattfoxConnection(db: Db, tenantId: number, input: { accou
     accountId: account.id as number | null, buyerUserId, hasAddress: Boolean(account.trackingToken), enabled: account.enabled, canManage: input.canManage,
     address: input.canManage && account.trackingToken ? wattfoxWebhookAddress(`${base}/api/partner/wattfox/${account.trackingToken}`) : null,
     total: Number(sum?.total ?? 0), unmatched: Number(sum?.unmatched ?? 0), lastAt: lastAt && !Number.isNaN(lastAt.getTime()) ? lastAt : null,
-    recent: rows.map((row): WattfoxCallbackRow => { const payload = row.payload && typeof row.payload === "object" ? (row.payload as Record<string, unknown>) : {}; const call = readWattfoxCallback(payload); const status = call.status || row.status || ""; return { id: row.id, at: row.receivedAt, order: call.order || null, status, kind: call.kind !== "unknown" ? call.kind : wattfoxStatusKind(row.status ?? ""), commission: call.commission, reason: call.reason || row.reasonText || null, leadPublicId: row.publicId ?? null, claimId: row.claimId ?? null }; }),
+    recent: rows.map((row): WattfoxCallbackRow => { const payload = row.payload && typeof row.payload === "object" ? (row.payload as Record<string, unknown>) : {}; const call = readWattfoxCallback(payload); const status = call.status || row.status || ""; return { id: row.id, at: row.receivedAt, order: call.order || null, status, kind: call.kind !== "unknown" ? call.kind : wattfoxStatusKind(row.status ?? ""), commission: call.commission, reason: call.reason || row.reasonText || null, leadPublicId: row.publicId ?? null, leadName: row.publicId ? [row.firstName, row.lastName].filter(Boolean).join(" ") || row.company || null : null, claimId: row.claimId ?? null }; }),
   };
 }
-export type WattfoxCallbackRow = { id: number; at: Date; order: string | null; status: string; kind: WattfoxKind; commission: number | null; reason: string | null; leadPublicId: string | null; claimId: number | null };
+/** `leadName` (seit v406): der Name des Leads, damit man in der Liste sofort sieht, um wen es geht. */
+export type WattfoxCallbackRow = { id: number; at: Date; order: string | null; status: string; kind: WattfoxKind; commission: number | null; reason: string | null; leadPublicId: string | null; leadName: string | null; claimId: number | null };
 
 /** Aroundhome-Abgleich: Vorgänge vom Export-Link laden (JSON oder CSV), Stornos zuordnen, Reklamationen anlegen. */
 export async function syncAroundhomeAccount(db: Db, tenantId: number, id: number, fetchImpl: typeof fetch = fetch) {

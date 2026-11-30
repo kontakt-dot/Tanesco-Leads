@@ -13,6 +13,8 @@ import { WATTFOX_KIND, WATTFOX_PORTAL_STEPS, WATTFOX_STATUS_LEGEND, WATTFOX_WEBH
  * WattFox meldet jede Änderung an einer Bestellung über einen Webhook aus dem WattFox-Partnerportal (Integrationen → Webhooks).
  * Die Karte zeigt: die Adresse mit den Feldern (erzeugen und kopieren), die Schritte im Portal, welcher Wert der Auswahlliste in welches Feld
  * gehören, wie die Software den Status liest – und danach die letzten Rückmeldungen. Die Adresse sehen nur Inhaber und Admin.
+ * Seit v406 heißt der Bereich „Meldungen von WattFox“: je Meldung zuerst der Lead (mit Namen), dann Bestell-ID, Zeit, Stand bei uns und
+ * was WattFox geschrieben hat – dieselben Wörter wie auf der Karte.
  */
 export type WattfoxConnection = inferRouterOutputs<AppRouter>["leadops"]["wattfoxConnection"];
 
@@ -38,17 +40,17 @@ export function WattfoxConnect({ card, connection, embedded = false }: { card: R
     catch { toast.error("Kopieren nicht möglich – bitte die Adresse von Hand markieren."); }
   };
   return <section className={`wf-connect ${embedded ? "is-embedded" : ""}`} aria-label="WattFox verbinden">
-    {!embedded && <header className="wf-head"><span className="wf-icon" aria-hidden="true"><PlugZap /></span><div><h4>WattFox verbinden</h4><p>WattFox meldet jede Änderung an einer Bestellung an diese Software – offen, bestätigt, abgelehnt, mit Provision. Dafür legst du im WattFox-Partnerportal einen Webhook an. Das dauert etwa fünf Minuten.</p></div></header>}
+    {!embedded && <header className="wf-head"><span className="wf-icon" aria-hidden="true"><PlugZap /></span><div><h4>WattFox verbinden</h4><p>WattFox meldet jede Änderung an einer Bestellung an diese Software – ob offen, anerkannt oder storniert, mit Provision. Dafür legst du im WattFox-Partnerportal einen Webhook an. Das dauert etwa fünf Minuten.</p></div></header>}
     <div className="wf-address">
       {connection?.address ? <>
         <span className="wf-label">Adresse für WattFox – mit den Feldern</span>
         <div className="wf-address-row"><code title="Der geheime Teil steht nur gekürzt da. „Adresse kopieren“ kopiert die ganze Adresse.">{maskWattfoxAddress(connection.address)}</code><Button type="button" className="flux-button" onClick={() => void copy()}><Copy aria-hidden="true" /> Adresse kopieren</Button></div>
-        <small>Gilt nur für {account.buyerName ?? "diesen Käufer"}. Wer die Adresse kennt, kann Rückmeldungen schicken – gib sie nur bei WattFox ein.</small>
+        <small>Gilt nur für {account.buyerName ?? "diesen Käufer"}. Wer die Adresse kennt, kann Meldungen schicken – gib sie nur bei WattFox ein.</small>
       </> : hasAddress ? <p className="wf-muted">Die Adresse ist erzeugt. Sie sehen nur Inhaber und Admin.</p>
         : connection && !connection.canManage ? <p className="wf-muted">Noch keine Adresse für WattFox. Sie erzeugen Inhaber oder Admin – hier auf der Karte.</p>
         : <div className="wf-address-row"><Button type="button" className="flux-button" disabled={!buyerUserId || create.isPending || !connection} onClick={() => { if (buyerUserId) create.mutate({ label: "", reclaimOnCancel: true, reclaimReasonId: null, buyerUserId }); }}><Link2 aria-hidden="true" /> {create.isPending ? "Wird erzeugt …" : "Adresse für WattFox erzeugen"}</Button><small>Die Adresse gehört zu {account.buyerName ?? "diesem Käufer"}. Meldet WattFox ein Storno, wird daraus von selbst eine Reklamation zur Prüfung – abschalten lässt sich das beim Käufer.</small></div>}
     </div>
-    {hasAddress && connection && connection.total === 0 && <p className="wf-wait"><Hourglass aria-hidden="true" /><span>Wartet auf die erste Rückmeldung von WattFox. Sie kommt, sobald sich bei einer Bestellung etwas ändert.</span></p>}
+    {hasAddress && connection && connection.total === 0 && <p className="wf-wait"><Hourglass aria-hidden="true" /><span>Wartet auf die erste Meldung von WattFox. Sie kommt, sobald sich bei einer Bestellung etwas ändert.</span></p>}
     <div className="wf-body">
       <ol className="wf-steps" aria-label="Schritte im WattFox-Partnerportal">{WATTFOX_PORTAL_STEPS.map((step, index) => <li key={step.title}><b>{index === 0 && !hasAddress ? "Adresse erzeugen und kopieren" : step.title}</b><span>{index === 0 && !hasAddress ? "Klick auf „Adresse für WattFox erzeugen“ und dann auf „Adresse kopieren“. Die Adresse enthält schon die fünf Felder, die WattFox füllen soll." : step.text}</span></li>)}</ol>
       <div className="wf-side">
@@ -61,24 +63,29 @@ export function WattfoxConnect({ card, connection, embedded = false }: { card: R
   </section>;
 }
 
-/** Die letzten Rückmeldungen von WattFox – was ankam und wie die Software es gezählt hat. */
+/** Die letzten Meldungen von WattFox – um welchen Lead es geht, was WattFox geschrieben hat und welchen Stand er bei uns hat. */
 export function WattfoxLog({ card, connection }: { card: ReportCard; connection: WattfoxConnection }) {
   const [shown, setShown] = useState(10); const rows = connection.recent.slice(0, shown);
   const unknown = Array.from(new Set(connection.recent.filter((row) => row.kind === "unknown").map((row) => row.status || "leer")));
   return <div className="wf-log">
-    <p className="wf-live"><span className="wf-dot" aria-hidden="true" /><span><b>{count(connection.total)} {connection.total === 1 ? "Rückmeldung" : "Rückmeldungen"}</b> · letzte {ago(connection.lastAt)}{connection.unmatched ? ` · ${count(connection.unmatched)} ohne Lead bei uns` : ""}{connection.enabled ? "" : " · pausiert – WattFox bekommt gerade „403“"}</span></p>
+    <p className="wf-live"><span className="wf-dot" aria-hidden="true" /><span><b>{count(connection.total)} {connection.total === 1 ? "Meldung" : "Meldungen"}</b> · letzte {ago(connection.lastAt)}{connection.unmatched ? ` · ${count(connection.unmatched)} ohne Lead bei uns` : ""}{connection.enabled ? "" : " · pausiert – WattFox bekommt gerade „403“"}</span></p>
     {unknown.length > 0 && <p className="wf-warn"><CircleAlert aria-hidden="true" /><span>WattFox schickt einen Status, den die Software nicht kennt: {unknown.slice(0, 3).map((status) => `„${status}“`).join(", ")}. Er zählt als offen. Leg bei WattFox unter Webhooks → „Ersetzungen“ eine Ersetzung an (zum Beispiel „{unknown[0]}“ → „bestätigt“) und häng sie an die Regel.</span></p>}
-    {connection.unmatched > 0 && <p className="pr-note">„Ohne Lead bei uns“: Die Bestell-ID passt zu keinem Lead, den diese Software an {card.account.buyerName ?? "WattFox"} geliefert hat – zum Beispiel Leads aus einer anderen Software. Sie zählen nur mit ihrer Provision (Bereich „Bestellungen ohne Lead bei uns“).</p>}
-    <div className="pr-table-wrap"><table className="pr-table wf-calls"><caption>Letzte Rückmeldungen</caption><thead><tr><th>Eingang</th><th>Bestell-ID</th><th>Status bei WattFox</th><th>So gezählt</th><th className="num">Provision</th><th>Lead</th></tr></thead>
-      <tbody>{rows.map((row) => <tr key={row.id}><td>{stamp(row.at)}</td><td><code>{row.order ?? "—"}</code></td><td>{row.status || "—"}{row.reason ? <small title={row.reason}>{row.reason}</small> : null}</td><td><span className={`pr-status is-${WATTFOX_KIND[row.kind].tone}`}>{WATTFOX_KIND[row.kind].label}</span></td><td className="num">{row.commission !== null ? euro(row.commission) : "—"}</td>
-        <td>{row.leadPublicId ? <a href={`/?page=Leads&lead=${encodeURIComponent(row.leadPublicId)}`}><b>{row.leadPublicId}</b>{row.claimId ? <small>Reklamation angelegt</small> : null}</a> : <span className="wf-muted">ohne Lead bei uns</span>}</td></tr>)}</tbody></table></div>
-    {(connection.recent.length > rows.length || connection.total > connection.recent.length) && <div className="pr-more">{connection.recent.length > rows.length && <Button type="button" variant="outline" size="sm" onClick={() => setShown(connection.recent.length)}>Weitere anzeigen ({count(connection.recent.length - rows.length)})</Button>}<small>{count(rows.length)} von {count(connection.total)} {connection.total === 1 ? "Rückmeldung" : "Rückmeldungen"} angezeigt{connection.total > connection.recent.length ? ` – hier stehen die letzten ${count(connection.recent.length)}` : ""}</small></div>}
+    {connection.unmatched > 0 && <p className="pr-note">„Ohne Lead bei uns“: Die Bestell-ID passt zu keinem Lead, den diese Software an {card.account.buyerName ?? "WattFox"} geschickt hat – zum Beispiel Leads aus einer anderen Software. Sie zählen nur mit ihrer Provision (Bereich „Bestellungen ohne Lead bei uns“).</p>}
+    <div className="pr-table-wrap"><table className="pr-table wf-calls"><caption>Letzte Meldungen – die neueste zuerst</caption><thead><tr><th>Lead</th><th>Bestell-ID</th><th>Gemeldet am</th><th>Stand</th><th>WattFox schreibt</th><th className="num">Provision</th></tr></thead>
+      <tbody>{rows.map((row) => <tr key={row.id}>
+        <td>{row.leadPublicId ? <a href={`/?page=Leads&lead=${encodeURIComponent(row.leadPublicId)}`}><b>{row.leadName || row.leadPublicId}</b><small>{row.leadName ? row.leadPublicId : ""}{row.claimId ? `${row.leadName ? " · " : ""}Reklamation angelegt` : ""}</small></a> : <span className="wf-muted">ohne Lead bei uns</span>}</td>
+        <td><code>{row.order ?? "—"}</code></td><td>{stamp(row.at)}</td>
+        <td><span className={`pr-status is-${WATTFOX_KIND[row.kind].tone}`}>{WATTFOX_KIND[row.kind].label}</span></td>
+        <td>{row.status || "—"}{row.reason ? <small title={row.reason}>{row.reason}</small> : null}</td>
+        <td className="num">{row.commission !== null ? euro(row.commission) : "—"}</td></tr>)}</tbody></table></div>
+    {(connection.recent.length > rows.length || connection.total > connection.recent.length) && <div className="pr-more">{connection.recent.length > rows.length && <Button type="button" variant="outline" size="sm" onClick={() => setShown(connection.recent.length)}>Weitere anzeigen ({count(connection.recent.length - rows.length)})</Button>}<small>{count(rows.length)} von {count(connection.total)} {connection.total === 1 ? "Meldung" : "Meldungen"} angezeigt{connection.total > connection.recent.length ? ` – hier stehen die letzten ${count(connection.recent.length)}` : ""}</small></div>}
   </div>;
 }
 
-/** Der Bereich zum Aufklappen, sobald WattFox gemeldet hat: Liste oben, Adresse und Anleitung darunter. */
+/** Der Bereich zum Aufklappen, sobald WattFox gemeldet hat (seit v406 „Meldungen von WattFox“): Liste oben, Adresse und Anleitung darunter. */
 export function WattfoxFold({ card, connection }: { card: ReportCard; connection: WattfoxConnection }) {
-  return <details className="pr-fold wf-fold"><summary><ChevronDown aria-hidden="true" /><span>Verbindung zu WattFox</span><em>{count(connection.total)}</em></summary><div className="pr-fold-body">
+  return <details className="pr-fold wf-fold"><summary><ChevronDown aria-hidden="true" /><span>Meldungen von WattFox</span><em>{count(connection.total)}</em></summary><div className="pr-fold-body">
+    <p className="pr-note">Jede Meldung von WattFox, die neueste zuerst: um welchen Lead es geht, welchen Stand er bei uns hat und was WattFox geschrieben hat.</p>
     <WattfoxLog card={card} connection={connection} />
     <details className="wf-howto"><summary><ChevronDown aria-hidden="true" /> Adresse und Anleitung</summary><WattfoxConnect card={card} connection={connection} embedded /></details>
   </div></details>;

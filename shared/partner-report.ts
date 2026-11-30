@@ -3,7 +3,8 @@
  *
  * Zwei Mengen je Partnerkonto: unsere Zustellungen (ein Push eines Leads an das Konto) und die Transaktionen des Partners
  * (sein Datensatz zum Lead: Status, Provision, Zeitpunkte). Daraus entstehen je Konto acht Kennzahlen in zwei Blöcken
- * („Zustellung“ und „Bewertung durch den Partner“), eine Zeile je Käufer und bis zu fünf Bereiche zum Aufklappen.
+ * („Zustellung“ und „Bewertung durch den Partner“ – seit v406 in einfachen Worten „Was wir an … geschickt haben“ und „Was … daraus
+ * gemacht hat“), eine Zeile je Käufer und bis zu sechs Bereiche zum Aufklappen.
  *
  * Die Zeitbasis legt fest, welches Datum im Zeitraum liegen muss – und damit, welche Zustellungen überhaupt zählen:
  *  - Zustelldatum: alle Zustellungen · Transaktionsdatum: nur die mit Transaktion · Bearbeitungsdatum: nur entschiedene · Auszahlungsdatum: nur ausgezahlte.
@@ -69,10 +70,11 @@ const hasCategoryFilter = (filter: ReportFilter): boolean => Boolean(filter.cate
 export type ContactStatus = "rejected" | "none" | "open" | "confirmed" | "paid" | "cancelled" | "pending";
 export const CONTACT_STATUS: Record<ContactStatus, { label: string; tone: "good" | "bad" | "calm" }> = {
   rejected: { label: "Vorab abgelehnt", tone: "bad" }, none: { label: "Ohne Rückmeldung", tone: "calm" }, open: { label: "Offen", tone: "calm" },
-  confirmed: { label: "Bestätigt", tone: "good" }, paid: { label: "Ausgezahlt", tone: "good" }, cancelled: { label: "Storniert", tone: "bad" }, pending: { label: "Ausstehend", tone: "calm" },
+  // v406: dieselben Wörter wie auf der Karte – „Anerkannt“ (nicht „Bestätigt“), „Noch ohne Antwort“ (nicht „Ausstehend“)
+  confirmed: { label: "Anerkannt", tone: "good" }, paid: { label: "Ausgezahlt", tone: "good" }, cancelled: { label: "Storniert", tone: "bad" }, pending: { label: "Noch ohne Antwort", tone: "calm" },
 };
 export const CONTACT_FILTERS: Array<{ key: "all" | ContactStatus; label: string }> = [
-  { key: "all", label: "Alle" }, { key: "confirmed", label: "Nur bestätigt" }, { key: "paid", label: "Nur ausgezahlt" }, { key: "cancelled", label: "Nur storniert" },
+  { key: "all", label: "Alle" }, { key: "confirmed", label: "Nur anerkannt" }, { key: "paid", label: "Nur ausgezahlt" }, { key: "cancelled", label: "Nur storniert" },
   { key: "open", label: "Nur offen" }, { key: "none", label: "Ohne Rückmeldung" }, { key: "rejected", label: "Nur vorab abgelehnt" },
 ];
 

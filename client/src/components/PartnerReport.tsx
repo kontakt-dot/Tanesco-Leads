@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { trpc } from "@/lib/trpc";
-import { BadgeCheck, Cable, CalendarRange, Check, ChevronDown, Info, KeyRound, PackagePlus, Pencil, RefreshCw, Search, Send, Wallet, X } from "lucide-react";
+import { BadgeCheck, Cable, CalendarRange, Check, ChevronDown, Inbox, Info, KeyRound, PackagePlus, Pencil, RefreshCw, Search, Send, Wallet, X } from "lucide-react";
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { toast } from "sonner";
 import { WattfoxConnect, WattfoxFold } from "./WattfoxConnect";
@@ -14,6 +14,10 @@ import { CONTACT_FILTERS, CONTACT_STATUS, QUICK_RANGES, QUOTA_PERIODS, REPORT_BA
  * Seit v383: Jeder Käufer mit Schnittstelle hat von selbst eine Karte – auch ohne Partnerkonto. Fehlt die Rückmeldung des Partners,
  * steht das im Kopf der Karte mit dem Weg zum Käufer, bei dem man sie einrichtet.
  * Seit v402: WattFox wird direkt auf seiner Karte verbunden (Adresse mit Feldern, Schritte im WattFox-Portal, letzte Rückmeldungen).
+ * Seit v406 „kinderleicht“: überall dieselben Wörter – Gesendet, Vorab abgelehnt, Angenommen, Offen, Anerkannt, Storniert, Ausgezahlt, Provision –
+ * und jede Zahl mit einem Satz, der sagt, wer gemeint ist („hatte WattFox schon“, „dafür zahlt WattFox“). Oben steht, welche Partner und
+ * welcher Zeitraum gemeint sind (vorher eine Kachel „Plattformen 1“). Die Karte hat zwei Blöcke: „Was wir an … geschickt haben“ und
+ * „Was … daraus gemacht hat“ (Anteile von den angenommenen – zusammen mit „ohne Rückmeldung“ 100 %).
  */
 const BRAND: Record<string, string> = { aroundhome: "#f97316", wattfox: "#eab308", leadnodes: "#0ea5e9", enpal: "#22c55e", gohighlevel: "#6366f1", api: "#64748b" };
 /** Der Reiter „Integration“ beim Käufer – dort wird seit v383 alles eingerichtet, auch die Rückmeldung. */
@@ -42,11 +46,11 @@ function writeQuery(query: Query, isDefault: boolean) {
 function Tile({ label, value, tone, children }: { label: string; value: string; tone?: "good" | "bad" | "calm"; children?: ReactNode }) {
   return <div className={`pr-tile ${tone ? `is-${tone}` : ""}`}><span>{label}</span><strong>{value}</strong>{children && <small>{children}</small>}</div>;
 }
-/** Der Weg der gelieferten Leads als ein Balken: abgelehnt · ohne Rückmeldung · offen · storniert · anerkannt. Meldet der Partner nichts zurück, heißt der Rest schlicht „angenommen“. */
+/** Der Weg der gesendeten Leads als ein Balken: vorab abgelehnt · ohne Rückmeldung · offen · storniert · anerkannt. Meldet der Partner nichts zurück, heißt der Rest schlicht „angenommen“. */
 function Flow({ counts, rated }: { counts: ReportCounts; rated: boolean }) {
-  const parts = [{ key: "rejected", label: "Vorab abgelehnt", value: counts.rejected }, { key: "silent", label: rated ? "ohne Rückmeldung" : "angenommen", value: counts.silent + counts.pending }, { key: "open", label: "offen", value: counts.open }, { key: "cancelled", label: "storniert", value: counts.cancelled }, { key: "confirmed", label: "anerkannt", value: counts.confirmed }].filter((part) => part.value > 0);
+  const parts = [{ key: "rejected", label: "vorab abgelehnt", value: counts.rejected }, { key: "silent", label: rated ? "ohne Rückmeldung" : "angenommen", value: counts.silent + counts.pending }, { key: "open", label: "offen", value: counts.open }, { key: "cancelled", label: "storniert", value: counts.cancelled }, { key: "confirmed", label: "anerkannt", value: counts.confirmed }].filter((part) => part.value > 0);
   if (!counts.delivered) return null;
-  return <div className="pr-flow" role="img" aria-label={`Von ${count(counts.delivered)} gelieferten Leads: ${parts.map((part) => `${count(part.value)} ${part.label}`).join(", ")}`}>
+  return <div className="pr-flow" role="img" aria-label={`Von ${count(counts.delivered)} gesendeten Leads: ${parts.map((part) => `${count(part.value)} ${part.label}`).join(", ")}`}>
     <div className="pr-flow-bar">{parts.map((part) => <i key={part.key} className={`is-${part.key}`} style={{ flexGrow: part.value }} title={`${count(part.value)} ${part.label} · ${share(part.value, counts.delivered)}`} />)}</div>
     <ul>{parts.map((part) => <li key={part.key}><i className={`is-${part.key}`} aria-hidden="true" /><b>{count(part.value)}</b> {part.label}</li>)}</ul>
   </div>;
@@ -55,18 +59,18 @@ function Fold({ title, counter, children, onOpen }: { title: string; counter: nu
   return <details className="pr-fold" onToggle={(event) => { if ((event.currentTarget as HTMLDetailsElement).open) onOpen?.(); }}><summary><ChevronDown aria-hidden="true" /><span>{title}</span><em>{count(counter)}</em></summary><div className="pr-fold-body">{children}</div></details>;
 }
 
-/** Kontakte eines Kontos – erst beim Aufklappen geladen; Statusfilter und Suche laufen über alle Zeilen, „Mehr anzeigen“ lädt nach. */
+/** Gesendete Leads eines Kontos (bis v405 „Kontakte“) – erst beim Aufklappen geladen; Filter nach Stand und Suche laufen über alle Zeilen, „Mehr anzeigen“ lädt nach. */
 function Contacts({ accountId, query }: { accountId: number; query: Query }) {
   const [status, setStatus] = useState<"all" | ContactStatus>("all"); const [typed, setTyped] = useState(""); const [search, setSearch] = useState(""); const [limit, setLimit] = useState(50);
   useEffect(() => { const timer = window.setTimeout(() => { setSearch(typed.trim()); setLimit(50); }, 300); return () => window.clearTimeout(timer); }, [typed]);
   const list = trpc.leadops.partnerContacts.useQuery({ accountId, from: query.from, to: query.to, basis: query.basis, categoryId: query.categoryId, categoryIds: query.categoryIds ?? undefined, status, search: search || undefined, offset: 0, limit }, { retry: false, placeholderData: (previous) => previous });
   const rows = list.data?.rows ?? []; const total = list.data?.total ?? 0;
   return <div className="pr-contacts">
-    <div className="pr-contacts-tools"><select aria-label="Status" className="filter-select" value={status} onChange={(event) => { setStatus(event.target.value as "all" | ContactStatus); setLimit(50); }}>{CONTACT_FILTERS.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select>
-      <label className="pr-search"><Search aria-hidden="true" /><input aria-label="Kontakte durchsuchen" placeholder="Name, Ort oder Lead-Nummer" value={typed} onChange={(event) => setTyped(event.target.value)} />{typed && <button type="button" aria-label="Suche leeren" onClick={() => setTyped("")}><X /></button>}</label>
-      <span className="pr-contacts-count" aria-live="polite">{list.data ? `${count(total)} ${total === 1 ? "Kontakt" : "Kontakte"}` : ""}</span></div>
-    {list.isLoading ? <p className="pr-note">Kontakte werden geladen …</p> : list.error ? <p className="pr-note is-bad">{list.error.message}</p> : !rows.length ? <p className="pr-note">Kein Kontakt passt zu dieser Auswahl.</p> :
-      <div className="pr-table-wrap"><table className="pr-table"><thead><tr><th>Kontakt</th><th>Ort</th><th>Sparte</th><th>Konto</th><th>Geliefert am</th><th>Status</th><th>Stornogrund</th><th className="num">Provision</th></tr></thead>
+    <div className="pr-contacts-tools"><select aria-label="Stand" className="filter-select" value={status} onChange={(event) => { setStatus(event.target.value as "all" | ContactStatus); setLimit(50); }}>{CONTACT_FILTERS.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select>
+      <label className="pr-search"><Search aria-hidden="true" /><input aria-label="Gesendete Leads durchsuchen" placeholder="Name, Ort oder Lead-Nummer" value={typed} onChange={(event) => setTyped(event.target.value)} />{typed && <button type="button" aria-label="Suche leeren" onClick={() => setTyped("")}><X /></button>}</label>
+      <span className="pr-contacts-count" aria-live="polite">{list.data ? `${count(total)} ${total === 1 ? "Lead" : "Leads"}` : ""}</span></div>
+    {list.isLoading ? <p className="pr-note">Leads werden geladen …</p> : list.error ? <p className="pr-note is-bad">{list.error.message}</p> : !rows.length ? <p className="pr-note">Kein Lead passt zu dieser Auswahl.</p> :
+      <div className="pr-table-wrap"><table className="pr-table"><thead><tr><th>Lead</th><th>Ort</th><th>Sparte</th><th>Käufer</th><th>Gesendet am</th><th>Stand</th><th>Stornogrund</th><th className="num">Provision</th></tr></thead>
         <tbody>{rows.map((row) => <tr key={row.leadId}><td><a href={`/?page=Leads&lead=${encodeURIComponent(row.publicId)}`}><b>{row.name}</b><small>{row.publicId}</small></a></td><td>{row.city ?? "—"}</td><td>{row.categoryName ?? "—"}</td><td>{row.buyerName}</td><td>{stamp(row.deliveredAt)}</td><td><span className={`pr-status is-${CONTACT_STATUS[row.status].tone}`}>{CONTACT_STATUS[row.status].label}</span></td><td>{row.cancelReason ?? "—"}</td><td className="num">{row.commission !== null ? euro(row.commission) : "—"}</td></tr>)}</tbody></table></div>}
     {rows.length < total && <div className="pr-more"><Button variant="outline" size="sm" disabled={list.isFetching} onClick={() => setLimit(limit + 100)}>{list.isFetching ? "Lädt …" : `Mehr anzeigen (${count(Math.min(100, total - rows.length))} weitere)`}</Button><small>{count(rows.length)} von {count(total)} angezeigt</small></div>}
   </div>;
@@ -121,56 +125,66 @@ function PartnerCard({ card, query, onSync, syncing }: { card: ReportCard; query
   const wattfox = account.provider === "wattfox";
   const connection = trpc.leadops.wattfoxConnection.useQuery({ accountId: account.id }, { enabled: wattfox, retry: false, refetchInterval: 60_000 });
   const live = wattfox && (connection.data?.total ?? 0) > 0;
-  const directWord = wattfox ? { title: "Bestellungen ohne Lead bei uns", note: "WattFox hat diese Bestellungen gemeldet, aber die Bestell-ID passt zu keinem Lead, den diese Software an WattFox geliefert hat – zum Beispiel Leads aus einer anderen Software. Bekannt sind nur Bestell-ID, Status und Provision.", total: "Gemeldet" } : { title: "Direkt beim Partner eingeliefert", note: "Kontakte, die nicht über uns liefen, sondern direkt beim Partner angelegt wurden – zum Beispiel über sein Formular an der Haustür. Bekannt sind nur die Referenz und der Status, keine Kontaktdaten.", total: "Eingeliefert" };
+  const who = own ? account.buyerName ?? "den Käufer" : partner; // v406: in jedem Satz steht, wer gemeint ist
+  const directWord = wattfox ? { title: "Bestellungen ohne Lead bei uns", note: "WattFox hat diese Bestellungen gemeldet, aber sie passen zu keinem Lead, den diese Software an WattFox geschickt hat – zum Beispiel Leads aus einer anderen Software. Bekannt sind nur Bestell-ID, Stand und Provision.", total: "Gemeldet" } : { title: `Direkt bei ${partner} eingeliefert`, note: `Kontakte, die nicht über uns liefen, sondern direkt bei ${partner} angelegt wurden – zum Beispiel über das Formular an der Haustür. Bekannt sind nur die Referenz und der Stand, keine Kontaktdaten.`, total: "Eingeliefert" };
+  const directPaid = card.direct ? card.direct.byDay.reduce((total, row) => total + row.paid, 0) : 0;
   return <article className={`pr-card ${account.virtual ? "is-own" : ""}`} style={{ "--brand": BRAND[account.provider] ?? "var(--lt-accent-strong)" } as CSSProperties} aria-label={card.title}>
     <header className="pr-card-head"><span className="pr-mark" aria-hidden="true">{own ? <Cable /> : partner.slice(0, 2)}</span><div><h3>{card.title}</h3><p>{own ? "Käufer mit eigener Schnittstelle" : account.buyerName ? `Käufer: ${account.buyerName}` : "Noch keinem Käufer zugeordnet"}</p></div>
       {account.mode === "pull" && account.hasAccess ? <div className="pr-sync"><span title={account.lastSyncNote ?? undefined}>zuletzt aktualisiert {ago(account.lastSyncAt)}</span><Button variant="outline" size="sm" disabled={syncing} onClick={onSync}><RefreshCw className={syncing ? "animate-spin" : ""} /> {syncing ? "Wird abgeglichen …" : "Aktualisieren"}</Button></div>
         : account.mode === "push" && account.hasAccess ? <div className="pr-sync is-info" title={account.lastSyncNote ?? undefined}><Info aria-hidden="true" /><span>{account.lastSyncAt ? <>{partner} meldet jede Änderung selbst – zuletzt {ago(account.lastSyncAt)}</> : <>{partner} hat noch nichts gemeldet.{wattfox ? " Die Schritte stehen hier auf der Karte." : ""}</>}</span></div>
         : missing ? <div className="pr-sync is-info is-todo"><KeyRound aria-hidden="true" /><span>Die Rückmeldung von {partner} ist noch nicht eingerichtet – Stornos und Provisionen fehlen deshalb. {wattfox ? "Gleich hier auf der Karte verbinden." : buyerUrl ? <a href={buyerUrl}>Beim Käufer einrichten</a> : <a href="/?page=Einstellungen&setting=Integrationen">Unter Einstellungen → Integrationen ansehen</a>}</span></div>
-        : own ? <div className="pr-sync is-info"><Info aria-hidden="true" /><span>Dieser Käufer meldet nichts zurück. Die Karte zeigt, was geliefert, abgelehnt und angenommen wurde.{buyerUrl && <> <a href={buyerUrl}>Käufer öffnen</a></>}</span></div>
-        : <div className="pr-sync is-info"><KeyRound aria-hidden="true" /><span>Für {partner} gibt es noch keinen Rückkanal – die Anbindung folgt. {buyerUrl ? <a href={buyerUrl}>Käufer öffnen</a> : <a href="/?page=Einstellungen&setting=Integrationen">Unter Einstellungen → Integrationen ansehen</a>}</span></div>}</header>
+        : own ? <div className="pr-sync is-info"><Info aria-hidden="true" /><span>Dieser Käufer meldet nichts zurück. Die Karte zeigt, was gesendet, vorab abgelehnt und angenommen wurde.{buyerUrl && <> <a href={buyerUrl}>Käufer öffnen</a></>}</span></div>
+        : <div className="pr-sync is-info"><KeyRound aria-hidden="true" /><span>Von {partner} kommt noch keine Rückmeldung – die Anbindung folgt. {buyerUrl ? <a href={buyerUrl}>Käufer öffnen</a> : <a href="/?page=Einstellungen&setting=Integrationen">Unter Einstellungen → Integrationen ansehen</a>}</span></div>}</header>
     {wattfox && !live && (connection.data ? <WattfoxConnect card={card} connection={connection.data} /> : connection.error ? <p className="pr-note is-bad">{connection.error.message}</p> : null)}
     <Quota card={card} />
     <Flow counts={c} rated={rated} />
-    <section className="pr-block" aria-label="Zustellung"><h4>Zustellung</h4><div className={`pr-tiles ${rated ? "" : "is-three"}`}>
-      <Tile label="Geliefert" value={count(c.delivered)}>{c.pending ? `${count(c.pending)} noch ohne Ergebnis` : null}</Tile>
-      <Tile label="Vorab abgelehnt" value={count(c.rejected)} tone="calm">{share(c.rejected, c.delivered)} · hatte der Partner schon – sofort beim Senden abgelehnt (meist Dublette)</Tile>
-      <Tile label="Angenommen" value={count(c.accepted)}>{share(c.accepted, c.delivered)} der gelieferten</Tile>
-      {/* Die Gesamtquote (anerkannt von geliefert) gibt es nur, wenn der Partner zurückmeldet */}
-      {rated && <Tile label="Gesamtquote" value={share(c.confirmed, c.delivered)} tone="good">{count(c.confirmed)} anerkannt von {count(c.delivered)} gelieferten{c.open ? ` · ${count(c.open)} noch offen` : ""}</Tile>}
+    {/* v406: kinderleicht – zwei Schritte in Worten: was wir geschickt haben, was der Partner daraus gemacht hat; jede Zahl mit einem Satz */}
+    <section className="pr-block" aria-label="Gesendet"><h4>Was wir an {who} geschickt haben</h4><div className={`pr-tiles ${rated ? "" : "is-three"}`}>
+      <Tile label="Gesendet" value={count(c.delivered)}>{c.pending ? `${count(c.pending)} noch ohne Antwort` : `Leads an ${who}`}</Tile>
+      <Tile label="Vorab abgelehnt" value={count(c.rejected)} tone="calm">{share(c.rejected, c.delivered)} · hatte {who} schon – kein Geld dafür</Tile>
+      <Tile label="Angenommen" value={count(c.accepted)}>{share(c.accepted, c.delivered)} · bei {who} angekommen</Tile>
+      {/* Die Gesamtquote (anerkannt von gesendet) gibt es nur, wenn der Partner zurückmeldet */}
+      {rated && <Tile label="Gesamtquote" value={share(c.confirmed, c.delivered)} tone="good">{count(c.confirmed)} von {count(c.delivered)} gesendeten anerkannt{c.open ? ` · ${count(c.open)} noch offen` : ""}</Tile>}
     </div></section>
-    {rated && <section className="pr-block" aria-label="Bewertung durch den Partner"><h4>Bewertung durch den Partner <span>{count(c.rated)} von {count(c.accepted)} angenommenen bewertet</span></h4><div className="pr-tiles">
-      <Tile label="Offen" value={count(c.open)}>{share(c.open, c.accepted)} · noch nicht entschieden</Tile>
-      <Tile label="Anerkannt" value={count(c.confirmed)} tone="good">{share(c.confirmed, c.rated)} der bewerteten · davon {count(c.paid)} ausgezahlt</Tile>
-      <Tile label="Storniert" value={count(c.cancelled)} tone="bad">{share(c.cancelled, c.rated)} der bewerteten</Tile>
-      <Tile label="Provision" value={euro(c.commission)}>{c.confirmed ? `Ø ${euro((c.commission - card.unmatchedCommission) / c.confirmed)} je anerkanntem Lead` : null}</Tile>
+    {rated && <section className="pr-block" aria-label="Ergebnis beim Partner"><h4>Was {who} daraus gemacht hat <span>Anteile von {count(c.accepted)} angenommenen{c.silent ? ` · ${count(c.silent)} noch ohne Rückmeldung` : ""}</span></h4><div className="pr-tiles">
+      <Tile label="Offen" value={count(c.open)}>{share(c.open, c.accepted)} · {who} entscheidet noch</Tile>
+      <Tile label="Anerkannt" value={count(c.confirmed)} tone="good">{share(c.confirmed, c.accepted)} · dafür zahlt {who}{c.paid ? ` · ${count(c.paid)} schon ausgezahlt` : ""}</Tile>
+      <Tile label="Storniert" value={count(c.cancelled)} tone="bad">{share(c.cancelled, c.accepted)} · dafür zahlt {who} nicht</Tile>
+      <Tile label="Provision" value={euro(c.commission)}>{c.confirmed ? `Ø ${euro((c.commission - card.unmatchedCommission) / c.confirmed)} je anerkanntem Lead` : "noch nichts anerkannt"}</Tile>
     </div></section>}
-    {(c.silent > 0 || card.unmatched > 0) && <ul className="pr-hints">
-      {c.silent > 0 && rated && <li>{count(c.silent)} angenommene {c.silent === 1 ? "Lead" : "Leads"} ohne Rückmeldung: Sie fehlen beim Partner noch, oder der letzte Abgleich hat sie nicht erfasst.</li>}
-      {card.unmatched > 0 && <li>{count(card.unmatched)} {card.unmatched === 1 ? "Transaktion" : "Transaktionen"} des Partners ohne unsere Zustellung – sie zählen in keinem Zähler.{card.unmatchedCommission > 0 ? ` Ihre Provision (${euro(card.unmatchedCommission)}) steckt in der Kachel „Provision“.` : ""}</li>}
+    {/* „ohne Rückmeldung“ steht seit v406 in der Überschrift des zweiten Blocks – hier nur noch, was in keinem Zähler steckt */}
+    {card.unmatched > 0 && <ul className="pr-hints">
+      {card.unmatched > 0 && <li>{count(card.unmatched)} {wattfox ? (card.unmatched === 1 ? "Bestellung von WattFox ohne Lead bei uns" : "Bestellungen von WattFox ohne Lead bei uns") : `${card.unmatched === 1 ? "Kontakt" : "Kontakte"} direkt bei ${partner} eingeliefert`} – {card.unmatched === 1 ? "sie zählt" : "sie zählen"} in keinem Zähler{card.unmatchedCommission > 0 ? `, nur die Provision (${euro(card.unmatchedCommission)}) steckt in „Provision“` : ""}. Mehr unter „{directWord.title}“.</li>}
     </ul>}
-    {card.buyers.length > 0 && <div className="pr-table-wrap"><table className="pr-table"><thead><tr><th>Käufer</th><th className="num">Geliefert</th><th className="num" title="Der Partner wurde vor dem Senden gefragt und hat abgelehnt – meist kannte er den Kontakt schon">Vorab abgelehnt</th><th className="num">Angenommen</th>{rated && <><th className="num">Offen</th><th className="num">Anerkannt</th><th className="num">Storniert</th><th className="num">davon ausgezahlt</th><th className="num">Provision</th></>}</tr></thead>
+    {card.buyers.length > 0 && <div className="pr-table-wrap"><table className="pr-table"><thead><tr><th>Käufer</th><th className="num">Gesendet</th><th className="num" title="Der Partner wurde vor dem Senden gefragt und hat abgelehnt – meist kannte er den Kontakt schon">Vorab abgelehnt</th><th className="num">Angenommen</th>{rated && <><th className="num">Offen</th><th className="num">Anerkannt</th><th className="num">Storniert</th><th className="num">davon ausgezahlt</th><th className="num">Provision</th></>}</tr></thead>
       <tbody>{card.buyers.map((row) => <tr key={row.buyerName}><td><b>{row.buyerName}</b></td><td className="num">{count(row.delivered)}</td><td className="num">{count(row.rejected)}</td><td className="num">{count(row.accepted)}</td>{rated && <><td className="num">{count(row.open)}</td><td className="num is-good">{count(row.confirmed)}</td><td className="num is-bad">{count(row.cancelled)}</td><td className="num">{count(row.paid)}</td><td className="num">{euro(row.commission)}</td></>}</tr>)}</tbody></table></div>}
+    {/* v406: Bereiche zum Aufklappen in der Reihenfolge des Wegs – erst unsere Leads, dann was der Partner sonst meldet, die rohen Meldungen zuletzt */}
     <div className="pr-folds">
-      {live && connection.data && <WattfoxFold card={card} connection={connection.data} />}
+      {c.delivered > 0 && <Fold title="Gesendete Leads" counter={c.delivered} onOpen={() => setContactsOpen(true)}><p className="pr-note">Jeder Lead, den wir an {who} geschickt haben – mit seinem Stand bei {who}.</p>{contactsOpen ? <Contacts accountId={account.id} query={query} /> : <p className="pr-note">Leads werden geladen …</p>}</Fold>}
       {card.direct && <Fold title={directWord.title} counter={card.direct.total}>
         <p className="pr-note">{directWord.note}</p>
-        <div className="pr-tiles"><Tile label={directWord.total} value={count(card.direct.total)} /><Tile label="Qualifiziert" value={count(card.direct.qualified)} tone="good">{share(card.direct.qualified, card.direct.total)} · anerkannt oder ausgezahlt</Tile><Tile label="Storniert" value={count(card.direct.cancelled)} tone="bad">{share(card.direct.cancelled, card.direct.total)}</Tile><Tile label="Offen" value={count(card.direct.open)} tone="calm">{share(card.direct.open, card.direct.total)}</Tile></div>
-        {card.direct.bySub.length > 0 && <div className="pr-table-wrap"><table className="pr-table"><caption>Nach Vertriebler (Sub-ID)</caption><thead><tr><th>Vertriebler</th><th className="num">Eingeliefert</th><th className="num">Qualifiziert</th><th className="num">Storniert</th><th className="num">Offen</th></tr></thead><tbody>{card.direct.bySub.map((row) => <tr key={row.subId}><td><b>{row.subId}</b></td><td className="num">{count(row.total)}</td><td className="num is-good">{count(row.qualified)} <small>{share(row.qualified, row.total)}</small></td><td className="num is-bad">{count(row.cancelled)}</td><td className="num">{count(row.open)}</td></tr>)}</tbody></table></div>}
-        <div className="pr-table-wrap"><table className="pr-table"><caption>Nach Tag</caption><thead><tr><th>Tag</th><th className="num">{directWord.total}</th><th className="num">Offen</th><th className="num">Anerkannt</th><th className="num">Storniert</th><th className="num">Ausgezahlt</th><th className="num">Provision</th></tr></thead><tbody>{card.direct.byDay.map((row) => <tr key={row.day}><td><b>{longDay(row.day)}</b></td><td className="num">{count(row.total)}</td><td className="num">{count(row.open)}</td><td className="num is-good">{count(row.confirmed)}</td><td className="num is-bad">{count(row.cancelled)}</td><td className="num">{count(row.paid)}</td><td className="num">{euro(row.commission)}</td></tr>)}</tbody></table></div>
+        <div className="pr-tiles">
+          <Tile label="Offen" value={count(card.direct.open)}>{share(card.direct.open, card.direct.total)} · {partner} entscheidet noch</Tile>
+          <Tile label="Anerkannt" value={count(card.direct.qualified)} tone="good">{share(card.direct.qualified, card.direct.total)} · dafür zahlt {partner}{directPaid ? ` · ${count(directPaid)} schon ausgezahlt` : ""}</Tile>
+          <Tile label="Storniert" value={count(card.direct.cancelled)} tone="bad">{share(card.direct.cancelled, card.direct.total)} · dafür zahlt {partner} nicht</Tile>
+          <Tile label="Provision" value={euro(card.direct.commission)}>{card.direct.qualified ? `für ${count(card.direct.qualified)} anerkannte` : "noch nichts anerkannt"}</Tile>
+        </div>
+        {card.direct.bySub.length > 0 && <div className="pr-table-wrap"><table className="pr-table"><caption>Nach Vertriebler (Sub-ID)</caption><thead><tr><th>Vertriebler</th><th className="num">{directWord.total}</th><th className="num">Offen</th><th className="num">Anerkannt</th><th className="num">Storniert</th></tr></thead><tbody>{card.direct.bySub.map((row) => <tr key={row.subId}><td><b>{row.subId}</b></td><td className="num">{count(row.total)}</td><td className="num">{count(row.open)}</td><td className="num is-good">{count(row.qualified)} <small>{share(row.qualified, row.total)}</small></td><td className="num is-bad">{count(row.cancelled)}</td></tr>)}</tbody></table></div>}
+        <div className="pr-table-wrap"><table className="pr-table"><caption>Nach Tag</caption><thead><tr><th>Tag</th><th className="num">{directWord.total}</th><th className="num">Offen</th><th className="num">Anerkannt</th><th className="num">Storniert</th><th className="num">davon ausgezahlt</th><th className="num">Provision</th></tr></thead><tbody>{card.direct.byDay.map((row) => <tr key={row.day}><td><b>{longDay(row.day)}</b></td><td className="num">{count(row.total)}</td><td className="num">{count(row.open)}</td><td className="num is-good">{count(row.confirmed)}</td><td className="num is-bad">{count(row.cancelled)}</td><td className="num">{count(row.paid)}</td><td className="num">{euro(row.commission)}</td></tr>)}</tbody></table></div>
       </Fold>}
-      {card.categories.length > 0 && <Fold title="Sparten beim Partner" counter={c.rated}>
-        <p className="pr-note">Die Sparte ist hier die Kategorie des Partners aus der Transaktion – nicht unsere eigene.</p>
-        <div className="pr-table-wrap"><table className="pr-table"><thead><tr><th>Sparte</th><th className="num">Angenommen</th><th className="num">Anerkannt</th><th className="num">Storniert</th><th className="num">Offen</th><th className="num">Provision</th><th className="num">je angenommenem</th></tr></thead><tbody>{card.categories.map((row) => <tr key={row.name}><td><b>{row.name}</b></td><td className="num">{count(row.accepted)}</td><td className="num is-good">{count(row.confirmed)} <small>{share(row.confirmed, row.accepted)}</small></td><td className="num is-bad">{count(row.cancelled)}</td><td className="num">{count(row.open)}</td><td className="num">{euro(row.commission)}</td><td className="num">{row.accepted ? euro(row.commission / row.accepted) : "—"}</td></tr>)}</tbody></table></div>
-      </Fold>}
-      {card.campaigns.length > 0 && <Fold title="Kampagnen (wie auf der Gutschrift)" counter={c.confirmed}>
-        <p className="pr-note">Zum Abgleich mit der Gutschrift: Der Partner gliedert sie nach Kampagne.</p>
-        <div className="pr-table-wrap"><table className="pr-table"><thead><tr><th>Kampagne</th><th className="num">Anerkannt</th><th className="num">davon ausgezahlt</th><th className="num">Provision</th></tr></thead><tbody>{card.campaigns.map((row) => <tr key={row.name}><td><b>{row.name}</b></td><td className="num is-good">{count(row.confirmed)}</td><td className="num">{count(row.paid)}</td><td className="num">{euro(row.commission)}</td></tr>)}</tbody></table></div>
-      </Fold>}
-      {c.delivered > 0 && <Fold title="Kontakte" counter={c.delivered} onOpen={() => setContactsOpen(true)}>{contactsOpen ? <Contacts accountId={account.id} query={query} /> : <p className="pr-note">Kontakte werden geladen …</p>}</Fold>}
       {card.cancelReasons.length > 0 && <Fold title="Stornogründe" counter={c.cancelled}>
+        <p className="pr-note">Warum {who} Leads storniert hat – der häufigste Grund zuerst.</p>
         <div className="pr-table-wrap"><table className="pr-table"><thead><tr><th>Stornogrund</th><th className="num">Anzahl</th><th>Anteil</th></tr></thead><tbody>{card.cancelReasons.map((row) => <tr key={row.reason}><td><b>{row.reason}</b></td><td className="num">{count(row.count)}</td><td><span className="pr-bar" aria-hidden="true"><i style={{ width: `${Math.max(3, (row.count / Math.max(1, card.cancelReasons[0].count)) * 100)}%` }} /></span> <small>{share(row.count, c.cancelled)}</small></td></tr>)}</tbody></table></div>
       </Fold>}
+      {card.categories.length > 0 && <Fold title={`Sparten bei ${who}`} counter={c.rated}>
+        <p className="pr-note">So ordnet {who} die Leads ein – das kann von unseren Sparten abweichen.</p>
+        <div className="pr-table-wrap"><table className="pr-table"><thead><tr><th>Sparte bei {who}</th><th className="num">Angenommen</th><th className="num">Offen</th><th className="num">Anerkannt</th><th className="num">Storniert</th><th className="num">Provision</th><th className="num">Ø je angenommenem</th></tr></thead><tbody>{card.categories.map((row) => <tr key={row.name}><td><b>{row.name}</b></td><td className="num">{count(row.accepted)}</td><td className="num">{count(row.open)}</td><td className="num is-good">{count(row.confirmed)} <small>{share(row.confirmed, row.accepted)}</small></td><td className="num is-bad">{count(row.cancelled)}</td><td className="num">{euro(row.commission)}</td><td className="num">{row.accepted ? euro(row.commission / row.accepted) : "—"}</td></tr>)}</tbody></table></div>
+      </Fold>}
+      {card.campaigns.length > 0 && <Fold title="Kampagnen (wie auf der Gutschrift)" counter={c.confirmed}>
+        <p className="pr-note">So gliedert {who} die Gutschrift – zum Abgleichen.</p>
+        <div className="pr-table-wrap"><table className="pr-table"><thead><tr><th>Kampagne</th><th className="num">Anerkannt</th><th className="num">davon ausgezahlt</th><th className="num">Provision</th></tr></thead><tbody>{card.campaigns.map((row) => <tr key={row.name}><td><b>{row.name}</b></td><td className="num is-good">{count(row.confirmed)}</td><td className="num">{count(row.paid)}</td><td className="num">{euro(row.commission)}</td></tr>)}</tbody></table></div>
+      </Fold>}
+      {live && connection.data && <WattfoxFold card={card} connection={connection.data} />}
     </div>
   </article>;
 }
@@ -192,7 +206,12 @@ export default function PartnerReport({ filters }: { filters?: ReportFilters } =
   const quick = activeQuickRange(query.from, query.to, today); const basis = REPORT_BASES.find((item) => item.key === query.basis)!;
   const sorted = useMemo(() => (categories.data ?? []).slice().sort((a, b) => a.name.localeCompare(b.name, "de")), [categories.data]);
   const cards = report.data?.cards ?? []; const draftChanged = draft.from !== query.from || draft.to !== query.to; const draftValid = isDay(draft.from) && isDay(draft.to);
-  const sum = cards.reduce((total, card) => ({ delivered: total.delivered + card.counts.delivered, confirmed: total.confirmed + card.counts.confirmed, open: total.open + card.counts.open, commission: total.commission + card.counts.commission, matched: total.matched + card.counts.commission - card.unmatchedCommission }), { delivered: 0, confirmed: 0, open: 0, commission: 0, matched: 0 });
+  const sum = cards.reduce((total, card) => ({ delivered: total.delivered + card.counts.delivered, accepted: total.accepted + card.counts.accepted, rejected: total.rejected + card.counts.rejected, pending: total.pending + card.counts.pending, confirmed: total.confirmed + card.counts.confirmed, open: total.open + card.counts.open, commission: total.commission + card.counts.commission, matched: total.matched + card.counts.commission - card.unmatchedCommission }), { delivered: 0, accepted: 0, rejected: 0, pending: 0, confirmed: 0, open: 0, commission: 0, matched: 0 });
+  // v406: welche Partner und welcher Zeitraum – als Zeile über den Kacheln (vorher eine Kachel „Plattformen 1“, die keiner verstand)
+  const names = cards.map((card) => card.title); const listed = names.length > 5 ? [...names.slice(0, 4), `${names.length - 4} weitere`] : names;
+  const partnerNames = listed.length > 1 ? `${listed.slice(0, -1).join(", ")} und ${listed[listed.length - 1]}` : listed[0] ?? "";
+  const rangeText = query.from < "2000-01-01" ? `bis ${longDay(query.to)}` : query.from === query.to ? longDay(query.from) : `${longDay(query.from)} – ${longDay(query.to)}`;
+  const one = cards.length === 1; const them = one ? partnerNames : "die Partner"; // „WattFox entscheidet noch“ – bei mehreren „die Partner entscheiden noch“
   // Kontingente aller Konten zusammen: wie viel noch nachzuschieben ist (nur Konten, bei denen eins eingetragen ist)
   const quotas = cards.filter((card) => card.quota); const pushLeft = quotas.reduce((total, card) => total + card.quota!.open, 0);
   return <div className="fx-scope pr">
@@ -207,12 +226,14 @@ export default function PartnerReport({ filters }: { filters?: ReportFilters } =
       <div className="pr-quick" role="group" aria-label="Schnellwahl"><CalendarRange aria-hidden="true" />{QUICK_RANGES.map((item) => <button key={item.key} type="button" aria-pressed={quick === item.key} className={quick === item.key ? "is-on" : ""} onClick={() => apply(quickRange(item.key, today))}>{item.label}</button>)}</div>
     </section>}
     {basis.note && <p className="pr-basis-note"><Info aria-hidden="true" /><span><b>{basis.label}:</b> {basis.note}</span></p>}
-    {report.isLoading ? <div className="pr-skeleton" aria-label="Wird geladen"><i /><i /><i /></div> : report.error ? <p className="pr-note is-bad">{report.error.message}</p> : !cards.length ? <section className="pr-empty"><Cable aria-hidden="true" /><h3>Noch keine Integration</h3><p>Sobald ein Käufer eine Schnittstelle hat, steht hier von selbst, was aus den gelieferten Leads wurde. Du richtest sie beim Käufer ein: Kunden → Käufer öffnen → Reiter „Integration“.</p><a className="flux-button pr-empty-link" href="/?page=Kunden">Zu den Benutzern</a></section> : <>
-      <section className={`pr-rail ${quotas.length ? "has-quota" : ""}`} aria-label="Alle Plattformen zusammen">
-        <div className="pr-stat"><span><Cable aria-hidden="true" /> Plattformen</span><strong>{count(cards.length)}</strong><small>{query.from < "2000-01-01" ? `bis ${longDay(query.to)}` : query.from === query.to ? longDay(query.from) : `${longDay(query.from)} – ${longDay(query.to)}`}</small></div>
-        <div className="pr-stat"><span><Send aria-hidden="true" /> Geliefert</span><strong>{count(sum.delivered)}</strong><small>an alle zusammen</small></div>
-        <div className="pr-stat is-good"><span><BadgeCheck aria-hidden="true" /> Anerkannt</span><strong>{count(sum.confirmed)} <em>{share(sum.confirmed, sum.delivered)}</em></strong><small>{sum.open ? `${count(sum.open)} noch offen` : "Gesamtquote aller Plattformen"}</small></div>
-        <div className="pr-stat"><span><Wallet aria-hidden="true" /> Provision</span><strong>{euro(sum.commission)}</strong><small>{sum.confirmed ? `Ø ${euro(sum.matched / sum.confirmed)} je anerkanntem Lead` : "noch keine anerkannten Leads"}</small></div>
+    {report.isLoading ? <div className="pr-skeleton" aria-label="Wird geladen"><i /><i /><i /></div> : report.error ? <p className="pr-note is-bad">{report.error.message}</p> : !cards.length ? <section className="pr-empty"><Cable aria-hidden="true" /><h3>Noch keine Integration</h3><p>Sobald ein Käufer eine Schnittstelle hat, steht hier von selbst, was aus den gesendeten Leads wurde. Du richtest sie beim Käufer ein: Kunden → Käufer öffnen → Reiter „Integration“.</p><a className="flux-button pr-empty-link" href="/?page=Kunden">Zu den Benutzern</a></section> : <>
+      {/* v406: kinderleicht – oben steht, welche Partner gemeint sind und welcher Zeitraum; die Kacheln folgen dem Weg der Leads */}
+      <p className="pr-rail-cap">{one ? <b>{partnerNames}</b> : <><b>Alle {count(cards.length)} zusammen:</b> {partnerNames}</>}{" "}<span>{rangeText}</span></p>
+      <section className={`pr-rail ${quotas.length ? "has-quota" : ""}`} aria-label="Alle Partner zusammen">
+        <div className="pr-stat"><span><Send aria-hidden="true" /> Gesendet</span><strong>{count(sum.delivered)}</strong><small>{sum.delivered ? `Leads an ${one ? partnerNames : `alle ${count(cards.length)} zusammen`}` : "noch nichts gesendet"}</small></div>
+        <div className="pr-stat"><span><Inbox aria-hidden="true" /> Angenommen</span><strong>{count(sum.accepted)}</strong><small>{sum.rejected ? `${count(sum.rejected)} vorab abgelehnt – ${one ? `hatte ${them}` : "hatten die Partner"} schon` : sum.pending ? `${count(sum.pending)} noch ohne Antwort` : sum.delivered ? "alle angekommen" : "noch nichts gesendet"}</small></div>
+        <div className="pr-stat is-good"><span><BadgeCheck aria-hidden="true" /> Anerkannt</span><strong>{count(sum.confirmed)} <em title="Anteil an allen gesendeten Leads">{share(sum.confirmed, sum.delivered)}</em></strong><small>{sum.open ? `${count(sum.open)} noch offen – ${one ? `${them} entscheidet` : "die Partner entscheiden"} noch` : sum.confirmed ? `dafür ${one ? `zahlt ${them}` : "zahlen die Partner"}` : "noch nichts anerkannt"}</small></div>
+        <div className="pr-stat"><span><Wallet aria-hidden="true" /> Provision</span><strong>{euro(sum.commission)}</strong><small>{sum.confirmed ? `Ø ${euro(sum.matched / sum.confirmed)} je anerkanntem Lead` : "noch nichts anerkannt"}</small></div>
         {quotas.length > 0 && <div className={`pr-stat is-push ${pushLeft ? "is-open" : "is-good"}`}><span><PackagePlus aria-hidden="true" /> Noch nachschieben</span><strong>{count(pushLeft)}</strong><small>{pushLeft ? `für ${quotas.filter((card) => card.quota!.open > 0).length} von ${quotas.length} ${quotas.length === 1 ? "Kontingent" : "Kontingenten"} – laufender Zeitraum` : `${quotas.length === 1 ? "das Kontingent ist" : `alle ${quotas.length} Kontingente sind`} erfüllt`}</small></div>}
       </section>
       {cards.map((card) => <PartnerCard key={card.account.id} card={card} query={query} syncing={syncingId === card.account.id} onSync={() => { setSyncingId(card.account.id); sync.mutate({ id: card.account.id }); }} />)}

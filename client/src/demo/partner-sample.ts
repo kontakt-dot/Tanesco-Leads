@@ -43,16 +43,16 @@ export function samplePartnerData(leads: Array<{ id: number; categoryId: number 
   return { accounts, deliveries, transactions };
 }
 
-/** Eine Rückmeldung von WattFox in der Vorschau – so, wie sie in der Liste „Verbindung zu WattFox“ steht. */
-export type SampleWattfoxCall = { id: number; at: Date; order: string | null; status: string; kind: WattfoxKind; commission: number | null; reason: string | null; leadPublicId: string | null; claimId: number | null };
+/** Eine Meldung von WattFox in der Vorschau – so, wie sie in der Liste „Meldungen von WattFox“ steht (seit v406 mit dem Namen des Leads). */
+export type SampleWattfoxCall = { id: number; at: Date; order: string | null; status: string; kind: WattfoxKind; commission: number | null; reason: string | null; leadPublicId: string | null; leadName: string | null; claimId: number | null };
 /**
  * v402: Beispiel-Rückmeldungen von WattFox (Konto 9003) – je Beispiel-Transaktion ihr letzter Stand, mit erfundener Bestell-ID.
  * Offen heißt bei WattFox „Offen“, anerkannt „Bestätigt“ (ausgezahlt „Ausgezahlt“), storniert „Abgelehnt“. Die neueste zuerst.
  */
-export function sampleWattfoxCalls(input: { transactions: ReportTransaction[]; leads: Array<{ id: number; publicId: string }> }): SampleWattfoxCall[] {
-  const publicIdOf = new Map(input.leads.map((lead) => [lead.id, lead.publicId]));
+export function sampleWattfoxCalls(input: { transactions: ReportTransaction[]; leads: Array<{ id: number; publicId: string; name?: string | null }> }): SampleWattfoxCall[] {
+  const publicIdOf = new Map(input.leads.map((lead) => [lead.id, lead.publicId])); const nameOf = new Map(input.leads.map((lead) => [lead.id, lead.name ?? null]));
   return input.transactions.filter((tx) => tx.accountId === 9003).map((tx) => {
     const status = tx.status === "open" ? "Offen" : tx.status === "cancelled" ? "Abgelehnt" : tx.paidAt ? "Ausgezahlt" : "Bestätigt";
-    return { id: 90_000 + tx.id, at: new Date((tx.processedAt ?? tx.transactionAt) as Date | string), order: String(418_000 + tx.id * 13), status, kind: wattfoxStatusKind(status), commission: tx.status === "confirmed" ? tx.commission : null, reason: tx.cancelReason, leadPublicId: tx.leadId !== null ? publicIdOf.get(tx.leadId) ?? null : null, claimId: null };
+    return { id: 90_000 + tx.id, at: new Date((tx.processedAt ?? tx.transactionAt) as Date | string), order: String(418_000 + tx.id * 13), status, kind: wattfoxStatusKind(status), commission: tx.status === "confirmed" ? tx.commission : null, reason: tx.cancelReason, leadPublicId: tx.leadId !== null ? publicIdOf.get(tx.leadId) ?? null : null, leadName: tx.leadId !== null && publicIdOf.has(tx.leadId) ? nameOf.get(tx.leadId) ?? null : null, claimId: null };
   }).sort((a, b) => b.at.getTime() - a.at.getTime() || b.id - a.id);
 }
