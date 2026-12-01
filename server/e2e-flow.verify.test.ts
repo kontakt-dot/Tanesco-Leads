@@ -8158,4 +8158,64 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await db.delete(callListens).where(eq(callListens.tenantId, tenantId));
     }
   }, 60000);
+
+  it("v411. Qualitätskontrolle: neues Teammitglied mit der Rolle sieht nur Gespräche und Leads – entscheidet Gespräche, liest Leads ohne Preise; alles andere ist gesperrt, auch Abfragen", async () => {
+    const { callRecords: callsTable, memberships: membershipsTable, leadDeliveries: deliveriesTable } = await import("../drizzle/schema");
+    const { QUALITY_FORBIDDEN } = await import("../shared/quality-role");
+    const tenantId = S.tenantId; const stamp = Date.now().toString(36);
+    // Anlegen wie unter Team → „Neues Teammitglied“ → Rolle „Qualitätskontrolle“
+    const created = await owner.leadops.createMember({ firstName: "Lena", lastName: "Prüfer", email: `qk-${stamp}@example.de`, password: "Qualitaet-Pruefung-2026!", kind: "qualitaet", status: "aktiv" });
+    const membershipRow = async () => (await db.select().from(membershipsTable).where(eq(membershipsTable.id, created.membershipId)))[0];
+    expect(await membershipRow()).toMatchObject({ role: "qualitaet", partnerType: "intern", status: "aktiv", tenantId });
+    expect((await owner.leadops.listMembers()).find((member) => member.membershipId === created.membershipId)).toMatchObject({ role: "qualitaet", partnerType: "intern" });
+    const qk = appRouter.createCaller({ user: { id: created.userId } } as never);
+    expect(await qk.leadops.customerAccess()).toMatchObject({ role: "qualitaet", partnerType: "intern", membershipId: created.membershipId });
+    expect(await qk.leadops.customerAccess()).toHaveProperty("logoUrl");
+
+    // Gespräche: ansehen, Prüffrage beantworten, anhören, entscheiden
+    const callId = Number((await db.insert(callsTable).values({ tenantId, provider: "ondialer", externalCallId: `v411-${stamp}`, phone: "+49 30 5554110", startedAt: new Date(), durationSeconds: 200, consent: true, status: "bewertet", decision: "pruefen", decidedBy: "automatisch", aiDecision: "pruefen", transcript: "Mitarbeiter: Guten Tag. Kunde: Ja, gerne.", recordingUrl: `https://player.e2e.example/v411/${stamp}.mp3` } as never))[0].insertId);
+    expect((await qk.leadops.listCalls({})).some((item) => item.id === callId)).toBe(true);
+    const opened = await qk.leadops.getCall({ callId }); expect(opened).toMatchObject({ id: callId, mayDecideUnheard: false });
+    await qk.leadops.callStatistics({}); await qk.leadops.callTraining(); await qk.leadops.callCategoryOptions(); await qk.leadops.callAgentNames(); await qk.leadops.listCallQaCampaigns(); await qk.leadops.callRecheckStatus(); await qk.leadops.avatarDirectory();
+    if (opened.questions.length) expect(await qk.leadops.setCallQualificationAnswer({ callId, key: opened.questions[0].key, answer: "unklar" })).toBeTruthy();
+    expect(await qk.leadops.reportCallListening({ callId, ranges: [[0, 20]], duration: 200 })).toMatchObject({ percent: 10, heard: false });
+    expect((await qk.leadops.reviewCall({ callId, decision: "zurueckgewiesen", note: "Kunde ist Mieter" })).success).toBe(true);
+    expect((await db.select().from(callsTable).where(eq(callsTable.id, callId)))[0]).toMatchObject({ decision: "zurueckgewiesen", decidedBy: "manuell", reviewedByUserId: created.userId, reviewNote: "Kunde ist Mieter" });
+
+    // Leads: lesen – ohne Preise (auch der Preisfilter zählt nicht)
+    const lead = (await db.select().from(leads).where(and(eq(leads.tenantId, tenantId), eq(leads.kind, "verkauf"))).orderBy(asc(leads.id)).limit(1))[0];
+    const costBefore = lead.cost; await db.update(leads).set({ cost: "12.50" }).where(eq(leads.id, lead.id));
+    try {
+      const all = await qk.leadops.listLeadsPaged({ page: 1, pageSize: -1 }); expect(all.total).toBeGreaterThan(0);
+      expect(all.rows.every((row) => row.cost === "0.00" && row.platform === null)).toBe(true);
+      expect((await owner.leadops.listLeadsPaged({ page: 1, pageSize: -1 })).rows.find((row) => row.id === lead.id)!.cost).toBe("12.50");
+      expect((await qk.leadops.listLeadsPaged({ page: 1, pageSize: -1, minPrice: 99999 })).total).toBe(all.total);
+      expect((await owner.leadops.listLeadsPaged({ page: 1, pageSize: -1, minPrice: 99999 })).total).toBe(0);
+      const sold = (await db.select({ leadId: deliveriesTable.leadId, unitPrice: deliveriesTable.unitPrice }).from(deliveriesTable).where(eq(deliveriesTable.tenantId, tenantId))).find((row) => Number(row.unitPrice) > 0)!; expect(sold).toBeTruthy();
+      const soldLead = (await db.select({ publicId: leads.publicId }).from(leads).where(eq(leads.id, sold.leadId)))[0];
+      const seen = await qk.leadops.getLeadDetail({ publicId: soldLead.publicId });
+      expect(seen).toMatchObject({ internal: false, cost: "0.00" }); expect(seen.deliveries.length).toBeGreaterThan(0); expect(seen.deliveries.every((row) => row.unitPrice === "0.00")).toBe(true); expect(seen.claims.every((row) => row.refundAmount === null)).toBe(true);
+      expect((await owner.leadops.getLeadDetail({ publicId: soldLead.publicId })).internal).toBe(true);
+      const log = (await qk.leadops.getLeadAuditLog({ publicId: soldLead.publicId })).filter((item) => item.type === "auslieferung"); expect(log.length).toBeGreaterThan(0); expect(log.every((item) => !item.detail.includes("€"))).toBe(true);
+      expect((await owner.leadops.getLeadAuditLog({ publicId: soldLead.publicId })).filter((item) => item.type === "auslieferung").some((item) => item.detail.includes("€"))).toBe(true);
+      const overview = await qk.leadops.leadsOverview(); expect(overview.valueWeek).toBe(0); expect(overview.hints).toEqual([]);
+      await qk.leadops.leadsPeriod({ from: null, to: null, previousFrom: null, previousTo: null }); await qk.leadops.listCategories(); await qk.leadops.listSuppliers(); await qk.leadops.listLeadTags({ publicId: soldLead.publicId });
+
+      // alles andere: gesperrt – Abfragen wie Aktionen
+      const blocked: Array<() => Promise<unknown>> = [() => qk.leadops.dashboard(), () => qk.leadops.listOrders({}), () => qk.leadops.listMembers(), () => qk.leadops.getTenantSettings(), () => qk.leadops.getCallQaSettings(), () => qk.leadops.globalSearch({ query: "Solar" }), () => qk.leadops.listTags(), () => qk.leadops.tenantContext(),
+        () => qk.leadops.deleteCall({ callId }), () => qk.leadops.reevaluateCall({ callId }), () => qk.leadops.setCallAgent({ callId, agentName: "Neuer Agent" }), () => qk.leadops.deliverLead({ publicId: lead.publicId }), () => qk.leadops.deactivateLeads({ publicIds: [lead.publicId] }), () => qk.leadops.exportLeadsTable({ publicIds: [lead.publicId] }),
+        () => qk.leadops.createMember({ firstName: "Neu", lastName: "Konto", email: `qk2-${stamp}@example.de`, password: "Qualitaet-Pruefung-2026!", kind: "admin", status: "aktiv" }), () => qk.leadops.updateMemberProfile({ membershipId: created.membershipId, kind: "admin" })];
+      for (const attempt of blocked) await expect(attempt()).rejects.toThrow(QUALITY_FORBIDDEN);
+      expect((await membershipRow()).role).toBe("qualitaet"); // sich selbst zum Admin machen geht nicht
+      await expect(qk.auth.impersonate({ membershipId: created.membershipId })).rejects.toThrow("Nur Administratoren");
+    } finally { await db.update(leads).set({ cost: costBefore }).where(eq(leads.id, lead.id)); }
+
+    // Der Inhaber stellt die Rolle um – in beide Richtungen; deaktiviert kommt die Person an nichts mehr
+    await owner.leadops.updateMemberProfile({ membershipId: created.membershipId, kind: "vertriebler" }); expect(await membershipRow()).toMatchObject({ role: "vertrieb", partnerType: "intern" });
+    expect(await qk.leadops.listOrders({})).toBeTruthy(); // als Vertriebler gilt wieder die alte Regel
+    await owner.leadops.updateMemberProfile({ membershipId: created.membershipId, kind: "qualitaet" }); expect(await membershipRow()).toMatchObject({ role: "qualitaet", partnerType: "intern" });
+    await expect(qk.leadops.listOrders({})).rejects.toThrow(QUALITY_FORBIDDEN);
+    await owner.leadops.updateMemberProfile({ membershipId: created.membershipId, active: false }); expect((await membershipRow()).status).toBe("deaktiviert");
+    await expect(qk.leadops.listCalls({})).rejects.toThrow();
+  }, 60000);
 });

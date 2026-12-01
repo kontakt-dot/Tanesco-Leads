@@ -567,6 +567,11 @@ html:not(.dark) .live-leads-workspace .lt-pagesize .filter-select{border-color:v
   .lt-toolbar .lt-custom{flex:1 1 100%;flex-wrap:wrap;height:auto;min-height:38px;padding:3px 6px 3px 11px}
   .lt-toolbar .lt-custom-fields{flex-wrap:wrap}
   .lt-export-menu{right:auto;left:0}
+  /* v411: nur ansehen (Qualitätskontrolle) – ohne Auswahl-Spalte steht der Name ganz links */
+  .lt-wrap.is-view .lt-row{grid-template-columns:minmax(0,1fr) auto}
+  .lt-wrap.is-view .lt-row .lt-lead{grid-column:1}
+  .lt-wrap.is-view .lt-row .lt-actions{grid-column:2}
+  .lt-wrap.is-view .lt-row .lt-c[data-label]{grid-column:1 / -1}
 }
 
 /* ─────────────────────────── Lead-Puls: festes Fenster zum Rollen (v347) ───────────────────────────
@@ -5102,3 +5107,9 @@ html:not(.dark) .fk-two.is-bad b{color:var(--fx-bad)}
 .fk-panel-graph{display:flex;flex-direction:column}
 .fk-panel-graph .fk-graph{flex:1;grid-template-rows:minmax(250px,1fr) auto auto}
 .fk-graph .lg-plot{height:auto}
+
+/* ─────────────────────────── v411: Qualitätskontrolle – Leads nur ansehen ─────────────────────────── */
+.lead-tag-chip.is-static{cursor:default}
+@media(min-width:701px){.lead-summary-card.is-two{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.bn-role-hint{color:#c4b5fd}
+html:not(.dark) .bn-role-hint{color:#3538cd}

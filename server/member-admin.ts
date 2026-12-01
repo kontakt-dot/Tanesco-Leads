@@ -88,9 +88,10 @@ export async function buyerOverview(db: Db, tenantId: number, membershipId: numb
   return { endpoints: endpoints.length, ...summarizeBuyer(rows, orderRows) };
 }
 
-export type CreateMemberInput = { firstName: string; lastName: string; company?: string; phone?: string; email: string; password: string; kind: "benutzer" | "admin" | "vertriebler"; status: "aktiv" | "inaktiv"; billingStreet?: string; billingPostalCode?: string; billingCity?: string; billingCountry?: string };
+export type CreateMemberInput = { firstName: string; lastName: string; company?: string; phone?: string; email: string; password: string; kind: "benutzer" | "admin" | "vertriebler" | /* v411 */ "qualitaet"; status: "aktiv" | "inaktiv"; billingStreet?: string; billingPostalCode?: string; billingCity?: string; billingCountry?: string };
 
-/** „Neuen Benutzer anlegen“: Konto mit Passwort + aktive Mitgliedschaft; Benutzer = Käufer/Lieferant, Admin = Verwaltung, Vertriebler = Vertrieb. */
+/** „Neuen Benutzer anlegen“: Konto mit Passwort + aktive Mitgliedschaft; Benutzer = Käufer/Lieferant, Admin = Verwaltung, Vertriebler = Vertrieb,
+ * Qualitätskontrolle (v411) = nur Gespräche anhören und entscheiden, Leads ansehen. */
 export async function createMember(db: Db, tenantId: number, input: CreateMemberInput) {
   const email = input.email.trim().toLowerCase();
   const existingUser = (await db.select().from(users).where(eq(users.email, email)).limit(1))[0];
@@ -105,7 +106,7 @@ export async function createMember(db: Db, tenantId: number, input: CreateMember
     await db.update(users).set({ passwordHash: await hashPassword(input.password), loginMethod: "password", firstName: input.firstName, lastName: input.lastName, company: input.company, phone: input.phone }).where(eq(users.id, userId));
   }
   if (!userId) throw new Error("Das Konto konnte nicht angelegt werden.");
-  const role = input.kind === "admin" ? "admin" : input.kind === "vertriebler" ? "vertrieb" : "manager";
+  const role = input.kind === "admin" ? "admin" : input.kind === "vertriebler" ? "vertrieb" : input.kind === "qualitaet" ? "qualitaet" : "manager";
   const partnerType = input.kind === "benutzer" ? "käufer" : "intern";
   const inserted = await db.insert(memberships).values({ tenantId, userId, role, partnerType, status: input.status === "aktiv" ? "aktiv" : "deaktiviert" });
   const membershipId = Number(inserted[0]?.insertId) || 0;
@@ -113,12 +114,12 @@ export async function createMember(db: Db, tenantId: number, input: CreateMember
   return { membershipId, userId };
 }
 
-export async function updateMemberProfile(db: Db, tenantId: number, membershipId: number, input: { salutation?: string | null; firstName?: string; lastName?: string; company?: string | null; phone?: string | null; billingStreet?: string | null; billingPostalCode?: string | null; billingCity?: string | null; billingCountry?: string | null; billingVatId?: string | null; kind?: "benutzer" | "admin" | "vertriebler"; active?: boolean; duplicateProtection?: boolean; inboundPrePing?: boolean }) {
+export async function updateMemberProfile(db: Db, tenantId: number, membershipId: number, input: { salutation?: string | null; firstName?: string; lastName?: string; company?: string | null; phone?: string | null; billingStreet?: string | null; billingPostalCode?: string | null; billingCity?: string | null; billingCountry?: string | null; billingVatId?: string | null; kind?: "benutzer" | "admin" | "vertriebler" | "qualitaet"; active?: boolean; duplicateProtection?: boolean; inboundPrePing?: boolean }) {
   const { membership, user } = await requireMembership(db, tenantId, membershipId);
   const name = [input.firstName ?? user.firstName ?? "", input.lastName ?? user.lastName ?? ""].join(" ").trim() || user.name;
   await db.update(users).set({ salutation: input.salutation ?? user.salutation, firstName: input.firstName ?? user.firstName, lastName: input.lastName ?? user.lastName, name, company: input.company ?? user.company, phone: input.phone ?? user.phone, billingStreet: input.billingStreet ?? user.billingStreet, billingPostalCode: input.billingPostalCode ?? user.billingPostalCode, billingCity: input.billingCity ?? user.billingCity, billingCountry: input.billingCountry ?? user.billingCountry, billingVatId: input.billingVatId !== undefined ? (input.billingVatId?.replace(/\s+/g, "").toUpperCase() || null) : user.billingVatId }).where(eq(users.id, user.id));
   if (input.kind && membership.role !== "inhaber") {
-    await db.update(memberships).set({ role: input.kind === "admin" ? "admin" : input.kind === "vertriebler" ? "vertrieb" : membership.partnerType === "intern" ? "manager" : membership.role, partnerType: input.kind === "benutzer" ? (membership.partnerType === "intern" ? "käufer" : membership.partnerType) : "intern" }).where(eq(memberships.id, membershipId));
+    await db.update(memberships).set({ role: input.kind === "admin" ? "admin" : input.kind === "vertriebler" ? "vertrieb" : input.kind === "qualitaet" ? "qualitaet" : membership.partnerType === "intern" ? "manager" : membership.role, partnerType: input.kind === "benutzer" ? (membership.partnerType === "intern" ? "käufer" : membership.partnerType) : "intern" }).where(eq(memberships.id, membershipId));
   }
   if (typeof input.active === "boolean" && membership.role !== "inhaber") await db.update(memberships).set({ status: input.active ? "aktiv" : "deaktiviert" }).where(eq(memberships.id, membershipId));
   if (typeof input.duplicateProtection === "boolean" || typeof input.inboundPrePing === "boolean") {

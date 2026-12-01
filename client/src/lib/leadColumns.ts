@@ -40,9 +40,9 @@ export function fitLeadColumns(available: number, hidden: readonly string[], for
   return { visible: visible.map((column) => column.key), autoHidden };
 }
 /** Raster der Tabelle für die sichtbaren Spalten. Mit `force` bekommt jede Spalte ihre Mindestbreite – die Tabelle wird dann breiter als ihr Rahmen. */
-export function leadGridTemplate(visible: readonly LeadColumnKey[], force = false): string {
+export function leadGridTemplate(visible: readonly LeadColumnKey[], force = false, /** v411: ohne Auswahl-Spalte (nur ansehen) */ selectable = true): string {
   const tracks = visible.map((key) => { const column = LEAD_COLUMNS.find((item) => item.key === key)!; return force ? `minmax(${column.min}px,1fr)` : column.track; });
-  return [FIXED_TRACKS.select, FIXED_TRACKS.id, FIXED_TRACKS.lead, ...tracks, FIXED_TRACKS.actions].join(" ");
+  return [...(selectable ? [FIXED_TRACKS.select] : []), FIXED_TRACKS.id, FIXED_TRACKS.lead, ...tracks, FIXED_TRACKS.actions].join(" ");
 }
 /** Gemerkte Auswahl lesen: nur bekannte Spalten zählen (alte Einträge wie „type“ fallen weg). */
 export function readHiddenColumns(stored: string | null): LeadColumnKey[] {

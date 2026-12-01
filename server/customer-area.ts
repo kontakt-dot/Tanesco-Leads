@@ -30,11 +30,11 @@ async function contextFor(db: Db, tenantId: number, userId: number) {
 /** Zugangsdaten für das Layout: Firma, Rolle, sichtbare Seiten, Zahlen anzeigen (Standard: verborgen). */
 export async function customerAccess(db: Db, tenantId: number, userId: number) {
   const { membership, user, settings, supplierIds } = await contextFor(db, tenantId, userId);
-  const tenant = (await db.select({ name: tenants.name }).from(tenants).where(eq(tenants.id, tenantId)).limit(1))[0];
+  const tenant = (await db.select({ name: tenants.name, logoUrl: tenants.logoUrl }).from(tenants).where(eq(tenants.id, tenantId)).limit(1))[0];
   // Shop nur, wenn es dort etwas für ihn gibt: ein freigeschaltetes Produkt oder eigene Buchungen (v396)
   let pages = visibleCustomerPages(settings?.visibleAreas, membership.partnerType);
   if (pages.includes("Shop") && !(await shopVisibleFor(db, tenantId, membership.id))) pages = pages.filter((page) => page !== "Shop");
-  return { membershipId: membership.id, role: membership.role, partnerType: membership.partnerType, status: membership.status, company: user.company ?? user.name ?? "Kunde", name: user.name ?? "", email: user.email ?? "", tenantName: tenant?.name ?? "Tanesco Leads", pages, uiRestricted: settings?.uiRestricted ?? false, reclamationPeriodHours: settings?.reclamationPeriodHours ?? 24, isSupplier: supplierIds.length > 0 };
+  return { membershipId: membership.id, role: membership.role, partnerType: membership.partnerType, status: membership.status, company: user.company ?? user.name ?? "Kunde", name: user.name ?? "", email: user.email ?? "", tenantName: tenant?.name ?? "Tanesco Leads", /** v411: eigenes Logo (Seitenleiste der Qualitätskontrolle) */ logoUrl: tenant?.logoUrl ?? null, pages, uiRestricted: settings?.uiRestricted ?? false, reclamationPeriodHours: settings?.reclamationPeriodHours ?? 24, isSupplier: supplierIds.length > 0 };
 }
 
 /** Lead-IDs, die dieser Zugang sehen darf: als Käufer beliefert (Bestellung oder Stop) und/oder als Lieferant geliefert. */

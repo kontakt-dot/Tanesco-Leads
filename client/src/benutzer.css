@@ -7,6 +7,7 @@
   --bn-mono:linear-gradient(135deg,#bc001d 0%,#fb2c36 100%);--bn-mono-glow:0 10px 24px -10px rgba(251,44,54,.55);
   --bn-owner-ink:#fcd34d;--bn-owner-bg:rgba(252,211,77,.12);--bn-admin-ink:#c7d2fe;--bn-admin-bg:rgba(199,210,254,.1);
   --bn-sales-ink:#7dd3fc;--bn-sales-bg:rgba(125,211,252,.1);--bn-customer-ink:#ff8a8c;--bn-customer-bg:rgba(255,100,103,.12);--bn-supplier-ink:#6ee7b7;--bn-supplier-bg:rgba(110,231,183,.1);
+  --bn-quality-ink:#c4b5fd;--bn-quality-bg:rgba(196,181,253,.12);
   display:grid;grid-template-columns:minmax(0,1fr);gap:18px
 }
 html:not(.dark) .bn-page{
@@ -16,7 +17,8 @@ html:not(.dark) .bn-page{
   --bn-shadow:0 1px 2px rgba(16,24,40,.04),0 14px 34px -22px rgba(16,24,40,.32);--bn-shadow-on:0 1px 2px rgba(16,24,40,.05),0 22px 44px -22px rgba(188,0,29,.34);
   --bn-mono-glow:0 10px 22px -12px rgba(220,38,38,.55);
   --bn-owner-ink:#b54708;--bn-owner-bg:#fffaeb;--bn-admin-ink:#344054;--bn-admin-bg:#f2f4f7;
-  --bn-sales-ink:#026aa2;--bn-sales-bg:#f0f9ff;--bn-customer-ink:#bc001d;--bn-customer-bg:#fff1f2;--bn-supplier-ink:#067647;--bn-supplier-bg:#ecfdf3
+  --bn-sales-ink:#026aa2;--bn-sales-bg:#f0f9ff;--bn-customer-ink:#bc001d;--bn-customer-bg:#fff1f2;--bn-supplier-ink:#067647;--bn-supplier-bg:#ecfdf3;
+  --bn-quality-ink:#3538cd;--bn-quality-bg:#eef4ff
 }
 
 /* Steuerleiste: wer – Status – Suche */
@@ -77,7 +79,7 @@ html:not(.dark) .bn-page{
 
 /* Team: eine ruhige Liste */
 .bn-rows{display:grid;margin:0;padding:6px;list-style:none;border-radius:20px;border:1px solid var(--bn-line);background:var(--bn-card);box-shadow:var(--bn-shadow)}
-.bn-row{display:grid;grid-template-columns:minmax(220px,1.6fr) 132px minmax(170px,1fr) minmax(150px,.85fr) 116px;align-items:center;gap:14px;padding:10px 10px 10px 8px;border-radius:14px;transition:background-color .15s ease}
+.bn-row{display:grid;grid-template-columns:minmax(220px,1.6fr) 152px minmax(170px,1fr) minmax(150px,.85fr) 116px;align-items:center;gap:14px;padding:10px 10px 10px 8px;border-radius:14px;transition:background-color .15s ease}
 .bn-row+.bn-row{box-shadow:0 -1px 0 var(--bn-line)}
 .bn-row:hover{background:var(--bn-soft);box-shadow:none}
 .bn-row:hover+.bn-row{box-shadow:none}
@@ -94,6 +96,7 @@ html:not(.dark) .bn-page{
 .bn-role.is-sales{color:var(--bn-sales-ink);background:var(--bn-sales-bg)}
 .bn-role.is-customer{color:var(--bn-customer-ink);background:var(--bn-customer-bg)}
 .bn-role.is-supplier{color:var(--bn-supplier-ink);background:var(--bn-supplier-bg)}
+.bn-role.is-quality{color:var(--bn-quality-ink);background:var(--bn-quality-bg)} /* v411: Qualitätskontrolle */
 .bn-row-seen,.bn-row-since{font-size:12.5px;color:var(--bn-dim);white-space:nowrap}
 .bn-row-since{color:var(--bn-faint)}
 

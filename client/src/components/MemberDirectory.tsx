@@ -4,7 +4,8 @@ import { Input } from "@/components/ui/input";
 import { trpc } from "@/lib/trpc";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../server/routers";
-import { ChevronRight, Crown, Eye, EyeOff, Headset, LogIn, Plug, Search, ShieldCheck, ShoppingBag, Truck, UserPlus, X } from "lucide-react";
+import { ChevronRight, Crown, Eye, EyeOff, Headphones, Headset, LogIn, Plug, Search, ShieldCheck, ShoppingBag, Truck, UserPlus, X } from "lucide-react";
+import { QUALITY_LABEL, QUALITY_ROLE } from "../../../shared/quality-role";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { confirmAction } from "@/lib/confirm";
@@ -13,7 +14,7 @@ type Member = inferRouterOutputs<AppRouter>["leadops"]["listMembers"][number];
 
 const euro = (value: string | number | null | undefined) => `${Number(value ?? 0).toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
 const shortId = (id: number) => `#${String(id).padStart(6, "0")}`;
-export const roleLabel = (role: string, partnerType: string) => role === "inhaber" ? "Owner" : role === "admin" ? "Admin" : role === "vertrieb" && partnerType === "intern" ? "Vertriebler" : partnerType === "intern" ? "Admin-Team" : "Benutzer";
+export const roleLabel = (role: string, partnerType: string) => role === "inhaber" ? "Owner" : role === "admin" ? "Admin" : role === "vertrieb" && partnerType === "intern" ? "Vertriebler" : role === QUALITY_ROLE && partnerType === "intern" ? QUALITY_LABEL : partnerType === "intern" ? "Admin-Team" : "Benutzer";
 const paymentLabel = (mode: string | null | undefined) => mode === "auf_rechnung" ? "Auf Rechnung" : mode === "vorkasse" ? "Prepaid" : mode === "karte_pro_lead" ? "Karte je Lead" : mode === "sepa_pro_lead" ? "SEPA je Lead" : mode === "gesperrt" ? "Gesperrt" : "Standard";
 const generatePassword = () => { const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!$%"; const bytes = new Uint8Array(14); crypto.getRandomValues(bytes); return Array.from(bytes, (byte) => alphabet[byte % alphabet.length]).join(""); };
 const initialsOf = (text: string | null | undefined) => (text ?? "?").replace(/\b(gmbh|ag|ug|kg|gbr|ohg|e\.?\s?k\.?|mbh)\b/gi, "").trim().split(/\s+/).filter(Boolean).map((part) => part[0]).join("").slice(0, 2).toUpperCase() || "?";
@@ -33,11 +34,11 @@ export const groupOf = (member: Pick<Member, "partnerType" | "role">): Group => 
 /** Auf welche Seite ein Benutzer gehört: Käufer und Lieferanten → „Kunden“, alle anderen → „Team“ */
 export const memberPage = (member: Pick<Member, "partnerType" | "role">): "Kunden" | "Team" => groupOf(member) === "team" ? "Team" : "Kunden";
 
-/** Rolle als Abzeichen: Owner, Admin, Vertriebler, Lieferant, Kunde. */
+/** Rolle als Abzeichen: Owner, Admin, Vertriebler, Qualitätskontrolle (v411), Lieferant, Kunde. */
 function rolePill(member: Pick<Member, "role" | "partnerType">): { label: string; tone: string; icon: ReactNode } {
   if (member.role === "inhaber") return { label: "Owner", tone: "owner", icon: <Crown aria-hidden="true" /> };
   if (member.role === "admin") return { label: "Admin", tone: "admin", icon: <ShieldCheck aria-hidden="true" /> };
-  if (member.partnerType === "intern") return member.role === "vertrieb" ? { label: "Vertriebler", tone: "sales", icon: <Headset aria-hidden="true" /> } : { label: "Admin-Team", tone: "admin", icon: <ShieldCheck aria-hidden="true" /> };
+  if (member.partnerType === "intern") return member.role === "vertrieb" ? { label: "Vertriebler", tone: "sales", icon: <Headset aria-hidden="true" /> } : member.role === QUALITY_ROLE ? { label: QUALITY_LABEL, tone: "quality", icon: <Headphones aria-hidden="true" /> } : { label: "Admin-Team", tone: "admin", icon: <ShieldCheck aria-hidden="true" /> };
   if (member.partnerType === "lieferant") return { label: "Lieferant", tone: "supplier", icon: <Truck aria-hidden="true" /> };
   return { label: "Kunde", tone: "customer", icon: <ShoppingBag aria-hidden="true" /> };
 }
@@ -152,13 +153,13 @@ export default function MemberDirectory({ audience = "kunden" }: { audience?: Pe
 
 function NewMemberDialog({ audience, onClose }: { audience: PeopleAudience; onClose: () => void }) {
   const utils = trpc.useUtils();
-  const [form, setForm] = useState({ firstName: "", lastName: "", company: "", phone: "", email: "", password: "", kind: (audience === "team" ? "vertriebler" : "benutzer") as "benutzer" | "admin" | "vertriebler", status: "aktiv" as "aktiv" | "inaktiv", billingStreet: "", billingPostalCode: "", billingCity: "", billingCountry: "DE", welcomeMail: false });
+  const [form, setForm] = useState({ firstName: "", lastName: "", company: "", phone: "", email: "", password: "", kind: (audience === "team" ? "vertriebler" : "benutzer") as "benutzer" | "admin" | "vertriebler" | "qualitaet", status: "aktiv" as "aktiv" | "inaktiv", billingStreet: "", billingPostalCode: "", billingCity: "", billingCountry: "DE", welcomeMail: false });
   const [showPassword, setShowPassword] = useState(false);
   const set = (key: keyof typeof form) => (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setForm((current) => ({ ...current, [key]: event.target.value }));
   const create = trpc.leadops.createMember.useMutation({ onSuccess: (result, variables) => { utils.leadops.listMembers.invalidate(); toast.success(variables.welcomeMail ? `${variables.kind === "benutzer" ? "Kunde" : "Teammitglied"} angelegt – die Willkommensmail mit den Zugangsdaten ist unterwegs.` : `${variables.kind === "benutzer" ? "Kunde" : "Teammitglied"} angelegt. Es ging keine E-Mail raus – das Passwort gibst du bei Bedarf selbst weiter.`); onClose(); openMember(result.membershipId, variables.kind === "benutzer" ? "Kunden" : "Team"); }, onError: (error) => toast.error(error.message) });
   const field = "h-10 w-full rounded-md border border-white/10 bg-slate-900 px-3 text-sm text-slate-100";
   return <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/60 px-4 py-6" onClick={onClose}><section className="surface-panel w-full max-w-2xl p-6" onClick={(event) => event.stopPropagation()}>
-    <span className="eyebrow">{audience === "team" ? "TEAM" : "KUNDEN"}</span><h2 className="mt-1 text-lg text-slate-100">{audience === "team" ? "Neues Teammitglied anlegen" : "Neuen Kunden anlegen"}</h2><p className="mt-1 text-sm text-slate-400">{audience === "team" ? "Admin oder Vertriebler direkt anlegen." : "Einen Käufer direkt anlegen – er bekommt Leads über seine Schnittstelle oder im eigenen Bereich."} Das Passwort setzt du hier – per E-Mail geht es nur raus, wenn du unten „Willkommensmail schicken“ anhakst.</p>
+    <span className="eyebrow">{audience === "team" ? "TEAM" : "KUNDEN"}</span><h2 className="mt-1 text-lg text-slate-100">{audience === "team" ? "Neues Teammitglied anlegen" : "Neuen Kunden anlegen"}</h2><p className="mt-1 text-sm text-slate-400">{audience === "team" ? "Admin, Vertriebler oder Qualitätskontrolle direkt anlegen." : "Einen Käufer direkt anlegen – er bekommt Leads über seine Schnittstelle oder im eigenen Bereich."} Das Passwort setzt du hier – per E-Mail geht es nur raus, wenn du unten „Willkommensmail schicken“ anhakst.</p>
     <form className="mt-4 grid gap-3 md:grid-cols-2" onSubmit={(event) => { event.preventDefault(); create.mutate({ ...form, company: form.company || undefined, phone: form.phone || undefined, billingStreet: form.billingStreet || undefined, billingPostalCode: form.billingPostalCode || undefined, billingCity: form.billingCity || undefined, billingCountry: form.billingCountry || undefined }); }}>
       <label className="text-xs text-slate-300">Vorname<Input value={form.firstName} onChange={set("firstName")} required /></label>
       <label className="text-xs text-slate-300">Nachname<Input value={form.lastName} onChange={set("lastName")} required /></label>
@@ -166,7 +167,7 @@ function NewMemberDialog({ audience, onClose }: { audience: PeopleAudience; onCl
       <label className="text-xs text-slate-300">Telefon<Input type="tel" value={form.phone} onChange={set("phone")} /></label>
       <label className="text-xs text-slate-300">E-Mail *<Input type="email" value={form.email} onChange={set("email")} required /><span className="mt-1 block text-[11px] text-slate-500">Kann nach dem Anlegen nicht mehr geändert werden.</span></label>
       <label className="text-xs text-slate-300">Passwort *<div className="flex gap-1"><Input type="password" reveal={showPassword} value={form.password} onChange={set("password")} required /><Button type="button" variant="outline" size="sm" aria-label={showPassword ? "Passwort verbergen" : "Passwort zeigen"} onClick={() => setShowPassword((value) => !value)}>{showPassword ? <EyeOff /> : <Eye />}</Button><Button type="button" variant="outline" size="sm" onClick={() => { setForm((current) => ({ ...current, password: generatePassword() })); setShowPassword(true); }}>Passwort generieren</Button></div></label>
-      <label className="text-xs text-slate-300">Rolle *<select className={field} value={form.kind} onChange={set("kind")}>{audience === "team" ? <><option value="vertriebler">Vertriebler (Pipeline &amp; Haustür)</option><option value="admin">Admin</option></> : <option value="benutzer">Kunde (Käufer)</option>}</select>{form.kind === "vertriebler" && <span className="mt-1 block text-[11px] text-amber-200">Vertriebler kauft keine Leads und sieht keinen Shop.</span>}</label>
+      <label className="text-xs text-slate-300">Rolle *<select className={field} value={form.kind} onChange={set("kind")}>{audience === "team" ? <><option value="vertriebler">Vertriebler (Pipeline &amp; Haustür)</option><option value="qualitaet">Qualitätskontrolle (Gespräche &amp; Leads)</option><option value="admin">Admin</option></> : <option value="benutzer">Kunde (Käufer)</option>}</select>{form.kind === "vertriebler" && <span className="mt-1 block text-[11px] text-amber-200">Vertriebler kauft keine Leads und sieht keinen Shop.</span>}{form.kind === "qualitaet" && <span className="bn-role-hint mt-1 block text-[11px]">Sieht nur „Gespräche“ und „Leads“: anhören, Prüffragen beantworten, freigeben oder zurückweisen. Leads nur ansehen, ohne Preise.</span>}</label>
       <label className="text-xs text-slate-300">Status *<select className={field} value={form.status} onChange={set("status")}><option value="aktiv">Aktiv</option><option value="inaktiv">Inaktiv</option></select></label>
       <label className="bn-welcome md:col-span-2"><input type="checkbox" checked={form.welcomeMail} onChange={(event) => setForm((current) => ({ ...current, welcomeMail: event.target.checked }))} /><span><b>Willkommensmail mit Zugangsdaten schicken</b><small>Mit Adresse, Benutzername und Passwort – dazu Erinnerungen nach 3 und 7 Tagen, solange er sich nicht anmeldet. Aus lassen, wenn sich der Benutzer nicht einloggt, z. B. bei Kunden, die Leads nur über ihre Schnittstelle bekommen.</small></span></label>
       <div className="md:col-span-2"><span className="eyebrow">RECHNUNGSADRESSE</span></div>

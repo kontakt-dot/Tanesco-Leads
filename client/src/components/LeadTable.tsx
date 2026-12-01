@@ -37,14 +37,15 @@ function useMinute(): Date {
  *  - Der Preis steht rechtsbündig; Ansicht und Lead-Log treten erst beim Überfahren der Zeile hervor.
  *  - Beim Überfahren zeigt ein Streifen links die Farbe der Kategorie. Auf dem Handy wird jede Zeile zu einer Karte.
  */
-export default function LeadTable({ rows, visible, wide, loading, selectedIds, allSelected, onToggle, onTogglePage, onOpenLead, onQuickView, onOpenLog, emptyHint }: {
+export default function LeadTable({ rows, visible, wide, loading, selectedIds, allSelected, onToggle, onTogglePage, onOpenLead, onQuickView, onOpenLog, emptyHint, selectable = true }: {
   rows: LeadTableRow[]; visible: LeadColumnKey[]; /** alle Spalten erzwungen – die Tabelle rollt zur Seite */ wide?: boolean; loading?: boolean;
   selectedIds: string[]; allSelected: boolean; onToggle: (id: string) => void; onTogglePage: () => void;
+  /** v411: ohne Auswahl (Qualitätskontrolle, nur ansehen) – ein Klick auf die Zeile öffnet dann die Ansicht */ selectable?: boolean;
   onOpenLead: (id: string) => void; onQuickView: (id: string) => void; onOpenLog: (id: string) => void; emptyHint?: React.ReactNode;
 }) {
   const now = useMinute();
   const columns = LEAD_COLUMNS.filter((column) => visible.includes(column.key));
-  const style = { ["--lt-cols" as string]: leadGridTemplate(visible, wide) } as React.CSSProperties;
+  const style = { ["--lt-cols" as string]: leadGridTemplate(visible, wide, selectable) } as React.CSSProperties;
   const cell = (lead: LeadTableRow, key: LeadColumnKey) => {
     // v392: ohne Kürzel davor – Emoji und ausgeschriebener Name in der Farbe der Kategorie
     if (key === "category") return <span className="lt-cat is-colored" title={lead.categoryName} style={tint(lead.categoryColor)}>{lead.categoryEmoji && <span className="lt-cat-emoji" aria-hidden="true">{lead.categoryEmoji}</span>}<span className="lt-cat-name">{lead.categoryName}</span></span>;
@@ -63,18 +64,18 @@ export default function LeadTable({ rows, visible, wide, loading, selectedIds, a
     if (lead.platform) { const view = platformPriceView(lead.platform, lead.price); return <span className={`lt-two lt-price-platform is-${lead.platform.status}${lead.platform.paid ? " is-paid" : ""}`} title={view.title}><span className={view.amount ? "lt-pill-price" : "lt-pill-price is-zero"}>{view.amount === null ? "offen" : currency(view.amount)}</span><small>{view.note}</small></span>; }
     return <span className={lead.price > 0 ? "lt-pill-price" : "lt-pill-price is-zero"}>{currency(lead.price)}</span>;
   };
-  return <div className={`lt-wrap ${wide ? "is-wide" : ""}`}>
+  return <div className={`lt-wrap ${wide ? "is-wide" : ""}${selectable ? "" : " is-view"}`}>
     <div className="lt" role="table" aria-label="Leads" aria-busy={loading || undefined} style={style}>
       <div className="lt-head" role="row">
-        <span className="lt-c lt-select" role="columnheader"><input aria-label="Alle Leads dieser Seite auswählen" type="checkbox" checked={allSelected} onChange={onTogglePage} /></span>
+        {selectable && <span className="lt-c lt-select" role="columnheader"><input aria-label="Alle Leads dieser Seite auswählen" type="checkbox" checked={allSelected} onChange={onTogglePage} /></span>}
         <span className="lt-c lt-id" role="columnheader">ID</span>
         <span className="lt-c lt-lead" role="columnheader">Lead</span>
         {columns.map((column) => <span key={column.key} className={`lt-c lt-${column.key}`} role="columnheader" title={column.hint}>{column.label}</span>)}
         <span className="lt-c lt-actions" role="columnheader" title="Ansicht öffnen oder das Lead-Log ansehen">Ansicht</span>
       </div>
       {/* v392: Ein Klick auf die Zeile (nicht auf Name, Links oder Knöpfe) wählt sie aus – gewählte Zeilen tragen zart die Farbe ihrer Kategorie */}
-      {rows.map((lead) => { const selected = selectedIds.includes(lead.id); const abroad = lead.country && lead.country !== "DE"; return <div key={lead.id} className={`lt-row ${selected ? "is-selected" : ""}`} role="row" data-lead={lead.id} style={tint(lead.categoryColor)} onClick={(event) => { if ((event.target as HTMLElement).closest("a, button, input, label, select, textarea, summary")) return; if (window.getSelection()?.toString()) return; onToggle(lead.id); }}>
-        <span className="lt-c lt-select" role="cell"><input aria-label={`Lead ${lead.name} auswählen`} type="checkbox" checked={selected} onChange={() => onToggle(lead.id)} /></span>
+      {rows.map((lead) => { const selected = selectedIds.includes(lead.id); const abroad = lead.country && lead.country !== "DE"; return <div key={lead.id} className={`lt-row ${selected ? "is-selected" : ""}`} role="row" data-lead={lead.id} style={tint(lead.categoryColor)} onClick={(event) => { if ((event.target as HTMLElement).closest("a, button, input, label, select, textarea, summary")) return; if (window.getSelection()?.toString()) return; if (selectable) onToggle(lead.id); else onQuickView(lead.id); }}>
+        {selectable && <span className="lt-c lt-select" role="cell"><input aria-label={`Lead ${lead.name} auswählen`} type="checkbox" checked={selected} onChange={() => onToggle(lead.id)} /></span>}
         <span className="lt-c lt-id" role="cell"><code>{lead.id}</code></span>
         <span className="lt-c lt-lead" role="cell"><button type="button" className="lt-name" title="Lead-Seite öffnen" onClick={() => onOpenLead(lead.id)}><i className="lt-avatar" aria-hidden="true">{nameInitials(lead.name)}</i><span className="lt-name-text"><strong>{lead.name}</strong><small>{lead.place}{abroad && <span className="lt-flag" title={lead.country}>{lead.flag}</span>}</small></span></button></span>
         {columns.map((column) => <span key={column.key} className={`lt-c lt-${column.key}`} role="cell" data-label={column.label}>{cell(lead, column.key)}</span>)}
@@ -83,7 +84,7 @@ export default function LeadTable({ rows, visible, wide, loading, selectedIds, a
           <button type="button" className="lt-act" title="Lead-Log ansehen" aria-label={`Lead-Log von ${lead.name} ansehen`} onClick={() => onOpenLog(lead.id)}><History aria-hidden="true" /></button>
         </span>
       </div>; })}
-      {loading && !rows.length && Array.from({ length: 6 }, (_, index) => <div key={index} className="lt-row lt-skeleton" role="row" aria-hidden="true"><span className="lt-c lt-select"><i /></span><span className="lt-c lt-id"><i /></span><span className="lt-c lt-lead"><i /></span>{columns.map((column) => <span key={column.key} className={`lt-c lt-${column.key}`}><i /></span>)}<span className="lt-c lt-actions"><i /></span></div>)}
+      {loading && !rows.length && Array.from({ length: 6 }, (_, index) => <div key={index} className="lt-row lt-skeleton" role="row" aria-hidden="true">{selectable && <span className="lt-c lt-select"><i /></span>}<span className="lt-c lt-id"><i /></span><span className="lt-c lt-lead"><i /></span>{columns.map((column) => <span key={column.key} className={`lt-c lt-${column.key}`}><i /></span>)}<span className="lt-c lt-actions"><i /></span></div>)}
     </div>
     {!loading && !rows.length && <div className="lt-empty"><Inbox aria-hidden="true" /><strong>Keine Leads gefunden</strong><p>{emptyHint ?? "Für diese Auswahl gibt es keine Leads."}</p></div>}
   </div>;

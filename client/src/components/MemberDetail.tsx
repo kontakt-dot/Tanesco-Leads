@@ -129,8 +129,8 @@ function BalanceCard({ membershipId, balance, onDone }: { membershipId: number; 
 /** Stammdaten (v389): drei Karten – Person, Rechnungsadresse, Zugang & Schutz – und unten eine Leiste zum Speichern. */
 function ProfileTab({ data, onDone }: { data: Detail; onDone: () => void }) {
   const { user, membership, settings } = data;
-  const kind = membership.role === "admin" || membership.role === "inhaber" ? "admin" : membership.role === "vertrieb" && membership.partnerType === "intern" ? "vertriebler" : "benutzer";
-  const [form, setForm] = useState({ salutation: user.salutation ?? "", firstName: user.firstName ?? (user.name ?? "").split(" ")[0] ?? "", lastName: user.lastName ?? (user.name ?? "").split(" ").slice(1).join(" "), company: user.company ?? "", phone: user.phone ?? "", billingStreet: user.billingStreet ?? "", billingPostalCode: user.billingPostalCode ?? "", billingCity: user.billingCity ?? "", billingCountry: user.billingCountry ?? "DE", billingVatId: (user as { billingVatId?: string | null }).billingVatId ?? "", kind: kind as "benutzer" | "admin" | "vertriebler", active: membership.status === "aktiv", duplicateProtection: settings.duplicateProtection, inboundPrePing: settings.inboundPrePing });
+  const kind = membership.role === "admin" || membership.role === "inhaber" ? "admin" : membership.role === "vertrieb" && membership.partnerType === "intern" ? "vertriebler" : membership.role === "qualitaet" && membership.partnerType === "intern" ? "qualitaet" : "benutzer";
+  const [form, setForm] = useState({ salutation: user.salutation ?? "", firstName: user.firstName ?? (user.name ?? "").split(" ")[0] ?? "", lastName: user.lastName ?? (user.name ?? "").split(" ").slice(1).join(" "), company: user.company ?? "", phone: user.phone ?? "", billingStreet: user.billingStreet ?? "", billingPostalCode: user.billingPostalCode ?? "", billingCity: user.billingCity ?? "", billingCountry: user.billingCountry ?? "DE", billingVatId: (user as { billingVatId?: string | null }).billingVatId ?? "", kind: kind as "benutzer" | "admin" | "vertriebler" | "qualitaet", active: membership.status === "aktiv", duplicateProtection: settings.duplicateProtection, inboundPrePing: settings.inboundPrePing });
   const set = (key: keyof typeof form) => (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setForm((current) => ({ ...current, [key]: event.target.value }));
   const save = trpc.leadops.updateMemberProfile.useMutation({ onSuccess: () => { toast.success("Stammdaten gespeichert."); onDone(); }, onError: (error) => toast.error(error.message) });
   const [passwordOpen, setPasswordOpen] = useState(false);
@@ -161,7 +161,7 @@ function ProfileTab({ data, onDone }: { data: Detail; onDone: () => void }) {
     <section className="surface-panel operations-panel md-card" aria-label="Zugang und Schutz">
       <SectionHead icon={ShieldCheck} title="Zugang & Schutz" text="Rolle, Anmeldung und Schutz vor doppelten Leads." />
       <div className="md-grid">
-        <label className="text-xs text-slate-300">Rolle<select className={field} value={form.kind} onChange={set("kind")} disabled={membership.role === "inhaber"}><option value="benutzer">Benutzer</option><option value="admin">Admin</option><option value="vertriebler">Vertriebler (Pipeline &amp; Haustür)</option></select></label>
+        <label className="text-xs text-slate-300">Rolle<select className={field} value={form.kind} onChange={set("kind")} disabled={membership.role === "inhaber"}><option value="benutzer">Benutzer</option><option value="admin">Admin</option><option value="vertriebler">Vertriebler (Pipeline &amp; Haustür)</option><option value="qualitaet">Qualitätskontrolle (Gespräche &amp; Leads)</option></select></label>
       </div>
       <div className="md-switches">
         <Toggle checked={form.active} onChange={(value) => setForm((current) => ({ ...current, active: value }))} label="Aktiv" hint="Inaktive Benutzer können sich nicht einloggen." />
