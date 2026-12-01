@@ -51,12 +51,15 @@ export async function loadLiveReadiness(db: Db, tenantId: number, now = new Date
   const leadIds = Array.from(new Set(callRows.map((row) => row.leadId).filter((id): id is number => typeof id === "number")));
   const rawIds = Array.from(new Set(callRows.map((row) => row.rawContactId).filter((id): id is number => typeof id === "number")));
   const [leadRows, rawRows] = await Promise.all([
-    leadIds.length ? db.select({ id: leads.id, categoryId: leads.categoryId }).from(leads).where(and(eq(leads.tenantId, tenantId), inArray(leads.id, leadIds))) : Promise.resolve([] as Array<{ id: number; categoryId: number }>),
+    leadIds.length ? db.select({ id: leads.id, categoryId: leads.categoryId, kind: leads.kind }).from(leads).where(and(eq(leads.tenantId, tenantId), inArray(leads.id, leadIds))) : Promise.resolve([] as Array<{ id: number; categoryId: number; kind: string }>),
     rawIds.length ? db.select({ id: rawContacts.id, categoryId: rawContacts.categoryId }).from(rawContacts).where(and(eq(rawContacts.tenantId, tenantId), inArray(rawContacts.id, rawIds))) : Promise.resolve([] as Array<{ id: number; categoryId: number | null }>),
   ]);
   const leadCategory = new Map(leadRows.map((row) => [row.id, row.categoryId])); const rawCategory = new Map(rawRows.map((row) => [row.id, row.categoryId]));
+  // v420: Gespräche des eigenen Vertriebs (Kaltakquise – Leads „vertrieb“) gehen an keinen Käufer – sie gehören nicht in „Startklar?“
+  const ownSales = new Set(leadRows.filter((row) => row.kind === "vertrieb").map((row) => row.id));
   const byCampaign = new Map<string, { name: string; calls: number; categories: Map<number, number> }>();
   for (const row of callRows) {
+    if (row.leadId && ownSales.has(row.leadId)) continue;
     const name = String(row.campaign ?? "").trim() || "ohne Kampagne"; const key = campaignKey(name);
     const entry = byCampaign.get(key) ?? { name, calls: 0, categories: new Map<number, number>() }; entry.calls += 1;
     const categoryId = (row.leadId ? leadCategory.get(row.leadId) : undefined) ?? (row.rawContactId ? rawCategory.get(row.rawContactId) ?? undefined : undefined);
@@ -71,6 +74,8 @@ export async function loadLiveReadiness(db: Db, tenantId: number, now = new Date
     active: row.active !== false, startsAt: row.startsAt ?? null, endsAt: row.endsAt ?? null, deliveryDays: Array.isArray(row.deliveryDays) ? (row.deliveryDays as unknown[]).map(String) : null,
     quantity: row.quantity ?? null, ongoing: Boolean(row.ongoing), delivered: delivered.get(row.id) ?? 0,
   }));
+  // v420: Kampagnen mit festem Käufer auch ohne Gespräch – fehlt sie bei den Gesprächen, heißt sie im Dialer vielleicht anders
+  for (const row of campaignRows) if (row.buyerUserId && !byCampaign.has(campaignKey(row.name))) byCampaign.set(campaignKey(row.name), { name: row.name, calls: 0, categories: new Map<number, number>() });
   const campaigns: ReadinessInput["campaigns"] = Array.from(byCampaign.values()).sort((a, b) => b.calls - a.calls).map((entry) => {
     const binding = campaignRows.find((row) => campaignKey(row.name) === campaignKey(entry.name));
     const buyerUserId = binding?.buyerUserId ?? null;

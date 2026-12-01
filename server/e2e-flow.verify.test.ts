@@ -8690,4 +8690,28 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       if (callIds.length) await db.delete(callListens).where(inArray(callListens.callId, callIds));
     }
   }, 180000);
+
+  it("v420. „Startklar?“ urteilt je Kampagne: Gespräche des eigenen Vertriebs (Kaltakquise) zählen nicht, eine Kampagne mit Käufer steht auch ohne Gespräch da (mit Hinweis), Kampagnen mit Käufer zuerst", async () => {
+    const { callRecords: callsTable } = await import("../drizzle/schema");
+    const tenantId = S.tenantId; const stamp = Date.now().toString(36).slice(-6).toLowerCase();
+    const sales = `Kaltakquise: Probe ${stamp}`; const quiet = `Ohne Gespräch ${stamp}`;
+    // eigener Vertrieb: Lead „vertrieb“ mit einem Gespräch – geht an keinen Käufer, gehört also nicht in „Startklar?“
+    const publicId = `KA${stamp}`.toUpperCase().slice(0, 12);
+    await db.insert(leads).values({ tenantId, publicId, categoryId: S.pv.id, kind: "vertrieb", firstName: "Karl", lastName: "Kalt", company: `Probe Handwerk ${stamp}`, email: `karl.${stamp}@handwerk.example`, phone: "+49 69 4200420", country: "DE", status: "neu", cost: "0.00" });
+    const salesLead = (await db.select().from(leads).where(eq(leads.publicId, publicId)))[0];
+    await db.insert(callsTable).values({ tenantId, provider: "ondialer", externalCallId: `v420-${stamp}`, campaign: sales, phone: salesLead.phone, leadId: salesLead.id, startedAt: new Date(), durationSeconds: 90, consent: true, status: "bewertet", transcript: "Mitarbeiter: Guten Tag. Kunde: Kein Interesse." } as never);
+    // Kampagne mit festem Käufer, aber noch ohne Gespräch
+    const buyer = await owner.leadops.createMember({ firstName: "Bea", lastName: "Bindung", company: `Bindung ${stamp}`, email: `bea-${stamp}@kunde.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
+    await owner.leadops.setCallQaCampaignBuyer({ campaign: quiet, buyerUserId: buyer.userId });
+    const readiness = await owner.leadops.liveReadiness();
+    expect(["ok", "warn", "fail"]).toContain(readiness.state);
+    expect(readiness.campaigns.some((item) => item.name === sales)).toBe(false);
+    const mine = readiness.campaigns.find((item) => item.name === quiet)!;
+    expect(mine).toMatchObject({ calls: 0, buyer: `Bindung ${stamp}`, buyerTone: "ok", state: "warn", stateText: "Startklar mit Hinweis", rows: [] });
+    expect(mine.note!.text).toContain("Noch kein Gespräch unter diesem Namen");
+    // Kampagnen mit festem Käufer stehen vor denen ohne („Kein Käufer festgelegt“)
+    const firstOpen = readiness.campaigns.findIndex((item) => item.buyerTone === "warn");
+    if (firstOpen >= 0) expect(readiness.campaigns.slice(firstOpen).every((item) => item.buyerTone === "warn")).toBe(true);
+    expect(readiness.campaigns.every((item) => ["Startklar", "Startklar mit Hinweis", "Fehlt etwas"].includes(item.stateText))).toBe(true);
+  }, 60000);
 });
