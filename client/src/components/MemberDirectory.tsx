@@ -105,7 +105,7 @@ export default function MemberDirectory({ audience = "kunden" }: { audience?: Pe
   };
   return <div className={`bn-page is-${audience}`}>
     {audience === "team"
-      ? <header className="page-intro compact"><div><span className="eyebrow">ORGANISATION</span><h1>Team</h1><p>Owner, Admins und Vertriebler – wer bei dir mitarbeitet und Zugang zur Plattform hat.</p></div><div className="people-header-actions"><Button variant="outline" onClick={() => window.location.assign("/?page=Team&view=Einladungen")}>Einladungen</Button><Button className="flux-button" onClick={() => setDialogOpen(true)}><UserPlus /> Neues Teammitglied</Button></div></header>
+      ? <header className="page-intro compact"><div><span className="eyebrow">ORGANISATION</span><h1>Team</h1><p>Owner, Admins, Vertriebler und Qualitätskontrolle – wer bei dir mitarbeitet und Zugang zur Plattform hat.</p></div><div className="people-header-actions"><Button variant="outline" onClick={() => window.location.assign("/?page=Team&view=Einladungen")}>Einladungen</Button><Button className="flux-button" onClick={() => setDialogOpen(true)}><UserPlus /> Neues Teammitglied</Button></div></header>
       : <header className="page-intro compact"><div><span className="eyebrow">ORGANISATION</span><h1>Kunden</h1><p>Deine Käufer – wer Leads bekommt, wie er zahlt und ob seine Schnittstelle läuft.</p></div><div className="people-header-actions"><Button variant="outline" onClick={() => window.location.assign("/?page=Kunden&view=Partnerprofile")}>Partnerprofile</Button><Button className="flux-button" onClick={() => setDialogOpen(true)}><UserPlus /> Neuer Kunde</Button></div></header>}
 
     <div className="bn-deck">
@@ -138,7 +138,7 @@ export default function MemberDirectory({ audience = "kunden" }: { audience?: Pe
     </section> : null}
 
     {!members.isLoading && audience === "team" ? <section className="bn-section" aria-label="Team">
-      <div className="bn-section-head"><h2>Team <span>{team.length}</span></h2><p>Owner, Admins und Vertriebler mit Zugang zur Plattform.</p></div>
+      <div className="bn-section-head"><h2>Team <span>{team.length}</span></h2><p>Owner, Admins, Vertriebler und Qualitätskontrolle mit Zugang zur Plattform.</p></div>
       {team.length ? <ul className="bn-rows">{team.map(rowOf)}</ul> : <p className="bn-empty">{words.length ? "Niemand aus dem Team passt zur Suche." : status === "aktiv" ? "Noch niemand im Team." : "Niemand aus dem Team ist deaktiviert."}</p>}
     </section> : null}
 

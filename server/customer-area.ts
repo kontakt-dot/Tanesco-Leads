@@ -7,6 +7,7 @@ import { claims, deliveryEndpoints, deliveryStops, leadCategories, leadDeliverie
 import type { Db } from "./lead-pipeline";
 import { BUYER_AREAS } from "./member-admin";
 import { categoryEmoji } from "../shared/category-emoji";
+import { orderCategoryIds } from "../shared/order-chain";
 import { shopVisibleFor } from "./shop";
 
 /** Seiten des Kundenbereichs in Sidebar-Reihenfolge; Dashboard, Leads und Einstellungen sind immer sichtbar. */
@@ -80,8 +81,9 @@ export async function customerLeads(db: Db, tenantId: number, userId: number, in
 /** Eigene Bestellungen (als Käufer). */
 export async function customerOrders(db: Db, tenantId: number, userId: number) {
   const rows = await db.select({ order: orders, config: orderOperationalConfigs }).from(orders).innerJoin(orderOperationalConfigs, eq(orderOperationalConfigs.orderId, orders.id)).where(and(eq(orders.tenantId, tenantId), eq(orderOperationalConfigs.buyerUserId, userId))).orderBy(desc(orders.createdAt));
-  const categories = await db.select({ id: leadCategories.id, name: leadCategories.name }).from(leadCategories).where(eq(leadCategories.tenantId, tenantId));
-  return rows.map(({ order }) => ({ id: order.id, orderNumber: order.orderNumber, name: order.name ?? "", categoryName: categories.find((category) => category.id === order.categoryId)?.name ?? "–", quantity: order.quantity, deliveredCount: order.deliveredCount, unitPrice: order.unitPrice, status: order.status, createdAt: order.createdAt }));
+  const categories = await db.select({ id: leadCategories.id, name: leadCategories.name, color: leadCategories.color, emoji: leadCategories.emoji }).from(leadCategories).where(eq(leadCategories.tenantId, tenantId));
+  // v412: alle Lead-Kategorien der Bestellung (die erste und die weiteren aus der Bestellung) – vorher stand nur die erste da
+  return rows.map(({ order, config }) => { const shown = orderCategoryIds(order, config).map((id) => categories.find((category) => category.id === id)).filter((category): category is (typeof categories)[number] => Boolean(category)).map((category) => ({ id: category.id, name: category.name, color: category.color ?? null, emoji: categoryEmoji(category) ?? null })); return { id: order.id, orderNumber: order.orderNumber, name: order.name ?? "", categoryName: shown.map((category) => category.name).join(", ") || "–", categories: shown, quantity: order.quantity, deliveredCount: order.deliveredCount, unitPrice: order.unitPrice, status: order.status, createdAt: order.createdAt }; });
 }
 
 /** Eigene Reklamationen (zu eigenen Leads). */

@@ -8218,4 +8218,18 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     await owner.leadops.updateMemberProfile({ membershipId: created.membershipId, active: false }); expect((await membershipRow()).status).toBe("deaktiviert");
     await expect(qk.leadops.listCalls({})).rejects.toThrow();
   }, 60000);
+
+  it("v412. Kundenbereich → Bestellungen: alle Lead-Kategorien der Bestellung, nicht nur die erste", async () => {
+    const stamp = Date.now().toString(36);
+    const created = await owner.leadops.createMember({ firstName: "Paula", lastName: "Paket", company: "Paket Energie GmbH", email: `paula-${stamp}@kunde.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
+    const detail = await owner.leadops.getMemberDetail({ membershipId: created.membershipId });
+    const order = await owner.leadops.createOrder({ name: "Paket PV + WP", buyerName: "Paket Energie GmbH", categoryId: S.pv.id, quantity: 20, unitPrice: 25, status: "pausiert" });
+    await owner.leadops.saveOrderWorkspace({ orderId: order.orderId, name: "Paket PV + WP", buyerName: "Paket Energie GmbH", buyerUserId: detail.user.id, categoryId: S.pv.id, categoryIds: [S.pv.id, S.wp.id], quantity: 20, unitPrice: 25, supplierId: null, supplierMode: "alle", supplierIds: [], deliveryInterval: "sofort", compensateClaims: true, priority: 1, realtimeDelivery: true, startsAt: null, endsAt: null, ongoing: true, deliveryDays: ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag"], deliveryArea: "landesweit", pauses: [], advancedFilters: { minAgeDays: null, maxLeadPrice: null, postcodes: null } });
+    const paula = appRouter.createCaller({ user: { id: created.userId } } as never);
+    const mine = (await paula.leadops.customerOrders()).find((item) => item.id === order.orderId)!; expect(mine).toBeTruthy();
+    expect(mine.categories.map((category) => category.id)).toEqual([S.pv.id, S.wp.id]);
+    expect(mine.categories.map((category) => category.name)).toEqual([S.pv.name, S.wp.name]);
+    expect(mine.categoryName).toBe(`${S.pv.name}, ${S.wp.name}`);
+    expect(mine.categories.every((category) => typeof category.emoji === "string" && category.emoji.length > 0)).toBe(true);
+  }, 60000);
 });
