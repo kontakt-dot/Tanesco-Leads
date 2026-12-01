@@ -116,6 +116,17 @@ export function withoutConversation(metadata: unknown, alsoHidden: Iterable<stri
   return Object.fromEntries(Object.entries(metadata as Record<string, unknown>).filter(([key, value]) => !hidden.has(key) && !isConversationKey(key) && !isConversationValue(value)));
 }
 /** Zusatzfelder eines Leads für die Übergabe nach außen: ohne die Merker der Software und ohne Gesprächsdaten (v398). */
+/**
+ * v414 „Lead duplizieren“: Was die Kopie vom Original NICHT übernimmt – Bestellung, Lieferkette und Regel, die dem Original zugeordnet waren,
+ * die Nummer beim Käufer, der Dubletten-Vermerk, „API-Fehler erledigt“ und was zur Auslieferung des Originals gehört. Sonst lieferte der
+ * Zeitplaner die Kopie von selbst an die Bestellung des Originals, und sie stünde unter „Dubletten“.
+ */
+export const NOT_COPIED_META = new Set(["assignedOrderId", "assignedOrderNumber", "assignedDeliveryChainId", "assignedDeliveryChainName", "assignedAutomationRuleId", "assignedAutomationRuleName", "partnerReference", "partnerReferenceAt", "partnerDuplicate", "apiErrorsDismissedAt", "deliveredOrderNumber", "deliveredUnitPrice", "duplicatedFrom"]);
+export function copyableLeadMetadata(metadata: unknown): Record<string, unknown> {
+  const meta = metadata && typeof metadata === "object" && !Array.isArray(metadata) ? metadata as Record<string, unknown> : {};
+  return Object.fromEntries(Object.entries(meta).filter(([key]) => !NOT_COPIED_META.has(key)));
+}
+
 export function outboundMeta(metadata: unknown, alsoHidden: Iterable<string> = []): Record<string, unknown> {
   return Object.fromEntries(Object.entries(withoutConversation(metadata, alsoHidden)).filter(([key]) => !NEVER_SENT.has(key)));
 }

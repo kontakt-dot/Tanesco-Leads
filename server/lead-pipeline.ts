@@ -23,7 +23,7 @@ import { conditionsMatch, selectNextChain, type FieldCondition } from "./routing
 import { conversationKeysOf, extractPartnerReference, handOverToBuyerEndpoints, notifySupplierReturn } from "./outbound-endpoints";
 import { suppliers } from "../drizzle/schema";
 import { logActivity } from "./activity";
-import { NOT_POSSIBLE_PREFIX } from "../shared/api-errors";
+import { NOT_POSSIBLE_PREFIX, isDataRejection } from "../shared/api-errors";
 import { normalizePostcode } from "../shared/postcode";
 import { restoredLeadStatus } from "../shared/claim-view";
 import { isPartnerDuplicate } from "../shared/partner-duplicate";
@@ -123,6 +123,27 @@ export function exhaustedActionFor(chain: typeof deliveryChains.$inferSelect, le
 }
 
 const QUALIFIED_REJECTION = (status: number | undefined) => typeof status === "number" && status >= 400 && status < 500 && ![401, 403, 407, 429].includes(status);
+/** So beginnt der Vermerk einer automatischen Reklamation nach einer Ablehnung (PrePing). */
+export const AUTO_REFUSAL_CLAIM_NOTE = "Automatische Reklamation nach qualifizierter Partnerablehnung (PrePing).";
+/**
+ * v414: Geht ein Lead nach einer Ablehnung doch noch raus (von Hand „Erneut ausliefern“ oder „Jetzt ausliefern“), ist die automatische
+ * Reklamation von damals erledigt: Sie wird abgelehnt (keine Erstattung), mit Vermerk. Nur offene, automatisch angelegte – eine Reklamation
+ * aus demselben Durchlauf (`keepClaimId`) und alles, was jemand von Hand angelegt hat, bleiben.
+ */
+export async function closeAutomaticRefusalClaims(db: Db, input: { tenantId: number; leadId: number; actorUserId: number | null; keepClaimId?: number | null; buyerName?: string | null }): Promise<number> {
+  const open = await db.select({ id: claims.id }).from(claims).where(and(eq(claims.tenantId, input.tenantId), eq(claims.leadId, input.leadId), eq(claims.reason, "Partnerablehnung"), eq(claims.status, "offen")));
+  let closed = 0;
+  for (const claim of open) {
+    if (input.keepClaimId && claim.id === input.keepClaimId) continue;
+    const automatic = (await db.select({ id: claimEvents.id }).from(claimEvents).where(and(eq(claimEvents.claimId, claim.id), eq(claimEvents.eventType, "erstellt"), eq(claimEvents.note, AUTO_REFUSAL_CLAIM_NOTE))).limit(1))[0];
+    if (!automatic) continue;
+    const now = new Date();
+    await db.update(claims).set({ status: "abgelehnt", resolvedAt: now }).where(eq(claims.id, claim.id));
+    await db.insert(claimEvents).values({ tenantId: input.tenantId, claimId: claim.id, eventType: "entschieden", previousStatus: "offen", nextStatus: "abgelehnt", actorUserId: input.actorUserId, note: `Erledigt: Der Lead ist doch angekommen${input.buyerName ? ` (bei ${input.buyerName})` : ""} – die automatische Reklamation nach der Ablehnung entfällt.`.slice(0, 500) });
+    closed += 1;
+  }
+  return closed;
+}
 
 /** Kontakte (E-Mail/Telefon), die bereits an Käufer geliefert wurden – für den ausgehenden Dublettenschutz. */
 async function duplicateTargets(db: Db, tenantId: number, lead: LeadRow, settings: DeliverySettings, now: Date) {
@@ -440,7 +461,8 @@ async function deliverLeadCore(db: Db, input: DeliverLeadInput): Promise<Deliver
       const currentLeadWithOptIn = { ...currentLead, metadata: { ...metadataOf(currentLead), ...optInFields } } as typeof currentLead;
       if (buyerUserId) {
         const handOver = await handOverToBuyerEndpoints(db, { tenantId, buyerUserId, lead: currentLeadWithOptIn, extraValues: { order_number: target.order?.orderNumber ?? "", unit_price: stop.unitPrice, opt_in_number: String(optInFields.optInNumber ?? ""), opt_in_status: String(optInFields.optInStatus ?? ""), opt_in_proof_url: String(optInFields.optInProofUrl ?? "") }, skipEmptyFields: settings.skipEmptyApiFields });
-        if (handOver.attempted) { outcome = { eventType: handOver.ok ? "geliefert" : "abgelehnt", externalReference: handOver.partnerReference ?? lead.publicId, responseStatus: handOver.status, responseBody: handOver.summary }; handOverName = `API-Call${handOver.results.length > 1 ? "s" : ""} (${handOver.summary})`; matchedRule = handOver.matchedRule; }
+        // v414: Bei einer Ablehnung zählt die Antwort des Empfängers (z. B. „4032: Sorry, we already know this lead“) – daran wird eine Dublette erkannt, und sie steht als Grund im Lead-Log
+        if (handOver.attempted) { outcome = { eventType: handOver.ok ? "geliefert" : "abgelehnt", externalReference: handOver.partnerReference ?? lead.publicId, responseStatus: handOver.status, responseBody: handOver.ok ? handOver.summary : handOver.failureText || handOver.summary }; handOverName = `API-Call${handOver.results.length > 1 ? "s" : ""} (${handOver.summary})`; matchedRule = handOver.matchedRule; }
       }
       if (!outcome) {
         integration = await resolveBuyerIntegration(db, tenantId, buyerUserId ? { buyerUserId } : undefined);
@@ -454,6 +476,7 @@ async function deliverLeadCore(db: Db, input: DeliverLeadInput): Promise<Deliver
       const exported = { integrationId: integration?.id ?? 0, integrationName: integration?.name ?? "API-Call", eventType: outcome.eventType, responseStatus: outcome.responseStatus };
       if (outcome.eventType === "geliefert") {
         if (deliveryId) await db.update(leadDeliveries).set({ result: "angenommen" }).where(eq(leadDeliveries.id, deliveryId));
+        await closeAutomaticRefusalClaims(db, { tenantId, leadId: lead.id, actorUserId: input.actorUserId, keepClaimId: claimId ?? null, buyerName: stop.buyerName }); // v414
         if (integration) { const partnerReference = extractPartnerReference(outcome.responseBody ?? ""); if (partnerReference) await db.update(leads).set({ metadata: { ...metadataOf(currentLead), partnerReference, partnerReferenceAt: now.toISOString() } }).where(eq(leads.id, lead.id)); }
         await db.insert(leadStatusEvents).values({ tenantId, leadId: lead.id, previousStatus: "zugewiesen", nextStatus: "zugewiesen", actorUserId: input.actorUserId, note: `API-Übergabe an ${handOverName}: geliefert (HTTP ${outcome.responseStatus ?? "–"})${stop.reclamationWindowHours ? ` · reklamierbar bis ${windowEndsAt.toLocaleString("de-DE")}` : " · sofort angenommen"}` });
         attempts.push({ chainId: target.chain.id, chainName: target.chain.name, stopId: stop.id, buyerName: stop.buyerName, orderId: rowOrderId, outcome: "angenommen", responseStatus: outcome.responseStatus });
@@ -479,11 +502,12 @@ async function deliverLeadCore(db: Db, input: DeliverLeadInput): Promise<Deliver
         if (!passOn) { stopOnExhausted = true; break outer; }
         passedOn = true; continue;
       }
-      if (settings.incomingPrePing && QUALIFIED_REJECTION(outcome.responseStatus) && !claimId) {
+      // v414: Lehnt der Empfänger nur eine Angabe ab (falscher Wert, Pflichtangabe fehlt), ist das kein Urteil über den Lead – keine automatische Reklamation
+      if (settings.incomingPrePing && QUALIFIED_REJECTION(outcome.responseStatus) && !isDataRejection(outcome.responseStatus ?? null, outcome.responseBody ?? "") && !claimId) {
         const dueAt = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
         const insertedClaim = await db.insert(claims).values({ tenantId, leadId: lead.id, reason: "Partnerablehnung", details: reason, status: "offen", dueAt });
         claimId = Number(insertedClaim[0]?.insertId) || undefined;
-        if (claimId) await db.insert(claimEvents).values([{ tenantId, claimId, eventType: "erstellt", nextStatus: "offen", actorUserId: input.actorUserId, note: "Automatische Reklamation nach qualifizierter Partnerablehnung (PrePing)." }, { tenantId, claimId, eventType: "frist_gesetzt", note: `Prüfungsfrist: ${dueAt.toLocaleDateString("de-DE")}`, actorUserId: input.actorUserId }]);
+        if (claimId) await db.insert(claimEvents).values([{ tenantId, claimId, eventType: "erstellt", nextStatus: "offen", actorUserId: input.actorUserId, note: AUTO_REFUSAL_CLAIM_NOTE }, { tenantId, claimId, eventType: "frist_gesetzt", note: `Prüfungsfrist: ${dueAt.toLocaleDateString("de-DE")}`, actorUserId: input.actorUserId }]);
       }
     }
     if (lastResult) return lastResult;
@@ -513,9 +537,9 @@ async function deliverLeadCore(db: Db, input: DeliverLeadInput): Promise<Deliver
 
 export type AutomationRunResult = { duplicated: number; executed: number; delivered: number };
 
-export async function runAutomationsForLead(db: Db, input: { tenantId: number; actorUserId: number | null; lead: LeadRow; triggerType: TriggerType; depth?: number }): Promise<AutomationRunResult> {
+export async function runAutomationsForLead(db: Db, input: { tenantId: number; actorUserId: number | null; lead: LeadRow; triggerType: TriggerType; depth?: number; /** v414: nur diese Regel – „Automatisierung zuordnen“ (Auslöser egal, Kategorie muss passen) */ ruleId?: number }): Promise<AutomationRunResult> {
   const { tenantId, lead: source } = input; const depth = input.depth ?? 0;
-  const rules = await db.select().from(automationRules).where(and(eq(automationRules.tenantId, tenantId), eq(automationRules.status, "aktiv"), eq(automationRules.triggerType, input.triggerType), eq(automationRules.sourceCategoryId, source.categoryId)));
+  const rules = await db.select().from(automationRules).where(and(eq(automationRules.tenantId, tenantId), eq(automationRules.status, "aktiv"), input.ruleId ? eq(automationRules.id, input.ruleId) : eq(automationRules.triggerType, input.triggerType), eq(automationRules.sourceCategoryId, source.categoryId)));
   let duplicated = 0; let executed = 0; let delivered = 0;
   const metadata = metadataOf(source);
   const sourceData = { ...metadata, firstName: source.firstName ?? "", lastName: source.lastName ?? "", email: source.email ?? "", phone: source.phone ?? "", postcode: source.postcode ?? "", city: source.city ?? "", status: source.status, supplierName: source.supplierName ?? "" };

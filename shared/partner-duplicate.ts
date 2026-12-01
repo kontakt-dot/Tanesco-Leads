@@ -1,8 +1,9 @@
 /**
  * v385: Lehnt ein Käufer einen Lead als Dublette ab (er kennt den Kontakt schon), wird der Lead als „Dublette bei <Käufer>“ markiert:
  * Reiter „Dubletten“, Hinweis an der Zeile, Eintrag im Lead-Log. Erkannt an HTTP 409 oder an Wörtern in der Antwort (Wattfox und andere).
+ * v414: Wattfox schreibt „4032: Sorry, we already know this lead“ (HTTP 400) – „already know“ zählt jetzt mit.
  */
-export const PARTNER_DUPLICATE_PATTERN = /dublett|duplikat|duplicate|doppelt|bereits (vorhanden|existiert|eingetragen|erfasst|im system|bekannt|gemeldet)|existiert bereits|schon (vorhanden|bekannt)|already (exists|registered|known|in)/i;
+export const PARTNER_DUPLICATE_PATTERN = /dublett|duplikat|duplicate|doppelt|bereits (vorhanden|existiert|eingetragen|erfasst|im system|bekannt|gemeldet)|existiert bereits|schon (vorhanden|bekannt)|already (exists?|registered|know|in|submitted)/i;
 export function isPartnerDuplicate(status: number | null | undefined, body: string | null | undefined): boolean {
   return status === 409 || PARTNER_DUPLICATE_PATTERN.test(body ?? "");
 }

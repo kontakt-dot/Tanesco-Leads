@@ -159,6 +159,12 @@ beforeAll(async () => {
       const email = String((parsedBody as { email?: unknown } | null)?.email ?? "");
       return !/^[^@\s]+@[^@\s.][^@\s]*\.[a-z]{2,}$/i.test(email) ? new Response(JSON.stringify({ errors: { email: ["is invalid"] } }), { status: 422, headers: { "content-type": "application/json" } }) : new Response(JSON.stringify({ uuid: `v348-${outbound.length}` }), { status: 200, headers: { "content-type": "application/json" } });
     }
+    if (url.includes("prelive.wattfox.net/v1/leads") && S.v414 && headers["x-auth-token"] === "tok-12345") { // v414: wie Wattfox am 01.12. – Dublette, unbekannter Wert, falsche Pflichtangabe
+      const sent = (parsedBody ?? {}) as Record<string, unknown>; const refuse = (body: string) => new Response(body, { status: 400, headers: { "content-type": "application/json" } });
+      if (String(sent.email ?? "").startsWith("dublette")) return refuse(JSON.stringify({ status: "error", error: "4032: Sorry, we already know this lead" }));
+      if (sent.hz_gasanschluss === "Ja, im Haus") return refuse('{"status":"error","error":"4013: Invalid option \\u0022Ja, im Haus\\u0022 for field hz_gasanschluss"}');
+      if (sent.firstname === "Falschwert") return refuse('{"status":"error","error":"4013: Invalid option \\u0022Falschwert\\u0022 for field firstname"}');
+    }
     if (url.includes("prelive.wattfox.net/v1/leads")) { // wie die Testumgebung von Wattfox (25.11.): Zahlenfelder nur als Ziffern
       const sent = (parsedBody ?? {}) as Record<string, unknown>; const notDigit = ["stromverbrauch", "hz_groessederflaeche", "hz_baujahrgebaeude", "productId"].find((key) => key in sent && !Number.isInteger(sent[key]));
       if (headers["x-auth-token"] === "tok-12345" && notDigit) return new Response(JSON.stringify({ status: "error", error: `4034: ${notDigit}: ${String(sent[notDigit])} is not a valid digit` }), { status: 400, headers: { "content-type": "application/json" } });
@@ -5887,7 +5893,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       const problem = (await problemOf(wrong))!;
       expect(problem).toMatchObject({ kind: "daten", fix: "lead", field: "email", title: "Der Empfänger lehnt die Angabe „E-Mail-Adresse“ ab.", target: "V348 Empfang GmbH", targetLink: { kind: "kaeufer", membershipId: member.membershipId }, httpStatus: 422, attempts: 1, categoryName: "V348 Schnittstelle", status: "neu", name: "Peter Hansen1" });
       expect(problem.detail).toContain("is invalid"); expect(problem.dataProblems.map((item) => [item.field, item.title])).toEqual([["email", "Die E-Mail-Adresse ist nicht gültig."]]); expect(problem.lead).toMatchObject({ firstName: "Peter", email: "p.hansen@.de", street: "Hafenstraße 8", postcode: "24103", city: "Kiel", country: "DE" });
-      expect(problem.parts).toEqual([{ who: "V348 Empfang GmbH", why: "Der Empfänger lehnt die Angaben des Leads ab (Antwort 422)" }]); expect(problem.reasons.map((reason) => reason.kind)).toEqual(expect.arrayContaining(["daten", "kein_abnehmer"]));
+      expect(problem.parts).toEqual([{ who: "V348 Empfang GmbH", why: "Der Empfänger lehnt die Angabe „E-Mail-Adresse“ ab (Antwort 422)" }]); /* seit v414 mit der Antwort des Empfängers – genauer */ expect(problem.reasons.map((reason) => reason.kind)).toEqual(expect.arrayContaining(["daten", "kein_abnehmer"]));
       // Die Schnittstelle selbst läuft – sie hat ja geantwortet. Eine Absage wegen der Angaben ist keine Störung.
       expect(await healthOf()).toMatchObject({ kind: "kaeufer", name: "V348 Empfang GmbH", detail: "V348 Schnittstelle", host: "v348-kunde.example", active: true, membershipId: member.membershipId, state: "gut", stateText: "Erreichbar – ein Lead wurde abgelehnt", sent: 1, failed: 1, refused: 1, rate: 0, lastOkAt: null, lastError: { httpStatus: 422, title: "Der Empfänger lehnt die Angabe „E-Mail-Adresse“ ab." } });
 
@@ -8248,4 +8254,99 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect(mine.categoryName).toBe(`${S.pv.name}, ${S.wp.name}`);
     expect(mine.categories.every((category) => typeof category.emoji === "string" && category.emoji.length > 0)).toBe(true);
   }, 60000);
+
+  it("v414. Auslieferung: Wattfox kennt einen Wert nicht → gleich noch einmal ohne das Feld (Wert im Hinweisfeld, gemerkt); „already know“ = Dublette, nicht unter API-Fehler; Angaben-Fehler ohne automatische Reklamation, eine alte erledigt sich; Aktionen der Leads-Liste setzen den Status", async () => {
+    const { WATTFOX, WATTFOX_TEMPLATE } = await import("../shared/wattfox");
+    const { forgetWattfoxRefusals } = await import("./outbound-endpoints");
+    const { deliverLeadToBuyer } = await import("./direct-delivery");
+    const { apiErrorOverview, forgetApiErrorCount } = await import("./api-errors");
+    const { deliverLeadNow, AUTO_REFUSAL_CLAIM_NOTE } = await import("./lead-pipeline");
+    const { claimEvents, automationRules, deliveryChains } = await import("../drizzle/schema");
+    const stamp = Date.now().toString(36).slice(-6).toUpperCase(); const company = `Watt Probe ${stamp}`;
+    const created = await owner.leadops.createMember({ firstName: "Wanda", lastName: "Watt", company, email: `wanda-${stamp.toLowerCase()}@kunde.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
+    await owner.leadops.saveDeliveryEndpoint({ membershipId: created.membershipId, categoryId: S.wp.id, enabled: true, method: "POST", url: WATTFOX.leadsUrl, sourceFilterMode: "alle", sourceSupplierIds: [], fieldFilters: [], headers: [], authEnabled: true, auth: { loginUrl: WATTFOX.loginUrl, credentials: [{ name: "user", value: "testfirma" }, { name: "pass", value: "geheim" }], tokenPath: WATTFOX.tokenPath, headerName: WATTFOX.tokenHeader, prefix: "", ttlMinutes: WATTFOX.tokenMinutes }, bodyTemplate: WATTFOX_TEMPLATE, omitAutoFields: true, rotate: false, valueMappings: [] });
+    let seq = 0; // jede Rufnummer anders – sonst greift der Schutz vor doppelter Lieferung an denselben Käufer
+    const make = async (key: string, values: Record<string, unknown> = {}) => {
+      const publicId = `W${key}${stamp}`.slice(0, 16); seq += 1;
+      await db.insert(leads).values({ tenantId: S.tenantId, publicId, categoryId: S.wp.id, kind: "verkauf", firstName: "Gustav", lastName: `Gas${key}`, email: `gustav.${key.toLowerCase()}.${stamp.toLowerCase()}@wf-e2e.example`, phone: `+49 761 4140${String(seq).padStart(3, "0")}`, postcode: "79115", city: "Freiburg", country: "DE", status: "genehmigt", cost: "0.00", metadata: { anrede: "Herr", street: "Probeweg 3", installationszeitraum: "1-3 Monate", gebaeudetyp: "Ein-/Zweifamilienhaus", aktuelles_heizsystem: "Erdgas", beheizte_flaeche: "141-180 qm" }, ...values });
+      return (await db.select().from(leads).where(eq(leads.publicId, publicId)))[0];
+    };
+    const row = async (id: number) => (await db.select().from(leads).where(eq(leads.id, id)))[0];
+    const notesOf = async (leadId: number) => (await db.select().from(leadStatusEvents).where(eq(leadStatusEvents.leadId, leadId))).map((item) => item.note ?? "");
+    let ruleName = "";
+    S.v414 = true; forgetWattfoxRefusals();
+    try {
+      // (a) Wattfox kennt „Ja, im Haus“ beim Gasanschluss nicht → gleich noch einmal ohne das Feld; der Wert steht im Hinweisfeld
+      const first = await make("A"); const before = outbound.length;
+      expect((await deliverLeadToBuyer(db, { tenantId: S.tenantId, actorUserId: ownerUserId, lead: first, buyerUserId: created.userId })).ok).toBe(true);
+      const calls = outbound.slice(before).filter((call) => call.url === WATTFOX.leadsUrl);
+      expect(calls).toHaveLength(2);
+      expect(calls[0].body.hz_gasanschluss).toBe("Ja, im Haus"); expect(calls[1].body.hz_gasanschluss).toBeUndefined();
+      expect(String(calls[1].body.notes)).toContain("Gasanschluss: Ja, im Haus");
+      expect((await row(first.id)).status).toBe("zugewiesen");
+      expect(await notesOf(first.id)).toContain("Wattfox kennt den Wert „Ja, im Haus“ für „Gasanschluss“ nicht – ohne diese Angabe gesendet, der Wert steht im Hinweisfeld.");
+      // (b) gemerkt: der nächste Lead geht gleich ohne das Feld raus – keine Ablehnung vorweg
+      const second = await make("B"); const middle = outbound.length;
+      expect((await deliverLeadToBuyer(db, { tenantId: S.tenantId, actorUserId: ownerUserId, lead: second, buyerUserId: created.userId })).ok).toBe(true);
+      const once = outbound.slice(middle).filter((call) => call.url === WATTFOX.leadsUrl);
+      expect(once).toHaveLength(1); expect(once[0].body.hz_gasanschluss).toBeUndefined(); expect(String(once[0].body.notes)).toContain("Gasanschluss: Ja, im Haus");
+      // (c) „4032: Sorry, we already know this lead“ → Dublette (Reiter „Dubletten“) – kein Fehler, nicht unter „API-Fehler“
+      const known = await make("C", { email: `dublette.${stamp.toLowerCase()}@wf-e2e.example` });
+      const refused = await deliverLeadToBuyer(db, { tenantId: S.tenantId, actorUserId: ownerUserId, lead: known, buyerUserId: created.userId });
+      expect(refused.ok).toBe(false); expect(refused.message).toContain("Der Lead steht jetzt unter „Dubletten“.");
+      const knownRow = await row(known.id);
+      expect((knownRow.metadata as Record<string, any>).partnerDuplicate).toMatchObject({ buyerName: company }); expect(knownRow.status).toBe("genehmigt");
+      forgetApiErrorCount(S.tenantId);
+      expect((await apiErrorOverview(db, S.tenantId, { days: 30 })).problems.some((problem) => problem.leadId === known.id)).toBe(false);
+
+      // (d) Bestellung des Käufers; Wattfox lehnt eine Pflichtangabe ab (die bleibt immer drin) → keine automatische Reklamation, obwohl PrePing an ist
+      const order = await owner.leadops.createOrder({ name: `Watt ${stamp}`, buyerName: company, categoryId: S.wp.id, quantity: 50, unitPrice: 30, status: "aktiv" });
+      await owner.leadops.saveOrderWorkspace({ orderId: order.orderId, name: `Watt ${stamp}`, buyerName: company, buyerUserId: created.userId, categoryId: S.wp.id, categoryIds: [S.wp.id], quantity: 50, unitPrice: 30, supplierId: null, supplierMode: "alle", supplierIds: [], deliveryInterval: "sofort", compensateClaims: true, priority: 1, realtimeDelivery: true, startsAt: null, endsAt: null, ongoing: true, deliveryDays: ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"], deliveryArea: "landesweit", pauses: [], advancedFilters: { minAgeDays: null, maxLeadPrice: null, postcodes: null } });
+      await owner.leadops.updateTenantSettings({ incomingPrePing: true });
+      const wrong = await make("D", { firstName: "Falschwert" });
+      const run = await deliverLeadNow(db, { tenantId: S.tenantId, actorUserId: ownerUserId, lead: wrong, preferOrderId: order.orderId });
+      expect(run.result).toBe("abgelehnt"); expect(run.claimId).toBeUndefined();
+      expect(run.attempts.map((attempt) => attempt.reason ?? "").join(" ")).toContain("Invalid option"); // die Antwort von Wattfox steht als Grund da
+      expect((await db.select().from(claims).where(eq(claims.leadId, wrong.id))).length).toBe(0);
+      expect((await row(wrong.id)).status).toBe("genehmigt");
+      // (e) eine alte automatische Reklamation (wie bis v413 nach so einer Ablehnung) erledigt sich, wenn der Lead doch rausgeht
+      await db.update(leads).set({ firstName: "Gustav", status: "reklamiert" }).where(eq(leads.id, wrong.id));
+      const oldClaim = Number((await db.insert(claims).values({ tenantId: S.tenantId, leadId: wrong.id, reason: "Partnerablehnung", details: "Wattfox hat abgelehnt (HTTP 400)", status: "offen", dueAt: new Date(Date.now() + 7 * 86_400_000) }))[0].insertId);
+      await db.insert(claimEvents).values({ tenantId: S.tenantId, claimId: oldClaim, eventType: "erstellt", nextStatus: "offen", actorUserId: null, note: AUTO_REFUSAL_CLAIM_NOTE });
+      const again = await deliverLeadNow(db, { tenantId: S.tenantId, actorUserId: ownerUserId, lead: await row(wrong.id), preferOrderId: order.orderId });
+      expect(again.result).toBe("angenommen");
+      expect((await db.select().from(claims).where(eq(claims.id, oldClaim)))[0]).toMatchObject({ status: "abgelehnt" });
+      expect((await db.select().from(claimEvents).where(eq(claimEvents.claimId, oldClaim))).map((item) => item.note ?? "").some((note) => note.startsWith("Erledigt: Der Lead ist doch angekommen"))).toBe(true);
+      expect((await row(wrong.id)).status).toBe("zugewiesen");
+
+      // (f) Aktionen der Leads-Liste: Käufer zuordnen → „Zugewiesen“ (ein Teammitglied ändert den Status nicht)
+      const toBuyer = await make("E"); const toMember = await make("F");
+      expect(await owner.leadops.assignLeadsToMember({ publicIds: [toBuyer.publicId], userId: created.userId })).toEqual({ updated: 1, assigned: 1 });
+      expect(await row(toBuyer.id)).toMatchObject({ status: "zugewiesen", assignedUserId: created.userId });
+      expect(await notesOf(toBuyer.id)).toContain(`Käufer zugeordnet: ${company} – Lead jetzt „Zugewiesen“`);
+      expect(await owner.leadops.assignLeadsToMember({ publicIds: [toMember.publicId], userId: ownerUserId })).toEqual({ updated: 1, assigned: 0 });
+      expect((await row(toMember.id)).status).toBe("genehmigt");
+      // Lieferkette zuordnen → gleich über diese Kette ausliefern
+      const chain = (await db.select({ id: deliveryChains.id }).from(deliveryChains).where(and(eq(deliveryChains.tenantId, S.tenantId), eq(deliveryChains.orderId, order.orderId), eq(deliveryChains.categoryId, S.wp.id))))[0]; expect(chain).toBeTruthy();
+      const viaChain = await make("G");
+      expect(await owner.leadops.assignLeadsToDeliveryChain({ publicIds: [viaChain.publicId], chainId: chain.id })).toEqual({ updated: 1, delivered: 1, open: 0 });
+      expect((await row(viaChain.id)).status).toBe("zugewiesen");
+      // Automatisierung zuordnen → die Regel läuft gleich (bis v413 wurde sie nur vermerkt)
+      ruleName = `Freigeben ${stamp}`;
+      await owner.leadops.createAutomationRule({ name: ruleName, triggerType: "lead_erstellt", sourceCategoryId: S.wp.id, targetCategoryId: S.wp.id, actionType: "lead_freigeben", status: "aktiv" });
+      const rule = (await db.select().from(automationRules).where(and(eq(automationRules.tenantId, S.tenantId), eq(automationRules.name, ruleName))))[0];
+      const fresh = await make("H", { status: "neu" }); const other = await make("I", { status: "neu", categoryId: S.pv.id });
+      expect(await owner.leadops.assignLeadsToAutomation({ publicIds: [fresh.publicId, other.publicId], ruleId: rule.id })).toMatchObject({ updated: 2, executed: 1, skipped: 1 }); // andere Kategorie: übersprungen
+      expect((await row(fresh.id)).status).toBe("genehmigt"); expect((await row(other.id)).status).toBe("neu");
+      // Lead duplizieren → saubere Kopie: ohne Käufer, Bestellung und Nummer des Käufers
+      expect((await row(first.id)).metadata).toHaveProperty("partnerReference");
+      await owner.leadops.duplicateLeads({ publicIds: [first.publicId] });
+      const copy = (await db.select().from(leads).where(and(eq(leads.tenantId, S.tenantId), eq(leads.categoryId, S.wp.id)))).find((item) => (item.metadata as Record<string, unknown> | null)?.duplicatedFrom === first.publicId)!;
+      expect(copy).toMatchObject({ status: "neu", assignedUserId: null });
+      expect(copy.metadata).not.toHaveProperty("partnerReference"); expect(copy.metadata).not.toHaveProperty("partnerDuplicate"); expect(copy.metadata).toHaveProperty("street", "Probeweg 3");
+    } finally {
+      S.v414 = false; forgetWattfoxRefusals(); await owner.leadops.updateTenantSettings({ incomingPrePing: false });
+      if (ruleName) await db.update(automationRules).set({ status: "pausiert" }).where(and(eq(automationRules.tenantId, S.tenantId), eq(automationRules.name, ruleName)));
+    }
+  }, 120000);
 });

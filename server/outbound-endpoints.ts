@@ -7,10 +7,10 @@
  *  - Fehlerantworten laufen durch das Response-Mapping → Reklamationsgrund (siehe evaluateResponseRules).
  */
 import { and, eq } from "drizzle-orm";
-import { categoryFields, deliveryEndpoints, integrationEvents, leadCategories, leads, memberOperationalSettings, memberships, partnerResponseRules, reclamationReasons, supplierReturnWebhooks, type DeliveryEndpoint, type PartnerResponseRule } from "../drizzle/schema";
+import { categoryFields, deliveryEndpoints, integrationEvents, leadCategories, leadStatusEvents, leads, memberOperationalSettings, memberships, partnerResponseRules, reclamationReasons, supplierReturnWebhooks, type DeliveryEndpoint, type PartnerResponseRule } from "../drizzle/schema";
 import { decryptIntegrationSecret, encryptIntegrationSecret } from "./integration-secrets";
 import { conversationFieldKeys, leadSalutation } from "../shared/lead-fields";
-import { isWattfoxTemplate } from "../shared/wattfox";
+import { isWattfoxTemplate, wattfoxRejectedOption, wattfoxWithoutField, type WattfoxPayload } from "../shared/wattfox";
 import type { Db, LeadRow } from "./lead-pipeline";
 
 export { PLACEHOLDERS, leadTemplateValues, renderTemplate, buildEndpointBody, matchesFieldFilters, matchesSourceFilter, selectEndpoints, extractPartnerReference, evaluateResponseRules, type FieldFilter, type ValueMapping, type HeaderPair, type AuthConfig } from "./outbound-templates";
@@ -58,12 +58,33 @@ export const encryptJson = (value: unknown) => encryptIntegrationSecret(JSON.str
 
 /* ------------------------------------------------------------------ Senden */
 
-export type EndpointSendResult = { endpointId: number; url: string; status: number | undefined; ok: boolean; body: string; partnerReference: string | null; error?: string; requestBody?: string };
+/** v414: Zusatzangabe, die Wattfox nicht kannte – ohne sie gesendet, der Wert steht im Hinweisfeld. */
+export type DroppedField = { field: string; label: string; value: string };
+export type EndpointSendResult = { endpointId: number; url: string; status: number | undefined; ok: boolean; body: string; partnerReference: string | null; error?: string; requestBody?: string; /** v414 */ dropped?: DroppedField[] };
+
+/**
+ * v414: Werte, die Wattfox schon einmal nicht kannte (Feld → Werte). Solange der Server läuft, gehen sie gleich ins Hinweisfeld –
+ * so gibt es nicht bei jedem Lead erst eine Ablehnung. Nach einem Neustart lernt die Software es beim ersten Lead wieder.
+ */
+const wattfoxRefused = new Map<string, Set<string>>();
+const refusedKey = (value: unknown) => (Array.isArray(value) ? value.map((item) => String(item)).join(", ") : String(value));
+/** Für Tests: alles Gelernte vergessen. */
+export function forgetWattfoxRefusals() { wattfoxRefused.clear(); }
+/** Höchstens so oft hintereinander ein Feld weglassen und neu senden. */
+const WATTFOX_RETRIES = 3;
 
 export async function sendToEndpoint(endpoint: DeliveryEndpoint, values: Record<string, unknown>, options: { fetchImpl?: typeof fetch; skipEmptyFields?: boolean } = {}): Promise<EndpointSendResult> {
   const fetchImpl = options.fetchImpl ?? fetch;
   const built = buildEndpointBody(endpoint, values);
-  const body = options.skipEmptyFields && built.json ? JSON.stringify(stripEmpty(built.payload)) : built.body;
+  // v414: Wattfox – Werte, die Wattfox schon einmal nicht kannte, gleich ins Hinweisfeld (ohne Ablehnung vorweg)
+  const wattfox = built.json && isWattfoxTemplate(endpoint.bodyTemplate) && Boolean(built.payload) && typeof built.payload === "object" && !Array.isArray(built.payload);
+  let payload = built.payload; const dropped: DroppedField[] = [];
+  if (wattfox) for (const [field, refused] of Array.from(wattfoxRefused.entries())) {
+    const current = (payload as WattfoxPayload)[field]; if (current === undefined || !refused.has(refusedKey(current))) continue;
+    const without = wattfoxWithoutField(payload as WattfoxPayload, field); if (without) { payload = without.payload; dropped.push({ field, label: without.label, value: without.value }); }
+  }
+  const serialize = () => (built.json ? JSON.stringify(options.skipEmptyFields ? stripEmpty(payload) : payload) : built.body);
+  let body = serialize();
   // Wattfox-Vorlage: Fehlt eine Pflichtangabe, geht der Lead gar nicht erst raus – sonst lehnt Wattfox ihn ab. 422 = „Angaben falsch“ unter API-Fehler (Lead korrigieren, noch einmal ausliefern)
   if (built.missing?.length) { const message = `Für Wattfox fehlt: ${built.missing.join(", ")} – nicht gesendet`; return { endpointId: endpoint.id, url: endpoint.url, status: 422, ok: false, body: JSON.stringify({ error: message }), partnerReference: null, error: message, requestBody: body }; }
   const headers: Record<string, string> = { "content-type": "application/json", accept: "application/json" };
@@ -78,9 +99,19 @@ export async function sendToEndpoint(endpoint: DeliveryEndpoint, values: Record<
   try {
     let { response, text } = await attempt(false);
     if ((response.status === 401 || response.status === 403) && auth?.loginUrl) ({ response, text } = await attempt(true));
-    return { endpointId: endpoint.id, url: endpoint.url, status: response.status, ok: response.ok, body: text.slice(0, 5000), partnerReference: extractPartnerReference(text), requestBody: body };
+    // v414: Kennt Wattfox den Wert einer Zusatzangabe nicht („4013: Invalid option "…" for field …“), geht der Lead gleich noch einmal raus –
+    // ohne dieses Feld, der Wert steht im Hinweisfeld. Pflichtangaben lässt die Software nie weg (dann bleibt es bei der Ablehnung).
+    for (let round = 0; wattfox && response.status === 400 && round < WATTFOX_RETRIES; round += 1) {
+      const refused = wattfoxRejectedOption(text); if (!refused) break;
+      const sentValue = (payload as WattfoxPayload)[refused.field];
+      const without = wattfoxWithoutField(payload as WattfoxPayload, refused.field); if (!without) break;
+      wattfoxRefused.set(refused.field, (wattfoxRefused.get(refused.field) ?? new Set<string>()).add(refusedKey(sentValue)));
+      payload = without.payload; dropped.push({ field: refused.field, label: without.label, value: without.value }); body = serialize();
+      ({ response, text } = await attempt(false));
+    }
+    return { endpointId: endpoint.id, url: endpoint.url, status: response.status, ok: response.ok, body: text.slice(0, 5000), partnerReference: extractPartnerReference(text), requestBody: body, ...(dropped.length ? { dropped } : {}) };
   } catch (error) {
-    return { endpointId: endpoint.id, url: endpoint.url, status: undefined, ok: false, body: "", partnerReference: null, error: error instanceof Error ? error.message : "Unbekannter Fehler", requestBody: body };
+    return { endpointId: endpoint.id, url: endpoint.url, status: undefined, ok: false, body: "", partnerReference: null, error: error instanceof Error ? error.message : "Unbekannter Fehler", requestBody: body, ...(dropped.length ? { dropped } : {}) };
   }
 }
 
@@ -113,7 +144,7 @@ async function deliveryCategory(db: Db, categoryId: number) {
   return rows[0] ? { ...rows[0], conversationKeys } : undefined;
 }
 
-export type BuyerHandOver = { attempted: boolean; ok: boolean; status: number | undefined; results: EndpointSendResult[]; partnerReference: string | null; matchedRule: (PartnerResponseRule & { reasonName: string; forwardToNextStop: boolean }) | null; summary: string };
+export type BuyerHandOver = { attempted: boolean; ok: boolean; status: number | undefined; results: EndpointSendResult[]; partnerReference: string | null; matchedRule: (PartnerResponseRule & { reasonName: string; forwardToNextStop: boolean }) | null; summary: string; /** v414: Antwort des Empfängers bei einer Ablehnung (Dublette erkennen, Grund im Lead-Log) */ failureText?: string };
 
 /** Übergabe eines Leads an alle passenden Endpoints des Käufers; protokolliert jede Antwort und speichert die Partner-Referenz. */
 export async function handOverToBuyerEndpoints(db: Db, input: { tenantId: number; buyerUserId: number; lead: LeadRow; extraValues?: Record<string, unknown>; skipEmptyFields?: boolean; fetchImpl?: typeof fetch }): Promise<BuyerHandOver> {
@@ -137,6 +168,11 @@ export async function handOverToBuyerEndpoints(db: Db, input: { tenantId: number
     results.push(result);
     await db.update(deliveryEndpoints).set({ sentCount: endpoint.sentCount + 1 }).where(eq(deliveryEndpoints.id, endpoint.id));
     await db.insert(integrationEvents).values({ tenantId: input.tenantId, endpointId: endpoint.id, leadId: input.lead.id, categoryId: input.lead.categoryId, eventType: result.ok ? "geliefert" : "abgelehnt", externalReference: result.partnerReference ?? input.lead.publicId, responseStatus: result.status, responseBody: result.error ?? result.body });
+    // v414: Im Lead-Log steht, welche Angabe Wattfox nicht kannte und dass sie im Hinweisfeld steht
+    if (result.dropped?.length) {
+      const list = result.dropped.map((item) => `„${item.value}“ für „${item.label}“`).join(", "); const one = result.dropped.length === 1;
+      await db.insert(leadStatusEvents).values({ tenantId: input.tenantId, leadId: input.lead.id, previousStatus: input.lead.status, nextStatus: input.lead.status, actorUserId: null, note: `Wattfox kennt den Wert ${list} nicht – ohne ${one ? "diese Angabe" : "diese Angaben"} gesendet, ${one ? "der Wert steht" : "die Werte stehen"} im Hinweisfeld.`.slice(0, 900) });
+    }
   }
   const failed = results.find((result) => !result.ok);
   const partnerReference = results.find((result) => result.partnerReference)?.partnerReference ?? null;
@@ -147,7 +183,7 @@ export async function handOverToBuyerEndpoints(db: Db, input: { tenantId: number
     if (rule) { const reason = (await db.select().from(reclamationReasons).where(eq(reclamationReasons.id, rule.reasonId)).limit(1))[0]; if (reason) matchedRule = { ...rule, reasonName: reason.name, forwardToNextStop: reason.forwardToNextStop }; }
   }
   const summary = results.map((result) => `${result.url.replace(/^https?:\/\//, "").slice(0, 40)}: HTTP ${result.status ?? "–"}${result.error ? ` (${result.error})` : ""}`).join("; ");
-  return { attempted: true, ok: !failed, status: (failed ?? results[0]).status, results, partnerReference, matchedRule, summary };
+  return { attempted: true, ok: !failed, status: (failed ?? results[0]).status, results, partnerReference, matchedRule, summary, ...(failed ? { failureText: (failed.error ?? failed.body ?? "").slice(0, 2000) } : {}) };
 }
 
 /* ------------------------------------------------------------------ Rückgabe-Webhooks (Lieferant) */

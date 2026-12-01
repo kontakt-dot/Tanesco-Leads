@@ -51,7 +51,7 @@ export default function LeadDetailPage({ publicId, onBack, onOpenLog, readOnly =
   const [copied, setCopied] = useState<string | null>(null);
   const copy = (key: string, text: string, what: string) => copyText(text, what, () => { setCopied(key); window.setTimeout(() => setCopied((value) => (value === key ? null : value)), 1600); });
   const copyMark = (key: string) => (copied === key ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />);
-  const refresh = () => { utils.leadops.getLeadDetail.invalidate({ publicId }); utils.leadops.getLeadAuditLog.invalidate({ publicId }); utils.leadops.listLeadsPaged.invalidate(); };
+  const refresh = () => { utils.leadops.getLeadDetail.invalidate({ publicId }); utils.leadops.getLeadAuditLog.invalidate({ publicId }); utils.leadops.listLeadsPaged.invalidate(); utils.leadops.leadsOverview.invalidate(); utils.leadops.apiErrorCount.invalidate(); }; // v414: auch Zahlen oben und „API-Fehler“
   const deliver = trpc.leadops.deliverLead.useMutation({ onSuccess: (result) => { refresh(); toast.success(result.result === "angenommen" ? `Ausgeliefert an ${result.buyerName}.` : result.result === "angeboten" ? `Angeboten an ${result.buyerName}.` : "Kein Käufer hat den Lead angenommen."); }, onError: (error) => toast.error(error.message) });
   const deactivate = trpc.leadops.deactivateLeads.useMutation({ onSuccess: () => { refresh(); toast.success("Lead deaktiviert."); }, onError: (error) => toast.error(error.message) });
   const lead = detail.data;

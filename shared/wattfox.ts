@@ -512,6 +512,51 @@ export function wattfoxMissing(payload: WattfoxPayload, main: Product): string[]
   return required.filter(([key]) => !payload[key]).map(([, label]) => label).concat(/^\d{5}$/.test(String(payload.zip ?? "")) || !payload.zip ? [] : ["PLZ mit 5 Ziffern"]);
 }
 
+/* ------------------------------------------------------------------ v414: Wattfox kennt einen Wert nicht */
+
+/**
+ * Diese Felder lässt die Software nie weg: Ohne sie nimmt Wattfox den Lead nicht (Produkt, Name, Anschrift, Telefon, E-Mail, Umsetzung),
+ * oder wir setzen sie immer selbst (Hinweisfeld, Herkunft). Alles andere sind Zusatzangaben – kennt Wattfox einen Wert dort nicht,
+ * geht der Lead ohne dieses Feld raus und der Wert steht im Hinweisfeld.
+ */
+export const WATTFOX_KEEP_FIELDS: ReadonlySet<string> = new Set(["productId", "childinterests", "otherinterests", "salutation", "firstname", "lastname", "street", "zip", "city", "country", "phone", "email", "implementation", "notes", "utm_source", "utm_medium", "utm_campaign"]);
+const WATTFOX_FIELD_LABELS: Record<string, string> = {
+  company: "Firma", mobile: "Mobil", stromverbrauch: "Stromverbrauch",
+  ph_neigungderflaeche: "Dachneigung", ph_ausrichtungsued: "Südlich ausgerichtete Dachfläche", ph_anlagenleistung: "Anlagenleistung", ph_erwerb: "Kauf oder Miete",
+  ph_artdesgebaeude: "Gebäude", ph_ausrichtungderflaeche: "Dachausrichtung", ph_alterderflaeche: "Dachalter", ph_dachflaeche: "Dachfläche", ph_stromspeicher: "Stromspeicher",
+  hz_gasanschluss: "Gasanschluss", hz_alterderheizung: "Alter der Heizung", hz_artdeserwerbs: "Kauf oder Contracting", hz_gebaeudetyp: "Gebäude", hz_bisherigeheizung: "Bisherige Heizung",
+  hz_taetigkeit: "Vorhaben", hz_groessederflaeche: "Beheizte Fläche", hz_personen: "Personen im Haushalt", hz_baujahrgebaeude: "Baujahr", wp_nutzung: "Nutzung der Wärmepumpe",
+  wp_artderpumpe: "Wärmepumpe", wp_waermeabgabesystem: "Wärmeverteilung",
+};
+/** Bezeichnung eines Wattfox-Feldes fürs Hinweisfeld und das Lead-Log. */
+export function wattfoxFieldLabel(field: string): string {
+  return WATTFOX_FIELD_LABELS[field] ?? field.replace(/^(ph|hz|wp)_/, "").replace(/_/g, " ");
+}
+/**
+ * Antwort von Wattfox auf einen unbekannten Wert, z. B. `{"status":"error","error":"4013: Invalid option \"Ja, im Haus\" for field hz_gasanschluss"}`
+ * → { field: "hz_gasanschluss", value: "Ja, im Haus" }. Sonst null.
+ */
+export function wattfoxRejectedOption(body: string | null | undefined): { field: string; value: string | null } | null {
+  if (!body) return null;
+  let message = body;
+  try { const parsed: unknown = JSON.parse(body); const record = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null; const inner = record ? record.error ?? record.message : null; if (typeof inner === "string") message = inner; } catch { /* kein JSON – im Text suchen */ }
+  const match = /invalid (?:option|value)\s+(?:(?:"|\\u0022)(.*?)(?:"|\\u0022)\s+)?for field\s+["']?([a-z0-9_]+)/i.exec(message);
+  return match ? { field: match[2], value: match[1] ?? null } : null;
+}
+/**
+ * Ein Zusatzfeld weglassen: Der Wert kommt als „Bezeichnung: Wert“ ins Hinweisfeld (so geht keine Angabe verloren).
+ * Pflichtfelder und Felder, die gar nicht drin sind, bleiben – dann null.
+ */
+export function wattfoxWithoutField(payload: WattfoxPayload, field: string): { payload: WattfoxPayload; label: string; value: string } | null {
+  if (WATTFOX_KEEP_FIELDS.has(field) || !(field in payload) || payload[field] === undefined || payload[field] === null || payload[field] === "") return null;
+  const raw = payload[field]; const value = Array.isArray(raw) ? raw.map((item) => String(item)).join(", ") : String(raw);
+  const label = wattfoxFieldLabel(field); const line = `${label}: ${value}`;
+  const next: WattfoxPayload = { ...payload }; delete next[field];
+  const notes = typeof next.notes === "string" && next.notes.trim() ? next.notes : "";
+  next.notes = (notes.split("\n").includes(line) ? notes : notes ? `${notes}\n${line}` : line).slice(0, 2000);
+  return { payload: next, label, value };
+}
+
 /** Antwort von Wattfox: der eingelieferte Lead mit „wf_leadid“. */
 export function wattfoxLeadId(body: string): string | null {
   try {

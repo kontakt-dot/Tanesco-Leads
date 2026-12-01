@@ -8,6 +8,7 @@
  */
 import { isPlaceholder, leadDisplayName, tidySalutation } from "./lead-fields";
 import { normalizePostcode } from "./postcode";
+import { WATTFOX_KEEP_FIELDS, wattfoxFieldLabel, wattfoxRejectedOption } from "./wattfox";
 
 /* ------------------------------------------------------------------ Arten von Fehlern */
 
@@ -37,7 +38,7 @@ export function fieldFromError(body: string | null | undefined): LeadContactFiel
   return null;
 }
 
-const DUPLICATE = /duplicate|duplikat|dublette|already (?:exists|known|registered|submitted)|bereits (?:vorhanden|bekannt|erfasst|geliefert)|schon (?:vorhanden|bekannt)|doppelt/i;
+const DUPLICATE = /duplicate|duplikat|dublette|already (?:exists?|know|registered|submitted)|bereits (?:vorhanden|bekannt|erfasst|geliefert)|schon (?:vorhanden|bekannt)|doppelt/i;
 /** Die PLZ liegt nicht im Gebiet des Empfängers („postal_code_not_serviceable“, „außerhalb des Liefergebiets“ …). */
 const OUT_OF_AREA = /not[_ -]?serviceable|not[_ -]?serviced|out[_ -]?of[_ -]?(?:area|region|coverage|zone)|no[_ -]?coverage|outside (?:of )?(?:the |our |your )?(?:delivery |service |sales )?(?:area|region|coverage|zone)|außerhalb|ausserhalb|nicht im (?:liefer|einzugs|verkaufs)?gebiet|region (?:not|nicht)/i;
 /** Der Empfänger will diesen Kontakt nicht (Sperrliste). */
@@ -47,6 +48,18 @@ const NO_CAPACITY = /no[_ -]?(?:partner|buyer|vendor|taker)|kein(?:en)? (?:partn
 /** Eine Angabe fehlt ganz (statt falsch zu sein). */
 const MISSING = /missing|required|is blank|can'?t be blank|must not be (?:empty|blank)|darf nicht leer|fehlt|pflichtfeld|erforderlich|is empty/i;
 const SETUP = /nicht aktiv|keine exportadresse|zugangsschlüssel|nicht konfiguriert|kein(?:e)? (?:endpunkt|adresse|endpoint)|fehlt ein|sichere öffentliche https/i;
+
+/**
+ * v414: Lehnt der Empfänger nur eine Angabe ab (falscher oder fehlender Wert, unbekannte Auswahl wie bei Wattfox „4013: Invalid option …“,
+ * oder wir haben gar nicht erst gesendet, weil etwas fehlt)? Das ist kein Urteil über den Lead – daraus entsteht keine automatische
+ * Reklamation (PrePing). Eine Dublette ist keine Angabe, die falsch ist.
+ */
+export function isDataRejection(status: number | null | undefined, body: string | null | undefined): boolean {
+  const text = String(body ?? "");
+  if (DUPLICATE.test(text) || status === 409) return false;
+  if (explainApiError({ status: status ?? null, body: text }).kind === "daten") return true;
+  return (status === 400 || status === 422) && (/invalid|not a valid|ungültig|unzulässig|falsches format|wrong format/i.test(text) || MISSING.test(text));
+}
 
 /**
  * Antwort eines Empfängers in einfachen Worten.
@@ -74,6 +87,9 @@ export function explainApiError(input: { status?: number | null; body?: string |
     return null;
   };
   if (status === 400 || status === 406 || status === 412 || status === 415 || status === 422) {
+    // v414: Wattfox kennt einen Wert einer Zusatzangabe nicht („4013: Invalid option …“) – seit v414 geht der Lead dann ohne diese Angabe raus
+    const option = wattfoxRejectedOption(body);
+    if (option && !WATTFOX_KEEP_FIELDS.has(option.field)) return info("daten", `Der Empfänger kennt den Wert${option.value ? ` „${option.value}“` : ""} für „${wattfoxFieldLabel(option.field)}“ nicht.`, "Seit Version 414 geht der Lead dann ohne diese Angabe raus – der Wert steht im Hinweisfeld. Einfach noch einmal ausliefern.", "warten");
     return refused() ?? info("abgelehnt", "Der Empfänger lehnt die Angaben des Leads ab.", "In der Antwort des Empfängers steht meist, was nicht passt. Angaben korrigieren und noch einmal ausliefern.", "lead");
   }
   if (status === 401 || status === 403 || status === 407) return info("zugang", "Der Empfänger lässt uns nicht hinein.", "Schlüssel oder Passwort der Schnittstelle stimmen nicht (mehr). Bitte beim Käufer unter „Integration“ neu eintragen.", "schnittstelle");
@@ -344,6 +360,20 @@ const JITTER = 1_000;
 /** Kam `a` nach `b`? Bei gleicher Sekunde entscheidet die Reihenfolge der Einträge. */
 const later = (a: Pick<ApiEventRow, "id" | "occurredAt">, b: Pick<ApiEventRow, "id" | "occurredAt">): boolean => time(a.occurredAt) > time(b.occurredAt) || (time(a.occurredAt) === time(b.occurredAt) && a.id > b.id);
 
+/**
+ * v414 (Wunsch vom 01.12.): Eine Dubletten-Meldung ist kein Fehler – der Käufer kennt den Kontakt schon. Solche Absagen stehen nicht unter
+ * „API-Fehler“; der Lead steht unter Leads → „Dubletten“. Das gilt für die Antwort des Käufers („4032: Sorry, we already know this lead“,
+ * HTTP 409 …) und für einen Durchlauf, in dem kein Käufer ihn nahm, weil alle den Kontakt schon kannten.
+ */
+export function isDuplicateRefusal(event: { responseStatus?: number | null; responseBody?: string | null }): boolean {
+  return explainApiError({ status: event.responseStatus ?? null, body: event.responseBody ?? "" }).kind === "dublette";
+}
+const DUPLICATE_REASON = /kennt diesen Kontakt schon|diesen Kontakt schon bekommen/i;
+export function isDuplicateOnlyNote(note: string | null | undefined): boolean {
+  const parts = noBuyerReasons(note);
+  return parts.length > 0 && parts.every((part) => DUPLICATE_REASON.test(part.why));
+}
+
 /** Absagen, die am Lead liegen (falsche Angabe, nicht gewünscht, schon bekannt) – die Schnittstelle selbst hat dabei geantwortet und funktioniert. */
 const LEAD_KINDS = new Set<ApiErrorKind>(["daten", "abgelehnt", "dublette"]);
 
@@ -415,8 +445,9 @@ export function buildApiErrorOverview(input: {
     const okEvents = events.filter(isOk);
     const lastOkEvent = okEvents.reduce((latest, event) => Math.max(latest, time(event.occurredAt)), 0);
     const lastOk = Math.max(lastOkEvent, okDeliveries.reduce((latest, row) => Math.max(latest, time(row.occurredAt)), 0));
-    const failures = events.filter((event) => !isOk(event) && time(event.occurredAt) >= since);
-    const notes = (notesByLead.get(lead.id) ?? []).filter((note) => time(note.occurredAt) >= since).sort((a, b) => time(a.occurredAt) - time(b.occurredAt));
+    // v414: Dubletten-Meldungen sind keine Fehler – sie stehen unter Leads → „Dubletten“, nicht hier
+    const failures = events.filter((event) => !isOk(event) && time(event.occurredAt) >= since && !isDuplicateRefusal(event));
+    const notes = (notesByLead.get(lead.id) ?? []).filter((note) => time(note.occurredAt) >= since && !isDuplicateOnlyNote(note.note)).sort((a, b) => time(a.occurredAt) - time(b.occurredAt));
     const name = leadDisplayName(lead) || "Name unbekannt"; const category = categoryName.get(lead.categoryId) ?? "–";
     const open = OPEN_LEAD_STATUS.has(lead.status);
     const cutoff = Math.max(lastOk, dismissedAt);

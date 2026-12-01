@@ -9,7 +9,7 @@ import { leadCategories, leadDeliveries, leadStatusEvents, leads, memberships, o
 import { campaignDeliverySkip } from "../shared/dialer-campaign";
 import { isPartnerDuplicate } from "../shared/partner-duplicate";
 import { logActivity } from "./activity";
-import { leadCampaignRules, type Db, type LeadRow } from "./lead-pipeline";
+import { closeAutomaticRefusalClaims, leadCampaignRules, type Db, type LeadRow } from "./lead-pipeline";
 import { handOverToBuyerEndpoints } from "./outbound-endpoints";
 
 export type DirectDeliveryResult = { publicId: string; ok: boolean; buyerName: string; message: string; partnerReference: string | null; unitPrice: string };
@@ -56,6 +56,8 @@ export async function deliverLeadToBuyer(db: Db, input: { tenantId: number; acto
     await tx.update(leads).set({ status: "zugewiesen", assignedAt: now }).where(eq(leads.id, lead.id));
     await tx.insert(leadStatusEvents).values({ tenantId, leadId: lead.id, previousStatus: lead.status, nextStatus: "zugewiesen", actorUserId: input.actorUserId, note: `Direkt an ${buyerName} gesendet (ohne Bestellung, ${Number(unitPrice).toFixed(2).replace(".", ",")} €${orderNumber ? ` wie Bestellung ${orderNumber}` : ""}): geliefert – ${handOver.summary}${handOver.partnerReference ? ` · Nummer beim Käufer: ${handOver.partnerReference}` : ""}`.slice(0, 900) });
   });
+  // v414: Eine automatische Reklamation nach einer früheren Ablehnung ist erledigt – der Lead ist jetzt angekommen
+  await closeAutomaticRefusalClaims(db, { tenantId, leadId: lead.id, actorUserId: input.actorUserId, buyerName }).catch(() => 0);
   await logActivity(db, tenantId, { kind: "lead_verkauft", title: `Lead ${lead.publicId} direkt an ${buyerName} gesendet`, detail: `${Number(unitPrice).toFixed(2).replace(".", ",")} € · ohne Bestellung`, leadId: lead.id, actorUserId: input.actorUserId ?? null }).catch(() => undefined);
   return { publicId: lead.publicId, ok: true, buyerName, message: `an ${buyerName} gesendet${handOver.partnerReference ? ` (Nummer ${handOver.partnerReference})` : ""}`, partnerReference: handOver.partnerReference, unitPrice };
 }
