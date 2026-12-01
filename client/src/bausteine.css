@@ -997,7 +997,22 @@ html:not(.dark) .order-cat{color:color-mix(in srgb,var(--cat) 80%,#000);backgrou
 .order-progress-line em svg{width:14px;height:14px}
 .order-bar{display:block;height:6px;margin:6px 0 5px;border-radius:999px;background:var(--ov-bar-track);overflow:hidden}
 .order-bar i{display:block;height:100%;border-radius:inherit;background:var(--ov-bar);transition:width .4s ease}
-.order-progress.is-unlimited .order-bar i{background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--ov-accent-strong) 34%,transparent) 0 6px,transparent 6px 12px)}
+/* v422: ohne Mengengrenze – Verlauf der letzten 14 Tage statt gestreiftem Balken; der Punkt rechts ist heute und pulsiert leise, solange die Bestellung Leads bekommt */
+.order-pulse{position:relative;display:block;height:26px;margin:5px 0 4px;color:var(--ov-accent)}
+.order-pulse::before{content:"";position:absolute;right:5px;bottom:0;left:0;border-bottom:1px solid var(--ov-line)}
+.order-pulse svg{position:absolute;top:0;left:0;width:calc(100% - 5px);height:100%;overflow:visible}
+.order-pulse-line{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.order-pulse-glow{fill:none;stroke:currentColor;stroke-width:7;stroke-linecap:round;stroke-linejoin:round;opacity:.16}
+.order-pulse.is-empty .order-pulse-line{stroke:var(--ov-faint);stroke-width:1.5;stroke-dasharray:2 5}
+.order-pulse-dot{position:absolute;right:0;width:10px;height:10px;margin-top:-5px;border-radius:50%;background:currentColor;box-shadow:0 0 0 3px color-mix(in srgb,currentColor 20%,transparent)}
+.order-pulse.is-still .order-pulse-dot{background:var(--ov-faint);box-shadow:0 0 0 3px color-mix(in srgb,var(--ov-faint) 18%,transparent)}
+.order-pulse.is-live .order-pulse-dot::after{content:"";position:absolute;inset:-5px;border:2px solid currentColor;border-radius:50%;opacity:0;animation:ov-ping 2.6s cubic-bezier(.2,.6,.3,1) infinite}
+@keyframes ov-ping{0%{opacity:.6;transform:scale(.45)}75%,100%{opacity:0;transform:scale(1.5)}}
+@media (prefers-reduced-motion:reduce){.order-pulse.is-live .order-pulse-dot::after{animation:none}}
+/* helles Schema: nur die klare rote Linie – keine Fläche, kein Schein und kein auslaufender Ring (rot auf Weiß würde rosa wirken) */
+html:not(.dark) .order-pulse-area,html:not(.dark) .order-pulse-glow{display:none}
+html:not(.dark) .order-pulse-dot{box-shadow:0 0 0 2px #fff,0 1px 3px rgba(16,24,40,.28)}
+html:not(.dark) .order-pulse.is-live .order-pulse-dot::after{display:none}
 .order-progress-foot{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;color:var(--ov-faint)}
 .order-money{grid-area:money}
 .order-money b{display:block;white-space:nowrap;color:var(--ov-ink);font-size:14px;font-weight:800;font-variant-numeric:tabular-nums}
@@ -1634,9 +1649,16 @@ html:not(.dark) .db-stat.is-warn .db-meter i{background:#d97706}
 .db .db-orders .dash-bar{width:34px;margin-right:6px}
 .db .db-orders .dash-pill.cat-strong{max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .db .db-orders .db-order strong,.db .db-orders .db-order small{display:block;max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.db .db-orders .db-supply{display:grid;gap:5px;justify-items:start;width:170px;max-width:170px}
+.db .db-orders .db-supply{display:grid;gap:3px;justify-items:start;width:176px;max-width:176px}
+.db .db-orders tbody td{padding-top:9px;padding-bottom:9px}
 .db .db-orders .db-supply>span:first-child{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .db .db-orders .db-supply .dash-pill{max-width:100%}
+/* v422: Lieferant und Sparte in einer Spalte (die Lieferkette steht beim Drüberfahren, „direkt“ ohne Kette); Dublette und Abgelehnt getrennt */
+.db .db-orders .db-supply-tags{display:flex;align-items:center;gap:6px;max-width:100%;min-width:0}
+.db .db-orders .db-supply-tags .dash-pill.cat-strong{max-width:136px}
+.db .db-orders .db-direct{flex:none;font-size:11px;font-weight:600;color:var(--lt-muted)}
+.db .db-orders td.num b.db-dup,.db .db-orders td.num b.db-refused{font-weight:650;color:var(--lt-ink)}
+.db .db-orders td.num span.db-muted{color:var(--lt-muted)}
 
 .db .db-orders td.num{white-space:nowrap}
 .db .db-orders td.num b.db-good{color:var(--lt-good)!important}
@@ -3507,6 +3529,7 @@ html:not(.dark) .order-overview{--ov-mono:linear-gradient(135deg,#bc001d,#fb2c36
 .order-card-tags{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .order-card-progress{padding:12px 12px 10px;border-radius:14px;border:1px solid var(--ov-line);background:var(--ov-tray)}
 .order-card-progress .order-bar{margin:7px 0 6px}
+.order-card-progress .order-pulse{height:38px;margin:8px 0 6px}
 .order-card-facts{display:grid;margin:0;padding:2px 12px;border-radius:14px;border:1px solid var(--ov-line);background:var(--ov-tray)}
 .order-card-facts>div{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:36px;border-top:1px solid var(--ov-line)}
 .order-card-facts>div:first-child{border-top:0}

@@ -136,7 +136,7 @@ describe("Version 396 – Produkte, Lead-Shop und Filter", () => {
     await type(bar.querySelector('select[aria-label="Dashboard-Zeitraum"]'), "all", 1200); await until(() => root.querySelectorAll("#dashboard-bestellverteilung thead th").length > 0);
     const rejectedHead = Array.from(root.querySelectorAll<HTMLElement>("#dashboard-bestellverteilung thead th")).find((th) => clean(th.textContent) === "Abgelehnt")!;
     await click(rejectedHead.querySelector(".info-tip-trigger"), 400); // seit v400 erklärt sich die Spalte per Klick auf ⓘ
-    expect(clean(document.querySelector('[data-slot="popover-content"].info-tip')?.textContent)).toMatch(/^Vorab abgelehnt\s*Bevor ein Lead rausgeht, wird der Käufer kurz gefragt/);
+    expect(clean(document.querySelector('[data-slot="popover-content"].info-tip')?.textContent)).toMatch(/^Abgelehnt \(PrePing, andere Gründe\)\s*Der Käufer hat den Lead bei der Übergabe aus einem anderen Grund abgelehnt/); // v422: Dubletten stehen in der eigenen Spalte daneben
     await click(rejectedHead.querySelector(".info-tip-trigger"), 300);
     expect(clean(root.querySelector(".db-rail")?.textContent)).not.toContain("PrePing");
     // Gesamt, dann zwei Sparten – es lädt sofort, ohne „Anwenden“
@@ -154,7 +154,7 @@ describe("Version 396 – Produkte, Lead-Shop und Filter", () => {
     // „Alle Sparten“ hebt die Auswahl auf
     await click(root.querySelector(".cms-pop .cms-option.is-all"), 1200); expect(bar.querySelector(".cms-trigger")!.getAttribute("aria-label")).toBe("Sparten wählen: Alle Sparten");
     // Bestellverteilung: „Lieferweg“ statt „Weg“ (seit v399 zusammen mit dem Lieferanten in einer Spalte)
-    expect(texts(root, "#dashboard-bestellverteilung th")).toContain("Lieferant"); // seit v400 kurz – Lieferweg und Erklärung beim ⓘ
+    expect(texts(root, "#dashboard-bestellverteilung th")).toContain("Lieferant & Sparte"); // seit v400 kurz – Lieferweg und Erklärung beim ⓘ; v422: mit der Sparte in einer Spalte
   }, 45_000);
 
   it("Leads: Sparten (mehrere), Käufer und Lieferant stehen in der ersten Zeile – „Filter“ zeigt nur, was oben nicht steht, dazu Preis von/bis", async () => {

@@ -132,7 +132,7 @@ describe("Oberfläche, Rechte und Anbindung", () => {
   });
   it("„PrePing abgelehnt“ heißt „Vorab abgelehnt“ – mit Erklärung; Dashboard ohne Dubletten und Reklamationen", () => {
     const dashboard = read("../client/src/components/LiveDashboard.tsx");
-    expect(dashboard).not.toContain('label="Vorab abgelehnt"'); expect(dashboard).toContain('{ key: "rejected", label: "Abgelehnt", name: "Vorab abgelehnt", hint: PREPING_HINT.replace(/^Vorab abgelehnt: /, "") }'); // seit v400 ohne eigene Kachel – „Vorab abgelehnt“ steht in der Bestellverteilung
+    expect(dashboard).not.toContain('label="Vorab abgelehnt"'); expect(dashboard).toContain('{ key: "duplicates", label: "Dublette", name: "Dublette"'); expect(dashboard).toContain('{ key: "refused", label: "Abgelehnt", name: "Abgelehnt (PrePing, andere Gründe)"'); /* v422: Absagen getrennt – Dublette und Abgelehnt */ // seit v400 ohne eigene Kachel – „Vorab abgelehnt“ steht in der Bestellverteilung
     expect(dashboard).not.toContain('label="Dubletten"'); expect(dashboard).not.toContain('label="Reklamationen"');
     expect(dashboard).not.toContain("PrePing abgelehnt</");
     expect(read("../shared/partner-report.ts")).toContain('rejected: { label: "Vorab abgelehnt", tone: "bad" }');

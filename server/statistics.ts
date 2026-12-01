@@ -209,10 +209,22 @@ export type OrderDistributionEvent = {
   leadId: number; orderId: number | null; orderNumber: string | null; orderName: string | null; buyerName: string; supplierName: string | null;
   categoryId: number | null; categoryName: string | null; categoryColor: string | null; chainName: string | null;
   result: string; unitPrice: string | number | null; occurredAt: Date; claimId?: number | null; claimStatus?: string | null; claimCreatedAt?: Date | null;
+  /** v422: Grund der Lieferung („Dublette bei …“ bei direkt gesendeten Leads) */ skipReason?: string | null;
+  /** v422: bei welchem Käufer der Lead als Dublette vermerkt ist (metadata.partnerDuplicate) */ duplicateBuyer?: string | null;
 };
+/**
+ * v422 (Wunsch vom 01.12.: „Splitte das mit PrePing abgelehnt – Dubletten direkt anzeigen und Abgelehnt dann die restlichen Gründe“):
+ * Eine Absage zählt als Dublette, wenn der Käufer den Kontakt schon kannte – am Lead für genau diesen Käufer vermerkt oder als Grund der
+ * Lieferung („Dublette bei …“). Alle anderen Absagen (Gebiet, Angaben, Sperrliste …) bleiben „Abgelehnt“.
+ */
+export function isDuplicateRefusal(event: Pick<OrderDistributionEvent, "result" | "buyerName" | "skipReason" | "duplicateBuyer">): boolean {
+  if (event.result !== "abgelehnt") return false;
+  if (event.skipReason && /^dublette\b/i.test(event.skipReason.trim())) return true;
+  return Boolean(event.duplicateBuyer && event.duplicateBuyer.trim().toLowerCase() === String(event.buyerName ?? "").trim().toLowerCase());
+}
 export type OrderDistributionRow = {
   orderId: number | null; orderNumber: string; orderName: string; buyerName: string; supplierName: string; categoryId: number | null; categoryName: string; categoryColor: string | null; chainName: string | null; hasChain: boolean;
-  /** an den Käufer geschickt: angenommen oder vorab abgelehnt */ pushed: number; /** vorab abgelehnt */ rejected: number; /** beim Käufer angekommen (auch wenn später reklamiert) */ accepted: number;
+  /** an den Käufer geschickt: angenommen oder vorab abgelehnt */ pushed: number; /** vorab abgelehnt (alle Gründe) */ rejected: number; /** v422: davon Dubletten – „Abgelehnt“ in der Tabelle ist rejected − duplicates */ duplicates: number; /** beim Käufer angekommen (auch wenn später reklamiert) */ accepted: number;
   /** Reklamationen, die im Zeitraum eingegangen sind */ claims: number; /** davon zu Leads, die vor dem Zeitraum ausgeliefert wurden */ claimsOlder: number;
   /** angenommene Leads, die der Käufer storniert hat (Rückmeldung des Käufers) */ cancelled: number; /** angenommen ohne (nicht abgelehnte) Reklamation */ remaining: number; revenue: number;
   /** bis v398: alle Ereignisse bzw. alles außer angenommen/abgelehnt */ delivered: number; open: number;
@@ -231,7 +243,7 @@ export function computeOrderDistribution(events: OrderDistributionEvent[], optio
   const rowOf = (event: OrderDistributionEvent) => {
     const key = `${event.orderId ?? "none"}|${event.buyerName}|${event.supplierName ?? "Ohne Lieferant"}|${event.chainName ?? ""}|${event.categoryId ?? "x"}`;
     let row = grouped.get(key);
-    if (!row) { row = { orderId: event.orderId, orderNumber: event.orderNumber ?? "Ohne Bestellung", orderName: event.orderName ?? "Nicht zugeordnet", buyerName: event.buyerName, supplierName: event.supplierName ?? "Ohne Lieferant", categoryId: event.categoryId ?? null, categoryName: event.categoryName ?? "Ohne Sparte", categoryColor: event.categoryColor ?? null, chainName: event.chainName ?? null, hasChain: Boolean(event.chainName), pushed: 0, rejected: 0, accepted: 0, claims: 0, claimsOlder: 0, cancelled: 0, remaining: 0, revenue: 0, delivered: 0, open: 0, claimIds: new Set() }; grouped.set(key, row); }
+    if (!row) { row = { orderId: event.orderId, orderNumber: event.orderNumber ?? "Ohne Bestellung", orderName: event.orderName ?? "Nicht zugeordnet", buyerName: event.buyerName, supplierName: event.supplierName ?? "Ohne Lieferant", categoryId: event.categoryId ?? null, categoryName: event.categoryName ?? "Ohne Sparte", categoryColor: event.categoryColor ?? null, chainName: event.chainName ?? null, hasChain: Boolean(event.chainName), pushed: 0, rejected: 0, duplicates: 0, accepted: 0, claims: 0, claimsOlder: 0, cancelled: 0, remaining: 0, revenue: 0, delivered: 0, open: 0, claimIds: new Set() }; grouped.set(key, row); }
     return row;
   };
   for (const raw of events) {
@@ -246,7 +258,7 @@ export function computeOrderDistribution(events: OrderDistributionEvent[], optio
     if (delivered) {
       row.delivered += 1; if (event.result === "angenommen") { /* wie bisher */ } else if (event.result !== "abgelehnt") row.open += 1;
       if (SENT_RESULTS.has(event.result)) row.pushed += 1;
-      if (event.result === "abgelehnt") row.rejected += 1;
+      if (event.result === "abgelehnt") { row.rejected += 1; if (isDuplicateRefusal(event)) row.duplicates += 1; }
       if (SHIPPED_RESULTS.has(event.result)) {
         row.accepted += 1;
         if (event.result !== "reklamiert") row.revenue += Number(event.unitPrice ?? 0) || 0;
@@ -260,8 +272,8 @@ export function computeOrderDistribution(events: OrderDistributionEvent[], optio
   }
   const rows: OrderDistributionRow[] = Array.from(grouped.values()).map(({ claimIds: _claimIds, ...row }) => ({ ...row, revenue: Math.round(row.revenue * 100) / 100 }))
     .sort((a, b) => b.pushed - a.pushed || b.accepted - a.accepted || b.claims - a.claims || a.orderName.localeCompare(b.orderName, "de"));
-  const sum = (key: "pushed" | "rejected" | "accepted" | "claims" | "claimsOlder" | "cancelled" | "remaining" | "revenue") => rows.reduce((total, row) => total + row[key], 0);
-  return { rows, totals: { pushed: sum("pushed"), rejected: sum("rejected"), accepted: sum("accepted"), claims: sum("claims"), claimsOlder: sum("claimsOlder"), cancelled: sum("cancelled"), remaining: sum("remaining"), revenue: Math.round(sum("revenue") * 100) / 100 } };
+  const sum = (key: "pushed" | "rejected" | "duplicates" | "accepted" | "claims" | "claimsOlder" | "cancelled" | "remaining" | "revenue") => rows.reduce((total, row) => total + row[key], 0);
+  return { rows, totals: { pushed: sum("pushed"), rejected: sum("rejected"), duplicates: sum("duplicates"), accepted: sum("accepted"), claims: sum("claims"), claimsOlder: sum("claimsOlder"), cancelled: sum("cancelled"), remaining: sum("remaining"), revenue: Math.round(sum("revenue") * 100) / 100 } };
 }
 
 export function computeDeliveryDistribution(events: DistributionEvent[], options: { from?: Date; until?: Date; categoryId?: number } = {}) {

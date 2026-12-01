@@ -62,7 +62,7 @@ describe("Version 365", () => {
     cleanup();
     const overview = await open(`page=Bestellungen&orderId=${created.orderId}&overview=1`, 2200);
     const row = Array.from(overview.querySelectorAll<HTMLElement>(".order-stream-row")).find((node) => node.textContent?.includes("V365 Menge"))!;
-    expect(row.querySelector(".order-progress-line")!.textContent).toBe("0geliefertunbegrenzt"); expect(row.querySelector(".order-progress-foot")!.textContent).toBe("Menge unbegrenzt · in Echtzeit"); // seit v366 mit Balken – seit v391 immer in Echtzeit
+    expect(row.querySelector(".order-progress-line")!.textContent).toBe("0geliefert0 in 14 Tagen"); expect(row.querySelector(".order-progress-foot")!.textContent).toBe("Unbegrenzt · in Echtzeit"); // seit v366 mit Balken – seit v391 immer in Echtzeit; v422: „Unbegrenzt“ nur einmal, statt Balken der Verlauf der letzten 14 Tage
   }, 40_000);
 
   it("Wattfox: „Live-Adresse einsetzen“ lässt das gespeicherte Passwort stehen – erst speichern, dann „Anmeldung prüfen“", async () => {

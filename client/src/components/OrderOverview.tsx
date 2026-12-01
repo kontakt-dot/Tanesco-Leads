@@ -1,14 +1,15 @@
 import { Button } from "@/components/ui/button";
 import { trpc } from "@/lib/trpc";
-import { ArrowRight, CalendarClock, Infinity as Unlimited, LayoutGrid, Pencil, Route, Rows3, Trash2 } from "lucide-react";
+import { ArrowRight, CalendarClock, LayoutGrid, Pencil, Route, Rows3, Trash2 } from "lucide-react";
 import type React from "react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { toast } from "sonner";
 import { confirmAction } from "@/lib/confirm";
 import { categoryColor } from "@/lib/colors";
 import { orderStatusChoice } from "../../../shared/order-status";
 import { nameInitials } from "../../../shared/lead-age";
 import { orderRoutes, routeEnd, routeSentence, routeShort, type OrderRoute } from "../../../shared/order-route";
+import { pulseShape, pulseTitle } from "../../../shared/order-pulse";
 
 type OrderOverviewProps = {
   categories: Array<{ id: number; name: string; shortcode?: string | null; color?: string | null }>;
@@ -55,6 +56,25 @@ function OrderRouteStrip({ orderId, routes, categoryLabel, several }: { orderId:
   </div>;
 }
 const number = (value: number) => value.toLocaleString("de-DE");
+/**
+ * v422 (Wunsch vom 01.12.: „zweimal unbegrenzt … und dieses Unendlich-Balken-Symbol: mach was Besseres, Moderneres, Professionelleres“):
+ * Bei einer Bestellung ohne Mengengrenze gibt es kein „wie weit“ – deshalb der Verlauf der Lieferungen der letzten 14 Tage als Linie mit
+ * weicher Fläche. Der Punkt rechts ist heute; solange die Bestellung Leads bekommt (aktiv, gestartet, nicht beendet), pulsiert er leise.
+ * Ohne Lieferung eine gestrichelte Grundlinie. Beim Drüberfahren: Summe, stärkster Tag, heute.
+ */
+function OrderPulse({ values, live }: { values: number[]; live: boolean }) {
+  const gradient = `ov-pulse-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  const shape = pulseShape(values); const title = pulseTitle(values, new Date());
+  return <span className={`order-pulse ${live ? "is-live" : "is-still"} ${shape.total ? "" : "is-empty"}`} role="img" aria-label={title} title={title}>
+    <svg viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+      <defs><linearGradient id={gradient} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="currentColor" stopOpacity="0.34" /><stop offset="1" stopColor="currentColor" stopOpacity="0" /></linearGradient></defs>
+      {shape.total > 0 && <path className="order-pulse-area" d={shape.area} fill={`url(#${gradient})`} />}
+      {shape.total > 0 && <path className="order-pulse-glow" d={shape.line} vectorEffect="non-scaling-stroke" />}
+      <path className="order-pulse-line" d={shape.line} vectorEffect="non-scaling-stroke" />
+    </svg>
+    <i className="order-pulse-dot" style={{ top: `${shape.lastTop}%` }} aria-hidden="true" />
+  </span>;
+}
 const shortDate = (value: Date | string) => new Date(value).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" });
 const tint = (color: string) => ({ ["--cat" as string]: color }) as React.CSSProperties;
 
@@ -68,7 +88,7 @@ function initialOrderView(): OrderView {
 /**
  * Bestellübersicht (neu gestaltet in Version 366): oben vier Zahlen über alle Bestellungen, darunter je Bestellung eine Zeile –
  * links ein Streifen in der Farbe des Status (Aktiv grün, Inaktiv bernstein), Käufer mit Kürzel, Kategorien als Marken,
- * der Lieferstand als Balken (unbegrenzt ohne Ende), Preis und Wert, Status und Aktionen rechts. Beginnt eine Bestellung erst später,
+ * der Lieferstand als Balken (seit v422 bei unbegrenzter Menge der Verlauf der letzten 14 Tage), Preis und Wert, Status und Aktionen rechts. Beginnt eine Bestellung erst später,
  * steht das am Namen („startet am 30.11.“) – bis dahin bekommt sie keine Leads.
  */
 export function OrderOverview({ categories }: OrderOverviewProps) {
@@ -123,11 +143,13 @@ export function OrderOverview({ categories }: OrderOverviewProps) {
       const statusSelect = <select aria-label={`Status für ${order.orderNumber}`} className={`order-status-select status-${statusChoice}`} value={statusChoice} title={statusChoice === "aktiv" ? "Aktiv: bekommt Leads" : statusChoice === "pausiert" ? "Inaktiv: bekommt keine Leads" : undefined} disabled={updateStatus.isPending} onChange={(event) => updateStatus.mutate({ id: order.id, status: event.target.value as "aktiv" | "pausiert" })}><option value="aktiv">Aktiv</option><option value="pausiert">Inaktiv</option>{statusChoice === "erfüllt" && <option value="erfüllt" disabled>Erfüllt</option>}{statusChoice === "storniert" && <option value="storniert" disabled>Storniert</option>}</select>;
       const remove = async () => { if (await confirmAction(`Bestellung ${order.orderNumber} wirklich löschen? Zugehörige Lieferketten, Auslieferungsdaten und Bestellkonfigurationen werden entfernt. Bereits zugeordnete Leads bleiben erhalten, werden aber von dieser Bestellung gelöst.`)) deleteOrder.mutate({ orderId: order.id }); };
       const flag = startsLater ? <em className="order-flag is-later" title="Bis dahin bekommt die Bestellung keine Leads"><CalendarClock aria-hidden="true" />startet am {shortDate(order.startsAt!)}</em> : ended ? <em className="order-flag is-ended" title="Die Bestellung bekommt keine Leads mehr">endete am {shortDate(order.endsAt!)}</em> : null;
-      const progress = <div className={`order-progress order-card-progress ${unlimited ? "is-unlimited" : ""}`}>
-          <span className="order-progress-line"><b>{number(delivered)}</b>{unlimited ? <span>geliefert</span> : <span>/ {number(order.quantity!)} geliefert</span>}<em>{unlimited ? <><Unlimited aria-hidden="true" />unbegrenzt</> : `${completion} %`}</em></span>
-          <span className="order-bar" role="progressbar" aria-label={unlimited ? "Menge unbegrenzt" : `${completion} % geliefert`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={unlimited ? undefined : completion}><i style={{ width: unlimited ? "100%" : `${completion}%` }} /></span>
-          <span className="order-progress-foot">{unlimited ? `Menge unbegrenzt · ${interval}` : `${number(remaining)} offen · ${interval}`}</span>
-        </div>;
+      // v422: „unbegrenzt“ steht nur noch einmal (unten); statt des gestreiften Balkens der Verlauf der letzten 14 Tage – der Punkt rechts ist heute
+      const recentDaily = Array.isArray(order.recentDaily) ? order.recentDaily : []; const recent = recentDaily.reduce((sum, value) => sum + value, 0);
+      const live = statusChoice === "aktiv" && !startsLater && !ended;
+      const stateLine = <span className="order-progress-line"><b>{number(delivered)}</b>{unlimited ? <span>geliefert</span> : <span>/ {number(order.quantity!)} geliefert</span>}<em>{unlimited ? `${number(recent)} in 14 Tagen` : `${completion} %`}</em></span>;
+      const stateBar = unlimited ? <OrderPulse values={recentDaily} live={live} /> : <span className="order-bar" role="progressbar" aria-label={`${completion} % geliefert`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={completion}><i style={{ width: `${completion}%` }} /></span>;
+      const stateFoot = <span className="order-progress-foot">{unlimited ? `Unbegrenzt · ${interval}` : `${number(remaining)} offen · ${interval}`}</span>;
+      const progress = <div className={`order-progress order-card-progress ${unlimited ? "is-unlimited" : ""}`}>{stateLine}{stateBar}{stateFoot}</div>;
       if (view === "kacheln") { const short = routeShort(routes); const title = order.name || order.orderNumber;
         return <article key={order.id} className={`order-card is-${statusChoice}`}>
           <a className="order-card-main" href={orderEditLink(order.id)} aria-label={`${title} bearbeiten`}>
@@ -148,11 +170,7 @@ export function OrderOverview({ categories }: OrderOverviewProps) {
         <div className="order-stream-identity"><strong title={order.name || order.orderNumber}>{order.name || order.orderNumber}</strong><span className="order-stream-meta"><code>{order.orderNumber}</code>{startsLater ? <em className="order-flag is-later" title="Bis dahin bekommt die Bestellung keine Leads"><CalendarClock aria-hidden="true" />startet am {shortDate(order.startsAt!)}</em> : ended ? <em className="order-flag is-ended" title="Die Bestellung bekommt keine Leads mehr">endete am {shortDate(order.endsAt!)}</em> : null}{chainCount > 0 && <span className="order-chain" title={`${chainCount} ${chainCount === 1 ? "Lieferkette" : "Lieferketten"}`}><Route aria-hidden="true" />{chainCount}</span>}</span></div>
         <div className="order-stream-metric order-party order-buyer"><i className="order-avatar" aria-hidden="true">{nameInitials(order.buyerName)}</i><span className="order-buyer-text"><small>Käufer</small><b title={order.buyerName}>{order.buyerName}</b><span className="order-supplier" title={`Lieferant: ${order.supplierText}`}>{order.supplierText}</span></span></div>
         <div className="order-stream-metric order-cats"><small>Kategorie</small><span className="order-cat-list" title={categoryText}>{orderCategories.length ? orderCategories.map((category) => <b key={category.id} className="order-cat" style={tint(categoryColor(category))}>{category.shortcode || category.name.slice(0, 3).toUpperCase()}</b>) : <em className="order-none">Keine Kategorie</em>}</span></div>
-        <div className={`order-stream-metric order-progress ${unlimited ? "is-unlimited" : ""}`}><small>Lieferstatus</small>
-          <span className="order-progress-line"><b>{number(delivered)}</b>{unlimited ? <span>geliefert</span> : <span>/ {number(order.quantity!)} geliefert</span>}<em>{unlimited ? <><Unlimited aria-hidden="true" />unbegrenzt</> : `${completion} %`}</em></span>
-          <span className="order-bar" role="progressbar" aria-label={unlimited ? "Menge unbegrenzt" : `${completion} % geliefert`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={unlimited ? undefined : completion}><i style={{ width: unlimited ? "100%" : `${completion}%` }} /></span>
-          <span className="order-progress-foot">{unlimited ? `Menge unbegrenzt · ${interval}` : `${number(remaining)} offen · ${interval}`}</span>
-        </div>
+        <div className={`order-stream-metric order-progress ${unlimited ? "is-unlimited" : ""}`}><small>Lieferstatus</small>{stateLine}{stateBar}{stateFoot}</div>
         <div className="order-stream-metric order-money"><small>Preis & Wert</small><b>{formatMoney(Number(order.unitPrice))}<span> je Lead</span></b><span title={orderValue !== null ? "Wert der gelieferten Leads von dem der ganzen Bestellung" : "Wert der gelieferten Leads"}>Wert {formatMoney(value)}{orderValue !== null && <> von {formatMoney(orderValue)}</>}</span></div>
         {statusSelect}
         <div className="order-stream-actions"><Button size="sm" variant="ghost" className="order-edit" asChild><a href={orderEditLink(order.id)}><Pencil /> Bearbeiten</a></Button><Button size="sm" variant="ghost" className="order-delete" aria-label={`Bestellung ${order.orderNumber} löschen`} title="Löschen" disabled={deleteOrder.isPending} onClick={remove}><Trash2 /></Button></div>

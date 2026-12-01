@@ -106,13 +106,13 @@ describe("Version 399", () => {
     expect(rows.map((row) => row.orderNumber)).toEqual(["ORD-1", "ORD-2"]); // meiste gepusht zuerst
     expect(rows[0]).toMatchObject({ pushed: 5, rejected: 1, accepted: 4, claims: 3, claimsOlder: 1, remaining: 3, cancelled: 1, revenue: 80 });
     expect(rows[1]).toMatchObject({ pushed: 5, rejected: 2, accepted: 3, claims: 0, claimsOlder: 0, remaining: 3, cancelled: 2, revenue: 120 });
-    expect(totals).toEqual({ pushed: 10, rejected: 3, accepted: 7, claims: 3, claimsOlder: 1, cancelled: 3, remaining: 6, revenue: 200 });
+    expect(totals).toEqual({ pushed: 10, rejected: 3, duplicates: 0, accepted: 7, claims: 3, claimsOlder: 1, cancelled: 3, remaining: 6, revenue: 200 }); // v422: davon Dubletten
     // Filter: nur eine Sparte bzw. eine Bestellung
     expect(computeOrderDistribution(events, { ...week, categoryIds: [2] }).rows.map((row) => row.orderNumber)).toEqual(["ORD-2"]);
     expect(computeOrderDistribution(events, { ...week, orderId: 1 }).totals).toMatchObject({ pushed: 5, claims: 3 });
     // ohne Zeitraum: kein „älter“, alles zählt
     expect(computeOrderDistribution(events).totals).toMatchObject({ pushed: 12, accepted: 9, claims: 3, claimsOlder: 0 });
-    expect(computeOrderDistribution([]).totals).toEqual({ pushed: 0, rejected: 0, accepted: 0, claims: 0, claimsOlder: 0, cancelled: 0, remaining: 0, revenue: 0 });
+    expect(computeOrderDistribution([]).totals).toEqual({ pushed: 0, rejected: 0, duplicates: 0, accepted: 0, claims: 0, claimsOlder: 0, cancelled: 0, remaining: 0, revenue: 0 }); // v422: davon Dubletten
     // Server und Vorschau rechnen gleich; die Tabelle zeigt die Spalten mit Erklärung und die Summe
     // reklamiert ohne Verweis (ältere Daten): die Reklamation des Leads zählt – bei „Reklamationen“ wie bei „übrig“
     const legacy = [ev(order, 20, "reklamiert", 24), ev(order, 21, "reklamiert", 24)];
@@ -120,8 +120,8 @@ describe("Version 399", () => {
     expect(computeOrderDistribution(legacy, { ...week, claimsByLead: byLead }).totals).toMatchObject({ accepted: 2, claims: 2, remaining: 1 }); // Lead 20: Reklamation abgelehnt → übrig; Lead 21 ohne gespeicherte Reklamation → zählt als Reklamation und ist nicht übrig
     expect(read("./routers.ts")).toContain("const distribution = computeOrderDistribution(deliveryRows, { from: input.from, until: input.until, categoryId: input.categoryId, categoryIds: input.categoryIds, orderId: input.orderId, cancelledLeadIds, claimsByLead });");
     const dashboard = read("../client/src/components/LiveDashboard.tsx");
-    for (const label of ["Gepusht", "Vorab abgelehnt", "Angenommen", "Reklamationen", "Übrig nach Reklamationen", "Stornorate", "Annahmerate", "Umsatz"]) expect(dashboard).toContain(`name: "${label}"`); // seit v400 der volle Name beim ⓘ, darüber kurz
-    expect(dashboard).toContain("<tfoot><tr><th scope=\"row\" colSpan={3}>Gesamt");
+    for (const label of ["Gepusht", "Dublette", "Abgelehnt (PrePing, andere Gründe)", "Angenommen", "Reklamationen", "Übrig nach Reklamationen", "Stornorate", "Annahmerate", "Umsatz"]) expect(dashboard).toContain(`name: "${label}"`); // seit v400 der volle Name beim ⓘ, darüber kurz; v422: „Vorab abgelehnt“ getrennt in Dublette und Abgelehnt
+    expect(dashboard).toContain("<tfoot><tr><th scope=\"row\" colSpan={2}>Gesamt"); // v422: Lieferant und Sparte in einer Spalte
   });
 
   it("Farbiger Seitenkopf: schneidet keine Menüs mehr ab – der Ring oben rechts bleibt trotzdem in der Fläche, und ein offenes Menü liegt über dem Inhalt darunter", () => {

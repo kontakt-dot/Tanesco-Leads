@@ -8687,4 +8687,23 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const caller = owner.leadops as unknown as Record<string, () => Promise<unknown>>;
     await expect(caller.liveReadiness()).rejects.toThrow();
   }, 30000);
+
+  it("v422. Bestellung ohne Mengengrenze: Lieferungen je Tag der letzten 14 Tage (heute zuletzt, Absagen und Älteres zählen nicht); Bestellverteilung trennt Dubletten von den anderen Absagen", async () => {
+    const { leadDeliveries: deliveriesTable } = await import("../drizzle/schema");
+    const tenantId = S.tenantId; const stamp = Date.now().toString(36).slice(-6).toUpperCase(); const buyerName = `Grenzenlos ${stamp}`;
+    const order = await owner.leadops.createOrder({ name: `Ohne Grenze ${stamp}`, buyerName, categoryId: S.pv.id, quantity: null, unitPrice: 25, status: "aktiv" });
+    const insertLead = async (suffix: string, metadata: Record<string, unknown> = {}) => {
+      const publicId = `V4${suffix}${stamp}`.slice(0, 12);
+      await db.insert(leads).values({ tenantId, publicId, categoryId: S.pv.id, kind: "verkauf", firstName: "Gina", lastName: `Grenze${suffix}`, phone: "+49 30 4220422", country: "DE", status: "zugewiesen", cost: "0.00", supplierName: `Quelle ${stamp}`, metadata });
+      return (await db.select().from(leads).where(eq(leads.publicId, publicId)))[0];
+    };
+    const first = await insertLead("A"); const known = await insertLead("B", { partnerDuplicate: { buyerName, at: new Date().toISOString(), status: 400, message: "4032: Sorry, we already know this lead" } }); const other = await insertLead("C");
+    const now = Date.now(); const row = (leadId: number, result: "angeboten" | "angenommen" | "abgelehnt", at: number) => ({ tenantId, leadId, orderId: order.orderId, buyerName, unitPrice: "25.00", result, occurredAt: new Date(at) });
+    await db.insert(deliveriesTable).values([row(first.id, "angenommen", now), row(first.id, "angeboten", now - 3 * 86_400_000), row(known.id, "abgelehnt", now - 120_000), row(other.id, "abgelehnt", now - 180_000), row(other.id, "angenommen", now - 20 * 86_400_000)] as never);
+    const listed = (await owner.leadops.listOrders({})).find((item) => item.id === order.orderId)!;
+    expect(listed.recentDaily).toHaveLength(14); expect(listed.recentDaily[13]).toBe(1); expect(listed.recentDaily.reduce((sum, value) => sum + value, 0)).toBe(2);
+    const stats = await owner.leadops.orderDeliveryStatistics({ orderId: order.orderId });
+    expect(stats.rows.reduce((sum, item) => sum + item.rejected, 0)).toBe(2); expect(stats.rows.reduce((sum, item) => sum + item.duplicates, 0)).toBe(1);
+    expect(stats.totals).toMatchObject({ rejected: 2, duplicates: 1 });
+  }, 60000);
 });
