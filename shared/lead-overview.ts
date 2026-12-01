@@ -123,11 +123,13 @@ const quoted = (names: string[]) => { const list = names.map((name) => `„${nam
  *  - nicht_von_selbst: Eine Kette gibt es, aber keine eingeschaltete Automation liefert Leads dieser Kategorie aus → sie warten, bis sie jemand von Hand ausliefert.
  * Reihenfolge = Dringlichkeit.
  */
-export function overviewHints(input: { waiting: Array<{ categoryId: number; count: number }>; categoryName: (categoryId: number) => string; deliverable: Iterable<number>; automatic: Iterable<number>; problems: number }): OverviewHint[] {
+export function overviewHints(input: { waiting: Array<{ categoryId: number; count: number; /** v419: davon aus Gesprächen */ fromCalls?: number }>; categoryName: (categoryId: number) => string; deliverable: Iterable<number>; automatic: Iterable<number>; problems: number; /** v419: „Sofort ausliefern“ ist an – freigegebene Leads aus Gesprächen gehen bei der Freigabe von selbst raus (seit v416 ohne Regel) */ callsDeliverThemselves?: boolean }): OverviewHint[] {
   const deliverable = new Set(input.deliverable); const automatic = new Set(input.automatic);
   const rows = input.waiting.filter((row) => row.count > 0).slice().sort((a, b) => b.count - a.count || a.categoryId - b.categoryId);
   const total = (list: typeof rows) => list.reduce((all, row) => all + row.count, 0);
-  const blocked = rows.filter((row) => !deliverable.has(row.categoryId)); const manual = rows.filter((row) => deliverable.has(row.categoryId) && !automatic.has(row.categoryId));
+  // v419: Für den Hinweis „liefert keine Automation von selbst aus“ zählen nur Leads, die nicht schon die Freigabe im Gespräch ausliefert
+  const manualRows = rows.map((row) => ({ ...row, count: row.count - (input.callsDeliverThemselves ? Math.min(row.count, row.fromCalls ?? 0) : 0) })).filter((row) => row.count > 0);
+  const blocked = rows.filter((row) => !deliverable.has(row.categoryId)); const manual = manualRows.filter((row) => deliverable.has(row.categoryId) && !automatic.has(row.categoryId));
   const hints: OverviewHint[] = [];
   const of = (kind: OverviewHint["kind"], list: typeof rows): OverviewHint => ({ kind, leads: total(list), categories: list.map((row) => input.categoryName(row.categoryId)), categoryIds: list.map((row) => row.categoryId) });
   if (blocked.length) hints.push(of("keine_kette", blocked));
@@ -159,7 +161,7 @@ export function deliversByItself(rule: { triggerType?: string | null; actionType
  */
 export function hintText(hint: OverviewHint): { text: string; action: string; page: "Bestellungen" | "API-Fehler" | "Automatisierung"; showLeads: boolean } {
   const n = hint.leads; const count = `${de(n)} ${n === 1 ? "freigegebener Lead" : "freigegebene Leads"}`;
-  if (hint.kind === "keine_kette") return { text: `${count} ${n === 1 ? "kann" : "können"} nicht raus: Für ${quoted(hint.categories)} ist keine Lieferkette eingeschaltet.`, action: "Bestellung öffnen", page: "Bestellungen", /* v386: Lieferketten entstehen aus den Bestellungen – der Menüpunkt „Lieferkette“ ist weg */ showLeads: true };
+  if (hint.kind === "keine_kette") return { text: `${count} ${n === 1 ? "kann" : "können"} nicht raus: Für ${quoted(hint.categories)} gibt es keine aktive Bestellung.`, action: "Bestellung öffnen", page: "Bestellungen", /* v386: Lieferketten entstehen aus den Bestellungen; v419: der Satz nennt die Bestellung („wir arbeiten nur mit Bestellungen“) */ showLeads: true };
   if (hint.kind === "fehler") return { text: `Bei ${de(n)} ${leadWord(n)} hakt die Auslieferung.`, action: "API-Fehler ansehen", page: "API-Fehler", showLeads: false };
   return { text: `${count} ${n === 1 ? "wartet" : "warten"}: Für ${quoted(hint.categories)} liefert keine Automation von selbst aus.`, action: "Automation einrichten", page: "Automatisierung", showLeads: true };
 }

@@ -6011,7 +6011,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       let now = await overview();
       expect(now).toMatchObject({ total: before.total + 3, today: before.today + 3, week: before.week + 3, ready: before.ready, yesterdaySoFar: before.yesterdaySoFar }); expect(now.status.neu).toBe(before.status.neu + 3); expect(now.hints.some(mine)).toBe(false);
 
-      // (c) Freigegeben – aber für die Kategorie ist keine Lieferkette eingeschaltet: ein Hinweis mit genau diesen Leads, er steht vorn. Der älteste Lead bestimmt das Alter.
+      // (c) Freigegeben – aber für die Kategorie gibt es keine aktive Bestellung: ein Hinweis mit genau diesen Leads, er steht vorn. Der älteste Lead bestimmt das Alter.
       for (const id of ids) await owner.leadops.updateLeadStatus({ publicId: id, status: "genehmigt" });
       const oldAt = new Date(Date.now() - 3 * 86_400_000 - 60_000); await db.update(leads).set({ createdAt: oldAt }).where(eq(leads.publicId, ids[0])); // der erste kam vor gut drei Tagen
       now = await overview();
@@ -8485,7 +8485,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       const held = await make("I", { status: "hängend" });
       expect(await deliverAfterApproval(db, S.tenantId, held.id, ownerUserId, new Date())).toBe("übersprungen"); // nicht „Freigegeben“
       const callQa = (await import("node:fs")).readFileSync(new URL("./call-qa.ts", import.meta.url), "utf8");
-      expect(callQa).toContain('if (input.decision === "freigegeben" && config.autoDeliver) await deliverAfterApproval(db, tenantId, lead.id, userId, decidedAt);');
+      expect(callQa).toContain('if (input.decision === "freigegeben" && config.autoDeliver) await deliverAfterApproval(db, tenantId, target.id, userId, decidedAt);'); // v419: erst nach den Feldern aus dem Gespräch
       expect(callQa).toContain('if (decision === "freigegeben" && config.autoDeliver) await deliverAfterApproval(db, call.tenantId, target.id, null, decidedAt);');
 
       // (e) Storno der Plattform mit Grund Dublette → „Dublette“
@@ -8613,6 +8613,81 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       expect((await notesOf(team.id)).some((note) => note.startsWith("Zuordnung zu "))).toBe(false);
     } finally {
       S.v414 = false; S.v416 = false; forgetWattfoxRefusals();
+    }
+  }, 180000);
+
+  it("v419. Live-Start: Gespräch der Wattfox-Kampagne → Einarbeitung („Zur Prüfung“, Lead „Hängend“) → Qualitätskontrolle hört ganz an und gibt frei → gleich an die Bestellung des Kampagnen-Käufers → angenommen („Ausgeliefert“); bei einer Störung wartet der Lead auf seine Bestellung und der Zeitplaner liefert ihn später; „Startklar?“ zeigt den Weg", async () => {
+    const { processCall } = await import("./call-qa");
+    const { runScheduledDeliveries } = await import("./delivery-scheduler");
+    const { WATTFOX, WATTFOX_TEMPLATE } = await import("../shared/wattfox");
+    const { forgetWattfoxRefusals } = await import("./outbound-endpoints");
+    const { callRecords: callsTable, callListens, memberships: membershipsTable, orders: ordersTable } = await import("../drizzle/schema");
+    const tenantId = S.tenantId; const stamp = Date.now().toString(36).slice(-6).toLowerCase(); const campaign = `Live ${stamp}`; const company = `Live Probe ${stamp}`;
+    const stub = globalThis as { __answers?: Record<string, string> }; const keyBefore = process.env.ANTHROPIC_API_KEY;
+    // Käufer mit Wattfox-Schnittstelle (im Test die Testumgebung) und eine Bestellung für Photovoltaik; die Kampagne liefert nur an ihn
+    const created = await owner.leadops.createMember({ firstName: "Lars", lastName: "Live", company, email: `lars-${stamp}@kunde.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
+    await owner.leadops.saveDeliveryEndpoint({ membershipId: created.membershipId, categoryId: S.pv.id, enabled: true, method: "POST", url: WATTFOX.leadsUrl, sourceFilterMode: "alle", sourceSupplierIds: [], fieldFilters: [], headers: [], authEnabled: true, auth: { loginUrl: WATTFOX.loginUrl, credentials: [{ name: "user", value: "testfirma" }, { name: "pass", value: "geheim" }], tokenPath: WATTFOX.tokenPath, headerName: WATTFOX.tokenHeader, prefix: "", ttlMinutes: WATTFOX.tokenMinutes }, bodyTemplate: WATTFOX_TEMPLATE, omitAutoFields: true, rotate: false, valueMappings: [] });
+    const order = await owner.leadops.createOrder({ name: `Live ${stamp}`, buyerName: company, categoryId: S.pv.id, quantity: 50, unitPrice: 30, status: "aktiv" });
+    await owner.leadops.saveOrderWorkspace({ orderId: order.orderId, name: `Live ${stamp}`, buyerName: company, buyerUserId: created.userId, categoryId: S.pv.id, categoryIds: [S.pv.id], quantity: 50, unitPrice: 30, supplierId: null, supplierMode: "alle", supplierIds: [], deliveryInterval: "sofort", compensateClaims: true, priority: 1, realtimeDelivery: true, startsAt: null, endsAt: null, ongoing: true, deliveryDays: ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"], deliveryArea: "landesweit", pauses: [], advancedFilters: { minAgeDays: null, maxLeadPrice: null, postcodes: null } });
+    const orderNumber = (await db.select().from(ordersTable).where(eq(ordersTable.id, order.orderId)))[0].orderNumber;
+    await owner.leadops.setCallQaCampaignBuyer({ campaign, buyerUserId: created.userId });
+    // die Mitarbeiterin der Qualitätskontrolle (Teammitglied aus Test 2)
+    const qcUserId = (await db.select({ id: users.id }).from(users).where(eq(users.name, "Neu Mitglied")))[0].id;
+    const roleBefore = (await db.select({ role: membershipsTable.role }).from(membershipsTable).where(and(eq(membershipsTable.userId, qcUserId), eq(membershipsTable.tenantId, tenantId))))[0]?.role;
+    await db.update(membershipsTable).set({ role: "qualitaet" }).where(and(eq(membershipsTable.userId, qcUserId), eq(membershipsTable.tenantId, tenantId)));
+    const qc = appRouter.createCaller({ user: { id: qcUserId } } as never);
+    const settings = await owner.leadops.getCallQaSettings(); const save = (changes: Record<string, unknown>) => owner.leadops.saveCallQaSettings({ ...settings, instructions: settings.instructions ?? "", ...changes } as never);
+    const good = "Mitarbeiter: Guten Tag, es geht um Ihre Photovoltaik-Anfrage. Kunde: Ja gerne, ich bin Eigentümer und einverstanden.";
+    const row = async (id: number) => (await db.select().from(leads).where(eq(leads.id, id)))[0];
+    const notesOf = async (leadId: number) => (await db.select().from(leadStatusEvents).where(eq(leadStatusEvents.leadId, leadId))).map((item) => item.note ?? "");
+    let seq = 0; const callIds: number[] = [];
+    const leadAndCall = async (email: string) => {
+      seq += 1; const publicId = `LV${seq}${stamp}`.toUpperCase().slice(0, 16);
+      await db.insert(leads).values({ tenantId, publicId, categoryId: S.pv.id, kind: "verkauf", firstName: "Lotte", lastName: `Live${seq}`, email, phone: `+49 761 419${String(Date.now()).slice(-4)}${seq}`, postcode: "79115", city: "Freiburg", country: "DE", status: "neu", cost: "0.00", metadata: { anrede: "Frau", street: "Sonnenweg 4", umsetzung: "1-3 Monate", hausart: "Einfamilienhaus" } });
+      const lead = (await db.select().from(leads).where(eq(leads.publicId, publicId)))[0];
+      const callId = Number((await db.insert(callsTable).values({ tenantId, provider: "ondialer", externalCallId: `v419-${stamp}-${seq}`, campaign, phone: lead.phone, leadId: lead.id, startedAt: new Date(), durationSeconds: 200, consent: true, status: "transkribiert", transcript: good, recordingUrl: `https://player.e2e.example/v419/${seq}.mp3` } as never))[0].insertId);
+      callIds.push(callId); return { lead, callId };
+    };
+    process.env.ANTHROPIC_API_KEY = "test-key"; stub.__answers = {}; // alle Prüffragen „ja“ → die KI würde freigeben
+    S.v414 = true; S.v416 = true; forgetWattfoxRefusals();
+    try {
+      await save({ trainingMode: true, autoDeliver: true });
+      // (a) Ein Gespräch kommt rein: Die KI schlägt nur vor („Zur Prüfung“), der Lead wartet („Hängend“) – nichts geht raus
+      const first = await leadAndCall(`lotte.eins.${stamp}@wf-e2e.example`);
+      const sentBefore = outbound.length;
+      expect((await processCall(db, first.callId)).decision).toBe("pruefen");
+      expect((await row(first.lead.id)).status).toBe("hängend"); expect(outbound.slice(sentBefore).some((call) => call.url === WATTFOX.leadsUrl)).toBe(false);
+      // (b) Ohne Anhören keine Freigabe; ganz angehört → Freigabe → sofort an die Bestellung des Kampagnen-Käufers → angenommen → „Ausgeliefert“
+      await expect(qc.leadops.reviewCall({ callId: first.callId, decision: "freigegeben" })).rejects.toThrow("erst anhören");
+      expect(await qc.leadops.reportCallListening({ callId: first.callId, ranges: [[0, 200]], duration: 200 })).toMatchObject({ heard: true });
+      const before = outbound.length;
+      expect((await qc.leadops.reviewCall({ callId: first.callId, decision: "freigegeben" })).success).toBe(true);
+      expect((await row(first.lead.id)).status).toBe("zugewiesen");
+      expect(outbound.slice(before).filter((call) => call.url === WATTFOX.leadsUrl).map((call) => String(call.body.email))).toEqual([first.lead.email]);
+      expect((await db.select().from(leadDeliveries).where(eq(leadDeliveries.leadId, first.lead.id))).some((item) => item.orderId === order.orderId && item.result === "angenommen")).toBe(true);
+      // (c) Wattfox gestört (HTTP 503): Der Lead bleibt „Freigegeben“ und wartet auf seine Bestellung – der Zeitplaner liefert ihn, sobald es wieder geht
+      const second = await leadAndCall(`stoerung.v419.${stamp}@wf-e2e.example`);
+      await processCall(db, second.callId); await qc.leadops.reportCallListening({ callId: second.callId, ranges: [[0, 200]], duration: 200 });
+      await qc.leadops.reviewCall({ callId: second.callId, decision: "freigegeben" });
+      const waiting = await row(second.lead.id); expect(waiting.status).toBe("genehmigt"); expect((waiting.metadata as Record<string, unknown>).assignedOrderId).toBe(order.orderId);
+      expect((await notesOf(second.lead.id)).some((note) => note.startsWith(`Wartet auf Bestellung ${orderNumber}: Die Software versucht es von selbst wieder`))).toBe(true);
+      await db.update(leads).set({ email: `lotte.zwei.${stamp}@wf-e2e.example` }).where(eq(leads.id, second.lead.id)); // die Störung ist vorbei (der Test-Partner stört nur bei „stoerung…“)
+      await runScheduledDeliveries(db, { tenantId, now: new Date(Date.now() + 31 * 60_000) });
+      expect((await row(second.lead.id)).status).toBe("zugewiesen");
+      // (d) Startklar? – mit den echten Einstellungen: Einarbeitung, Sofort ausliefern, Qualitätskontrolle, Käufer der Kampagne, Bestellung
+      const readiness = await owner.leadops.liveReadiness();
+      expect(readiness.items.filter((item) => ["training", "quality", "deliver"].includes(item.key)).map((item) => item.tone)).toEqual(["ok", "ok", "ok"]);
+      expect(readiness.items.find((item) => item.key === "quality")!.detail).toContain("Neu Mitglied");
+      const mine = readiness.campaigns.find((item) => item.name === campaign)!; expect(mine).toMatchObject({ calls: 2, buyer: company, buyerTone: "ok" });
+      expect(mine.rows).toHaveLength(1); expect(mine.rows[0]).toMatchObject({ categoryId: S.pv.id, leads: 2, orderTone: "ok", order: { id: order.orderId } });
+      expect(mine.rows[0]).toMatchObject({ endpointTone: "fail", endpoint: { kind: "wattfox-test", credentials: true } }); // im Test zeigt die Schnittstelle auf die Testumgebung – live wäre das ein Kreuz
+      await expect(qc.leadops.liveReadiness()).rejects.toThrow(); // die Qualitätskontrolle sieht „Startklar?“ nicht
+    } finally {
+      S.v414 = false; S.v416 = false; forgetWattfoxRefusals(); stub.__answers = undefined;
+      if (keyBefore === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = keyBefore;
+      await owner.leadops.saveCallQaSettings({ ...settings, instructions: settings.instructions ?? "" } as never).catch(() => undefined);
+      if (roleBefore) await db.update(membershipsTable).set({ role: roleBefore }).where(and(eq(membershipsTable.userId, qcUserId), eq(membershipsTable.tenantId, tenantId)));
+      if (callIds.length) await db.delete(callListens).where(inArray(callListens.callId, callIds));
     }
   }, 180000);
 });

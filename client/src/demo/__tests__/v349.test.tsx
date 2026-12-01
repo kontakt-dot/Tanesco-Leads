@@ -144,7 +144,7 @@ describe("Version 349", () => {
 
     const root = await open("page=Leads"); const list = root.querySelector('.lo-hints[aria-label="Was jetzt zu tun ist"]')!; expect(list).toBeTruthy();
     expect(texts(root, ".lo-hint p")).toEqual(now.hints.slice(0, 2).map((hint) => hintText(hint).text)); // höchstens zwei auf einmal
-    expect(texts(root, ".lo-hint p")[0]).toBe(`${blocked.leads} freigegebene Leads können nicht raus: Für „${blocked.categories[0]}“ ist keine Lieferkette eingeschaltet.`); expect(texts(root, ".lo-hint p")[1]).toBe(`Bei ${now.hints[1].leads} Leads hakt die Auslieferung.`);
+    expect(texts(root, ".lo-hint p")[0]).toBe(`${blocked.leads} freigegebene Leads können nicht raus: Für „${blocked.categories[0]}“ gibt es keine aktive Bestellung.`); expect(texts(root, ".lo-hint p")[1]).toBe(`Bei ${now.hints[1].leads} Leads hakt die Auslieferung.`);
     expect(hintItems(root).map((item) => texts(item, ".lo-hint-actions button, .lo-hint-actions a").filter(Boolean))).toEqual([["Diese Leads zeigen", "Bestellung öffnen"], ["API-Fehler ansehen"]]); // seit v396 „Bestellung“
     expect(hintItems(root).map((item) => item.querySelector(".lo-hint-go")!.getAttribute("href"))).toEqual(["/?page=Bestellungen", "/?page=API-Fehler"]); // seit v386: Lieferketten entstehen aus den Bestellungen
     // „Diese Leads zeigen“: freigegeben und nur diese Kategorie

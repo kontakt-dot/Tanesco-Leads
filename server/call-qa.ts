@@ -30,7 +30,7 @@ import { readPath } from "./outbound-templates";
 import { describeShape, fieldNames, looseItems, looseStrings, readAnswers, readCriteriaScores } from "./llm-shape";
 
 export type Criterion = { key: string; label: string; weight: number; description: string };
-import { callQaCampaigns, categoryFieldMappings, categoryFields, leadDeliveries, suppliers } from "../drizzle/schema";
+import { callQaCampaigns, categoryFieldMappings, categoryFields, leadDeliveries, orderOperationalConfigs, orders, suppliers } from "../drizzle/schema";
 import { dialerFieldMatches, type LeadFieldDef } from "../shared/lead-fields";
 import { CALL_QA_PRESETS, presetByKey } from "../shared/call-qa-presets";
 import { callPeriodRange, type CallPeriod } from "../shared/call-period";
@@ -1021,7 +1021,7 @@ export async function processCall(db: Db, callId: number, options: { fetchImpl?:
   }
 }
 
-async function applyDecision(db: Db, config: CallQaConfig, callId: number, lead: typeof leads.$inferSelect, decision: "freigegeben" | "pruefen" | "zurueckgewiesen", evaluation: Pick<Evaluation, "score" | "verdict" | "summary" | "unscored">, actorUserId: number | null) {
+async function applyDecision(db: Db, config: CallQaConfig, callId: number, lead: typeof leads.$inferSelect, decision: "freigegeben" | "pruefen" | "zurueckgewiesen", evaluation: Pick<Evaluation, "score" | "verdict" | "summary" | "unscored">, actorUserId: number | null, options: { /** v419: die Regeln erst später starten (die Felder aus dem Gespräch fehlen noch) */ deferRules?: boolean } = {}): Promise<{ rulesDue: boolean }> {
   const label = `Gesprächsbewertung ${scoreText(evaluation)} (${evaluation.verdict.replace("_", " ")})`;
   const current = (await db.select().from(leads).where(eq(leads.id, lead.id)).limit(1))[0] ?? lead;
   let nextStatus = current.status;
@@ -1035,20 +1035,25 @@ async function applyDecision(db: Db, config: CallQaConfig, callId: number, lead:
   await db.insert(leadStatusEvents).values({ tenantId: config.tenantId, leadId: lead.id, previousStatus: current.status, nextStatus, actorUserId, note: `${label}: ${decision === "freigegeben" ? "freigegeben" : decision === "pruefen" ? "zur Prüfung" : "zurückgewiesen"}${agentNote}${evaluation.summary ? ` – ${evaluation.summary.slice(0, 200)}` : ""}` });
   // Freigabe = Opt-in-Nachweis: die Einwilligungsstelle aus der Abschrift herausgesucht (sofern es noch keine gültige für den Fachbetrieb gibt)
   if (decision === "freigegeben") { try { const { optInFromCallRecord } = await import("./opt-in"); await optInFromCallRecord(db, config.tenantId, callId, actorUserId); } catch (error) { console.error("[Opt-in] aus Gesprächsfreigabe nicht angelegt:", error instanceof Error ? error.message : error); } }
-  if (decision === "freigegeben" && config.autoDeliver && nextStatus !== current.status) await triggerLeadAutomations(db, { tenantId: config.tenantId, actorUserId, leadId: lead.id, triggerType: "status_geändert" });
+  const rulesDue = decision === "freigegeben" && config.autoDeliver && nextStatus !== current.status;
+  if (rulesDue && !options.deferRules) await triggerLeadAutomations(db, { tenantId: config.tenantId, actorUserId, leadId: lead.id, triggerType: "status_geändert" });
+  return { rulesDue: rulesDue && Boolean(options.deferRules) };
 }
 
 /* ------------------------------------------------------------------ Grünes Gespräch → Lead, auch ohne Kontakt vom Dialer */
 
 /** Felder der Lead-Kategorie und fehlende Kontaktangaben aus dem Gespräch in den Lead schreiben. Ein Fehler (oder eine zu langsame KI) hält die Freigabe nie auf – das Nachholen im Hintergrund versucht es wieder. */
-async function fillApprovedLead(db: Db, tenantId: number, leadId: number, callId: number, actorUserId: number | null, limitMs = 0): Promise<void> {
-  try {
-    const { fillLeadFromCall } = await import("./lead-from-call");
-    const work = fillLeadFromCall(db, tenantId, leadId, { callId, actorUserId }).then(() => undefined);
-    if (!limitMs) return await work;
-    work.catch(() => undefined); // läuft nach der Zeitgrenze zu Ende, ohne die Freigabe aufzuhalten
-    await Promise.race([work, new Promise<void>((resolve) => setTimeout(resolve, limitMs))]);
-  } catch (error) { console.error("[Gespräche] Felder aus dem Gespräch nicht übernommen:", error instanceof Error ? error.message : error); }
+/**
+ * v419: Sagt, ob die Felder rechtzeitig drin sind (`done`) – sonst läuft `work` im Hintergrund zu Ende. Dann warten Regeln und Auslieferung
+ * darauf (reviewCall): Bis v418 ging der Lead nach 12 Sekunden auch ohne die Angaben aus dem Gespräch raus – Wattfox lehnte ihn dann ab
+ * („Für Wattfox fehlt: Straße – nicht gesendet“), und niemand schickte ihn noch einmal.
+ */
+async function fillApprovedLead(db: Db, tenantId: number, leadId: number, callId: number, actorUserId: number | null, limitMs = 0): Promise<{ done: boolean; work: Promise<void> }> {
+  const work = import("./lead-from-call").then(({ fillLeadFromCall }) => fillLeadFromCall(db, tenantId, leadId, { callId, actorUserId })).then(() => undefined)
+    .catch((error) => { console.error("[Gespräche] Felder aus dem Gespräch nicht übernommen:", error instanceof Error ? error.message : error); });
+  if (!limitMs) { await work; return { done: true, work }; }
+  const done = await Promise.race([work.then(() => true), new Promise<boolean>((resolve) => setTimeout(() => resolve(false), limitMs))]);
+  return { done, work };
 }
 /**
  * v416 (Wunsch vom 01.12.: „Ich will, dass er der Bestellung zugeordnet wird“): Nach „Freigeben & verkaufen“ geht der Lead gleich an die
@@ -1066,11 +1071,44 @@ export async function deliverAfterApproval(db: Db, tenantId: number, leadId: num
   if (tried) return "übersprungen";
   try {
     const result = await deliverLeadNow(db, { tenantId, actorUserId, lead });
-    return result.result === "abgelehnt" ? "abgelehnt" : "ausgeliefert";
+    if (result.result !== "abgelehnt") return "ausgeliefert";
+    await queueForOrder(db, tenantId, leadId, result.orderId ?? null, actorUserId);
+    return "abgelehnt";
   } catch (error) {
     await db.insert(leadStatusEvents).values({ tenantId, leadId, previousStatus: lead.status, nextStatus: lead.status, actorUserId, note: `Auslieferung nach der Freigabe nicht möglich: ${error instanceof Error ? error.message : "unbekannt"}`.slice(0, 900) });
+    await queueForOrder(db, tenantId, leadId, null, actorUserId);
     return "abgelehnt";
   }
+}
+
+/** v419: So oft und so schnell versucht es der Zeitplaner wieder (Text im Lead-Log). */
+export const QUEUED_FOR_ORDER_NOTE = "versucht es von selbst wieder";
+/**
+ * v419 (Live-Start, Wunsch vom 01.12.: „Das muss einfach sitzen“): Ging ein freigegebener Lead gerade nicht raus – Schnittstelle gestört,
+ * heute kein Liefertag, Bestellung noch nicht gestartet, Angaben noch unvollständig –, merkt er sich die Bestellung. Der Zeitplaner
+ * (alle 15 Minuten) liefert ihn dann von selbst, sobald es geht; nach einer Absage frühestens nach 30 Minuten, höchstens 3 Versuche, dann „Hängend“.
+ * Bis v418 blieb so ein Lead liegen, bis ihn jemand von Hand auslieferte. Nicht bei einer Dublette und nicht, wenn die Bestellung unklar ist
+ * (mehrere passende) – dann steht er wie bisher unter „API-Fehler“ bzw. im Hinweis über den Leads.
+ */
+export async function queueForOrder(db: Db, tenantId: number, leadId: number, triedOrderId: number | null, actorUserId: number | null): Promise<{ orderNumber: string } | null> {
+  const lead = (await db.select().from(leads).where(and(eq(leads.id, leadId), eq(leads.tenantId, tenantId))).limit(1))[0];
+  if (!lead || lead.kind !== "verkauf" || !["genehmigt", "vorab_abgelehnt"].includes(lead.status)) return null;
+  const meta = lead.metadata && typeof lead.metadata === "object" && !Array.isArray(lead.metadata) ? lead.metadata as Record<string, unknown> : {};
+  if (meta.assignedOrderId) return null;
+  const rows = await db.select({ id: orders.id, orderNumber: orders.orderNumber, status: orders.status, categoryId: orders.categoryId, categoryIds: orderOperationalConfigs.categoryIds, buyerUserId: orderOperationalConfigs.buyerUserId, active: orderOperationalConfigs.active })
+    .from(orders).innerJoin(orderOperationalConfigs, eq(orderOperationalConfigs.orderId, orders.id)).where(and(eq(orders.tenantId, tenantId), inArray(orders.status, ["offen", "aktiv"])));
+  const fits = (row: (typeof rows)[number]) => row.active !== false && (row.categoryId === lead.categoryId || (Array.isArray(row.categoryIds) ? (row.categoryIds as unknown[]).map(Number) : []).includes(lead.categoryId));
+  let order = triedOrderId ? rows.find((row) => row.id === triedOrderId && fits(row)) ?? null : null;
+  if (!order) {
+    const { leadCampaignRules } = await import("./lead-pipeline"); const { campaignDeliverySkip } = await import("../shared/dialer-campaign");
+    const rules = await leadCampaignRules(db, tenantId, lead.id);
+    const candidates = rows.filter((row) => fits(row) && !campaignDeliverySkip(rules, row.buyerUserId));
+    order = candidates.length === 1 ? candidates[0] : null;
+  }
+  if (!order) return null;
+  await db.update(leads).set({ metadata: { ...meta, assignedOrderId: order.id, assignedOrderNumber: order.orderNumber } }).where(eq(leads.id, lead.id));
+  await db.insert(leadStatusEvents).values({ tenantId, leadId: lead.id, previousStatus: lead.status, nextStatus: lead.status, actorUserId, note: `Wartet auf Bestellung ${order.orderNumber}: Die Software ${QUEUED_FOR_ORDER_NOTE} – alle 15 Minuten, sobald die Bestellung den Lead nehmen kann (nach einer Absage frühestens nach 30 Minuten, höchstens 3 Versuche).` });
+  return { orderNumber: order.orderNumber };
 }
 /** Neuer Lead aus einem Gespräch: Die Regeln („Lead erstellt“, „Status geändert“) laufen erst jetzt – nachdem die Felder aus dem Gespräch drin sind. */
 async function runNewLeadAutomations(db: Db, tenantId: number, leadId: number, actorUserId: number | null): Promise<void> {
@@ -1173,12 +1211,22 @@ export async function reviewCall(db: Db, tenantId: number, userId: number, input
   }
   if (!lead && !call.rawContactId && input.decision === "freigegeben") lead = await leadFromApprovedCall(db, config, call.id, { actorUserId: userId, note: `Manuelle Freigabe${input.note ? `: ${input.note}` : ""}`, out: fresh });
   if (lead) {
-    // Freigabe von Hand: Felder aus dem Gespräch übernehmen (höchstens 12 Sekunden warten – sonst holt der Hintergrund es nach), dann erst weiterleiten
-    if (input.decision === "freigegeben") await fillApprovedLead(db, tenantId, lead.id, call.id, userId, 12_000);
-    const decidedAt = new Date();
-    await applyDecision(db, config, call.id, lead, input.decision, { score: call.score ?? 0, unscored: call.score === null, verdict: call.verdict ?? "unklar", summary: input.note ?? call.summary ?? "" }, userId);
-    if (fresh.created && config.autoDeliver) await runNewLeadAutomations(db, tenantId, lead.id, userId);
-    if (input.decision === "freigegeben" && config.autoDeliver) await deliverAfterApproval(db, tenantId, lead.id, userId, decidedAt);
+    // Freigabe von Hand: Felder aus dem Gespräch übernehmen (höchstens 12 Sekunden warten), dann erst weiterleiten.
+    // v419: Sind sie nach 12 Sekunden noch nicht drin, gilt die Freigabe sofort – Regeln und Auslieferung warten aber, bis die Felder da sind
+    // (vorher ging der Lead ohne sie raus und wurde abgelehnt, z. B. „Für Wattfox fehlt: Straße“).
+    const fill = input.decision === "freigegeben" ? await fillApprovedLead(db, tenantId, lead.id, call.id, userId, 12_000) : null;
+    const waitForFields = Boolean(fill && !fill.done && config.autoDeliver);
+    const decidedAt = new Date(); const target = lead;
+    const { rulesDue } = await applyDecision(db, config, call.id, target, input.decision, { score: call.score ?? 0, unscored: call.score === null, verdict: call.verdict ?? "unklar", summary: input.note ?? call.summary ?? "" }, userId, { deferRules: waitForFields });
+    const forward = async () => {
+      if (rulesDue) await triggerLeadAutomations(db, { tenantId, actorUserId: userId, leadId: target.id, triggerType: "status_geändert" });
+      if (fresh.created && config.autoDeliver) await runNewLeadAutomations(db, tenantId, target.id, userId);
+      if (input.decision === "freigegeben" && config.autoDeliver) await deliverAfterApproval(db, tenantId, target.id, userId, decidedAt);
+    };
+    if (waitForFields) {
+      await db.insert(leadStatusEvents).values({ tenantId, leadId: target.id, previousStatus: "genehmigt", nextStatus: "genehmigt", actorUserId: userId, note: "Auslieferung wartet: Die Angaben aus dem Gespräch werden noch übernommen – danach geht der Lead von selbst an die passende Bestellung." });
+      void fill!.work.then(forward).catch((error) => console.error("[Gespräche] Weiterleiten nach der Freigabe:", error instanceof Error ? error.message : error));
+    } else await forward();
   }
   // Vorschlag der KI und ob die Entscheidung von Hand dazu passt (für die Rückmeldung in der Einarbeitung)
   const aiDecision = (call.aiDecision ?? null) as typeof input.decision | null;

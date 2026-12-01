@@ -3,6 +3,7 @@ import { leadUrl, openInApp } from "@/lib/navigate";
 import CallAiChip from "@/components/CallAiChip";
 import CallRecheckNotice from "@/components/CallRecheckNotice";
 import DialerIntake from "@/components/DialerIntake";
+import LiveReadiness from "@/components/LiveReadiness";
 import { Badge } from "@/components/ui/badge";
 import { SCOPE_LABEL } from "../../../shared/call-qualification";
 import OptInPanel, { OptInBadge } from "@/components/OptInPanel";
@@ -315,7 +316,7 @@ function CampaignBuyer({ campaign, buyerUserId, dialerNames, ready, onChanged }:
         {buyerUserId && !current ? <option value={buyerUserId}>Käufer {buyerUserId}</option> : null}
       </select>
     </label>
-    <p className="mt-1 text-xs text-slate-500">{buyerUserId ? `Nur ${current?.company ?? "dieser Käufer"} bekommt Leads aus „${campaign}“ – andere Käufer nicht, auch wenn ihre Bestellung oder Lieferkette passt. Leads aus anderen Kampagnen bekommt ${current?.company ?? "er"} nicht.` : "Leads aus dieser Kampagne gehen an jeden Käufer, dessen Bestellung oder Lieferkette passt – außer an Käufer, die fest zu einer anderen Kampagne gehören."}{dialerNames.length ? ` Im Dialer: ${dialerNames.map((name) => `„${name}“`).join(", ")}.` : ""}</p>
+    <p className="mt-1 text-xs text-slate-500">{buyerUserId ? `Nur ${current?.company ?? "dieser Käufer"} bekommt Leads aus „${campaign}“ – andere Käufer nicht, auch wenn ihre Bestellung passt. Leads aus anderen Kampagnen bekommt ${current?.company ?? "er"} nicht.` : "Leads aus dieser Kampagne gehen an jeden Käufer, dessen Bestellung oder Lieferkette passt – außer an Käufer, die fest zu einer anderen Kampagne gehören."}{dialerNames.length ? ` Im Dialer: ${dialerNames.map((name) => `„${name}“`).join(", ")}.` : ""}</p>
   </div>;
 }
 
@@ -621,7 +622,7 @@ function CallDetail({ callId, onBack, onOpenCall }: { callId: number; onBack: ()
       </div>}
     </section>
     <section className="surface-panel operations-panel gq-panel gq-decide" aria-label="Entscheidung">
-      <div className="gq-panel-head"><div><h2>Entscheidung</h2><p>{data.autoDeliver ? "Freigeben setzt den Lead auf „genehmigt“, gibt ihn gleich an die passende Bestellung (über ihre Lieferkette) und legt den Opt-in-Nachweis aus der Einwilligungsstelle der Abschrift an." : "Freigeben setzt den Lead auf „genehmigt“ und legt den Opt-in-Nachweis aus der Einwilligungsstelle der Abschrift an. Weitergeleitet wird nichts – Leads werden gerade nur empfangen."} Zurückweisen markiert ihn als fehlerhaft.</p></div>
+      <div className="gq-panel-head"><div><h2>Entscheidung</h2><p>{data.autoDeliver ? "Freigeben setzt den Lead auf „Freigegeben“, gibt ihn gleich an die passende Bestellung und legt den Opt-in-Nachweis aus der Einwilligungsstelle der Abschrift an. Klappt die Übergabe gerade nicht, versucht es die Software von selbst wieder." : "Freigeben setzt den Lead auf „Freigegeben“ und legt den Opt-in-Nachweis aus der Einwilligungsstelle der Abschrift an. Weitergeleitet wird nichts – Leads werden gerade nur empfangen."} Zurückweisen markiert ihn als fehlerhaft.</p></div>
         <p className="gq-lead-line">{data.rawContact && !data.leadPublicId && <span className="gq-raw">Rohdaten-Kontakt {data.rawContact.name} ({data.rawContact.status}) – wird bei Freigabe zum Lead.</span>}{data.leadPublicId ? <><span>Lead</span><span className="gq-lead-id">{data.leadPublicId}</span><b>{data.leadName}</b><span className="gq-chip">{data.leadStatus}</span><button type="button" className="gq-link" title={`Lead ${data.leadPublicId} auf der Lead-Seite öffnen`} onClick={() => openInApp(leadUrl(data.leadPublicId!))}>Lead öffnen</button></> : <span>Noch keinem Lead zugeordnet</span>}</p></div>
       {(training || locked) && <div className={`tr-advice ${locked ? "is-locked" : ""}`}>
         <span className="tr-advice-icon" aria-hidden="true"><Headphones /></span>
@@ -795,6 +796,7 @@ function SettingsForm({ data, onDone, tab, onTab, onOpenCall }: { data: Settings
       {tab === "alias" && <AgentAliasSettings />}
       {tab === "anbindung" && <section className="surface-panel operations-panel gs-card" aria-labelledby="gs-h">
         <header className="gs-head"><div><h2 id="gs-h">Anbindung an den Dialer</h2><p>Der Dialer meldet jedes beendete Gespräch an deine Adresse. Den Rest erledigt die Software von selbst.</p></div><Switch checked={form.enabled} onChange={(value) => patch({ enabled: value })} label="Gesprächsbewertung" hint={enabledHint} /></header>
+        <LiveReadiness />
         <DialerIntake />
         <ol className="gs-flow" aria-label="So läuft ein Gespräch durch">
           <li className={form.enabled ? "is-ok" : "is-off"}><span className="gs-flow-icon"><PhoneIncoming aria-hidden="true" /></span><b>Der Dialer meldet das Gespräch</b><small>{form.enabled ? "Die Adresse nimmt Gespräche an." : "Ausgeschaltet – es wird nichts angenommen."}</small></li>
@@ -807,7 +809,7 @@ function SettingsForm({ data, onDone, tab, onTab, onOpenCall }: { data: Settings
           <div className="gs-address-row"><code title={data.webhookUrl}><span>POST</span><em>{data.webhookUrl}</em></code><button type="button" className="gs-btn" onClick={() => copy(data.webhookUrl)}><Copy aria-hidden="true" />Kopieren</button></div>
           <div className="gs-address-more"><button type="button" className="gs-textbtn" title="Fertige Anleitung mit dieser Adresse, den Feldnamen und Beispielen – zum Einfügen in eine E-Mail an den Entwickler des Dialers (ohne Produktname)" onClick={() => copy(dialerGuideText({ webhookUrl: data.webhookUrl, fieldMapping: form.fieldMapping, consentRequired: form.consentRequired, recordingAuthHeader: Boolean(form.recordingAuthHeader) }))}>Anleitung für den Dialer-Entwickler kopieren</button><button type="button" className="gs-textbtn" onClick={async () => { if (await confirmAction("Neue Adresse erzeugen? Die alte wird ungültig.")) rotate.mutate(); }}>Neue Adresse erzeugen</button></div>
         </div>
-        <div className="gs-box gs-deliver"><div className="gs-deliver-head"><h3>Freigegebene Leads</h3><p>{form.autoDeliver ? "Was die Bewertung freigibt, läuft sofort über deine Regeln zu den Käufern." : "Die Leads kommen an und bleiben unter „Leads“ liegen, bis du sie selbst weitergibst."}</p></div>
+        <div className="gs-box gs-deliver"><div className="gs-deliver-head"><h3>Freigegebene Leads</h3><p>{form.autoDeliver ? "Was freigegeben wird – von der KI oder von Hand –, geht gleich an die passende Bestellung. Klappt es gerade nicht, versucht es die Software von selbst wieder." : "Die Leads kommen an und bleiben unter „Leads“ liegen, bis du sie selbst weitergibst."}</p></div>
           <div className="gs-modes" role="radiogroup" aria-label="Was passiert mit freigegebenen Leads?">
             <button type="button" role="radio" aria-checked={!form.autoDeliver} className={`gs-mode ${form.autoDeliver ? "" : "is-on"}`} onClick={() => patch({ autoDeliver: false })}><Inbox aria-hidden="true" /><span><b>Nur empfangen</b><small>Nichts wird weitergeleitet.</small></span></button>
             <button type="button" role="radio" aria-checked={form.autoDeliver} className={`gs-mode ${form.autoDeliver ? "is-on" : ""}`} onClick={() => patch({ autoDeliver: true })}><Send aria-hidden="true" /><span><b>Sofort ausliefern</b><small>Gleich an die passende Bestellung.</small></span></button>

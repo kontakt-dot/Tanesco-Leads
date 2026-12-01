@@ -88,9 +88,9 @@ describe("Version 416 – Freigeben & verkaufen geht gleich an die Bestellung", 
     const qa = read("./call-qa.ts");
     expect(qa).toContain("export async function deliverAfterApproval(db: Db, tenantId: number, leadId: number, actorUserId: number | null, since: Date)");
     expect(qa).toContain('if (!lead || lead.kind !== "verkauf" || lead.status !== "genehmigt") return "übersprungen";');
-    expect(qa).toContain('if (input.decision === "freigegeben" && config.autoDeliver) await deliverAfterApproval(db, tenantId, lead.id, userId, decidedAt);');
+    expect(qa).toContain('if (input.decision === "freigegeben" && config.autoDeliver) await deliverAfterApproval(db, tenantId, target.id, userId, decidedAt);'); // v419: nach den Feldern aus dem Gespräch (forward)
     expect(qa).toContain('if (decision === "freigegeben" && config.autoDeliver) await deliverAfterApproval(db, call.tenantId, target.id, null, decidedAt);');
-    expect(read("../client/src/components/CallQaWorkspace.tsx")).toContain("Freigeben setzt den Lead auf „genehmigt“, gibt ihn gleich an die passende Bestellung (über ihre Lieferkette)");
+    expect(read("../client/src/components/CallQaWorkspace.tsx")).toContain("Freigeben setzt den Lead auf „Freigegeben“, gibt ihn gleich an die passende Bestellung und legt"); // v419: ohne „Lieferkette“
   });
 });
 

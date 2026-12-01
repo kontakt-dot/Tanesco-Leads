@@ -972,7 +972,7 @@ describe("Gespräche – Dialer & Bewertung: Abschnitte mit Stand, ein Abschnitt
   it("Anbindung: freigegebene Leads nur empfangen oder sofort ausliefern – die Wahl wird gespeichert und steht im Gespräch", async () => {
     const root = await open(); expect(config().autoDeliver).toBe(true);
     const modes = () => Array.from(root.querySelectorAll<HTMLButtonElement>(".gs-deliver .gs-mode")); expect(modes().map((node) => node.querySelector("b")?.textContent)).toEqual(["Nur empfangen", "Sofort ausliefern"]);
-    expect(modes().map((node) => node.getAttribute("aria-checked"))).toEqual(["false", "true"]); expect(root.querySelector(".gs-deliver-head p")!.textContent).toContain("zu den Käufern");
+    expect(modes().map((node) => node.getAttribute("aria-checked"))).toEqual(["false", "true"]); expect(root.querySelector(".gs-deliver-head p")!.textContent).toContain("geht gleich an die passende Bestellung"); // v419: „Klappt es gerade nicht, versucht es die Software von selbst wieder.“
     await click(modes()[0]);
     expect(modes().map((node) => node.className.includes("is-on"))).toEqual([true, false]); expect(modes().map((node) => node.getAttribute("aria-checked"))).toEqual(["true", "false"]);
     expect(root.querySelector(".gs-deliver-head p")!.textContent).toContain("bleiben unter „Leads“ liegen");
