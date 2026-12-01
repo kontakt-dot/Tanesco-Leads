@@ -30,7 +30,7 @@ describe("Dublette beim Käufer", () => {
   it("markiert den Lead, zählt im Reiter „Dubletten“, zeigt es an der Zeile – direkt gesendet und über die Lieferkette", () => {
     expect(partnerDuplicateOf({ partnerDuplicate: { buyerName: "Beispiel GmbH", at: "x", status: 409, message: "" } })?.buyerName).toBe("Beispiel GmbH"); expect(partnerDuplicateOf({})).toBeNull();
     expect(read("./direct-delivery.ts")).toContain("Der Lead steht jetzt unter „Dubletten“."); expect(read("./lead-pipeline.ts")).toContain("isPartnerDuplicate(outcome.responseStatus");
-    expect(read("./routers.ts")).toContain("if (partnerDuplicateOf(row.metadata) || row.status === \"dublette\") duplicateIds.add(row.id)"); expect(read("../client/src/components/LeadTable.tsx")).toContain('<b>Dublette</b><span className="lt-dup-who">· {shortBuyerName(duplicate.buyerName)}</span>'); // v415: klein unter dem Status
+    expect(read("./routers.ts")).toContain("if (partnerDuplicateOf(row.metadata) || row.status === \"dublette\") duplicateIds.add(row.id)"); expect(read("../client/src/components/LeadTable.tsx")).not.toContain("lt-dup"); // v417: unter dem Status steht nichts mehr – die Dubletten stehen im Reiter „Dubletten“ und im Lead-Log
     expect(read("./delivery-scheduler.ts")).toContain("markPastPartnerDuplicates(db)");
   });
 });

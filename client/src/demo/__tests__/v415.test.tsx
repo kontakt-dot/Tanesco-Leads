@@ -26,24 +26,23 @@ describe("Version 415 – Dubletten-Meldung in der Leads-Tabelle", () => {
   beforeEach(() => { cleanup(); resetStore(); vi.spyOn(console, "error").mockImplementation(() => {}); });
   afterEach(() => { cleanup(); vi.restoreAllMocks(); resetStore(); });
 
-  it("steht klein unter dem Status – kein zweites Etikett daneben; der Tooltip zeigt die Antwort lesbar", async () => {
+  // v417 (Wunsch vom 01.12.): unter dem Status steht gar nichts mehr – nur das Etikett „Freigegeben“, „Dublette“ …
+  it("nur das Status-Etikett – kein zweites Etikett daneben, keine Zeile darunter", async () => {
     const lead = table("leads").find((row) => row.status === "genehmigt" && row.kind !== "vertrieb")!; expect(lead).toBeTruthy();
     lead.metadata = { ...(lead.metadata ?? {}), partnerDuplicate: { buyerName: "Nordlicht Energie", at: new Date().toISOString(), status: 400, message: '{"status":"error","error":"4032: Sorry, we already know this lead"}' } };
     window.history.replaceState(null, "", "/?page=Leads"); const root = mount().container; await until(() => root.querySelectorAll(".lt-row[data-lead]").length > 0);
     await type(root.querySelector(".lt-search input"), String(lead.publicId));
     await until(() => Boolean(root.querySelector(`.lt-row[data-lead="${lead.publicId}"]`)) && root.querySelectorAll(".lt-row[data-lead]").length === 1);
     const row = root.querySelector<HTMLElement>(`.lt-row[data-lead="${lead.publicId}"]`)!; expect(row).toBeTruthy();
-    const stack = row.querySelector<HTMLElement>(".lt-status-stack"); expect(stack).toBeTruthy();
-    expect(clean(stack!.querySelector(".lt-pill-status")?.textContent)).toBe("Freigegeben");
-    const note = stack!.querySelector<HTMLElement>(".lt-dup")!; expect(note).toBeTruthy();
-    expect(clean(note.querySelector("b")?.textContent)).toBe("Dublette"); expect(clean(note.querySelector(".lt-dup-who")?.textContent)).toBe("· Nordlicht Energie");
-    expect(note.getAttribute("title")).toBe("Nordlicht Energie kennt den Kontakt schon (Antwort: 4032: Sorry, we already know this lead). Der Lead ist frei für andere Käufer.");
+    const cell = row.querySelector<HTMLElement>(".lt-c.lt-status")!; expect(cell).toBeTruthy();
+    expect(clean(cell.textContent)).toBe("Freigegeben"); expect(clean(cell.querySelector(".lt-pill-status")?.textContent)).toBe("Freigegeben");
+    expect(cell.querySelector(".lt-status-stack, .lt-dup")).toBeNull(); expect(cell.textContent).not.toContain("Nordlicht");
     expect(row.querySelector(".lt-pill-dup")).toBeNull(); // bis v414: Etikett neben dem Status
   }, 60_000);
 
   it("ohne Dublette bleibt der Status allein – ohne Hülle", async () => {
     window.history.replaceState(null, "", "/?page=Leads"); const root = mount().container; await until(() => root.querySelectorAll(".lt-row[data-lead]").length > 0);
     const plain = Array.from(root.querySelectorAll<HTMLElement>(".lt-row[data-lead]")).find((item) => { const lead = table("leads").find((candidate) => candidate.publicId === item.dataset.lead); return lead && !lead.metadata?.partnerDuplicate; })!;
-    expect(plain).toBeTruthy(); expect(plain.querySelector(".lt-pill-status")).toBeTruthy(); expect(plain.querySelector(".lt-status-stack")).toBeNull();
+    expect(plain).toBeTruthy(); expect(plain.querySelector(".lt-pill-status")).toBeTruthy(); expect(plain.querySelector(".lt-status-stack")).toBeNull(); expect(plain.querySelector(".lt-c.lt-status")?.children.length).toBe(1);
   }, 60_000);
 });

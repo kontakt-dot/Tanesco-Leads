@@ -25,6 +25,8 @@ export function buildLeadAuditLog(input: {
   statusRows: Array<{ id: number; occurredAt: Date; previousStatus: string | null; nextStatus: string; note: string | null }>;
   integrationRows: Array<DateStamped & IntegrationAuditEvent>;
   automationRows: Array<{ occurredAt: Date; result: string; summary: string; ruleName: string | null }>;
+  /** v417: „Woher Wattfox den Kunden kennt“ – gleich über der Dubletten-Antwort (siehe shared/duplicate-origin.ts) */
+  originNotes?: Array<{ at: Date; title: string; detail: string }>;
   /** v411: ohne Preise (Qualitätskontrolle) – bei der Auslieferung steht dann nur der Käufer */
   hideMoney?: boolean;
 }): AuditItem[] {
@@ -37,6 +39,7 @@ export function buildLeadAuditLog(input: {
     ...statusRows.map(statusItem),
     ...integrationRows.map((event, index) => ({ id: `integration-${index}`, occurredAt: event.occurredAt, type: "integration", ...formatIntegrationAuditEvent(event) })),
     ...automationRows.map((event, index) => ({ id: `automation-${index}`, occurredAt: event.occurredAt, type: "automatisierung", title: `Automatisierung ${event.result}`, detail: `${event.ruleName ?? "Regel"}: ${event.summary}`, tone: event.result === "ausgeführt" ? "gruen" : "orange" })),
+    ...(input.originNotes ?? []).map((note, index) => ({ id: `origin-${index}`, occurredAt: note.at, type: "integration", title: note.title, detail: note.detail, tone: "blau" })),
   ];
   return events.sort((first, second) => second.occurredAt.getTime() - first.occurredAt.getTime());
 }

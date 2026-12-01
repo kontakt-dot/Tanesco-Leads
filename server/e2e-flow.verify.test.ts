@@ -8526,4 +8526,50 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       S.v414 = false; S.v416 = false; forgetWattfoxRefusals(); await owner.leadops.updateTenantSettings({ incomingPrePing: false });
     }
   }, 180000);
+
+  it("v417. Lead-Log: Woher kennt Wattfox den Kunden? – von uns vorher gesendet (anderer Lead, Telefonnummer anders geschrieben) oder von woanders; auch nach dem Wechsel auf das andere Produkt; das Lead-Log speichert nichts", async () => {
+    const { WATTFOX, WATTFOX_TEMPLATE } = await import("../shared/wattfox");
+    const { forgetWattfoxRefusals } = await import("./outbound-endpoints");
+    const { deliverLeadToBuyer } = await import("./direct-delivery");
+    const stamp = Date.now().toString(36).slice(-6).toLowerCase(); const digits = String(Date.now()).slice(-6); const company = `Herkunft Probe ${stamp}`;
+    const created = await owner.leadops.createMember({ firstName: "Hanna", lastName: "Herkunft", company, email: `hanna-${stamp}@kunde.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
+    for (const categoryId of [S.wp.id, S.pv.id]) await owner.leadops.saveDeliveryEndpoint({ membershipId: created.membershipId, categoryId, enabled: true, method: "POST", url: WATTFOX.leadsUrl, sourceFilterMode: "alle", sourceSupplierIds: [], fieldFilters: [], headers: [], authEnabled: true, auth: { loginUrl: WATTFOX.loginUrl, credentials: [{ name: "user", value: "testfirma" }, { name: "pass", value: "geheim" }], tokenPath: WATTFOX.tokenPath, headerName: WATTFOX.tokenHeader, prefix: "", ttlMinutes: WATTFOX.tokenMinutes }, bodyTemplate: WATTFOX_TEMPLATE, omitAutoFields: true, rotate: false, valueMappings: [] });
+    const make = async (key: string, values: Record<string, unknown>) => {
+      const publicId = `H${key}${stamp}`.toUpperCase().slice(0, 16);
+      await db.insert(leads).values({ tenantId: S.tenantId, publicId, categoryId: S.wp.id, kind: "verkauf", firstName: "Hanno", lastName: `Herkunft${key}`, postcode: "79115", city: "Freiburg", country: "DE", status: "genehmigt", cost: "0.00", metadata: { anrede: "Herr", street: "Probeweg 7", installationszeitraum: "1-3 Monate", gebaeudetyp: "Ein-/Zweifamilienhaus", aktuelles_heizsystem: "Heizöl", beheizte_flaeche: "141-180 qm" }, ...values });
+      return (await db.select().from(leads).where(eq(leads.publicId, publicId)))[0];
+    };
+    const send = (lead: typeof leads.$inferSelect) => deliverLeadToBuyer(db, { tenantId: S.tenantId, actorUserId: ownerUserId, lead, buyerUserId: created.userId });
+    const originOf = async (publicId: string) => ((await owner.leadops.getLeadAuditLog({ publicId })) as Array<{ title: string; detail: string }>).find((item) => item.title === "Woher Wattfox den Kunden kennt") ?? null;
+    S.v414 = true; S.v416 = true; forgetWattfoxRefusals();
+    try {
+      // (a) Lead A geht an Wattfox (angenommen). Lead B ist derselbe Kunde (Nummer anders geschrieben) – Wattfox: „already know“
+      const first = await make("A", { email: `hanno.a.${stamp}@wf-e2e.example`, phone: `+49 761 9${digits}` });
+      expect((await send(first)).ok).toBe(true);
+      const second = await make("B", { email: `dublette.v417b.${stamp}@wf-e2e.example`, phone: `0761 9${digits}` });
+      expect((await send(second)).ok).toBe(false);
+      expect((await db.select().from(leads).where(eq(leads.id, second.id)))[0].status).toBe("dublette");
+      const fromUs = await originOf(second.publicId);
+      expect(fromUs?.detail).toMatch(new RegExp(`^Von uns ging dieser Kunde schon vorher an Wattfox: am \\d{2}\\.\\d{2}\\.\\d{4} um \\d{2}:\\d{2} mit Lead ${first.publicId} \\(gleiche Telefonnummer, angenommen\\)\\. Daher kennt Wattfox ihn\\.$`));
+      expect(await originOf(first.publicId)).toBeNull(); // angenommen – kein Hinweis
+
+      // (b) niemand bei uns hatte den Kunden: „von woanders“
+      const alone = await make("C", { email: `dublette.v417c.${stamp}@wf-e2e.example`, phone: `0761 8${digits}` });
+      expect((await send(alone)).ok).toBe(false);
+      expect((await originOf(alone.publicId))?.detail).toBe("Von uns hat Wattfox diesen Kunden vorher nicht bekommen – auch nicht über einen anderen Lead mit derselben E-Mail oder Telefonnummer. Wattfox kennt ihn also von woanders, zum Beispiel von einem anderen Anbieter oder aus einer eigenen Anfrage des Kunden.");
+
+      // (c) Wattfox kannte ihn nur für Photovoltaik – als Heizung angenommen: auch dann steht da, woher
+      const both = await make("D", { categoryId: S.pv.id, email: `pvbekannt.v417.${stamp}@wf-e2e.example`, phone: `0761 7${digits}`, metadata: { anrede: "Herr", street: "Probeweg 7", umsetzung: "1-3 Monate", hausart: "Einfamilienhaus", waermepumpe: "Ja", installationszeitraum: "1-3 Monate", aktuelles_heizsystem: "Heizöl" } });
+      expect((await send(both)).ok).toBe(true);
+      expect((await originOf(both.publicId))?.detail).toContain("Von uns hat Wattfox diesen Kunden vorher nicht bekommen");
+
+      // (d) nur Anzeige: das Lead-Log zu öffnen schreibt nichts und sendet nichts
+      const countNotes = async () => (await db.select().from(leadStatusEvents).where(eq(leadStatusEvents.leadId, second.id))).length;
+      const notesBefore = await countNotes(); const sentBefore = outbound.length;
+      await owner.leadops.getLeadAuditLog({ publicId: second.publicId });
+      expect(await countNotes()).toBe(notesBefore); expect(outbound.length).toBe(sentBefore);
+    } finally {
+      S.v414 = false; S.v416 = false; forgetWattfoxRefusals();
+    }
+  }, 180000);
 });

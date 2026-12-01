@@ -69,6 +69,7 @@ import { reorderCategoryFields } from "./category-field-ordering";
 import { offerStatusAfterApprovedClaim } from "./marketplace";
 import { formatIntegrationAuditEvent } from "./lead-audit-format";
 import { buildLeadAuditLog } from "./lead-audit-assembly";
+import { duplicateOriginForLead } from "./duplicate-origin";
 import { invokeLLM } from "./_core/llm";
 import { createHash } from "node:crypto";
 import { TRPCError } from "@trpc/server";
@@ -1554,12 +1555,14 @@ export const appRouter = router({
         db.select().from(leadDeliveries).where(and(eq(leadDeliveries.tenantId, tenant.id), eq(leadDeliveries.leadId, lead.id))),
         db.select().from(claims).where(and(eq(claims.tenantId, tenant.id), eq(claims.leadId, lead.id))),
         db.select({ eventType: claimEvents.eventType, previousStatus: claimEvents.previousStatus, nextStatus: claimEvents.nextStatus, note: claimEvents.note, occurredAt: claimEvents.occurredAt, claimId: claimEvents.claimId }).from(claimEvents).innerJoin(claims, eq(claimEvents.claimId, claims.id)).where(and(eq(claimEvents.tenantId, tenant.id), eq(claims.leadId, lead.id))),
-        db.select({ eventType: integrationEvents.eventType, occurredAt: integrationEvents.occurredAt, integrationName: partnerIntegrations.name, externalReference: integrationEvents.externalReference, responseStatus: integrationEvents.responseStatus, responseBody: integrationEvents.responseBody }).from(integrationEvents).leftJoin(partnerIntegrations, eq(integrationEvents.integrationId, partnerIntegrations.id)).where(and(eq(integrationEvents.tenantId, tenant.id), eq(integrationEvents.leadId, lead.id))),
+        db.select({ eventType: integrationEvents.eventType, occurredAt: integrationEvents.occurredAt, integrationName: partnerIntegrations.name, externalReference: integrationEvents.externalReference, responseStatus: integrationEvents.responseStatus, responseBody: integrationEvents.responseBody, endpointId: integrationEvents.endpointId }).from(integrationEvents).leftJoin(partnerIntegrations, eq(integrationEvents.integrationId, partnerIntegrations.id)).where(and(eq(integrationEvents.tenantId, tenant.id), eq(integrationEvents.leadId, lead.id))),
         db.select({ result: automationExecutionLogs.result, summary: automationExecutionLogs.summary, occurredAt: automationExecutionLogs.occurredAt, ruleName: automationRules.name }).from(automationExecutionLogs).leftJoin(automationRules, eq(automationExecutionLogs.ruleId, automationRules.id)).where(and(eq(automationExecutionLogs.tenantId, tenant.id), or(eq(automationExecutionLogs.sourceLeadId, lead.id), eq(automationExecutionLogs.createdLeadId, lead.id)))),
         db.select().from(leadStatusEvents).where(and(eq(leadStatusEvents.tenantId, tenant.id), eq(leadStatusEvents.leadId, lead.id))),
       ]);
       const categoryName = (await db.select({ name: leadCategories.name }).from(leadCategories).where(eq(leadCategories.id, lead.categoryId)).limit(1))[0]?.name ?? null;
-      return buildLeadAuditLog({ lead: { ...lead, categoryName }, deliveries, claimRows, claimEventRows, integrationRows, automationRows, statusRows, hideMoney: hidesMoney(tenant) });
+      // v417: Bei einer Dubletten-Antwort steht im Lead-Log, ob wir den Kunden vorher selbst an denselben Empfänger geschickt haben (nur intern – nennt andere Leads)
+      const originNotes = partnerScopeOf(tenant) ? [] : await duplicateOriginForLead(db, tenant.id, lead, integrationRows.map((row) => ({ ...row, leadId: lead.id })), statusRows).catch((error) => { console.error("[Lead-Log] Herkunft der Dublette:", error instanceof Error ? error.message : error); return []; });
+      return buildLeadAuditLog({ lead: { ...lead, categoryName }, deliveries, claimRows, claimEventRows, integrationRows, automationRows, statusRows, originNotes, hideMoney: hidesMoney(tenant) });
     }),
     listAutomationRules: leadopsProcedure.query(async ({ ctx }) => { const tenant = await requireTenant(ctx.user.id); const db = await getDb(); return db ? db.select().from(automationRules).where(eq(automationRules.tenantId, tenant.id)).orderBy(desc(automationRules.updatedAt)) : []; }),
     listAutomationExecutionLogs: leadopsProcedure.query(async ({ ctx }) => { const tenant = await requireTenant(ctx.user.id); const db = await getDb(); return db ? db.select({ id: automationExecutionLogs.id, ruleId: automationExecutionLogs.ruleId, sourceLeadId: automationExecutionLogs.sourceLeadId, createdLeadId: automationExecutionLogs.createdLeadId, result: automationExecutionLogs.result, summary: automationExecutionLogs.summary, occurredAt: automationExecutionLogs.occurredAt, ruleName: automationRules.name }).from(automationExecutionLogs).leftJoin(automationRules, eq(automationExecutionLogs.ruleId, automationRules.id)).where(eq(automationExecutionLogs.tenantId, tenant.id)).orderBy(desc(automationExecutionLogs.occurredAt)).limit(30) : []; }),

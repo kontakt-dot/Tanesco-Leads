@@ -28,7 +28,7 @@ describe("Version 416 – Status „Dublette“ und „PrePing abgelehnt“", ()
   beforeEach(() => { cleanup(); resetStore(); vi.spyOn(console, "error").mockImplementation(() => {}); });
   afterEach(() => { cleanup(); vi.restoreAllMocks(); resetStore(); });
 
-  it("Reiter „PrePing abgelehnt“ mit Zahl; „Dublette“ als Status, darunter bei wem", async () => {
+  it("Reiter „PrePing abgelehnt“ mit Zahl; „Dublette“ als Status (v417: ohne Zeile darunter)", async () => {
     const [dup, refused] = table("leads").filter((row) => row.status === "genehmigt" && row.kind !== "vertrieb").slice(0, 2);
     Object.assign(dup, { status: "dublette", metadata: { ...(dup.metadata ?? {}), partnerDuplicate: { buyerName: "Nordlicht Energie GmbH", at: new Date().toISOString(), status: 400, message: '{"error":"4032: Sorry, we already know this lead"}' } } });
     Object.assign(refused, { status: "vorab_abgelehnt" });
@@ -39,14 +39,13 @@ describe("Version 416 – Status „Dublette“ und „PrePing abgelehnt“", ()
     await until(() => root.querySelectorAll(".lt-row[data-lead]").length === 1);
     const only = root.querySelector<HTMLElement>(".lt-row[data-lead]")!; expect(only.dataset.lead).toBe(refused.publicId);
     expect(clean(only.querySelector(".lt-pill-status")?.textContent)).toBe("PrePing abgelehnt");
-    // Dublette: Status „Dublette“, darunter nur noch, bei wem (ohne Rechtsform)
+    // Dublette: nur das Etikett „Dublette“ – „bei <Käufer>“ darunter ist seit v417 weg
     await click(Array.from(root.querySelectorAll<HTMLButtonElement>(".lt-tabs button")).find((button) => clean(button.textContent).startsWith("Alle")), 600);
     await type(root.querySelector(".lt-search input"), String(dup.publicId));
     await until(() => root.querySelectorAll(".lt-row[data-lead]").length === 1 && Boolean(root.querySelector(`.lt-row[data-lead="${dup.publicId}"]`)));
     const row = root.querySelector<HTMLElement>(`.lt-row[data-lead="${dup.publicId}"]`)!;
     expect(clean(row.querySelector(".lt-pill-status")?.textContent)).toBe("Dublette");
-    expect(clean(row.querySelector(".lt-dup.is-who")?.textContent)).toBe("bei Nordlicht Energie");
-    expect(row.querySelector(".lt-dup b")).toBeNull(); // kein zweites „Dublette“ darunter
+    expect(clean(row.querySelector(".lt-c.lt-status")?.textContent)).toBe("Dublette"); expect(row.querySelector(".lt-dup")).toBeNull();
   }, 60_000);
 
   it("eine Reklamation mit Grund Dublette macht den Lead zur „Dublette“, eine andere zu „Reklamiert“", async () => {

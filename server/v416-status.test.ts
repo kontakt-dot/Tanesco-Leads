@@ -73,12 +73,13 @@ describe("Version 416 – wo der Status gesetzt wird", () => {
     expect(read("./delivery-scheduler.ts")).toContain("const { settleRefusedStatuses } = await import(\"./direct-delivery\");");
   });
 
-  it("Oberfläche: Reiter „PrePing abgelehnt“, Farbe, Dublette mit Käufer darunter", () => {
+  it("Oberfläche: Reiter „PrePing abgelehnt“, Farbe, Status-Etikett", () => {
     const leads = read("../client/src/components/LiveLeads.tsx");
     expect(leads).toContain('const labels = ["Alle", "Neu", "Freigegeben", "Zugewiesen", "Reklamiert", "Fehlerhaft", "Hängend", "Deaktiviert", "PrePing abgelehnt", "Dubletten"] as const;');
     expect(leads).toContain('"PrePing abgelehnt": "vorab_abgelehnt"');
     expect(read("../client/src/lib/colors.ts")).toContain('vorab_abgelehnt: { color: "#92400e", label: "PrePing abgelehnt" },');
-    expect(read("../client/src/components/LeadTable.tsx")).toContain('if (lead.status === "dublette") return <span className="lt-status-stack">{pill}<span className="lt-dup is-who" title={partnerDuplicateTitle(duplicate)}><span className="lt-dup-who">bei {shortBuyerName(duplicate.buyerName)}</span></span></span>;');
+    // v417: darunter steht nichts mehr („bei <Käufer>“ ist weg) – nur das Etikett
+    expect(read("../client/src/components/LeadTable.tsx")).toContain('if (key === "status") { const status = statusStyle(lead.status); return <span className="lt-pill-status" style={tint(status.color)}><i aria-hidden="true" />{status.label}</span>; }');
   });
 });
 

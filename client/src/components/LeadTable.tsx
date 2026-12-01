@@ -1,4 +1,3 @@
-import { partnerDuplicateOf, partnerDuplicateTitle, shortBuyerName } from "../../../shared/partner-duplicate";
 import React, { useEffect, useState } from "react";
 import { Eye, History, Inbox } from "lucide-react";
 import { currency } from "@/lib/leadOps";
@@ -51,15 +50,9 @@ export default function LeadTable({ rows, visible, wide, loading, selectedIds, a
     if (key === "category") return <span className="lt-cat is-colored" title={lead.categoryName} style={tint(lead.categoryColor)}>{lead.categoryEmoji && <span className="lt-cat-emoji" aria-hidden="true">{lead.categoryEmoji}</span>}<span className="lt-cat-name">{lead.categoryName}</span></span>;
     if (key === "email") return lead.email && lead.email !== DASH ? <a className="lt-link" href={`mailto:${lead.email}`} title={lead.email}>{lead.email}</a> : <span className="lt-none">{DASH}</span>;
     if (key === "phone") return lead.phone && lead.phone !== DASH ? <a className="lt-link lt-num" href={`tel:${lead.phone}`}>{lead.phone}</a> : <span className="lt-none">{DASH}</span>;
-    if (key === "status") {
-      const status = statusStyle(lead.status); const duplicate = partnerDuplicateOf((lead as { metadata?: unknown }).metadata);
-      const pill = <span className="lt-pill-status" style={tint(status.color)}><i aria-hidden="true" />{status.label}</span>;
-      if (!duplicate) return pill;
-      // v416: Steht der Lead schon auf „Dublette“, steht darunter nur noch, bei wem
-      if (lead.status === "dublette") return <span className="lt-status-stack">{pill}<span className="lt-dup is-who" title={partnerDuplicateTitle(duplicate)}><span className="lt-dup-who">bei {shortBuyerName(duplicate.buyerName)}</span></span></span>;
-      // v415: Die Dubletten-Meldung steht klein unter dem Status – bis v414 stand sie als zweites Etikett daneben und lief in die Spalte „Geliefert“
-      return <span className="lt-status-stack">{pill}<span className="lt-dup" title={partnerDuplicateTitle(duplicate)}><b>Dublette</b><span className="lt-dup-who">· {shortBuyerName(duplicate.buyerName)}</span></span></span>;
-    }
+    // v417 (Wunsch vom 01.12.): nur das Status-Etikett – darunter steht nichts mehr (bis v416 „bei <Käufer>“ unter „Dublette“ und
+    // „Dublette · <Käufer>“ unter anderen Status, z. B. „PrePing abgelehnt“). Bei wem und warum steht im Lead-Log.
+    if (key === "status") { const status = statusStyle(lead.status); return <span className="lt-pill-status" style={tint(status.color)}><i aria-hidden="true" />{status.label}</span>; }
     if (key === "supplier") return lead.supplier && lead.supplier !== DASH ? <span className="lt-text lt-soft" title={lead.supplier}>{lead.supplier}</span> : <span className="lt-none">{DASH}</span>;
     if (key === "delivered") {
       const arrival = lead.receivedAt ? arrivalLabel(lead.receivedAt, now) : null;
