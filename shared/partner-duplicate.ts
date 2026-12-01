@@ -8,6 +8,17 @@ export function isPartnerDuplicate(status: number | null | undefined, body: stri
   return status === 409 || PARTNER_DUPLICATE_PATTERN.test(body ?? "");
 }
 export type PartnerDuplicateMark = { buyerName: string; at: string; status: number | null; message: string };
+/** v415: Name des Käufers ohne Rechtsform – „Wattfox GmbH“ → „Wattfox“ (die Zeile unter dem Status ist schmal; der ganze Name steht im Tooltip) */
+export function shortBuyerName(name: string): string {
+  const short = name.trim().replace(/[\s,]+(gmbh\s*&\s*co\.?\s*kg|gmbh|ag|ug\s*\(haftungsbeschränkt\)|ug|gbr|e\.\s*k\.?|kg|ohg|ltd\.?|se|inc\.?|llc)\.?$/i, "").trim();
+  return short || name.trim();
+}
+/** v415: Tooltip der Dubletten-Zeile in der Leads-Tabelle – die Antwort des Käufers lesbar (aus „{"error":"4032: …"}“ wird „4032: …“) */
+export function partnerDuplicateTitle(mark: PartnerDuplicateMark): string {
+  let answer = mark.message.trim();
+  try { const parsed: unknown = JSON.parse(answer); if (parsed && typeof parsed === "object") { const value = parsed as Record<string, unknown>; const text = value.error ?? value.message ?? value.detail; if (typeof text === "string" && text.trim()) answer = text.trim(); } } catch { /* schon Text */ }
+  return `${mark.buyerName} kennt den Kontakt schon${answer ? ` (Antwort: ${answer})` : ""}. Der Lead ist frei für andere Käufer.`;
+}
 export function partnerDuplicateOf(metadata: unknown): PartnerDuplicateMark | null {
   const meta = metadata && typeof metadata === "object" && !Array.isArray(metadata) ? metadata as Record<string, unknown> : {};
   const mark = meta.partnerDuplicate; if (!mark || typeof mark !== "object" || Array.isArray(mark)) return null;

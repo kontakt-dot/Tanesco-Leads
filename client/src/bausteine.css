@@ -553,6 +553,7 @@ html:not(.dark) .live-leads-workspace .lt-pagesize .filter-select{border-color:v
   .lt-name{align-items:center;text-align:left;padding-left:0}
   .lt-row::before{top:12px;bottom:12px}
   .lt-row .lt-c[data-label] .lt-cat,.lt-row .lt-c[data-label] .lt-pill-status{flex:none}
+  .lt-row .lt-c[data-label] .lt-status-stack{flex:1 1 auto;flex-direction:row;flex-wrap:wrap;align-items:center;gap:4px 10px}
   .lt-c.lt-price{justify-content:flex-start}
   .lt-two{flex-direction:row;gap:8px;align-items:baseline}
   .lt-foot{grid-template-columns:minmax(0,1fr);justify-items:center;gap:10px;text-align:center}
@@ -3474,7 +3475,13 @@ html.dark .ie button.border:hover:not(:disabled){border-color:var(--lt-accent-st
 .it-intro{max-width:92ch;margin:5px 0 0;font-size:13px;line-height:1.5;color:var(--lt-muted)}
 
 /* ───────── Version 385: Dublette beim Käufer (Lead-Tabelle) ───────── */
-.lt-pill-dup { display: inline-flex; align-items: center; margin-left: 6px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap; color: var(--fx-warn, #92400e); background: var(--fx-warn-bg, #fef3c7); border: 1px solid var(--fx-warn-line, #fcd34d); }
+/* v415: „Dublette bei …“ klein unter dem Status – bis v414 ein zweites Etikett daneben, das in die Spalte „Geliefert“ lief.
+   „Dublette · Wattfox“ – der Name ohne Rechtsform; ist er zu lang, kürzt er sich (ganzer Text im Tooltip). Ohne Fläche dahinter, nur Text in Warnfarbe. */
+.lt-status-stack { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; max-width: 100%; }
+.lt-dup { display: flex; align-items: baseline; gap: 4px; min-width: 0; max-width: 100%; padding-left: 2px; color: #f5c451; font-size: 11px; line-height: 1.25; white-space: nowrap; cursor: help; }
+.lt-dup b { flex: none; font-weight: 700; }
+.lt-dup-who { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 500; opacity: .85; }
+html:not(.dark) .lt-dup { color: #b54708; }
 
 /* ───────── Version 387: Bestellübersicht als Liste oder Kacheln ─────────
    Über den Bestellungen ein Umschalter „Liste / Kacheln“ (wird je Browser gemerkt). Die Kacheln folgen den Karten der Benutzer:

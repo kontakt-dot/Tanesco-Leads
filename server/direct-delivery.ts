@@ -30,7 +30,10 @@ export async function deliverLeadToBuyer(db: Db, input: { tenantId: number; acto
   const buyerName = buyer.company ?? buyer.name ?? "Käufer";
   const fail = (message: string): DirectDeliveryResult => ({ publicId: lead.publicId, ok: false, buyerName, message, partnerReference: null, unitPrice: "0.00" });
   if (buyer.status !== "aktiv") return fail(`${buyerName} ist nicht aktiv.`);
-  if (!["neu", "genehmigt", "hängend"].includes(lead.status) && !input.allowRepeat) return fail(`Der Lead hat den Status „${lead.status === "zugewiesen" ? "Zugewiesen" : lead.status}“ und wird nicht gesendet.`);
+  // v415: „Käufer zuordnen“ setzt seit v414 „Zugewiesen“, ohne etwas zu senden – an genau diesen Käufer darf der Lead danach noch raus.
+  // Der Schutz vor doppelter Lieferung gleich darunter bleibt: Ging er schon an jemanden, wird er nicht noch einmal gesendet.
+  const assignedToThisBuyer = lead.status === "zugewiesen" && lead.assignedUserId === buyer.userId;
+  if (!["neu", "genehmigt", "hängend"].includes(lead.status) && !assignedToThisBuyer && !input.allowRepeat) return fail(lead.status === "zugewiesen" && lead.assignedUserId ? `Der Lead ist schon einem anderen Käufer zugeordnet („Zugewiesen“) und wird nicht an ${buyerName} gesendet.` : `Der Lead hat den Status „${lead.status === "zugewiesen" ? "Zugewiesen" : lead.status}“ und wird nicht gesendet.`);
   const previous = (await db.select().from(leadDeliveries).where(and(eq(leadDeliveries.tenantId, tenantId), eq(leadDeliveries.leadId, lead.id)))).find((row) => row.result === "angeboten" || row.result === "angenommen");
   if (previous && !input.allowRepeat) return fail(`Lead wurde bereits an ${previous.buyerName} ausgeliefert (${previous.occurredAt.toLocaleString("de-DE")}).`);
   const campaignSkip = campaignDeliverySkip(await leadCampaignRules(db, tenantId, lead.id), buyer.userId);
@@ -44,11 +47,18 @@ export async function deliverLeadToBuyer(db: Db, input: { tenantId: number; acto
   }
   const detail = handOver.results.map((result) => { try { const parsed = JSON.parse(result.body) as { error?: unknown; message?: unknown }; return String(parsed.error ?? parsed.message ?? ""); } catch { return result.error ?? ""; } }).filter(Boolean).join("; ").slice(0, 300);
   if (!handOver.ok) {
+    // v415: War der Lead diesem Käufer nur zugeordnet („Käufer zuordnen“) und nimmt der Käufer ihn nicht, ist er wieder frei: „Freigegeben“, ohne Käufer
+    const releaseAssignment = async (why: string) => {
+      if (!assignedToThisBuyer) return;
+      await db.update(leads).set({ status: "genehmigt", assignedUserId: null, assignedAt: null }).where(eq(leads.id, lead.id));
+      await db.insert(leadStatusEvents).values({ tenantId, leadId: lead.id, previousStatus: "zugewiesen", nextStatus: "genehmigt", actorUserId: input.actorUserId, note: `Zuordnung zu ${buyerName} aufgehoben – ${why}. Der Lead steht wieder auf „Freigegeben“.` });
+    };
     const duplicate = handOver.results.some((result) => !result.ok && isPartnerDuplicate(result.status, `${result.body} ${result.error ?? ""}`));
     await db.insert(leadDeliveries).values({ tenantId, leadId: lead.id, orderId: null, buyerName, unitPrice, result: "abgelehnt", skipReason: (duplicate ? `Dublette bei ${buyerName}` : `Direkt gesendet: HTTP ${handOver.status ?? "–"}`).slice(0, 160), occurredAt: now });
-    if (duplicate) { await markPartnerDuplicate(db, { tenantId, lead, buyerName, status: handOver.status ?? null, message: detail, actorUserId: input.actorUserId }); return { ...fail(`Dublette – ${buyerName} kennt den Kontakt schon${detail ? ` (${detail})` : ""}. Der Lead steht jetzt unter „Dubletten“.`), unitPrice }; }
+    if (duplicate) { await markPartnerDuplicate(db, { tenantId, lead, buyerName, status: handOver.status ?? null, message: detail, actorUserId: input.actorUserId }); await releaseAssignment(`${buyerName} kennt den Kontakt schon`); return { ...fail(`Dublette – ${buyerName} kennt den Kontakt schon${detail ? ` (${detail})` : ""}. Der Lead steht jetzt unter „Dubletten“.`), unitPrice }; }
     const message = `${buyerName} hat abgelehnt (HTTP ${handOver.status ?? "–"}${detail ? `: ${detail}` : ""})`;
     await db.insert(leadStatusEvents).values({ tenantId, leadId: lead.id, previousStatus: lead.status, nextStatus: lead.status, actorUserId: input.actorUserId, note: `Direkt an ${buyerName} gesendet (ohne Bestellung): abgelehnt – ${handOver.summary}${detail ? ` – ${detail}` : ""}`.slice(0, 900) });
+    await releaseAssignment(`${buyerName} hat ihn nicht angenommen`);
     return { ...fail(message), unitPrice };
   }
   await db.transaction(async (tx) => {

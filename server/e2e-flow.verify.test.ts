@@ -8349,4 +8349,54 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       if (ruleName) await db.update(automationRules).set({ status: "pausiert" }).where(and(eq(automationRules.tenantId, S.tenantId), eq(automationRules.name, ruleName)));
     }
   }, 120000);
+
+  it("v415. Käufer zuordnen, dann direkt an diesen Käufer senden: geht raus (Schutz vor doppelter Lieferung bleibt); nimmt er ihn nicht (Dublette), ist die Zuordnung weg und der Lead „Freigegeben“; einem anderen Käufer zugeordnet: wird nicht gesendet", async () => {
+    const { WATTFOX, WATTFOX_TEMPLATE } = await import("../shared/wattfox");
+    const { forgetWattfoxRefusals } = await import("./outbound-endpoints");
+    const stamp = Date.now().toString(36).slice(-6).toUpperCase(); const company = `Volt Probe ${stamp}`;
+    const created = await owner.leadops.createMember({ firstName: "Vera", lastName: "Volt", company, email: `vera-${stamp.toLowerCase()}@kunde.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
+    await owner.leadops.saveDeliveryEndpoint({ membershipId: created.membershipId, categoryId: S.wp.id, enabled: true, method: "POST", url: WATTFOX.leadsUrl, sourceFilterMode: "alle", sourceSupplierIds: [], fieldFilters: [], headers: [], authEnabled: true, auth: { loginUrl: WATTFOX.loginUrl, credentials: [{ name: "user", value: "testfirma" }, { name: "pass", value: "geheim" }], tokenPath: WATTFOX.tokenPath, headerName: WATTFOX.tokenHeader, prefix: "", ttlMinutes: WATTFOX.tokenMinutes }, bodyTemplate: WATTFOX_TEMPLATE, omitAutoFields: true, rotate: false, valueMappings: [] });
+    const rival = await owner.leadops.createMember({ firstName: "Rita", lastName: "Rivale", company: `Rivale Probe ${stamp}`, email: `rita-${stamp.toLowerCase()}@kunde.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
+    let seq = 0; // jede Rufnummer anders
+    const make = async (key: string, values: Record<string, unknown> = {}) => {
+      const publicId = `V${key}${stamp}`.slice(0, 16); seq += 1;
+      await db.insert(leads).values({ tenantId: S.tenantId, publicId, categoryId: S.wp.id, kind: "verkauf", firstName: "Valentin", lastName: `Volt${key}`, email: `valentin.${key.toLowerCase()}.${stamp.toLowerCase()}@wf-e2e.example`, phone: `+49 761 4150${String(seq).padStart(3, "0")}`, postcode: "79115", city: "Freiburg", country: "DE", status: "genehmigt", cost: "0.00", metadata: { anrede: "Herr", street: "Probeweg 5", installationszeitraum: "1-3 Monate", gebaeudetyp: "Ein-/Zweifamilienhaus", aktuelles_heizsystem: "Heizöl", beheizte_flaeche: "141-180 qm" }, ...values });
+      return (await db.select().from(leads).where(eq(leads.publicId, publicId)))[0];
+    };
+    const row = async (id: number) => (await db.select().from(leads).where(eq(leads.id, id)))[0];
+    const notesOf = async (leadId: number) => (await db.select().from(leadStatusEvents).where(eq(leadStatusEvents.leadId, leadId))).map((item) => item.note ?? "");
+    S.v414 = true; forgetWattfoxRefusals();
+    try {
+      // (a) „Käufer zuordnen“ → „Zugewiesen“, danach „Ausliefern → direkt an diesen Kunden“: geht raus (bis v414: „Status Zugewiesen – wird nicht gesendet“)
+      const fine = await make("A");
+      expect(await owner.leadops.assignLeadsToMember({ publicIds: [fine.publicId], userId: created.userId })).toEqual({ updated: 1, assigned: 1 });
+      const sent = await owner.leadops.deliverLeadsToBuyer({ publicIds: [fine.publicId], buyerUserId: created.userId });
+      expect(sent).toMatchObject({ sent: 1, failed: 0 });
+      expect(await row(fine.id)).toMatchObject({ status: "zugewiesen", assignedUserId: created.userId });
+      expect((await db.select().from(leadDeliveries).where(eq(leadDeliveries.leadId, fine.id))).some((item) => item.result === "angenommen")).toBe(true);
+      // noch einmal: der Schutz vor doppelter Lieferung bleibt
+      const twice = await owner.leadops.deliverLeadsToBuyer({ publicIds: [fine.publicId], buyerUserId: created.userId });
+      expect(twice.failed).toBe(1); expect(twice.results[0].message).toContain(`Lead wurde bereits an ${company} ausgeliefert`);
+      // (b) zugeordnet, aber der Käufer kennt den Kontakt schon → Dublette, die Zuordnung ist weg, der Lead „Freigegeben“
+      const known = await make("B", { email: `dublette.v415.${stamp.toLowerCase()}@wf-e2e.example` });
+      await owner.leadops.assignLeadsToMember({ publicIds: [known.publicId], userId: created.userId });
+      expect((await row(known.id)).status).toBe("zugewiesen");
+      const refused = await owner.leadops.deliverLeadsToBuyer({ publicIds: [known.publicId], buyerUserId: created.userId });
+      expect(refused.failed).toBe(1); expect(refused.results[0].message).toContain("Der Lead steht jetzt unter „Dubletten“.");
+      const knownRow = await row(known.id);
+      expect(knownRow).toMatchObject({ status: "genehmigt", assignedUserId: null });
+      expect((knownRow.metadata as Record<string, any>).partnerDuplicate).toMatchObject({ buyerName: company });
+      expect(await notesOf(known.id)).toContain(`Zuordnung zu ${company} aufgehoben – ${company} kennt den Kontakt schon. Der Lead steht wieder auf „Freigegeben“.`);
+      // (c) einem anderen Käufer zugeordnet → wird nicht an diesen gesendet, nichts geht raus
+      const elsewhere = await make("C");
+      await owner.leadops.assignLeadsToMember({ publicIds: [elsewhere.publicId], userId: rival.userId });
+      const before = outbound.length;
+      const blocked = await owner.leadops.deliverLeadsToBuyer({ publicIds: [elsewhere.publicId], buyerUserId: created.userId });
+      expect(blocked.failed).toBe(1); expect(blocked.results[0].message).toBe(`Der Lead ist schon einem anderen Käufer zugeordnet („Zugewiesen“) und wird nicht an ${company} gesendet.`);
+      expect(outbound.length).toBe(before);
+      expect(await row(elsewhere.id)).toMatchObject({ status: "zugewiesen", assignedUserId: rival.userId });
+    } finally {
+      S.v414 = false; forgetWattfoxRefusals();
+    }
+  }, 120000);
 });
