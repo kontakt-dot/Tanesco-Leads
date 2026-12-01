@@ -5738,7 +5738,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       expect(detail.extra.map((field) => field.key)).not.toEqual(expect.arrayContaining(["callRecordId", "callScore", "rawContactId", "rawBatch", "source", "street", "callFieldsAt"]));
       expect(detail.call).toMatchObject({ id: second.json.call_id, decision: "freigegeben", count: 1 }); expect(detail.call!.answers.length).toBeGreaterThan(0); expect(detail.call!.answers.every((answer) => answer.label.length > 3 && ["ja", "nein", "unklar"].includes(answer.answer))).toBe(true);
       const detail1 = await owner.leadops.getLeadDetail({ publicId: lead1.publicId }); expect(detail1.extra).toContainEqual({ key: "anrede", label: "Anrede", value: "Herr" }); expect(detail1.call?.agentName).toContain("Kaya");
-      const log = await owner.leadops.getLeadAuditLog({ publicId: lead2.publicId }); expect(log.some((item) => item.title === "Aus dem Gespräch übernommen")).toBe(true); expect(log.find((item) => item.type === "erfasst")?.detail).toMatch(/^Kategorie .+ · Status (Freigegeben|Zugewiesen)$/); // „Zugewiesen“, wenn die Auslieferung eingeschaltet ist
+      const log = await owner.leadops.getLeadAuditLog({ publicId: lead2.publicId }); expect(log.some((item) => item.title === "Aus dem Gespräch übernommen")).toBe(true); expect(log.find((item) => item.type === "erfasst")?.detail).toMatch(/^Kategorie .+ · Status (Freigegeben|Ausgeliefert)$/); // „Ausgeliefert“ (bis v417 „Zugewiesen“), wenn die Auslieferung eingeschaltet ist
 
       // (f) Nachgeholte Leads gehören zum Tag ihres Gesprächs – beim Nachholen und für die, die früher schon nachgeholt wurden
       const callAt = new Date(Date.now() - 3 * 86_400_000); callAt.setMilliseconds(0);
@@ -5863,7 +5863,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     // Sobald die Auffangkette wieder an ist, geht derselbe Lead raus („Erneut ausliefern“) – und steht nicht mehr bei den offenen Problemen
     await owner.leadops.updateDeliveryChain({ id: chainB, status: "aktiv" });
     const retried = await owner.leadops.retryLeadDeliveries({ publicIds: [south] });
-    expect(retried).toMatchObject({ delivered: 1, failed: 0 }); expect(retried.results).toEqual([{ publicId: south, name: expect.stringContaining("Vera"), ok: true, result: "angeboten", buyerName: "V348 Kunde Drei", message: "An V348 Kunde Drei zugewiesen." }]);
+    expect(retried).toMatchObject({ delivered: 1, failed: 0 }); expect(retried.results).toEqual([{ publicId: south, name: expect.stringContaining("Vera"), ok: true, result: "angeboten", buyerName: "V348 Kunde Drei", message: "An V348 Kunde Drei ausgeliefert." }]); // v418: „ausgeliefert“
     expect((await owner.leadops.apiErrorOverview({ days: 7 })).problems.some((row) => row.publicId === south)).toBe(false);
 
     // Den alten Verteilmodus gibt es nicht mehr: Die Übersicht kennt ihn nicht, und anlegen lässt sich eine Kette auch ohne ihn
@@ -8329,7 +8329,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       const toBuyer = await make("E"); const toMember = await make("F");
       expect(await owner.leadops.assignLeadsToMember({ publicIds: [toBuyer.publicId], userId: created.userId })).toEqual({ updated: 1, assigned: 1 });
       expect(await row(toBuyer.id)).toMatchObject({ status: "zugewiesen", assignedUserId: created.userId });
-      expect(await notesOf(toBuyer.id)).toContain(`Käufer zugeordnet: ${company} – Lead jetzt „Zugewiesen“`);
+      expect(await notesOf(toBuyer.id)).toContain(`Käufer zugeordnet: ${company} – Lead jetzt „Ausgeliefert“`); // v418: hieß „Zugewiesen“
       expect(await owner.leadops.assignLeadsToMember({ publicIds: [toMember.publicId], userId: ownerUserId })).toEqual({ updated: 1, assigned: 0 });
       expect((await row(toMember.id)).status).toBe("genehmigt");
       // Lieferkette zuordnen → gleich über diese Kette ausliefern
@@ -8398,7 +8398,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await owner.leadops.assignLeadsToMember({ publicIds: [elsewhere.publicId], userId: rival.userId });
       const before = outbound.length;
       const blocked = await owner.leadops.deliverLeadsToBuyer({ publicIds: [elsewhere.publicId], buyerUserId: created.userId });
-      expect(blocked.failed).toBe(1); expect(blocked.results[0].message).toBe(`Der Lead ist schon einem anderen Käufer zugeordnet („Zugewiesen“) und wird nicht an ${company} gesendet.`);
+      expect(blocked.failed).toBe(1); expect(blocked.results[0].message).toBe(`Der Lead ist schon einem anderen Käufer zugeordnet („Ausgeliefert“) und wird nicht an ${company} gesendet.`);
       expect(outbound.length).toBe(before);
       expect(await row(elsewhere.id)).toMatchObject({ status: "zugewiesen", assignedUserId: rival.userId });
     } finally {
@@ -8568,6 +8568,49 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       const notesBefore = await countNotes(); const sentBefore = outbound.length;
       await owner.leadops.getLeadAuditLog({ publicId: second.publicId });
       expect(await countNotes()).toBe(notesBefore); expect(outbound.length).toBe(sentBefore);
+    } finally {
+      S.v414 = false; S.v416 = false; forgetWattfoxRefusals();
+    }
+  }, 180000);
+
+  it("v418. Spalte „Käufer“: ein Käufer heißt überall gleich (Firmenname, auch nach „Käufer zuordnen“); nach einer Absage über die Bestellung ist die Zuordnung weg – die Zuständigkeit eines Teammitglieds bleibt", async () => {
+    const { WATTFOX, WATTFOX_TEMPLATE } = await import("../shared/wattfox");
+    const { forgetWattfoxRefusals } = await import("./outbound-endpoints");
+    const { deliverLeadNow } = await import("./lead-pipeline");
+    const stamp = Date.now().toString(36).slice(-6).toLowerCase(); const company = `Firmenname Probe ${stamp}`;
+    const created = await owner.leadops.createMember({ firstName: "Konrad", lastName: "Kontoinhaber", company, email: `konrad-${stamp}@kunde.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
+    await owner.leadops.saveDeliveryEndpoint({ membershipId: created.membershipId, categoryId: S.wp.id, enabled: true, method: "POST", url: WATTFOX.leadsUrl, sourceFilterMode: "alle", sourceSupplierIds: [], fieldFilters: [], headers: [], authEnabled: true, auth: { loginUrl: WATTFOX.loginUrl, credentials: [{ name: "user", value: "testfirma" }, { name: "pass", value: "geheim" }], tokenPath: WATTFOX.tokenPath, headerName: WATTFOX.tokenHeader, prefix: "", ttlMinutes: WATTFOX.tokenMinutes }, bodyTemplate: WATTFOX_TEMPLATE, omitAutoFields: true, rotate: false, valueMappings: [] });
+    const order = await owner.leadops.createOrder({ name: `Käufername ${stamp}`, buyerName: company, categoryId: S.wp.id, quantity: 50, unitPrice: 30, status: "aktiv" });
+    await owner.leadops.saveOrderWorkspace({ orderId: order.orderId, name: `Käufername ${stamp}`, buyerName: company, buyerUserId: created.userId, categoryId: S.wp.id, categoryIds: [S.wp.id], quantity: 50, unitPrice: 30, supplierId: null, supplierMode: "alle", supplierIds: [], deliveryInterval: "sofort", compensateClaims: true, priority: 1, realtimeDelivery: true, startsAt: null, endsAt: null, ongoing: true, deliveryDays: ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"], deliveryArea: "landesweit", pauses: [], advancedFilters: { minAgeDays: null, maxLeadPrice: null, postcodes: null } });
+    const make = async (key: string, email: string) => {
+      const publicId = `K${key}${stamp}`.toUpperCase().slice(0, 16);
+      await db.insert(leads).values({ tenantId: S.tenantId, publicId, categoryId: S.wp.id, kind: "verkauf", firstName: "Karl", lastName: `Kaeufer${key}`, email, phone: `+49 761 418${String(Date.now()).slice(-4)}${key === "A" ? 1 : 2}`, postcode: "79115", city: "Freiburg", country: "DE", status: "genehmigt", cost: "0.00", metadata: { anrede: "Herr", street: "Probeweg 7", installationszeitraum: "1-3 Monate", gebaeudetyp: "Ein-/Zweifamilienhaus", aktuelles_heizsystem: "Heizöl", beheizte_flaeche: "141-180 qm" } });
+      return (await db.select().from(leads).where(eq(leads.publicId, publicId)))[0];
+    };
+    const row = async (id: number) => (await db.select().from(leads).where(eq(leads.id, id)))[0];
+    const listRow = async (publicId: string) => ((await owner.leadops.listLeadsPaged({ query: publicId, pageSize: -1 } as never)) as { rows: Array<{ publicId: string; buyerName: string | null }> }).rows.find((item) => item.publicId === publicId);
+    const notesOf = async (leadId: number) => (await db.select().from(leadStatusEvents).where(eq(leadStatusEvents.leadId, leadId))).map((item) => item.note ?? "");
+    S.v414 = true; S.v416 = true; forgetWattfoxRefusals();
+    try {
+      // (a) „Käufer zuordnen“: in der Liste steht der Firmenname – nicht der Name der Person hinter dem Konto
+      const assigned = await make("A", `dublette.v418a.${stamp}@wf-e2e.example`);
+      await owner.leadops.assignLeadsToMember({ publicIds: [assigned.publicId], userId: created.userId });
+      expect((await row(assigned.id)).assignedUserId).toBe(created.userId);
+      expect((await listRow(assigned.publicId))?.buyerName).toBe(company);
+      // (b) über die Bestellung: Wattfox kennt ihn schon → „Dublette“, die Zuordnung ist weg; in der Liste steht weiter der Firmenname (aus der Lieferung)
+      const run = await deliverLeadNow(db, { tenantId: S.tenantId, actorUserId: ownerUserId, lead: await row(assigned.id), preferOrderId: order.orderId });
+      expect(run.result).toBe("abgelehnt");
+      expect((await row(assigned.id)).status).toBe("dublette"); expect((await row(assigned.id)).assignedUserId).toBeNull();
+      expect(await notesOf(assigned.id)).toContain(`Zuordnung zu ${company} aufgehoben – der Lead liegt bei keinem Käufer.`);
+      expect((await notesOf(assigned.id)).some((note) => note.startsWith("Auslieferung ohne Abnehmer:"))).toBe(true); // der Vermerk für „API-Fehler“ bleibt
+      expect((await listRow(assigned.publicId))?.buyerName).toBe(company);
+      // (c) die Zuständigkeit eines Teammitglieds bleibt
+      const team = await make("B", `dublette.v418b.${stamp}@wf-e2e.example`);
+      await owner.leadops.assignLeadsToMember({ publicIds: [team.publicId], userId: ownerUserId });
+      expect((await row(team.id)).status).toBe("genehmigt"); // Teammitglied: der Status bleibt
+      await deliverLeadNow(db, { tenantId: S.tenantId, actorUserId: ownerUserId, lead: await row(team.id), preferOrderId: order.orderId });
+      expect((await row(team.id)).status).toBe("dublette"); expect((await row(team.id)).assignedUserId).toBe(ownerUserId);
+      expect((await notesOf(team.id)).some((note) => note.startsWith("Zuordnung zu "))).toBe(false);
     } finally {
       S.v414 = false; S.v416 = false; forgetWattfoxRefusals();
     }

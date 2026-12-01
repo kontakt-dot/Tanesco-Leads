@@ -60,8 +60,10 @@ describe("Lead-Verwaltung – UI-Gesamtfluss", () => {
     expect(screen.getByRole("region", { name: "Aktion für ausgewählte Leads" })).toBeVisible();
     expect(screen.getByText("2 Leads ausgewählt")).toBeVisible();
     const actionSelect = screen.getByLabelText("Lead-Aktion auswählen");
-    fireEvent.change(actionSelect, { target: { value: "chain" } });
-    expect(screen.getByLabelText("Lieferkette auswählen")).toBeVisible();
+    // v418: „Lieferkette zuordnen“ gibt es in der Liste nicht mehr – Bestellungen statt Ketten
+    expect(Array.from((actionSelect as HTMLSelectElement).options).map((option) => option.value)).not.toContain("chain");
+    fireEvent.change(actionSelect, { target: { value: "order" } });
+    expect(screen.getByLabelText("Bestellung auswählen")).toBeVisible();
     expect(screen.getByRole("button", { name: "Ausführen" })).toBeVisible();
     // Rechts in jeder Zeile: „Ansicht“ (Auge) und „Lead-Log“ – beide mit Beschriftung für Vorlese-Programme.
     await waitFor(() => expect(screen.getAllByRole("button", { name: /Ansicht für .*Anna Muster öffnen/ }).length).toBeGreaterThan(0));

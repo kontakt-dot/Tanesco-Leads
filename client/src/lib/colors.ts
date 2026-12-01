@@ -11,10 +11,10 @@ export function categoryColor(category: { id: number; color?: string | null } | 
 /** Lead-Status: Farbe + lesbares Label. */
 export const STATUS_STYLE: Record<string, { color: string; label: string }> = {
   neu: { color: "#2563eb", label: "Neu" },
-  // v389: Türkisblau – kühle Farben für gute Stände (Neu blau → Freigegeben türkisblau → Zugewiesen grün), warme für Probleme.
-  // Vorher Türkis (#0d9488, zu nah am Grün von „Zugewiesen“) und Magenta (v388, gefiel nicht).
+  // v389: Türkisblau – kühle Farben für gute Stände (Neu blau → Freigegeben türkisblau → Ausgeliefert grün), warme für Probleme.
+  // Vorher Türkis (#0d9488, zu nah am Grün von „Ausgeliefert“) und Magenta (v388, gefiel nicht). v418: „Zugewiesen“ heißt jetzt „Ausgeliefert“.
   genehmigt: { color: "#06b6d4", label: "Freigegeben" },
-  zugewiesen: { color: "#16a34a", label: "Zugewiesen" },
+  zugewiesen: { color: "#16a34a", label: "Ausgeliefert" },
   reklamiert: { color: "#dc2626", label: "Reklamiert" },
   fehlerhaft: { color: "#ea580c", label: "Fehlerhaft" },
   deaktiviert: { color: "#64748b", label: "Deaktiviert" },

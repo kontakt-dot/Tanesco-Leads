@@ -31,7 +31,7 @@ describe("Version 384", () => {
     const bar = root.querySelector<HTMLElement>(".lt-bulk")!; await type(bar.querySelector('select[aria-label="Lead-Aktion auswählen"]'), "deliver", 600);
     await until(() => (bar.querySelector<HTMLSelectElement>('select[aria-label="An wen ausliefern?"]')?.options.length ?? 0) > 1);
     const to = bar.querySelector<HTMLSelectElement>('select[aria-label="An wen ausliefern?"]')!;
-    expect(to.options[0].textContent).toBe("Automatisch (Bestellung und Lieferkette)"); expect(to.querySelector("optgroup")!.getAttribute("label")).toBe("Direkt an einen Kunden senden");
+    expect(to.options[0].textContent).toBe("Automatisch (an die passende Bestellung)"); /* v418: ohne „Lieferkette“ */ expect(to.querySelector("optgroup")!.getAttribute("label")).toBe("Direkt an einen Kunden senden");
     const names = Array.from(to.querySelectorAll("optgroup option")).map((option) => option.textContent); expect(names).toContain("Nordlicht Energie");
     const nordlicht = Array.from(to.querySelectorAll<HTMLOptionElement>("optgroup option")).find((option) => option.textContent === "Nordlicht Energie")!;
     const publicId = (row.querySelector(".lt-id")?.textContent ?? "").trim();

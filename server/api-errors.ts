@@ -154,7 +154,7 @@ export async function retryDeliveries(db: Db, tenantId: number, actorUserId: num
       // Ein „fehlerhafter“ Lead wurde gerade von Hand geprüft – für die Auslieferung zählt er wie freigegeben
       const delivery = await deliverLeadNow(db, { tenantId, actorUserId, lead: { ...lead, status: lead.status === "fehlerhaft" ? "genehmigt" : lead.status }, allowRepeat: options.allowRepeat });
       if (delivery.result === "abgelehnt") out.push({ publicId: lead.publicId, name, ok: false, result: "abgelehnt", buyerName: null, message: delivery.attempts.map((attempt) => `${attempt.buyerName}: ${plainReason(attempt.reason ?? attempt.outcome)}`).join("; ").slice(0, 600) || "Kein Käufer hat den Lead genommen." });
-      else out.push({ publicId: lead.publicId, name, ok: true, result: delivery.result === "angenommen" ? "angenommen" : "angeboten", buyerName: delivery.buyerName, message: delivery.export ? `An ${delivery.buyerName} übergeben (Antwort ${delivery.export.responseStatus ?? "–"}).` : `An ${delivery.buyerName} zugewiesen.` });
+      else out.push({ publicId: lead.publicId, name, ok: true, result: delivery.result === "angenommen" ? "angenommen" : "angeboten", buyerName: delivery.buyerName, message: delivery.export ? `An ${delivery.buyerName} übergeben (Antwort ${delivery.export.responseStatus ?? "–"}).` : `An ${delivery.buyerName} ausgeliefert.` });
     } catch (error) { out.push({ publicId: lead.publicId, name, ok: false, result: "fehler", buyerName: null, message: error instanceof Error ? error.message.slice(0, 600) : "Auslieferung nicht möglich." }); }
   }
   forgetApiErrorCount(tenantId);

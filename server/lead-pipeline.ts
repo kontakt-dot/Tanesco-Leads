@@ -28,6 +28,7 @@ import { LEAD_STATUSES } from "../shared/lead-status";
 import { normalizePostcode } from "../shared/postcode";
 import { restoredLeadStatus } from "../shared/claim-view";
 import { isPartnerDuplicate } from "../shared/partner-duplicate";
+import { memberLabel } from "../shared/member-label";
 
 export type Db = NonNullable<Awaited<ReturnType<typeof getDb>>>;
 export type LeadRow = typeof leads.$inferSelect;
@@ -131,6 +132,20 @@ export const AUTO_REFUSAL_CLAIM_NOTE = "Automatische Reklamation nach qualifizie
  * Reklamation von damals erledigt: Sie wird abgelehnt (keine Erstattung), mit Vermerk. Nur offene, automatisch angelegte – eine Reklamation
  * aus demselben Durchlauf (`keepClaimId`) und alles, was jemand von Hand angelegt hat, bleiben.
  */
+/**
+ * v418: Liegt ein Lead nach einer Absage oder einem Storno bei keinem Käufer, ist eine Zuordnung aus „Käufer zuordnen“ weg. Sonst stünde der
+ * Käufer weiter am Lead (Spalte „Käufer“, Filter „Alle Käufer“), obwohl er ihn nicht hat – so stand am 01.12. bei zwei Dubletten der Name der
+ * Person hinter dem Wattfox-Konto. Die Zuständigkeit eines Teammitglieds bleibt. Gibt den Namen des Käufers zurück, wenn die Zuordnung weg ist.
+ */
+export async function releaseBuyerAssignment(db: Db, tenantId: number, leadId: number): Promise<string | null> {
+  const row = (await db.select({ assignedUserId: leads.assignedUserId }).from(leads).where(and(eq(leads.tenantId, tenantId), eq(leads.id, leadId))).limit(1))[0];
+  if (!row?.assignedUserId) return null;
+  const member = (await db.select({ partnerType: memberships.partnerType, name: users.name, email: users.email, company: users.company }).from(memberships).innerJoin(users, eq(users.id, memberships.userId)).where(and(eq(memberships.tenantId, tenantId), eq(memberships.userId, row.assignedUserId))).limit(1))[0];
+  if (member?.partnerType !== "käufer") return null;
+  await db.update(leads).set({ assignedUserId: null, assignedAt: null }).where(eq(leads.id, leadId));
+  return memberLabel({ id: row.assignedUserId, ...member });
+}
+
 export async function closeAutomaticRefusalClaims(db: Db, input: { tenantId: number; leadId: number; actorUserId: number | null; keepClaimId?: number | null; buyerName?: string | null }): Promise<number> {
   const open = await db.select({ id: claims.id }).from(claims).where(and(eq(claims.tenantId, input.tenantId), eq(claims.leadId, input.leadId), eq(claims.reason, "Partnerablehnung"), eq(claims.status, "offen")));
   let closed = 0;
@@ -537,6 +552,8 @@ async function deliverLeadCore(db: Db, input: DeliverLeadInput): Promise<Deliver
   const restoredStatus = untouched ? lead.status : fromRefusal ?? (claimId ? "reklamiert" : stopOnExhausted ? "hängend" : lead.status === "zugewiesen" ? "genehmigt" : lead.status);
   if (!untouched) await db.update(leads).set({ status: restoredStatus, assignedAt: null }).where(eq(leads.id, lead.id));
   await db.insert(leadStatusEvents).values({ tenantId, leadId: lead.id, previousStatus: untouched ? lead.status : "zugewiesen", nextStatus: restoredStatus, actorUserId: input.actorUserId, note: `Auslieferung ohne Abnehmer: ${attempts.map((attempt) => `${attempt.buyerName}: ${attempt.reason ?? attempt.outcome}`).join("; ") || "kein passender Stop"}` });
+  // v418: Hatte „Käufer zuordnen“ den Lead einem Käufer gegeben, ist die Zuordnung jetzt weg – er liegt bei keinem Käufer (wie beim direkten Senden seit v415)
+  if (!untouched && restoredStatus !== "zugewiesen") { const released = await releaseBuyerAssignment(db, tenantId, lead.id); if (released) await db.insert(leadStatusEvents).values({ tenantId, leadId: lead.id, previousStatus: restoredStatus, nextStatus: restoredStatus, actorUserId: input.actorUserId, note: `Zuordnung zu ${released} aufgehoben – der Lead liegt bei keinem Käufer.` }); }
   const lastCandidate = pool.find((item) => item.chain.id === last.chainId);
   return { chainId: last.chainId, stopId: last.stopId, buyerName: last.buyerName, unitPrice: lastCandidate?.stops.find((stop) => stop.id === last.stopId)?.unitPrice ?? "0.00", orderId: last.orderId, result: "abgelehnt", export: null, attempts, claimId };
 }

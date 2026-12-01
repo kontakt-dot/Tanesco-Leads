@@ -8,7 +8,7 @@ export default function LeadTagManager({ publicId, bare = false, readOnly = fals
   const utils = trpc.useUtils();
   const assigned = trpc.leadops.listLeadTags.useQuery({ publicId }, { retry: false });
   const available = trpc.leadops.listTags.useQuery(undefined, { retry: false, enabled: !readOnly });
-  const add = trpc.leadops.assignLeadTag.useMutation({ onSuccess: () => { utils.leadops.listLeadTags.invalidate({ publicId }); toast.success("Tag zugewiesen."); }, onError: (error) => toast.error(error.message) });
+  const add = trpc.leadops.assignLeadTag.useMutation({ onSuccess: () => { utils.leadops.listLeadTags.invalidate({ publicId }); toast.success("Tag hinzugefügt."); }, onError: (error) => toast.error(error.message) });
   const remove = trpc.leadops.removeLeadTag.useMutation({ onSuccess: () => { utils.leadops.listLeadTags.invalidate({ publicId }); toast.success("Tag entfernt."); }, onError: (error) => toast.error(error.message) });
   const assignedIds = new Set(assigned.data?.map((tag) => tag.id) ?? []);
   // Zur Auswahl stehen nur eigene Tags: Die Marker „Liste: …“ hängt die Software selbst an Kontakte einer hochgeladenen Liste – sie gehören nicht an einen Lead

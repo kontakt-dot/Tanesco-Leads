@@ -34,11 +34,11 @@ export async function deliverLeadToBuyer(db: Db, input: { tenantId: number; acto
   const buyerName = buyer.company ?? buyer.name ?? "Käufer";
   const fail = (message: string): DirectDeliveryResult => ({ publicId: lead.publicId, ok: false, buyerName, message, partnerReference: null, unitPrice: "0.00" });
   if (buyer.status !== "aktiv") return fail(`${buyerName} ist nicht aktiv.`);
-  // v415: „Käufer zuordnen“ setzt seit v414 „Zugewiesen“, ohne etwas zu senden – an genau diesen Käufer darf der Lead danach noch raus.
+  // v415: „Käufer zuordnen“ setzt seit v414 „Zugewiesen“ (seit v418 „Ausgeliefert“), ohne etwas zu senden – an genau diesen Käufer darf der Lead danach noch raus.
   // Der Schutz vor doppelter Lieferung gleich darunter bleibt: Ging er schon an jemanden, wird er nicht noch einmal gesendet.
   const assignedToThisBuyer = lead.status === "zugewiesen" && lead.assignedUserId === buyer.userId;
   // v416: „Dublette“ und „PrePing abgelehnt“ liegen bei keinem Käufer – sie dürfen an einen anderen
-  if (!SENDABLE.has(lead.status) && !assignedToThisBuyer && !input.allowRepeat) return fail(lead.status === "zugewiesen" && lead.assignedUserId ? `Der Lead ist schon einem anderen Käufer zugeordnet („Zugewiesen“) und wird nicht an ${buyerName} gesendet.` : `Der Lead hat den Status „${isLeadStatus(lead.status) ? LEAD_STATUS_LABEL[lead.status] : lead.status}“ und wird nicht gesendet.`);
+  if (!SENDABLE.has(lead.status) && !assignedToThisBuyer && !input.allowRepeat) return fail(lead.status === "zugewiesen" && lead.assignedUserId ? `Der Lead ist schon einem anderen Käufer zugeordnet („Ausgeliefert“) und wird nicht an ${buyerName} gesendet.` : `Der Lead hat den Status „${isLeadStatus(lead.status) ? LEAD_STATUS_LABEL[lead.status] : lead.status}“ und wird nicht gesendet.`);
   const previous = (await db.select().from(leadDeliveries).where(and(eq(leadDeliveries.tenantId, tenantId), eq(leadDeliveries.leadId, lead.id)))).find((row) => row.result === "angeboten" || row.result === "angenommen");
   if (previous && !input.allowRepeat) return fail(`Lead wurde bereits an ${previous.buyerName} ausgeliefert (${previous.occurredAt.toLocaleString("de-DE")}).`);
   const campaignSkip = campaignDeliverySkip(await leadCampaignRules(db, tenantId, lead.id), buyer.userId);

@@ -85,8 +85,8 @@ describe("Version 349", () => {
     const search = () => root.querySelector<HTMLInputElement>('input[aria-label="Leads durchsuchen"]')!; const active = () => Array.from(root.querySelectorAll(".lo-tile.is-active, .lo-week.is-active")).map((node) => node.className.replace(/\s+/g, " ").trim());
     // gesucht – dann „Ausgeliefert“: Die Suche ist weg, die Tabelle zeigt alle ausgelieferten
     await type(search(), "Martin Albrecht", 900); expect(found(root)).toBe("1"); expect(active()).toEqual([]);
-    await click(tile(root, "delivered")); expect(search().value).toBe(""); expect(activeTab(root)).toBe("Zugewiesen"); expect(found(root)).toBe(de(withStatus("zugewiesen").length)); expect(active()).toEqual(["lo-tile is-delivered is-active"]);
-    expect(texts(root, ".lt-row .lt-pill-status").every((text) => text === "Zugewiesen")).toBe(true);
+    await click(tile(root, "delivered")); expect(search().value).toBe(""); expect(activeTab(root)).toBe("Ausgeliefert"); expect(found(root)).toBe(de(withStatus("zugewiesen").length)); expect(active()).toEqual(["lo-tile is-delivered is-active"]);
+    expect(texts(root, ".lt-row .lt-pill-status").every((text) => text === "Ausgeliefert")).toBe(true); // v418: hieß „Zugewiesen“
     // „Reklamiert“ gibt es weiter als Reiter der Tabelle – dann ist keine Kachel gewählt (seit v377 hat der Reiter keine Kachel mehr)
     await click(Array.from(root.querySelectorAll<HTMLButtonElement>(".lt-tabs button")).find((button) => button.firstChild?.textContent === "Reklamiert")); expect(activeTab(root)).toBe("Reklamiert"); expect(found(root)).toBe(de(withStatus("reklamiert").length)); expect(active()).toEqual([]);
     // ein Tag ist gewählt (gestern): Seit v366 folgen die Kacheln ihm – die zweite heißt „Gestern“, „Bereit zum Ausliefern“ zählt nur die wartenden dieses Tages

@@ -27,7 +27,7 @@ describe("Version 415 – zugeordnet, dann direkt senden", () => {
   it("an den zugeordneten Käufer geht der Lead raus; nimmt er ihn nicht, ist die Zuordnung weg", () => {
     const direct = read("./direct-delivery.ts");
     expect(direct).toContain('const assignedToThisBuyer = lead.status === "zugewiesen" && lead.assignedUserId === buyer.userId;');
-    expect(direct).toContain("Der Lead ist schon einem anderen Käufer zugeordnet („Zugewiesen“) und wird nicht an ${buyerName} gesendet.");
+    expect(direct).toContain("Der Lead ist schon einem anderen Käufer zugeordnet („Ausgeliefert“) und wird nicht an ${buyerName} gesendet."); // v418: hieß „Zugewiesen“
     // v416: Statt „Freigegeben“ bekommt der Lead nach einer Absage seinen eigenen Status – die Zuordnung ist trotzdem weg
     expect(direct).toContain("await db.update(leads).set({ status: next, ...(assignedToThisBuyer ? { assignedUserId: null, assignedAt: null } : {}) }).where(eq(leads.id, lead.id));");
     expect(direct).toContain("await settle(\"dublette\", `${buyerName} kennt den Kontakt schon`);");
@@ -38,6 +38,6 @@ describe("Version 415 – zugeordnet, dann direkt senden", () => {
 
   it("die Hilfe sagt, dass „Käufer zuordnen“ nichts sendet und wie der Lead danach rausgeht", () => {
     const answer = helpAnswer("Was machen die Aktionen für ausgewählte Leads?");
-    expect(answer).toContain("„Käufer zuordnen“ → „Zugewiesen“ (bei einem Teammitglied bleibt der Status) – dabei wird nichts gesendet; mit „Ausliefern“ → direkt an diesen Käufer geht der Lead danach raus.");
+    expect(answer).toContain("„Käufer zuordnen“ → „Ausgeliefert“ (bei einem Teammitglied bleibt der Status) – dabei wird nichts gesendet; mit „Ausliefern“ → direkt an diesen Käufer geht der Lead danach raus.");
   });
 });

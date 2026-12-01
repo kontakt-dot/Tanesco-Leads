@@ -248,6 +248,10 @@ export async function recordPartnerCancellation(db: Db, tenantId: number, accoun
     if (before !== "dublette" && before !== "deaktiviert") {
       await db.update(leads).set({ status: "dublette" }).where(eq(leads.id, input.lead.id));
       await db.insert(leadStatusEvents).values({ tenantId, leadId: input.lead.id, previousStatus: before, nextStatus: "dublette", actorUserId: null, note: `Status jetzt „Dublette“ – ${buyerName} hat den Lead als Dublette zurückgegeben (${(input.reasonText || input.status).slice(0, 160)}).` });
+      // v418: eine Zuordnung aus „Käufer zuordnen“ ist weg – der Lead liegt bei keinem Käufer mehr
+      const { releaseBuyerAssignment } = await import("./lead-pipeline");
+      const released = await releaseBuyerAssignment(db, tenantId, input.lead.id);
+      if (released) await db.insert(leadStatusEvents).values({ tenantId, leadId: input.lead.id, previousStatus: "dublette", nextStatus: "dublette", actorUserId: null, note: `Zuordnung zu ${released} aufgehoben – der Lead liegt bei keinem Käufer.` });
     }
   }
   return { claimId };

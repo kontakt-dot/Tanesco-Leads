@@ -214,7 +214,7 @@ describe("Version 348", () => {
     expect(root.querySelector(".lk-rule .lk-sentence")!.textContent).toBe("So wird verteiltLeads aus Fenster von Flux Ads gehen zuerst an Nordlicht Energie. Nimmt Nordlicht Energie einen Lead nicht, geht er an Fensterbau Probe."); expect(root.textContent).not.toMatch(/Round.?Robin|Verteilmodus/i);
     // Der Lead, der bisher an „keine aktive Lieferkette“ scheiterte (Fenster, von Flux Ads), geht jetzt an den ersten Kunden – und gilt als gelöst
     const retried = await callProcedure("leadops.retryLeadDeliveries", { publicIds: [dieter] }) as { delivered: number; results: Array<{ ok: boolean; buyerName: string | null; message: string }> };
-    expect(retried.delivered).toBe(1); expect(retried.results[0]).toMatchObject({ ok: true, buyerName: "Nordlicht Energie", message: "An Nordlicht Energie zugewiesen." });
+    expect(retried.delivered).toBe(1); expect(retried.results[0]).toMatchObject({ ok: true, buyerName: "Nordlicht Energie", message: "An Nordlicht Energie ausgeliefert." }); // v418: „ausgeliefert“ statt „zugewiesen“
     const after = await overviewNow(); expect(after.problems.some((problem) => problem.publicId === dieter)).toBe(false); expect(after.resolved.find((item) => item.publicId === dieter)).toMatchObject({ title: "Für diese Kategorie gibt es keine aktive Lieferkette.", buyerName: "Nordlicht Energie" });
   }, 90_000);
 

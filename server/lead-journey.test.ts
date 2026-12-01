@@ -44,7 +44,7 @@ describe("Weg des Leads (v367)", () => {
     // zweimal an denselben Käufer: kein „+1“; das Reklamationsfenster der älteren Auslieferung läuft noch
     const twice = leadJourney({ ...base, deliveries: [sale(), sale({ occurredAt: new Date(2026, 10, 20, 9, 0), inWindow: true, windowEndsAt: new Date(2026, 10, 27, 9, 0) })] }, NOW);
     expect(twice[2].detail).toBe("an Muster Solar · 21.11., 18:38"); expect(twice[3]).toMatchObject({ title: "Reklamationsfenster", state: "current", detail: "bis 27.11., 09:00 · noch 35 Std." });
-    expect(titles(leadJourney({ ...base, status: "zugewiesen" }, NOW)).slice(2)).toEqual(["Zugewiesen:done", "Nach dem Verkauf:todo"]);
+    expect(titles(leadJourney({ ...base, status: "zugewiesen" }, NOW)).slice(2)).toEqual(["Ausgeliefert:done", "Nach dem Verkauf:todo"]); // v418: hieß „Zugewiesen“
     expect(titles(leadJourney({ ...base, status: "reklamiert" }, NOW))[3]).toBe("Reklamiert:fail");
     expect(leadJourney({ ...base, status: "deaktiviert" }, NOW)[2].detail).toBe("entfällt");
   });

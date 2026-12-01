@@ -1,4 +1,4 @@
-export type LeadStatus = "Genehmigt" | "Zugewiesen" | "Reklamiert" | "Fehlerhaft" | "Deaktiviert" | "Hängend";
+export type LeadStatus = "Genehmigt" | "Ausgeliefert" | "Reklamiert" | "Fehlerhaft" | "Deaktiviert" | "Hängend";
 
 export type LeadRecord = {
   id: string;
@@ -16,8 +16,8 @@ export type LeadRecord = {
 };
 
 export const demoLeads: LeadRecord[] = [
-  { id: "LX-48A90", type: "PV", name: "Alex Weber", location: "50667 Köln", phone: "+49 151 00000001", email: "alex.weber@beispiel.de", status: "Zugewiesen", created: "Heute, 16:44", price: 42, buyer: "Nordlicht Energie", supplier: "Signal Ads", country: "DE" },
-  { id: "LX-4B210", type: "PV", name: "Lina Hoffmann", location: "70173 Stuttgart", phone: "+49 151 00000002", email: "lina.hoffmann@beispiel.de", status: "Zugewiesen", created: "Heute, 16:40", price: 38, buyer: "Aurora Home", supplier: "Orbit Media", country: "DE" },
+  { id: "LX-48A90", type: "PV", name: "Alex Weber", location: "50667 Köln", phone: "+49 151 00000001", email: "alex.weber@beispiel.de", status: "Ausgeliefert", created: "Heute, 16:44", price: 42, buyer: "Nordlicht Energie", supplier: "Signal Ads", country: "DE" },
+  { id: "LX-4B210", type: "PV", name: "Lina Hoffmann", location: "70173 Stuttgart", phone: "+49 151 00000002", email: "lina.hoffmann@beispiel.de", status: "Ausgeliefert", created: "Heute, 16:40", price: 38, buyer: "Aurora Home", supplier: "Orbit Media", country: "DE" },
   { id: "LX-4B211", type: "WP", name: "David Kühn", location: "80331 München", phone: "+49 151 00000003", email: "david.kuehn@beispiel.de", status: "Reklamiert", created: "Heute, 16:40", price: 29, buyer: "Vektor Klima", supplier: "Signal Ads", country: "DE" },
   { id: "LX-4B212", type: "PV", name: "Mira Scholz", location: "01067 Dresden", phone: "+49 151 00000004", email: "mira.scholz@beispiel.de", status: "Genehmigt", created: "Heute, 16:38", price: 34, buyer: "—", supplier: "Flux Ads", country: "DE" },
   { id: "LX-4B213", type: "FEN", name: "Elif Aydin", location: "8001 Zürich", phone: "+41 79 0000005", email: "elif.aydin@beispiel.ch", status: "Hängend", created: "Heute, 16:32", price: 25, buyer: "—", supplier: "Vector Reach", country: "CH" },
@@ -29,7 +29,7 @@ export const currency = (value: number) => new Intl.NumberFormat("de-DE", { styl
 
 export const statusTone: Record<LeadStatus, string> = {
   Genehmigt: "bg-sky-500/10 text-sky-300 border-sky-400/20",
-  Zugewiesen: "bg-emerald-500/10 text-emerald-300 border-emerald-400/20",
+  Ausgeliefert: "bg-emerald-500/10 text-emerald-300 border-emerald-400/20",
   Reklamiert: "bg-orange-500/10 text-orange-300 border-orange-400/20",
   Fehlerhaft: "bg-rose-500/10 text-rose-300 border-rose-400/20",
   Deaktiviert: "bg-slate-500/10 text-slate-300 border-slate-400/20",

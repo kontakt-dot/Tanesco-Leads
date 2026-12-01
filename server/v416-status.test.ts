@@ -75,7 +75,7 @@ describe("Version 416 – wo der Status gesetzt wird", () => {
 
   it("Oberfläche: Reiter „PrePing abgelehnt“, Farbe, Status-Etikett", () => {
     const leads = read("../client/src/components/LiveLeads.tsx");
-    expect(leads).toContain('const labels = ["Alle", "Neu", "Freigegeben", "Zugewiesen", "Reklamiert", "Fehlerhaft", "Hängend", "Deaktiviert", "PrePing abgelehnt", "Dubletten"] as const;');
+    expect(leads).toContain('const labels = ["Alle", "Neu", "Freigegeben", "Ausgeliefert", "Reklamiert", "Fehlerhaft", "Hängend", "Deaktiviert", "PrePing abgelehnt", "Dubletten"] as const;'); // v418: „Ausgeliefert“
     expect(leads).toContain('"PrePing abgelehnt": "vorab_abgelehnt"');
     expect(read("../client/src/lib/colors.ts")).toContain('vorab_abgelehnt: { color: "#92400e", label: "PrePing abgelehnt" },');
     // v417: darunter steht nichts mehr („bei <Käufer>“ ist weg) – nur das Etikett

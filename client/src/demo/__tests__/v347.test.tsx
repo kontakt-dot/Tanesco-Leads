@@ -44,7 +44,7 @@ describe("Version 347", () => {
     expect(texts(root, ".lt-row .lt-delivered").every((text) => text !== "—" && text.length > 0)).toBe(true);
     // Reiter mit Zahlen – sie stammen aus denselben Filtern wie die Tabelle
     const all = salesLeads(); const tab = (label: string) => Array.from(root.querySelectorAll<HTMLButtonElement>(".lt-tabs button")).find((button) => button.firstChild?.textContent === label)!;
-    expect(texts(root, ".lt-tabs button").map((text) => text.replace(/[\d.]+$/, ""))).toEqual(["Alle", "Neu", "Freigegeben", "Zugewiesen", "Reklamiert", "Fehlerhaft", "Hängend", "Deaktiviert", "PrePing abgelehnt", "Dubletten"]); // v416: Reiter „PrePing abgelehnt“
+    expect(texts(root, ".lt-tabs button").map((text) => text.replace(/[\d.]+$/, ""))).toEqual(["Alle", "Neu", "Freigegeben", "Ausgeliefert", "Reklamiert", "Fehlerhaft", "Hängend", "Deaktiviert", "PrePing abgelehnt", "Dubletten"]); // v416: Reiter „PrePing abgelehnt“, v418: „Ausgeliefert“ statt „Zugewiesen“
     expect(tab("Alle").querySelector("span")!.textContent).toBe(String(all.length)); expect(tab("Freigegeben").querySelector("span")!.textContent).toBe(String(all.filter((lead) => lead.status === "genehmigt").length));
     await click(tab("Freigegeben"), 700); expect(root.querySelector(".lt-foot-count")!.textContent).toBe(`${all.filter((lead) => lead.status === "genehmigt").length} Leads gefunden`); expect(texts(root, ".lt-row .lt-pill-status").every((text) => text === "Freigegeben")).toBe(true);
     await click(tab("Alle"), 700);
@@ -155,7 +155,7 @@ describe("Version 347", () => {
     expect(panel.querySelector(".pulse-live")!.textContent).toBe(`${all.length} Leads · Gesamte Zeitspanne · davon ${recent} in den letzten 24 Stunden`);
     expect(panel.querySelector(".pulse-window")!.getAttribute("tabindex")).toBe("0"); // das Fenster rollt für sich (Höhe begrenzt per Stylesheet)
     const newest = [...all].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()); expect(rows()[0].querySelector(".recent-name small")!.textContent).toContain(newest[0].publicId);
-    expect(texts(panel, ".pulse-status").every((text) => ["Neu", "Freigegeben", "Zugewiesen", "Reklamiert", "Fehlerhaft", "Deaktiviert", "Hängend", "Dublette", "PrePing abgelehnt"].includes(text))).toBe(true);
+    expect(texts(panel, ".pulse-status").every((text) => ["Neu", "Freigegeben", "Ausgeliefert", "Reklamiert", "Fehlerhaft", "Deaktiviert", "Hängend", "Dublette", "PrePing abgelehnt"].includes(text))).toBe(true);
     expect(texts(panel, ".recent-name strong")).toContain("Herr Lindner");
     const target = rows()[2]; const targetId = /^(\S+) ·/.exec(target.querySelector(".recent-name small")!.textContent!)![1]; const targetName = target.querySelector(".recent-name strong")!.textContent;
     await click(target, 1500);

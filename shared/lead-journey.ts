@@ -63,7 +63,7 @@ export function leadJourney(input: { status: string; createdAt: Date | string; s
   else if (status === "vorab_abgelehnt") steps.push({ key: "auslieferung", title: "PrePing abgelehnt", detail: "der Käufer hat den Lead bei der Übergabe abgelehnt", state: "fail", at: null });
   else if (status === "hängend") steps.push({ key: "auslieferung", title: "Hängend", detail: "wartet auf Liefertag oder Lieferkette", state: "warn", at: null });
   else if (status === "genehmigt") steps.push({ key: "auslieferung", title: "Bereit zum Ausliefern", detail: "wartet auf einen Käufer", state: "current", at: null });
-  else if (status === "zugewiesen" || status === "reklamiert") steps.push({ key: "auslieferung", title: "Zugewiesen", detail: "einem Käufer zugeordnet", state: "done", at: null });
+  else if (status === "zugewiesen" || status === "reklamiert") steps.push({ key: "auslieferung", title: "Ausgeliefert", detail: "einem Käufer zugeordnet", state: "done", at: null }); // v418: hieß „Zugewiesen"
   else steps.push({ key: "auslieferung", title: "Ausliefern", detail: status === "deaktiviert" ? "entfällt" : status === "fehlerhaft" ? "erst nach der Korrektur" : "noch nicht ausgeliefert", state: "todo", at: null });
 
   // Nach dem Verkauf: Reklamation, Reklamationsfenster (das, das zuletzt endet) oder fest verkauft

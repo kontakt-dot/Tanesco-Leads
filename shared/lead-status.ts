@@ -12,7 +12,7 @@ export const isLeadStatus = (value: unknown): value is LeadStatus => typeof valu
 
 /** So heißen die Status in der Oberfläche (die Farben stehen in client/src/lib/colors.ts). */
 export const LEAD_STATUS_LABEL: Record<LeadStatus, string> = {
-  neu: "Neu", genehmigt: "Freigegeben", zugewiesen: "Zugewiesen", reklamiert: "Reklamiert", fehlerhaft: "Fehlerhaft", deaktiviert: "Deaktiviert", hängend: "Hängend",
+  neu: "Neu", genehmigt: "Freigegeben", /** v418: hieß bis Version 417 „Zugewiesen“ (Wunsch vom 01.12.) – der Wert in der Datenbank bleibt „zugewiesen“ */ zugewiesen: "Ausgeliefert", reklamiert: "Reklamiert", fehlerhaft: "Fehlerhaft", deaktiviert: "Deaktiviert", hängend: "Hängend",
   dublette: "Dublette", vorab_abgelehnt: "PrePing abgelehnt",
 };
 

@@ -122,7 +122,7 @@ describe("Version 414 – Aktionen in der Leads-Liste", () => {
     expect(routers).toContain("assignedUserId: null, cost: source.cost, metadata: { ...copyableLeadMetadata(metadata), duplicatedFrom: source.publicId }, status: \"neu\"");
   });
   it("die Hilfe erklärt die Aktionen und die Dubletten", () => {
-    expect(helpAnswer("Was machen die Aktionen für ausgewählte Leads?")).toContain("„Käufer zuordnen“ → „Zugewiesen“ (bei einem Teammitglied bleibt der Status)"); // v415: danach steht, dass dabei nichts gesendet wird
+    expect(helpAnswer("Was machen die Aktionen für ausgewählte Leads?")).toContain("„Käufer zuordnen“ → „Ausgeliefert“ (bei einem Teammitglied bleibt der Status)"); /* v418: hieß „Zugewiesen“ */ // v415: danach steht, dass dabei nichts gesendet wird
     expect(helpAnswer("Warum steht ein Lead unter API-Fehler?")).toContain("steht eine Dubletten-Meldung des Käufers (zum Beispiel Wattfox: „Sorry, we already know this lead“) nicht mehr hier");
   });
   it("nach jeder Aktion lädt die Liste alles neu, was den Stand zeigt – Tabelle, Zahlen oben, Hinweis, „API-Fehler“", () => {

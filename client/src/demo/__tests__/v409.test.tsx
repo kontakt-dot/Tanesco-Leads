@@ -108,7 +108,7 @@ describe("Version 409 – Leads: was die Plattform zahlt, steht in „Preis“",
 
   it("Leads an eine Plattform: Provision grün „von …“, storniert mit 0 € – der Preis beim Lead bleibt (Hinweis beim Drüberfahren)", async () => {
     const root = await open("page=Leads", 2500); await until(() => root.querySelectorAll(".lt-row[data-lead]").length > 0);
-    await click(Array.from(root.querySelectorAll("button")).find((node) => /^Zugewiesen(\d|\s|$)/.test(clean(node.textContent))), 1200);
+    await click(Array.from(root.querySelectorAll("button")).find((node) => /^Ausgeliefert(\d|\s|$)/.test(clean(node.textContent))), 1200);
     const all = await call("leadops.listLeadsPaged", { status: "zugewiesen", page: 1, pageSize: -1 });
     const platformOf = new Map((all.rows as Array<{ publicId: string; platform: any; cost: string }>).map((row) => [row.publicId, row]));
     const rows = Array.from(root.querySelectorAll<HTMLElement>(".lt-row[data-lead]")); expect(rows.length).toBeGreaterThan(5);

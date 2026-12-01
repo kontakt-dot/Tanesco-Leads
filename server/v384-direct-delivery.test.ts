@@ -29,7 +29,7 @@ describe("Direkt an einen Kunden senden", () => {
     expect(routers).toContain("deliverLeadsToBuyer: leadopsProcedure.input(z.object({ publicIds: z.array(z.string().trim().min(4).max(16)).min(1).max(50)");
   });
   it("Leads: Bei „Ausliefern“ steht „An wen?“ – Automatisch oder ein Kunde mit Schnittstelle, mit Rückfrage vor dem Senden", () => {
-    expect(leadsUi).toContain('aria-label="An wen ausliefern?"'); expect(leadsUi).toContain("Automatisch (Bestellung und Lieferkette)"); expect(leadsUi).toContain('optgroup label="Direkt an einen Kunden senden"');
+    expect(leadsUi).toContain('aria-label="An wen ausliefern?"'); expect(leadsUi).toContain("Automatisch (an die passende Bestellung)"); /* v418: ohne „Lieferkette“ */ expect(leadsUi).toContain('optgroup label="Direkt an einen Kunden senden"');
     expect(leadsUi).toContain('buyer.status === "aktiv" && buyer.api'); expect(leadsUi).toContain("Er geht echt über die Schnittstelle raus – ohne Bestellung.");
   });
 });

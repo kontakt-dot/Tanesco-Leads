@@ -4,6 +4,7 @@
  * Vermerke der Software (Nummer des Gesprächs, Name der Liste …) stehen nicht in der Datei – und seit v398 auch keine Gesprächsdaten
  * (Aufnahme-Link, Abschrift, Bewertung, Agent, Notiz aus dem Dialer …), damit nichts davon mit einer Datei an einen Käufer geht.
  */
+import { LEAD_STATUS_LABEL, isLeadStatus } from "./lead-status";
 import { extraMetaFields, isConversationKey, isConversationValue, realText } from "./lead-fields";
 
 export type ExportLead = { publicId: string; categoryId: number; status: string; firstName?: string | null; lastName?: string | null; email?: string | null; phone?: string | null; postcode?: string | null; city?: string | null; country?: string | null; supplierName?: string | null; cost?: string | number | null; createdAt: Date | string; metadata?: unknown; buyerName?: string | null; deliveredAt?: Date | string | null };
@@ -15,6 +16,8 @@ const text = (value: unknown) => (Array.isArray(value) ? value.filter((item) => 
 export const BASE_EXPORT_COLUMNS = ["ID", "Kategorie", "Status", "Vorname", "Nachname", "E-Mail", "Telefon", "Straße", "PLZ", "Ort", "Land", "Lieferant", "Geliefert am", "Käufer", "Ausgeliefert am", "Preis"] as const;
 
 /** Tabelle aus Leads bauen. Spalten der Kategorie-Felder: in der Reihenfolge der Kategorien und Felder, gleiche Namen nur einmal. */
+/** v418: Status mit denselben Wörtern wie in der Oberfläche („Freigegeben“, „Ausgeliefert“, „PrePing abgelehnt“) – bis v417 stand der Wert aus der Datenbank da („Genehmigt“, „Zugewiesen“, „Vorab_abgelehnt“). */
+const statusText = (status: string) => (isLeadStatus(status) ? LEAD_STATUS_LABEL[status] : status.replace(/^./, (letter) => letter.toUpperCase()));
 export function leadExportTable(leads: ExportLead[], categories: Array<{ id: number; name: string }>, fields: ExportField[]): LeadTable {
   const categoryName = new Map(categories.map((category) => [category.id, category.name]));
   const usedCategories = new Set(leads.map((lead) => lead.categoryId));
@@ -35,7 +38,7 @@ export function leadExportTable(leads: ExportLead[], categories: Array<{ id: num
     const meta = lead.metadata && typeof lead.metadata === "object" && !Array.isArray(lead.metadata) ? lead.metadata as Record<string, unknown> : {};
     const price = Number(lead.cost ?? 0);
     return [
-      lead.publicId, categoryName.get(lead.categoryId) ?? `Kategorie #${lead.categoryId}`, lead.status.replace(/^./, (letter) => letter.toUpperCase()), text(lead.firstName), text(lead.lastName), text(lead.email), text(lead.phone), text(meta.street), text(lead.postcode), text(lead.city), text(lead.country), text(lead.supplierName), stamp(lead.createdAt), text(lead.buyerName), stamp(lead.deliveredAt ?? null), Number.isFinite(price) ? price.toFixed(2).replace(".", ",") : "",
+      lead.publicId, categoryName.get(lead.categoryId) ?? `Kategorie #${lead.categoryId}`, statusText(lead.status), text(lead.firstName), text(lead.lastName), text(lead.email), text(lead.phone), text(meta.street), text(lead.postcode), text(lead.city), text(lead.country), text(lead.supplierName), stamp(lead.createdAt), text(lead.buyerName), stamp(lead.deliveredAt ?? null), Number.isFinite(price) ? price.toFixed(2).replace(".", ",") : "",
       ...fieldColumns.map((label) => { const key = keysByLabel.get(label)?.get(lead.categoryId); return key && !isConversationValue(meta[key]) ? text(meta[key]) : ""; }), // ein Aufnahme-Link bleibt leer, egal wie das Feld heißt
       ...extraColumns.map((label) => extraByLead[index].get(label) ?? ""),
     ];

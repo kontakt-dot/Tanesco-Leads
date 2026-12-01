@@ -32,7 +32,7 @@ describe("Version 414 – Aktionen der Leads-Liste und Dubletten", () => {
   beforeEach(() => { cleanup(); resetStore(); vi.spyOn(console, "error").mockImplementation(() => {}); });
   afterEach(() => { cleanup(); vi.restoreAllMocks(); resetStore(); });
 
-  it("„Käufer zuordnen“ in der Liste: danach steht der Lead auf „Zugewiesen“ – die Meldung sagt es", async () => {
+  it("„Käufer zuordnen“ in der Liste: danach steht der Lead auf „Ausgeliefert“ (bis v417 „Zugewiesen“) – die Meldung sagt es", async () => {
     window.history.replaceState(null, "", "/?page=Leads"); const root = mount().container; await until(() => root.querySelectorAll(".lt-row[data-lead]").length > 0);
     const buyer = table("memberships").find((row) => row.partnerType === "käufer" && row.status === "aktiv")!; expect(buyer).toBeTruthy();
     const row = Array.from(root.querySelectorAll<HTMLElement>(".lt-row[data-lead]")).find((item) => { const lead = table("leads").find((candidate) => candidate.publicId === item.dataset.lead); return lead?.status === "genehmigt"; })!; expect(row).toBeTruthy();
@@ -43,11 +43,11 @@ describe("Version 414 – Aktionen der Leads-Liste und Dubletten", () => {
     await type(bar.querySelector('select[aria-label="Käufer auswählen"]'), String(buyer.userId), 300);
     await click(Array.from(bar.querySelectorAll("button")).find((button) => button.textContent === "Ausführen"), 1200);
     expect(leadById(lead.id)).toMatchObject({ status: "zugewiesen", assignedUserId: buyer.userId });
-    await until(() => clean(document.body.textContent).includes("1 Lead zugeordnet – er steht jetzt auf „Zugewiesen“."));
-    expect(clean(document.body.textContent)).toContain("1 Lead zugeordnet – er steht jetzt auf „Zugewiesen“.");
-    await until(() => clean(root.querySelector<HTMLElement>(`.lt-row[data-lead="${lead.publicId}"]`)?.textContent).includes("Zugewiesen"));
-    expect(clean(root.querySelector<HTMLElement>(`.lt-row[data-lead="${lead.publicId}"]`)!.textContent)).toContain("Zugewiesen"); // die Liste ist gleich neu
-    expect(notesOf(lead.id).some((note) => note.startsWith("Käufer zugeordnet: ") && note.endsWith("– Lead jetzt „Zugewiesen“"))).toBe(true);
+    await until(() => clean(document.body.textContent).includes("1 Lead zugeordnet – er steht jetzt auf „Ausgeliefert“."));
+    expect(clean(document.body.textContent)).toContain("1 Lead zugeordnet – er steht jetzt auf „Ausgeliefert“.");
+    await until(() => clean(root.querySelector<HTMLElement>(`.lt-row[data-lead="${lead.publicId}"]`)?.textContent).includes("Ausgeliefert"));
+    expect(clean(root.querySelector<HTMLElement>(`.lt-row[data-lead="${lead.publicId}"]`)!.textContent)).toContain("Ausgeliefert"); // die Liste ist gleich neu
+    expect(notesOf(lead.id).some((note) => note.startsWith("Käufer zugeordnet: ") && note.endsWith("– Lead jetzt „Ausgeliefert“"))).toBe(true);
   }, 60_000);
 
   it("Käufer und Teammitglied, Lieferkette, Automatisierung und Duplizieren tun, was sie sagen", async () => {
@@ -56,8 +56,8 @@ describe("Version 414 – Aktionen der Leads-Liste und Dubletten", () => {
     const intern = table("memberships").find((row) => row.partnerType === "intern" && row.status === "aktiv")!;
     const one = free()[0]; expect(await call("leadops.assignLeadsToMember", { publicIds: [one.publicId], userId: intern.userId })).toEqual({ updated: 1, assigned: 0 });
     expect(leadById(one.id).status).toBe("genehmigt");
-    // Lieferkette zuordnen → gleich über diese Kette ausliefern (wie „Bestellung zuordnen“). Passt der Lead nicht zur Kette (z. B. anderer Lieferant),
-    // bleibt er „Freigegeben“ und der Grund steht im Lead-Log; passt er, steht er auf „Zugewiesen“.
+    // Lieferkette zuordnen (die Schnittstelle – seit v418 nicht mehr in der Liste, „wir arbeiten nur mit Bestellungen“) → gleich über diese Kette ausliefern.
+    // Passt der Lead nicht zur Kette (z. B. anderer Lieferant), bleibt er „Freigegeben“ und der Grund steht im Lead-Log; passt er, steht er auf „Ausgeliefert“.
     let hit: { lead: Row; chain: Row } | null = null; let refused = 0;
     for (const chain of table("deliveryChains").filter((row) => row.status === "aktiv")) {
       for (const lead of free().filter((row) => row.categoryId === chain.categoryId).slice(0, 4)) {
