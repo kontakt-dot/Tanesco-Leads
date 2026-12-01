@@ -3,7 +3,6 @@ import { leadUrl, openInApp } from "@/lib/navigate";
 import CallAiChip from "@/components/CallAiChip";
 import CallRecheckNotice from "@/components/CallRecheckNotice";
 import DialerIntake from "@/components/DialerIntake";
-import LiveReadiness from "@/components/LiveReadiness";
 import { Badge } from "@/components/ui/badge";
 import { SCOPE_LABEL } from "../../../shared/call-qualification";
 import OptInPanel, { OptInBadge } from "@/components/OptInPanel";
@@ -796,7 +795,6 @@ function SettingsForm({ data, onDone, tab, onTab, onOpenCall }: { data: Settings
       {tab === "alias" && <AgentAliasSettings />}
       {tab === "anbindung" && <section className="surface-panel operations-panel gs-card" aria-labelledby="gs-h">
         <header className="gs-head"><div><h2 id="gs-h">Anbindung an den Dialer</h2><p>Der Dialer meldet jedes beendete Gespräch an deine Adresse. Den Rest erledigt die Software von selbst.</p></div><Switch checked={form.enabled} onChange={(value) => patch({ enabled: value })} label="Gesprächsbewertung" hint={enabledHint} /></header>
-        <LiveReadiness />
         <DialerIntake />
         <ol className="gs-flow" aria-label="So läuft ein Gespräch durch">
           <li className={form.enabled ? "is-ok" : "is-off"}><span className="gs-flow-icon"><PhoneIncoming aria-hidden="true" /></span><b>Der Dialer meldet das Gespräch</b><small>{form.enabled ? "Die Adresse nimmt Gespräche an." : "Ausgeschaltet – es wird nichts angenommen."}</small></li>

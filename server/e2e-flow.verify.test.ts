@@ -8616,7 +8616,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     }
   }, 180000);
 
-  it("v419. Live-Start: Gespräch der Wattfox-Kampagne → Einarbeitung („Zur Prüfung“, Lead „Hängend“) → Qualitätskontrolle hört ganz an und gibt frei → gleich an die Bestellung des Kampagnen-Käufers → angenommen („Ausgeliefert“); bei einer Störung wartet der Lead auf seine Bestellung und der Zeitplaner liefert ihn später; „Startklar?“ zeigt den Weg", async () => {
+  it("v419. Live-Start: Gespräch der Wattfox-Kampagne → Einarbeitung („Zur Prüfung“, Lead „Hängend“) → Qualitätskontrolle hört ganz an und gibt frei → gleich an die Bestellung des Kampagnen-Käufers → angenommen („Ausgeliefert“); bei einer Störung wartet der Lead auf seine Bestellung und der Zeitplaner liefert ihn später", async () => {
     const { processCall } = await import("./call-qa");
     const { runScheduledDeliveries } = await import("./delivery-scheduler");
     const { WATTFOX, WATTFOX_TEMPLATE } = await import("../shared/wattfox");
@@ -8674,14 +8674,6 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await db.update(leads).set({ email: `lotte.zwei.${stamp}@wf-e2e.example` }).where(eq(leads.id, second.lead.id)); // die Störung ist vorbei (der Test-Partner stört nur bei „stoerung…“)
       await runScheduledDeliveries(db, { tenantId, now: new Date(Date.now() + 31 * 60_000) });
       expect((await row(second.lead.id)).status).toBe("zugewiesen");
-      // (d) Startklar? – mit den echten Einstellungen: Einarbeitung, Sofort ausliefern, Qualitätskontrolle, Käufer der Kampagne, Bestellung
-      const readiness = await owner.leadops.liveReadiness();
-      expect(readiness.items.filter((item) => ["training", "quality", "deliver"].includes(item.key)).map((item) => item.tone)).toEqual(["ok", "ok", "ok"]);
-      expect(readiness.items.find((item) => item.key === "quality")!.detail).toContain("Neu Mitglied");
-      const mine = readiness.campaigns.find((item) => item.name === campaign)!; expect(mine).toMatchObject({ calls: 2, buyer: company, buyerTone: "ok" });
-      expect(mine.rows).toHaveLength(1); expect(mine.rows[0]).toMatchObject({ categoryId: S.pv.id, leads: 2, orderTone: "ok", order: { id: order.orderId } });
-      expect(mine.rows[0]).toMatchObject({ endpointTone: "fail", endpoint: { kind: "wattfox-test", credentials: true } }); // im Test zeigt die Schnittstelle auf die Testumgebung – live wäre das ein Kreuz
-      await expect(qc.leadops.liveReadiness()).rejects.toThrow(); // die Qualitätskontrolle sieht „Startklar?“ nicht
     } finally {
       S.v414 = false; S.v416 = false; forgetWattfoxRefusals(); stub.__answers = undefined;
       if (keyBefore === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = keyBefore;
@@ -8691,27 +8683,8 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     }
   }, 180000);
 
-  it("v420. „Startklar?“ urteilt je Kampagne: Gespräche des eigenen Vertriebs (Kaltakquise) zählen nicht, eine Kampagne mit Käufer steht auch ohne Gespräch da (mit Hinweis), Kampagnen mit Käufer zuerst", async () => {
-    const { callRecords: callsTable } = await import("../drizzle/schema");
-    const tenantId = S.tenantId; const stamp = Date.now().toString(36).slice(-6).toLowerCase();
-    const sales = `Kaltakquise: Probe ${stamp}`; const quiet = `Ohne Gespräch ${stamp}`;
-    // eigener Vertrieb: Lead „vertrieb“ mit einem Gespräch – geht an keinen Käufer, gehört also nicht in „Startklar?“
-    const publicId = `KA${stamp}`.toUpperCase().slice(0, 12);
-    await db.insert(leads).values({ tenantId, publicId, categoryId: S.pv.id, kind: "vertrieb", firstName: "Karl", lastName: "Kalt", company: `Probe Handwerk ${stamp}`, email: `karl.${stamp}@handwerk.example`, phone: "+49 69 4200420", country: "DE", status: "neu", cost: "0.00" });
-    const salesLead = (await db.select().from(leads).where(eq(leads.publicId, publicId)))[0];
-    await db.insert(callsTable).values({ tenantId, provider: "ondialer", externalCallId: `v420-${stamp}`, campaign: sales, phone: salesLead.phone, leadId: salesLead.id, startedAt: new Date(), durationSeconds: 90, consent: true, status: "bewertet", transcript: "Mitarbeiter: Guten Tag. Kunde: Kein Interesse." } as never);
-    // Kampagne mit festem Käufer, aber noch ohne Gespräch
-    const buyer = await owner.leadops.createMember({ firstName: "Bea", lastName: "Bindung", company: `Bindung ${stamp}`, email: `bea-${stamp}@kunde.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
-    await owner.leadops.setCallQaCampaignBuyer({ campaign: quiet, buyerUserId: buyer.userId });
-    const readiness = await owner.leadops.liveReadiness();
-    expect(["ok", "warn", "fail"]).toContain(readiness.state);
-    expect(readiness.campaigns.some((item) => item.name === sales)).toBe(false);
-    const mine = readiness.campaigns.find((item) => item.name === quiet)!;
-    expect(mine).toMatchObject({ calls: 0, buyer: `Bindung ${stamp}`, buyerTone: "ok", state: "warn", stateText: "Startklar mit Hinweis", rows: [] });
-    expect(mine.note!.text).toContain("Noch kein Gespräch unter diesem Namen");
-    // Kampagnen mit festem Käufer stehen vor denen ohne („Kein Käufer festgelegt“)
-    const firstOpen = readiness.campaigns.findIndex((item) => item.buyerTone === "warn");
-    if (firstOpen >= 0) expect(readiness.campaigns.slice(firstOpen).every((item) => item.buyerTone === "warn")).toBe(true);
-    expect(readiness.campaigns.every((item) => ["Startklar", "Startklar mit Hinweis", "Fehlt etwas"].includes(item.stateText))).toBe(true);
-  }, 60000);
+  it("v421. „Startklar?“ ist wieder weg (Wunsch vom 01.12.): Die Abfrage gibt es nicht mehr – auch nicht für Inhaber", async () => {
+    const caller = owner.leadops as unknown as Record<string, () => Promise<unknown>>;
+    await expect(caller.liveReadiness()).rejects.toThrow();
+  }, 30000);
 });
