@@ -63,7 +63,9 @@ import { buildTerritoryDrafts, describePlan, detectTerritoryLayout, trimTable } 
 import { briefFallback, decideReply, describeAssessment, DEFAULT_REPLY_AI, isAutoReply, matchesAiFilter, type InboxAiFilter, type ReplyAction, type ReplyAiSettings, type ReplyAssessment, type ReplyKind } from "../../../shared/reply-ai";
 import { conditionsMatch, selectNextChain, type FieldCondition } from "../../../server/routing";
 import { byChainOrder, chainPlaces, reorderedPriorities, suggestChainName, supplierText } from "../../../shared/chain-rules";
-import { HEALTH_CHECK, LEAD_FIELD_LABEL, NOT_POSSIBLE_PREFIX, NO_BUYER_NOTE, buildApiErrorOverview, emailProblem, phoneProblem, plainReason, postcodeProblem, type ApiNoteRow, type LeadContactField } from "../../../shared/api-errors";
+import { HEALTH_CHECK, LEAD_FIELD_LABEL, NOT_POSSIBLE_PREFIX, NO_BUYER_NOTE, buildApiErrorOverview, combineRefusals, emailProblem, isDataRejection, phoneProblem, plainReason, postcodeProblem, refusalStatus, type ApiNoteRow, type LeadContactField } from "../../../shared/api-errors";
+import { LEAD_STATUSES } from "../../../shared/lead-status";
+import { isDuplicateClaim } from "../../../shared/partner-duplicate";
 import { computeGeoFlows } from "../../../shared/plz-regions";
 import { distinctCampaignNames, sentCardMove, sentIsEntry, sentStage, withSentStage, isColdLike, isCustomSource, isPipelineSource, listCampaignId, matchStage, newCustomSourceKey, pipelineLabel, platformForSource, stagesOf, buildStageSets, contactedStage, entryStage, funnel, interestStage, isStage, lostStage, normalizeStages, PIPELINE_SOURCE_LABEL, pipelineSourceOf, stageLabel, stageNameKey, stagesForLead, summarizeCampaigns, unionStages, wonStage, workingStage, type PipelineSource, type StageDef } from "../../../shared/sales-pipeline";
 import { autoDraftFor, approachOf, dropAdPlatforms, kiAnsatzOf, LEGACY_APPROACH, shortParagraphs } from "../../../shared/email-campaigns";
@@ -303,7 +305,8 @@ function demoDecideClaim(claim: Row, status: "genehmigt" | "abgelehnt", note: st
   const previous = claim.status; update(store, "claims", (row) => row.id === claim.id, { status, resolvedAt: new Date() }); claimEvent(claim.id, { eventType: "entschieden", previousStatus: previous, nextStatus: status, note });
   if (status === "abgelehnt") { update(store, "leadDeliveries", (row) => row.claimId === claim.id, { result: "angenommen", claimId: null }); restoreLeadAfterRejectedClaim(claim.leadId, claim.id); return { reinjected: false }; }
   const before = T().leads.find((row) => row.id === claim.leadId)?.status ?? null;
-  update(store, "leads", (row) => row.id === claim.leadId, { status: "reklamiert" }); if (before && before !== "reklamiert") statusEvent(claim.leadId, before, "reklamiert", "Reklamation genehmigt.");
+  const claimed = isDuplicateClaim(String(claim.reason ?? ""), String(claim.details ?? "")) ? "dublette" : "reklamiert"; // v416: Grund Dublette → „Dublette“
+  update(store, "leads", (row) => row.id === claim.leadId, { status: claimed }); if (before && before !== claimed) statusEvent(claim.leadId, before, claimed, claimed === "dublette" ? "Reklamation genehmigt – der Kunde kennt den Kontakt schon. Status jetzt „Dublette“." : "Reklamation genehmigt.");
   update(store, "marketplaceOffers", (row) => row.leadId === claim.leadId, { status: offerStatusAfterApprovedClaim(tenant().reclamationRule) });
   const reclaimed = T().leadDeliveries.find((row) => row.claimId === claim.id) ?? markDeliveryReclaimed(claim.leadId, claim.id); let reinjected = false;
   if (passOnAfterClaim(reclaimed?.stopId, claim.reason)) { const lead = T().leads.find((row) => row.id === claim.leadId); if (lead) { try { const result = deliverLeadNow(lead, { allowRepeat: true, ignoreAssignment: !reclaimed?.chainId, chainId: reclaimed?.chainId ?? null, passedOn: true }); reinjected = result.result !== "abgelehnt"; } catch (error) { statusEvent(claim.leadId, "reklamiert", "reklamiert", `Weitergeben nach Reklamation nicht möglich: ${error instanceof Error ? error.message : "unbekannt"}`); } } }
@@ -390,6 +393,7 @@ function deliverLeadCore(lead: Row, prefer: DeliverPrefer = {}): DeliveryResult 
   if (!pool.length) fail(`Keine aktive Lieferkette mit Stop für diese Lead-Kategorie verfügbar (${explain(candidates)}).`);
   const attempts: DeliveryAttempt[] = []; const tried = new Set<number>(); let claimId: number | undefined; const originalStatus = lead.status;
   let lastResult: DeliveryResult | null = null; let stopOnExhausted = false; let passedOn = prefer.passedOn ?? false;
+  let refusal: "dublette" | "vorab_abgelehnt" | null = null; let mappedClaim = false; // v416: Absagen in diesem Durchlauf
   outer: while (!stopOnExhausted) {
     // Feste Reihenfolge der Ketten (kleinste Zahl zuerst, bei gleicher Zahl die ältere) – es wird nicht abgewechselt
     const selected = selectNextChain(pool.filter((item) => !tried.has(item.chain.id)).map((item) => ({ id: item.chain.id, priority: item.chain.priority, status: item.chain.status, stopCount: item.stops.length, hasOrder: Boolean(item.chain.orderId) })));
@@ -412,7 +416,7 @@ function deliverLeadCore(lead: Row, prefer: DeliverPrefer = {}): DeliveryResult 
       const handOver = buyerUserId ? handOverToBuyerEndpoints(buyerUserId, current) : null;
       const integration = handOver ? { id: 0, name: `API-Call (${handOver.summary})` } : resolveBuyerIntegration(buyerUserId ? { id: 0, buyerUserId } : undefined);
       if (!integration) { attempts.push({ chainId: target.chain.id, chainName: target.chain.name, stopId: stop.id, buyerName: stop.buyerName, orderId: rowOrderId, outcome: "angeboten", responseStatus: undefined }); return { chainId: target.chain.id, stopId: stop.id, buyerName: stop.buyerName, unitPrice: stop.unitPrice, orderId: rowOrderId, result: "angeboten", export: null, attempts }; }
-      const outcome = handOver ? { eventType: handOver.ok ? "geliefert" : "abgelehnt", responseStatus: handOver.status, responseBody: handOver.summary } : recordIntegrationExport(integration as Row, { ...current, metadata: { ...metadataOf(current), deliveredOrderNumber: target.order?.orderNumber ?? null, deliveredUnitPrice: stop.unitPrice } }, `${target.order?.orderNumber ?? target.chain.name}/${lead.publicId}`);
+      const outcome = handOver ? { eventType: handOver.ok ? "geliefert" : "abgelehnt", responseStatus: handOver.status, responseBody: handOver.ok ? handOver.summary : handOver.failureText || handOver.summary } : recordIntegrationExport(integration as Row, { ...current, metadata: { ...metadataOf(current), deliveredOrderNumber: target.order?.orderNumber ?? null, deliveredUnitPrice: stop.unitPrice } }, `${target.order?.orderNumber ?? target.chain.name}/${lead.publicId}`);
       const matchedRule = handOver?.matchedRule ?? null;
       if (outcome.eventType === "geliefert") {
         update(store, "leadDeliveries", (row) => row.id === delivery.id, { result: "angenommen" }); statusEvent(lead.id, "zugewiesen", "zugewiesen", `API-Übergabe an ${integration.name}: geliefert (HTTP ${outcome.responseStatus ?? "–"})${windowHours ? ` · reklamierbar bis ${windowEndsAt.toLocaleString("de-DE")}` : " · sofort angenommen"}`);
@@ -427,15 +431,18 @@ function deliverLeadCore(lead: Row, prefer: DeliverPrefer = {}): DeliveryResult 
       if (ownOrder) update(store, "orders", (row) => row.id === ownOrder.id, { deliveredCount: ownOrder.deliveredCount ?? 0, status: ownOrder.status });
       statusEvent(lead.id, "zugewiesen", "zugewiesen", `API-Übergabe an ${integration.name}: abgelehnt (HTTP ${outcome.responseStatus ?? "–"})`);
       attempts.push({ chainId: target.chain.id, chainName: target.chain.name, stopId: stop.id, buyerName: stop.buyerName, orderId: rowOrderId, outcome: "abgelehnt", responseStatus: outcome.responseStatus, reason: matchedRule ? `${reason} → ${matchedRule.reasonName}` : reason });
+      // v416 wie am Server: Absage merken – „Dublette“ (mit Vermerk am Lead) bzw. „PrePing abgelehnt“
+      const refusedAs = refusalStatus(outcome.responseStatus ?? null, String(outcome.responseBody ?? "")); refusal = combineRefusals(refusal, refusedAs);
+      if (refusedAs === "dublette") { const fresh = T().leads.find((row) => row.id === lead.id) ?? lead; update(store, "leads", (row) => row.id === lead.id, { metadata: { ...metadataOf(fresh), partnerDuplicate: { buyerName: String(stop.buyerName), at: now.toISOString(), status: outcome.responseStatus ?? null, message: String(outcome.responseBody ?? "").slice(0, 300) } } }); statusEvent(lead.id, "zugewiesen", "zugewiesen", `Dublette bei ${stop.buyerName}: kennt den Kontakt schon (HTTP ${outcome.responseStatus ?? "–"}). Der Lead bleibt frei für andere Käufer.`); }
       if (matchedRule) {
         const claim = insert(store, "claims", { tenantId: tenant().id, leadId: lead.id, reason: matchedRule.reasonName, details: `Partner-Antwort: ${reason}`, status: "genehmigt", refundAmount: stop.unitPrice, createdAt: now, dueAt: now, resolvedAt: now }); claimId = claim.id;
         claimEvent(claim.id, { eventType: "erstellt", nextStatus: "genehmigt", note: `Response-Mapping: ${matchedRule.label ?? matchedRule.value} → ${matchedRule.reasonName}` }); claimEvent(claim.id, { eventType: "entschieden", previousStatus: "offen", nextStatus: "genehmigt", note: "Automatisch genehmigt und erstattet (Partner-Response-Mapping)." });
-        update(store, "leadDeliveries", (row) => row.id === delivery.id, { result: "reklamiert", claimId });
+        update(store, "leadDeliveries", (row) => row.id === delivery.id, { result: "reklamiert", claimId }); mappedClaim = true;
         if (!passOnAfterClaim(stop.id, matchedRule.reasonName)) { stopOnExhausted = true; break outer; }
         passedOn = true; continue;
       }
       const status = outcome.responseStatus;
-      if (settings.incomingPrePing && !claimId && typeof status === "number" && status >= 400 && status < 500 && ![401, 403, 407, 429].includes(status)) {
+      if (settings.incomingPrePing && !claimId && typeof status === "number" && status >= 400 && status < 500 && ![401, 403, 407, 429].includes(status) && refusedAs && !isDataRejection(status, String(outcome.responseBody ?? ""))) {
         const dueAt = new Date(now.getTime() + 7 * 24 * 3_600_000);
         const claim = insert(store, "claims", { tenantId: tenant().id, leadId: lead.id, reason: "Partnerablehnung", details: reason, status: "offen", refundAmount: null, createdAt: now, dueAt, resolvedAt: null }); claimId = claim.id;
         claimEvent(claim.id, { eventType: "erstellt", nextStatus: "offen", note: "Automatische Reklamation nach qualifizierter Partnerablehnung (PrePing)." }); claimEvent(claim.id, { eventType: "frist_gesetzt", note: `Prüfungsfrist: ${dueAt.toLocaleDateString("de-DE")}` });
@@ -449,7 +456,8 @@ function deliverLeadCore(lead: Row, prefer: DeliverPrefer = {}): DeliveryResult 
   }
   const last = attempts[attempts.length - 1] ?? { chainId: 0, chainName: "", stopId: 0, buyerName: "", orderId: null, outcome: "abgelehnt", responseStatus: undefined, reason: "Kein passender Stop" };
   const untouched = attempts.every((attempt) => attempt.outcome === "übersprungen");
-  const restored = claimId ? "reklamiert" : untouched ? originalStatus : stopOnExhausted ? "hängend" : originalStatus === "zugewiesen" ? "genehmigt" : originalStatus;
+  const fromRefusal = originalStatus === "reklamiert" ? null : refusal === "dublette" ? "dublette" : mappedClaim ? null : refusal; // v416 wie am Server
+  const restored = untouched ? originalStatus : fromRefusal ?? (claimId ? "reklamiert" : stopOnExhausted ? "hängend" : originalStatus === "zugewiesen" ? "genehmigt" : originalStatus);
   if (!untouched) update(store, "leads", (row) => row.id === lead.id, { status: restored, assignedAt: null }); statusEvent(lead.id, untouched ? originalStatus : "zugewiesen", restored, `Auslieferung ohne Abnehmer: ${attempts.map((attempt) => `${attempt.buyerName}: ${attempt.reason ?? attempt.outcome}`).join("; ") || "kein passender Stop"}`);
   const lastCandidate = pool.find((item) => item.chain.id === last.chainId);
   return { chainId: last.chainId, stopId: last.stopId, buyerName: last.buyerName, unitPrice: lastCandidate?.stops.find((stop) => stop.id === last.stopId)?.unitPrice ?? "0.00", orderId: last.orderId, result: "abgelehnt", export: null, attempts, claimId };
@@ -1255,7 +1263,7 @@ function reorderChainStops(chainId: number, stopIds: number[]) {
 function runScheduledDeliveries(now = new Date()) {
   const settings = deliverySettings();
   const summary = { tenantId: tenant().id, checked: 0, delivered: 0, rejected: 0, skipped: 0, abandoned: 0, details: [] as string[] };
-  const pending = salesLeads().filter((lead) => ["neu", "genehmigt"].includes(lead.status) && Number(metadataOf(lead).assignedOrderId) > 0).sort((a, b) => settings.distributionOrder === "lifo" ? new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime() : new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+  const pending = salesLeads().filter((lead) => ["neu", "genehmigt", "vorab_abgelehnt"].includes(lead.status) && Number(metadataOf(lead).assignedOrderId) > 0).sort((a, b) => settings.distributionOrder === "lifo" ? new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime() : new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
   summary.checked = pending.length;
   const dayStartOf = (value: unknown) => { const copy = new Date(value as string); copy.setHours(0, 0, 0, 0); return copy; };
   for (const lead of pending) {
@@ -1301,7 +1309,7 @@ function runAutomationsForLead(source: Row, triggerType: string, depth = 0, /** 
         if (depth < 2) { const nested = runAutomationsForLead(created, "lead_erstellt", depth + 1); executed += nested.executed; duplicated += nested.duplicated; delivered += nested.delivered; }
       } else if (actionType === "lead_freigeben" || actionType === "lead_pruefen" || actionType === "lead_status_aendern") {
         const nextStatus = actionType === "lead_freigeben" ? "genehmigt" : actionType === "lead_pruefen" ? "hängend" : textConfig("status");
-        if (!["neu", "genehmigt", "zugewiesen", "reklamiert", "fehlerhaft", "deaktiviert", "hängend"].includes(nextStatus)) { log(rule.id, "übersprungen", "Ungültiger Zielstatus in der Aktionskonfiguration."); continue; }
+        if (!(LEAD_STATUSES as readonly string[]).includes(nextStatus)) { log(rule.id, "übersprungen", "Ungültiger Zielstatus in der Aktionskonfiguration."); continue; }
         const before = currentLead().status; update(store, "leads", (row) => row.id === source.id, { status: nextStatus }); if (before !== nextStatus) statusEvent(source.id, before, nextStatus, `Automatisierung: ${rule.name}`); summary = `Leadstatus auf ${nextStatus} gesetzt`;
       } else if (actionType === "lead_sparte_aendern") {
         const categoryId = numericConfig("categoryId") || rule.targetCategoryId; const category = T().leadCategories.find((row) => row.id === categoryId);
@@ -1475,7 +1483,7 @@ function handOverToBuyerEndpoints(buyerUserId: number, lead: Row) {
   for (const endpoint of targets) { const rejected = Boolean(wrongField) || /reject/i.test(endpoint.url) || String(lead.postcode ?? "").startsWith("0"); const body = wrongField ? JSON.stringify({ errors: { [wrongField]: ["is invalid"] } }) : rejected ? JSON.stringify({ code: 5, message: "duplicate" }) : JSON.stringify({ uuid: `demo-${randomId(8)}` }); results.push({ status: rejected ? 422 : 200, body, ok: !rejected, url: endpoint.url }); update(store, "deliveryEndpoints", (row) => row.id === endpoint.id, { sentCount: (endpoint.sentCount ?? 0) + 1 }); insert(store, "integrationEvents", { tenantId: tenant().id, integrationId: null, endpointId: endpoint.id, leadId: lead.id, categoryId: lead.categoryId, eventType: rejected ? "abgelehnt" : "geliefert", amount: null, externalReference: lead.publicId, responseStatus: rejected ? 422 : 200, responseBody: body, occurredAt: new Date() }); }
   const failed = results.find((row) => !row.ok); const reference = results.find((row) => row.ok)?.body; if (reference) update(store, "leads", (row) => row.id === lead.id, { metadata: { ...metadataOf(lead), partnerReference: JSON.parse(reference).uuid, partnerReferenceAt: new Date().toISOString() } });
   let matchedRule: any = null; if (failed && settings.responseMappingEnabled) { const rule = evaluateResponseRules(T().partnerResponseRules.filter((row) => row.membershipId === membership.id) as any[], failed); if (rule) { const reason = T().reclamationReasons.find((row) => row.id === rule.reasonId); if (reason) matchedRule = { ...rule, reasonName: reason.name, forwardToNextStop: reason.forwardToNextStop ?? true }; } }
-  return { ok: !failed, status: (failed ?? results[0]).status, summary: results.map((row) => `${row.url.replace(/^https?:\/\//, "").slice(0, 40)}: HTTP ${row.status}`).join("; "), matchedRule };
+  return { ok: !failed, status: (failed ?? results[0]).status, summary: results.map((row) => `${row.url.replace(/^https?:\/\//, "").slice(0, 40)}: HTTP ${row.status}`).join("; "), matchedRule, failureText: failed ? failed.body : "" };
 }
 
 const DEFAULT_CALL_CRITERIA = [{ key: "bedarf", label: "Bedarf & Interesse", weight: 25, description: "Der Kunde hat ein konkretes Anliegen und echtes Interesse an einem Angebot." }, { key: "entscheider", label: "Entscheidungsbefugnis", weight: 15, description: "Der Gesprächspartner entscheidet selbst oder benennt den Entscheider." }, { key: "zeitrahmen", label: "Zeitrahmen", weight: 15, description: "Umsetzung ist zeitnah geplant, nicht nur unverbindlich." }, { key: "budget", label: "Budget / Finanzierung", weight: 15, description: "Budget oder Finanzierung sind vorhanden oder realistisch besprochen." }, { key: "kontaktdaten", label: "Kontaktdaten bestätigt", weight: 15, description: "Name, Telefonnummer, Adresse und Erreichbarkeit wurden bestätigt." }, { key: "einwilligung", label: "Weitergabe erlaubt", weight: 15, description: "Der Kunde ist ausdrücklich einverstanden, dass ein Fachbetrieb ihn kontaktiert." }];
@@ -1525,7 +1533,14 @@ function applyCallDecision(callId: number, decision: string, actorUserId: number
   if (decision === "pruefen" && lead.status === "neu") nextStatus = "hängend";
   update(store, "leads", (item) => item.id === lead.id, { status: nextStatus, metadata: { ...metadataOf(lead), callScore: row.score, callVerdict: row.verdict, callDecision: decision, callRecordId: callId } });
   statusEvent(lead.id, lead.status, nextStatus, `Gesprächsbewertung ${row.score ?? "–"}/100 (${String(row.verdict ?? "unklar").replace("_", " ")}): ${decision === "freigegeben" ? "freigegeben" : decision === "pruefen" ? "zur Prüfung" : "zurückgewiesen"}${row.agentName ? ` · Agent: ${String(row.agentName).slice(0, 80)}` : ""}${row.summary ? ` – ${String(row.summary).slice(0, 200)}` : ""}`);
+  const decidedAt = Date.now();
   if (decision === "freigegeben" && config.autoDeliver && nextStatus !== lead.status) runAutomationsForLead(T().leads.find((item) => item.id === lead.id) ?? lead, "status_geändert");
+  // v416 wie am Server (deliverAfterApproval): „Freigeben & verkaufen“ gibt den Lead gleich an die passende Bestellung – auch ohne eigene Regel
+  if (decision === "freigegeben" && config.autoDeliver) {
+    const fresh = T().leads.find((item) => item.id === lead.id);
+    const tried = T().leadDeliveries.some((item) => item.leadId === lead.id && (item.result === "angeboten" || item.result === "angenommen" || new Date(item.occurredAt).getTime() >= decidedAt - 1000));
+    if (fresh && fresh.status === "genehmigt" && fresh.kind !== "vertrieb" && !tried) { try { deliverLeadNow(fresh, {}); } catch (error) { statusEvent(lead.id, fresh.status, fresh.status, `Auslieferung nach der Freigabe nicht möglich: ${error instanceof Error ? error.message : "unbekannt"}`); } }
+  }
   void actorUserId;
 }
 /**
@@ -2441,7 +2456,7 @@ const procedures: Record<string, Handler> = {
     const createdFrom = asDate(input.createdFrom); const createdTo = asDate(input.createdTo); const deliveredFrom = asDate(input.deliveredFrom); const deliveredTo = asDate(input.deliveredTo);
     // Der Status wird erst nach den übrigen Filtern angewandt – so gibt es die Zahlen je Reiter für dieselben Filter (wie auf dem Server)
     const matching = salesLeads().filter((lead) => (Array.isArray(input.categoryIds) && input.categoryIds.length ? input.categoryIds.includes(lead.categoryId) : !input.categoryId || lead.categoryId === input.categoryId) && (!input.buyerId || lead.assignedUserId === input.buyerId) && (!input.supplierId || lead.supplierId === input.supplierId) && (!input.country || lead.country === input.country) && (!input.city || like(lead.city, input.city)) && (!input.postcode || like(lead.postcode, input.postcode)) && (!input.email || like(lead.email, input.email)) && (!input.phone || like(lead.phone, input.phone)) && (!createdFrom || lead.createdAt >= createdFrom) && (!createdTo || lead.createdAt <= createdTo) && (input.minPrice === undefined || Number(lead.cost) >= input.minPrice) && (input.maxPrice === undefined || Number(lead.cost) <= input.maxPrice) && (input.assignment !== "mit_kaeufer" || lead.assignedUserId) && (input.assignment !== "ohne_kaeufer" || !lead.assignedUserId) && (input.assignment !== "mit_lieferant" || lead.supplierId) && (input.assignment !== "ohne_lieferant" || !lead.supplierId) && (!input.query || [lead.publicId, lead.firstName, lead.lastName, [lead.firstName, lead.lastName].filter(Boolean).join(" "), lead.city, lead.email, lead.phone, lead.postcode].some((value) => like(value, input.query)))).sort(byDesc("createdAt"));
-    const duplicateIds = getDuplicateLeadIds(T().leads);
+    const duplicateIds = getDuplicateLeadIds(T().leads); for (const row of T().leads) if (row.status === "dublette") duplicateIds.add(row.id); // v416: Status „Dublette“ gehört zu den Dubletten
     const latest = new Map<number, Row>(); for (const delivery of [...T().leadDeliveries].sort(byDesc("occurredAt"))) if (!latest.has(delivery.leadId)) latest.set(delivery.leadId, delivery);
     const buyerNameById = new Map(T().memberships.map((membership) => { const user = T().users.find((row) => row.id === membership.userId); return [membership.userId, user?.name ?? user?.email ?? `Käufer #${membership.userId}`]; }));
     const inFilters = matching.filter((lead) => { if (input.state && ((lead.country && lead.country !== "DE") || !postcodeInState(lead.postcode, input.state, (plz) => geo?.entries.get(plz)?.state))) return false; if (prefixes && !postcodeHasPrefix(lead.postcode, prefixes)) return false; const delivery = latest.get(lead.id); if (deliveredFrom && (!delivery || delivery.occurredAt < deliveredFrom)) return false; if (deliveredTo && (!delivery || delivery.occurredAt > deliveredTo)) return false; if (input.deliveryResult && delivery?.result !== input.deliveryResult) return false; return true; });
@@ -2496,12 +2511,12 @@ const procedures: Record<string, Handler> = {
     if (rule.status !== "aktiv") skipped = rows.length; else for (const lead of rows.slice(0, 50)) { const fresh = T().leads.find((row) => row.id === lead.id); if (!fresh) continue; if (fresh.categoryId !== rule.sourceCategoryId) { skipped += 1; continue; } try { const run = runAutomationsForLead(fresh, String(rule.triggerType), 0, rule.id); executed += run.executed; delivered += run.delivered; if (!run.executed) skipped += 1; } catch { skipped += 1; } }
     return { updated: rows.length, executed, delivered, skipped }; },
   "leadops.assignLeadsToDeliveryChain": (input) => { const chain = T().deliveryChains.find((row) => row.id === input.chainId) ?? fail("Lieferkette wurde nicht gefunden."); const rows = selectedLeads(input.publicIds); for (const lead of rows) { update(store, "leads", (row) => row.id === lead.id, { metadata: { ...metadataOf(lead), assignedDeliveryChainId: chain.id, assignedDeliveryChainName: chain.name } }); statusEvent(lead.id, lead.status, lead.status, `Lieferkette zugeordnet: ${chain.name}`); }
-    /* v414 wie am Server: gleich über diese Kette ausliefern (bis zu 50) */ const pendingRows = rows.filter((lead) => lead.status === "neu" || lead.status === "genehmigt"); let delivered = 0;
+    /* v414 wie am Server: gleich über diese Kette ausliefern (bis zu 50) */ const pendingRows = rows.filter((lead) => ["neu", "genehmigt", "dublette", "vorab_abgelehnt"].includes(String(lead.status))); /* v416: auch nach einer Absage */ let delivered = 0;
     for (const lead of pendingRows.slice(0, 50)) { const fresh = T().leads.find((row) => row.id === lead.id); if (!fresh) continue; try { if (deliverLeadNow(fresh, { chainId: chain.id }).result !== "abgelehnt") delivered += 1; } catch { /* Grund steht im Lead-Log */ } }
     return { updated: rows.length, delivered, open: pendingRows.length - delivered }; },
   "leadops.assignLeadsToOrder": (input) => { const order = T().orders.find((row) => row.id === input.orderId && (row.status === "offen" || row.status === "aktiv")) ?? fail("Aktive Bestellung wurde nicht gefunden."); const rows = selectedLeads(input.publicIds); for (const lead of rows) { update(store, "leads", (row) => row.id === lead.id, { metadata: { ...metadataOf(lead), assignedOrderId: order.id, assignedOrderNumber: order.orderNumber } }); statusEvent(lead.id, lead.status, lead.status, `Bestellung zugeordnet: ${order.orderNumber}`); }
     // Immer in Echtzeit (v391, wie am Server): bis zu 50 gleich ausliefern – den Rest und was gerade nicht geht, holt der Zeitplaner nach
-    const pendingRows = rows.filter((lead) => lead.status === "neu" || lead.status === "genehmigt"); let delivered = 0;
+    const pendingRows = rows.filter((lead) => ["neu", "genehmigt", "dublette", "vorab_abgelehnt"].includes(String(lead.status))); /* v416: auch nach einer Absage */ let delivered = 0;
     for (const lead of pendingRows.slice(0, 50)) { const fresh = T().leads.find((row) => row.id === lead.id); if (!fresh) continue; try { if (deliverLeadNow(fresh, { orderId: order.id }).result !== "abgelehnt") delivered += 1; } catch { /* holt der Zeitplaner nach */ } }
     return { updated: rows.length, delivered, open: pendingRows.length - delivered }; },
   "leadops.deleteLeads": (input) => { const rows = selectedLeads(input.publicIds); for (const lead of rows) deleteLeadCascade(lead, input.reason || "Im Lead-Arbeitsbereich gelöscht."); return { deleted: rows.length }; },

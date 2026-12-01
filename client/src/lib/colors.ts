@@ -20,6 +20,8 @@ export const STATUS_STYLE: Record<string, { color: string; label: string }> = {
   deaktiviert: { color: "#64748b", label: "Deaktiviert" },
   hängend: { color: "#d97706", label: "Hängend" },
   dublette: { color: "#7c3aed", label: "Dublette" },
+  // v416: der Käufer hat den Lead bei der Übergabe abgelehnt – warmes Braun (Probleme warm), deutlich dunkler als Hängend und Fehlerhaft
+  vorab_abgelehnt: { color: "#92400e", label: "PrePing abgelehnt" },
 };
 export const statusStyle = (status: string) => STATUS_STYLE[status] ?? { color: "#64748b", label: status };
 

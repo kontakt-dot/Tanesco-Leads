@@ -6,6 +6,7 @@ import { dashboardRange, type DashboardPeriod } from "@/lib/dashboardPeriod";
 import CategoryMultiSelect, { categorySummary } from "@/components/CategoryMultiSelect";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { LEAD_STATUS_LABEL } from "../../../shared/lead-status";
 import { API_ERROR_GUIDE, API_ERROR_KIND_LABEL, LEAD_FIELD_LABEL, emailProblem, phoneProblem, postcodeProblem, postcodeSuggestion, suggestEmail, type ApiErrorKind, type ApiHealthRow, type ApiProblem, type LeadContactField } from "../../../shared/api-errors";
 
 /** v396: Zeitraum wie auf der Leads-Seite („" = gesamter Zeitraum) – dazu die Lead-Kategorie. */
@@ -22,7 +23,7 @@ const NO_BUYER: ApiErrorKind[] = ["kein_abnehmer", "einrichtung"];
 const NO_PROBLEMS: ApiProblem[] = [];
 const PAGE = 50;
 const groupOf = (kind: ApiErrorKind): Exclude<Filter, "alle"> => (kind === "daten" ? "daten" : NO_BUYER.includes(kind) ? "kein_abnehmer" : "empfaenger");
-const STATUS_LABEL: Record<string, string> = { neu: "Neu", genehmigt: "Freigegeben", zugewiesen: "Zugewiesen", reklamiert: "Reklamiert", fehlerhaft: "Fehlerhaft", deaktiviert: "Deaktiviert", "hängend": "Hängend" };
+const STATUS_LABEL: Record<string, string> = LEAD_STATUS_LABEL; // v416: mit „Dublette“ und „PrePing abgelehnt“
 const HEALTH_LABEL: Record<ApiHealthRow["state"], string> = { gut: "Läuft", warnung: "Wackelt", gestoert: "Gestört", unbekannt: "Noch keine Daten" };
 const CONTACT_FIELDS: LeadContactField[] = ["salutation", "firstName", "lastName", "phone", "email", "street", "postcode", "city"];
 /** „Angaben fehlen“, wenn nichts falsch ist, sondern nur etwas fehlt (E-Mail-Adresse, Anrede …) – sonst der Name der Art. */

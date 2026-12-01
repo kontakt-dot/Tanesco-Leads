@@ -7,10 +7,11 @@
  * Tage sind Kalendertage in Berlin.
  */
 import { berlinDay } from "./agent-ranking";
+import type { LeadStatus } from "./lead-status";
 
-export type LeadStatusKey = "neu" | "genehmigt" | "zugewiesen" | "reklamiert" | "fehlerhaft" | "deaktiviert" | "hängend";
+export type LeadStatusKey = LeadStatus; // v416: dazu „dublette“ und „vorab_abgelehnt“ („PrePing abgelehnt“)
 export type LeadCounts = Record<LeadStatusKey | "alle" | "dubletten", number>;
-export const emptyLeadCounts = (): LeadCounts => ({ alle: 0, neu: 0, genehmigt: 0, zugewiesen: 0, reklamiert: 0, fehlerhaft: 0, deaktiviert: 0, hängend: 0, dubletten: 0 });
+export const emptyLeadCounts = (): LeadCounts => ({ alle: 0, neu: 0, genehmigt: 0, zugewiesen: 0, reklamiert: 0, fehlerhaft: 0, deaktiviert: 0, hängend: 0, dublette: 0, vorab_abgelehnt: 0, dubletten: 0 });
 
 /** Was als Nächstes zu tun ist: Leads, die nicht rausgehen können (keine Lieferkette), hängen geblieben sind oder nicht von selbst rausgehen. */
 export type OverviewHint = { kind: "keine_kette" | "fehler" | "nicht_von_selbst"; leads: number; categories: string[]; categoryIds: number[] };
@@ -57,7 +58,7 @@ export function leadsOverview(statusCounts: Array<{ status: string; count: numbe
     today: days[days.length - 1].count, yesterday: days[days.length - 2].count, week: sum(days.slice(-7)),
     open: count("neu") + count("genehmigt") + count("hängend"),
     ready: count("genehmigt"), delivered: count("zugewiesen"), days,
-    status: { neu: count("neu"), genehmigt: count("genehmigt"), zugewiesen: count("zugewiesen"), reklamiert: count("reklamiert"), fehlerhaft: count("fehlerhaft"), deaktiviert: count("deaktiviert"), hängend: count("hängend") },
+    status: { neu: count("neu"), genehmigt: count("genehmigt"), zugewiesen: count("zugewiesen"), reklamiert: count("reklamiert"), fehlerhaft: count("fehlerhaft"), deaktiviert: count("deaktiviert"), hängend: count("hängend"), dublette: count("dublette"), vorab_abgelehnt: count("vorab_abgelehnt") },
     yesterdaySoFar, sameDayLastWeek: days[days.length - 8].count, previousWeek: sum(days.slice(-14, -7)),
     oldestReadyAt: extras.oldestReadyAt ? new Date(extras.oldestReadyAt).toISOString() : null,
     deliveredToday: leadsToday.size, deliveredWeek: leadsWeek.size, valueWeek: Math.round(valueWeek * 100) / 100,
@@ -102,13 +103,13 @@ export function waitingAge(oldestReadyAt: string | null, now: Date = new Date())
 export function claimRate(delivered: number, claimed: number): number | null {
   const base = delivered + claimed; return base > 0 ? Math.round((claimed / base) * 100) : null;
 }
-/** Wo alle Leads stehen – vier Teile in fester Reihenfolge: bereit, ausgeliefert, reklamiert, alles Übrige (neu, hängend, fehlerhaft, deaktiviert). */
+/** Wo alle Leads stehen – vier Teile in fester Reihenfolge: bereit, ausgeliefert, reklamiert, alles Übrige (neu, hängend, fehlerhaft, deaktiviert, seit v416 auch Dublette und PrePing abgelehnt). */
 export function statusSplit(status: Record<LeadStatusKey, number>): Array<{ key: "bereit" | "ausgeliefert" | "reklamiert" | "uebrige"; label: string; count: number; share: number }> {
   const parts = [
     { key: "bereit" as const, label: "bereit zum Ausliefern", count: status.genehmigt },
     { key: "ausgeliefert" as const, label: "ausgeliefert", count: status.zugewiesen },
     { key: "reklamiert" as const, label: "reklamiert", count: status.reklamiert },
-    { key: "uebrige" as const, label: "übrige (neu, hängend, fehlerhaft, deaktiviert)", count: status.neu + status.hängend + status.fehlerhaft + status.deaktiviert },
+    { key: "uebrige" as const, label: "übrige (neu, hängend, fehlerhaft, deaktiviert, Dublette, PrePing abgelehnt)", count: status.neu + status.hängend + status.fehlerhaft + status.deaktiviert + (status.dublette ?? 0) + (status.vorab_abgelehnt ?? 0) },
   ];
   const total = parts.reduce((all, part) => all + part.count, 0);
   return parts.map((part) => ({ ...part, share: total ? Math.round((part.count / total) * 100) : 0 }));

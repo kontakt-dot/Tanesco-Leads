@@ -23,7 +23,8 @@ import { conditionsMatch, selectNextChain, type FieldCondition } from "./routing
 import { conversationKeysOf, extractPartnerReference, handOverToBuyerEndpoints, notifySupplierReturn } from "./outbound-endpoints";
 import { suppliers } from "../drizzle/schema";
 import { logActivity } from "./activity";
-import { NOT_POSSIBLE_PREFIX, isDataRejection } from "../shared/api-errors";
+import { NOT_POSSIBLE_PREFIX, combineRefusals, isDataRejection, refusalStatus } from "../shared/api-errors";
+import { LEAD_STATUSES } from "../shared/lead-status";
 import { normalizePostcode } from "../shared/postcode";
 import { restoredLeadStatus } from "../shared/claim-view";
 import { isPartnerDuplicate } from "../shared/partner-duplicate";
@@ -415,6 +416,8 @@ async function deliverLeadCore(db: Db, input: DeliverLeadInput): Promise<Deliver
   const attempts: DeliveryAttempt[] = []; const tried = new Set<number>(); let claimId: number | undefined;
   const toCandidate = (item: Candidate) => ({ id: item.chain.id, priority: item.chain.priority, status: item.chain.status, stopCount: item.stops.length, hasOrder: Boolean(item.chain.orderId) });
   let lastResult: DeliveryResult | null = null; let stopOnExhausted = false; let passedOn = input.passedOn ?? false;
+  // v416: Absagen der Käufer in diesem Durchlauf – daraus wird der Status, wenn niemand den Lead nimmt („Dublette“ / „PrePing abgelehnt“)
+  let refusal: "dublette" | "vorab_abgelehnt" | null = null; let mappedClaim = false;
   const suppliersDelivered = new Set<number>();
   outer: while (!stopOnExhausted) {
     // Feste Reihenfolge der Ketten (kleinste Zahl zuerst, bei gleicher Zahl die ältere) – es wird nicht abgewechselt
@@ -490,12 +493,13 @@ async function deliverLeadCore(db: Db, input: DeliverLeadInput): Promise<Deliver
       if (deliveryId) await db.update(leadDeliveries).set({ result: "abgelehnt" }).where(eq(leadDeliveries.id, deliveryId));
       if (ownOrder) await db.update(orders).set({ deliveredCount: ownOrder.deliveredCount, status: ownOrder.status }).where(eq(orders.id, ownOrder.id));
       await db.insert(leadStatusEvents).values({ tenantId, leadId: lead.id, previousStatus: "zugewiesen", nextStatus: "zugewiesen", actorUserId: input.actorUserId, note: `API-Übergabe an ${handOverName}: abgelehnt (HTTP ${outcome.responseStatus ?? "–"})` });
-      if (isPartnerDuplicate(outcome.responseStatus ?? null, outcome.responseBody ?? "")) { const { markPartnerDuplicate } = await import("./direct-delivery"); await markPartnerDuplicate(db, { tenantId, lead, buyerName: stop.buyerName, status: outcome.responseStatus ?? null, message: (outcome.responseBody ?? "").slice(0, 300), actorUserId: input.actorUserId }).catch(() => undefined); }
+      const refusedAs = isPartnerDuplicate(outcome.responseStatus ?? null, outcome.responseBody ?? "") ? "dublette" : refusalStatus(outcome.responseStatus ?? null, outcome.responseBody ?? ""); refusal = combineRefusals(refusal, refusedAs);
+      if (refusedAs === "dublette") { const { markPartnerDuplicate } = await import("./direct-delivery"); await markPartnerDuplicate(db, { tenantId, lead, buyerName: stop.buyerName, status: outcome.responseStatus ?? null, message: (outcome.responseBody ?? "").slice(0, 300), actorUserId: input.actorUserId }).catch(() => undefined); }
       attempts.push({ chainId: target.chain.id, chainName: target.chain.name, stopId: stop.id, buyerName: stop.buyerName, orderId: rowOrderId, outcome: "abgelehnt", responseStatus: outcome.responseStatus, reason: matchedRule ? `${reason} → ${matchedRule.reasonName}` : reason });
       if (matchedRule) {
         // Partner-Response-Mapping: Treffer → Reklamation mit dem zugeordneten Grund (sofort genehmigt); weitergeben laut Stop-Regel, sonst laut Grund
         const insertedClaim = await db.insert(claims).values({ tenantId, leadId: lead.id, reason: matchedRule.reasonName, details: `Partner-Antwort: ${reason}`, status: "genehmigt", refundAmount: stop.unitPrice, dueAt: now, resolvedAt: now });
-        claimId = Number(insertedClaim[0]?.insertId) || claimId;
+        claimId = Number(insertedClaim[0]?.insertId) || claimId; mappedClaim = true;
         if (claimId) { await db.insert(claimEvents).values([{ tenantId, claimId, eventType: "erstellt", nextStatus: "genehmigt", actorUserId: input.actorUserId, note: `Response-Mapping: ${matchedRule.label ?? matchedRule.value} → ${matchedRule.reasonName}` }, { tenantId, claimId, eventType: "entschieden", previousStatus: "offen", nextStatus: "genehmigt", actorUserId: input.actorUserId, note: "Automatisch genehmigt und erstattet (Partner-Response-Mapping)." }]); if (deliveryId) await db.update(leadDeliveries).set({ result: "reklamiert", claimId }).where(eq(leadDeliveries.id, deliveryId)); }
         const stopRule = (await db.select().from(deliveryStopReasons).where(and(eq(deliveryStopReasons.stopId, stop.id), eq(deliveryStopReasons.reasonId, matchedRule.reasonId))).limit(1))[0];
         const passOn = stopRule ? stopRule.passOn : matchedRule.forwardToNextStop;
@@ -503,7 +507,8 @@ async function deliverLeadCore(db: Db, input: DeliverLeadInput): Promise<Deliver
         passedOn = true; continue;
       }
       // v414: Lehnt der Empfänger nur eine Angabe ab (falscher Wert, Pflichtangabe fehlt), ist das kein Urteil über den Lead – keine automatische Reklamation
-      if (settings.incomingPrePing && QUALIFIED_REJECTION(outcome.responseStatus) && !isDataRejection(outcome.responseStatus ?? null, outcome.responseBody ?? "") && !claimId) {
+      // v416: nur bei einer echten Absage (nicht, wenn die Adresse der Schnittstelle falsch ist – das ist kein Urteil über den Lead)
+      if (settings.incomingPrePing && QUALIFIED_REJECTION(outcome.responseStatus) && refusedAs && !isDataRejection(outcome.responseStatus ?? null, outcome.responseBody ?? "") && !claimId) {
         const dueAt = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
         const insertedClaim = await db.insert(claims).values({ tenantId, leadId: lead.id, reason: "Partnerablehnung", details: reason, status: "offen", dueAt });
         claimId = Number(insertedClaim[0]?.insertId) || undefined;
@@ -526,7 +531,10 @@ async function deliverLeadCore(db: Db, input: DeliverLeadInput): Promise<Deliver
     if (supplier?.userId) { const returned = await notifySupplierReturn(db, { tenantId, supplierUserId: supplier.userId, lead, reason: last.reason ?? "Zustellung fehlgeschlagen (API)" }); if (returned) await db.insert(leadStatusEvents).values({ tenantId, leadId: lead.id, previousStatus: "zugewiesen", nextStatus: "zugewiesen", actorUserId: input.actorUserId, note: `Rückgabe-Webhook an Lieferant: ${returned.ok ? "gemeldet" : "fehlgeschlagen"} (HTTP ${returned.status || "–"})` }); }
   }
   const untouched = attempts.every((attempt) => attempt.outcome === "übersprungen");
-  const restoredStatus = claimId ? "reklamiert" : untouched ? lead.status : stopOnExhausted ? "hängend" : lead.status === "zugewiesen" ? "genehmigt" : lead.status;
+  // v416: Hat ein Käufer abgesagt, zeigt der Status das – „Dublette“ (kannte den Kontakt schon) vor „PrePing abgelehnt“. Eine automatische
+  // Reklamation (PrePing) macht den Lead nicht mehr „reklamiert“; ein Lead nach einer genehmigten Reklamation (weitergegeben) bleibt „reklamiert“.
+  const fromRefusal = lead.status === "reklamiert" ? null : refusal === "dublette" ? "dublette" : mappedClaim ? null : refusal;
+  const restoredStatus = untouched ? lead.status : fromRefusal ?? (claimId ? "reklamiert" : stopOnExhausted ? "hängend" : lead.status === "zugewiesen" ? "genehmigt" : lead.status);
   if (!untouched) await db.update(leads).set({ status: restoredStatus, assignedAt: null }).where(eq(leads.id, lead.id));
   await db.insert(leadStatusEvents).values({ tenantId, leadId: lead.id, previousStatus: untouched ? lead.status : "zugewiesen", nextStatus: restoredStatus, actorUserId: input.actorUserId, note: `Auslieferung ohne Abnehmer: ${attempts.map((attempt) => `${attempt.buyerName}: ${attempt.reason ?? attempt.outcome}`).join("; ") || "kein passender Stop"}` });
   const lastCandidate = pool.find((item) => item.chain.id === last.chainId);
@@ -565,7 +573,7 @@ export async function runAutomationsForLead(db: Db, input: { tenantId: number; a
         if (created && depth < 2) { const nested = await runAutomationsForLead(db, { tenantId, actorUserId: input.actorUserId, lead: created, triggerType: "lead_erstellt", depth: depth + 1 }); executed += nested.executed; duplicated += nested.duplicated; delivered += nested.delivered; }
       } else if (actionType === "lead_freigeben" || actionType === "lead_pruefen" || actionType === "lead_status_aendern") {
         const nextStatus = actionType === "lead_freigeben" ? "genehmigt" : actionType === "lead_pruefen" ? "hängend" : textConfig("status");
-        if (!["neu", "genehmigt", "zugewiesen", "reklamiert", "fehlerhaft", "deaktiviert", "hängend"].includes(nextStatus)) { await log(rule.id, "übersprungen", "Ungültiger Zielstatus in der Aktionskonfiguration."); continue; }
+        if (!(LEAD_STATUSES as readonly string[]).includes(nextStatus)) { await log(rule.id, "übersprungen", "Ungültiger Zielstatus in der Aktionskonfiguration."); continue; }
         const before = await currentLead();
         await db.update(leads).set({ status: nextStatus as LeadRow["status"] }).where(eq(leads.id, source.id));
         if (before.status !== nextStatus) await db.insert(leadStatusEvents).values({ tenantId, leadId: source.id, previousStatus: before.status, nextStatus, actorUserId: input.actorUserId, note: `Automatisierung: ${rule.name}` });

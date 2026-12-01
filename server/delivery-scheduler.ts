@@ -6,7 +6,8 @@
  *    selbst; was dabei nicht ging (kein Liefertag, Bestellung noch nicht gestartet, Fehler) oder aus der Zeit vor v391 auf ein Fenster
  *    wartet, holt dieser Lauf nach – sobald der Lead NACHHOLEN_NACH_MS lang unberührt ist (so kommt er der Sofort-Lieferung nie zuvor) und
  *    höchstens NACHHOLEN_TAGE alt (ältere bleiben, wie sie sind – kein Schwall alter Leads an einen Käufer).
- *  - Wiederholung nach Ablehnung: Abstand ≥ RETRY_MINUTES, höchstens MAX_ATTEMPTS Versuche, dann „hängend“.
+ *  - Wiederholung nach Ablehnung: Abstand ≥ RETRY_MINUTES, höchstens MAX_ATTEMPTS Versuche, dann „hängend“ (seit v416 auch für „PrePing abgelehnt“;
+ *    eine „Dublette“ wird nicht wiederholt).
  *  - Reihenfolge: FIFO/LIFO nach Mandanteneinstellung, Bestellmenge und Konfiguration werden von deliverLeadNow geprüft.
  *
  * Start im Server: startDeliveryScheduler() – Intervall über DELIVERY_SCHEDULER_INTERVAL_MINUTES (Standard 15, 0 = aus).
@@ -47,7 +48,8 @@ export async function runScheduledDeliveries(db: Db, options: { tenantId?: numbe
   for (const tenantId of tenantIds) {
     const summary: ScheduledRunSummary = { tenantId, checked: 0, delivered: 0, rejected: 0, skipped: 0, abandoned: 0, details: [] };
     const settings = await loadDeliverySettings(db, tenantId);
-    const pending = await db.select().from(leads).where(and(eq(leads.tenantId, tenantId), eq(leads.kind, "verkauf"), inArray(leads.status, ["neu", "genehmigt"]), sql`JSON_EXTRACT(${leads.metadata}, '$.assignedOrderId') IS NOT NULL`)).orderBy(settings.distributionOrder === "lifo" ? desc(leads.createdAt) : asc(leads.createdAt));
+    // v416: Nach einer Absage steht der Lead auf „PrePing abgelehnt“ – die Wiederholung (höchstens MAX_ATTEMPTS) bleibt; eine Dublette wird nicht wiederholt
+    const pending = await db.select().from(leads).where(and(eq(leads.tenantId, tenantId), eq(leads.kind, "verkauf"), inArray(leads.status, ["neu", "genehmigt", "vorab_abgelehnt"]), sql`JSON_EXTRACT(${leads.metadata}, '$.assignedOrderId') IS NOT NULL`)).orderBy(settings.distributionOrder === "lifo" ? desc(leads.createdAt) : asc(leads.createdAt));
     summary.checked = pending.length;
     if (!pending.length) { summaries.push(summary); continue; }
     const orderIds = Array.from(new Set(pending.map((lead) => Number(metadataOf(lead).assignedOrderId)).filter((id) => Number.isInteger(id) && id > 0)));
@@ -194,6 +196,8 @@ export function startEmailCampaignScheduler(intervalSeconds = Number(process.env
         { const { syncAllOrderChains } = await import("./lead-pipeline"); const synced = await syncAllOrderChains(db).catch((error) => { console.error("[Lieferkette] Ketten der Bestellungen:", error instanceof Error ? error.message : error); return { orders: 0, changed: 0, created: 0 }; }); if (synced.changed) console.log(`[Lieferkette] ${synced.changed} von ${synced.orders} Bestellungen: Kette an die Bestellung angeglichen (${synced.created} Ketten angelegt)`); }
         { const { ensureDefaultReasons } = await import("./chain-admin"); const seeded = await ensureDefaultReasons(db, { onlyIfEmpty: true }).catch((error) => { console.error("[Lieferkette] Standard-Gründe:", error instanceof Error ? error.message : error); return { tenants: 0, added: 0 }; }); if (seeded.added) console.log(`[Lieferkette] ${seeded.added} Standard-Gründe für ${seeded.tenants} Mandanten angelegt`); }
         { const { markPastPartnerDuplicates } = await import("./direct-delivery"); const dups = await markPastPartnerDuplicates(db).catch((error) => { console.error("[Leads] Dubletten beim Käufer:", error instanceof Error ? error.message : error); return 0; }); if (dups) console.log(`[Leads] ${dups} Leads als Dublette beim Käufer markiert (Antwort der Schnittstelle).`); }
+        // v416: bestehende Absagen einmal auf die neuen Status „Dublette“ und „PrePing abgelehnt“ stellen (es wird nichts gesendet)
+        { const { settleRefusedStatuses } = await import("./direct-delivery"); const settled = await settleRefusedStatuses(db).catch((error) => { console.error("[Leads] Status nach Absagen:", error instanceof Error ? error.message : error); return { dublette: 0, abgelehnt: 0 }; }); if (settled.dublette || settled.abgelehnt) console.log(`[Leads] Status nach Absagen: ${settled.dublette} × „Dublette“, ${settled.abgelehnt} × „PrePing abgelehnt“.`); }
         const { ensureReceiveOnly } = await import("./call-qa"); const receiveOnly = await ensureReceiveOnly(db).catch((error) => { console.error("[Gespräche] Nur empfangen:", error instanceof Error ? error.message : error); return 0; }); if (receiveOnly) console.log(`[Gespräche] Auslieferung nach der Freigabe bei ${receiveOnly} Mandanten einmalig ausgeschaltet – Leads werden erst einmal nur empfangen`);
         const { reassignAgentsFromTranscripts } = await import("./call-qa"); const reassigned = await reassignAgentsFromTranscripts(db).catch((error) => { console.error("[Gespräche] Agenten aus Transkripten zuordnen:", error instanceof Error ? error.message : error); return 0; }); if (reassigned) console.log(`[Gespräche] ${reassigned} Gespräche: Agent aus dem Transkript neu zugeordnet`);
         const { mergeSimilarAgentNames } = await import("./call-qa"); const mergedAgents = await mergeSimilarAgentNames(db).catch((error) => { console.error("[Gespräche] Agenten-Namen zusammenführen:", error instanceof Error ? error.message : error); return 0; }); if (mergedAgents) console.log(`[Gespräche] ${mergedAgents} ähnlich klingende Agenten-Namen zusammengeführt`);

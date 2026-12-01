@@ -159,6 +159,12 @@ beforeAll(async () => {
       const email = String((parsedBody as { email?: unknown } | null)?.email ?? "");
       return !/^[^@\s]+@[^@\s.][^@\s]*\.[a-z]{2,}$/i.test(email) ? new Response(JSON.stringify({ errors: { email: ["is invalid"] } }), { status: 422, headers: { "content-type": "application/json" } }) : new Response(JSON.stringify({ uuid: `v348-${outbound.length}` }), { status: 200, headers: { "content-type": "application/json" } });
     }
+    if (url.includes("prelive.wattfox.net/v1/leads") && S.v416 && headers["x-auth-token"] === "tok-12345") { // v416: Absage wegen Gebiet, Störung, Dublette nur für Photovoltaik
+      const sent = (parsedBody ?? {}) as Record<string, unknown>; const email = String(sent.email ?? ""); const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+      if (email.startsWith("gebiet")) return json(400, { status: "error", error: "Postleitzahl außerhalb des Liefergebiets" });
+      if (email.startsWith("stoerung")) return json(503, { status: "error", error: "Service unavailable" });
+      if (email.startsWith("pvbekannt") && Number(sent.productId) === 2) return json(400, { status: "error", error: "4032: Sorry, we already know this lead" });
+    }
     if (url.includes("prelive.wattfox.net/v1/leads") && S.v414 && headers["x-auth-token"] === "tok-12345") { // v414: wie Wattfox am 01.12. – Dublette, unbekannter Wert, falsche Pflichtangabe
       const sent = (parsedBody ?? {}) as Record<string, unknown>; const refuse = (body: string) => new Response(body, { status: 400, headers: { "content-type": "application/json" } });
       if (String(sent.email ?? "").startsWith("dublette")) return refuse(JSON.stringify({ status: "error", error: "4032: Sorry, we already know this lead" }));
@@ -451,7 +457,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const rejected = await owner.leadops.deliverLead({ publicId: rejectedLead.publicId });
     expect(rejected.result).toBe("abgelehnt"); expect(rejected.attempts).toHaveLength(1); expect(rejected.attempts[0].reason).toContain("HTTP 422"); expect(rejected.claimId).toBeUndefined();
     const rejectedRow = await leadRow(rejectedLead.publicId);
-    expect(rejectedRow.status).toBe("neu");
+    expect(rejectedRow.status).toBe("vorab_abgelehnt"); // v416: eigener Status nach der Absage (bis v415 blieb er „neu“)
     expect((await db.select().from(leadDeliveries).where(eq(leadDeliveries.leadId, rejectedRow.id))).map((d) => d.result)).toEqual(["abgelehnt"]);
     expect((await db.select().from(orders).where(eq(orders.id, S.orderId)))[0].deliveredCount).toBe(beforeCount);
 
@@ -460,7 +466,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const prePing = await owner.leadops.deliverLead({ publicId: rejectedLead.publicId });
     expect(prePing.result).toBe("abgelehnt"); expect(prePing.claimId).toBeGreaterThan(0);
     expect((await db.select().from(claims).where(eq(claims.id, prePing.claimId!)))[0]).toMatchObject({ leadId: rejectedRow.id, reason: "Partnerablehnung", status: "offen" });
-    expect((await leadRow(rejectedLead.publicId)).status).toBe("reklamiert");
+    expect((await leadRow(rejectedLead.publicId)).status).toBe("vorab_abgelehnt"); // v416: die automatische Reklamation bleibt, der Lead steht auf „PrePing abgelehnt“
     await owner.leadops.updateTenantSettings({ incomingPrePing: false });
 
     // (d) Ohne feste Zuordnung wird nach der Ablehnung auf die nächste Kette ausgewichen (zweite Kette, Priorität 2 → „angeboten“)
@@ -537,7 +543,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     await owner.leadops.updatePartnerIntegration({ id: S.integrationId, callbackUrl: "https://crm.partner-solar.example/api/reject" });
     const stubborn = await owner.leadops.importLead({ categoryId: S.wp.id, firstName: "Stur", lastName: "Ablehnung", email: "stur@example.de", supplierId: S.supplierId, metadata: { heizungsart: "Gas" } }); // Gas → Regel ordnet Bestellung zu und versucht Echtzeit
     expect(stubborn.automation.delivered).toBe(0);
-    expect((await leadRow(stubborn.publicId)).status).toBe("neu");
+    expect((await leadRow(stubborn.publicId)).status).toBe("vorab_abgelehnt"); // v416: eigener Status – der Zeitplaner wiederholt trotzdem
     const t0 = new Date(); // relativ zur echten Zeit des ersten Versuchs
     const retryEarly = (await runScheduledDeliveries(db as never, { tenantId: S.tenantId, now: new Date() }))[0];
     expect(retryEarly.rejected, JSON.stringify(retryEarly.details)).toBe(0); // Wiederholung frühestens nach 30 Minuten
@@ -5748,7 +5754,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
 
       // (g) Zahlen je Reiter gelten für dieselben Filter wie die Tabelle; „Vorname Nachname“ zusammen findet den Lead
       const all = await owner.leadops.listLeadsPaged({ page: 1, pageSize: 5 }); const counts = all.counts;
-      expect(counts.alle).toBe(all.total); expect(counts.neu + counts.genehmigt + counts.zugewiesen + counts.reklamiert + counts.fehlerhaft + counts.deaktiviert + counts["hängend"]).toBe(counts.alle);
+      expect(counts.alle).toBe(all.total); expect(counts.neu + counts.genehmigt + counts.zugewiesen + counts.reklamiert + counts.fehlerhaft + counts.deaktiviert + counts["hängend"] + counts.dublette + counts.vorab_abgelehnt).toBe(counts.alle); // v416: mit „Dublette“ und „PrePing abgelehnt“
       const approved = await owner.leadops.listLeadsPaged({ status: "genehmigt", page: 1, pageSize: 5 }); expect(approved.total).toBe(counts.genehmigt); expect(approved.counts).toEqual(counts); expect(approved.rows.every((lead) => lead.status === "genehmigt")).toBe(true);
       expect((await owner.leadops.listLeadsPaged({ duplicatesOnly: true, page: 1, pageSize: 5 })).total).toBe(counts.dubletten);
       const byName = await owner.leadops.listLeadsPaged({ query: "Karl Brandes", page: 1, pageSize: 5 }); expect(byName.rows.map((lead) => lead.publicId)).toEqual([lead2.publicId]); expect(byName.counts.alle).toBe(1);
@@ -5889,9 +5895,9 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       const wrong = await lead({ email: "p.hansen@.de" });
       const refused = await owner.leadops.deliverLead({ publicId: wrong });
       expect(refused.result).toBe("abgelehnt"); expect(refused.attempts.map((attempt) => [attempt.buyerName, attempt.outcome, attempt.responseStatus])).toEqual([["V348 Empfang GmbH", "abgelehnt", 422]]);
-      expect(sentFor(wrong).map((call) => call.body.email)).toEqual(["p.hansen@.de"]); expect((await leadRow(wrong)).status).toBe("neu"); // nicht verkauft – der Lead liegt wieder bereit
+      expect(sentFor(wrong).map((call) => call.body.email)).toEqual(["p.hansen@.de"]); expect((await leadRow(wrong)).status).toBe("vorab_abgelehnt"); // nicht verkauft – v416: Status „PrePing abgelehnt“, frei für einen neuen Versuch
       const problem = (await problemOf(wrong))!;
-      expect(problem).toMatchObject({ kind: "daten", fix: "lead", field: "email", title: "Der Empfänger lehnt die Angabe „E-Mail-Adresse“ ab.", target: "V348 Empfang GmbH", targetLink: { kind: "kaeufer", membershipId: member.membershipId }, httpStatus: 422, attempts: 1, categoryName: "V348 Schnittstelle", status: "neu", name: "Peter Hansen1" });
+      expect(problem).toMatchObject({ kind: "daten", fix: "lead", field: "email", title: "Der Empfänger lehnt die Angabe „E-Mail-Adresse“ ab.", target: "V348 Empfang GmbH", targetLink: { kind: "kaeufer", membershipId: member.membershipId }, httpStatus: 422, attempts: 1, categoryName: "V348 Schnittstelle", status: "vorab_abgelehnt", name: "Peter Hansen1" }); // v416: Status nach der Absage
       expect(problem.detail).toContain("is invalid"); expect(problem.dataProblems.map((item) => [item.field, item.title])).toEqual([["email", "Die E-Mail-Adresse ist nicht gültig."]]); expect(problem.lead).toMatchObject({ firstName: "Peter", email: "p.hansen@.de", street: "Hafenstraße 8", postcode: "24103", city: "Kiel", country: "DE" });
       expect(problem.parts).toEqual([{ who: "V348 Empfang GmbH", why: "Der Empfänger lehnt die Angabe „E-Mail-Adresse“ ab (Antwort 422)" }]); /* seit v414 mit der Antwort des Empfängers – genauer */ expect(problem.reasons.map((reason) => reason.kind)).toEqual(expect.arrayContaining(["daten", "kein_abnehmer"]));
       // Die Schnittstelle selbst läuft – sie hat ja geantwortet. Eine Absage wegen der Angaben ist keine Störung.
@@ -5993,7 +5999,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     let chainId: number | null = null; let ruleId: number | null = null;
     try {
       // (a) Die Zahlen sind die der Liste; die Teile ergeben zusammen alle Leads; die Vergleichswerte kommen aus denselben 14 Tagen
-      expect(before.total).toBe(counts.alle); expect(before.status).toEqual({ neu: counts.neu, genehmigt: counts.genehmigt, zugewiesen: counts.zugewiesen, reklamiert: counts.reklamiert, fehlerhaft: counts.fehlerhaft, deaktiviert: counts.deaktiviert, hängend: counts.hängend });
+      expect(before.total).toBe(counts.alle); expect(before.status).toEqual({ neu: counts.neu, genehmigt: counts.genehmigt, zugewiesen: counts.zugewiesen, reklamiert: counts.reklamiert, fehlerhaft: counts.fehlerhaft, deaktiviert: counts.deaktiviert, hängend: counts.hängend, dublette: counts.dublette, vorab_abgelehnt: counts.vorab_abgelehnt });
       expect(Object.values(before.status).reduce((total, value) => total + value, 0)).toBe(before.total); expect(before.ready).toBe(counts.genehmigt); expect(before.delivered).toBe(counts.zugewiesen);
       expect(before.days).toHaveLength(14); expect(before.week).toBe(sum(before.days.slice(-7))); expect(before.previousWeek).toBe(sum(before.days.slice(0, 7))); expect(before.sameDayLastWeek).toBe(before.days[6].count); expect(before.yesterdaySoFar).toBeLessThanOrEqual(before.yesterday);
       expect(before.claimsOpen).toBe((await db.select().from(claims).where(and(eq(claims.tenantId, tenantId), inArray(claims.status, ["offen", "in_prüfung"])))).length);
@@ -8295,7 +8301,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       const refused = await deliverLeadToBuyer(db, { tenantId: S.tenantId, actorUserId: ownerUserId, lead: known, buyerUserId: created.userId });
       expect(refused.ok).toBe(false); expect(refused.message).toContain("Der Lead steht jetzt unter „Dubletten“.");
       const knownRow = await row(known.id);
-      expect((knownRow.metadata as Record<string, any>).partnerDuplicate).toMatchObject({ buyerName: company }); expect(knownRow.status).toBe("genehmigt");
+      expect((knownRow.metadata as Record<string, any>).partnerDuplicate).toMatchObject({ buyerName: company }); expect(knownRow.status).toBe("dublette"); // v416: eigener Status
       forgetApiErrorCount(S.tenantId);
       expect((await apiErrorOverview(db, S.tenantId, { days: 30 })).problems.some((problem) => problem.leadId === known.id)).toBe(false);
 
@@ -8308,7 +8314,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       expect(run.result).toBe("abgelehnt"); expect(run.claimId).toBeUndefined();
       expect(run.attempts.map((attempt) => attempt.reason ?? "").join(" ")).toContain("Invalid option"); // die Antwort von Wattfox steht als Grund da
       expect((await db.select().from(claims).where(eq(claims.leadId, wrong.id))).length).toBe(0);
-      expect((await row(wrong.id)).status).toBe("genehmigt");
+      expect((await row(wrong.id)).status).toBe("vorab_abgelehnt"); // v416: eine Absage hat einen eigenen Status („PrePing abgelehnt“)
       // (e) eine alte automatische Reklamation (wie bis v413 nach so einer Ablehnung) erledigt sich, wenn der Lead doch rausgeht
       await db.update(leads).set({ firstName: "Gustav", status: "reklamiert" }).where(eq(leads.id, wrong.id));
       const oldClaim = Number((await db.insert(claims).values({ tenantId: S.tenantId, leadId: wrong.id, reason: "Partnerablehnung", details: "Wattfox hat abgelehnt (HTTP 400)", status: "offen", dueAt: new Date(Date.now() + 7 * 86_400_000) }))[0].insertId);
@@ -8384,9 +8390,9 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       const refused = await owner.leadops.deliverLeadsToBuyer({ publicIds: [known.publicId], buyerUserId: created.userId });
       expect(refused.failed).toBe(1); expect(refused.results[0].message).toContain("Der Lead steht jetzt unter „Dubletten“.");
       const knownRow = await row(known.id);
-      expect(knownRow).toMatchObject({ status: "genehmigt", assignedUserId: null });
+      expect(knownRow).toMatchObject({ status: "dublette", assignedUserId: null }); // v416: Status „Dublette“ statt „Freigegeben“
       expect((knownRow.metadata as Record<string, any>).partnerDuplicate).toMatchObject({ buyerName: company });
-      expect(await notesOf(known.id)).toContain(`Zuordnung zu ${company} aufgehoben – ${company} kennt den Kontakt schon. Der Lead steht wieder auf „Freigegeben“.`);
+      expect(await notesOf(known.id)).toContain(`Status jetzt „Dublette“ – ${company} kennt den Kontakt schon. Die Zuordnung zu ${company} ist aufgehoben.`);
       // (c) einem anderen Käufer zugeordnet → wird nicht an diesen gesendet, nichts geht raus
       const elsewhere = await make("C");
       await owner.leadops.assignLeadsToMember({ publicIds: [elsewhere.publicId], userId: rival.userId });
@@ -8399,4 +8405,125 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       S.v414 = false; forgetWattfoxRefusals();
     }
   }, 120000);
+
+  it("v416. Absagen bekommen einen eigenen Status: „Dublette“ (auch über eine Bestellung mit PrePing, als Storno der Plattform, als genehmigte Reklamation) und „PrePing abgelehnt“; Störung lässt den Status; Wattfox: Dublette nur für Photovoltaik → als Heizung noch einmal; Freigabe → gleich an die Bestellung; bestehende Leads einmal umgestellt", async () => {
+    const { WATTFOX, WATTFOX_TEMPLATE } = await import("../shared/wattfox");
+    const { forgetWattfoxRefusals } = await import("./outbound-endpoints");
+    const { deliverLeadToBuyer, settleRefusedStatuses, SETTLED_MARK } = await import("./direct-delivery");
+    const { deliverLeadNow, AUTO_REFUSAL_CLAIM_NOTE } = await import("./lead-pipeline");
+    const { deliverAfterApproval } = await import("./call-qa");
+    const { recordPartnerCancellation } = await import("./partner-accounts");
+    const { claimEvents, integrationEvents } = await import("../drizzle/schema");
+    const stamp = Date.now().toString(36).slice(-6).toUpperCase(); const company = `Status Probe ${stamp}`;
+    const created = await owner.leadops.createMember({ firstName: "Stella", lastName: "Status", company, email: `stella-${stamp.toLowerCase()}@kunde.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
+    await owner.leadops.saveDeliveryEndpoint({ membershipId: created.membershipId, categoryId: S.wp.id, enabled: true, method: "POST", url: WATTFOX.leadsUrl, sourceFilterMode: "alle", sourceSupplierIds: [], fieldFilters: [], headers: [], authEnabled: true, auth: { loginUrl: WATTFOX.loginUrl, credentials: [{ name: "user", value: "testfirma" }, { name: "pass", value: "geheim" }], tokenPath: WATTFOX.tokenPath, headerName: WATTFOX.tokenHeader, prefix: "", ttlMinutes: WATTFOX.tokenMinutes }, bodyTemplate: WATTFOX_TEMPLATE, omitAutoFields: true, rotate: false, valueMappings: [] });
+    let seq = 0;
+    const make = async (key: string, values: Record<string, unknown> = {}) => {
+      const publicId = `S${key}${stamp}`.slice(0, 16); seq += 1;
+      await db.insert(leads).values({ tenantId: S.tenantId, publicId, categoryId: S.wp.id, kind: "verkauf", firstName: "Sven", lastName: `Status${key}`, email: `sven.${key.toLowerCase()}.${stamp.toLowerCase()}@wf-e2e.example`, phone: `+49 761 4160${String(seq).padStart(3, "0")}`, postcode: "79115", city: "Freiburg", country: "DE", status: "genehmigt", cost: "0.00", metadata: { anrede: "Herr", street: "Probeweg 7", installationszeitraum: "1-3 Monate", gebaeudetyp: "Ein-/Zweifamilienhaus", aktuelles_heizsystem: "Heizöl", beheizte_flaeche: "141-180 qm" }, ...values });
+      return (await db.select().from(leads).where(eq(leads.publicId, publicId)))[0];
+    };
+    const row = async (id: number) => (await db.select().from(leads).where(eq(leads.id, id)))[0];
+    const notesOf = async (leadId: number) => (await db.select().from(leadStatusEvents).where(eq(leadStatusEvents.leadId, leadId))).map((item) => item.note ?? "");
+    S.v414 = true; S.v416 = true; forgetWattfoxRefusals();
+    try {
+      // (a) direkt senden: Dublette → „Dublette“, Absage wegen Gebiet → „PrePing abgelehnt“, Störung → bleibt „Freigegeben“
+      const known = await make("A", { email: `dublette.v416.${stamp.toLowerCase()}@wf-e2e.example` });
+      expect((await deliverLeadToBuyer(db, { tenantId: S.tenantId, actorUserId: ownerUserId, lead: known, buyerUserId: created.userId })).ok).toBe(false);
+      expect((await row(known.id)).status).toBe("dublette");
+      expect(await notesOf(known.id)).toContain(`Status jetzt „Dublette“ – ${company} kennt den Kontakt schon.`);
+      const area = await make("B", { email: `gebiet.v416.${stamp.toLowerCase()}@wf-e2e.example` });
+      expect((await deliverLeadToBuyer(db, { tenantId: S.tenantId, actorUserId: ownerUserId, lead: area, buyerUserId: created.userId })).ok).toBe(false);
+      expect((await row(area.id)).status).toBe("vorab_abgelehnt");
+      expect(await notesOf(area.id)).toContain(`Status jetzt „PrePing abgelehnt“ – ${company} hat den Lead bei der Übergabe abgelehnt.`);
+      const down = await make("C", { email: `stoerung.v416.${stamp.toLowerCase()}@wf-e2e.example` });
+      expect((await deliverLeadToBuyer(db, { tenantId: S.tenantId, actorUserId: ownerUserId, lead: down, buyerUserId: created.userId })).ok).toBe(false);
+      expect((await row(down.id)).status).toBe("genehmigt");
+      // „Dublette“ und „PrePing abgelehnt“ sind frei: Käufer zuordnen setzt „Zugewiesen“, die Liste filtert und zählt sie
+      const paged = await owner.leadops.listLeadsPaged({ status: "vorab_abgelehnt", pageSize: -1 } as never) as { rows: Array<{ publicId: string }>; counts: Record<string, number> };
+      expect(paged.rows.some((item) => item.publicId === area.publicId)).toBe(true); expect(paged.counts.vorab_abgelehnt).toBeGreaterThanOrEqual(1); expect(paged.counts.dublette).toBeGreaterThanOrEqual(1);
+      const dupes = await owner.leadops.listLeadsPaged({ duplicatesOnly: true, pageSize: -1 } as never) as { rows: Array<{ publicId: string }> };
+      expect(dupes.rows.some((item) => item.publicId === known.publicId)).toBe(true);
+
+      // (b) über die Bestellung, PrePing an: Dublette → „Dublette“ (nicht mehr „Reklamiert“), die automatische Reklamation gibt es trotzdem
+      const order = await owner.leadops.createOrder({ name: `Status ${stamp}`, buyerName: company, categoryId: S.wp.id, quantity: 50, unitPrice: 30, status: "aktiv" });
+      await owner.leadops.saveOrderWorkspace({ orderId: order.orderId, name: `Status ${stamp}`, buyerName: company, buyerUserId: created.userId, categoryId: S.wp.id, categoryIds: [S.wp.id], quantity: 50, unitPrice: 30, supplierId: null, supplierMode: "alle", supplierIds: [], deliveryInterval: "sofort", compensateClaims: true, priority: 1, realtimeDelivery: true, startsAt: null, endsAt: null, ongoing: true, deliveryDays: ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"], deliveryArea: "landesweit", pauses: [], advancedFilters: { minAgeDays: null, maxLeadPrice: null, postcodes: null } });
+      await owner.leadops.updateTenantSettings({ incomingPrePing: true });
+      const viaOrder = await make("D", { email: `dublette.order.${stamp.toLowerCase()}@wf-e2e.example` });
+      const run = await deliverLeadNow(db, { tenantId: S.tenantId, actorUserId: ownerUserId, lead: viaOrder, preferOrderId: order.orderId });
+      expect(run.result).toBe("abgelehnt");
+      expect((await row(viaOrder.id)).status).toBe("dublette");
+      expect((await row(viaOrder.id)).metadata as Record<string, unknown>).toHaveProperty("partnerDuplicate");
+      expect((await db.select().from(claims).where(eq(claims.leadId, viaOrder.id))).length).toBe(1); // Einstellung „Ablehnungen automatisch als Reklamation erfassen“
+      const refusedOrder = await make("E", { email: `gebiet.order.${stamp.toLowerCase()}@wf-e2e.example` });
+      await deliverLeadNow(db, { tenantId: S.tenantId, actorUserId: ownerUserId, lead: refusedOrder, preferOrderId: order.orderId });
+      expect((await row(refusedOrder.id)).status).toBe("vorab_abgelehnt");
+      const downOrder = await make("F", { email: `stoerung.order.${stamp.toLowerCase()}@wf-e2e.example` });
+      await deliverLeadNow(db, { tenantId: S.tenantId, actorUserId: ownerUserId, lead: downOrder, preferOrderId: order.orderId });
+      expect((await row(downOrder.id)).status).toBe("genehmigt");
+      expect((await db.select().from(claims).where(eq(claims.leadId, downOrder.id))).length).toBe(0); // Störung ist keine Absage – keine Reklamation
+      await owner.leadops.updateTenantSettings({ incomingPrePing: false });
+
+      // (c) Wattfox kennt den Kunden nur für Photovoltaik: als Heizung (Wärmepumpe) mit Photovoltaik als Zusatzinteresse noch einmal – angenommen
+      await owner.leadops.saveDeliveryEndpoint({ membershipId: created.membershipId, categoryId: S.pv.id, enabled: true, method: "POST", url: WATTFOX.leadsUrl, sourceFilterMode: "alle", sourceSupplierIds: [], fieldFilters: [], headers: [], authEnabled: true, auth: { loginUrl: WATTFOX.loginUrl, credentials: [{ name: "user", value: "testfirma" }, { name: "pass", value: "geheim" }], tokenPath: WATTFOX.tokenPath, headerName: WATTFOX.tokenHeader, prefix: "", ttlMinutes: WATTFOX.tokenMinutes }, bodyTemplate: WATTFOX_TEMPLATE, omitAutoFields: true, rotate: false, valueMappings: [] });
+      const both = await make("G", { categoryId: S.pv.id, email: `pvbekannt.v416.${stamp.toLowerCase()}@wf-e2e.example`, metadata: { anrede: "Herr", street: "Probeweg 7", umsetzung: "1-3 Monate", hausart: "Einfamilienhaus", waermepumpe: "Ja", installationszeitraum: "1-3 Monate", aktuelles_heizsystem: "Heizöl" } });
+      const before = outbound.length;
+      const swapped = await deliverLeadToBuyer(db, { tenantId: S.tenantId, actorUserId: ownerUserId, lead: both, buyerUserId: created.userId });
+      expect(swapped.ok).toBe(true);
+      const sends = outbound.slice(before).filter((call) => call.url === WATTFOX.leadsUrl);
+      expect(sends.map((call) => Number(call.body.productId))).toEqual([2, 20]);
+      expect(sends[1].body.otherinterests).toEqual([2]);
+      expect((await row(both.id)).status).toBe("zugewiesen");
+      expect(await notesOf(both.id)).toContain("Wattfox kannte den Kunden schon für Photovoltaik – noch einmal als Heizung (Wärmepumpe) mit Photovoltaik als Zusatzinteresse gesendet: angenommen.");
+
+      // (d) Freigabe im Gespräch: gleich an die passende Bestellung – nur der freigegebene Lead, nichts Älteres
+      const approved = await make("H", { metadata: { anrede: "Herr", street: "Probeweg 7", installationszeitraum: "1-3 Monate", gebaeudetyp: "Ein-/Zweifamilienhaus", aktuelles_heizsystem: "Heizöl", assignedOrderId: order.orderId } });
+      expect(await deliverAfterApproval(db, S.tenantId, approved.id, ownerUserId, new Date())).toBe("ausgeliefert");
+      expect((await row(approved.id)).status).toBe("zugewiesen");
+      expect((await db.select().from(leadDeliveries).where(eq(leadDeliveries.leadId, approved.id))).some((item) => item.result === "angenommen" && item.orderId === order.orderId)).toBe(true);
+      expect(await deliverAfterApproval(db, S.tenantId, approved.id, ownerUserId, new Date())).toBe("übersprungen"); // schon ausgeliefert
+      const held = await make("I", { status: "hängend" });
+      expect(await deliverAfterApproval(db, S.tenantId, held.id, ownerUserId, new Date())).toBe("übersprungen"); // nicht „Freigegeben“
+      const callQa = (await import("node:fs")).readFileSync(new URL("./call-qa.ts", import.meta.url), "utf8");
+      expect(callQa).toContain('if (input.decision === "freigegeben" && config.autoDeliver) await deliverAfterApproval(db, tenantId, lead.id, userId, decidedAt);');
+      expect(callQa).toContain('if (decision === "freigegeben" && config.autoDeliver) await deliverAfterApproval(db, call.tenantId, target.id, null, decidedAt);');
+
+      // (e) Storno der Plattform mit Grund Dublette → „Dublette“
+      const sold = await make("J", { status: "zugewiesen" });
+      const account = { id: 0, tenantId: S.tenantId, provider: "wattfox", label: "WattFox", reclaimOnCancel: false, reclaimReasonId: null } as never;
+      await recordPartnerCancellation(db, S.tenantId, account, { lead: sold, status: "storniert", reasonText: "Dublette", payload: {} });
+      expect((await row(sold.id)).status).toBe("dublette");
+
+      // (f) Reklamation mit Grund Dublette, genehmigt → „Dublette“; mit anderem Grund → „Reklamiert“
+      const claimedLead = await make("K", { status: "zugewiesen" }); const otherLead = await make("L", { status: "zugewiesen" });
+      await owner.leadops.createClaim({ leadId: claimedLead.id, reason: "Dublette", details: "Kunde schon bekannt" }); await owner.leadops.createClaim({ leadId: otherLead.id, reason: "Falsche Telefonnummer" });
+      const passedOn: boolean[] = [];
+      for (const lead of [claimedLead, otherLead]) { const claim = (await db.select().from(claims).where(eq(claims.leadId, lead.id)))[0]; passedOn.push((await owner.leadops.resolveClaim({ claimId: claim.id, status: "genehmigt" } as never)).reinjected); }
+      expect(await notesOf(claimedLead.id)).toContain("Reklamation genehmigt – der Kunde kennt den Kontakt schon. Status jetzt „Dublette“.");
+      if (!passedOn[0]) expect((await row(claimedLead.id)).status).toBe("dublette"); // ging er laut Grund an den nächsten Käufer, steht er dort auf „Zugewiesen“
+      if (!passedOn[1]) expect((await row(otherLead.id)).status).toBe("reklamiert");
+
+      // (g) bestehende Leads einmal umstellen – nichts wird gesendet; wer später von Hand zurückstellt, bleibt so
+      const oldDup = await make("M"); await db.update(leads).set({ metadata: { partnerDuplicate: { buyerName: company, at: new Date().toISOString(), status: 409, message: "duplicate" } } }).where(eq(leads.id, oldDup.id));
+      const oldClaimed = await make("N", { status: "reklamiert" });
+      const autoClaim = Number((await db.insert(claims).values({ tenantId: S.tenantId, leadId: oldClaimed.id, reason: "Partnerablehnung", details: `${company} hat abgelehnt (HTTP 400: Postleitzahl außerhalb des Liefergebiets)`, status: "offen", dueAt: new Date(Date.now() + 7 * 86_400_000) }))[0].insertId);
+      await db.insert(claimEvents).values({ tenantId: S.tenantId, claimId: autoClaim, eventType: "erstellt", nextStatus: "offen", actorUserId: null, note: AUTO_REFUSAL_CLAIM_NOTE });
+      const oldRefused = await make("O");
+      await db.insert(integrationEvents).values({ tenantId: S.tenantId, endpointId: null, integrationId: null, leadId: oldRefused.id, categoryId: S.wp.id, eventType: "abgelehnt", externalReference: oldRefused.publicId, responseStatus: 400, responseBody: '{"status":"error","error":"Postleitzahl außerhalb des Liefergebiets"}' } as never);
+      const oldDown = await make("P");
+      await db.insert(integrationEvents).values({ tenantId: S.tenantId, endpointId: null, integrationId: null, leadId: oldDown.id, categoryId: S.wp.id, eventType: "abgelehnt", externalReference: oldDown.publicId, responseStatus: 503, responseBody: "Service unavailable" } as never);
+      const sentBefore = outbound.length;
+      const settled = await settleRefusedStatuses(db);
+      expect(settled.dublette).toBeGreaterThanOrEqual(1); expect(settled.abgelehnt).toBeGreaterThanOrEqual(2);
+      expect(outbound.length).toBe(sentBefore); // nichts gesendet
+      expect((await row(oldDup.id)).status).toBe("dublette"); expect((await row(oldClaimed.id)).status).toBe("vorab_abgelehnt"); expect((await row(oldRefused.id)).status).toBe("vorab_abgelehnt"); expect((await row(oldDown.id)).status).toBe("genehmigt");
+      expect((await db.select().from(claims).where(eq(claims.id, autoClaim)))[0].status).toBe("offen"); // die Reklamation bleibt, wie sie ist
+      expect((await notesOf(oldDup.id)).some((note) => note.includes(SETTLED_MARK))).toBe(true);
+      await db.update(leads).set({ status: "genehmigt" }).where(eq(leads.id, oldRefused.id)); // von Hand zurück
+      await settleRefusedStatuses(db);
+      expect((await row(oldRefused.id)).status).toBe("genehmigt"); // nie zweimal
+    } finally {
+      S.v414 = false; S.v416 = false; forgetWattfoxRefusals(); await owner.leadops.updateTenantSettings({ incomingPrePing: false });
+    }
+  }, 180000);
 });

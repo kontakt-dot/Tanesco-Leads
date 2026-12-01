@@ -62,7 +62,7 @@ export function claimedDelivery<T extends ClaimDeliveryRow>(claim: { id: number;
   return valid.filter((row) => time(row) <= created).pop() ?? valid[0] ?? null;
 }
 
-const LEAD_STATUS = ["neu", "genehmigt", "zugewiesen", "fehlerhaft", "deaktiviert", "hängend"] as const;
+const LEAD_STATUS = ["neu", "genehmigt", "zugewiesen", "fehlerhaft", "deaktiviert", "hängend", "dublette", "vorab_abgelehnt"] as const;
 export type RestoredLeadStatus = (typeof LEAD_STATUS)[number];
 /**
  * Status eines Leads, nachdem seine Reklamation abgelehnt wurde: der von vor der Reklamation (aus dem Lead-Log) – sonst „zugewiesen“,

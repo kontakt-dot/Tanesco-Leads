@@ -57,7 +57,10 @@ export function leadJourney(input: { status: string; createdAt: Date | string; s
   const otherBuyers = new Set(sales.map((sale) => sale.buyerName).filter((name) => name !== delivered?.buyerName)).size;
   if (offeredOnly) steps.push({ key: "auslieferung", title: "Angeboten", detail: `an ${offeredOnly.buyerName}${otherBuyers ? ` +${otherBuyers}` : ""} · wartet auf Übergabe`, state: "current", at: new Date(offeredOnly.occurredAt) });
   else if (delivered) steps.push({ key: "auslieferung", title: "Ausgeliefert", detail: `an ${delivered.buyerName}${otherBuyers ? ` +${otherBuyers}` : ""} · ${shortStamp(delivered.occurredAt)}`, state: "done", at: new Date(delivered.occurredAt) });
-  else if (refused) steps.push({ key: "auslieferung", title: "Abgelehnt", detail: `${refused.buyerName}${refused.skipReason ? `: ${refused.skipReason}` : ""}`, state: "fail", at: new Date(refused.occurredAt) });
+  // v416: eigener Status nach einer Absage – „Dublette“ (kannte den Kontakt schon) bzw. „PrePing abgelehnt“
+  else if (refused) steps.push({ key: "auslieferung", title: status === "dublette" ? "Dublette" : status === "vorab_abgelehnt" ? "PrePing abgelehnt" : "Abgelehnt", detail: `${refused.buyerName}${refused.skipReason ? `: ${refused.skipReason}` : ""}`, state: "fail", at: new Date(refused.occurredAt) });
+  else if (status === "dublette") steps.push({ key: "auslieferung", title: "Dublette", detail: "der Käufer kennt den Kontakt schon – frei für andere Käufer", state: "fail", at: null });
+  else if (status === "vorab_abgelehnt") steps.push({ key: "auslieferung", title: "PrePing abgelehnt", detail: "der Käufer hat den Lead bei der Übergabe abgelehnt", state: "fail", at: null });
   else if (status === "hängend") steps.push({ key: "auslieferung", title: "Hängend", detail: "wartet auf Liefertag oder Lieferkette", state: "warn", at: null });
   else if (status === "genehmigt") steps.push({ key: "auslieferung", title: "Bereit zum Ausliefern", detail: "wartet auf einen Käufer", state: "current", at: null });
   else if (status === "zugewiesen" || status === "reklamiert") steps.push({ key: "auslieferung", title: "Zugewiesen", detail: "einem Käufer zugeordnet", state: "done", at: null });
@@ -68,10 +71,11 @@ export function leadJourney(input: { status: string; createdAt: Date | string; s
   const open = accepted.filter((sale) => sale.inWindow && sale.windowEndsAt).sort((a, b) => new Date(b.windowEndsAt!).getTime() - new Date(a.windowEndsAt!).getTime())[0] ?? null;
   if (claim) {
     const refund = Number(claim.refundAmount ?? 0);
-    if (claim.status === "genehmigt") steps.push({ key: "nachher", title: "Reklamiert", detail: `${claim.reason}${refund > 0 ? ` · ${euro(refund)} erstattet` : ""}`, state: "fail", at: new Date(claim.createdAt) });
+    if (claim.status === "genehmigt") steps.push({ key: "nachher", title: status === "dublette" ? "Dublette" : "Reklamiert", detail: `${claim.reason}${refund > 0 ? ` · ${euro(refund)} erstattet` : ""}`, state: "fail", at: new Date(claim.createdAt) });
     else if (claim.status === "abgelehnt") steps.push({ key: "nachher", title: "Reklamation abgelehnt", detail: claim.reason, state: "done", at: new Date(claim.createdAt) });
     else steps.push({ key: "nachher", title: "Reklamation offen", detail: `${claim.reason}${claim.dueAt ? ` · Frist ${shortStamp(claim.dueAt).split(",")[0]}` : ""}`, state: "warn", at: new Date(claim.createdAt) });
   } else if (status === "reklamiert") steps.push({ key: "nachher", title: "Reklamiert", detail: "Reklamation genehmigt", state: "fail", at: null });
+  else if (status === "dublette" && accepted.length) steps.push({ key: "nachher", title: "Dublette", detail: "als Dublette zurückgegeben", state: "fail", at: null });
   else if (open) {
     const ends = new Date(open.windowEndsAt!).getTime(); const start = new Date(open.occurredAt).getTime();
     const hours = Math.max(0, Math.ceil((ends - now.getTime()) / 3_600_000));

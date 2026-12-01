@@ -107,7 +107,7 @@ describe("Zahlen über der Leads-Tabelle", () => {
     expect(overview).toMatchObject({ total: 160, today: 2, yesterday: 1, week: 4, open: 127, ready: 120, delivered: 30 });
     expect(overview.days).toHaveLength(OVERVIEW_DAYS); expect(overview.days[0]).toEqual({ day: "2026-11-07", count: 1 }); expect(overview.days[OVERVIEW_DAYS - 1]).toEqual({ day: "2026-11-20", count: 2 });
     expect(berlinDayBefore(new Date("2026-03-01T08:00:00Z"), 1)).toBe("2026-02-28");
-    expect(emptyLeadCounts()).toEqual({ alle: 0, neu: 0, genehmigt: 0, zugewiesen: 0, reklamiert: 0, fehlerhaft: 0, deaktiviert: 0, hängend: 0, dubletten: 0 });
+    expect(emptyLeadCounts()).toEqual({ alle: 0, neu: 0, genehmigt: 0, zugewiesen: 0, reklamiert: 0, fehlerhaft: 0, deaktiviert: 0, hängend: 0, dublette: 0, vorab_abgelehnt: 0, dubletten: 0 }); // v416: zwei neue Status
   });
   it("vergleicht fair: heute gegen gestern bis zur selben Uhrzeit, die letzten 7 Tage gegen die 7 davor, derselbe Wochentag vor einer Woche", () => {
     const now = new Date("2026-11-20T14:00:00Z"); // Freitag, 15:00 in Berlin
@@ -140,7 +140,7 @@ describe("Zahlen über der Leads-Tabelle", () => {
       ],
     });
     expect(overview).toMatchObject({ total: 97, ready: 24, delivered: 43, open: 37, deliveredToday: 2, deliveredWeek: 4, valueWeek: 94.5, claimsOpen: 3, oldestReadyAt: "2026-11-18T07:30:00.000Z", hints: [] });
-    expect(overview.status).toEqual({ neu: 7, genehmigt: 24, zugewiesen: 43, reklamiert: 6, fehlerhaft: 6, deaktiviert: 5, hängend: 6 });
+    expect(overview.status).toEqual({ neu: 7, genehmigt: 24, zugewiesen: 43, reklamiert: 6, fehlerhaft: 6, deaktiviert: 5, hängend: 6, dublette: 0, vorab_abgelehnt: 0 });
     // Leiste: vier Teile in fester Reihenfolge, die Anteile zusammen (gerundet) rund 100 %
     expect(statusSplit(overview.status).map((part) => [part.key, part.count, part.share])).toEqual([["bereit", 24, 25], ["ausgeliefert", 43, 44], ["reklamiert", 6, 6], ["uebrige", 24, 25]]);
     expect(statusSplit(emptyLeadsOverview(now).status).every((part) => part.count === 0 && part.share === 0)).toBe(true);

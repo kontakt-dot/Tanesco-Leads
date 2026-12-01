@@ -27,10 +27,11 @@ import { tilePeriod } from "../../../shared/lead-period";
 import { pageItems } from "@/lib/pageItems";
 import { openInApp } from "@/lib/navigate";
 
-const labels = ["Alle", "Neu", "Freigegeben", "Zugewiesen", "Reklamiert", "Fehlerhaft", "Hängend", "Deaktiviert", "Dubletten"] as const;
-const statusMap = { Alle: undefined, Neu: "neu", Freigegeben: "genehmigt", Zugewiesen: "zugewiesen", Reklamiert: "reklamiert", Fehlerhaft: "fehlerhaft", Hängend: "hängend", Deaktiviert: "deaktiviert", Dubletten: undefined } as const;
+// v416: Reiter „PrePing abgelehnt“ (der Käufer hat den Lead bei der Übergabe abgelehnt); „Dubletten“ zeigt auch Leads mit dem Status „Dublette“
+const labels = ["Alle", "Neu", "Freigegeben", "Zugewiesen", "Reklamiert", "Fehlerhaft", "Hängend", "Deaktiviert", "PrePing abgelehnt", "Dubletten"] as const;
+const statusMap = { Alle: undefined, Neu: "neu", Freigegeben: "genehmigt", Zugewiesen: "zugewiesen", Reklamiert: "reklamiert", Fehlerhaft: "fehlerhaft", Hängend: "hängend", Deaktiviert: "deaktiviert", "PrePing abgelehnt": "vorab_abgelehnt", Dubletten: undefined } as const;
 /** Zahl je Reiter: Schlüssel in den Zahlen des Servers (gelten für dieselben Filter wie die Tabelle). */
-const countKey = { Alle: "alle", Neu: "neu", Freigegeben: "genehmigt", Zugewiesen: "zugewiesen", Reklamiert: "reklamiert", Fehlerhaft: "fehlerhaft", Hängend: "hängend", Deaktiviert: "deaktiviert", Dubletten: "dubletten" } as const;
+const countKey = { Alle: "alle", Neu: "neu", Freigegeben: "genehmigt", Zugewiesen: "zugewiesen", Reklamiert: "reklamiert", Fehlerhaft: "fehlerhaft", Hängend: "hängend", Deaktiviert: "deaktiviert", "PrePing abgelehnt": "vorab_abgelehnt", Dubletten: "dubletten" } as const;
 const pageSizes = [25, 50, 100, 500, 1000, -1] as const;
 type LeadRow = QuickViewLead & LeadTableRow & { categoryId: number; deliveredTimestamp: number; country: string };
 type CreateForm = { categoryId: string; firstName: string; lastName: string; email: string; phone: string; city: string; postcode: string; metadata: Record<string, string> };

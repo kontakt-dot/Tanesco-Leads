@@ -46,9 +46,10 @@ describe("Version 415 – zugeordnet, dann direkt senden", () => {
     const direct = read("./direct-delivery.ts");
     expect(direct).toContain('const assignedToThisBuyer = lead.status === "zugewiesen" && lead.assignedUserId === buyer.userId;');
     expect(direct).toContain("Der Lead ist schon einem anderen Käufer zugeordnet („Zugewiesen“) und wird nicht an ${buyerName} gesendet.");
-    expect(direct).toContain('await db.update(leads).set({ status: "genehmigt", assignedUserId: null, assignedAt: null }).where(eq(leads.id, lead.id));');
-    expect(direct).toContain("await releaseAssignment(`${buyerName} kennt den Kontakt schon`);");
-    expect(direct).toContain("await releaseAssignment(`${buyerName} hat ihn nicht angenommen`);");
+    // v416: Statt „Freigegeben“ bekommt der Lead nach einer Absage seinen eigenen Status – die Zuordnung ist trotzdem weg
+    expect(direct).toContain("await db.update(leads).set({ status: next, ...(assignedToThisBuyer ? { assignedUserId: null, assignedAt: null } : {}) }).where(eq(leads.id, lead.id));");
+    expect(direct).toContain("await settle(\"dublette\", `${buyerName} kennt den Kontakt schon`);");
+    expect(direct).toContain("await settle(refusal, refusal ? `${buyerName} hat den Lead bei der Übergabe abgelehnt` : \"die Übergabe hat nicht geklappt\");");
     // der Schutz vor doppelter Lieferung bleibt – er steht nach der Prüfung des Status
     expect(direct.indexOf("const assignedToThisBuyer")).toBeLessThan(direct.indexOf("if (previous && !input.allowRepeat)"));
   });

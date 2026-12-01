@@ -98,7 +98,7 @@ describe("Version 414 – keine automatische Reklamation für falsche Angaben", 
 
   it("PrePing fragt vorher – und eine alte automatische Reklamation ist erledigt, wenn der Lead doch rausgeht", () => {
     const pipeline = read("./lead-pipeline.ts");
-    expect(pipeline).toContain("if (settings.incomingPrePing && QUALIFIED_REJECTION(outcome.responseStatus) && !isDataRejection(outcome.responseStatus ?? null, outcome.responseBody ?? \"\") && !claimId) {");
+    expect(pipeline).toContain("if (settings.incomingPrePing && QUALIFIED_REJECTION(outcome.responseStatus) && refusedAs && !isDataRejection(outcome.responseStatus ?? null, outcome.responseBody ?? \"\") && !claimId) {"); // v416: nur bei einer echten Absage
     expect(pipeline).toContain("await closeAutomaticRefusalClaims(db, { tenantId, leadId: lead.id, actorUserId: input.actorUserId, keepClaimId: claimId ?? null, buyerName: stop.buyerName });");
     expect(read("./direct-delivery.ts")).toContain("await closeAutomaticRefusalClaims(db, { tenantId, leadId: lead.id, actorUserId: input.actorUserId, buyerName }).catch(() => 0);");
   });
@@ -107,7 +107,7 @@ describe("Version 414 – keine automatische Reklamation für falsche Angaben", 
 describe("Version 414 – Aktionen in der Leads-Liste", () => {
   const routers = read("./routers.ts");
   it("Käufer zuordnen → „Zugewiesen“ (neu, freigegeben, hängend); Teammitglieder ändern den Status nicht", () => {
-    expect(routers).toContain('export const ASSIGNABLE_TO_BUYER = new Set(["neu", "genehmigt", "hängend"]);');
+    expect(routers).toContain('export const ASSIGNABLE_TO_BUYER = new Set(["neu", "genehmigt", "hängend", "dublette", "vorab_abgelehnt"]);');
     expect(routers).toContain('const nextStatus = buyer && ASSIGNABLE_TO_BUYER.has(lead.status) ? "zugewiesen" as const : lead.status;');
     expect(routers).toContain("return { updated: rows.length, assigned };");
   });

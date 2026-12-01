@@ -16,6 +16,7 @@ import { decryptIntegrationSecret, encryptIntegrationSecret } from "./integratio
 import type { Db } from "./lead-pipeline";
 import { upsertDailyStats } from "./d2d";
 import { upsertPartnerTransaction } from "./partner-report";
+import { isDuplicateClaim } from "../shared/partner-duplicate";
 import { PARTNER_PROVIDERS, aroundhomeCredentials, aroundhomeExportUrl, berlinDay, guessProvider, maskAroundhomeLink, readAroundhomeLink, readQuotaRules } from "../shared/partner-report";
 import { WATTFOX_KIND, cleanCallbackParams, parseWhen, readWattfoxCallback, wattfoxStatusKind, wattfoxTxStatus, wattfoxWebhookAddress, type WattfoxCallback, type WattfoxKind } from "../shared/wattfox-webhook";
 
@@ -238,6 +239,17 @@ export async function recordPartnerCancellation(db: Db, tenantId: number, accoun
     await db.insert(leadStatusEvents).values({ tenantId, leadId: input.lead.id, previousStatus: input.lead.status, nextStatus: input.lead.status, actorUserId: null, note: `Partner-Storno (${account.label ?? account.provider}): ${input.reasonText || input.status}${reason ? ` → ${reason.name}` : ""}` });
   }
   await db.insert(partnerCallbacks).values({ tenantId, provider: account.provider as "aroundhome" | "wattfox", accountId: account.id, leadId: input.lead.id, status: input.status.slice(0, 80), reasonText: input.reasonText.slice(0, 255) || null, payload: input.payload as never, claimId });
+  // v416 (Wunsch vom 01.12.): Gibt die Plattform den Lead als Dublette zurück („Dublette“, „duplicate“, „bereits bekannt“ …), steht er auf „Dublette“
+  if (isDuplicateClaim(input.reasonText, input.status)) {
+    const buyerName = account.label ?? (account.provider === "wattfox" ? "WattFox" : account.provider === "aroundhome" ? "Aroundhome" : account.provider);
+    const { markPartnerDuplicate } = await import("./direct-delivery");
+    await markPartnerDuplicate(db, { tenantId, lead: input.lead, buyerName, status: null, message: input.reasonText || input.status, actorUserId: null });
+    const before = (await db.select({ status: leads.status }).from(leads).where(eq(leads.id, input.lead.id)).limit(1))[0]?.status ?? input.lead.status;
+    if (before !== "dublette" && before !== "deaktiviert") {
+      await db.update(leads).set({ status: "dublette" }).where(eq(leads.id, input.lead.id));
+      await db.insert(leadStatusEvents).values({ tenantId, leadId: input.lead.id, previousStatus: before, nextStatus: "dublette", actorUserId: null, note: `Status jetzt „Dublette“ – ${buyerName} hat den Lead als Dublette zurückgegeben (${(input.reasonText || input.status).slice(0, 160)}).` });
+    }
+  }
   return { claimId };
 }
 

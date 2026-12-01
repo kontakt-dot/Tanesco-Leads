@@ -346,8 +346,9 @@ export const HEALTH_CHECK = "healthcheck";
 export const isHealthCheck = (event: Pick<ApiEventRow, "externalReference">): boolean => event.externalReference === HEALTH_CHECK;
 export const isSupplierReturn = (event: Pick<ApiEventRow, "externalReference">): boolean => String(event.externalReference ?? "").startsWith("Rückgabe/");
 const isOk = (event: Pick<ApiEventRow, "eventType">): boolean => event.eventType !== "abgelehnt" && event.eventType !== "storniert";
-/** Status, in denen ein Lead gerade bei keinem Käufer liegt und noch rausgehen könnte. */
-export const OPEN_LEAD_STATUS = new Set(["neu", "genehmigt", "hängend", "reklamiert", "fehlerhaft"]);
+/** Status, in denen ein Lead gerade bei keinem Käufer liegt und noch rausgehen könnte (v416: auch „Dublette“ und „PrePing abgelehnt“ –
+ *  eine reine Dubletten-Meldung steht trotzdem nicht unter „API-Fehler“, siehe isDuplicateRefusal). */
+export const OPEN_LEAD_STATUS = new Set(["neu", "genehmigt", "hängend", "reklamiert", "fehlerhaft", "dublette", "vorab_abgelehnt"]);
 /** Status, bei denen die Angaben schon vor dem Ausliefern geprüft werden. */
 export const PRECHECK_STATUS = new Set(["neu", "genehmigt", "hängend"]);
 /** Vermerke im Lead-Log, die ein Problem beim Ausliefern festhalten. */
@@ -365,6 +366,23 @@ const later = (a: Pick<ApiEventRow, "id" | "occurredAt">, b: Pick<ApiEventRow, "
  * „API-Fehler“; der Lead steht unter Leads → „Dubletten“. Das gilt für die Antwort des Käufers („4032: Sorry, we already know this lead“,
  * HTTP 409 …) und für einen Durchlauf, in dem kein Käufer ihn nahm, weil alle den Kontakt schon kannten.
  */
+/**
+ * v416: Welcher Status folgt aus der Absage eines Käufers bei der Übergabe?
+ *  - „dublette“: Er kennt den Kontakt schon.
+ *  - „vorab_abgelehnt“ („PrePing abgelehnt“): Er hat den Lead abgelehnt – Gebiet, Sperrliste, kein Platz, Angaben passen nicht, Pflichtangabe
+ *    fehlt (auch wenn wir deshalb gar nicht erst gesendet haben).
+ *  - null: Die Schnittstelle selbst hakt (Zugang, Adresse, Störung, keine Antwort, zu viele Anfragen) – das sagt nichts über den Lead, der Status bleibt.
+ */
+export function refusalStatus(status: number | null | undefined, body: string | null | undefined): "dublette" | "vorab_abgelehnt" | null {
+  const kind = explainApiError({ status: status ?? null, body: String(body ?? "") }).kind;
+  if (kind === "dublette") return "dublette";
+  if (kind === "daten" || kind === "abgelehnt") return "vorab_abgelehnt";
+  return null;
+}
+/** Mehrere Absagen in einem Durchlauf (Kette mit mehreren Käufern): Kannte einer den Kontakt schon, ist der Lead eine Dublette. */
+export function combineRefusals(current: "dublette" | "vorab_abgelehnt" | null, next: "dublette" | "vorab_abgelehnt" | null): "dublette" | "vorab_abgelehnt" | null {
+  return current === "dublette" || next === "dublette" ? "dublette" : current ?? next;
+}
 export function isDuplicateRefusal(event: { responseStatus?: number | null; responseBody?: string | null }): boolean {
   return explainApiError({ status: event.responseStatus ?? null, body: event.responseBody ?? "" }).kind === "dublette";
 }

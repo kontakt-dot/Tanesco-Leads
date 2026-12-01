@@ -557,6 +557,23 @@ export function wattfoxWithoutField(payload: WattfoxPayload, field: string): { p
   return { payload: next, label, value };
 }
 
+/** Name eines Wattfox-Produkts in der Oberfläche */
+export const wattfoxProductName = (productId: unknown): string => Number(productId) === WATTFOX.products.pv ? "Photovoltaik" : Number(productId) === WATTFOX.products.heating ? "Heizung (Wärmepumpe)" : `Produkt ${String(productId)}`;
+/**
+ * v416 (01.12.): Wattfox prüft Dubletten je Produkt. Ein Lead mit PV und Wärmepumpe ging bei uns als Photovoltaik raus (Wärmepumpe als
+ * Zusatzinteresse) – Wattfox antwortete „4032: Sorry, we already know this lead“. Dieselbe Person als Heizung (Wärmepumpe) mit Photovoltaik
+ * als Zusatzinteresse nahm Wattfox kurz danach an (so sendet die andere Software). Deshalb: Will der Kunde beides, wird das zweite Produkt
+ * zum Hauptprodukt und das erste zum Zusatzinteresse. Ohne zweites Produkt: null (dann bleibt es bei der Dublette).
+ */
+export function wattfoxSwapMain(payload: WattfoxPayload): { payload: WattfoxPayload; from: number; to: number } | null {
+  const main = Number(payload.productId); const others = Array.isArray(payload.otherinterests) ? payload.otherinterests.map(Number) : [];
+  const products: number[] = [WATTFOX.products.pv, WATTFOX.products.heating];
+  const other = others.find((id) => products.includes(id) && id !== main);
+  if (!products.includes(main) || other === undefined) return null;
+  const next: WattfoxPayload = { ...payload, productId: other, otherinterests: [main, ...others.filter((id) => id !== other && id !== main)] };
+  return { payload: next, from: main, to: other };
+}
+
 /** Antwort von Wattfox: der eingelieferte Lead mit „wf_leadid“. */
 export function wattfoxLeadId(body: string): string | null {
   try {

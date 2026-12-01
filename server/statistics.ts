@@ -1,7 +1,8 @@
 import type { PlatformMoney } from "../shared/partner-report";
+import type { LeadStatus } from "../shared/lead-status";
 
 export type StatisticsLead = {
-  status: "neu" | "genehmigt" | "zugewiesen" | "reklamiert" | "fehlerhaft" | "deaktiviert" | "hängend";
+  status: LeadStatus;
   cost: number;
   createdAt: Date;
   categoryId: number;

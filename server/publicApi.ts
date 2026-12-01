@@ -8,6 +8,7 @@ import { describeDialerWebhook, ingestDialerCall, recordingForPlayback } from ".
 import { authenticateRequest } from "./_core/auth";
 import { ensureTenantForUser } from "./db";
 import { invoiceState, money } from "../shared/invoices";
+import { isDuplicateClaim } from "../shared/partner-duplicate";
 import { desc, sql } from "drizzle-orm";
 import { getDb } from "./db";
 import { registerContractRoutes } from "./contract-routes";
@@ -175,12 +176,14 @@ export function registerPublicApiRoutes(app: Express) {
     await auth.db.insert(claimEvents).values({ tenantId: auth.tenantId, claimId, eventType: "erstellt", nextStatus: autoAccept ? "genehmigt" : "offen", actorUserId: null, note: `Reklamation über die API (${reason.name})${autoAccept ? " – automatisch genehmigt" : ""}` });
     let reinjected = false;
     await auth.db.update(leadDeliveries).set({ result: "reklamiert", claimId }).where(eq(leadDeliveries.id, delivery.delivery.id));
+    // v416: Gibt der Käufer den Lead als Dublette zurück, steht er auf „Dublette“ (sonst „Reklamiert“)
+    const claimedStatus = isDuplicateClaim(reason.name, comment) ? "dublette" as const : "reklamiert" as const;
     if (autoAccept) {
-      await auth.db.update(leads).set({ status: "reklamiert" }).where(eq(leads.id, lead.id));
-      await auth.db.insert(leadStatusEvents).values({ tenantId: auth.tenantId, leadId: lead.id, previousStatus: lead.status, nextStatus: "reklamiert", actorUserId: null, note: `API-Reklamation genehmigt: ${reason.name}` });
+      await auth.db.update(leads).set({ status: claimedStatus }).where(eq(leads.id, lead.id));
+      await auth.db.insert(leadStatusEvents).values({ tenantId: auth.tenantId, leadId: lead.id, previousStatus: lead.status, nextStatus: claimedStatus, actorUserId: null, note: `API-Reklamation genehmigt: ${reason.name}${claimedStatus === "dublette" ? " – Status jetzt „Dublette“" : ""}` });
       if (stopRule ? stopRule.passOn : reason.forwardToNextStop) {
         // Wasserfall: weiter in derselben Kette (der reklamierende Käufer wird als Dublette übersprungen), danach weitere Ketten/Bestellungen
-        try { const result = await deliverLeadNow(auth.db, { tenantId: auth.tenantId, actorUserId: null, lead: { ...lead, status: "reklamiert" }, allowRepeat: true, ignoreAssignment: !delivery.delivery.chainId, preferChainId: delivery.delivery.chainId ?? null, passedOn: true }); reinjected = result.result !== "abgelehnt"; } catch { reinjected = false; }
+        try { const result = await deliverLeadNow(auth.db, { tenantId: auth.tenantId, actorUserId: null, lead: { ...lead, status: claimedStatus }, allowRepeat: true, ignoreAssignment: !delivery.delivery.chainId, preferChainId: delivery.delivery.chainId ?? null, passedOn: true }); reinjected = result.result !== "abgelehnt"; } catch { reinjected = false; }
       }
     }
     return res.status(200).json({ reclamation_id: claimId, reinjected, refund_cents: autoAccept ? Math.round(Number(delivery.delivery.unitPrice) * 100) : 0, status: autoAccept ? "approved" : "open" });

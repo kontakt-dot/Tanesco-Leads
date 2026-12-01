@@ -8,6 +8,10 @@ export function isPartnerDuplicate(status: number | null | undefined, body: stri
   return status === 409 || PARTNER_DUPLICATE_PATTERN.test(body ?? "");
 }
 export type PartnerDuplicateMark = { buyerName: string; at: string; status: number | null; message: string };
+/** v416: Reklamation oder Storno mit Grund Dublette („Dublette“, „Duplikat“, „duplicate“, „bereits bekannt“ …) – der Lead steht dann auf „Dublette“. */
+export function isDuplicateClaim(reason: string | null | undefined, details?: string | null): boolean {
+  return PARTNER_DUPLICATE_PATTERN.test(String(reason ?? "")) || PARTNER_DUPLICATE_PATTERN.test(String(details ?? ""));
+}
 /** v415: Name des Käufers ohne Rechtsform – „Wattfox GmbH“ → „Wattfox“ (die Zeile unter dem Status ist schmal; der ganze Name steht im Tooltip) */
 export function shortBuyerName(name: string): string {
   const short = name.trim().replace(/[\s,]+(gmbh\s*&\s*co\.?\s*kg|gmbh|ag|ug\s*\(haftungsbeschränkt\)|ug|gbr|e\.\s*k\.?|kg|ohg|ltd\.?|se|inc\.?|llc)\.?$/i, "").trim();

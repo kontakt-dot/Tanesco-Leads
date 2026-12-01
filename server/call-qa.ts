@@ -25,12 +25,12 @@ import { berlinDay, hiddenAgentKeys } from "../shared/agent-ranking";
 import { noteAfterEvaluation } from "./call-notes";
 import { hasHeard, listenState, trainingConfig } from "./call-training";
 import { decryptIntegrationSecret, encryptIntegrationSecret } from "./integration-secrets";
-import { triggerLeadAutomations, type Db } from "./lead-pipeline";
+import { deliverLeadNow, triggerLeadAutomations, type Db } from "./lead-pipeline";
 import { readPath } from "./outbound-templates";
 import { describeShape, fieldNames, looseItems, looseStrings, readAnswers, readCriteriaScores } from "./llm-shape";
 
 export type Criterion = { key: string; label: string; weight: number; description: string };
-import { callQaCampaigns, categoryFieldMappings, categoryFields, suppliers } from "../drizzle/schema";
+import { callQaCampaigns, categoryFieldMappings, categoryFields, leadDeliveries, suppliers } from "../drizzle/schema";
 import { dialerFieldMatches, type LeadFieldDef } from "../shared/lead-fields";
 import { CALL_QA_PRESETS, presetByKey } from "../shared/call-qa-presets";
 import { callPeriodRange, type CallPeriod } from "../shared/call-period";
@@ -1002,8 +1002,10 @@ export async function processCall(db: Db, callId: number, options: { fetchImpl?:
       if (Object.keys(evaluation.extracted).length) { const meta = target.metadata && typeof target.metadata === "object" && !Array.isArray(target.metadata) ? (target.metadata as Record<string, unknown>) : {}; await db.update(leads).set({ metadata: { ...meta, ...evaluation.extracted, callExtractedAt: new Date().toISOString() } }).where(eq(leads.id, target.id)); }
       // Freigegeben: erst die Felder der Kategorie und fehlende Kontaktangaben aus dem Gespräch in den Lead – dann erst darf er weitergeleitet werden
       if (decision === "freigegeben") await fillApprovedLead(db, call.tenantId, target.id, callId, null);
+      const decidedAt = new Date();
       await applyDecision(db, config, callId, target, decision, evaluation, null);
       if (fresh.created && config.autoDeliver) await runNewLeadAutomations(db, call.tenantId, target.id, null);
+      if (decision === "freigegeben" && config.autoDeliver) await deliverAfterApproval(db, call.tenantId, target.id, null, decidedAt);
     }
     // Alias-Namen: Nennt der Dialer den echten Namen, wird der Name der Vorstellung gemerkt (daraus lernt die Zuordnung). Läuft das Gespräch unter einem Alias, bekommt es den echten Namen.
     try { const { aliasAfterEvaluation } = await import("./agent-alias"); await aliasAfterEvaluation(db, callId, transcript, evaluation.agentName); } catch (error) { console.error("[Gespräche] Alias-Namen:", error instanceof Error ? error.message : error); }
@@ -1047,6 +1049,28 @@ async function fillApprovedLead(db: Db, tenantId: number, leadId: number, callId
     work.catch(() => undefined); // läuft nach der Zeitgrenze zu Ende, ohne die Freigabe aufzuhalten
     await Promise.race([work, new Promise<void>((resolve) => setTimeout(resolve, limitMs))]);
   } catch (error) { console.error("[Gespräche] Felder aus dem Gespräch nicht übernommen:", error instanceof Error ? error.message : error); }
+}
+/**
+ * v416 (Wunsch vom 01.12.: „Ich will, dass er der Bestellung zugeordnet wird“): Nach „Freigeben & verkaufen“ geht der Lead gleich an die
+ * passende Bestellung – über ihre Lieferkette, wie „Ausliefern → Automatisch“. Eine eigene Regel unter „Automatisierung“ braucht es dafür nicht.
+ * Bis v415 liefen nach der Freigabe nur die Regeln – ohne Regel, die ausliefert, blieb der Lead auf „Freigegeben“ liegen; stand er schon vorher
+ * auf „Freigegeben“, lief gar nichts.
+ * Nichts passiert, wenn der Lead nicht (mehr) frei ist, schon ausgeliefert wurde oder eine Regel ihn in diesem Moment schon versucht hat.
+ * Nur dieser Lead, nur jetzt – nie ältere Leads (nie rückwirkend).
+ */
+export async function deliverAfterApproval(db: Db, tenantId: number, leadId: number, actorUserId: number | null, since: Date): Promise<"ausgeliefert" | "abgelehnt" | "übersprungen"> {
+  const lead = (await db.select().from(leads).where(and(eq(leads.id, leadId), eq(leads.tenantId, tenantId))).limit(1))[0];
+  if (!lead || lead.kind !== "verkauf" || lead.status !== "genehmigt") return "übersprungen";
+  const tried = (await db.select({ result: leadDeliveries.result, occurredAt: leadDeliveries.occurredAt }).from(leadDeliveries).where(and(eq(leadDeliveries.tenantId, tenantId), eq(leadDeliveries.leadId, leadId))))
+    .some((row) => row.result === "angeboten" || row.result === "angenommen" || row.occurredAt.getTime() >= since.getTime() - 1000);
+  if (tried) return "übersprungen";
+  try {
+    const result = await deliverLeadNow(db, { tenantId, actorUserId, lead });
+    return result.result === "abgelehnt" ? "abgelehnt" : "ausgeliefert";
+  } catch (error) {
+    await db.insert(leadStatusEvents).values({ tenantId, leadId, previousStatus: lead.status, nextStatus: lead.status, actorUserId, note: `Auslieferung nach der Freigabe nicht möglich: ${error instanceof Error ? error.message : "unbekannt"}`.slice(0, 900) });
+    return "abgelehnt";
+  }
 }
 /** Neuer Lead aus einem Gespräch: Die Regeln („Lead erstellt“, „Status geändert“) laufen erst jetzt – nachdem die Felder aus dem Gespräch drin sind. */
 async function runNewLeadAutomations(db: Db, tenantId: number, leadId: number, actorUserId: number | null): Promise<void> {
@@ -1151,8 +1175,10 @@ export async function reviewCall(db: Db, tenantId: number, userId: number, input
   if (lead) {
     // Freigabe von Hand: Felder aus dem Gespräch übernehmen (höchstens 12 Sekunden warten – sonst holt der Hintergrund es nach), dann erst weiterleiten
     if (input.decision === "freigegeben") await fillApprovedLead(db, tenantId, lead.id, call.id, userId, 12_000);
+    const decidedAt = new Date();
     await applyDecision(db, config, call.id, lead, input.decision, { score: call.score ?? 0, unscored: call.score === null, verdict: call.verdict ?? "unklar", summary: input.note ?? call.summary ?? "" }, userId);
     if (fresh.created && config.autoDeliver) await runNewLeadAutomations(db, tenantId, lead.id, userId);
+    if (input.decision === "freigegeben" && config.autoDeliver) await deliverAfterApproval(db, tenantId, lead.id, userId, decidedAt);
   }
   // Vorschlag der KI und ob die Entscheidung von Hand dazu passt (für die Rückmeldung in der Einarbeitung)
   const aiDecision = (call.aiDecision ?? null) as typeof input.decision | null;

@@ -4,9 +4,10 @@
  */
 export const LEAD_COLUMNS = [
   { key: "category", label: "Kategorie", min: 150, track: "minmax(150px,1.1fr)", hint: "Lead-Kategorie: Kürzel und Name" },
-  { key: "email", label: "E-Mail", min: 170, track: "minmax(170px,1.45fr)", hint: "E-Mail-Adresse des Kunden" },
+  // v416: Status breiter (das längste Etikett „PrePing abgelehnt“ braucht 135 px), dafür E-Mail schmaler – zusammen gleich breit, es fällt keine Spalte mehr weg
+  { key: "email", label: "E-Mail", min: 144, track: "minmax(144px,1.45fr)", hint: "E-Mail-Adresse des Kunden" },
   { key: "phone", label: "Telefon", min: 128, track: "minmax(128px,.9fr)", hint: "Rufnummer des Kunden" },
-  { key: "status", label: "Status", min: 112, track: "minmax(112px,.8fr)", hint: "Wo der Lead gerade steht" },
+  { key: "status", label: "Status", min: 138, track: "minmax(138px,.8fr)", hint: "Wo der Lead gerade steht" },
   { key: "supplier", label: "Lieferant", min: 96, track: "minmax(96px,.85fr)", hint: "Von wem der Lead kommt" },
   { key: "delivered", label: "Geliefert", min: 104, track: "minmax(104px,.85fr)", hint: "Wann der Lead vom Lieferanten bei uns ankam" },
   { key: "buyer", label: "Käufer", min: 112, track: "minmax(112px,1fr)", hint: "An wen der Lead ging – darunter der Zeitpunkt" },

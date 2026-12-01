@@ -10,7 +10,8 @@ import { and, eq } from "drizzle-orm";
 import { categoryFields, deliveryEndpoints, integrationEvents, leadCategories, leadStatusEvents, leads, memberOperationalSettings, memberships, partnerResponseRules, reclamationReasons, supplierReturnWebhooks, type DeliveryEndpoint, type PartnerResponseRule } from "../drizzle/schema";
 import { decryptIntegrationSecret, encryptIntegrationSecret } from "./integration-secrets";
 import { conversationFieldKeys, leadSalutation } from "../shared/lead-fields";
-import { isWattfoxTemplate, wattfoxRejectedOption, wattfoxWithoutField, type WattfoxPayload } from "../shared/wattfox";
+import { isWattfoxTemplate, wattfoxProductName, wattfoxRejectedOption, wattfoxSwapMain, wattfoxWithoutField, type WattfoxPayload } from "../shared/wattfox";
+import { isPartnerDuplicate } from "../shared/partner-duplicate";
 import type { Db, LeadRow } from "./lead-pipeline";
 
 export { PLACEHOLDERS, leadTemplateValues, renderTemplate, buildEndpointBody, matchesFieldFilters, matchesSourceFilter, selectEndpoints, extractPartnerReference, evaluateResponseRules, type FieldFilter, type ValueMapping, type HeaderPair, type AuthConfig } from "./outbound-templates";
@@ -60,7 +61,7 @@ export const encryptJson = (value: unknown) => encryptIntegrationSecret(JSON.str
 
 /** v414: Zusatzangabe, die Wattfox nicht kannte – ohne sie gesendet, der Wert steht im Hinweisfeld. */
 export type DroppedField = { field: string; label: string; value: string };
-export type EndpointSendResult = { endpointId: number; url: string; status: number | undefined; ok: boolean; body: string; partnerReference: string | null; error?: string; requestBody?: string; /** v414 */ dropped?: DroppedField[] };
+export type EndpointSendResult = { endpointId: number; url: string; status: number | undefined; ok: boolean; body: string; partnerReference: string | null; error?: string; requestBody?: string; /** v414 */ dropped?: DroppedField[]; /** v416: Wattfox kannte den Kunden schon für das Hauptprodukt – mit dem anderen Produkt vorn noch einmal gesendet */ switched?: { from: string; to: string } };
 
 /**
  * v414: Werte, die Wattfox schon einmal nicht kannte (Feld → Werte). Solange der Server läuft, gehen sie gleich ins Hinweisfeld –
@@ -101,15 +102,25 @@ export async function sendToEndpoint(endpoint: DeliveryEndpoint, values: Record<
     if ((response.status === 401 || response.status === 403) && auth?.loginUrl) ({ response, text } = await attempt(true));
     // v414: Kennt Wattfox den Wert einer Zusatzangabe nicht („4013: Invalid option "…" for field …“), geht der Lead gleich noch einmal raus –
     // ohne dieses Feld, der Wert steht im Hinweisfeld. Pflichtangaben lässt die Software nie weg (dann bleibt es bei der Ablehnung).
-    for (let round = 0; wattfox && response.status === 400 && round < WATTFOX_RETRIES; round += 1) {
-      const refused = wattfoxRejectedOption(text); if (!refused) break;
-      const sentValue = (payload as WattfoxPayload)[refused.field];
-      const without = wattfoxWithoutField(payload as WattfoxPayload, refused.field); if (!without) break;
-      wattfoxRefused.set(refused.field, (wattfoxRefused.get(refused.field) ?? new Set<string>()).add(refusedKey(sentValue)));
-      payload = without.payload; dropped.push({ field: refused.field, label: without.label, value: without.value }); body = serialize();
-      ({ response, text } = await attempt(false));
+    const fixUnknownValues = async () => {
+      for (let round = 0; wattfox && response.status === 400 && round < WATTFOX_RETRIES; round += 1) {
+        const refused = wattfoxRejectedOption(text); if (!refused) break;
+        const sentValue = (payload as WattfoxPayload)[refused.field];
+        const without = wattfoxWithoutField(payload as WattfoxPayload, refused.field); if (!without) break;
+        wattfoxRefused.set(refused.field, (wattfoxRefused.get(refused.field) ?? new Set<string>()).add(refusedKey(sentValue)));
+        payload = without.payload; dropped.push({ field: refused.field, label: without.label, value: without.value }); body = serialize();
+        ({ response, text } = await attempt(false));
+      }
+    };
+    await fixUnknownValues();
+    // v416: Kennt Wattfox den Kunden schon für das Hauptprodukt („already know“) und will er beides (PV und Wärmepumpe), geht der Lead einmal
+    // mit dem anderen Produkt vorn raus – z. B. Heizung (Wärmepumpe) mit Photovoltaik als Zusatzinteresse. Kennt Wattfox ihn auch dafür, bleibt es bei der Dublette.
+    let switched: { from: string; to: string } | undefined;
+    if (wattfox && response.status === 400 && isPartnerDuplicate(response.status, text)) {
+      const swap = wattfoxSwapMain(payload as WattfoxPayload);
+      if (swap) { payload = swap.payload; body = serialize(); switched = { from: wattfoxProductName(swap.from), to: wattfoxProductName(swap.to) }; ({ response, text } = await attempt(false)); await fixUnknownValues(); }
     }
-    return { endpointId: endpoint.id, url: endpoint.url, status: response.status, ok: response.ok, body: text.slice(0, 5000), partnerReference: extractPartnerReference(text), requestBody: body, ...(dropped.length ? { dropped } : {}) };
+    return { endpointId: endpoint.id, url: endpoint.url, status: response.status, ok: response.ok, body: text.slice(0, 5000), partnerReference: extractPartnerReference(text), requestBody: body, ...(dropped.length ? { dropped } : {}), ...(switched ? { switched } : {}) };
   } catch (error) {
     return { endpointId: endpoint.id, url: endpoint.url, status: undefined, ok: false, body: "", partnerReference: null, error: error instanceof Error ? error.message : "Unbekannter Fehler", requestBody: body, ...(dropped.length ? { dropped } : {}) };
   }
@@ -168,6 +179,8 @@ export async function handOverToBuyerEndpoints(db: Db, input: { tenantId: number
     results.push(result);
     await db.update(deliveryEndpoints).set({ sentCount: endpoint.sentCount + 1 }).where(eq(deliveryEndpoints.id, endpoint.id));
     await db.insert(integrationEvents).values({ tenantId: input.tenantId, endpointId: endpoint.id, leadId: input.lead.id, categoryId: input.lead.categoryId, eventType: result.ok ? "geliefert" : "abgelehnt", externalReference: result.partnerReference ?? input.lead.publicId, responseStatus: result.status, responseBody: result.error ?? result.body });
+    // v416: Im Lead-Log steht, dass Wattfox den Kunden für das eine Produkt schon kannte und der Lead mit dem anderen vorn rausging
+    if (result.switched) await db.insert(leadStatusEvents).values({ tenantId: input.tenantId, leadId: input.lead.id, previousStatus: input.lead.status, nextStatus: input.lead.status, actorUserId: null, note: `Wattfox kannte den Kunden schon für ${result.switched.from} – noch einmal als ${result.switched.to} mit ${result.switched.from} als Zusatzinteresse gesendet: ${result.ok ? "angenommen" : `wieder abgelehnt (HTTP ${result.status ?? "–"})`}.` });
     // v414: Im Lead-Log steht, welche Angabe Wattfox nicht kannte und dass sie im Hinweisfeld steht
     if (result.dropped?.length) {
       const list = result.dropped.map((item) => `„${item.value}“ für „${item.label}“`).join(", "); const one = result.dropped.length === 1;

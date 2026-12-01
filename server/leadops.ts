@@ -1,8 +1,10 @@
-export const leadStatuses = ["alle", "genehmigt", "zugewiesen", "reklamiert", "fehlerhaft", "hängend", "deaktiviert"] as const;
+import type { LeadStatus } from "../shared/lead-status";
+
+export const leadStatuses = ["alle", "genehmigt", "zugewiesen", "reklamiert", "fehlerhaft", "hängend", "deaktiviert", "dublette", "vorab_abgelehnt"] as const;
 export type LeadStatusFilter = (typeof leadStatuses)[number];
 
 export type LeadSummary = {
-  status: Exclude<LeadStatusFilter, "alle"> | "neu";
+  status: LeadStatus;
   cost: number;
   createdAt: Date;
   email?: string | null;

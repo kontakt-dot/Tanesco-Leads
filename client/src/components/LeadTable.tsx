@@ -55,6 +55,8 @@ export default function LeadTable({ rows, visible, wide, loading, selectedIds, a
       const status = statusStyle(lead.status); const duplicate = partnerDuplicateOf((lead as { metadata?: unknown }).metadata);
       const pill = <span className="lt-pill-status" style={tint(status.color)}><i aria-hidden="true" />{status.label}</span>;
       if (!duplicate) return pill;
+      // v416: Steht der Lead schon auf „Dublette“, steht darunter nur noch, bei wem
+      if (lead.status === "dublette") return <span className="lt-status-stack">{pill}<span className="lt-dup is-who" title={partnerDuplicateTitle(duplicate)}><span className="lt-dup-who">bei {shortBuyerName(duplicate.buyerName)}</span></span></span>;
       // v415: Die Dubletten-Meldung steht klein unter dem Status – bis v414 stand sie als zweites Etikett daneben und lief in die Spalte „Geliefert“
       return <span className="lt-status-stack">{pill}<span className="lt-dup" title={partnerDuplicateTitle(duplicate)}><b>Dublette</b><span className="lt-dup-who">· {shortBuyerName(duplicate.buyerName)}</span></span></span>;
     }

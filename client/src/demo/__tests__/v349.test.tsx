@@ -47,7 +47,7 @@ describe("Version 349", () => {
     const root = await open("page=Leads"); const all = salesLeads(); const now = await overview(); const store = getStore().tables;
     // die Rechnung stimmt mit dem Speicher überein
     const statusOf = (status: string) => withStatus(status).length;
-    expect(now.total).toBe(all.length); expect(now.status).toEqual({ neu: statusOf("neu"), genehmigt: statusOf("genehmigt"), zugewiesen: statusOf("zugewiesen"), reklamiert: statusOf("reklamiert"), fehlerhaft: statusOf("fehlerhaft"), deaktiviert: statusOf("deaktiviert"), hängend: statusOf("hängend") });
+    expect(now.total).toBe(all.length); expect(now.status).toEqual({ neu: statusOf("neu"), genehmigt: statusOf("genehmigt"), zugewiesen: statusOf("zugewiesen"), reklamiert: statusOf("reklamiert"), fehlerhaft: statusOf("fehlerhaft"), deaktiviert: statusOf("deaktiviert"), hängend: statusOf("hängend"), dublette: statusOf("dublette"), vorab_abgelehnt: statusOf("vorab_abgelehnt") }); // v416
     const today = berlinDay(new Date()); expect(now.today).toBe(all.filter((lead) => berlinDay(lead.createdAt) === today).length); expect(now.days).toHaveLength(14); expect(now.days[13].day).toBe(today);
     expect(now.week).toBe(now.days.slice(7).reduce((sum, day) => sum + day.count, 0)); expect(now.previousWeek).toBe(now.days.slice(0, 7).reduce((sum, day) => sum + day.count, 0)); expect(now.yesterdaySoFar).toBeLessThanOrEqual(now.yesterday);
     const oldest = withStatus("genehmigt").reduce((first, lead) => Math.min(first, new Date(lead.createdAt).getTime()), Infinity); expect(new Date(now.oldestReadyAt!).getTime()).toBe(oldest);

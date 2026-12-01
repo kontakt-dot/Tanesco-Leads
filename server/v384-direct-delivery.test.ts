@@ -19,7 +19,7 @@ describe("Direkt an einen Kunden senden", () => {
     expect(server).toContain("campaignDeliverySkip(await leadCampaignRules(db, tenantId, lead.id), buyer.userId)");
     expect(server).toContain("ist nicht aktiv");
     expect(server).toContain("keine Schnittstelle eingeschaltet");
-    expect(server).toMatch(/\["neu", "genehmigt", "hängend"\]\.includes\(lead\.status\)/);
+    expect(server).toContain('const SENDABLE = new Set<string>(["neu", "genehmigt", "hängend", "dublette", "vorab_abgelehnt"]);'); expect(server).toContain("if (!SENDABLE.has(lead.status) && !assignedToThisBuyer && !input.allowRepeat)"); // v416: auch nach einer Absage
   });
   it("nimmt den Preis aus der neuesten Bestellung des Käufers mit dieser Kategorie – sonst 0,00 €", () => {
     expect(server).toContain('eq(orderOperationalConfigs.buyerUserId, buyerUserId)'); expect(server).toContain('unitPrice: "0.00", orderNumber: null');

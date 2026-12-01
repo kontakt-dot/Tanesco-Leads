@@ -30,7 +30,7 @@ const ICONS: Record<CustomerPage, typeof LayoutDashboard> = { Dashboard: LayoutD
 const money = (value: string | number | null | undefined) => value === null || value === undefined ? "–" : `${Number(value).toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
 const stamp = (value: Date | string) => new Date(value).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" });
 const field = "h-10 w-full rounded-md border border-white/10 bg-slate-900 px-3 text-sm text-slate-100";
-const leadStatusLabel: Record<string, string> = { neu: "Neu", genehmigt: "Freigegeben", zugewiesen: "Zugestellt", reklamiert: "Reklamiert", fehlerhaft: "Fehlerhaft", deaktiviert: "Deaktiviert", hängend: "Hängend", dublette: "Dublette" };
+const leadStatusLabel: Record<string, string> = { neu: "Neu", genehmigt: "Freigegeben", zugewiesen: "Zugestellt", reklamiert: "Reklamiert", fehlerhaft: "Fehlerhaft", deaktiviert: "Deaktiviert", hängend: "Hängend", dublette: "Dublette", vorab_abgelehnt: "PrePing abgelehnt" };
 const claimStatusLabel: Record<string, string> = { offen: "Offen", in_prüfung: "In Prüfung", genehmigt: "Genehmigt", abgelehnt: "Abgelehnt" };
 const badgeClass = (status: string) => status === "genehmigt" || status === "zugewiesen" || status === "gelöst" ? "border-emerald-400/25 bg-emerald-500/10 text-emerald-200" : status === "reklamiert" || status === "abgelehnt" || status === "fehlerhaft" ? "border-red-400/25 bg-red-500/10 text-red-200" : status === "offen" || status === "in_prüfung" || status === "in_bearbeitung" ? "border-amber-400/25 bg-amber-500/10 text-amber-200" : "border-white/15 text-slate-300";
 export const IMPERSONATION_RETURN_KEY = "tanesco.impersonationReturn";

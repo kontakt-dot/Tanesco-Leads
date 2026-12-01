@@ -1,9 +1,10 @@
 import { formatIntegrationAuditEvent, type IntegrationAuditEvent } from "./lead-audit-format";
+import { LEAD_STATUS_LABEL } from "../shared/lead-status";
 
 type DateStamped = { occurredAt: Date };
 type AuditItem = DateStamped & { id: string; type: string; title: string; detail: string; tone: string };
 /** Status in den Wörtern der Oberfläche („genehmigt“ heißt dort „Freigegeben“). */
-const STATUS_LABEL: Record<string, string> = { neu: "Neu", genehmigt: "Freigegeben", zugewiesen: "Zugewiesen", reklamiert: "Reklamiert", fehlerhaft: "Fehlerhaft", deaktiviert: "Deaktiviert", hängend: "Hängend" };
+const STATUS_LABEL: Record<string, string> = LEAD_STATUS_LABEL; // v416: mit „Dublette“ und „PrePing abgelehnt“
 const statusLabel = (status: string | null | undefined) => (status ? STATUS_LABEL[status] ?? status : "—");
 /**
  * Eintrag aus dem Status-Verlauf. Ändert sich der Status, heißt er „Lead-Status: …“. Bleibt er gleich, ist es ein Vermerk
