@@ -19,13 +19,14 @@ describe("Version 410 – Einarbeitung", () => {
     expect(readRanges("[[0,10],[5,20]]")).toEqual([[0, 20]]); expect(readRanges({ x: 1 })).toEqual([]); expect(readRanges([[1, "a"], [2, 3], "x"])).toEqual([[2, 3]]); expect(readRanges(null)).toEqual([]);
   });
 
-  it("angehört ab 80 % der Aufnahme – in ganzen Prozent abgerundet, zwei Stücke zählen zusammen", () => {
+  it("angehört ist die ganze Aufnahme (seit v413, vorher 80 %) – in ganzen Prozent abgerundet, zwei Stücke zählen zusammen", () => {
     expect(heardPercent([[0, 159]], 200)).toBe(79); expect(isHeard([[0, 159]], 200)).toBe(false);
-    expect(heardPercent([[0, 160]], 200)).toBe(80); expect(isHeard([[0, 160]], 200)).toBe(true);
-    expect(isHeard([[0, 100], [120, 180]], 200)).toBe(true); // an zwei Tagen je ein Stück
+    expect(heardPercent([[0, 160]], 200)).toBe(80); expect(isHeard([[0, 160]], 200)).toBe(false); // 80 % reichen seit v413 nicht mehr
+    expect(isHeard(mergeRanges([[0, 100], [100.3, 200]], 200), 200)).toBe(true); // an zwei Tagen je ein Stück
+    expect(isHeard(mergeRanges([[0, 100], [120, 200]], 200), 200)).toBe(false); // 20 Sekunden fehlen
     expect(isHeard([[0, 50]], null)).toBe(false); expect(heardPercent([[0, 50]], 0)).toBe(0); // ohne Länge kein Anteil
     expect(heardPercent([[0, 500]], 200)).toBe(100);
-    expect(HEARD_SHARE).toBe(0.8);
+    expect(HEARD_SHARE).toBe(1);
   });
 
   it("Erfolgsmeldungen bei 10, 25, 50, 100, 200 … 1000 – danach alle 500", () => {
@@ -72,7 +73,8 @@ describe("Version 410 – Einarbeitung", () => {
     expect(qa).toContain('const aiDecision = decision; if (config.trainingMode) decision = "pruefen";');
     expect(qa).toContain("training ? { aiDecision: byQuestions.decision, nextStep: byQuestions.reason.slice(0, 320) }");
     expect(qa).toContain("die Nachprüfung ändert nur den Vorschlag der KI");
-    expect(qa).toContain('if (config.trainingMode && call.recordingUrl && input.decision !== "pruefen" && !options.mayDecideUnheard && !(await hasHeard(db, tenantId, call.id, userId))) throw new Error("Bitte das Gespräch erst anhören – mindestens 80 % der Aufnahme. Danach kannst du freigeben oder zurückweisen.");');
+    // seit v413 immer (auch ohne Einarbeitung) und für alle drei Entscheidungen – Inhaber und Admins ausgenommen (Test v413)
+    expect(qa).toContain('if (call.recordingUrl && !options.mayDecideUnheard && !(await hasHeard(db, tenantId, call.id, userId))) throw new Error("Bitte das Gespräch erst anhören – die ganze Aufnahme (100 %). Danach kannst du entscheiden.");');
     const routers = read("./routers.ts");
     expect(routers).toContain('return context?.membership.role === "inhaber" || context?.membership.role === "admin";'); // Inhaber und Admins dürfen ohne Anhören entscheiden
     expect(routers).toContain('const LISTEN_MUTATIONS = new Set(["reportCallListening", "markCallListened"]);'); // Anhören melden: jeder interne Zugang
@@ -86,8 +88,8 @@ describe("Version 410 – Einarbeitung", () => {
   it("Oberfläche: Karte über der Liste, Anzeige unter dem Abspieler, gesperrte Knöpfe, Erfolgsmeldung – der Abspieler meldet nur, was wirklich lief", () => {
     const page = read("../client/src/components/CallQaWorkspace.tsx");
     expect(page).toContain("<TrainingCard onOpen={(id) => go(\"liste\", id)} />"); expect(page).toContain("<CallDetail key={selected}"); // jedes Gespräch frisch – Anhören gilt je Gespräch
-    expect(page).toContain("const locked = training && Boolean(data.recordingUrl) && !data.mayDecideUnheard && !listen.heard;");
-    expect(page).toContain('disabled={review.isPending || waits}'); expect(page).toContain("<MilestoneParty value={listen.party} onClose={listen.closeParty} />");
+    expect(page).toContain("const locked = Boolean(data.recordingUrl) && !data.mayDecideUnheard && !listen.heard;"); // seit v413 auch ohne Einarbeitung
+    expect(page).toContain('disabled={review.isPending || locked}'); expect(page).toContain("<MilestoneParty value={listen.party} onClose={listen.closeParty} />");
     expect(page).toContain("Einarbeitung: nur von Hand freigeben");
     const player = read("../client/src/components/CallPlayer.tsx");
     expect(player).toContain("if (!element.paused && !element.seeking) tellHeard(element.currentTime); else playedAt.current = null;");
@@ -101,7 +103,7 @@ describe("Version 410 – Einarbeitung", () => {
   it("Hilfe: Einarbeitung erklärt – ohne die Frage nach neuen Teammitgliedern zu kapern", () => {
     expect(HELP_TOPICS.filter((topic) => topic.id === "einarbeitung")).toHaveLength(1);
     const answer = helpAnswer("Wie schalte ich die Einarbeitung ein? Sie soll alle Gespräche anhören und selbst freigeben.");
-    expect(answer).toContain("Einarbeitung (für neue Leute im Team)"); expect(answer).toContain("mindestens 80 % der Aufnahme"); expect(answer).toContain("bei 10, 25, 50, 100, 200 … Gesprächen eine Erfolgsmeldung");
+    expect(answer).toContain("Einarbeitung (für neue Leute im Team)"); expect(answer).toContain("wenn die ganze Aufnahme gelaufen ist – 100 %"); // seit v413 (vorher 80 %) expect(answer).toContain("bei 10, 25, 50, 100, 200 … Gesprächen eine Erfolgsmeldung");
     expect(helpAnswer("Bekommt sie eine Erfolgsmeldung, wenn sie viele Gespräche abhört?")).toContain("Einarbeitung (für neue Leute im Team)");
     expect(helpAnswer("Wie lade ich einen neuen Mitarbeiter ins Team ein?")).not.toContain("Einarbeitung (für neue Leute im Team)");
   });

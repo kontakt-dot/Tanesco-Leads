@@ -8,7 +8,7 @@
 import { and, asc, eq, gte, inArray, isNotNull, ne, notInArray, sql } from "drizzle-orm";
 import { callListens, callQaConfigs, callRecords, users } from "../drizzle/schema";
 import { berlinDay } from "../shared/agent-ranking";
-import { agreementPercent, heardPercent, heardSeconds, isHeard, isListenMilestone, mergeRanges, nextListenMilestone, previousListenMilestone, readRanges, TRIAL_CALL_PROVIDERS, type HeardRange } from "../shared/call-training";
+import { agreementPercent, HEARD_PERCENT, heardPercent, heardSeconds, isHeard, isListenMilestone, mergeRanges, nextListenMilestone, previousListenMilestone, readRanges, TRIAL_CALL_PROVIDERS, type HeardRange } from "../shared/call-training";
 import type { Db } from "./lead-pipeline";
 
 /** Läuft die Einarbeitung – und seit wann? */
@@ -17,16 +17,25 @@ export async function trainingConfig(db: Db, tenantId: number): Promise<{ on: bo
   return { on: Boolean(row?.on), since: row?.since ?? null };
 }
 
+/**
+ * Ganz angehört? Seit v413 zählt die ganze Aufnahme – gerechnet aus den gespielten Stellen, nicht aus „heardAt“: Wer vor v413 nur 80 % gehört
+ * hat, hört den Rest noch. „heardAt“ bleibt der Zeitpunkt fürs Zählen (Erfolge, Karte „Einarbeitung“).
+ */
+function completeOf(row: { ranges: unknown; durationSeconds: number | null }) {
+  const ranges = mergeRanges(readRanges(row.ranges), row.durationSeconds);
+  return { ranges, heard: isHeard(ranges, row.durationSeconds) };
+}
 /** Wie weit hat diese Person das Gespräch angehört? */
 export async function listenState(db: Db, tenantId: number, callId: number, userId: number) {
   const row = (await db.select().from(callListens).where(and(eq(callListens.tenantId, tenantId), eq(callListens.callId, callId), eq(callListens.userId, userId))).limit(1))[0];
   if (!row) return { percent: 0, heard: false, ranges: [] as HeardRange[], durationSeconds: null as number | null };
-  const ranges = readRanges(row.ranges);
-  return { percent: Boolean(row.heardAt) ? Math.max(heardPercent(ranges, row.durationSeconds), 80) : heardPercent(ranges, row.durationSeconds), heard: Boolean(row.heardAt), ranges, durationSeconds: row.durationSeconds ?? null };
+  const { ranges, heard } = completeOf(row);
+  return { percent: heard ? HEARD_PERCENT : Math.min(heardPercent(ranges, row.durationSeconds), HEARD_PERCENT - 1), heard, ranges, durationSeconds: row.durationSeconds ?? null };
 }
+/** Darf diese Person entscheiden? Nur, wenn sie die ganze Aufnahme gehört hat (Inhaber und Admins prüft der Aufrufer vorher). */
 export async function hasHeard(db: Db, tenantId: number, callId: number, userId: number): Promise<boolean> {
-  const row = (await db.select({ heardAt: callListens.heardAt }).from(callListens).where(and(eq(callListens.tenantId, tenantId), eq(callListens.callId, callId), eq(callListens.userId, userId))).limit(1))[0];
-  return Boolean(row?.heardAt);
+  const row = (await db.select({ ranges: callListens.ranges, durationSeconds: callListens.durationSeconds }).from(callListens).where(and(eq(callListens.tenantId, tenantId), eq(callListens.callId, callId), eq(callListens.userId, userId))).limit(1))[0];
+  return Boolean(row) && completeOf(row).heard;
 }
 async function heardCount(db: Db, tenantId: number, userId: number): Promise<number> {
   return Number((await db.select({ n: sql<number>`count(*)` }).from(callListens).where(and(eq(callListens.tenantId, tenantId), eq(callListens.userId, userId), isNotNull(callListens.heardAt))))[0]?.n ?? 0);
@@ -34,7 +43,7 @@ async function heardCount(db: Db, tenantId: number, userId: number): Promise<num
 
 /**
  * Der Abspieler meldet, welche Stellen gelaufen sind. Sie kommen zu den schon gemeldeten dazu (auch von einem früheren Besuch).
- * Ab 80 % ist das Gespräch angehört – einmal je Gespräch und Person. Zurück kommen der Stand, die Zahl aller angehörten Gespräche
+ * Ist die ganze Aufnahme gelaufen (seit v413, vorher 80 %), ist das Gespräch angehört – gezählt wird einmal je Gespräch und Person. Zurück kommen der Stand, die Zahl aller angehörten Gespräche
  * und – wenn genau jetzt eine Marke erreicht ist – die Marke für die Erfolgsmeldung.
  */
 export async function recordListening(db: Db, tenantId: number, userId: number, input: { callId: number; ranges: HeardRange[]; duration?: number | null }, now: Date = new Date()) {
@@ -46,7 +55,8 @@ export async function recordListening(db: Db, tenantId: number, userId: number, 
   const reported = input.duration && input.duration > 0 ? input.duration : null;
   const duration = Math.round(reported ?? existing?.durationSeconds ?? call.durationSeconds ?? 0) || null;
   const ranges = mergeRanges([...(existing ? readRanges(existing.ranges) : []), ...input.ranges], duration);
-  const justHeard = !existing?.heardAt && isHeard(ranges, duration);
+  const complete = isHeard(ranges, duration);
+  const justHeard = !existing?.heardAt && complete;
   const heardAt = existing?.heardAt ?? (justHeard ? now : null);
   const values = { ranges, heardSeconds: Math.round(heardSeconds(ranges)), durationSeconds: duration, heardAt };
   if (existing) await db.update(callListens).set(values).where(eq(callListens.id, existing.id));
@@ -55,7 +65,7 @@ export async function recordListening(db: Db, tenantId: number, userId: number, 
     catch { const row = await find(); if (row) await db.update(callListens).set({ ...values, heardAt: row.heardAt ?? heardAt }).where(eq(callListens.id, row.id)); } // gleichzeitig angelegt (zwei Meldungen auf einmal)
   }
   const total = await heardCount(db, tenantId, userId);
-  return { percent: heardAt ? Math.max(heardPercent(ranges, duration), 80) : heardPercent(ranges, duration), heard: Boolean(heardAt), justHeard, total, milestone: justHeard && isListenMilestone(total) ? total : null, next: nextListenMilestone(total) };
+  return { percent: complete ? HEARD_PERCENT : Math.min(heardPercent(ranges, duration), HEARD_PERCENT - 1), heard: complete, justHeard, total, milestone: justHeard && isListenMilestone(total) ? total : null, next: nextListenMilestone(total) };
 }
 
 /**

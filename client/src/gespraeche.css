@@ -1115,14 +1115,13 @@ html:not(.dark) .tr-card .tr-team h3{color:var(--tr-dim)!important;font-weight:7
 @media(max-width:980px){.tr-top{grid-template-columns:auto minmax(0,1fr)}.tr-stats{grid-column:1 / -1}}
 @media(max-width:560px){.tr-card{padding:16px}.tr-top{grid-template-columns:minmax(0,1fr)}.tr-ring{width:92px;height:92px}.tr-ring-num b{font-size:26px}.tr-stats{grid-template-columns:repeat(3,minmax(0,1fr))}.tr-stats dt{white-space:normal}.tr-go{width:100%;justify-content:center}.tr-team th,.tr-team td{padding:7px 6px;white-space:normal}.tr-team thead th{vertical-align:bottom}}
 
-/* „Angehört“ unter dem Abspieler – mit Strich bei 80 % */
+/* „Angehört“ unter dem Abspieler – seit v413 bis 100 % (der Strich bei 80 % ist weg) */
 html.dark .gq-stage{--trm-track:rgba(255,255,255,.12);--trm-fill:#b3abff;--trm-mark:rgba(255,255,255,.6)}
 html:not(.dark) .gq-stage{--trm-track:#eef0f3;--trm-fill:#bc001d;--trm-mark:#17130f}
 .tr-meter{display:grid;gap:7px;margin-top:14px;padding-top:12px;border-top:1px dashed var(--gq-line)}
 .tr-meter-bar{position:relative;display:block;height:5px;border-radius:999px;background:var(--trm-track)}
 .tr-meter-bar i{position:absolute;inset:0 auto 0 0;max-width:100%;border-radius:inherit;background:var(--trm-fill)}
 @media(prefers-reduced-motion:no-preference){.tr-meter-bar i{transition:width .3s linear}}
-.tr-meter-bar b{position:absolute;top:-3px;bottom:-3px;left:80%;width:2px;border-radius:2px;background:var(--trm-mark)}
 .tr-meter-text{display:flex;align-items:center;gap:6px;font-size:12.5px;line-height:1.4;color:var(--gq-dim)}
 .tr-meter-text b{color:var(--gq-ink)}
 .tr-meter-text svg{width:15px;height:15px}
@@ -1149,6 +1148,11 @@ html:not(.dark) .gq-stage{--trm-track:#eef0f3;--trm-fill:#bc001d;--trm-mark:#171
 .tr-next:hover{border-color:var(--gl-accent)}
 .tr-next:focus-visible{outline:2px solid var(--gl-accent);outline-offset:2px}
 .gq-choice.is-waiting{opacity:.45;cursor:not-allowed}
+/* v413: Prüffragen warten wie die Entscheidung, bis die ganze Aufnahme angehört ist – die aktuelle Wahl bleibt kräftig (zeigt den Stand) */
+.gq-choice.is-waiting.is-on{opacity:1}
+.gq-answer.is-waiting{cursor:not-allowed}
+.gq-answer.is-waiting:not(.is-on){opacity:.45}
+.gq-answer.is-waiting:not(.is-on):hover{color:var(--gl-dim)}
 
 /* Einstellungen: Kasten „Einarbeitung“ */
 .gs-training{gap:12px}

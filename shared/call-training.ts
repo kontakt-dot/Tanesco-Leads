@@ -3,16 +3,24 @@
  *
  * - Ist die Einarbeitung an, bewertet die KI jedes neue Gespräch wie gewohnt (Prüffragen, Kriterien, Ampel) – entschieden wird aber nichts
  *   von selbst: Das Gespräch bleibt „Zur Prüfung“, der Vorschlag der KI steht daneben (`aiDecision`). Ein Mensch hört es an und entscheidet.
- * - Angehört ist ein Gespräch, wenn mindestens 80 % der Aufnahme wirklich abgespielt wurden. Spulen zählt nicht, das Tempo ist egal,
- *   und was man an zwei Tagen in zwei Hälften hört, zählt zusammen.
+ * - Angehört ist ein Gespräch, wenn die ganze Aufnahme wirklich abgespielt wurde (seit v413 100 %, vorher 80 %). Spulen zählt nicht,
+ *   das Tempo ist egal, und was man an zwei Tagen in zwei Hälften hört, zählt zusammen. Wer nicht Inhaber oder Admin ist, entscheidet
+ *   erst danach (seit v413 immer, nicht nur in der Einarbeitung).
  * - Wer zuhört, sammelt: Bei 10, 25, 50, 100 … angehörten Gesprächen kommt eine Erfolgsmeldung.
  */
 export type CallChoice = "freigegeben" | "pruefen" | "zurueckgewiesen";
 /** Abgespielte Stelle der Aufnahme: von – bis (Sekunden). */
 export type HeardRange = [number, number];
 
-/** Ab diesem Anteil der Aufnahme gilt ein Gespräch als angehört. */
-export const HEARD_SHARE = 0.8;
+/** Ab diesem Anteil der Aufnahme gilt ein Gespräch als angehört – seit v413 die ganze Aufnahme (Wunsch vom 01.12., vorher 80 %). */
+export const HEARD_SHARE = 1;
+/** Dasselbe in ganzen Prozent – für Anzeige und Texte. */
+export const HEARD_PERCENT = Math.round(HEARD_SHARE * 100);
+/**
+ * Am Anfang und am Ende zählt so nah daran als ganz gehört (Sekunden): Der Abspieler meldet die ersten Bruchteile einer Sekunde nicht
+ * (er setzt erst an), und die Länge der Aufnahme wird auf ganze Sekunden gerundet. Ohne das wären 100 % nie zu schaffen.
+ */
+export const EDGE_SECONDS = 1;
 /** Proben (Text eingefügt, Datei oder Link hochgeladen) – die stehen nicht in der Warteschlange der Einarbeitung. */
 export const TRIAL_CALL_PROVIDERS = ["test", "datei", "link"] as const;
 export const CHOICE_LABEL: Record<CallChoice, string> = { freigegeben: "Freigeben", pruefen: "Zur Prüfung", zurueckgewiesen: "Zurückweisen" };
@@ -21,7 +29,8 @@ export const CHOICE_DONE: Record<CallChoice, string> = { freigegeben: "freigegeb
 const tenth = (value: number, up: boolean) => (up ? Math.ceil(value * 10) : Math.floor(value * 10)) / 10;
 /**
  * Abgespielte Stellen zusammenfassen: auf die Aufnahme begrenzen, sortieren, Überlappendes und dicht Aneinanderliegendes (bis 0,5 s Lücke –
- * so viel liegt höchstens zwischen zwei Meldungen des Abspielers) zu einer Stelle verbinden. Ungültiges fällt weg.
+ * so viel liegt höchstens zwischen zwei Meldungen des Abspielers) zu einer Stelle verbinden. Ungültiges fällt weg. Beginnt die erste Stelle
+ * in der ersten Sekunde, zählt sie ab 0; endet die letzte in der letzten Sekunde (Länge bekannt), zählt sie bis zum Ende (v413).
  */
 export function mergeRanges(ranges: ReadonlyArray<readonly [number, number]>, duration?: number | null): HeardRange[] {
   const end = duration && duration > 0 ? duration : Number.POSITIVE_INFINITY;
@@ -32,6 +41,8 @@ export function mergeRanges(ranges: ReadonlyArray<readonly [number, number]>, du
     .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   const out: HeardRange[] = [];
   for (const [from, to] of clean) { const last = out[out.length - 1]; if (last && from <= last[1] + 0.5) { if (to > last[1]) last[1] = to; } else out.push([from, to]); }
+  if (out.length && out[0][0] <= EDGE_SECONDS) out[0][0] = 0;
+  if (out.length && Number.isFinite(end) && out[out.length - 1][1] >= end - EDGE_SECONDS) out[out.length - 1][1] = end;
   return out.slice(0, 400);
 }
 /** Wie viele Sekunden der Aufnahme wirklich gelaufen sind. */
@@ -41,7 +52,7 @@ export function heardPercent(ranges: ReadonlyArray<readonly [number, number]>, d
   if (!duration || duration <= 0) return 0;
   return Math.max(0, Math.min(100, Math.floor((heardSeconds(ranges) / duration) * 100 + 1e-9)));
 }
-/** Angehört: mindestens 80 % der Aufnahme sind gelaufen. */
+/** Angehört: die Aufnahme ist ganz gelaufen (HEARD_SHARE; die Stellen vorher mit mergeRanges und der Länge zusammenfassen). */
 export function isHeard(ranges: ReadonlyArray<readonly [number, number]>, duration: number | null | undefined): boolean {
   return Boolean(duration && duration > 0) && heardSeconds(ranges) >= duration! * HEARD_SHARE - 0.05;
 }

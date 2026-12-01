@@ -53,7 +53,7 @@ describe("Version 411 – Qualitätskontrolle", () => {
     expect(Array.from(role.options).map((option) => clean(option.textContent))).toEqual(["Vertriebler (Pipeline & Haustür)", "Qualitätskontrolle (Gespräche & Leads)", "Admin"]);
     expect(root.querySelector(".bn-role-hint")).toBeNull();
     await type(role, "qualitaet"); await settle(150);
-    expect(clean(root.querySelector(".bn-role-hint")!.textContent)).toBe("Sieht nur „Gespräche“ und „Leads“: anhören, Prüffragen beantworten, freigeben oder zurückweisen. Leads nur ansehen, ohne Preise.");
+    expect(clean(root.querySelector(".bn-role-hint")!.textContent)).toBe("Sieht nur „Gespräche“ und „Leads“: Gespräche ganz anhören, dann Prüffragen beantworten, freigeben, zur Prüfung legen oder zurückweisen. Leads nur ansehen, ohne Preise.");
     await type(fieldIn(root, "Vorname"), "Sophie"); await type(fieldIn(root, "Nachname"), "Brandner");
     await type(fieldIn(root, "E-Mail"), "sophie.brandner@tanesco-demo.de"); await type(fieldIn(root, "Passwort"), "Pruefen-2026!x");
     await click(buttonWith(root, "Anlegen"), 1200);
@@ -71,7 +71,7 @@ describe("Version 411 – Qualitätskontrolle", () => {
     await call("leadops.updateMemberProfile", { membershipId: membership.id, kind: "qualitaet" }); expect(membership).toMatchObject({ role: "qualitaet", partnerType: "intern" });
   }, 30_000);
 
-  it("Als Qualitätskontrolle: eigener Bereich mit genau „Gespräche“ und „Leads“ – Gespräche ohne Verwaltung, entscheiden geht, alles andere ist gesperrt", async () => {
+  it("Als Qualitätskontrolle: eigener Bereich mit genau „Gespräche“ und „Leads“ – Gespräche ohne Verwaltung, entscheiden erst nach dem Anhören (v413), alles andere ist gesperrt", async () => {
     const qk = await asQuality();
     const root = await open("page=Dashboard"); // ein altes Lesezeichen führt zu „Gespräche“
     expect(param("page")).toBe("Gespräche");
@@ -80,18 +80,38 @@ describe("Version 411 – Qualitätskontrolle", () => {
     expect(clean(root.querySelector(".impersonation-banner .imp-line")!.textContent)).toBe("Du siehst die Plattform als Sophie Brandner.");
     expect(buttonWith(root, "Zurück zum Admin")).toBeTruthy();
     // Gespräche: ohne Reiter „Agenten“ und „Dialer & Bewertung“, ohne Auswahl, ohne Einstellen und Aufnahmen testen
-    expect(clean(root.querySelector(".page-intro p")!.textContent)).toBe("Hör dir die Gespräche an, beantworte die Prüffragen und entscheide: freigeben, zur Prüfung oder zurückweisen. Was du freigibst, steht danach unter „Leads“.");
+    expect(clean(root.querySelector(".page-intro p")!.textContent)).toBe("Hör dir jedes Gespräch ganz an – dann beantwortest du die Prüffragen und entscheidest: freigeben, zur Prüfung oder zurückweisen. Was du freigibst, steht danach unter „Leads“.");
     expect(root.querySelector(".people-header-actions")).toBeNull();
     await until(() => Boolean(root.querySelector("tr.gq-call")));
     expect(root.querySelector(".gq-col-check")).toBeNull(); expect(root.querySelector(".gq-tools")).toBeNull(); expect(root.querySelector("table.gq-table")!.className).toContain("is-view");
     expect(buttonWith(root, "Einstellen")).toBeUndefined(); expect(buttonWith(root, "Aufnahmen testen")).toBeUndefined();
-    // ein Gespräch: ohne Löschen, Neu bewerten, Opt-in, Lead zuordnen und ohne „ändern“ am Agenten – entscheiden geht (ohne Einarbeitung auch ohne Anhören)
+    // ein Gespräch: ohne Löschen, Neu bewerten, Opt-in, Lead zuordnen und ohne „ändern“ am Agenten
     await click(root.querySelector("tr.gq-call"), 1500); const callId = Number(param("callId")); expect(callId).toBeGreaterThan(0);
     expect(buttonWith(root, "Gespräch löschen")).toBeUndefined(); expect(root.querySelector(".gq-decide-foot")).toBeNull(); expect(root.querySelector(".cq-agent-edit")).toBeNull();
     expect(buttonWith(root, "Neu bewerten")).toBeUndefined(); expect(root.querySelector("input[aria-label='Lead-ID zuordnen']")).toBeNull();
-    await click(choice(root, "Zurückweisen"), 1200);
-    expect(table("callRecords").find((row) => row.id === callId)).toMatchObject({ decision: "zurueckgewiesen", decidedBy: "manuell", reviewedByUserId: qk.userId });
-    const answer = root.querySelector<HTMLButtonElement>(".gq-answers .gq-answer.is-unklar:not(.is-on)"); if (answer) await click(answer, 800); // Prüffragen beantworten geht auch
+    // v413: Die Qualitätskontrolle entscheidet erst, wenn sie die ganze Aufnahme gehört hat (100 %) – immer, auch ohne Einarbeitung; die Prüffragen auch
+    const recorded = table("callRecords").find((row) => row.recordingUrl && row.status === "bewertet")!; expect(recorded).toBeTruthy();
+    recorded.durationSeconds = 4; // die Uhr der Vorschau läuft dann nur kurz
+    cleanup(); const detail = await open(`page=Gespräche&callId=${recorded.id}`, 2000);
+    const choices = () => Array.from(detail.querySelectorAll<HTMLButtonElement>(".gq-choices .gq-choice")); const answers = () => Array.from(detail.querySelectorAll<HTMLButtonElement>(".gq-answers .gq-answer"));
+    expect(choices().map((node) => node.disabled)).toEqual([true, true, true]); expect(answers().length).toBeGreaterThan(0); expect(answers().every((node) => node.disabled)).toBe(true);
+    expect(clean(detail.querySelector(".tr-advice-text")!.textContent)).toBe("Anhören: Erst ganz anhören, dann entscheiden: Freigeben, Zur Prüfung und Zurückweisen gehen erst, wenn die ganze Aufnahme gelaufen ist (100 %) – die Prüffragen auch. Lädt die Aufnahme nicht, sag einem Admin Bescheid.");
+    expect(clean(detail.querySelector(".tr-meter-text")!.textContent)).toBe("Angehört: 0 % · bei 100 % kannst du entscheiden");
+    for (const decision of ["freigegeben", "pruefen", "zurueckgewiesen"]) await expect(call("leadops.reviewCall", { callId: recorded.id, decision })).rejects.toThrow("Bitte das Gespräch erst anhören");
+    const question = (await call("leadops.getCall", { callId: recorded.id })).questions[0]; expect(question).toBeTruthy();
+    await expect(call("leadops.setCallQualificationAnswer", { callId: recorded.id, key: question.key, answer: "unklar" })).rejects.toThrow("Danach kannst du die Prüffragen beantworten.");
+    // anhören (doppeltes Tempo) – danach geht alles
+    const rate = detail.querySelector<HTMLButtonElement>(".gq-player .gq-rate")!; for (let index = 0; index < 3; index += 1) await click(rate, 50); expect(rate.textContent).toBe("2×");
+    await click(detail.querySelector(".gq-player .gq-play"), 100);
+    await until(() => clean(detail.querySelector(".tr-meter-text")?.textContent) === "Angehört – du kannst jetzt entscheiden", 60);
+    expect(clean(detail.querySelector(".tr-meter-text")!.textContent)).toBe("Angehört – du kannst jetzt entscheiden");
+    expect(choices().every((node) => !node.disabled)).toBe(true); expect(answers().every((node) => !node.disabled)).toBe(true); expect(detail.querySelector(".tr-advice")).toBeNull();
+    expect(table("callListens").find((row) => row.callId === recorded.id && row.userId === qk.userId)!.heardAt).toBeInstanceOf(Date);
+    await click(choice(detail, "Zurückweisen"), 1200);
+    expect(recorded).toMatchObject({ decision: "zurueckgewiesen", decidedBy: "manuell", reviewedByUserId: qk.userId });
+    const other = Array.from(detail.querySelector(".gq-answers")!.querySelectorAll<HTMLButtonElement>(".gq-answer")).find((node) => node.getAttribute("aria-pressed") !== "true")!;
+    const picked = clean(other.textContent).toLowerCase(); await click(other, 800); // Prüffragen beantworten geht auch
+    expect(recorded.qualificationAnswers[question.key].answer).toBe(picked);
     // alles andere sperrt die Vorschau – wie der Server
     for (const [path, input] of [["leadops.dashboard", undefined], ["leadops.listMembers", undefined], ["leadops.getCallQaSettings", undefined], ["leadops.listOrders", {}], ["leadops.getTenantSettings", undefined], ["leadops.globalSearch", { query: "Solar" }], ["leadops.deleteCall", { callId }], ["leadops.reevaluateCall", { callId }], ["leadops.setCallAgent", { callId, agentName: "Neuer Agent" }], ["leadops.optInFromCall", { callId }], ["leadops.saveCallQaSettings", {}]] as const) await expect(call(path, input)).rejects.toThrow(QUALITY_FORBIDDEN);
     // und nichts auf der Seite hat etwas Gesperrtes abgefragt

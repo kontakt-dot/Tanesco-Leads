@@ -8062,7 +8062,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     await owner.leadops.updatePartnerAccount({ id: account.id, enabled: false }).catch(() => undefined);
   });
 
-  it("v410. Einarbeitung: Die KI schlägt nur vor – Freigeben und Zurückweisen erst nach dem Anhören (Inhaber und Admins immer); Anhören zählt, Erfolgsmeldung bei 10; Ausschalten wirkt nur auf neue Gespräche", async () => {
+  it("v410. Einarbeitung: Die KI schlägt nur vor – entscheiden erst nach dem Anhören (Inhaber und Admins immer; seit v413 die ganze Aufnahme, auch „Zur Prüfung“, die Prüffragen und ohne Einarbeitung); Anhören zählt, Erfolgsmeldung bei 10; Ausschalten wirkt nur auf neue Gespräche", async () => {
     const { processCall, recheckCallAnswers } = await import("./call-qa"); const { callRecords: callsTable, callListens, memberships: membershipsTable } = await import("../drizzle/schema");
     const tenantId = S.tenantId; const stamp = Date.now().toString(36); const campaign = `Einarbeitung ${stamp}`;
     const stub = globalThis as { __answers?: Record<string, string> }; const keyBefore = process.env.ANTHROPIC_API_KEY;
@@ -8102,31 +8102,39 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       const queue = await agent.leadops.callTraining(); expect(queue.waiting).toBe(3); expect(queue.next?.callId).toBe(first.id); // das älteste zuerst
       expect((await agent.leadops.callTraining({ exclude: first.id })).next?.callId).toBe(second.id);
 
-      // 2) Ohne Anhören: Freigeben und Zurückweisen gesperrt, „Zur Prüfung“ geht immer
-      await expect(agent.leadops.reviewCall({ callId: first.id, decision: "freigegeben" })).rejects.toThrow("Bitte das Gespräch erst anhören – mindestens 80 % der Aufnahme");
+      // 2) Ohne Anhören: Freigeben, Zur Prüfung und Zurückweisen gesperrt – seit v413 auch „Zur Prüfung“ und die Prüffragen
+      await expect(agent.leadops.reviewCall({ callId: first.id, decision: "freigegeben" })).rejects.toThrow("Bitte das Gespräch erst anhören – die ganze Aufnahme (100 %)");
       await expect(agent.leadops.reviewCall({ callId: first.id, decision: "zurueckgewiesen" })).rejects.toThrow("erst anhören");
+      await expect(agent.leadops.reviewCall({ callId: first.id, decision: "pruefen" })).rejects.toThrow("Danach kannst du entscheiden.");
+      const firstQuestion = (await agent.leadops.getCall({ callId: first.id })).questions[0]; expect(firstQuestion).toBeTruthy();
+      await expect(agent.leadops.setCallQualificationAnswer({ callId: first.id, key: firstQuestion.key, answer: "nein" })).rejects.toThrow("Danach kannst du die Prüffragen beantworten.");
       expect((await row(first.id)).decidedBy).toBe("automatisch");
-      // 3) Anhören: nur was wirklich lief zählt – zwei Stücke zählen zusammen, ab 80 % ist es angehört (einmal)
+      // 3) Anhören: nur was wirklich lief zählt – Stücke zählen zusammen; seit v413 ist es erst mit der ganzen Aufnahme angehört (einmal), 81 % reichen nicht
       expect(await agent.leadops.reportCallListening({ callId: first.id, ranges: [[0, 100]], duration: 200 })).toMatchObject({ percent: 50, heard: false, justHeard: false, total: 0, milestone: null, next: 10 });
       expect(await agent.leadops.reportCallListening({ callId: first.id, ranges: [[150, 200]], duration: 200 })).toMatchObject({ percent: 75, heard: false, justHeard: false });
-      expect(await agent.leadops.reportCallListening({ callId: first.id, ranges: [[99.8, 112]], duration: 200 })).toMatchObject({ percent: 81, heard: true, justHeard: true, total: 1, milestone: null, next: 10 });
-      expect(await agent.leadops.reportCallListening({ callId: first.id, ranges: [[112, 150]], duration: 200 })).toMatchObject({ percent: 100, heard: true, justHeard: false, total: 1 });
+      expect(await agent.leadops.reportCallListening({ callId: first.id, ranges: [[99.8, 112]], duration: 200 })).toMatchObject({ percent: 81, heard: false, justHeard: false, total: 0 });
+      await expect(agent.leadops.reviewCall({ callId: first.id, decision: "freigegeben" })).rejects.toThrow("Bitte das Gespräch erst anhören"); // 81 % – noch nicht
+      expect(await agent.leadops.reportCallListening({ callId: first.id, ranges: [[112.3, 149.8]], duration: 200 })).toMatchObject({ percent: 100, heard: true, justHeard: true, total: 1, milestone: null, next: 10 }); // kleine Lücken (bis 0,5 s) zählen mit
+      expect(await agent.leadops.reportCallListening({ callId: first.id, ranges: [[0, 10]], duration: 200 })).toMatchObject({ percent: 100, heard: true, justHeard: false, total: 1 }); // noch einmal gehört: zählt nicht doppelt
       expect((await agent.leadops.getCall({ callId: first.id })).listen).toMatchObject({ heard: true, percent: 100, ranges: [[0, 200]] });
       expect((await owner.leadops.getCall({ callId: first.id })).listen).toMatchObject({ heard: false, percent: 0 }); // jede Person hört für sich
       // … jetzt darf sie freigeben – und erfährt, ob sie und die KI sich einig sind; erst jetzt entsteht der Lead
       expect(await agent.leadops.reviewCall({ callId: first.id, decision: "freigegeben" })).toEqual({ success: true, aiDecision: "freigegeben", agreed: true });
       const released = await row(first.id); expect(released).toMatchObject({ decision: "freigegeben", decidedBy: "manuell", reviewedByUserId: agentUserId, aiDecision: "freigegeben" }); expect(released.leadId).toBeTruthy();
       expect((await db.select().from(leads).where(eq(leads.id, released.leadId!)))[0].status).toBe("genehmigt");
-      // Inhaber und Admins entscheiden auch ohne Anhören; die Mitarbeiterin kann ohne Anhören „Zur Prüfung“ legen (z. B. wenn die Aufnahme nicht lädt)
+      // Inhaber und Admins entscheiden auch ohne Anhören; die Mitarbeiterin legt seit v413 auch „Zur Prüfung“ erst nach dem Anhören
       expect(await owner.leadops.reviewCall({ callId: second.id, decision: "zurueckgewiesen", note: "Kunde ist Mieter" })).toEqual({ success: true, aiDecision: "freigegeben", agreed: false });
-      expect(await agent.leadops.reviewCall({ callId: third.id, decision: "pruefen", note: "Aufnahme lädt nicht" })).toEqual({ success: true, aiDecision: "freigegeben", agreed: false });
+      await expect(agent.leadops.reviewCall({ callId: third.id, decision: "pruefen", note: "Kunde ruft zurück" })).rejects.toThrow("erst anhören");
+      expect(await agent.leadops.reportCallListening({ callId: third.id, ranges: [[0, 200]], duration: 200 })).toMatchObject({ heard: true, justHeard: true, total: 2 });
+      expect(await agent.leadops.reviewCall({ callId: third.id, decision: "pruefen", note: "Kunde ruft zurück" })).toEqual({ success: true, aiDecision: "freigegeben", agreed: false });
       expect(await row(third.id)).toMatchObject({ decision: "pruefen", decidedBy: "manuell" });
       expect((await agent.leadops.callTraining()).waiting).toBe(0);
 
       // 4) Antwort von Hand geändert: nur der Vorschlag der KI ändert sich, entschieden bleibt nichts
       const fourth = await evaluated("vier");
       const decisive = (await agent.leadops.getCall({ callId: fourth.id })).questions.find((question) => question.rule === "ko" || question.rule === "required"); expect(decisive).toBeTruthy();
-      expect(await agent.leadops.setCallQualificationAnswer({ callId: fourth.id, key: decisive!.key, answer: "nein" })).toMatchObject({ training: true, decision: "pruefen", aiDecision: "zurueckgewiesen" });
+      await expect(agent.leadops.setCallQualificationAnswer({ callId: fourth.id, key: decisive!.key, answer: "nein" })).rejects.toThrow("erst anhören"); // v413: die Mitarbeiterin erst nach dem Anhören
+      expect(await owner.leadops.setCallQualificationAnswer({ callId: fourth.id, key: decisive!.key, answer: "nein" })).toMatchObject({ training: true, decision: "pruefen", aiDecision: "zurueckgewiesen" });
       expect(await row(fourth.id)).toMatchObject({ decision: "pruefen", decidedBy: "automatisch", aiDecision: "zurueckgewiesen" });
       // 5) Nachprüfung (fehlende Antwort wird nachgeholt): auch sie entscheidet in der Einarbeitung nichts – nur der Vorschlag wird strenger
       const fifth = await evaluated("fuenf"); const answers = (await row(fifth.id)).qualificationAnswers as Record<string, unknown>;
@@ -8135,7 +8143,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       expect(await row(fifth.id)).toMatchObject({ decision: "pruefen", decidedBy: "automatisch", aiDecision: "zurueckgewiesen", recheckFrom: null });
 
       // 6) Erfolgsmeldung: das 10. angehörte Gespräch
-      for (let index = 0; index < 8; index += 1) await db.insert(callListens).values({ tenantId, callId: 9_000_000 + index, userId: agentUserId, ranges: [[0, 60]], heardSeconds: 60, durationSeconds: 60, heardAt: new Date() });
+      for (let index = 0; index < 7; index += 1) await db.insert(callListens).values({ tenantId, callId: 9_000_000 + index, userId: agentUserId, ranges: [[0, 60]], heardSeconds: 60, durationSeconds: 60, heardAt: new Date() }); // dazu „eins“ und „drei“
       expect(await agent.leadops.reportCallListening({ callId: fourth.id, ranges: [[0, 200]], duration: null })).toMatchObject({ percent: 100, heard: true, justHeard: true, total: 10, milestone: 10, next: 25 }); // ohne Länge vom Abspieler: die Dauer laut Dialer
       const mine = await agent.leadops.callTraining(); expect(mine.me).toMatchObject({ total: 10, today: 10, heard: 10, decided: 2, agreed: 1, compared: 2, agreement: 50, next: 25, previous: 10 });
       expect(mine.waiting).toBe(2); expect(mine.next?.callId).toBe(fourth.id);
@@ -8148,7 +8156,9 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await save({ trainingMode: false, autoDeliver: false }); expect((await owner.leadops.getCallQaSettings()).trainingSince).toBeNull();
       const after = await evaluated("nachher"); expect(await row(after.id)).toMatchObject({ decision: "freigegeben", aiDecision: "freigegeben", decidedBy: "automatisch" });
       expect(await row(fourth.id)).toMatchObject({ decision: "pruefen", aiDecision: "zurueckgewiesen" }); expect((await row(fifth.id)).decision).toBe("pruefen");
-      // ohne Einarbeitung darf auch die Mitarbeiterin ohne Anhören entscheiden
+      // seit v413 gilt das Anhören auch ohne Einarbeitung: Die Mitarbeiterin entscheidet erst nach 80 % der Aufnahme
+      await expect(agent.leadops.reviewCall({ callId: fifth.id, decision: "zurueckgewiesen" })).rejects.toThrow("erst anhören");
+      expect(await agent.leadops.reportCallListening({ callId: fifth.id, ranges: [[0, 200]], duration: 200 })).toMatchObject({ heard: true });
       expect((await agent.leadops.reviewCall({ callId: fifth.id, decision: "zurueckgewiesen" })).agreed).toBe(true);
       expect((await agent.leadops.callTraining()).on).toBe(false);
     } finally {
@@ -8177,8 +8187,14 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect((await qk.leadops.listCalls({})).some((item) => item.id === callId)).toBe(true);
     const opened = await qk.leadops.getCall({ callId }); expect(opened).toMatchObject({ id: callId, mayDecideUnheard: false });
     await qk.leadops.callStatistics({}); await qk.leadops.callTraining(); await qk.leadops.callCategoryOptions(); await qk.leadops.callAgentNames(); await qk.leadops.listCallQaCampaigns(); await qk.leadops.callRecheckStatus(); await qk.leadops.avatarDirectory();
-    if (opened.questions.length) expect(await qk.leadops.setCallQualificationAnswer({ callId, key: opened.questions[0].key, answer: "unklar" })).toBeTruthy();
+    // v413: erst anhören (80 %), dann Prüffragen und Entscheidung – immer, auch ohne Einarbeitung
+    expect(opened.questions.length).toBeGreaterThan(0);
+    await expect(qk.leadops.setCallQualificationAnswer({ callId, key: opened.questions[0].key, answer: "unklar" })).rejects.toThrow("Danach kannst du die Prüffragen beantworten.");
     expect(await qk.leadops.reportCallListening({ callId, ranges: [[0, 20]], duration: 200 })).toMatchObject({ percent: 10, heard: false });
+    for (const decision of ["freigegeben", "pruefen", "zurueckgewiesen"] as const) await expect(qk.leadops.reviewCall({ callId, decision })).rejects.toThrow("Bitte das Gespräch erst anhören");
+    expect((await db.select().from(callsTable).where(eq(callsTable.id, callId)))[0]).toMatchObject({ decision: "pruefen", decidedBy: "automatisch" });
+    expect(await qk.leadops.reportCallListening({ callId, ranges: [[20, 200]], duration: 200 })).toMatchObject({ percent: 100, heard: true });
+    expect(await qk.leadops.setCallQualificationAnswer({ callId, key: opened.questions[0].key, answer: "unklar" })).toBeTruthy();
     expect((await qk.leadops.reviewCall({ callId, decision: "zurueckgewiesen", note: "Kunde ist Mieter" })).success).toBe(true);
     expect((await db.select().from(callsTable).where(eq(callsTable.id, callId)))[0]).toMatchObject({ decision: "zurueckgewiesen", decidedBy: "manuell", reviewedByUserId: created.userId, reviewNote: "Kunde ist Mieter" });
 

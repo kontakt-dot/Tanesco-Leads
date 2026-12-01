@@ -1,0 +1,87 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { EDGE_SECONDS, HEARD_PERCENT, HEARD_SHARE, heardPercent, isHeard, mergeRanges } from "../shared/call-training";
+import { helpAnswer } from "../shared/help-knowledge";
+
+/**
+ * Version 413 (Wünsche vom 01.12.): Die Qualitätskontrolle muss ein Gespräch ganz anhören (100 %, zuerst hieß es 80 %), bevor sie freigibt,
+ * zur Prüfung legt oder zurückweist – immer, nicht nur in der Einarbeitung. Inhaber und Admins entscheiden weiter sofort.
+ * Gilt für alle, die nicht Inhaber oder Admin sind (auch wenn die Mitarbeiterin noch als Vertrieb angelegt ist) und auch für die
+ * Prüffragen – sonst ginge die Freigabe ohne Einarbeitung über eine geänderte Antwort. Gespräche ohne Aufnahme sind nicht gesperrt.
+ * Der Ablauf mit Datenbank steht im Ablauf-Test („v410.“ und „v411.“), die Oberfläche in den Vorschau-Tests v410, v411 und v413.
+ */
+const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+const DECIDE = "Bitte das Gespräch erst anhören – die ganze Aufnahme (100 %). Danach kannst du entscheiden.";
+const ANSWER = "Bitte das Gespräch erst anhören – die ganze Aufnahme (100 %). Danach kannst du die Prüffragen beantworten.";
+
+describe("Version 413 – erst ganz anhören, dann entscheiden", () => {
+  it("die ganze Aufnahme: 100 % – Anfang und Ende zählen bis auf eine Sekunde, Lücken bis 0,5 s schließen sich", () => {
+    expect(HEARD_SHARE).toBe(1); expect(HEARD_PERCENT).toBe(100); expect(EDGE_SECONDS).toBe(1);
+    // so meldet der Abspieler ein ganz gehörtes Gespräch: die ersten Bruchteile fehlen (er setzt erst an), dazwischen kleine Lücken
+    const full = mergeRanges([[0.5, 60.2], [60.5, 132.4]], 133); expect(full).toEqual([[0, 133]]);
+    expect(isHeard(full, 133)).toBe(true); expect(heardPercent(full, 133)).toBe(100);
+    // fehlt mehr, ist es nicht ganz gehört
+    const late = mergeRanges([[2, 133]], 133); expect(late).toEqual([[2, 133]]); expect(isHeard(late, 133)).toBe(false); expect(heardPercent(late, 133)).toBe(98);
+    const early = mergeRanges([[0, 131.5]], 133); expect(early).toEqual([[0, 131.5]]); expect(isHeard(early, 133)).toBe(false);
+    const gap = mergeRanges([[0, 60], [62, 133]], 133); expect(gap).toEqual([[0, 60], [62, 133]]); expect(isHeard(gap, 133)).toBe(false); // zwei Sekunden übersprungen
+    expect(isHeard(mergeRanges([[0, 106]], 133), 133)).toBe(false); // 80 % reichen nicht mehr
+    // ohne bekannte Länge kein Ende – der Anfang zählt trotzdem ab 0
+    expect(mergeRanges([[0.6, 40]])).toEqual([[0, 40]]);
+  });
+
+  it("Server: alle drei Entscheidungen gesperrt, bis die ganze Aufnahme gehört ist – ohne Bedingung „Einarbeitung“, ohne Ausnahme für „Zur Prüfung“", () => {
+    const qa = read("./call-qa.ts");
+    expect(qa).toContain(`if (call.recordingUrl && !options.mayDecideUnheard && !(await hasHeard(db, tenantId, call.id, userId))) throw new Error("${DECIDE}");`);
+    expect(qa).not.toContain('config.trainingMode && call.recordingUrl && input.decision !== "pruefen"');
+    // „ganz gehört“ rechnet aus den gespielten Stellen – wer vor v413 nur 80 % gehört hat, hört den Rest noch
+    const training = read("./call-training.ts");
+    expect(training).toContain("const ranges = mergeRanges(readRanges(row.ranges), row.durationSeconds);\n  return { ranges, heard: isHeard(ranges, row.durationSeconds) };");
+    expect(training).toContain("return Boolean(row) && completeOf(row).heard;");
+    expect(training).toContain("const complete = isHeard(ranges, duration);\n  const justHeard = !existing?.heardAt && complete;");
+    expect(training).not.toContain("Math.max(heardPercent(ranges, duration), 80)");
+  });
+
+  it("Server: die Prüffragen erst nach dem Anhören – wer sie setzt, kommt vom Router mit; Inhaber und Admins bleiben frei", () => {
+    const qa = read("./call-qa.ts");
+    expect(qa).toContain("listener?: { userId: number; mayDecideUnheard: boolean }");
+    expect(qa).toContain(`if (listener && record.recordingUrl && !listener.mayDecideUnheard && !(await hasHeard(db, tenantId, record.id, listener.userId))) throw new Error("${ANSWER}");`);
+    const routers = read("./routers.ts");
+    expect(routers).toContain("return callQa.setQualificationAnswer(db, tenant.id, input.callId, input.key, input.answer, input.note ?? null, { userId: ctx.user.id, mayDecideUnheard: await decidesWithoutListening(ctx.user.id) });");
+    expect(routers).toContain('return context?.membership.role === "inhaber" || context?.membership.role === "admin";');
+  });
+
+  it("Oberfläche: gesperrt ohne Einarbeitung, alle drei Knöpfe und die Antworten; Anzeige bis 100 % und Hinweis auch ohne Einarbeitung", () => {
+    const page = read("../client/src/components/CallQaWorkspace.tsx");
+    expect(page).toContain("const locked = Boolean(data.recordingUrl) && !data.mayDecideUnheard && !listen.heard;");
+    expect(page).toContain('disabled={review.isPending || locked} title={locked ? "Erst ganz anhören – bei 100 % der Aufnahme kannst du entscheiden" : undefined}');
+    expect(page).toContain('disabled={locked} title={locked ? "Erst ganz anhören – bei 100 % der Aufnahme kannst du die Prüffragen beantworten" : undefined}');
+    expect(page).toContain("{(training || !data.mayDecideUnheard) && <ListenMeter tracker={listen.tracker} locked={locked} training={training} />}");
+    expect(page).toContain("{(training || locked) && <div className={`tr-advice ${locked ? \"is-locked\" : \"\"}`}>");
+    expect(page).toContain("Erst ganz anhören, dann entscheiden: Freigeben, Zur Prüfung und Zurückweisen gehen erst, wenn die ganze Aufnahme gelaufen ist (100 %) – die Prüffragen auch. Lädt die Aufnahme nicht, sag einem Admin Bescheid.");
+    expect(page).not.toContain('const waits = locked && key !== "pruefen"'); expect(page).not.toContain("80 %");
+    const meter = read("../client/src/components/CallTraining.tsx");
+    expect(meter).toContain("const shown = snap.heard ? HEARD_PERCENT : Math.min(snap.percent, HEARD_PERCENT - 1);");
+    expect(meter).toContain('Angehört: <b>{shown} %</b> · bei {HEARD_PERCENT} % {locked ? "kannst du entscheiden" : "zählt es"}');
+    expect(meter).toContain('{training ? "Angehört – zählt für deine Erfolge" : "Angehört – du kannst jetzt entscheiden"}');
+    expect(meter).toContain('<span className="tr-meter-bar" aria-hidden="true"><i style={{ width: `${shown}%` }} /></span>'); // ohne den Strich bei 80 %
+    const css = read("../client/src/gespraeche.css");
+    expect(css).toContain(".gq-choice.is-waiting.is-on{opacity:1}"); expect(css).toContain(".gq-answer.is-waiting:not(.is-on){opacity:.45}"); // die aktuelle Wahl bleibt kräftig
+    expect(css).not.toContain("left:80%");
+  });
+
+  it("Vorschau rechnet genauso – Entscheidung, Prüffragen und „ganz gehört“", () => {
+    const demo = read("../client/src/demo/" + "back" + "end.ts");
+    expect(demo).toContain(`if (row.recordingUrl && !demoMayDecideUnheard() && !demoHeard(row.id, effectiveUser().id)) fail("${DECIDE}");`);
+    expect(demo).toContain(`if (record.recordingUrl && !demoMayDecideUnheard() && !demoHeard(record.id, effectiveUser().id)) fail("${ANSWER}");`);
+    expect(demo).toContain("const ranges = mergeRanges(readRanges(row.ranges), duration); return { ranges, duration, heard: isHeard(ranges, duration) };");
+    expect(demo).not.toContain("Math.max(percent, 80)");
+  });
+
+  it("Hilfe, Einstellungen und die Texte der Rolle sagen es", () => {
+    expect(helpAnswer("Muss die Qualitätskontrolle erst anhören?")).toContain("Die Qualitätskontrolle muss jedes Gespräch erst ganz anhören – die ganze Aufnahme, 100 %. Erst dann gehen Freigeben, Zur Prüfung und Zurückweisen – und die Prüffragen.");
+    expect(helpAnswer("Wer darf in der Einarbeitung entscheiden?")).toContain("Anhören (gilt immer, auch ohne Einarbeitung): Wer nicht Inhaber oder Admin ist, entscheidet erst, wenn die ganze Aufnahme gelaufen ist – 100 %");
+    for (const question of ["Muss man 100 % anhören?", "Warum kann ich nicht freigeben?", "Muss sie das ganze Gespräch anhören?"]) expect(helpAnswer(question)).toContain("Einarbeitung (für neue Leute im Team):");
+    expect(read("../client/src/components/CallQaWorkspace.tsx")).toContain("<li>Anhören gilt immer, auch ohne Einarbeitung: Wer nicht Inhaber oder Admin ist (z. B. die Qualitätskontrolle), entscheidet erst, wenn die ganze Aufnahme gelaufen ist (100 %) – auch „Zur Prüfung“ und die Prüffragen. Inhaber und Admins können immer entscheiden.</li>");
+    expect(read("../client/src/components/MemberDirectory.tsx")).toContain("Sieht nur „Gespräche“ und „Leads“: Gespräche ganz anhören, dann Prüffragen beantworten, freigeben, zur Prüfung legen oder zurückweisen. Leads nur ansehen, ohne Preise.");
+  });
+});

@@ -12,7 +12,7 @@ import { insert } from "../store";
 
 /**
  * Version 410 – Einarbeitung: Die KI bewertet weiter, entscheidet aber nichts. Jedes neue Gespräch wartet, bis jemand es angehört und selbst
- * entschieden hat (Freigeben und Zurückweisen erst ab 80 % der Aufnahme, Inhaber und Admins immer). Haken nach jedem angehörten Gespräch,
+ * entschieden hat (seit v413: Freigeben, Zur Prüfung und Zurückweisen erst nach der ganzen Aufnahme, Inhaber und Admins immer). Haken nach jedem angehörten Gespräch,
  * Erfolgsmeldung bei 10, 25, 50, 100 … Alle Namen sind die erfundenen der Vorschau.
  */
 function providers(node: ReactNode) {
@@ -64,7 +64,7 @@ describe("Version 410 – Einarbeitung", () => {
     const root = await open("page=Gespräche&view=Einstellungen");
     const box = root.querySelector<HTMLElement>(".gs-training")!; expect(box).toBeTruthy(); expect(box.querySelector("h3")!.textContent).toBe("Einarbeitung");
     expect(clean(box.querySelector(".gs-training-head p")!.textContent)).toContain("Freigegeben oder zurückgewiesen wird aber nichts von selbst");
-    expect(Array.from(box.querySelectorAll(".gs-training-rules li")).map((node) => clean(node.textContent))).toEqual(["Gilt für neue Gespräche. Was schon entschieden ist, bleibt so.", "Freigeben und Zurückweisen geht erst nach dem Anhören (mindestens 80 % der Aufnahme). Inhaber und Admins können immer entscheiden.", "Ausschalten: Die KI entscheidet wieder selbst, bei neuen Gesprächen. Was dann noch wartet, bleibt „Zur Prüfung“."]);
+    expect(Array.from(box.querySelectorAll(".gs-training-rules li")).map((node) => clean(node.textContent))).toEqual(["Gilt für neue Gespräche. Was schon entschieden ist, bleibt so.", "Anhören gilt immer, auch ohne Einarbeitung: Wer nicht Inhaber oder Admin ist (z. B. die Qualitätskontrolle), entscheidet erst, wenn die ganze Aufnahme gelaufen ist (100 %) – auch „Zur Prüfung“ und die Prüffragen. Inhaber und Admins können immer entscheiden.", "Ausschalten: Die KI entscheidet wieder selbst, bei neuen Gesprächen. Was dann noch wartet, bleibt „Zur Prüfung“."]);
     const toggle = () => box.querySelector<HTMLButtonElement>(".gs-switch")!; expect(toggle().getAttribute("aria-checked")).toBe("false"); expect(clean(toggle().textContent)).toContain("Aus: Die KI entscheidet selbst.");
     await click(toggle()); expect(toggle().getAttribute("aria-checked")).toBe("true"); expect(clean(toggle().textContent)).toContain("Wird nach dem Speichern eingeschaltet.");
     expect(box.classList.contains("is-on")).toBe(true); expect(root.querySelector(".gs-savebar")!.className).toContain("is-dirty");
@@ -89,7 +89,7 @@ describe("Version 410 – Einarbeitung", () => {
     expect(changed).toMatchObject({ training: true, decision: "pruefen", aiDecision: "zurueckgewiesen" }); expect(row).toMatchObject({ decision: "pruefen", aiDecision: "zurueckgewiesen", decidedBy: "automatisch" });
   });
 
-  it("Mitarbeiterin (Rolle Vertrieb): „Nächstes Gespräch anhören“ öffnet das älteste; Freigeben erst nach dem Anhören – das 10. angehörte Gespräch bringt die Erfolgsmeldung", async () => {
+  it("Mitarbeiterin (Rolle Vertrieb): „Nächstes Gespräch anhören“ öffnet das älteste; entscheiden erst nach dem Anhören (seit v413 auch „Zur Prüfung“ und die Prüffragen) – das 10. angehörte Gespräch bringt die Erfolgsmeldung", async () => {
     trainingOn(); membership().role = "vertrieb"; alreadyHeard(9);
     const older = await heldCall({ createdAt: new Date(Date.now() + 1000), startedAt: new Date(Date.now() - 24 * 60_000) }); const newer = await heldCall({ createdAt: new Date(Date.now() + 2000), phone: "+49 170 4100411", aiDecision: "zurueckgewiesen", verdict: "nicht_verkaufbar", score: 20 });
     const root = await open("page=Gespräche");
@@ -104,11 +104,15 @@ describe("Version 410 – Einarbeitung", () => {
     await click(card.querySelector(".tr-go"), 1500); expect(param("callId")).toBe(String(older.id));
     expect(Array.from(root.querySelectorAll(".gq-call-pills .gq-pill")).map((node) => clean(node.textContent))).toEqual(expect.arrayContaining(["Zur Prüfung · wartet auf Entscheidung", "Vorschlag der KI: Freigeben"]));
     const advice = () => clean(root.querySelector(".tr-advice-text")!.textContent);
-    expect(advice()).toBe("Einarbeitung: Erst anhören, dann entscheiden. Freigeben und Zurückweisen gehen ab 80 % der Aufnahme. „Zur Prüfung“ geht immer, zum Beispiel wenn die Aufnahme nicht lädt. Vorschlag der KI: Freigeben");
-    expect([choice(root, "Freigeben & verkaufen").disabled, choice(root, "Zur Prüfung").disabled, choice(root, "Zurückweisen").disabled]).toEqual([true, false, true]);
-    expect(choice(root, "Freigeben & verkaufen").title).toBe("Erst anhören – ab 80 % der Aufnahme kannst du entscheiden");
-    expect(clean(root.querySelector(".tr-meter-text")!.textContent)).toBe("Angehört: 0 % · ab 80 % kannst du entscheiden");
+    expect(advice()).toBe("Einarbeitung: Erst ganz anhören, dann entscheiden: Freigeben, Zur Prüfung und Zurückweisen gehen erst, wenn die ganze Aufnahme gelaufen ist (100 %) – die Prüffragen auch. Lädt die Aufnahme nicht, sag einem Admin Bescheid. Vorschlag der KI: Freigeben");
+    expect([choice(root, "Freigeben & verkaufen").disabled, choice(root, "Zur Prüfung").disabled, choice(root, "Zurückweisen").disabled]).toEqual([true, true, true]); // v413: auch „Zur Prüfung“
+    expect(choice(root, "Freigeben & verkaufen").title).toBe("Erst ganz anhören – bei 100 % der Aufnahme kannst du entscheiden"); expect(choice(root, "Zur Prüfung").title).toBe("Erst ganz anhören – bei 100 % der Aufnahme kannst du entscheiden");
+    const answers = () => Array.from(root.querySelectorAll<HTMLButtonElement>(".gq-answers .gq-answer")); expect(answers().length).toBeGreaterThan(0);
+    expect(answers().every((node) => node.disabled && node.title === "Erst ganz anhören – bei 100 % der Aufnahme kannst du die Prüffragen beantworten")).toBe(true); // v413: die Prüffragen auch
+    expect(clean(root.querySelector(".tr-meter-text")!.textContent)).toBe("Angehört: 0 % · bei 100 % kannst du entscheiden");
     await expect(call("leadops.reviewCall", { callId: older.id, decision: "freigegeben" })).rejects.toThrow("Bitte das Gespräch erst anhören");
+    await expect(call("leadops.reviewCall", { callId: older.id, decision: "pruefen" })).rejects.toThrow("Bitte das Gespräch erst anhören");
+    await expect(call("leadops.setCallQualificationAnswer", { callId: older.id, key: Object.keys(older.qualificationAnswers)[0], answer: "nein" })).rejects.toThrow("Danach kannst du die Prüffragen beantworten.");
     // anhören: doppeltes Tempo, die Vorschau läuft nur als Uhr (4 Sekunden)
     const rate = root.querySelector<HTMLButtonElement>(".gq-player .gq-rate")!; for (let index = 0; index < 3; index += 1) await click(rate, 50); expect(rate.textContent).toBe("2×");
     await click(root.querySelector(".gq-player .gq-play"), 100);
@@ -119,7 +123,8 @@ describe("Version 410 – Einarbeitung", () => {
     expect(party.querySelectorAll(".tr-confetti i").length).toBe(72);
     expect(table("callListens").find((item) => item.callId === older.id && item.userId === owner().id)!.heardAt).toBeInstanceOf(Date);
     await until(() => clean(root.querySelector(".tr-meter-text")?.textContent) === "Angehört – zählt für deine Erfolge");
-    expect([choice(root, "Freigeben & verkaufen").disabled, choice(root, "Zurückweisen").disabled]).toEqual([false, false]);
+    expect([choice(root, "Freigeben & verkaufen").disabled, choice(root, "Zur Prüfung").disabled, choice(root, "Zurückweisen").disabled]).toEqual([false, false, false]);
+    expect(answers().every((node) => !node.disabled)).toBe(true);
     expect(advice()).toBe("Einarbeitung: Die KI hat nur einen Vorschlag gemacht – du entscheidest. Vorschlag der KI: Freigeben");
     await click(party.querySelector(".tr-party-go"), 300); expect(document.querySelector(".tr-party")).toBeNull();
     // freigeben – mit Rückmeldung, ob sie und die KI sich einig sind
@@ -130,11 +135,15 @@ describe("Version 410 – Einarbeitung", () => {
     // weiter zum nächsten wartenden Gespräch
     await until(() => Boolean(root.querySelector(".tr-next")));
     await click(root.querySelector(".tr-next"), 1500); expect(param("callId")).toBe(String(newer.id));
-    expect(advice()).toContain("Erst anhören, dann entscheiden."); expect(advice()).toContain("Vorschlag der KI: Zurückweisen");
-    // ohne Anhören „Zur Prüfung“ – z. B. weil die Aufnahme nicht lädt: geht, und das Gespräch verlässt die Warteschlange
+    expect(advice()).toContain("Erst ganz anhören, dann entscheiden:"); expect(advice()).toContain("Vorschlag der KI: Zurückweisen");
+    // seit v413 auch „Zur Prüfung“ erst nach dem Anhören – danach verlässt das Gespräch die Warteschlange
+    expect(choice(root, "Zur Prüfung").disabled).toBe(true); await expect(call("leadops.reviewCall", { callId: newer.id, decision: "pruefen" })).rejects.toThrow("Bitte das Gespräch erst anhören");
+    const rateAgain = root.querySelector<HTMLButtonElement>(".gq-player .gq-rate")!; for (let index = 0; index < 3; index += 1) await click(rateAgain, 50); expect(rateAgain.textContent).toBe("2×");
+    await click(root.querySelector(".gq-player .gq-play"), 100);
+    await until(() => !choice(root, "Zur Prüfung").disabled, 60); expect(clean(root.querySelector(".tr-meter-text")!.textContent)).toBe("Angehört – zählt für deine Erfolge");
     await click(choice(root, "Zur Prüfung"), 1200); expect(newer).toMatchObject({ decision: "pruefen", decidedBy: "manuell" });
     expect((await call("leadops.callTraining")).waiting).toBe(0);
-    const mine = (await call("leadops.callTraining")).me; expect(mine).toMatchObject({ total: 10, today: 10, decided: 2, agreed: 1, compared: 2, agreement: 50, next: 25 });
+    const mine = (await call("leadops.callTraining")).me; expect(mine).toMatchObject({ total: 11, today: 11, decided: 2, agreed: 1, compared: 2, agreement: 50, next: 25 });
   }, 40_000);
 
   it("Inhaber: entscheidet auch ohne Anhören – der Hinweis sagt es; Zurückweisen meldet, was die KI vorgeschlagen hätte", async () => {

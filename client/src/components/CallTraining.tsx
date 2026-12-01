@@ -3,12 +3,12 @@ import { Check, Headphones, Play, Trophy } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
-import { heardPercent, heardSeconds, isHeard, mergeRanges, milestoneBadges, milestoneMessage, nextListenMilestone, toNextMilestone, type HeardRange } from "../../../shared/call-training";
+import { HEARD_PERCENT, heardPercent, heardSeconds, isHeard, mergeRanges, milestoneBadges, milestoneMessage, nextListenMilestone, toNextMilestone, type HeardRange } from "../../../shared/call-training";
 
 /**
  * Einarbeitung (v410) auf der Seite „Gespräche“:
  * - Karte über der Liste: wie viele Gespräche warten, das nächste (das älteste zuerst), die eigenen Zahlen, die Abzeichen und das Team.
- * - Im Gespräch: wie weit es angehört ist (ab 80 % zählt es), und nach dem Anhören ein Haken – bei 10, 25, 50, 100 … eine Erfolgsmeldung.
+ * - Im Gespräch: wie weit es angehört ist (seit v413 zählt erst die ganze Aufnahme, vorher 80 %), und nach dem Anhören ein Haken – bei 10, 25, 50, 100 … eine Erfolgsmeldung.
  */
 const de = (value: number) => value.toLocaleString("de-DE");
 const DAY = new Intl.DateTimeFormat("de-DE", { day: "numeric", month: "long" });
@@ -27,7 +27,7 @@ export type ListenStart = { ranges: HeardRange[]; heard: boolean; percent: numbe
 export type ListenTracker = { onHeard: (from: number, to: number, length: number) => void; subscribe: (listener: (snapshot: ListenSnapshot) => void) => () => void; snapshot: () => ListenSnapshot };
 /**
  * Sammelt, welche Stellen der Aufnahme gelaufen sind, und meldet sie: alle 10 % (mindestens alle 5 Sekunden), sofort beim Erreichen von
- * 80 % und beim Verlassen des Gesprächs. Die Seite wird dafür nicht neu gezeichnet – nur die kleine Anzeige darunter.
+ * 100 % (die ganze Aufnahme) und beim Verlassen des Gesprächs. Die Seite wird dafür nicht neu gezeichnet – nur die kleine Anzeige darunter.
  * `loud`: in der Einarbeitung gibt es nach jedem angehörten Gespräch einen Haken und bei den Marken eine Erfolgsmeldung.
  */
 export function useListenTracker(callId: number, start: ListenStart, loud: boolean) {
@@ -47,7 +47,7 @@ export function useListenTracker(callId: number, start: ListenStart, loud: boole
     notify();
   }, [start, notify]);
   const flush = useCallback((force = false) => {
-    const covered = heardSeconds(ranges.current); const reached = !heardRef.current && !askedHeard.current && isHeard(ranges.current, length.current); // 80 % erreicht: sofort melden (einmal)
+    const covered = heardSeconds(ranges.current); const reached = !heardRef.current && !askedHeard.current && isHeard(ranges.current, length.current); // ganz gehört: sofort melden (einmal)
     if (covered - sent.current < (force ? 1 : Math.max(5, length.current * 0.1)) && !reached) return;
     if (busy.current) { again.current = true; return; }
     busy.current = true; sent.current = covered; if (reached) askedHeard.current = true;
@@ -76,14 +76,14 @@ export function useListenTracker(callId: number, start: ListenStart, loud: boole
   return { tracker, heard, party, closeParty: useCallback(() => setParty(null), []) };
 }
 
-/** Anzeige unter dem Abspieler: wie weit angehört – mit der Marke bei 80 %. Zeichnet nur sich selbst neu. */
-export function ListenMeter({ tracker, locked }: { tracker: ListenTracker; locked: boolean }) {
+/** Anzeige unter dem Abspieler: wie weit angehört (seit v413 bis 100 %, vorher mit der Marke bei 80 %). Zeichnet nur sich selbst neu. */
+export function ListenMeter({ tracker, locked, training = true }: { tracker: ListenTracker; locked: boolean; /** v413: ohne Einarbeitung gibt es keine Erfolge – dann heißt es „du kannst entscheiden“ */ training?: boolean }) {
   const [snap, setSnap] = useState<ListenSnapshot>(() => tracker.snapshot());
   useEffect(() => { setSnap(tracker.snapshot()); return tracker.subscribe(setSnap); }, [tracker]);
-  const shown = snap.heard ? Math.max(80, snap.percent) : snap.percent;
+  const shown = snap.heard ? HEARD_PERCENT : Math.min(snap.percent, HEARD_PERCENT - 1); // 100 % erst, wenn es wirklich gezählt hat
   return <div className={`tr-meter ${snap.heard ? "is-heard" : ""}`}>
-    <span className="tr-meter-bar" aria-hidden="true"><i style={{ width: `${shown}%` }} /><b /></span>
-    <span className="tr-meter-text">{snap.heard ? <><Check aria-hidden="true" />Angehört – zählt für deine Erfolge</> : <>Angehört: <b>{shown} %</b> · ab 80 % {locked ? "kannst du entscheiden" : "zählt es"}</>}</span>
+    <span className="tr-meter-bar" aria-hidden="true"><i style={{ width: `${shown}%` }} /></span>
+    <span className="tr-meter-text">{snap.heard ? <><Check aria-hidden="true" />{training ? "Angehört – zählt für deine Erfolge" : "Angehört – du kannst jetzt entscheiden"}</> : <>Angehört: <b>{shown} %</b> · bei {HEARD_PERCENT} % {locked ? "kannst du entscheiden" : "zählt es"}</>}</span>
     <span className="sr-only" role="status">{snap.heard ? "Gespräch angehört." : ""}</span>
   </div>;
 }

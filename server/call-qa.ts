@@ -150,8 +150,10 @@ export async function campaignSummary(db: Db, tenantId: number, campaign: string
   const ownRow = campaign ? (await db.select({ instructions: callQaCampaigns.instructions, presetKey: callQaCampaigns.presetKey, dialerNames: callQaCampaigns.dialerNames, buyerUserId: callQaCampaigns.buyerUserId }).from(callQaCampaigns).where(and(eq(callQaCampaigns.tenantId, tenantId), eq(callQaCampaigns.name, campaign))).limit(1))[0] : undefined;
   return { questions, calls: rows.length, summary: summarizeAnswers(rows.map((row) => row.answers as Record<string, QualificationAnswer> | null), questions), criteria: own.criteria, criteriaCustom: own.custom, instructions: ownRow?.instructions ?? null, defaultCampaign: summaryConfig.defaultCampaign ?? null, presetLabel: presetByKey((campaign ? ownRow?.presetKey : summaryConfig.presetKey) ?? "")?.label ?? null, buyerUserId: ownRow?.buyerUserId ?? null, dialerNames: dialerNamesOf(ownRow?.dialerNames) };
 }
-export async function setQualificationAnswer(db: Db, tenantId: number, callId: number, key: string, answer: QualificationAnswer["answer"], note?: string | null) {
+export async function setQualificationAnswer(db: Db, tenantId: number, callId: number, key: string, answer: QualificationAnswer["answer"], note?: string | null, /** v413: wer die Antwort setzt – wer nicht Inhaber oder Admin ist, erst nach dem Anhören */ listener?: { userId: number; mayDecideUnheard: boolean }) {
   const record = (await db.select().from(callRecords).where(and(eq(callRecords.id, callId), eq(callRecords.tenantId, tenantId))).limit(1))[0]; if (!record) throw new Error("Gespräch nicht gefunden.");
+  // v413 (Wunsch 01.12.): Ohne Anhören ginge die Freigabe sonst über die Prüffragen (ohne Einarbeitung entscheidet die Antwort sofort)
+  if (listener && record.recordingUrl && !listener.mayDecideUnheard && !(await hasHeard(db, tenantId, record.id, listener.userId))) throw new Error("Bitte das Gespräch erst anhören – die ganze Aufnahme (100 %). Danach kannst du die Prüffragen beantworten.");
   const current = (record.qualificationAnswers && typeof record.qualificationAnswers === "object" ? record.qualificationAnswers : {}) as Record<string, QualificationAnswer>;
   const next = { ...current, [key]: { answer, ...(note ? { note } : {}) } };
   const byQuestions = record.decidedBy === "manuell" ? null : decideByQuestions(await questionsForCampaign(db, tenantId, record.campaign), next);
@@ -1136,8 +1138,9 @@ export async function reviewCall(db: Db, tenantId: number, userId: number, input
   const call = (await db.select().from(callRecords).where(and(eq(callRecords.id, input.callId), eq(callRecords.tenantId, tenantId))).limit(1))[0];
   if (!call) throw new Error("Gespräch wurde nicht gefunden.");
   const config = await ensureCallQaConfig(db, tenantId);
-  // Einarbeitung (v410): Freigeben und Zurückweisen erst, wenn diese Person die Aufnahme angehört hat – „Zur Prüfung“ geht immer (z. B. wenn die Aufnahme nicht lädt)
-  if (config.trainingMode && call.recordingUrl && input.decision !== "pruefen" && !options.mayDecideUnheard && !(await hasHeard(db, tenantId, call.id, userId))) throw new Error("Bitte das Gespräch erst anhören – mindestens 80 % der Aufnahme. Danach kannst du freigeben oder zurückweisen.");
+  // Anhören (v410, seit v413 immer – auch ohne Einarbeitung – und für alle drei Entscheidungen, auch „Zur Prüfung“): Wer nicht Inhaber oder Admin ist
+  // (vor allem die Qualitätskontrolle), entscheidet erst, wenn er die ganze Aufnahme gehört hat (seit v413 100 %). Inhaber und Admins entscheiden immer.
+  if (call.recordingUrl && !options.mayDecideUnheard && !(await hasHeard(db, tenantId, call.id, userId))) throw new Error("Bitte das Gespräch erst anhören – die ganze Aufnahme (100 %). Danach kannst du entscheiden.");
   await db.update(callRecords).set({ decision: input.decision, decidedBy: "manuell", reviewedByUserId: userId, reviewedAt: new Date(), reviewNote: input.note?.slice(0, 500) ?? null, recheckFrom: null }).where(eq(callRecords.id, call.id));
   let lead = call.leadId ? (await db.select().from(leads).where(eq(leads.id, call.leadId)).limit(1))[0] : undefined; const fresh = { created: false };
   if (!lead && call.rawContactId) {
