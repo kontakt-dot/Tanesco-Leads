@@ -56,12 +56,17 @@ export function lastSeenText(value: Date | string | null | undefined, now = new 
   return { text: `zuletzt am ${at.toLocaleDateString("de-DE")}`, never: false };
 }
 
-/** v429 (Wunsch vom 02.12.: „bau hier auch die Kacheln und die Listen-Funktion ein wie bei den Bestellungen“): Kunden als Kacheln oder als Liste – je Browser gemerkt. */
+/**
+ * v429 (Wunsch vom 02.12.: „bau hier auch die Kacheln und die Listen-Funktion ein wie bei den Bestellungen“): Kunden als Kacheln oder als Liste – je Browser gemerkt.
+ * v430 (Wunsch vom 02.12.: „mach bei Team auch die Kacheln und Listen-Funktion“): ebenso beim Team – eigene Merkstelle, Start wie bisher als Liste.
+ */
 export type CustomerView = "kacheln" | "liste";
-const CUSTOMER_VIEW_KEY = "tanesco-customer-view";
-function initialCustomerView(): CustomerView {
+const CUSTOMER_VIEW_KEY = "tanesco-customer-view"; const TEAM_VIEW_KEY = "tanesco-team-view";
+const viewKeyOf = (audience: PeopleAudience) => (audience === "team" ? TEAM_VIEW_KEY : CUSTOMER_VIEW_KEY);
+export function initialMemberView(audience: PeopleAudience): CustomerView {
+  const fallback: CustomerView = audience === "team" ? "liste" : "kacheln";
   try { const asked = new URLSearchParams(window.location.search).get("ansicht"); if (asked === "kacheln" || asked === "liste") return asked; } catch { /* egal */ }
-  try { return window.localStorage.getItem(CUSTOMER_VIEW_KEY) === "liste" ? "liste" : "kacheln"; } catch { return "kacheln"; }
+  try { const saved = window.localStorage.getItem(viewKeyOf(audience)); return saved === "kacheln" || saved === "liste" ? saved : fallback; } catch { return fallback; }
 }
 
 function IconAction({ label, onClick, children, tone }: { label: string; onClick: () => void; children: ReactNode; tone?: "danger" }) {
@@ -75,8 +80,12 @@ export default function MemberDirectory({ audience = "kunden" }: { audience?: Pe
   const [status, setStatus] = useState<"aktiv" | "inaktiv">("aktiv");
   const [query, setQuery] = useState("");
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [view, setViewState] = useState<CustomerView>(initialCustomerView);
-  const setView = (next: CustomerView) => { setViewState(next); try { window.localStorage.setItem(CUSTOMER_VIEW_KEY, next); } catch { /* privater Modus: dann gilt die Wahl bis zum Neuladen */ } };
+  const [view, setViewState] = useState<CustomerView>(() => initialMemberView(audience));
+  const setView = (next: CustomerView) => { setViewState(next); try { window.localStorage.setItem(viewKeyOf(audience), next); } catch { /* privater Modus: dann gilt die Wahl bis zum Neuladen */ } };
+  const viewSwitch = (label: string, one: string) => <div className="bn-view" role="group" aria-label={label}>
+    <button type="button" aria-pressed={view === "liste"} className={view === "liste" ? "is-on" : ""} title={`Untereinander, eine Zeile je ${one}`} onClick={() => setView("liste")}><Rows3 aria-hidden="true" />Liste</button>
+    <button type="button" aria-pressed={view === "kacheln"} className={view === "kacheln" ? "is-on" : ""} title="Als Kacheln nebeneinander" onClick={() => setView("kacheln")}><LayoutGrid aria-hidden="true" />Kacheln</button>
+  </div>;
   const updateMembership = trpc.leadops.updateMembership.useMutation({ onSuccess: (_result, variables) => { utils.leadops.listMembers.invalidate(); toast.success(variables.status === "deaktiviert" ? "Benutzer deaktiviert – er kann sich nicht mehr anmelden." : "Benutzer wieder aktiv."); }, onError: (error) => toast.error(error.message) });
   const impersonate = trpc.auth.impersonate.useMutation({ onSuccess: async (result) => { window.sessionStorage.setItem("tanesco.impersonationReturn", String(result.membershipId)); window.sessionStorage.setItem(IMPERSONATION_RETURN_PAGE_KEY, audiencePage(audience)); await utils.invalidate(); window.location.assign("/?page=Dashboard"); }, onError: (error) => toast.error(error.message) });
 
@@ -114,6 +123,24 @@ export default function MemberDirectory({ audience = "kunden" }: { audience?: Pe
       <div className="bn-icons">{actionsOf(member)}<IconAction label="Öffnen" onClick={() => openMember(member.membershipId, home)}><ChevronRight /></IconAction></div>
     </li>;
   };
+  /** v430: Teammitglied als Kachel – Bild, Name, E-Mail, Rolle, letzte Anmeldung, dabei seit; unten „Öffnen“ und die Knöpfe wie in der Liste. */
+  const cardOf = (member: Member) => {
+    const pill = rolePill(member); const seen = lastSeenText((member as { lastSignedIn?: Date | string | null }).lastSignedIn); const off = member.status === "deaktiviert";
+    const title = member.name ?? member.email ?? "Benutzer";
+    return <article key={member.membershipId} className={`bn-card is-member${off ? " is-off" : ""}`}>
+      <button type="button" className="bn-card-main" onClick={() => openMember(member.membershipId, home)} aria-label={`${title} öffnen`}>
+        <span className="bn-mono" aria-hidden="true">{member.avatarUrl ? <AvatarContent avatarUrl={member.avatarUrl} initials={initialsOf(title)} /> : initialsOf(title)}</span>
+        <span className="bn-card-title"><b>{title}</b>{member.company && member.partnerType !== "intern" ? <small>{member.company}</small> : null}<small className="bn-mail">{member.email ?? "keine E-Mail"}</small></span>
+        <span className="bn-id">{shortId(member.membershipId)}</span>
+      </button>
+      <dl className="bn-facts">
+        <div><dt>Rolle</dt><dd><span className={`bn-role is-${pill.tone}`}>{pill.icon}{pill.label}</span></dd></div>
+        <div><dt>Anmeldung</dt><dd className={seen.never ? "bn-quiet" : ""}>{seen.text}</dd></div>
+        <div><dt>Dabei seit</dt><dd>{new Date(member.createdAt).toLocaleDateString("de-DE")}</dd></div>
+      </dl>
+      <footer className="bn-card-foot"><button type="button" className="bn-open" onClick={() => openMember(member.membershipId, home)}>Öffnen<ChevronRight aria-hidden="true" /></button><div className="bn-icons">{actionsOf(member)}</div></footer>
+    </article>;
+  };
   return <div className={`bn-page is-${audience}`}>
     {audience === "team"
       ? <header className="page-intro compact"><div><span className="eyebrow">ORGANISATION</span><h1>Team</h1><p>Owner, Admins, Vertriebler und Qualitätskontrolle – wer bei dir mitarbeitet und Zugang zur Plattform hat.</p></div><div className="people-header-actions"><Button variant="outline" onClick={() => window.location.assign("/?page=Team&view=Einladungen")}>Einladungen</Button><Button className="flux-button" onClick={() => setDialogOpen(true)}><UserPlus /> Neues Teammitglied</Button></div></header>
@@ -128,10 +155,7 @@ export default function MemberDirectory({ audience = "kunden" }: { audience?: Pe
 
     {!members.isLoading && audience === "kunden" ? <section className="bn-section" aria-label="Kunden">
       <div className="bn-section-head"><h2>Kunden <span>{customers.length}</span></h2><p>Käufer-Konten: Sie bekommen Leads – über ihre Schnittstelle oder im eigenen Bereich.</p>
-        <div className="bn-view" role="group" aria-label="Ansicht der Kunden">
-          <button type="button" aria-pressed={view === "liste"} className={view === "liste" ? "is-on" : ""} title="Untereinander, eine Zeile je Kunde" onClick={() => setView("liste")}><Rows3 aria-hidden="true" />Liste</button>
-          <button type="button" aria-pressed={view === "kacheln"} className={view === "kacheln" ? "is-on" : ""} title="Als Kacheln nebeneinander" onClick={() => setView("kacheln")}><LayoutGrid aria-hidden="true" />Kacheln</button>
-        </div></div>
+        {viewSwitch("Ansicht der Kunden", "Kunde")}</div>
       {customers.length && view === "liste" ? <ul className="bn-rows is-customers" aria-label="Kunden als Liste">
         <li className="bn-row bn-row-head" aria-hidden="true"><span>Kunde</span><span>Zahlung</span><span>Schnittstelle</span><span>Anmeldung</span><span /></li>
         {customers.map((member) => {
@@ -169,8 +193,9 @@ export default function MemberDirectory({ audience = "kunden" }: { audience?: Pe
     </section> : null}
 
     {!members.isLoading && audience === "team" ? <section className="bn-section" aria-label="Team">
-      <div className="bn-section-head"><h2>Team <span>{team.length}</span></h2><p>Owner, Admins, Vertriebler und Qualitätskontrolle mit Zugang zur Plattform.</p></div>
-      {team.length ? <ul className="bn-rows">{team.map(rowOf)}</ul> : <p className="bn-empty">{words.length ? "Niemand aus dem Team passt zur Suche." : status === "aktiv" ? "Noch niemand im Team." : "Niemand aus dem Team ist deaktiviert."}</p>}
+      <div className="bn-section-head"><h2>Team <span>{team.length}</span></h2><p>Owner, Admins, Vertriebler und Qualitätskontrolle mit Zugang zur Plattform.</p>
+        {viewSwitch("Ansicht des Teams", "Person")}</div>
+      {team.length && view === "kacheln" ? <div className="bn-cards is-team" aria-label="Team als Kacheln">{team.map(cardOf)}</div> : team.length ? <ul className="bn-rows">{team.map(rowOf)}</ul> : <p className="bn-empty">{words.length ? "Niemand aus dem Team passt zur Suche." : status === "aktiv" ? "Noch niemand im Team." : "Niemand aus dem Team ist deaktiviert."}</p>}
     </section> : null}
 
     {!members.isLoading && anySuppliers && audience === "kunden" ? <section className="bn-section" aria-label="Lieferanten">

@@ -6,6 +6,7 @@
  */
 
 import { helpAnswer } from "../../../shared/help-knowledge";
+import { BUILDER_RULES_TEXT, builderContextText, numericConditionFrom, orderFromDescription, splitOtherwise, type BuilderContext } from "../../../shared/automation-builder";
 
 type SampleFn = ((input: unknown, options?: Record<string, unknown>) => Promise<{ text: string; truncated: boolean }>) & { json: (input: unknown, options?: Record<string, unknown>) => Promise<unknown> };
 
@@ -74,29 +75,35 @@ export async function buildCategoryDraft(input: { fileName: string; mimeType: st
   return heuristicCategoryDraft(input.fileName, text, input.notes);
 }
 
-function heuristicAutomationDraft(description: string, source: { name: string }, target: { name: string }) {
+type DemoRuleDraft = { name: string; triggerType: string; actionType: string; actionConfig?: Record<string, unknown> | null; falseActionType?: string | null; falseActionConfig?: Record<string, unknown> | null; conditionMode: "alle" | "mindestens_eine"; conditions: Array<{ field: string; operator: string; value?: string }>; summary: string };
+/** Vorschau ohne KI: Stichworte, Zahl-Bedingung („über 140 kg“ → passendes Feld), Auslieferung (Nummer, Name, Käufer – auch abgekürzt) und Sonst-Zweig („wenn nicht“). */
+function heuristicAutomationDraft(description: string, source: { name: string }, target: { name: string }, context?: BuilderContext): DemoRuleDraft {
   const lower = description.toLowerCase();
   const triggerType = /reklamation/.test(lower) ? "reklamation_genehmigt" : /status/.test(lower) ? "status_geändert" : /tag/.test(lower) ? "nach_tag_zuweisung" : /zuweis|zugewiesen/.test(lower) ? "nach_lead_zuweisung" : /partner|api|webhook/.test(lower) ? "partner_lead_erstellt" : "lead_erstellt";
-  const actionType = /duplizier|kopie|zusätzlich|auch als/.test(lower) ? "lead_typ_duplizieren" : /freigeb|genehmig/.test(lower) ? "lead_freigeben" : /prüf/.test(lower) ? "lead_pruefen" : /tag/.test(lower) ? "lead_tags_setzen" : /nachricht|mail|benachrichtig/.test(lower) ? "nachricht_senden" : /lieferkette/.test(lower) ? "lead_lieferkette_zuordnen" : /bestellung/.test(lower) ? "lead_bestellung_zuordnen" : /webhook/.test(lower) ? "webhook_ausloesen" : /status/.test(lower) ? "lead_status_aendern" : "lead_typ_duplizieren";
+  const delivers = /auslieferung|bestellung|liefer(e|n|t)?\b|ausliefern|schick|an (around|watt)/.test(lower) || Boolean(context && context.orders.some((order) => order.buyerName && orderFromDescription(description, [order])));
+  const actionType = /duplizier|kopie|zusätzlich|auch als/.test(lower) ? "lead_typ_duplizieren" : /freigeb|genehmig/.test(lower) ? "lead_freigeben" : delivers ? "lead_bestellung_zuordnen" : /prüf/.test(lower) ? "lead_pruefen" : /tag/.test(lower) ? "lead_tags_setzen" : /nachricht|mail|benachrichtig/.test(lower) ? "nachricht_senden" : /webhook/.test(lower) ? "webhook_ausloesen" : /status/.test(lower) ? "lead_status_aendern" : "lead_typ_duplizieren";
   const conditions: Array<{ field: string; operator: string; value?: string }> = [];
   const pattern = /(?:wenn|falls|sofern)\s+([a-zäöüß_ ]{3,40}?)\s+(?:gleich|=|ist|auf)\s+([a-zäöüß0-9]{1,30})/gi; let match: RegExpExecArray | null;
   while ((match = pattern.exec(description)) && conditions.length < 4) conditions.push({ field: slug(match[1]), operator: "gleich", value: match[2] });
-  const numeric = /(?:über|größer als|mehr als)\s+(\d+)/i.exec(description); if (numeric) conditions.push({ field: /kwh|verbrauch/i.test(description) ? "stromverbrauch_kwh" : "wert", operator: "größer_als", value: numeric[1] });
-  return { name: `${source.name} → ${target.name}: ${description.slice(0, 60).trim()}`.slice(0, 160), triggerType, actionType, conditionMode: /oder|mindestens/.test(lower) ? "mindestens_eine" : "alle", conditions, summary: `Regelentwurf (regelbasiert): ${description.slice(0, 280)}` };
+  const numeric = context ? numericConditionFrom(description, context.fields) : null;
+  if (numeric) conditions.push(numeric); else { const plainNumber = /(?:über|größer als|mehr als)\s+(\d+)/i.exec(description); if (plainNumber) conditions.push({ field: /kwh|verbrauch/i.test(description) ? "stromverbrauch_kwh" : "wert", operator: "größer_als", value: plainNumber[1] }); }
+  const otherwise = splitOtherwise(description).otherwise; const falseActionType = otherwise && conditions.length && actionType === "lead_bestellung_zuordnen" ? "lead_bestellung_zuordnen" : null;
+  return { name: `${source.name} → ${target.name}: ${description.slice(0, 60).trim()}`.slice(0, 160), triggerType, actionType, actionConfig: {}, falseActionType, falseActionConfig: falseActionType ? {} : null, conditionMode: /oder|mindestens/.test(lower) ? "mindestens_eine" : "alle", conditions, summary: `Regelentwurf (regelbasiert): ${description.slice(0, 280)}` };
 }
 
-export async function buildAutomationDraft(description: string, source: { id: number; name: string }, target: { id: number; name: string }) {
+export async function buildAutomationDraft(description: string, source: { id: number; name: string }, target: { id: number; name: string }, context?: BuilderContext): Promise<DemoRuleDraft> {
   const sample = await getSample();
   if (sample) {
     try {
-      const draft = (await sample.json(`Du bist der Tanesco-Leads-Automatisierungsbuilder. Erstelle aus der Nutzereingabe genau einen vorsichtigen Regelentwurf auf Deutsch. Erlaubte triggerType-Werte: ${JSON.stringify(triggers)}. Erlaubte actionType-Werte: ${JSON.stringify(actions)}. Erlaubte operator-Werte: ${JSON.stringify(operators)}. Erfinde keine IDs, Webhooks, Zugangsdaten, Auslieferungen, Lieferketten oder Tags. Antworte AUSSCHLIESSLICH mit JSON: {"name": string, "triggerType": string, "actionType": string, "conditionMode": "alle"|"mindestens_eine", "conditions": [{"field": string, "operator": string, "value": string}], "summary": string}\n\nZielbeschreibung: ${description}\n\nAusgangs-Kategorie: ${source.name} (ID ${source.id})\nZiel-Kategorie: ${target.name} (ID ${target.id})`, { modelTier: "quick", cache: false })) as any;
-      if (draft && typeof draft.name === "string") return { name: String(draft.name).slice(0, 160), triggerType: triggers.includes(draft.triggerType) ? draft.triggerType : "lead_erstellt", actionType: actions.includes(draft.actionType) ? draft.actionType : "lead_typ_duplizieren", conditionMode: draft.conditionMode === "mindestens_eine" ? "mindestens_eine" : "alle", conditions: Array.isArray(draft.conditions) ? draft.conditions.filter((condition: any) => condition && typeof condition.field === "string").slice(0, 6).map((condition: any) => ({ field: String(condition.field), operator: operators.includes(condition.operator) ? condition.operator : "gleich", value: condition.value === undefined ? undefined : String(condition.value) })) : [], summary: String(draft.summary ?? description).slice(0, 360) };
+      const listed = context ? `\n\n${builderContextText(context)}` : "";
+      const draft = (await sample.json(`Du bist der Tanesco-Leads-Automatisierungsbuilder. Erstelle aus der Nutzereingabe genau einen vorsichtigen Regelentwurf auf Deutsch. Erlaubte triggerType-Werte: ${JSON.stringify(triggers)}. Erlaubte actionType-Werte: ${JSON.stringify(actions)}. Erlaubte operator-Werte: ${JSON.stringify(operators)}. IDs für Auslieferungen, Tags und Kategorien nimmst du nur aus den Listen; Webhooks, Zugangsdaten und Lieferketten erfindest du nie. ${BUILDER_RULES_TEXT} Antworte AUSSCHLIESSLICH mit JSON: {"name": string, "triggerType": string, "actionType": string, "actionConfig": {"orderId"?: string, "tagId"?: string, "status"?: string, "categoryId"?: string}, "falseActionType": string|null, "falseActionConfig": {…}|null, "conditionMode": "alle"|"mindestens_eine", "conditions": [{"field": string, "operator": string, "value": string}], "summary": string}\n\nZielbeschreibung: ${description}\n\nAusgangs-Kategorie: ${source.name} (ID ${source.id})\nZiel-Kategorie: ${target.name} (ID ${target.id})${listed}`, { modelTier: "quick", cache: false })) as any;
+      if (draft && typeof draft.name === "string") return { name: String(draft.name).slice(0, 160), triggerType: triggers.includes(draft.triggerType) ? draft.triggerType : "lead_erstellt", actionType: actions.includes(draft.actionType) ? draft.actionType : "lead_typ_duplizieren", actionConfig: draft.actionConfig && typeof draft.actionConfig === "object" ? draft.actionConfig : {}, falseActionType: actions.includes(draft.falseActionType) ? draft.falseActionType : null, falseActionConfig: draft.falseActionConfig && typeof draft.falseActionConfig === "object" ? draft.falseActionConfig : null, conditionMode: draft.conditionMode === "mindestens_eine" ? "mindestens_eine" : "alle", conditions: Array.isArray(draft.conditions) ? draft.conditions.filter((condition: any) => condition && typeof condition.field === "string").slice(0, 6).map((condition: any) => ({ field: String(condition.field), operator: operators.includes(condition.operator) ? condition.operator : "gleich", value: condition.value === undefined || condition.value === null ? undefined : String(condition.value) })) : [], summary: String(draft.summary ?? description).slice(0, 360) };
     } catch (error) {
-      const fallback = heuristicAutomationDraft(description, source, target);
+      const fallback = heuristicAutomationDraft(description, source, target, context);
       return { ...fallback, summary: `${describeError(error)} – ${fallback.summary}`.slice(0, 360) };
     }
   }
-  return heuristicAutomationDraft(description, source, target);
+  return heuristicAutomationDraft(description, source, target, context);
 }
 
 function heuristicIntegrationDraft(input: { documentation: string; integrationNameHint?: string; endpointHint?: string; processGoal?: string }) {

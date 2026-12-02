@@ -15,14 +15,26 @@ export const OPT_IN_STATUS_LABEL: Record<OptInStatus, string> = { offen: "offen"
 export const OPT_IN_GRANTEE_LABEL: Record<OptInGrantee, string> = { eigen: "für unseren Anruf", kaeufer: "für den Fachbetrieb" };
 export const RETENTION_YEARS = 5;
 
-/** Die sechs Pflichtbestandteile einer telefonischen Einwilligung – jeder muss in der Aufnahme zu hören sein. */
-export type OptInChecks = { aufnahme: boolean; firma: boolean; zweck: boolean; kanaele: boolean; widerruf: boolean; ja: boolean; by: "agent" | "regeln" | "ki" | null };
-export const CHECK_KEYS = ["aufnahme", "firma", "zweck", "kanaele", "widerruf", "ja"] as const;
+/**
+ * Die Pflichtbestandteile einer telefonischen Einwilligung – jeder muss in der Aufnahme zu hören sein.
+ * v430 (Auslegungshinweise der Bundesnetzagentur vom 07.07.2022): Im Voicefile müssen Datum und Uhrzeit sowie die Beteiligten genannt oder abgefragt
+ * werden, zur Reichweite gehören die genannten Unternehmen mit ihren Leistungen. Darum vier Punkte mehr: Datum und Uhrzeit, Name des Kunden, unsere
+ * Firma und die Leistung. Zustimmung zur Aufnahme (Aufzeichnung nur mit Erlaubnis) und Widerrufshinweis (DSGVO) bleiben.
+ * Jeder Punkt ist `true` (gefunden), `false` (geprüft, nicht gefunden) oder fehlt im Datensatz (nicht geprüft – z. B. ältere Prüfungen vor v430
+ * oder die Bestätigung des Agenten, die nur „Aufnahme“ und „Ja“ betrifft). Nur `false` gilt als „fehlt“ – nichts wirkt rückwirkend.
+ */
+export const CHECK_KEYS = ["aufnahme", "datum", "name", "anrufer", "leistung", "firma", "zweck", "kanaele", "widerruf", "ja"] as const;
 export type CheckKey = (typeof CHECK_KEYS)[number];
-export const CHECK_LABEL: Record<CheckKey, string> = { aufnahme: "Zustimmung zur Aufnahme", firma: "Fachbetrieb genannt", zweck: "Zweck (Anfrage und Weitergabe)", kanaele: "Kanäle (Telefon, E-Mail)", widerruf: "Widerrufshinweis", ja: "Eindeutiges „Ja“" };
-export const EMPTY_CHECKS: OptInChecks = { aufnahme: false, firma: false, zweck: false, kanaele: false, widerruf: false, ja: false, by: null };
-export const missingOf = (checks: OptInChecks | null | undefined): string[] => CHECK_KEYS.filter((key) => !checks?.[key]).map((key) => CHECK_LABEL[key]);
-export const allChecked = (checks: OptInChecks | null | undefined): boolean => CHECK_KEYS.every((key) => Boolean(checks?.[key]));
+export type OptInChecks = { [K in CheckKey]?: boolean } & { by: "agent" | "regeln" | "ki" | null };
+export const CHECK_LABEL: Record<CheckKey, string> = { aufnahme: "Zustimmung zur Aufnahme", datum: "Datum und Uhrzeit genannt", name: "Name des Kunden genannt", anrufer: "Unsere Firma genannt", leistung: "Leistung genannt (z. B. Photovoltaik)", firma: "Fachbetrieb genannt", zweck: "Zweck (Anfrage und Weitergabe)", kanaele: "Kanäle (Telefon, E-Mail)", widerruf: "Widerrufshinweis", ja: "Eindeutiges „Ja“" };
+/** Noch nichts geprüft (Aufnahme läuft, SMS noch nicht bestätigt, keine Abschrift). */
+export const EMPTY_CHECKS: OptInChecks = { by: null };
+/** Alle Punkte gefunden (SMS-Klick, Bestätigung mit vollem Text). */
+export const FULL_CHECKS = (by: OptInChecks["by"]): OptInChecks => ({ ...Object.fromEntries(CHECK_KEYS.map((key) => [key, true])), by }) as OptInChecks;
+/** Was fehlt: nur Punkte, die geprüft und nicht gefunden wurden (ungeprüft heißt nicht „fehlt“). */
+export const missingKeysOf = (checks: OptInChecks | null | undefined): CheckKey[] => (checks?.by ? CHECK_KEYS.filter((key) => checks[key] === false) : []);
+export const missingOf = (checks: OptInChecks | null | undefined): string[] => missingKeysOf(checks).map((key) => CHECK_LABEL[key]);
+export const allChecked = (checks: OptInChecks | null | undefined): boolean => Boolean(checks?.by) && CHECK_KEYS.every((key) => checks![key] !== false);
 
 /* ---------------------------------------------------------------- Einstellungen (Firma, Texte) */
 export type OptInSettings = {
@@ -81,14 +93,29 @@ export function countYes(transcript: string): number {
   const matches = text.match(/(^|[.?!\n]\s*)(?:[a-z]+\s*:\s*)?(ja|jawohl|einverstanden|ich bin einverstanden|bin einverstanden|ich stimme zu|stimme zu)(?=$|[^a-z])/g);
   return matches ? matches.length : 0;
 }
-/** Regelprüfung: Sind die Pflichtbestandteile in der Abschrift? `buyerName` = erwarteter Fachbetrieb (leer = Ersatzformulierung erlaubt). */
-export function checkConsentText(transcript: string | null | undefined, expect: { buyerName?: string | null; companyName?: string | null }): OptInChecks {
-  const raw = (transcript ?? "").trim(); if (!raw) return { ...EMPTY_CHECKS, by: "regeln" };
-  const text = normalize(raw);
+/** Erwartete Angaben für die Prüfung: Fachbetrieb (leer = Ersatzformulierung erlaubt), unsere Firma, Name des Kunden, Leistung (Lead-Kategorie). */
+export type ConsentExpect = { buyerName?: string | null; companyName?: string | null; customerName?: string | null; category?: string | null };
+const LEGAL_FORM = /^(gmbh|mbh|ag|kg|ug|ohg|gbr|co|und|aus|der|die|das|ev|inh|inhaber|haftungsbeschraenkt)$/;
+/** Wörter eines Namens zum Wiederfinden in der Abschrift (ab 3 Zeichen, ohne Rechtsform). */
+const nameWords = (value: string | null | undefined) => normalize(value ?? "").split(/[^a-z0-9]+/).filter((word) => word.length >= 3 && !LEGAL_FORM.test(word));
+/** Ganzes Wort in der Abschrift – lange Wörter auch zusammengeschrieben („Haus Kompass“ = „HausKompass“). */
+const saidWord = (text: string, compact: string, word: string) => new RegExp(`(^|[^a-z0-9])${word}([^a-z0-9]|$)`).test(text) || (word.length >= 6 && compact.includes(word));
+const MONTHS = "januar|jaenner|februar|maerz|april|mai|juni|juli|august|september|oktober|november|dezember";
+/** Regelprüfung: Sind die Pflichtbestandteile in der Abschrift? Ohne Abschrift ist nichts prüfbar (by = null → Status „offen“, nichts „fehlt“). */
+export function checkConsentText(transcript: string | null | undefined, expect: ConsentExpect): OptInChecks {
+  const raw = (transcript ?? "").trim(); if (!raw) return { ...EMPTY_CHECKS };
+  const text = normalize(raw).replace(/fotovolt/g, "photovolt"); const compact = text.replace(/[^a-z0-9]/g, "");
   const buyerWords = (expect.buyerName ?? "").split(/[\s,–-]+/).map((word) => normalize(word)).filter((word) => word.length >= 3 && !/^(gmbh|ag|kg|ug|ohg|und|aus|der|die|das|e\.v\.)$/.test(word));
   const firma = expect.buyerName ? buyerWords.some((word) => text.includes(word)) : /fachbetrieb|betrieb|firma|partner/.test(text);
+  // v430 – Beteiligte „genannt bzw. abgefragt“: der Kunde mit Namen, wir als Firma; dazu Datum, Uhrzeit und die Leistung (Reichweite der Einwilligung)
+  const customer = nameWords(expect.customerName); const company = nameWords(expect.companyName);
+  const category = nameWords(expect.category?.replace(/fotovolt/gi, "photovolt")).filter((word) => word.length >= 4 && !/^(ihre|anfrage|sonstige?s?|allgemein)$/.test(word));
   return {
     aufnahme: /aufzeichn|aufnehm|aufnahme|mitschn/.test(text),
+    datum: (new RegExp(`(^|[^a-z])(${MONTHS})([^a-z]|$)`).test(text) || /\b\d{1,2}\.\s?\d{1,2}\.|heute ist der|\bdatum\b/.test(text)) && /\b\d{1,2}:\d{2}\b|\buhr(zeit)?\b/.test(text),
+    name: customer.length ? customer.some((word) => saidWord(text, compact, word)) : /ich spreche mit|spreche ich mit|mein name ist|ihr name|(herr|frau) [a-z]{2,}/.test(text),
+    anrufer: company.length ? company.some((word) => saidWord(text, compact, word)) : /firma|gmbh|gbr|unternehmen|(^|[^a-z])(ug|ag|kg)([^a-z]|$)/.test(text),
+    leistung: category.length ? category.some((word) => text.includes(word) || (word.length >= 8 && text.includes(word.slice(0, 6)))) : /zum thema|anfrage (zu|zur|zum|fuer|ueber|wegen)|interesse an/.test(text),
     firma,
     zweck: /anfrage/.test(text) && /weiterg(a|e|i)b|weiterleit|uebermitt/.test(text),
     kanaele: /telefon/.test(text) && /e-?mail|mail/.test(text),
@@ -116,6 +143,25 @@ export function retainUntil(givenAt: Date | string | null | undefined, lastUsedA
 }
 /** Status aus Prüfung und Bestätigung: alles da → gültig, sonst unvollständig (offen, solange noch nichts geprüft/bestätigt ist). */
 export function statusFromChecks(checks: OptInChecks | null | undefined): OptInStatus { return checks?.by ? (allChecked(checks) ? "gueltig" : "unvollstaendig") : "offen"; }
+/** v430: Opt-in aus einem Gespräch ohne Abschrift – es lässt sich nichts prüfen, also „fehlt“ auch nichts (ältere Nachweise zeigen es genauso). */
+export const notCheckable = (optIn: { kind: string; source?: unknown; hasTranscript?: boolean | null }) => optIn.kind === "sprache" && optIn.hasTranscript === false && ((optIn.source ?? {}) as { via?: unknown }).via === "gespraech";
+export const CHECKED_BY_LABEL: Record<NonNullable<OptInChecks["by"]>, string> = { ki: "KI-Prüfung der Abschrift", regeln: "Regelprüfung", agent: "Bestätigung des Agenten" };
+export type CheckResult = { state: "nicht_pruefbar" | "offen" | "fehlt" | "agent" | "vollstaendig"; missing: string[]; by: string | null; text: string };
+/**
+ * v430 – Was zur Prüfung im Opt-in steht (Lead-Seite, Gespräch, Nachweis-PDF, Schild): nur, was wirklich fehlt („Fehlt: …“), sonst ein Satz.
+ * Wunsch vom 02.12.: „dass nur die Felder, die fehlen, auch tatsächlich im Opt-in dabei stehen“. Ohne Abschrift: „Nicht prüfbar“ statt alles „fehlt“;
+ * die Bestätigung des Agenten betrifft nur „Aufnahme“ und „Ja“ (ältere Datensätze führten dabei alle übrigen Punkte als fehlend).
+ */
+export function checkResult(optIn: { kind: string; checks?: OptInChecks | null; missing?: string[] | null; source?: unknown; hasTranscript?: boolean | null }): CheckResult {
+  if (notCheckable(optIn)) return { state: "nicht_pruefbar", missing: [], by: null, text: "Nicht prüfbar – keine Abschrift des Gesprächs" };
+  const checks = optIn.checks ?? null;
+  if (!checks?.by) return { state: "offen", missing: optIn.kind === "sms" ? optIn.missing ?? [] : [], by: null, text: optIn.kind === "sms" ? "Wartet auf die Bestätigung per Klick" : "Noch nicht geprüft" };
+  const by = CHECKED_BY_LABEL[checks.by];
+  const missing = checks.by === "agent" ? (["aufnahme", "ja"] as const).filter((key) => checks[key] === false).map((key) => CHECK_LABEL[key]) : optIn.missing ?? missingOf(checks);
+  if (missing.length) return { state: "fehlt", missing, by, text: `Fehlt: ${missing.join(", ")}` };
+  if (checks.by === "agent") return { state: "agent", missing: [], by, text: "Vom Agenten bestätigt: Zustimmung zur Aufnahme und eindeutiges „Ja“" };
+  return { state: "vollstaendig", missing: [], by, text: "Alle Pflichtbestandteile gefunden" };
+}
 export type OptInUsage = { at: string; kind: "zustellung" | "angebot" | "export"; buyerName: string | null; buyerUserId: number | null; orderId: number | null };
 /** Kurzzeile für Listen: „Sprachaufnahme · gültig · für Müller Solartechnik · 01.11.2026“. */
 export function optInLine(optIn: { kind: OptInKind; status: OptInStatus; buyerName?: string | null; grantedTo: OptInGrantee; givenAt?: Date | string | null }): string {

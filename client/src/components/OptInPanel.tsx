@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { trpc } from "@/lib/trpc";
 import { confirmAction } from "@/lib/confirm";
-import { CHECK_KEYS, CHECK_LABEL, OPT_IN_KIND_LABEL, OPT_IN_STATUS_LABEL, type OptInChecks, type OptInKind, type OptInStatus } from "../../../shared/opt-in";
+import { checkResult, OPT_IN_KIND_LABEL, OPT_IN_STATUS_LABEL, type OptInChecks, type OptInKind, type OptInStatus } from "../../../shared/opt-in";
 import { Ban, Download, FileCheck2, Mic, Smartphone, FileText } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -22,6 +22,8 @@ export function OptInBadge({ status, kind, buyerName, missing, compact }: { stat
  * Nachweis-PDF, SMS-Bestätigung senden und Widerruf erfassen. Gesendet oder angerufen wird hier nichts automatisch.
  * `compact` (v426, Frage vom 02.12.: „Wo sind jetzt die Opt-in-Infos hin? Davor waren die ja beim Lead dabei“): die Karte auf der Lead-Seite –
  * je Nachweis Art, Status, Nummer, wann, für wen, was fehlt, wo er verwendet wurde und „Nachweis (PDF)“. Nur intern; Käufer sehen Opt-in-Angaben nie.
+ * v430: Statt der Liste aller Pflichtbestandteile mit Haken und Kreuz steht nur, was fehlt („Fehlt: …“) – sonst ein Satz (alles gefunden,
+ * vom Agenten bestätigt, nicht prüfbar ohne Abschrift).
  */
 export default function OptInPanel({ publicId, onChanged, compact = false }: { publicId: string; onChanged?: () => void; compact?: boolean }) {
   const utils = trpc.useUtils();
@@ -44,13 +46,12 @@ export default function OptInPanel({ publicId, onChanged, compact = false }: { p
       <small className="opt-in-hint">Die SMS nennt den Fachbetrieb und enthält einen Bestätigungslink. Erst mit dem Klick des Kunden ist der Nachweis gültig (Bundesnetzagentur: SMS ja, E-Mail-Bestätigung reicht für Telefon-Einwilligungen nicht).</small>
     </div>}
     {list.isLoading ? <p className="opt-in-empty">Wird geladen …</p> : rows.length === 0 ? <p className="opt-in-empty">{compact ? "Zu diesem Lead gibt es noch keinen Opt-in-Nachweis." : "Noch kein Opt-in. Im Dialer „Opt-in aufnehmen“ – oder oben eine SMS-Bestätigung schicken."}</p> : <ul className="opt-in-list">
-      {rows.map((row) => { const Icon = KIND_ICON[row.kind] ?? FileCheck2; const checks = row.checks as OptInChecks | null; return <li key={row.id} className={`opt-in-row ${optInTone(row.status)}`}>
+      {rows.map((row) => { const Icon = KIND_ICON[row.kind] ?? FileCheck2; const result = checkResult({ ...row, checks: row.checks as OptInChecks | null }); return <li key={row.id} className={`opt-in-row ${optInTone(row.status)}`}>
         <div className="opt-in-row-head"><Icon className="h-4 w-4" aria-hidden="true" /><strong>{OPT_IN_KIND_LABEL[row.kind]}</strong><OptInBadge status={row.status} compact /><span className="opt-in-number">{row.number}</span><span className="opt-in-when">{row.kind === "sms" && !row.confirmedAt ? `SMS ${stamp(row.smsSentAt)}` : stamp(row.givenAt)}</span></div>
         <p className="opt-in-who">{row.grantedTo === "kaeufer" ? (row.buyerName ? <>für <strong>{row.buyerName}</strong></> : <>für den Fachbetrieb <em>(ohne Namen – Ersatzformulierung)</em></>) : <>für unseren Anruf</>}{row.collectedBy ? ` · eingeholt von ${row.collectedBy}` : ""}{row.confirmedAt ? ` · bestätigt ${stamp(row.confirmedAt)}` : ""}</p>
-        {row.status === "unvollstaendig" && row.missing.length > 0 && <p className="opt-in-missing">Fehlt: {row.missing.join(", ")}</p>}
+        {row.status !== "widerrufen" && row.status !== "abgelehnt" && <p className={`opt-in-check is-${result.state}${result.state === "fehlt" ? " opt-in-missing" : ""}`}>{result.text}{result.by && <span className="opt-in-check-by"> · {result.by}</span>}</p>}
         {row.warning && <p className="opt-in-warning">{row.warning}</p>}
         {row.revokedAt && <p className="opt-in-missing">Widerrufen am {stamp(row.revokedAt)}{row.revokeNote ? ` – ${row.revokeNote}` : ""}</p>}
-        {!compact && checks?.by && <ul className="opt-in-checks">{CHECK_KEYS.map((key) => <li key={key} className={checks[key] ? "is-on" : "is-off"}>{checks[key] ? "✓" : "✗"} {CHECK_LABEL[key]}</li>)}<li className="opt-in-checks-by">{checks.by === "ki" ? "KI-Prüfung der Abschrift" : checks.by === "regeln" ? "Regelprüfung" : "Bestätigung des Agenten"}</li></ul>}
         {!compact && row.quote && <blockquote className="opt-in-quote">„{row.quote}“</blockquote>}
         {!compact && row.recordingUrl && <audio className="opt-in-audio" controls preload="none" src={row.recordingStartSec !== null && row.recordingStartSec !== undefined && !row.recordingUrl.includes("#") ? `${row.recordingUrl}#t=${row.recordingStartSec}${row.recordingEndSec ? `,${row.recordingEndSec}` : ""}` : row.recordingUrl} />}
         {row.usages.length > 0 && <p className="opt-in-usages">Verwendet: {row.usages.slice(-3).map((usage) => `${day(usage.at)}${usage.buyerName ? ` an ${usage.buyerName}` : ""}`).join(" · ")}{row.usages.length > 3 ? ` · +${row.usages.length - 3}` : ""} · Aufbewahrung bis {day(row.retainUntil)}</p>}

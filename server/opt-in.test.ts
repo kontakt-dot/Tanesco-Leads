@@ -25,7 +25,7 @@ describe("Opt-in: Skript, Prüfung, Aufbewahrung, Nachweis", () => {
     const sms = smsText(settings, { ...values, link: "https://app.example/opt-in/abc" });
     expect(sms).toMatch(/^Tanesco Digital GbR: Hallo Max, /); expect(sms).toContain("Müller Solartechnik, Frankfurt"); expect(sms).toContain("https://app.example/opt-in/abc"); expect(sms).toContain("Widerruf jederzeit möglich");
   });
-  it("Regelprüfung der Abschrift: alle sechs Pflichtbestandteile; „Mhm“ oder Verneinung zählen nicht als Ja", () => {
+  it("Regelprüfung der Abschrift: alle zehn Pflichtbestandteile (seit v430); „Mhm“ oder Verneinung zählen nicht als Ja", () => {
     const script = consentScript(settings, values);
     const good = `${script.steps[0].text}\nKunde: Ja.\n${script.steps[1].text}\nKunde: Ja, einverstanden.\n${script.steps[2].text}`;
     const checks = checkConsentText(good, { buyerName: values.buyerName, companyName: settings.companyName });
@@ -41,7 +41,8 @@ describe("Opt-in: Skript, Prüfung, Aufbewahrung, Nachweis", () => {
     // ohne Widerrufshinweis
     const noRevoke = checkConsentText(`${script.steps[0].text}\nKunde: Ja.\n${script.steps[1].text}\nKunde: Ja.`, { buyerName: values.buyerName }); expect(noRevoke.widerruf).toBe(false);
     // leer
-    expect(statusFromChecks(checkConsentText("", { buyerName: null }))).toBe("unvollstaendig"); expect(statusFromChecks(null)).toBe("offen");
+    // leer: nicht prüfbar (seit v430 „offen“ – bis v429 „unvollständig“ mit allem als fehlend)
+    expect(statusFromChecks(checkConsentText("", { buyerName: null }))).toBe("offen"); expect(missingOf(checkConsentText("", { buyerName: null }))).toEqual([]); expect(statusFromChecks(null)).toBe("offen");
   });
   it("Zitierte Stelle: von der Aufnahmefrage bis zum letzten Ja, gekürzt", () => {
     const script = consentScript(settings, values);

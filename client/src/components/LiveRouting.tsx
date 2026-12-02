@@ -38,7 +38,12 @@ export default function LiveRouting({ page }: { page: "Lieferkette" | "Automatis
   const addStop = trpc.leadops.addDeliveryStop.useMutation({ onSuccess: () => { refreshChains(); setStopDraft(null); toast.success("Stop wurde angelegt."); }, onError: (error) => toast.error(error.message) });
   const updateStop = trpc.leadops.updateDeliveryStop.useMutation({ onSuccess: () => { refreshChains(); setStopDraft(null); toast.success("Stop wurde gespeichert."); }, onError: (error) => toast.error(error.message) });
   const createRule = trpc.leadops.createAutomationRule.useMutation({ onSuccess: () => { utils.leadops.listAutomationRules.invalidate(); setRuleDraft(null); toast.success("Automatisierungsregel angelegt."); }, onError: (error) => toast.error(error.message) });
-  const createRuleFromBuilder = trpc.leadops.createAutomationFromBuilder.useMutation({ onSuccess: (result) => { utils.leadops.listAutomationRules.invalidate(); toast.success(`„${result.name}“ wurde pausiert angelegt. Prüfe sie kurz und aktiviere sie dann.`); }, onError: (error) => toast.error(error.message) });
+  // v430: Nach dem Anlegen öffnet sich die Regel direkt zum Prüfen; was der Builder nicht eindeutig zuordnen konnte, steht als Hinweis da
+  const createRuleFromBuilder = trpc.leadops.createAutomationFromBuilder.useMutation({ onSuccess: async (result) => {
+    await utils.leadops.listAutomationRules.invalidate(); const notes = (result as { notes?: string[] }).notes ?? [];
+    if (notes.length) toast.warning(`„${result.name}“ ist pausiert angelegt. Bitte noch prüfen: ${notes.join(" ")}`, { duration: 15000 }); else toast.success(`„${result.name}“ ist pausiert angelegt – mit allem, was du beschrieben hast. Prüfe sie kurz und aktiviere sie dann.`);
+    const created = (await utils.leadops.listAutomationRules.fetch()).find((rule) => rule.id === result.ruleId); if (created) editRule(created);
+  }, onError: (error) => toast.error(error.message) });
   const updateRule = trpc.leadops.updateAutomationRule.useMutation({ onSuccess: () => { utils.leadops.listAutomationRules.invalidate(); setRuleDraft(null); toast.success("Automatisierungsregel gespeichert."); }, onError: (error) => toast.error(error.message) });
   const deleteRule = trpc.leadops.deleteAutomationRule.useMutation({ onSuccess: () => { utils.leadops.listAutomationRules.invalidate(); toast.success("Automatisierungsregel gelöscht."); }, onError: (error) => toast.error(error.message) });
 

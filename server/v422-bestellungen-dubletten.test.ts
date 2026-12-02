@@ -101,7 +101,7 @@ describe("Version 422 – Bestellverteilung: Dublette und Abgelehnt getrennt", (
     expect(board).toContain('{ key: "refused", label: "Abgelehnt", name: "Abgelehnt (PrePing, andere Gründe)"');
     expect(board).toContain('{ label: "Lieferant & Sparte"'); expect(board).not.toContain('{ label: "Kategorie" }');
     expect(board).toContain('<tfoot><tr><th scope="row" colSpan={2}>Gesamt');
-    expect(board).toContain('["Dublette", count(duplicatesOf(row))], ["Abgelehnt", count(refusedOf(row))]');
+    expect(board).toContain('["Dublette", count(duplicatesOf(row)), "duplicates", duplicatesOf(row)], ["Abgelehnt", count(refusedOf(row)), "refused", refusedOf(row)]'); // seit v430 mit der Zahl dahinter (anklickbar)
     const help = read("../shared/help-knowledge.ts");
     expect(help).toContain("Seit Version 422 sind die Absagen getrennt: „Dublette“ – der Käufer kannte den Kontakt schon; „Abgelehnt“ – alle anderen Gründe");
     expect(help).toContain("seit Version 422 bei unbegrenzter Menge der Verlauf der Lieferungen der letzten 14 Tage als Linie"); expect(help).not.toContain("unbegrenzt gestreift");

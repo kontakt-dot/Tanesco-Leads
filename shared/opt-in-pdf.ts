@@ -2,11 +2,12 @@
  * Einwilligungsnachweis als PDF (jsPDF – läuft im Browser und auf dem Server): wer, was, wann, wie (§ 7a UWG, Auslegungshinweise der
  * Bundesnetzagentur), dazu die zitierte Stelle aus dem Gespräch, Prüfung der Pflichtbestandteile, SMS-Bestätigung, Verwendungen,
  * Widerruf, Aufbewahrung und Prüfsumme. Keine Abschrift im Ganzen – nur die Einwilligungsstelle.
+ * v430: Bei der Prüfung steht nur, was fehlt („Fehlt:“ mit den Punkten) – sonst „Alle Pflichtbestandteile gefunden“; ohne Abschrift „Nicht prüfbar“.
  */
 import { jsPDF } from "jspdf";
-import { CHECK_KEYS, CHECK_LABEL, OPT_IN_GRANTEE_LABEL, OPT_IN_KIND_LABEL, OPT_IN_STATUS_LABEL, RETENTION_YEARS, type OptInChecks, type OptInGrantee, type OptInKind, type OptInStatus, type OptInUsage } from "./opt-in";
+import { checkResult, OPT_IN_GRANTEE_LABEL, OPT_IN_KIND_LABEL, OPT_IN_STATUS_LABEL, RETENTION_YEARS, type OptInChecks, type OptInGrantee, type OptInKind, type OptInStatus, type OptInUsage } from "./opt-in";
 
-export type ProofOptIn = { number: string; kind: OptInKind; status: OptInStatus; grantedTo: OptInGrantee; buyerName: string | null; companyName: string | null; consentText: string; channels: string | null; givenAt: Date | string | null; collectedBy: string | null; source: unknown; recordingUrl: string | null; recordingStartSec: number | null; recordingEndSec: number | null; quote: string | null; checks: OptInChecks | null; missing: string[]; warning: string | null; attest: { aufnahme?: boolean; ja?: boolean; note?: string | null; at?: string } | null; smsPhone: string | null; smsSentAt: Date | string | null; confirmedAt: Date | string | null; confirmIp: string | null; revokedAt: Date | string | null; revokeNote: string | null; usages: OptInUsage[]; lastUsedAt: Date | string | null; retainUntil: Date | string | null; hash: string | null; createdAt: Date | string };
+export type ProofOptIn = { number: string; kind: OptInKind; status: OptInStatus; grantedTo: OptInGrantee; buyerName: string | null; companyName: string | null; consentText: string; channels: string | null; givenAt: Date | string | null; collectedBy: string | null; source: unknown; recordingUrl: string | null; recordingStartSec: number | null; recordingEndSec: number | null; quote: string | null; checks: OptInChecks | null; missing: string[]; hasTranscript?: boolean | null; warning: string | null; attest: { aufnahme?: boolean; ja?: boolean; note?: string | null; at?: string } | null; smsPhone: string | null; smsSentAt: Date | string | null; confirmedAt: Date | string | null; confirmIp: string | null; revokedAt: Date | string | null; revokeNote: string | null; usages: OptInUsage[]; lastUsedAt: Date | string | null; retainUntil: Date | string | null; hash: string | null; createdAt: Date | string };
 export type ProofLead = { name: string; publicId: string; phone: string | null; email: string | null; street: string | null; postcode: string | null; city: string | null; category: string | null };
 export type ProofCompany = { name: string; address: string; revokeEmail: string; privacyUrl: string };
 
@@ -75,9 +76,10 @@ export function buildOptInPdf(input: { optIn: ProofOptIn; lead: ProofLead; compa
   if (!forBuyer && optIn.quote) { gap(1); text("Zitierte Stelle:", FONT.small, "bold", [90, 90, 110]); text(`„${optIn.quote}“`, FONT.body, "italic", [40, 40, 60], 3); }
 
   heading("Prüfung der Pflichtbestandteile");
-  const checks = optIn.checks;
-  for (const key of CHECK_KEYS) text(`${checks?.[key] ? "erfüllt" : "fehlt"}:  ${CHECK_LABEL[key]}` /* v398: ✓/✗ kennt die PDF-Schrift nicht */, FONT.body, "normal", checks?.[key] ? [21, 128, 61] : [185, 28, 28], 2);
-  row("Geprüft durch", forBuyer ? (checks?.by ? "das einholende Unternehmen" : "noch nicht geprüft") : checks?.by === "ki" ? "KI-Prüfung der Abschrift" : checks?.by === "regeln" ? "Regelprüfung" : checks?.by === "agent" ? "Bestätigung des Agenten" : "noch nicht geprüft");
+  const checks = optIn.checks; const result = checkResult(optIn); // v430: nur, was fehlt (Zeichen wie Haken und Kreuz kennt die PDF-Schrift nicht – v398)
+  if (result.state === "fehlt") { text("Fehlt:", FONT.body, "bold", [185, 28, 28], 2); for (const item of result.missing) text(`–  ${item}`, FONT.body, "normal", [185, 28, 28], 5); }
+  else text(result.state === "offen" && optIn.kind === "sms" ? "Noch nicht bestätigt – wartet auf den Klick des Kunden." : `${result.text}.`, FONT.body, result.state === "vollstaendig" ? "bold" : "normal", result.state === "vollstaendig" || result.state === "agent" ? [21, 128, 61] : result.state === "nicht_pruefbar" ? [180, 83, 9] : [90, 90, 110], 2);
+  if (result.state !== "nicht_pruefbar") row("Geprüft durch", forBuyer ? (checks?.by ? "das einholende Unternehmen" : "noch nicht geprüft") : result.by ?? "noch nicht geprüft");
   if (!forBuyer && optIn.warning) text(`Hinweis: ${optIn.warning}`, FONT.small, "italic", [180, 83, 9]);
 
   heading("Verwendung und Aufbewahrung");

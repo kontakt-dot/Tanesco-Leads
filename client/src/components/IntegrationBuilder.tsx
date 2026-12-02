@@ -27,7 +27,8 @@ const processLabels: Record<IntegrationBuilderDraft["processes"][number], string
   lead_import: "Leads empfangen", lead_export: "Leads übergeben", status_callback: "Rückmeldungen erhalten", reklamation: "Reklamationen austauschen", bestellstatus: "Auslieferungsstatus austauschen",
 };
 
-export default function IntegrationBuilder({ onCreated }: { onCreated: (integrationId: number | null) => void }) {
+/** `bare` (v430): ohne eigenen Kopf – im Builder-Fenster wie beim Kategorien-Builder steht der Kopf darüber. */
+export default function IntegrationBuilder({ onCreated, bare = false }: { onCreated: (integrationId: number | null) => void; bare?: boolean }) {
   const [documentation, setDocumentation] = useState("");
   const [integrationNameHint, setIntegrationNameHint] = useState("");
   const [endpointHint, setEndpointHint] = useState("");
@@ -53,13 +54,15 @@ export default function IntegrationBuilder({ onCreated }: { onCreated: (integrat
     createIntegration.mutate({ provider: draft.provider, name: draft.integrationName, callbackUrl: draft.endpoint, status: "inaktiv", config: { direction: draft.direction, authMethod: draft.authMethod, processes: draft.processes, fieldMapping: draft.payloadFields, builderCreated: true } });
   };
 
-  return <section className="surface-panel operations-panel mt-4 overflow-hidden">
+  return <section className={bare ? "integration-builder-bare overflow-hidden" : "surface-panel operations-panel mt-4 overflow-hidden"}>
+    {!bare && <>
     <div className="border-b border-violet-400/15 bg-violet-500/[.045] px-5 py-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex gap-3"><div className="grid h-11 w-11 place-items-center rounded-xl border border-violet-400/25 bg-violet-500/10"><Wand2 className="h-5 w-5 text-violet-200" /></div><div><span className="eyebrow">SCHRITT-FÜR-SCHRITT</span><h2 className="mt-1 text-lg text-slate-100">Integration einfach einrichten</h2><p className="mt-1 max-w-3xl text-sm text-slate-400">Du musst keine API verstehen. Gib nur weiter, was du von deinem Partner bekommen hast. Die KI macht daraus einen verständlichen Einrichtungsplan.</p></div></div>
         <Badge variant="outline" className="border-violet-400/25 bg-violet-500/10 text-violet-100"><Sparkles className="mr-1 h-3.5 w-3.5" /> Für Einsteiger</Badge>
       </div>
     </div>
+    </>}
     <div className="grid gap-3 border-b border-white/7 bg-slate-950/15 p-5 md:grid-cols-3">
       <Step number="1" title="Unterlagen besorgen" text="Bitte deinen Partner um eine API-Dokumentation, einen Beispiel-Link oder eine Liste der Datenfelder." />
       <Step number="2" title="Hier einfügen" text="Kopiere den Text hinein oder lies eine Textdatei ein. Geheime Schlüssel bitte niemals einfügen." />

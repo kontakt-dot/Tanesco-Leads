@@ -12,7 +12,7 @@ import { createHash } from "node:crypto";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { callQaConfigs, callRecords, deliveryChains, deliveryStops, dialerCalls, emailSuppressions, leadCategories, leads, optIns, pipelineEvents, rawBatches, rawContacts, tenants, users, type OptInRow } from "../drizzle/schema";
-import { allChecked, canonicalOptIn, checkConsentText, consentQuote, consentScript, countYes, DEFAULT_OPT_IN_SETTINGS, EMPTY_CHECKS, missingOf, newOptInNumber, normalizeOptInSettings, retainUntil, smsText, statusFromChecks, type OptInChecks, type OptInGrantee, type OptInKind, type OptInSettings, type OptInStatus, type OptInUsage, type ScriptValues } from "../shared/opt-in";
+import { allChecked, canonicalOptIn, checkConsentText, checkResult, consentQuote, consentScript, countYes, DEFAULT_OPT_IN_SETTINGS, EMPTY_CHECKS, FULL_CHECKS, missingOf, newOptInNumber, normalizeOptInSettings, retainUntil, smsText, statusFromChecks, type ConsentExpect, type OptInChecks, type OptInGrantee, type OptInKind, type OptInSettings, type OptInStatus, type OptInUsage, type ScriptValues } from "../shared/opt-in";
 import { logActivity } from "./activity";
 import type { Db } from "./lead-pipeline";
 
@@ -54,10 +54,10 @@ async function reseal(db: Db, id: number) { const row = (await db.select().from(
 export const optInProofUrl = (appUrl: string, token: string) => `${appUrl.replace(/\/+$/, "")}/api/opt-in/nachweis/${token}.pdf`;
 export const optInConfirmUrl = (appUrl: string, token: string) => `${appUrl.replace(/\/+$/, "")}/opt-in/${token}`;
 
-/** Ansicht für die Oberfläche/API – ohne Abschrift, mit Fehlendem und Verwendungen. */
+/** Ansicht für die Oberfläche/API – ohne Abschrift, mit Fehlendem und Verwendungen. `missing` (v430): nur, was wirklich fehlt (checkResult) – ohne Abschrift nichts. */
 export function optInView(row: OptInRow, appUrl?: string | null) {
-  const checks = (row.checks as OptInChecks | null) ?? null;
-  return { id: row.id, number: row.number, leadId: row.leadId, kind: row.kind as OptInKind, status: row.status as OptInStatus, grantedTo: row.grantedTo as OptInGrantee, buyerUserId: row.buyerUserId, buyerName: row.buyerName, companyName: row.companyName, consentText: row.consentText, channels: row.channels, givenAt: row.givenAt, collectedBy: row.collectedBy, source: row.source, callRecordId: row.callRecordId, dialerCallId: row.dialerCallId, recordingUrl: row.recordingUrl, recordingStartSec: row.recordingStartSec, recordingEndSec: row.recordingEndSec, hasTranscript: Boolean(row.transcript), quote: row.quote, checks, missing: (row.missing as string[] | null) ?? missingOf(checks), warning: row.warning, attest: row.attest as { aufnahme?: boolean; ja?: boolean; note?: string | null } | null, smsPhone: row.smsPhone, smsSentAt: row.smsSentAt, confirmedAt: row.confirmedAt, confirmIp: row.confirmIp, revokedAt: row.revokedAt, revokeNote: row.revokeNote, usages: usagesOf(row), lastUsedAt: row.lastUsedAt, retainUntil: row.retainUntil, hash: row.hash, proofUrl: row.proofToken && appUrl ? optInProofUrl(appUrl, row.proofToken) : null, createdAt: row.createdAt };
+  const checks = (row.checks as OptInChecks | null) ?? null; const missing = checkResult({ kind: row.kind, checks, missing: row.missing as string[] | null, source: row.source, hasTranscript: Boolean(row.transcript) }).missing;
+  return { id: row.id, number: row.number, leadId: row.leadId, kind: row.kind as OptInKind, status: row.status as OptInStatus, grantedTo: row.grantedTo as OptInGrantee, buyerUserId: row.buyerUserId, buyerName: row.buyerName, companyName: row.companyName, consentText: row.consentText, channels: row.channels, givenAt: row.givenAt, collectedBy: row.collectedBy, source: row.source, callRecordId: row.callRecordId, dialerCallId: row.dialerCallId, recordingUrl: row.recordingUrl, recordingStartSec: row.recordingStartSec, recordingEndSec: row.recordingEndSec, hasTranscript: Boolean(row.transcript), quote: row.quote, checks, missing, warning: row.warning, attest: row.attest as { aufnahme?: boolean; ja?: boolean; note?: string | null } | null, smsPhone: row.smsPhone, smsSentAt: row.smsSentAt, confirmedAt: row.confirmedAt, confirmIp: row.confirmIp, revokedAt: row.revokedAt, revokeNote: row.revokeNote, usages: usagesOf(row), lastUsedAt: row.lastUsedAt, retainUntil: row.retainUntil, hash: row.hash, proofUrl: row.proofToken && appUrl ? optInProofUrl(appUrl, row.proofToken) : null, createdAt: row.createdAt };
 }
 export type OptInView = ReturnType<typeof optInView>;
 export async function listOptIns(db: Db, tenantId: number, leadRef: { leadId?: number | null; publicId?: string | null }, appUrl?: string | null) {
@@ -157,7 +157,9 @@ export async function createFormOptIn(db: Db, tenantId: number, leadId: number, 
   const legal = (input.legalText ?? "").trim();
   const consentText = legal || (checked.length ? `Häkchen im Formular „${input.formName ?? input.formId ?? "Lead-Formular"}“ gesetzt: ${checked.map((item) => item.key).join(", ")}` : `Anfrage über das Formular „${input.formName ?? input.formId ?? "Lead-Formular"}“ gestellt (kein eigener Einwilligungstext übermittelt).`);
   const complete = Boolean(legal) || checked.length > 0;
-  const checks: OptInChecks = { aufnahme: true, firma: Boolean(settings.companyName) || /tanesco|firma|gmbh|gbr|ug\b/i.test(consentText), zweck: /anfrage|kontakt|angebot/i.test(consentText) || complete, kanaele: /telefon|anruf|e-?mail|whatsapp/i.test(consentText) || checked.length > 0, widerruf: /widerruf|jederzeit/i.test(consentText) || complete, ja: complete, by: "regeln" };
+  // v430: Datum/Uhrzeit (Zeitpunkt der Plattform), Name (Kontaktdaten des Formulars) und Leistung (das Formular ist die Anfrage) hält der Datensatz fest;
+  // „Zustimmung zur Aufnahme“ und „Fachbetrieb genannt“ gibt es beim Formular nicht (Einwilligung für unseren eigenen Anruf) – also nicht geprüft statt „fehlt“
+  const checks: OptInChecks = { datum: true, name: true, anrufer: Boolean(settings.companyName) || /tanesco|firma|gmbh|gbr|ug\b/i.test(consentText), leistung: true, zweck: /anfrage|kontakt|angebot/i.test(consentText) || complete, kanaele: /telefon|anruf|e-?mail|whatsapp/i.test(consentText) || checked.length > 0, widerruf: /widerruf|jederzeit/i.test(consentText) || complete, ja: complete, by: "regeln" };
   const givenAt = input.createdTime ? new Date(input.createdTime) : new Date();
   const number = await nextNumber(db, tenantId);
   const inserted = await db.insert(optIns).values({ tenantId, leadId: lead.id, number, kind: "formular", status: complete ? (allChecked(checks) ? "gueltig" : "unvollstaendig") : "unvollstaendig", grantedTo: "eigen", companyName: settings.companyName || null, consentText, channels: settings.channels, givenAt, collectedBy: input.platform ?? "Meta Lead Ads", source: { via: "formular", platform: input.platform ?? "facebook", formId: input.formId ?? null, formName: input.formName ?? null, leadgenId: input.leadgenId ?? null, responses, privacyUrl: input.privacyUrl ?? null }, checks, missing: complete ? missingOf(checks) : ["Einwilligungstext oder Häkchen im Formular"], proofToken: nanoid(32), usages: [] });
@@ -188,7 +190,7 @@ export async function startVoiceOptIn(db: Db, tenantId: number, userId: number, 
     void tel;
   }
   const number = await nextNumber(db, tenantId);
-  const inserted = await db.insert(optIns).values({ tenantId, leadId: lead.id, number, kind: "sprache", status: "offen", grantedTo: "kaeufer", buyerUserId: input.buyerUserId ?? null, buyerName, companyName: settings.companyName, consentText: script.fullText, channels: settings.channels, givenAt: now, collectedBy: agent, collectedByUserId: userId, source: { via: "dialer", dialerCallId: call?.id ?? null, recording }, dialerCallId: call?.id ?? null, recordingStartSec: recording.startSec, checks: EMPTY_CHECKS, missing: missingOf(EMPTY_CHECKS), proofToken: nanoid(32), usages: [] });
+  const inserted = await db.insert(optIns).values({ tenantId, leadId: lead.id, number, kind: "sprache", status: "offen", grantedTo: "kaeufer", buyerUserId: input.buyerUserId ?? null, buyerName, companyName: settings.companyName, consentText: script.fullText, channels: settings.channels, givenAt: now, collectedBy: agent, collectedByUserId: userId, source: { via: "dialer", dialerCallId: call?.id ?? null, recording }, dialerCallId: call?.id ?? null, recordingStartSec: recording.startSec, checks: EMPTY_CHECKS, missing: [], proofToken: nanoid(32), usages: [] });
   const id = Number(inserted[0]?.insertId) || 0;
   return { id, number, script, recording: { active: Boolean(recording.sid), own: recording.own, note: recording.note }, buyerName, lead: { publicId: lead.publicId, created: !target.lead } };
 }
@@ -203,9 +205,10 @@ export async function finishVoiceOptIn(db: Db, tenantId: number, userId: number,
     if (call && source.recording?.own && call.providerCallSid && !/^(session|pending):/.test(call.providerCallSid)) { try { const { providerFor } = await import("./dialer"); const { provider } = await providerFor(db, tenantId); if (provider.name !== "simulation" && provider.stopRecording) await provider.stopRecording(call.providerCallSid); } catch (error) { console.error("[Opt-in] Aufzeichnung nicht gestoppt:", error instanceof Error ? error.message : error); } }
   }
   if (input.cancel) { await db.update(optIns).set({ status: "abgelehnt", attest: { aufnahme: input.attest.aufnahme, ja: false, note: input.note ?? "abgebrochen" }, recordingEndSec: endSec, warning: "Abgebrochen – keine Einwilligung." }).where(eq(optIns.id, row.id)); await reseal(db, row.id); return { id: row.id, status: "abgelehnt" as OptInStatus }; }
-  // Bestätigung des Agenten: beide Ja gehört → vorläufig gültig (Regeln/KI prüfen die Abschrift, sobald sie da ist)
+  // Bestätigung des Agenten: beide Ja gehört → vorläufig gültig (Regeln/KI prüfen die Abschrift, sobald sie da ist). v430: Der Agent bestätigt nur
+  // „Aufnahme“ und „Ja“ – die übrigen Punkte bleiben ungeprüft (bis v429 standen sie bei einem fehlenden Ja alle als „fehlt“ da)
   const attested = input.attest.aufnahme && input.attest.ja;
-  const checks: OptInChecks = attested ? { aufnahme: true, firma: true, zweck: true, kanaele: true, widerruf: true, ja: true, by: "agent" } : { ...EMPTY_CHECKS, aufnahme: input.attest.aufnahme, ja: input.attest.ja, by: "agent" };
+  const checks: OptInChecks = { aufnahme: input.attest.aufnahme, ja: input.attest.ja, by: "agent" };
   const status: OptInStatus = attested ? "gueltig" : "unvollstaendig";
   await db.update(optIns).set({ status, attest: { aufnahme: input.attest.aufnahme, ja: input.attest.ja, note: input.note?.trim().slice(0, 400) || null, at: now.toISOString(), byUserId: userId }, checks, missing: attested ? [] : missingOf(checks), recordingEndSec: endSec, warning: attested ? (source.recording?.sid ? "Abschrift noch nicht geprüft – kommt nach dem Auflegen." : "Ohne Aufnahme – nur Bestätigung des Agenten. Bitte zusätzlich per SMS bestätigen lassen.") : null }).where(eq(optIns.id, row.id));
   await reseal(db, row.id);
@@ -215,21 +218,26 @@ export async function finishVoiceOptIn(db: Db, tenantId: number, userId: number,
 }
 
 /* ---------------------------------------------------------------- Prüfung einer Abschrift (Regeln, mit KI wenn möglich) */
-async function checkWithAi(transcript: string, expect: { buyerName: string | null; companyName: string | null }): Promise<{ checks: OptInChecks; quote: string | null } | null> {
+async function checkWithAi(transcript: string, expect: ConsentExpect): Promise<{ checks: OptInChecks; quote: string | null } | null> {
   if (!process.env.ANTHROPIC_API_KEY) return null;
   try {
     const { invokeLLM } = await import("./_core/llm");
-    const system = `Du prüfst die Abschrift eines Telefonats auf eine wirksame Werbeeinwilligung nach deutschem Recht (§ 7 Abs. 2 Nr. 1, § 7a UWG). Antworte NUR mit JSON: {"aufnahme":bool,"firma":bool,"zweck":bool,"kanaele":bool,"widerruf":bool,"ja":bool,"quote":string}. Bedeutung: aufnahme = der Kunde hat der Aufzeichnung zugestimmt; firma = der Fachbetrieb ${expect.buyerName ? `„${expect.buyerName}“` : "(oder ein Fachbetrieb als Ersatzformulierung)"} wurde als Empfänger genannt; zweck = Weitergabe der Daten zur Anfrage genannt; kanaele = telefonische und E-Mail-Kontaktaufnahme genannt; widerruf = Hinweis auf jederzeitigen Widerruf; ja = der KUNDE hat eindeutig und ausdrücklich zugestimmt (ein klares Ja/einverstanden, kein Mhm, keine Verneinung). quote = die Textstelle (max. 600 Zeichen) von der Frage bis zum Ja des Kunden. Erfinde nichts.`;
+    const system = `Du prüfst die Abschrift eines Telefonats auf eine wirksame Werbeeinwilligung nach deutschem Recht (§ 7 Abs. 2 Nr. 1, § 7a UWG). Antworte NUR mit JSON: {"aufnahme":bool,"datum":bool,"name":bool,"anrufer":bool,"leistung":bool,"firma":bool,"zweck":bool,"kanaele":bool,"widerruf":bool,"ja":bool,"quote":string}. Bedeutung: aufnahme = der Kunde hat der Aufzeichnung zugestimmt; datum = Datum und Uhrzeit wurden im Einwilligungsabschnitt genannt; name = der Name des Kunden${expect.customerName ? ` („${expect.customerName}“)` : ""} wurde genannt oder abgefragt; anrufer = unsere Firma${expect.companyName ? ` „${expect.companyName}“` : ""} wurde als Anrufer bzw. Weitergebende genannt; leistung = die Leistung bzw. das Thema der Anfrage${expect.category ? ` („${expect.category}“)` : ""} wurde genannt; firma = der Fachbetrieb ${expect.buyerName ? `„${expect.buyerName}“` : "(oder ein Fachbetrieb als Ersatzformulierung)"} wurde als Empfänger genannt; zweck = Weitergabe der Daten zur Anfrage genannt; kanaele = telefonische und E-Mail-Kontaktaufnahme genannt; widerruf = Hinweis auf jederzeitigen Widerruf; ja = der KUNDE hat eindeutig und ausdrücklich zugestimmt (ein klares Ja/einverstanden, kein Mhm, keine Verneinung). quote = die Textstelle (max. 600 Zeichen) von der Frage bis zum Ja des Kunden. Erfinde nichts.`;
     const response = await invokeLLM({ maxTokens: 500, temperature: 0, messages: [{ role: "system", content: system }, { role: "user", content: `Abschrift:\n${transcript.slice(0, 12000)}` }] });
     const text = String(response.choices[0]?.message.content ?? "").trim(); const json = text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1); const parsed = JSON.parse(json) as Record<string, unknown>;
     const bool = (key: string) => parsed[key] === true;
-    return { checks: { aufnahme: bool("aufnahme"), firma: bool("firma"), zweck: bool("zweck"), kanaele: bool("kanaele"), widerruf: bool("widerruf"), ja: bool("ja"), by: "ki" }, quote: typeof parsed.quote === "string" && parsed.quote.trim() ? parsed.quote.trim().slice(0, 900) : null };
+    return { checks: { aufnahme: bool("aufnahme"), datum: bool("datum"), name: bool("name"), anrufer: bool("anrufer"), leistung: bool("leistung"), firma: bool("firma"), zweck: bool("zweck"), kanaele: bool("kanaele"), widerruf: bool("widerruf"), ja: bool("ja"), by: "ki" }, quote: typeof parsed.quote === "string" && parsed.quote.trim() ? parsed.quote.trim().slice(0, 900) : null };
   } catch (error) { console.error("[Opt-in] KI-Prüfung fehlgeschlagen:", error instanceof Error ? error.message : error); return null; }
 }
-export async function checkTranscript(transcript: string, expect: { buyerName: string | null; companyName: string | null }) {
+export async function checkTranscript(transcript: string, expect: ConsentExpect) {
   const ai = await checkWithAi(transcript, expect);
   const rules = checkConsentText(transcript, expect);
   return { checks: ai?.checks ?? rules, quote: ai?.quote ?? consentQuote(transcript), rules };
+}
+/** v430: Was in der Aufnahme zu hören sein muss – Fachbetrieb und Firma aus dem Opt-in, Name und Leistung (Lead-Kategorie) vom Lead. */
+async function expectFor(db: Db, row: Pick<OptInRow, "leadId" | "buyerName" | "companyName">): Promise<ConsentExpect> {
+  const lead = (await db.select().from(leads).where(eq(leads.id, row.leadId)).limit(1))[0];
+  return { buyerName: row.buyerName, companyName: row.companyName, customerName: lead ? nameOf(lead) : null, category: lead ? await categoryName(db, lead.categoryId) : null };
 }
 /** Abschrift zu einem Voice-Opt-in ist da (nach dem Auflegen): prüfen, Stelle zitieren, Status setzen – eine Bestätigung des Agenten wird nicht stillschweigend überschrieben, sondern mit Warnung versehen. */
 export async function evaluateOptInsForDialerCall(db: Db, tenantId: number, dialerCallId: number, callRecordId: number | null, transcript: string | null, recordingUrl: string | null) {
@@ -239,12 +247,12 @@ export async function evaluateOptInsForDialerCall(db: Db, tenantId: number, dial
     if (row.status === "abgelehnt" || row.status === "widerrufen") continue;
     const patch: Partial<typeof optIns.$inferInsert> = { callRecordId: callRecordId ?? row.callRecordId, recordingUrl: recordingUrl ?? row.recordingUrl };
     if (transcript && transcript.trim()) {
-      const { checks, quote } = await checkTranscript(transcript, { buyerName: row.buyerName, companyName: row.companyName });
+      const { checks, quote } = await checkTranscript(transcript, await expectFor(db, row));
       const attested = (row.attest as { aufnahme?: boolean; ja?: boolean } | null)?.aufnahme && (row.attest as { ja?: boolean } | null)?.ja;
       const ok = allChecked(checks); const missing = missingOf(checks);
       patch.transcript = transcript.slice(0, 60000); patch.quote = quote; patch.checks = checks; patch.missing = missing;
       if (ok) { patch.status = "gueltig"; patch.warning = null; }
-      else if (attested) { patch.status = "gueltig"; patch.warning = `Prüfung der Abschrift: ${missing.join(", ")} nicht gefunden – bitte anhören.`; }
+      else if (attested) { patch.status = "gueltig"; patch.warning = "Der Agent hat beide „Ja“ bestätigt – die Abschrift bitte anhören."; } // v430: was fehlt, steht in „Fehlt: …“ (bis v429 im Hinweis)
       else { patch.status = "unvollstaendig"; patch.warning = null; }
       evaluated += 1;
     } else if (row.warning?.startsWith("Abschrift noch nicht")) patch.warning = recordingUrl ? "Aufnahme vorhanden, keine Abschrift (kein Transkriptionsdienst) – Bestätigung des Agenten gilt." : row.warning;
@@ -260,13 +268,14 @@ export async function optInFromCallRecord(db: Db, tenantId: number, callRecordId
   const lead = await leadFor(db, tenantId, { leadId: call.leadId }); const settings = await optInSettingsFor(db, tenantId);
   const transcript = (call.transcript ?? "").trim();
   const suggestions = await suggestedBuyersFor(db, tenantId, lead); const named = suggestions.find((item) => transcript && checkConsentText(transcript, { buyerName: item.buyerName }).firma) ?? null;
-  const { checks, quote } = transcript ? await checkTranscript(transcript, { buyerName: named?.buyerName ?? null, companyName: settings.companyName }) : { checks: { ...EMPTY_CHECKS, by: "regeln" as const }, quote: null };
+  // v430: ohne Abschrift ist nichts prüfbar → Status „offen“, nichts „fehlt“ (bis v429: „unvollständig“ mit allen Punkten als fehlend)
+  const { checks, quote } = transcript ? await checkTranscript(transcript, { buyerName: named?.buyerName ?? null, companyName: settings.companyName, customerName: nameOf(lead), category: await categoryName(db, lead.categoryId) }) : { checks: { ...EMPTY_CHECKS }, quote: null };
   const script = consentScript(settings, await scriptValuesFor(db, lead, named?.buyerName ?? null, call.startedAt ?? new Date()));
   const status = statusFromChecks(checks);
   const number = await nextNumber(db, tenantId);
-  const inserted = await db.insert(optIns).values({ tenantId, leadId: lead.id, number, kind: "sprache", status, grantedTo: "kaeufer", buyerUserId: named?.buyerUserId ?? null, buyerName: named?.buyerName ?? null, companyName: settings.companyName || null, consentText: quote ?? script.fullText, channels: settings.channels, givenAt: call.startedAt ?? new Date(), collectedBy: call.agentName, source: { via: "gespraech", provider: call.provider, externalCallId: call.externalCallId, campaign: call.campaign, wholeRecording: true }, callRecordId: call.id, recordingUrl: call.recordingUrl, transcript: transcript ? transcript.slice(0, 60000) : null, quote, checks, missing: missingOf(checks), warning: transcript ? (status === "gueltig" ? null : "Aus der Gesamtaufnahme abgeleitet – bitte die Stelle anhören oder per SMS bestätigen lassen.") : "Keine Abschrift – kein Opt-in aus dem Gespräch ableitbar. Bitte per SMS bestätigen lassen.", proofToken: nanoid(32), usages: [] });
+  const inserted = await db.insert(optIns).values({ tenantId, leadId: lead.id, number, kind: "sprache", status, grantedTo: "kaeufer", buyerUserId: named?.buyerUserId ?? null, buyerName: named?.buyerName ?? null, companyName: settings.companyName || null, consentText: quote ?? script.fullText, channels: settings.channels, givenAt: call.startedAt ?? new Date(), collectedBy: call.agentName, source: { via: "gespraech", provider: call.provider, externalCallId: call.externalCallId, campaign: call.campaign, wholeRecording: true }, callRecordId: call.id, recordingUrl: call.recordingUrl, transcript: transcript ? transcript.slice(0, 60000) : null, quote, checks, missing: missingOf(checks), warning: transcript ? (status === "gueltig" ? null : "Aus der Gesamtaufnahme abgeleitet – bitte die Stelle anhören oder per SMS bestätigen lassen.") : "Bitte die Aufnahme anhören oder per SMS bestätigen lassen.", proofToken: nanoid(32), usages: [] });
   const id = Number(inserted[0]?.insertId) || 0; await reseal(db, id);
-  await logActivity(db, tenantId, { kind: "opt_in", title: `Opt-in ${number} aus Gespräch: ${status === "gueltig" ? "gültig" : "unvollständig"}`, detail: missingOf(checks).length ? `Fehlt: ${missingOf(checks).join(", ")}` : null, leadId: lead.id, actorUserId, refType: "lead", refId: lead.id });
+  await logActivity(db, tenantId, { kind: "opt_in", title: `Opt-in ${number} aus Gespräch: ${status === "gueltig" ? "gültig" : transcript ? "unvollständig" : "nicht prüfbar (keine Abschrift)"}`, detail: missingOf(checks).length ? `Fehlt: ${missingOf(checks).join(", ")}` : null, leadId: lead.id, actorUserId, refType: "lead", refId: lead.id });
   return { id, number, status, created: true };
 }
 
@@ -297,7 +306,7 @@ export async function confirmOptIn(db: Db, token: string, meta: { ip?: string | 
   const found = await optInByToken(db, token); if (!found) throw new Error("Dieser Link ist nicht (mehr) gültig.");
   const row = found.row; if (row.status === "widerrufen") throw new Error("Diese Einwilligung wurde widerrufen.");
   if (row.confirmedAt) return { number: row.number, buyerName: row.buyerName, already: true };
-  const checks: OptInChecks = { aufnahme: true, firma: true, zweck: true, kanaele: true, widerruf: true, ja: true, by: "regeln" };
+  const checks: OptInChecks = FULL_CHECKS("regeln"); // SMS-Text nennt Firma, Fachbetrieb, Kunde, Anfrage, Kanäle und Widerruf; Datum und Uhrzeit = Zeitpunkt des Klicks
   const now = new Date();
   await db.update(optIns).set({ status: "gueltig", givenAt: now, confirmedAt: now, confirmIp: meta.ip?.slice(0, 64) ?? null, confirmUserAgent: meta.userAgent?.slice(0, 300) ?? null, checks, missing: [], warning: null }).where(eq(optIns.id, row.id));
   await reseal(db, row.id);

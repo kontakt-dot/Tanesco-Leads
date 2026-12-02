@@ -125,13 +125,13 @@ describe("Version 409 – Graphen statt Balken", () => {
     expect([0, 3, 7, 10, 12, 46, 100].map((max) => graphScale(max))).toEqual([{ top: 1, step: 1 }, { top: 3, step: 1 }, { top: 8, step: 2 }, { top: 12, step: 3 }, { top: 15, step: 5 }, { top: 60, step: 20 }, { top: 100, step: 25 }]);
   });
 
-  it("Stundenverlauf und „Ausgelieferte Leads“ zeichnen Graphen – die Balken sind weg; im hellen Design ohne Fläche", () => {
+  it("Stundenverlauf und „Ausgelieferte Leads“ zeichnen Graphen – die Balken sind weg; die Fläche unter der Linie seit v430 auch im hellen Design", () => {
     const dashboard = read("../client/src/components/LiveDashboard.tsx");
     expect(dashboard).toContain('<LineGraph className="hourly-graph mt-5" label="Stündliche Auslieferungsereignisse" mainName="geliefert" secondName="vorab abgelehnt"');
     expect(dashboard).toContain('<Sparkline values={hours} className="db-spark" title="Verteilung über den Tag (0–23 Uhr)" />');
     expect(dashboard).not.toContain("hourly-col"); expect(dashboard).not.toContain("hourly-stack");
     const css = read("../client/src/bausteine.css"); const block = css.slice(css.indexOf("Version 409"));
-    expect(block).toContain("html:not(.dark) .lg-area{display:none}");
+    expect(block).not.toContain(".lg-area{display:none}"); expect(block).toContain("html:not(.dark) .lg-area-top{stop-opacity:.2}"); // v430: „Schatten nach unten“ auch im hellen Design
     expect(block).toContain(".lg-line{fill:none;stroke:var(--lt-accent);stroke-width:2.5;");
     expect(block).not.toMatch(/pink|rosa|#ec4899|#f9a8d4|var\(--lt-chip\)/i); // keine rosa und keine grauen Flächen
   });

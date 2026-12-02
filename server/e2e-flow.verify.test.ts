@@ -49,6 +49,7 @@ vi.mock("./_core/llm", () => ({
     const stubState = globalThis as { __agentAnswer?: string; __answers?: Record<string, string>; __criteriaPlan?: string[]; __llmLog?: string[] };
     stubState.__llmLog?.push(params.outputSchema?.name ?? "");
     if (params.outputSchema?.name === "agentenname") return reply({ agentName: stubState.__agentAnswer ?? "" }); // Nachfrage „Wie heißt der anrufende Mitarbeiter?“
+    if (params.outputSchema?.name === "automation_builder_draft") { const builder = globalThis as { __builderDraft?: unknown; __builderPrompt?: string }; builder.__builderPrompt = String(params.messages.find((message) => message.role === "user")?.content ?? ""); return reply(builder.__builderDraft ?? {}); } // v430: Entwurf des Automatisierungsbuilders
     if (params.outputSchema?.name === "lead_aus_gespraech") { // Felder der Lead-Kategorie und fehlende Kontaktangaben aus dem Gespräch: globalThis.__leadFields = { feld_<schlüssel>: "…", kontakt_email: "…" }; "kaputt" = KI nicht erreichbar
       const plan = (globalThis as { __leadFields?: Record<string, string> | "kaputt" }).__leadFields; if (plan === "kaputt") throw new Error("Die KI-Anfrage ist fehlgeschlagen (HTTP 529): overloaded");
       (globalThis as { __leadFieldsAsked?: string[] }).__leadFieldsAsked = Object.keys(params.outputSchema.schema?.properties ?? {});
@@ -5436,7 +5437,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect(voice.status).toBe("gueltig"); expect(voice.checks?.by).toBe("regeln"); expect(voice.missing).toEqual([]); expect(voice.warning).toBeNull(); expect(voice.quote).toContain("Ja, einverstanden"); expect(voice.recordingUrl).toBe("https://rec.e2e.example/optin-1.mp3"); expect(voice.hasTranscript).toBe(true); expect(typeof voice.recordingEndSec).toBe("number");
     // Abschrift ohne das zweite Ja: der Agent hatte bestätigt → bleibt gültig, aber mit Warnung
     await optInModule.evaluateOptInsForDialerCall(db, tenantId, dialerCallId, null, `${withCall.script.steps[0].text}\nKunde: Ja.\n${withCall.script.steps[1].text}\nKunde: Mhm.\n${withCall.script.steps[2].text}`, null);
-    const warned = (await owner.leadops.listOptIns({ publicId: petra.publicId })).find((row) => row.id === withCall.id)!; expect(warned.status).toBe("gueltig"); expect(warned.warning).toMatch(/Eindeutiges „Ja“ nicht gefunden/);
+    const warned = (await owner.leadops.listOptIns({ publicId: petra.publicId })).find((row) => row.id === withCall.id)!; expect(warned.status).toBe("gueltig"); expect(warned.warning).toMatch(/Agent hat beide „Ja“ bestätigt/); expect(warned.missing).toEqual(["Eindeutiges „Ja“"]); // v430: was fehlt, steht in „Fehlt“, nicht im Hinweis
     // 3) Externer Dialer: Freigabe eines bewerteten Gesprächs legt den Opt-in aus der Gesamtaufnahme an (Stelle zitiert); Gesprächsliste zeigt ihn
     const qaScript = (await owner.leadops.optInScript({ publicId: olaf.publicId, buyerName: null })).script;
     const qaTranscript = `Agent: Guten Tag Herr Optin, hier Tanesco Digital. Sie hatten eine Anfrage zu Photovoltaik gestellt … (Qualifizierung) …\n${qaScript.steps[0].text}\nKunde: Ja.\n${qaScript.steps[1].text}\nKunde: Ja, einverstanden.\n${qaScript.steps[2].text}`;
@@ -5444,7 +5445,10 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     await owner.leadops.reviewCall({ callId: qaCallId, decision: "freigegeben" });
     list = await owner.leadops.listOptIns({ publicId: olaf.publicId }); const fromQa = list.find((row) => row.callRecordId === qaCallId);
     expect(fromQa).toBeUndefined(); // Olaf hatte schon ein gültiges Opt-in für den Fachbetrieb → kein zweites aus dem Gespräch
-    const qaCall2 = Number((await db.insert(callRecords).values({ tenantId, provider: "ondialer", externalCallId: "optin-qa-e2e-2", leadId: petra.id, phone: petra.phone, agentName: "Francesco", campaign: "PV Q4", startedAt: new Date(Date.now() - 1_800_000), durationSeconds: 200, recordingUrl: "https://rec.e2e.example/qa-2.mp3", consent: true, consentSource: "Ansage", transcript: qaTranscript, status: "bewertet", score: 75, verdict: "verkaufbar", decision: "offen" }))[0]?.insertId);
+    // v430: Die Abschrift muss den Namen der Kundin nennen (Bundesnetzagentur: Beteiligte „genannt bzw. abgefragt“) – darum Petras eigenes Skript
+    const petraScript = (await owner.leadops.optInScript({ publicId: petra.publicId, buyerName: null })).script;
+    const petraTranscript = `Agent: Guten Tag Frau Pflicht, hier Tanesco Digital. Sie hatten eine Anfrage zu Photovoltaik gestellt … (Qualifizierung) …\n${petraScript.steps[0].text}\nKunde: Ja.\n${petraScript.steps[1].text}\nKunde: Ja, einverstanden.\n${petraScript.steps[2].text}`;
+    const qaCall2 = Number((await db.insert(callRecords).values({ tenantId, provider: "ondialer", externalCallId: "optin-qa-e2e-2", leadId: petra.id, phone: petra.phone, agentName: "Francesco", campaign: "PV Q4", startedAt: new Date(Date.now() - 1_800_000), durationSeconds: 200, recordingUrl: "https://rec.e2e.example/qa-2.mp3", consent: true, consentSource: "Ansage", transcript: petraTranscript, status: "bewertet", score: 75, verdict: "verkaufbar", decision: "offen" }))[0]?.insertId);
     await owner.leadops.revokeOptIn({ optInId: withCall.id, note: "Test: Platz machen" }); // Petra ohne gültiges Opt-in → Freigabe legt eines aus dem Gespräch an
     await owner.leadops.reviewCall({ callId: qaCall2, decision: "freigegeben" });
     petraList = await owner.leadops.listOptIns({ publicId: petra.publicId }); const derived = petraList.find((row) => row.callRecordId === qaCall2)!;
@@ -8976,5 +8980,59 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect(await ruleOf(withoutOrder)).toMatchObject({ actionType: "lead_lieferkette_zuordnen", actionConfig: { chainId: String(looseChainId) } });
     expect(await convertChainRules(db)).toMatchObject({ converted: 0 }); // läuft einmal – danach gibt es nichts mehr umzustellen
     await db.delete(rulesTable).where(inArray(rulesTable.id, [withOrder, withoutOrder])); await db.delete(chainsTable).where(inArray(chainsTable.id, [looseChainId, orderChainId]));
+  }, 90000);
+
+  it("v430. Builder trägt Auslieferung und Sonst-Zweig ein („über 140 kg an Aroundhome, sonst an Wattfox“) und die Regel greift; Leads hinter den Zahlen der Auslieferungsverteilung; Opt-in ohne Abschrift „nicht prüfbar“ statt alles „fehlt“", async () => {
+    const schema = await import("../drizzle/schema"); const { automationRules: rulesTable, categoryFields: fieldsTable, leadDeliveries: deliveriesTable, optIns: optInsTable, callRecords: callsTable } = schema; const tenantId = S.tenantId as number;
+    const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase(); const builder = globalThis as { __builderDraft?: unknown; __builderPrompt?: string };
+    // (a) Automatisierungsbuilder: Kategorie mit Fachfeld „Gewicht (kg)“, zwei offene Auslieferungen – der Builder sieht beide und das Feld, trägt beide Auslieferungen ein
+    await owner.leadops.createCategory({ shortcode: `TL${tag}`, name: `V430 Treppenlift ${stamp}`, defaultLeadPrice: "30.00" }); const lift = (await owner.leadops.listCategories()).find((row) => row.shortcode === `TL${tag}`)!;
+    await db.insert(fieldsTable).values({ tenantId, categoryId: lift.id, label: "Gewicht (kg)", fieldKey: "gewicht_kg", fieldType: "zahl", required: false, visible: true, sortOrder: 1 } as never);
+    const around = await owner.leadops.createOrder({ name: `Aroundhome V430 ${stamp}`, buyerName: `Aroundhome V430 ${stamp} GmbH`, categoryId: lift.id, quantity: null, unitPrice: 30, status: "aktiv" });
+    const watt = await owner.leadops.createOrder({ name: `Wattfox V430 ${stamp}`, buyerName: `Wattfox V430 ${stamp} GmbH`, categoryId: lift.id, quantity: null, unitPrice: 30, status: "aktiv" });
+    builder.__builderDraft = { name: "Schwere Leads an Aroundhome", triggerType: "lead_erstellt", actionType: "lead_bestellung_zuordnen", actionConfig: { orderId: String(around.orderId) }, falseActionType: "lead_bestellung_zuordnen", falseActionConfig: { orderId: watt.orderNumber }, conditionMode: "alle", conditions: [{ field: "Gewicht (kg)", operator: "größer_als", value: 140 }], summary: "Über 140 kg an Aroundhome, sonst an Wattfox." };
+    const made = await owner.leadops.createAutomationFromBuilder({ description: "Liefer alle Leads, die über 140 kg wiegen, an Around – wenn nicht, dann an Wattfox", sourceCategoryId: lift.id, targetCategoryId: lift.id });
+    expect(made.notes).toEqual([]); expect(builder.__builderPrompt).toContain("- gewicht_kg: Gewicht (kg)"); expect(builder.__builderPrompt).toContain(`- ${around.orderId}: ${around.orderNumber} · Aroundhome V430 ${stamp}`); expect(builder.__builderPrompt).toContain(`- ${watt.orderId}: ${watt.orderNumber}`);
+    const ruleOf = async (id: number) => (await db.select().from(rulesTable).where(eq(rulesTable.id, id)))[0];
+    expect(await ruleOf(made.ruleId!)).toMatchObject({ status: "pausiert", actionType: "lead_bestellung_zuordnen", actionConfig: { orderId: String(around.orderId) }, falseActionType: "lead_bestellung_zuordnen", falseActionConfig: { orderId: String(watt.orderId) }, conditions: [{ field: "gewicht_kg", operator: "größer_als", value: "140" }] });
+    // die Regel greift: „150 kg“ (mit Einheit) → Aroundhome, „120“ → Wattfox
+    await owner.leadops.updateAutomationRule({ id: made.ruleId!, status: "aktiv" });
+    const liftLead = async (weight: string, index: number) => { const inserted = await db.insert(leads).values({ tenantId, publicId: `V430${index}${tag}`.slice(0, 12), categoryId: lift.id, kind: "verkauf", firstName: "Gerd", lastName: `Gewicht${index}`, email: `v430-${index}-${stamp}@example.de`, phone: `+49 30 43000${index}${stamp.length}`, postcode: "10115", city: "Berlin", country: "DE", status: "genehmigt", cost: "0.00", supplierId: null, metadata: { gewicht_kg: weight } } as never); return (await db.select().from(leads).where(eq(leads.id, Number(inserted[0].insertId))))[0]; };
+    const heavy = await liftLead("150 kg", 1); const light = await liftLead("120", 2);
+    for (const lead of [heavy, light]) await owner.leadops.runLeadAutomation({ publicId: lead.publicId, triggerType: "lead_erstellt" });
+    const assigned = async (id: number) => Number(((await db.select({ metadata: leads.metadata }).from(leads).where(eq(leads.id, id)))[0].metadata as { assignedOrderId?: number }).assignedOrderId);
+    expect(await assigned(heavy.id)).toBe(around.orderId); expect(await assigned(light.id)).toBe(watt.orderId);
+    // unbekannte Auslieferung: bleibt leer – mit Hinweis
+    builder.__builderDraft = { name: "Unklar", triggerType: "lead_erstellt", actionType: "lead_bestellung_zuordnen", actionConfig: { orderId: "999999" }, conditionMode: "alle", conditions: [], summary: "?" };
+    const unclear = await owner.leadops.createAutomationFromBuilder({ description: "Ordne die Leads einer Auslieferung zu, die es nicht gibt", sourceCategoryId: lift.id, targetCategoryId: lift.id });
+    expect(unclear.notes.join(" ")).toContain("Welche Auslieferung?"); expect((await ruleOf(unclear.ruleId!)).actionConfig).toEqual({ builderSummary: "?" });
+    builder.__builderDraft = undefined; await db.delete(rulesTable).where(inArray(rulesTable.id, [made.ruleId!, unclear.ruleId!]));
+    // (b) Auslieferungsverteilung: Die Leads hinter jeder Zahl – dieselbe Zählung wie in der Tabelle
+    const from = new Date(Date.now() - 3_600_000); const until = new Date(Date.now() + 3_600_000);
+    const sample = await Promise.all([3, 4, 5].map((index) => liftLead("100", index)));
+    const deliver = (lead: { id: number }, result: string, skipReason: string | null = null) => db.insert(deliveriesTable).values({ tenantId, leadId: lead.id, chainId: null, orderId: watt.orderId, buyerName: `Wattfox V430 ${stamp} GmbH`, unitPrice: "30.00", result, skipReason, occurredAt: new Date() } as never);
+    await deliver(sample[0], "angenommen"); await deliver(sample[1], "abgelehnt", `Dublette bei Wattfox V430 ${stamp} GmbH`); await deliver(sample[2], "abgelehnt", "Gebiet passt nicht");
+    const stats = await owner.leadops.orderDeliveryStatistics({ from, until, categoryIds: [lift.id] }); const row = stats.rows.find((item) => item.orderId === watt.orderId)!;
+    expect(row).toMatchObject({ duplicates: 1, rejected: 2 }); expect(row.accepted).toBeGreaterThanOrEqual(1); expect(stats).not.toHaveProperty("picked");
+    const leadsOf = (figure: "pushed" | "duplicates" | "refused" | "accepted", rowKey: string | null = row.key) => owner.leadops.orderDistributionLeads({ from, until, categoryIds: [lift.id], rowKey, figure });
+    const dup = await leadsOf("duplicates"); expect(dup).toMatchObject({ total: 1, items: [{ publicId: sample[1].publicId, note: `Dublette bei Wattfox V430 ${stamp} GmbH` }] });
+    const refused = await leadsOf("refused"); expect(refused.items.map((item) => [item.publicId, item.note])).toEqual([[sample[2].publicId, "abgelehnt: Gebiet passt nicht"]]);
+    expect((await leadsOf("pushed")).total).toBe(row.pushed); expect((await leadsOf("accepted")).total).toBe(row.accepted); expect((await leadsOf("pushed", null)).total).toBe(stats.totals.pushed);
+    // (c) Opt-in aus einem Gespräch ohne Abschrift: „offen“, nichts „fehlt“; ein älterer Nachweis dieser Art zeigt auch nichts als fehlend – sein Status bleibt
+    const optInModule = await import("./opt-in"); const person = await liftLead("90", 6);
+    const silent = Number((await db.insert(callsTable).values({ tenantId, provider: "ondialer", externalCallId: `v430-${stamp}-ohne`, leadId: person.id, phone: person.phone, agentName: "Agent V430", campaign: "V430", startedAt: new Date(), durationSeconds: 120, recordingUrl: "https://rec.e2e.example/v430.mp3", consent: true, consentSource: "Ansage", transcript: null, status: "bewertet", score: 80, verdict: "verkaufbar", decision: "offen" } as never))[0].insertId);
+    const derived = await optInModule.optInFromCallRecord(db, tenantId, silent, null); expect(derived).toMatchObject({ status: "offen", created: true });
+    const views = await owner.leadops.listOptIns({ publicId: person.publicId }); const view = views.find((item) => item.id === derived!.id)!;
+    expect(view).toMatchObject({ status: "offen", missing: [], warning: "Bitte die Aufnahme anhören oder per SMS bestätigen lassen.", hasTranscript: false }); expect(view.checks?.by ?? null).toBeNull();
+    const oldSix = ["Zustimmung zur Aufnahme", "Fachbetrieb genannt", "Zweck (Anfrage und Weitergabe)", "Kanäle (Telefon, E-Mail)", "Widerrufshinweis", "Eindeutiges „Ja“"];
+    const older = Number((await db.insert(optInsTable).values({ tenantId, leadId: person.id, number: `OPT-V430-${tag}`, kind: "sprache", status: "unvollstaendig", grantedTo: "kaeufer", consentText: "Text", source: { via: "gespraech" }, checks: { aufnahme: false, firma: false, zweck: false, kanaele: false, widerruf: false, ja: false, by: "regeln" }, missing: oldSix, warning: "Keine Abschrift – kein Opt-in aus dem Gespräch ableitbar. Bitte per SMS bestätigen lassen.", usages: [] } as never))[0].insertId);
+    const olderView = (await owner.leadops.listOptIns({ publicId: person.publicId })).find((item) => item.id === older)!; expect(olderView).toMatchObject({ status: "unvollstaendig", missing: [] }); // nichts wirkt rückwirkend: der Status bleibt
+    expect((await db.select({ status: optInsTable.status, missing: optInsTable.missing }).from(optInsTable).where(eq(optInsTable.id, older)))[0]).toEqual({ status: "unvollstaendig", missing: oldSix });
+    // Bestätigung des Agenten ohne zweites Ja: es fehlt nur das „Ja“ – nicht mehr alle übrigen Punkte
+    await owner.leadops.saveOptInSettings({ ...(await owner.leadops.optInSettings()), companyName: "Tanesco Digital GbR" });
+    const partial = await owner.leadops.startVoiceOptIn({ publicId: person.publicId, dialerCallId: null, buyerName: "Sonnenfeld V430 GmbH" });
+    expect((await owner.leadops.finishVoiceOptIn({ optInId: partial.id, attest: { aufnahme: true, ja: false } })).status).toBe("unvollstaendig");
+    expect((await owner.leadops.listOptIns({ publicId: person.publicId })).find((item) => item.id === partial.id)!.missing).toEqual(["Eindeutiges „Ja“"]);
+    const pdf = await owner.leadops.optInPdf({ id: derived!.id }); const pdfText = Buffer.from(pdf.base64, "base64").toString("latin1"); expect(pdfText).toContain("Nicht pr"); expect(pdfText).not.toContain("Fehlt:");
   }, 90000);
 });

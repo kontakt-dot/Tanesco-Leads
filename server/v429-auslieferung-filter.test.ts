@@ -114,8 +114,8 @@ describe("Version 429 – Rohdaten-Liste ganz löschen", () => {
   });
   it("Rückfrage sagt, was verschwindet und was bleibt – bei der Dialer-Liste auch, dass sie wiederkommt", () => {
     expect(deleteQuestion({ name: "Messe Nord", counts: { total: 40, konvertiert: 0 } })).toBe("Liste „Messe Nord“ mit 40 Kontakten löschen?");
-    expect(deleteQuestion({ name: "Kontakte vom Dialer", counts: { total: 570, konvertiert: 570 }, fromDialer: true })).toBe("Liste „Kontakte vom Dialer“ mit 570 Kontakten löschen? 570 Kontakte sind schon Lead – diese Leads bleiben unverändert, mit Gesprächen und Lead-Log. In diese Liste legt der Dialer unbekannte Rufnummern. Kommt wieder eine, legt die Software die Liste von selbst neu an.");
-    expect(deleteQuestion({ name: "Eins", counts: { total: 1, konvertiert: 1 } })).toBe("Liste „Eins“ mit 1 Kontakt löschen? 1 Kontakt ist schon Lead – dieser Lead bleibt unverändert, mit Gesprächen und Lead-Log.");
+    expect(deleteQuestion({ name: "Kontakte vom Dialer", counts: { total: 570, konvertiert: 570 }, fromDialer: true })).toBe("Liste „Kontakte vom Dialer“ mit 570 Kontakten löschen? 570 Kontakte sind schon Leads – diese Leads bleiben unverändert, mit Gesprächen und Lead-Log. In diese Liste legt der Dialer unbekannte Rufnummern. Kommt wieder eine, legt die Software die Liste von selbst neu an.");
+    expect(deleteQuestion({ name: "Eins", counts: { total: 1, konvertiert: 1 } })).toBe("Liste „Eins“ mit 1 Kontakt löschen? 1 Kontakt ist schon ein Lead – dieser Lead bleibt unverändert, mit Gesprächen und Lead-Log.");
     expect(component("RawDataWorkspace.tsx")).toContain('`Liste gelöscht – ${num(result.leads)} ${result.leads === 1 ? "Lead daraus bleibt" : "Leads daraus bleiben"} erhalten.`');
   });
   it("Hilfe beantwortet die Frage vom 02.12.", () => {

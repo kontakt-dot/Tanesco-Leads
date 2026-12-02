@@ -119,7 +119,7 @@ describe("Version 398 – Gesprächsdaten gehen nie nach außen", () => {
     expect(table.rows[0][table.columns.indexOf("Link")]).toBe("");
   });
 
-  it("Einwilligungsnachweis: die Prüfung steht als „erfüllt“/„fehlt“ da (die PDF-Schrift kennt ✓ und ✗ nicht)", () => {
-    const source = read("../shared/opt-in-pdf.ts"); expect(source).toContain('checks?.[key] ? "erfüllt" : "fehlt"'); expect(source).not.toMatch(/["'`]✓["'`]|["'`]✗["'`]/);
+  it("Einwilligungsnachweis: die Prüfung steht in Worten da – seit v430 nur „Fehlt:“ mit den Punkten (die PDF-Schrift kennt ✓ und ✗ nicht)", () => {
+    const source = read("../shared/opt-in-pdf.ts"); expect(source).toContain('text("Fehlt:", FONT.body, "bold"'); /* seit v430 nur, was fehlt */ expect(source).not.toMatch(/["'`]✓["'`]|["'`]✗["'`]/);
   });
 });

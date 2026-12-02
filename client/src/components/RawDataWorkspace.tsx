@@ -135,7 +135,7 @@ function CategoryReport({ batchId, batchName, onClear }: { batchId: number | nul
 /** Rückfrage vor dem Löschen einer Liste (v429): was verschwindet, was bleibt – und bei der Dialer-Liste, dass sie wiederkommt. */
 export function deleteQuestion(batch: { name: string; counts: { total: number; konvertiert: number }; fromDialer?: boolean }) {
   const parts = [`Liste „${batch.name}“ mit ${num(batch.counts.total)} ${batch.counts.total === 1 ? "Kontakt" : "Kontakten"} löschen?`];
-  if (batch.counts.konvertiert) parts.push(`${num(batch.counts.konvertiert)} ${batch.counts.konvertiert === 1 ? "Kontakt ist" : "Kontakte sind"} schon Lead – ${batch.counts.konvertiert === 1 ? "dieser Lead bleibt" : "diese Leads bleiben"} unverändert, mit Gesprächen und Lead-Log.`);
+  if (batch.counts.konvertiert) parts.push(`${num(batch.counts.konvertiert)} ${batch.counts.konvertiert === 1 ? "Kontakt ist schon ein Lead" : "Kontakte sind schon Leads"} – ${batch.counts.konvertiert === 1 ? "dieser Lead bleibt" : "diese Leads bleiben"} unverändert, mit Gesprächen und Lead-Log.`);
   if (batch.fromDialer) parts.push("In diese Liste legt der Dialer unbekannte Rufnummern. Kommt wieder eine, legt die Software die Liste von selbst neu an.");
   return parts.join(" ");
 }

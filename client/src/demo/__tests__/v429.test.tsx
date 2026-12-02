@@ -83,7 +83,7 @@ describe("Version 429 – Filterleiste der Gespräche, Rohdaten löschen, „Aus
     await until(() => Array.from(root.querySelectorAll(".rd-batch")).some((node) => node.getAttribute("aria-label") === "Liste Kontakte vom Dialer"));
     const card = Array.from(root.querySelectorAll<HTMLElement>(".rd-batch")).find((node) => node.getAttribute("aria-label") === "Liste Kontakte vom Dialer")!;
     await click(card.querySelector(".rd-drop"), 500);
-    const dialog = document.querySelector(".app-confirm"); expect(clean(dialog?.textContent)).toContain("Liste „Kontakte vom Dialer“ mit 2 Kontakten löschen? 2 Kontakte sind schon Lead – diese Leads bleiben unverändert");
+    const dialog = document.querySelector(".app-confirm"); expect(clean(dialog?.textContent)).toContain("Liste „Kontakte vom Dialer“ mit 2 Kontakten löschen? 2 Kontakte sind schon Leads – diese Leads bleiben unverändert"); // v430: Mehrzahl „Leads“
     expect(clean(dialog?.textContent)).toContain("legt die Software die Liste von selbst neu an");
     await click(document.querySelector(".app-confirm-ok"), 1200);
     await until(() => !Array.from(root.querySelectorAll(".rd-batch")).some((node) => node.getAttribute("aria-label") === "Liste Kontakte vom Dialer"));
