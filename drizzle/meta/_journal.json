@@ -953,6 +953,13 @@
       "when": 1797900000000,
       "tag": "0135_lead_status_dublette",
       "breakpoints": true
+    },
+    {
+      "idx": 136,
+      "version": "5",
+      "when": 1798000000000,
+      "tag": "0136_bestellmenge_zeitraum",
+      "breakpoints": true
     }
   ]
 }

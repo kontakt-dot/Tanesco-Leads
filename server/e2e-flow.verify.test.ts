@@ -8812,4 +8812,71 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect(JSON.stringify(outcome)).toContain(`${company} bekommt Leads dieser Sparte nur über die Bestellung`);
     expect((await db.select().from(leadDeliveries).where(eq(leadDeliveries.leadId, second.id))).filter((row) => row.chainId === oldChain.chainId && row.result !== "übersprungen")).toEqual([]);
   }, 60000);
+
+  it("v426. Leadmenge je Woche (Wunsch vom 02.12.): nach der Menge keine Leads bis Montag, die Bestellung bleibt aktiv, die Vorwoche zählt nicht; Übersicht „diese Woche“; eine erfüllte Bestellung läuft nach dem Umstellen wieder. Lead-Log (Frage vom 02.12.: „Wieso wiederholt sich hier der Lead-Log?“): „Ausgeliefert“ und „verkauft“ erst, wenn der Käufer den Lead hat; die Antwort der Schnittstelle steht einmal da", async () => {
+    const { deliverLeadNow } = await import("./lead-pipeline"); const { activityLog, deliveryChains: chainsTable, orderEvents } = await import("../drizzle/schema");
+    const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase(); const company = `Wochenwerk ${stamp} GmbH`; const refuser = `Absagewerk ${stamp} GmbH`;
+    const category = async (code: string, name: string) => { await owner.leadops.createCategory({ shortcode: `${code}${tag}`, name: `${name} ${stamp}`, defaultLeadPrice: "40.00" }); return (await owner.leadops.listCategories()).find((row) => row.shortcode === `${code}${tag}`)!; };
+    const cat = await category("K6W", "V426 Woche"); const refusedCat = await category("K6A", "V426 Absage");
+    const member = (firstName: string, lastName: string, companyName: string, mail: string) => owner.leadops.createMember({ firstName, lastName: `${lastName}${stamp}`, company: companyName, email: `${mail}-${stamp}@kunde.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
+    const buyer = await member("Wanda", "Woche", company, "v426-woche"); const buyer2 = await member("Anja", "Absage", refuser, "v426-absage");
+    const endpoint = (membershipId: number, categoryId: number, url: string) => owner.leadops.saveDeliveryEndpoint({ membershipId, categoryId, enabled: true, method: "POST", url, sourceFilterMode: "alle", sourceSupplierIds: [], fieldFilters: [], headers: [], authEnabled: false, auth: null, bodyTemplate: "", omitAutoFields: false, rotate: false, valueMappings: [] });
+    await endpoint(buyer.membershipId, cat.id, `https://woche-crm.example/v426-${stamp}/leads`); await endpoint(buyer2.membershipId, refusedCat.id, `https://absage-crm.example/v426-${stamp}/reject`);
+    const days = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
+    const order = await owner.leadops.createOrder({ name: `V426 Woche ${stamp}`, buyerName: company, categoryId: cat.id, quantity: 2, quantityPeriod: "woche", unitPrice: 40, status: "aktiv" });
+    const save = (changes: Record<string, unknown>) => owner.leadops.saveOrderWorkspace({ orderId: order.orderId, name: `V426 Woche ${stamp}`, buyerName: company, buyerUserId: buyer.userId, categoryId: cat.id, categoryIds: [cat.id], quantity: 2, quantityPeriod: "woche", unitPrice: 40, supplierId: null, supplierMode: "alle", supplierIds: [], deliveryInterval: "sofort", compensateClaims: true, priority: 1, realtimeDelivery: true, startsAt: null, endsAt: null, ongoing: true, deliveryDays: days, deliveryArea: "landesweit", pauses: [], advancedFilters: { minAgeDays: null, maxLeadPrice: null, postcodes: null }, ...changes } as never);
+    await save({});
+    const configOf = async () => (await db.select().from(orderOperationalConfigs).where(eq(orderOperationalConfigs.orderId, order.orderId)))[0];
+    const orderOf = async () => (await db.select().from(orders).where(eq(orders.id, order.orderId)))[0];
+    expect(await configOf()).toMatchObject({ quantityPeriod: "woche", requestedQuantity: 2 });
+    const orderChain = (await db.select().from(chainsTable).where(eq(chainsTable.orderId, order.orderId)))[0];
+    let seq = 0; const makeLead = async (categoryId: number) => { seq += 1; const inserted = await db.insert(leads).values({ tenantId: S.tenantId, publicId: `K6${seq}W${tag}`.slice(0, 12), categoryId, kind: "verkauf", firstName: "Wilma", lastName: `Wochen${seq}`, email: `v426-${seq}-${stamp}@example.de`, phone: `+49 30 42600${seq}${stamp.length}`, postcode: "10115", city: "Berlin", country: "DE", status: "genehmigt", cost: "0.00", supplierId: null, metadata: {} } as never); return (await db.select().from(leads).where(eq(leads.id, Number(inserted[0].insertId))))[0]; };
+    // (a) Lieferungen der Vorwoche zählen nicht: drei vor acht Tagen – diese Woche gehen trotzdem zwei raus
+    const old = await makeLead(cat.id); const lastWeek = new Date(Date.now() - 8 * 86_400_000);
+    for (let index = 0; index < 3; index += 1) await db.insert(leadDeliveries).values({ tenantId: S.tenantId, leadId: old.id, chainId: orderChain.id, orderId: order.orderId, buyerName: company, unitPrice: "40.00", result: "angenommen", occurredAt: lastWeek } as never);
+    const first = await makeLead(cat.id); const second = await makeLead(cat.id);
+    expect(await deliverLeadNow(db, { tenantId: S.tenantId, actorUserId: null, lead: first })).toMatchObject({ result: "angenommen", orderId: order.orderId });
+    expect(await deliverLeadNow(db, { tenantId: S.tenantId, actorUserId: null, lead: second })).toMatchObject({ result: "angenommen", orderId: order.orderId });
+    // (b) Menge der Woche erreicht: Der dritte geht nicht raus – die Bestellung bleibt aktiv (nicht „erfüllt“), der Grund nennt den Montag
+    const third = await makeLead(cat.id);
+    const blocked = await deliverLeadNow(db, { tenantId: S.tenantId, actorUserId: null, lead: third }).catch((error: unknown) => ({ error: error instanceof Error ? error.message : String(error) }));
+    expect(JSON.stringify(blocked)).toMatch(/Wochenmenge erreicht \(2\/2\) – ab Montag, \d\d\.\d\d\. wieder/);
+    expect(await orderOf()).toMatchObject({ status: "aktiv", deliveredCount: 2 });
+    // (c) Übersicht: was diese Woche zählt
+    expect((await owner.leadops.listOrders({})).find((row) => row.id === order.orderId)).toMatchObject({ quantity: 2, quantityPeriod: "woche", periodDelivered: 2 });
+    // (d) Lead-Log nach einer Annahme: „Ausgeliefert“ (Vermerk „Auslieferung an …“) vor der Antwort, „verkauft“ in der Glocke; die Antwort steht einmal da
+    const notes = async (leadId: number) => (await db.select().from(leadStatusEvents).where(eq(leadStatusEvents.leadId, leadId)).orderBy(leadStatusEvents.id)).map((row) => ({ previous: row.previousStatus, next: row.nextStatus, note: row.note ?? "" }));
+    const firstNotes = await notes(first.id);
+    expect(firstNotes.filter((row) => row.note.startsWith("Auslieferung an "))).toEqual([{ previous: "genehmigt", next: "zugewiesen", note: expect.stringContaining(`Auslieferung an ${company} (`) }]);
+    expect(firstNotes.findIndex((row) => row.note.startsWith("Auslieferung an "))).toBeLessThan(firstNotes.findIndex((row) => row.note.startsWith("API-Übergabe an ")));
+    expect((await db.select().from(activityLog).where(and(eq(activityLog.leadId, first.id), eq(activityLog.kind, "lead_verkauft")))).length).toBe(1);
+    const firstLog = await owner.leadops.getLeadAuditLog({ publicId: first.publicId });
+    expect(firstLog.filter((item) => item.title.startsWith("API-Übergabe"))).toHaveLength(1);
+    expect(firstLog.find((item) => item.title === "API-Übergabe erfolgreich")!.detail).toMatch(/^Ziel: woche-crm\.example · .*(sofort angenommen|reklamierbar bis)/);
+    expect(firstLog.some((item) => item.title === "Lead-Status: Ausgeliefert")).toBe(true);
+    // (e) Absage: kein „Ausgeliefert“ und kein „verkauft“ – im Lead-Log einmal „Auslieferung abgelehnt“ und einmal die Antwort
+    const order2 = await owner.leadops.createOrder({ name: `V426 Absage ${stamp}`, buyerName: refuser, categoryId: refusedCat.id, quantity: null, unitPrice: 30, status: "aktiv" });
+    await owner.leadops.saveOrderWorkspace({ orderId: order2.orderId, name: `V426 Absage ${stamp}`, buyerName: refuser, buyerUserId: buyer2.userId, categoryId: refusedCat.id, categoryIds: [refusedCat.id], quantity: null, unitPrice: 30, supplierId: null, supplierMode: "alle", supplierIds: [], compensateClaims: true, priority: 1, startsAt: null, endsAt: null, ongoing: true, deliveryDays: days, deliveryArea: "landesweit", pauses: [], advancedFilters: { minAgeDays: null, maxLeadPrice: null, postcodes: null } });
+    const refused = await makeLead(refusedCat.id);
+    expect((await deliverLeadNow(db, { tenantId: S.tenantId, actorUserId: null, lead: refused })).result).toBe("abgelehnt");
+    const refusedNotes = await notes(refused.id);
+    expect(refusedNotes.some((row) => row.note.startsWith("Auslieferung an "))).toBe(false); expect(refusedNotes.some((row) => row.next === "zugewiesen" && row.previous !== "zugewiesen")).toBe(false);
+    expect((await db.select().from(activityLog).where(and(eq(activityLog.leadId, refused.id), eq(activityLog.kind, "lead_verkauft")))).length).toBe(0);
+    const refusedLog = async () => owner.leadops.getLeadAuditLog({ publicId: refused.publicId });
+    expect((await refusedLog()).some((item) => item.title === "Lead-Status: Ausgeliefert")).toBe(false);
+    expect((await refusedLog()).filter((item) => item.title === "API-Übergabe abgelehnt")).toHaveLength(1); expect((await refusedLog()).some((item) => item.title.startsWith("API-Übergabe an "))).toBe(false);
+    expect((await refusedLog()).filter((item) => item.title === "Auslieferung abgelehnt")).toHaveLength(1);
+    // (f) ältere Leads (bis v425): Das frühe „Ausgeliefert“ vor einer Absage blendet der Lead-Log aus – gespeichert bleibt es
+    await db.insert(leadStatusEvents).values({ tenantId: S.tenantId, leadId: refused.id, previousStatus: "genehmigt", nextStatus: "zugewiesen", actorUserId: null, note: `Auslieferung an ${refuser} (Bestellung alt, Stop 1)` } as never);
+    expect((await refusedLog()).some((item) => item.title === "Lead-Status: Ausgeliefert")).toBe(false); expect((await notes(refused.id)).some((row) => row.note.startsWith(`Auslieferung an ${refuser}`))).toBe(true);
+    // (g) Eine erfüllte Bestellung bleibt erfüllt, solange die neue Menge erreicht ist – auf „monatlich“ umgestellt läuft sie wieder
+    await db.update(orders).set({ status: "erfüllt" }).where(eq(orders.id, order.orderId));
+    await save({ quantity: 2, quantityPeriod: "einmalig" }); expect((await orderOf()).status).toBe("erfüllt");
+    await save({ quantity: 5, quantityPeriod: "monat" }); expect((await orderOf()).status).toBe("aktiv"); expect(await configOf()).toMatchObject({ quantityPeriod: "monat", requestedQuantity: 5, active: true });
+    const events = (await db.select().from(orderEvents).where(eq(orderEvents.orderId, order.orderId))).map((row) => row.note ?? "");
+    expect(events.some((note) => note.includes("Leadmenge: 5 Leads je Monat (vorher 2 Leads insgesamt).") && note.includes("Die Bestellung war erfüllt und läuft wieder."))).toBe(true);
+    // (h) ohne Menge ist die Bestellung unbegrenzt – der Zeitraum wird „einmalig“; ohne Angabe zum Zeitraum bleibt der gespeicherte
+    await save({ quantity: 7, quantityPeriod: undefined }); expect(await configOf()).toMatchObject({ quantityPeriod: "monat", requestedQuantity: 7 });
+    await save({ quantity: null, quantityPeriod: "woche" }); expect(await configOf()).toMatchObject({ quantityPeriod: "einmalig", requestedQuantity: 0 });
+  }, 60000);
 });

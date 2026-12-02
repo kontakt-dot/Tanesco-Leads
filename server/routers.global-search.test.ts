@@ -12,7 +12,7 @@ const state = vi.hoisted(() => {
     select: vi.fn(() => {
       const result = rows[selectStep++] ?? [];
       const where = vi.fn(() => ({ limit: vi.fn(async () => result) }));
-      return { from: vi.fn(() => ({ where, innerJoin: vi.fn(() => ({ where })) })) };
+      return { from: vi.fn(() => ({ where, innerJoin: vi.fn(() => ({ where })), leftJoin: vi.fn(() => ({ where })) })) }; // v426: Bestellungen mit ihrer Leadmenge (Woche, Monat)
     }),
   };
   return { db, reset: () => { selectStep = 0; } };

@@ -31,6 +31,7 @@ vi.mock("../client/src/lib/trpc", () => ({
 }));
 vi.mock("../client/src/components/LeadTagManager", () => ({ default: () => createElement("div", null, "Tags verwalten") }));
 vi.mock("../client/src/components/LeadClaimForm", () => ({ default: () => createElement("div", null, "Reklamation erfassen") }));
+vi.mock("../client/src/components/OptInPanel", () => ({ default: () => createElement("div", null, "Opt-in-Nachweise"), OptInBadge: () => null, optInTone: () => "" })); // v426: Karte auf der Lead-Seite
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), message: vi.fn() } }));
 
 import LiveLeads from "../client/src/components/LiveLeads";

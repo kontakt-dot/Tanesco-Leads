@@ -15,6 +15,7 @@ import { callQaCampaigns, callRecords } from "../drizzle/schema";
 import { campaignDeliverySkip, leadCampaignCall, type LeadCampaignRules } from "../shared/dialer-campaign";
 import { GERMAN_STATES } from "../shared/german-states";
 import { NO_BUYER_REASON, deliversForOrder, orderBuyersFor, orderChainName, orderGate, orderHasBuyer, planHasWork, planOrderChains, viaOrderReason } from "../shared/order-chain";
+import { QUANTITY_COUNTED_RESULTS, countTowardsQuantity, readQuantityPeriod } from "../shared/order-quantity";
 import type { getDb } from "./db";
 import { decryptIntegrationSecret } from "./integration-secrets";
 import { dispatchLeadExport, type ExportableLead, type IntegrationExportConfig } from "./lead-integration-export";
@@ -364,8 +365,9 @@ async function deliverLeadCore(db: Db, input: DeliverLeadInput): Promise<Deliver
   const orderIds = Array.from(new Set(chains.map((chain) => chain.orderId).filter((id): id is number => typeof id === "number")));
   const configs = orderIds.length ? await db.select().from(orderOperationalConfigs).where(and(eq(orderOperationalConfigs.tenantId, tenantId), inArray(orderOperationalConfigs.orderId, orderIds))) : [];
   const orderRows = orderIds.length ? await db.select().from(orders).where(and(eq(orders.tenantId, tenantId), inArray(orders.id, orderIds))) : [];
-  const deliveredRows = orderIds.length ? await db.select({ orderId: leadDeliveries.orderId }).from(leadDeliveries).where(and(eq(leadDeliveries.tenantId, tenantId), inArray(leadDeliveries.orderId, orderIds), inArray(leadDeliveries.result, ["angeboten", "angenommen"]))) : [];
-  const deliveredCount = new Map<number, number>(); for (const row of deliveredRows) if (row.orderId) deliveredCount.set(row.orderId, (deliveredCount.get(row.orderId) ?? 0) + 1);
+  const deliveredRows = orderIds.length ? await db.select({ orderId: leadDeliveries.orderId, occurredAt: leadDeliveries.occurredAt }).from(leadDeliveries).where(and(eq(leadDeliveries.tenantId, tenantId), inArray(leadDeliveries.orderId, orderIds), inArray(leadDeliveries.result, [...QUANTITY_COUNTED_RESULTS]))) : [];
+  // v426: Was auf die Leadmenge zählt – insgesamt (einmalig) bzw. in der laufenden Woche / im laufenden Monat (shared/order-quantity.ts)
+  const deliveredCount = new Map<number, number>(); for (const orderId of orderIds) deliveredCount.set(orderId, countTowardsQuantity(deliveredRows.filter((row) => row.orderId === orderId), configs.find((row) => row.orderId === orderId)?.quantityPeriod, now));
   const duplicates = await duplicateTargets(db, tenantId, lead, settings, now);
   const campaignRules = await leadCampaignRules(db, tenantId, lead.id); // Kampagne mit eigenem Käufer: nur an ihn – Käufer anderer Kampagnen: nicht
   // Kappen je Kette (Tag / gesamt) und je Stop (max. Leads)
@@ -439,6 +441,8 @@ async function deliverLeadCore(db: Db, input: DeliverLeadInput): Promise<Deliver
   // v416: Absagen der Käufer in diesem Durchlauf – daraus wird der Status, wenn niemand den Lead nimmt („Dublette“ / „PrePing abgelehnt“)
   let refusal: "dublette" | "vorab_abgelehnt" | null = null; let mappedClaim = false;
   const suppliersDelivered = new Set<number>();
+  /** v426: „Ausgeliefert“ steht in diesem Durchlauf schon im Lead-Log (nur einmal – auch wenn mehrere Käufer annehmen) */
+  let deliveredNoted = false;
   outer: while (!stopOnExhausted) {
     // Feste Reihenfolge der Ketten (kleinste Zahl zuerst, bei gleicher Zahl die ältere) – es wird nicht abgewechselt
     const selected = selectNextChain(pool.filter((item) => !tried.has(item.chain.id)).map(toCandidate));
@@ -469,13 +473,21 @@ async function deliverLeadCore(db: Db, input: DeliverLeadInput): Promise<Deliver
         const inserted = await tx.insert(leadDeliveries).values({ tenantId, leadId: lead.id, chainId: target.chain.id, stopId: stop.id, orderId: rowOrderId, buyerName: stop.buyerName, unitPrice: stop.unitPrice, result: "angeboten", windowEndsAt, acceptedAt: stop.reclamationWindowHours ? null : now, occurredAt: now });
         deliveryId = Number(inserted[0]?.insertId) || 0;
         await tx.update(leads).set({ status: "zugewiesen", assignedAt: now }).where(eq(leads.id, lead.id));
-        if (currentLead.status !== "zugewiesen") await tx.insert(leadStatusEvents).values({ tenantId, leadId: lead.id, previousStatus: currentLead.status, nextStatus: "zugewiesen", actorUserId: input.actorUserId, note: `Auslieferung an ${stop.buyerName} (${target.chain.name}, Stop ${stop.position})` });
-        if (ownOrder) { const delivered = ownOrder.deliveredCount + 1; await tx.update(orders).set({ deliveredCount: delivered, status: ownOrder.quantity && delivered >= ownOrder.quantity ? "erfüllt" : ownOrder.status }).where(eq(orders.id, ownOrder.id)); }
+        // v426: Der Vermerk „Auslieferung an …“ (im Lead-Log „Lead-Status: Ausgeliefert“) kommt erst, wenn der Käufer den Lead hat – noteDelivered
+        // „erfüllt“ nur bei einer einmaligen Menge – eine Wochen- oder Monatsmenge läuft im nächsten Zeitraum weiter (v426)
+        if (ownOrder) { const delivered = ownOrder.deliveredCount + 1; const once = readQuantityPeriod(target.config?.quantityPeriod) === "einmalig"; await tx.update(orders).set({ deliveredCount: delivered, status: once && ownOrder.quantity && delivered >= ownOrder.quantity ? "erfüllt" : ownOrder.status }).where(eq(orders.id, ownOrder.id)); }
       });
       stopTotal.set(stop.id, (stopTotal.get(stop.id) ?? 0) + 1);
       // Opt-in: jede Zustellung ist eine „Verwendung“ der Einwilligung (Frist von 5 Jahren beginnt neu); fehlt für diesen Käufer eine Einwilligung, geht auf Wunsch die SMS-Bestätigung raus
       try { const { recordOptInUsage } = await import("./opt-in"); await recordOptInUsage(db, tenantId, lead.id, { kind: "zustellung", buyerName: stop.buyerName, buyerUserId: stop.buyerUserId ?? null, orderId: rowOrderId }, process.env.APP_URL ?? null); } catch (error) { console.error("[Opt-in] Verwendung nicht protokolliert:", error instanceof Error ? error.message : error); }
-      await logActivity(db, tenantId, { kind: "lead_verkauft", title: `Lead ${lead.publicId} an ${stop.buyerName} verkauft`, detail: `${Number(stop.unitPrice ?? 0).toFixed(2).replace(".", ",")} € · ${target.chain.name}${ownOrder ? ` · Bestellung ${ownOrder.orderNumber}` : ""}`, leadId: lead.id, actorUserId: input.actorUserId ?? null, refType: "leadDelivery", refId: deliveryId || null });
+      // v426 (Frage vom 02.12.: „Wieso wiederholt sich hier der Lead-Log?“): „Ausgeliefert“ im Lead-Log und „verkauft“ in der Glocke erst, wenn der Käufer
+      // den Lead hat – angenommen oder (ohne Schnittstelle) angeboten. Bis v425 standen beide schon vor seiner Antwort da, auch wenn er dann ablehnte;
+      // nahm erst der zweite Käufer an, nannte der Vermerk den ersten. Status vorher = der vor diesem Durchlauf (nicht das „zugewiesen“ eines abgelehnten Versuchs).
+      const noteDelivered = async () => {
+        if (!deliveredNoted && lead.status !== "zugewiesen") await db.insert(leadStatusEvents).values({ tenantId, leadId: lead.id, previousStatus: lead.status, nextStatus: "zugewiesen", actorUserId: input.actorUserId, note: `Auslieferung an ${stop.buyerName} (${target.chain.name}, Stop ${stop.position})` });
+        deliveredNoted = true;
+        await logActivity(db, tenantId, { kind: "lead_verkauft", title: `Lead ${lead.publicId} an ${stop.buyerName} verkauft`, detail: `${Number(stop.unitPrice ?? 0).toFixed(2).replace(".", ",")} € · ${target.chain.name}${ownOrder ? ` · Bestellung ${ownOrder.orderNumber}` : ""}`, leadId: lead.id, actorUserId: input.actorUserId ?? null, refType: "leadDelivery", refId: deliveryId || null });
+      };
 
       // Übergabe: API-Calls des Käufer-Kontos des Stops (Benutzer → Integration), sonst dessen Partnerintegration, sonst „angeboten“ (manuell)
       let integration: IntegrationRow | undefined; let outcome: ExportOutcome | undefined; let handOverName = ""; let matchedRule: Awaited<ReturnType<typeof handOverToBuyerEndpoints>>["matchedRule"] = null;
@@ -489,6 +501,7 @@ async function deliverLeadCore(db: Db, input: DeliverLeadInput): Promise<Deliver
       if (!outcome) {
         integration = await resolveBuyerIntegration(db, tenantId, buyerUserId ? { buyerUserId } : undefined);
         if (!integration) {
+          await noteDelivered(); // ohne Schnittstelle: angeboten – der Käufer hat den Lead
           attempts.push({ chainId: target.chain.id, chainName: target.chain.name, stopId: stop.id, buyerName: stop.buyerName, orderId: rowOrderId, outcome: "angeboten", responseStatus: undefined });
           return { chainId: target.chain.id, stopId: stop.id, buyerName: stop.buyerName, unitPrice: stop.unitPrice, orderId: rowOrderId, result: "angeboten", export: null, attempts };
         }
@@ -497,6 +510,7 @@ async function deliverLeadCore(db: Db, input: DeliverLeadInput): Promise<Deliver
       }
       const exported = { integrationId: integration?.id ?? 0, integrationName: integration?.name ?? "API-Call", eventType: outcome.eventType, responseStatus: outcome.responseStatus };
       if (outcome.eventType === "geliefert") {
+        await noteDelivered(); // v426: erst jetzt „Ausgeliefert“
         if (deliveryId) await db.update(leadDeliveries).set({ result: "angenommen" }).where(eq(leadDeliveries.id, deliveryId));
         await closeAutomaticRefusalClaims(db, { tenantId, leadId: lead.id, actorUserId: input.actorUserId, keepClaimId: claimId ?? null, buyerName: stop.buyerName }); // v414
         if (integration) { const partnerReference = extractPartnerReference(outcome.responseBody ?? ""); if (partnerReference) await db.update(leads).set({ metadata: { ...metadataOf(currentLead), partnerReference, partnerReferenceAt: now.toISOString() } }).where(eq(leads.id, lead.id)); }

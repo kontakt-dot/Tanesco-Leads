@@ -13,6 +13,7 @@ import IntegrationTab from "@/components/IntegrationTab";
 import { confirmAction } from "@/lib/confirm";
 import { categoryColor } from "@/lib/colors";
 import { orderStatusLabel } from "../../../shared/order-status";
+import { orderProgress } from "../../../shared/order-quantity";
 import { CHOOSABLE_AREAS, CUSTOMER_AREAS } from "../../../shared/customer-areas";
 import { activityTone, lastDeliveryText, shortMoney } from "../../../shared/buyer-stats";
 
@@ -192,10 +193,11 @@ function OrdersTab({ orders, categories }: { orders: Detail["orders"]; categorie
   return <section className="md-orders" aria-label="Bestellungen">{orders.map((order) => {
     const category = categories.find((item) => item.id === order.categoryId); const label = orderStatusLabel(order.status, order.active);
     const tone = label === "Aktiv" ? "aktiv" : label === "Erfüllt" ? "erfuellt" : label === "Storniert" ? "storniert" : "inaktiv";
-    const delivered = Number(order.deliveredCount) || 0; const quantity = Number(order.quantity) || 0; const share = quantity ? Math.min(100, Math.round((delivered * 100) / quantity)) : null;
+    // v426: Menge einmalig, je Woche oder je Monat – bei Woche und Monat zählt der laufende Zeitraum („12 / 50 diese Woche“)
+    const delivered = Number(order.deliveredCount) || 0; const state = orderProgress(order); const share = state.share;
     return <a key={order.id} className={`md-order is-${tone}`} href={`/?page=Bestellungen&orderId=${order.id}`} aria-label={`Bestellung ${order.name || order.orderNumber} öffnen`}>
       <header><span className="md-order-cat" style={{ ["--cat" as string]: categoryColor(category ? { id: category.id, color: (category as { color?: string | null }).color ?? null } : null) } as React.CSSProperties}>{category?.shortcode ?? `#${order.categoryId}`}</span><span className="md-order-name"><b>{order.name || order.orderNumber}</b><small>{order.orderNumber}</small></span><span className={`md-order-state is-${tone}`}>{label}</span></header>
-      <div className="md-order-progress"><div><b>{num(delivered)}</b><span>{quantity ? ` / ${num(quantity)} geliefert` : " geliefert · ohne Obergrenze"}</span>{share !== null ? <em>{share} %</em> : null}</div>{share !== null ? <span className="md-order-bar" aria-hidden="true"><i style={{ width: `${share}%` }} /></span> : null}</div>
+      <div className="md-order-progress"><div><b>{num(state.mode === "unbegrenzt" ? delivered : state.counted)}</b><span>{state.mode === "unbegrenzt" ? " geliefert · ohne Obergrenze" : ` / ${num(state.amount ?? 0)} ${state.scope || "geliefert"}`}</span>{share !== null ? <em>{share} %</em> : null}</div>{share !== null ? <span className="md-order-bar" aria-hidden="true"><i style={{ width: `${share}%` }} /></span> : null}</div>
       <dl><div><dt>Preis</dt><dd>{euro(order.unitPrice)} je Lead</dd></div><div><dt>Wert</dt><dd>{euro(delivered * Number(order.unitPrice ?? 0))}</dd></div><div><dt>Auslieferung</dt><dd>in Echtzeit</dd></div><div><dt>Angelegt</dt><dd>{new Date(order.createdAt).toLocaleDateString("de-DE")}</dd></div></dl>
     </a>; })}</section>;
 }

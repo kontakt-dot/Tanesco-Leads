@@ -15,7 +15,7 @@ export type CompanyDeliveryRow = {
   publicId?: string | null; firstName?: string | null; lastName?: string | null; company?: string | null; postcode?: string | null; city?: string | null;
 };
 export type CompanyBuyerRow = { userId: number; membershipId: number; name: string | null; status: string };
-export type CompanyOrderRow = { id: number; buyerName: string | null; buyerUserId: number | null; categoryId: number | null; quantity: number | null; deliveredCount: number | null; status: string; active: boolean | null };
+export type CompanyOrderRow = { id: number; buyerName: string | null; buyerUserId: number | null; categoryId: number | null; quantity: number | null; deliveredCount: number | null; status: string; active: boolean | null; /** v426: Menge je Woche oder Monat zählt wie „ohne feste Menge“ – sie endet nie */ quantityPeriod?: string | null };
 export type CompanyPlatforms = { buyerUserIds: number[]; buyerNames: string[] };
 export type CompanyFilter = { from?: Date; until?: Date; categoryIds?: number[] | null; now?: Date };
 
@@ -152,7 +152,7 @@ export function computeCompanyReport(input: { deliveries: CompanyDeliveryRow[]; 
     if (order.buyerUserId && !userOfKey.has(key)) userOfKey.set(key, order.buyerUserId);
     if (!displayName.has(key)) displayName.set(key, (membershipByKey.get(key)?.name ?? order.buyerName ?? "").trim() || key);
     const entry = acc(key); entry.orders.open += 1;
-    if (order.quantity === null || order.quantity === undefined) entry.orders.unlimited += 1; else entry.orders.remaining += Math.max(0, order.quantity - (order.deliveredCount ?? 0));
+    if (order.quantity === null || order.quantity === undefined || (order.quantityPeriod && order.quantityPeriod !== "einmalig")) entry.orders.unlimited += 1; else entry.orders.remaining += Math.max(0, order.quantity - (order.deliveredCount ?? 0));
   }
   // bekannte Firmenkunden: aktive Käufer-Konten (ohne Plattformen) und alle, die im Zeitraum etwas bekamen oder eine offene Bestellung haben
   const known = new Set<string>();

@@ -6,11 +6,13 @@ export type IntegrationAuditEvent = {
   responseBody: string | null;
 };
 
-export function formatIntegrationAuditEvent(event: IntegrationAuditEvent) {
+/** `extra` (v426): Angaben aus dem zusammengelegten Vermerk derselben Übergabe („reklamierbar bis …“) – vor der Rückmeldung, die lang sein kann. */
+export function formatIntegrationAuditEvent(event: IntegrationAuditEvent, extra: string[] = []) {
   const detail = [
     event.integrationName ? `Ziel: ${event.integrationName}` : "Zielintegration",
     event.externalReference ? `Vorgang: ${event.externalReference}` : null,
     event.responseStatus ? `HTTP ${event.responseStatus}` : null,
+    ...extra,
     event.responseBody ? `Rückmeldung: ${event.responseBody}` : null,
   ].filter(Boolean).join(" · ");
   return {

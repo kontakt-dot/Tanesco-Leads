@@ -10,6 +10,7 @@ import { orderStatusChoice } from "../../../shared/order-status";
 import { nameInitials } from "../../../shared/lead-age";
 import { orderRoutes, routeEnd, routeSentence, routeShort, type OrderRoute } from "../../../shared/order-route";
 import { pulseShape, pulseTitle } from "../../../shared/order-pulse";
+import { orderProgress } from "../../../shared/order-quantity";
 
 type OrderOverviewProps = {
   categories: Array<{ id: number; name: string; shortcode?: string | null; color?: string | null }>;
@@ -108,7 +109,8 @@ export function OrderOverview({ categories }: OrderOverviewProps) {
   const setView = (next: OrderView) => { setViewState(next); try { window.localStorage.setItem(VIEW_KEY, next); } catch { /* privater Modus: dann gilt die Wahl nur bis zum Neuladen */ } };
   const activeOrders = list.filter((order) => order.status === "aktiv").length;
   const deliveredAll = list.reduce((sum, order) => sum + order.deliveredCount, 0);
-  const openAll = list.filter((order) => order.status === "aktiv" || order.status === "offen" || order.status === "pausiert").reduce((sum, order) => sum + (order.quantity ? Math.max(order.quantity - order.deliveredCount, 0) : 0), 0);
+  // v426: bei einer Wochen- oder Monatsmenge zählt, was im laufenden Zeitraum noch offen ist
+  const openAll = list.filter((order) => order.status === "aktiv" || order.status === "offen" || order.status === "pausiert").reduce((sum, order) => sum + (orderProgress(order).remaining ?? 0), 0);
   const unlimitedActive = list.some((order) => !order.quantity && order.status !== "storniert" && order.status !== "erfüllt");
   const valueAll = list.reduce((sum, order) => sum + Number(order.unitPrice) * order.deliveredCount, 0);
   const now = Date.now();
@@ -131,13 +133,14 @@ export function OrderOverview({ categories }: OrderOverviewProps) {
     <div className={view === "kacheln" ? "order-cards" : "order-stream"} aria-label="Alle Bestellungen">{orders.isLoading && <p className="order-empty">Bestellungen werden geladen.</p>}
       {view === "liste" && list.length > 0 && <div className="order-stream-head" aria-hidden="true"><span>Bestellung</span><span>Käufer und Lieferant</span><span>Kategorie</span><span>Lieferstatus</span><span>Preis & Wert</span><span>Status</span><span /></div>}
       {list.map((order) => {
-      const delivered = order.deliveredCount; const unlimited = !order.quantity; const statusChoice = orderStatusChoice(order.status);
-      const remaining = order.quantity ? Math.max(order.quantity - delivered, 0) : 0; const completion = order.quantity ? Math.min(100, Math.round((delivered / order.quantity) * 100)) : 0;
+      // v426: Leadmenge einmalig, je Woche, je Monat oder unbegrenzt – bei Woche und Monat zählt der laufende Zeitraum („12 / 50 diese Woche“)
+      const amountState = orderProgress(order); const delivered = order.deliveredCount; const unlimited = amountState.mode === "unbegrenzt"; const periodic = amountState.mode === "woche" || amountState.mode === "monat"; const statusChoice = orderStatusChoice(order.status);
+      const completion = amountState.share ?? 0;
       const categoryIds = Array.isArray(order.categoryIds) ? order.categoryIds.filter((id): id is number => typeof id === "number") : [order.categoryId];
       const orderCategories = categories.filter((category) => categoryIds.includes(category.id)); const categoryText = orderCategories.map((category) => category.name).join(" · ") || "Keine Kategorie";
       const chainCount = chains.data?.filter((chain) => chain.orderId === order.id).length ?? 0;
       const routes = orderRoutes((chains.data ?? []).filter((chain) => chain.orderId === order.id), categoryIds); const categoryLabel = (id: number) => categories.find((category) => category.id === id)?.name ?? "Sparte";
-      const value = Number(order.unitPrice) * delivered; /* geliefert – daneben der Wert der ganzen Bestellung (bei unbegrenzt gibt es keinen) */ const orderValue = order.quantity ? Number(order.unitPrice) * order.quantity : null;
+      const value = Number(order.unitPrice) * delivered; /* geliefert – daneben der Wert der ganzen Bestellung (bei unbegrenzt gibt es keinen) */ const orderValue = amountState.mode === "einmalig" ? Number(order.unitPrice) * (amountState.amount ?? 0) : null; /* je Woche / Monat gibt es keinen Gesamtwert (v426) */
       const startsLater = order.startsAt && new Date(order.startsAt).getTime() > now; const ended = order.endsAt && new Date(order.endsAt).getTime() < now;
       const interval = "in Echtzeit"; // seit v391 liefert jede Bestellung sofort – das alte Lieferintervall zählt nicht mehr
       const statusSelect = <select aria-label={`Status für ${order.orderNumber}`} className={`order-status-select status-${statusChoice}`} value={statusChoice} title={statusChoice === "aktiv" ? "Aktiv: bekommt Leads" : statusChoice === "pausiert" ? "Inaktiv: bekommt keine Leads" : undefined} disabled={updateStatus.isPending} onChange={(event) => updateStatus.mutate({ id: order.id, status: event.target.value as "aktiv" | "pausiert" })}><option value="aktiv">Aktiv</option><option value="pausiert">Inaktiv</option>{statusChoice === "erfüllt" && <option value="erfüllt" disabled>Erfüllt</option>}{statusChoice === "storniert" && <option value="storniert" disabled>Storniert</option>}</select>;
@@ -148,9 +151,9 @@ export function OrderOverview({ categories }: OrderOverviewProps) {
       // der Bestellung – „Menge unbegrenzt“ steht nur dort; unten „Noch keine Lieferung“, solange über die Bestellung nichts ankam.
       const recentDaily = Array.isArray(order.recentDaily) ? order.recentDaily : [];
       const live = statusChoice === "aktiv" && !startsLater && !ended;
-      const stateLine = <span className="order-progress-line"><b>{number(delivered)}</b>{unlimited ? <span>geliefert</span> : <span>/ {number(order.quantity!)} geliefert</span>}<em>{unlimited ? "Menge unbegrenzt" : `${completion} %`}</em></span>;
+      const stateLine = <span className="order-progress-line"><b>{number(unlimited ? delivered : amountState.counted)}</b>{unlimited ? <span>geliefert</span> : <span>/ {number(amountState.amount!)} {periodic ? amountState.scope : "geliefert"}</span>}<em>{unlimited ? "Menge unbegrenzt" : `${completion} %`}</em></span>;
       const stateBar = unlimited ? <OrderPulse values={recentDaily} live={live} /> : <span className="order-bar" role="progressbar" aria-label={`${completion} % geliefert`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={completion}><i style={{ width: `${completion}%` }} /></span>;
-      const stateFoot = <span className="order-progress-foot">{unlimited ? (delivered ? `Lieferung ${interval}` : `Noch keine Lieferung · ${interval}`) : `${number(remaining)} offen · ${interval}`}</span>;
+      const stateFoot = <span className={`order-progress-foot ${periodic && amountState.reached ? "is-paused" : ""}`}>{unlimited ? (delivered ? `Lieferung ${interval}` : `Noch keine Lieferung · ${interval}`) : periodic && amountState.reached ? amountState.foot : `${amountState.foot} · ${interval}`}</span>;
       const progress = <div className={`order-progress order-card-progress ${unlimited ? "is-unlimited" : ""}`}>{stateLine}{stateBar}{stateFoot}</div>;
       if (view === "kacheln") { const short = routeShort(routes); const title = order.name || order.orderNumber;
         return <article key={order.id} className={`order-card is-${statusChoice}`}>

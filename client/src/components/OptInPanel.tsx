@@ -20,11 +20,13 @@ export function OptInBadge({ status, kind, buyerName, missing, compact }: { stat
 /**
  * Opt-in-Nachweise zum Lead (Callcenter: Gespräche → Anruf): alle Einwilligungsnachweise (Formular, Sprachaufnahme, SMS) mit Status, Fehlendem, Ausschnitt der Aufnahme,
  * Nachweis-PDF, SMS-Bestätigung senden und Widerruf erfassen. Gesendet oder angerufen wird hier nichts automatisch.
+ * `compact` (v426, Frage vom 02.12.: „Wo sind jetzt die Opt-in-Infos hin? Davor waren die ja beim Lead dabei“): die Karte auf der Lead-Seite –
+ * je Nachweis Art, Status, Nummer, wann, für wen, was fehlt, wo er verwendet wurde und „Nachweis (PDF)“. Nur intern; Käufer sehen Opt-in-Angaben nie.
  */
 export default function OptInPanel({ publicId, onChanged, compact = false }: { publicId: string; onChanged?: () => void; compact?: boolean }) {
   const utils = trpc.useUtils();
   const list = trpc.leadops.listOptIns.useQuery({ publicId }, { retry: false });
-  const script = trpc.leadops.optInScript.useQuery({ publicId }, { retry: false, staleTime: 60_000 });
+  const script = trpc.leadops.optInScript.useQuery({ publicId }, { retry: false, staleTime: 60_000, enabled: !compact }); // nur für die SMS-Bestätigung
   const refresh = () => { utils.leadops.listOptIns.invalidate({ publicId }); utils.leadops.optInScript.invalidate({ publicId }); onChanged?.(); };
   const [smsBuyer, setSmsBuyer] = useState<string>(""); const [smsOpen, setSmsOpen] = useState(false);
   const sendSms = trpc.leadops.sendOptInSms.useMutation({ onSuccess: (result) => { toast.success(`SMS-Bestätigung ${result.number} geschickt – der Link gilt, bis der Kunde klickt.`); setSmsOpen(false); refresh(); }, onError: (error) => toast.error(error.message) });
@@ -41,7 +43,7 @@ export default function OptInPanel({ publicId, onChanged, compact = false }: { p
       <div className="flex flex-wrap gap-2"><Button size="sm" className="flux-button" disabled={!buyerForSms.trim() || sendSms.isPending} onClick={() => { const choice = choices.find((item) => item.buyerName === buyerForSms.trim()); sendSms.mutate({ publicId, buyerName: buyerForSms.trim(), buyerUserId: choice?.buyerUserId ?? null }); }}><Smartphone /> {sendSms.isPending ? "Wird gesendet …" : "SMS jetzt senden"}</Button><Button size="sm" variant="ghost" onClick={() => setSmsOpen(false)}>Abbrechen</Button></div>
       <small className="opt-in-hint">Die SMS nennt den Fachbetrieb und enthält einen Bestätigungslink. Erst mit dem Klick des Kunden ist der Nachweis gültig (Bundesnetzagentur: SMS ja, E-Mail-Bestätigung reicht für Telefon-Einwilligungen nicht).</small>
     </div>}
-    {list.isLoading ? <p className="opt-in-empty">Wird geladen …</p> : rows.length === 0 ? <p className="opt-in-empty">Noch kein Opt-in. Im Dialer „Opt-in aufnehmen“ – oder oben eine SMS-Bestätigung schicken.</p> : <ul className="opt-in-list">
+    {list.isLoading ? <p className="opt-in-empty">Wird geladen …</p> : rows.length === 0 ? <p className="opt-in-empty">{compact ? "Zu diesem Lead gibt es noch keinen Opt-in-Nachweis." : "Noch kein Opt-in. Im Dialer „Opt-in aufnehmen“ – oder oben eine SMS-Bestätigung schicken."}</p> : <ul className="opt-in-list">
       {rows.map((row) => { const Icon = KIND_ICON[row.kind] ?? FileCheck2; const checks = row.checks as OptInChecks | null; return <li key={row.id} className={`opt-in-row ${optInTone(row.status)}`}>
         <div className="opt-in-row-head"><Icon className="h-4 w-4" aria-hidden="true" /><strong>{OPT_IN_KIND_LABEL[row.kind]}</strong><OptInBadge status={row.status} compact /><span className="opt-in-number">{row.number}</span><span className="opt-in-when">{row.kind === "sms" && !row.confirmedAt ? `SMS ${stamp(row.smsSentAt)}` : stamp(row.givenAt)}</span></div>
         <p className="opt-in-who">{row.grantedTo === "kaeufer" ? (row.buyerName ? <>für <strong>{row.buyerName}</strong></> : <>für den Fachbetrieb <em>(ohne Namen – Ersatzformulierung)</em></>) : <>für unseren Anruf</>}{row.collectedBy ? ` · eingeholt von ${row.collectedBy}` : ""}{row.confirmedAt ? ` · bestätigt ${stamp(row.confirmedAt)}` : ""}</p>
@@ -51,12 +53,12 @@ export default function OptInPanel({ publicId, onChanged, compact = false }: { p
         {!compact && checks?.by && <ul className="opt-in-checks">{CHECK_KEYS.map((key) => <li key={key} className={checks[key] ? "is-on" : "is-off"}>{checks[key] ? "✓" : "✗"} {CHECK_LABEL[key]}</li>)}<li className="opt-in-checks-by">{checks.by === "ki" ? "KI-Prüfung der Abschrift" : checks.by === "regeln" ? "Regelprüfung" : "Bestätigung des Agenten"}</li></ul>}
         {!compact && row.quote && <blockquote className="opt-in-quote">„{row.quote}“</blockquote>}
         {!compact && row.recordingUrl && <audio className="opt-in-audio" controls preload="none" src={row.recordingStartSec !== null && row.recordingStartSec !== undefined && !row.recordingUrl.includes("#") ? `${row.recordingUrl}#t=${row.recordingStartSec}${row.recordingEndSec ? `,${row.recordingEndSec}` : ""}` : row.recordingUrl} />}
-        {!compact && row.usages.length > 0 && <p className="opt-in-usages">Verwendet: {row.usages.slice(-3).map((usage) => `${day(usage.at)}${usage.buyerName ? ` an ${usage.buyerName}` : ""}`).join(" · ")}{row.usages.length > 3 ? ` · +${row.usages.length - 3}` : ""} · Aufbewahrung bis {day(row.retainUntil)}</p>}
-        {!compact && <div className="opt-in-actions">
+        {row.usages.length > 0 && <p className="opt-in-usages">Verwendet: {row.usages.slice(-3).map((usage) => `${day(usage.at)}${usage.buyerName ? ` an ${usage.buyerName}` : ""}`).join(" · ")}{row.usages.length > 3 ? ` · +${row.usages.length - 3}` : ""} · Aufbewahrung bis {day(row.retainUntil)}</p>}
+        <div className="opt-in-actions">
           <button type="button" className="cj-btn" onClick={() => void downloadPdf(row.id)}><Download className="h-3.5 w-3.5" /> Nachweis (PDF)</button>
           {/* v424: kein „Link für Käufer“ mehr – Opt-in-Angaben gehen wie Gespräche nie an Käufer; intern gibt es den Nachweis über „Nachweis (PDF)“ */}
-          {row.status !== "widerrufen" && row.status !== "abgelehnt" && <button type="button" className="cj-btn is-danger" disabled={revoke.isPending} onClick={async () => { if (await confirmAction(`Opt-in ${row.number} als widerrufen erfassen? Der Kontakt kommt auf die Sperrliste und wird nicht mehr angerufen.`, { danger: true, confirmLabel: "Widerruf erfassen" })) revoke.mutate({ optInId: row.id, note: "Vom Kunden widerrufen" }); }}><Ban className="h-3.5 w-3.5" /> Widerruf erfassen</button>}
-        </div>}
+          {!compact && row.status !== "widerrufen" && row.status !== "abgelehnt" && <button type="button" className="cj-btn is-danger" disabled={revoke.isPending} onClick={async () => { if (await confirmAction(`Opt-in ${row.number} als widerrufen erfassen? Der Kontakt kommt auf die Sperrliste und wird nicht mehr angerufen.`, { danger: true, confirmLabel: "Widerruf erfassen" })) revoke.mutate({ optInId: row.id, note: "Vom Kunden widerrufen" }); }}><Ban className="h-3.5 w-3.5" /> Widerruf erfassen</button>}
+        </div>
       </li>; })}
     </ul>}
   </div>;

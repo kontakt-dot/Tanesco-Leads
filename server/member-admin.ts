@@ -51,7 +51,9 @@ export async function getMemberDetail(db: Db, tenantId: number, membershipId: nu
   ]);
   const activeToken = tokens.find((token) => !token.revokedAt) ?? null;
   const { passwordHash: _hash, ...safeUser } = user;
-  const orderRows = buyerOrders.map(({ order, config }) => ({ id: order.id, orderNumber: order.orderNumber, name: order.name, status: order.status, quantity: order.quantity, deliveredCount: order.deliveredCount, unitPrice: order.unitPrice, categoryId: order.categoryId, createdAt: order.createdAt, active: config.active, realtimeDelivery: config.realtimeDelivery }));
+  // v426: Menge je Woche oder Monat – dazu, was im laufenden Zeitraum geliefert wurde
+  const periodCounts = await (await import("./order-period")).deliveredThisPeriod(db, tenantId, buyerOrders.map(({ config }) => ({ orderId: config.orderId, quantityPeriod: config.quantityPeriod })));
+  const orderRows = buyerOrders.map(({ order, config }) => ({ id: order.id, orderNumber: order.orderNumber, name: order.name, status: order.status, quantity: order.quantity, deliveredCount: order.deliveredCount, unitPrice: order.unitPrice, categoryId: order.categoryId, createdAt: order.createdAt, active: config.active, realtimeDelivery: config.realtimeDelivery, quantityPeriod: config.quantityPeriod, periodDelivered: periodCounts.get(order.id) ?? null }));
   const buyer = membership.partnerType === "käufer" ? await buyerOverview(db, tenantId, membership.id, user, orderRows) : null;
   return {
     membership: { id: membership.id, role: membership.role, partnerType: membership.partnerType, status: membership.status, integrationId: membership.integrationId, teamId: membership.teamId, createdAt: membership.createdAt },

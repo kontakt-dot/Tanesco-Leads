@@ -43,21 +43,25 @@ describe("Version 365", () => {
     expect(table("orderOperationalConfigs").find((row) => row.orderId === created.orderId)!.active).toBe(true);
   }, 30_000);
 
-  it("Leadmenge: leer = unbegrenzt (Hinweis im Formular, Übersicht ohne Prozent), mit Zahl wie bisher", async () => {
+  it("Leadmenge: unbegrenzt (seit v426 ein eigener Knopf, Übersicht ohne Prozent), mit Zahl „Einmalig“ wie bisher", async () => {
     const created = await callProcedure("leadops.createOrder", { name: "V365 Menge", buyerName: "V365 Käufer", categoryId: table("leadCategories")[0].id, quantity: null, unitPrice: 30, status: "offen" }) as { orderId: number };
     expect(table("orders").find((row) => row.id === created.orderId)!.quantity).toBeNull();
     const root = await open(`page=Bestellungen&orderId=${created.orderId}`, 2400);
-    const quantity = () => Array.from(root.querySelectorAll<HTMLLabelElement>("label.order-form-field")).find((label) => label.textContent?.startsWith("Leadmenge"))!.querySelector<HTMLInputElement>("input")!;
-    expect(quantity().value).toBe(""); expect(quantity().placeholder).toBe("unbegrenzt");
-    expect(root.querySelector("#order-quantity-hint")!.textContent).toBe("Leer = unbegrenzt. Mit einer Zahl endet die Bestellung, sobald so viele Leads geliefert sind.");
+    // v426: Leadmenge mit vier Knöpfen (Einmalig, Wöchentlich, Monatlich, Unbegrenzt) – ohne Menge ist „Unbegrenzt“ gewählt und es gibt kein Zahlenfeld
+    const mode = (root: ParentNode, name: string) => Array.from(root.querySelectorAll<HTMLButtonElement>(".of-qty-modes button")).find((node) => node.textContent?.trim() === name)!;
+    expect(mode(root, "Unbegrenzt").getAttribute("aria-checked")).toBe("true"); expect(root.querySelector(".of-qty-amount input")).toBeNull();
+    expect(root.querySelector("#order-quantity-hint")!.textContent).toBe("Keine Obergrenze – jeder passende Lead geht raus.");
+    await click(mode(root, "Einmalig"), 200);
+    const quantity = () => root.querySelector<HTMLInputElement>(".of-qty-amount input")!;
+    expect(quantity().value).toBe(""); expect(root.querySelector("#order-quantity-hint")!.textContent).toBe("Die Bestellung endet, sobald so viele Leads geliefert sind.");
     const save = () => Array.from(root.querySelectorAll("button")).find((button) => button.textContent?.trim() === "Bestellung speichern");
     await change(quantity(), "120", 100); await click(save(), 1200);
     expect(table("orders").find((row) => row.id === created.orderId)!.quantity).toBe(120); expect(table("orderOperationalConfigs").find((row) => row.orderId === created.orderId)!.requestedQuantity).toBe(120);
     cleanup();
     const again = await open(`page=Bestellungen&orderId=${created.orderId}`, 2400);
-    const field = Array.from(again.querySelectorAll<HTMLLabelElement>("label.order-form-field")).find((label) => label.textContent?.startsWith("Leadmenge"))!.querySelector<HTMLInputElement>("input")!;
-    expect(field.value).toBe("120");
-    await change(field, "", 100); await click(Array.from(again.querySelectorAll("button")).find((button) => button.textContent?.trim() === "Bestellung speichern"), 1200);
+    expect(mode(again, "Einmalig").getAttribute("aria-checked")).toBe("true"); expect(again.querySelector<HTMLInputElement>(".of-qty-amount input")!.value).toBe("120");
+    expect(table("orderOperationalConfigs").find((row) => row.orderId === created.orderId)!.quantityPeriod).toBe("einmalig");
+    await click(mode(again, "Unbegrenzt"), 200); await click(Array.from(again.querySelectorAll("button")).find((button) => button.textContent?.trim() === "Bestellung speichern"), 1200);
     expect(table("orders").find((row) => row.id === created.orderId)!.quantity).toBeNull(); expect(table("orderOperationalConfigs").find((row) => row.orderId === created.orderId)!.requestedQuantity).toBe(0);
     cleanup();
     const overview = await open(`page=Bestellungen&orderId=${created.orderId}&overview=1`, 2200);

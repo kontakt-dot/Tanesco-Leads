@@ -18,7 +18,8 @@ describe("Version 423 – Gesamtmenge statt „in 14 Tagen“", () => {
   it("Kachel und Liste: oben rechts die Gesamtmenge, unten Lieferung oder „Noch keine Lieferung“ – „unbegrenzt“ nur einmal", () => {
     const page = read("../client/src/components/OrderOverview.tsx");
     expect(page).toContain('<em>{unlimited ? "Menge unbegrenzt" : `${completion} %`}</em>');
-    expect(page).toContain("{unlimited ? (delivered ? `Lieferung ${interval}` : `Noch keine Lieferung · ${interval}`) : `${number(remaining)} offen · ${interval}`}");
+    // seit v426 kommt der Satz bei einer Menge aus orderProgress („30 offen“, „38 offen bis Sonntag“, „Wochenmenge erreicht – …“) – unbegrenzt wie in v423
+    expect(page).toContain("{unlimited ? (delivered ? `Lieferung ${interval}` : `Noch keine Lieferung · ${interval}`) : periodic && amountState.reached ? amountState.foot : `${amountState.foot} · ${interval}`}");
     expect(page).not.toContain("in 14 Tagen`"); expect(page.match(/unbegrenzt/gi)?.length).toBeGreaterThanOrEqual(1);
     expect(page).toContain("const stateBar = unlimited ? <OrderPulse values={recentDaily} live={live} />"); // die Linie der letzten 14 Tage bleibt
   });
