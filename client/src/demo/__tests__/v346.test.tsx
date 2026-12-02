@@ -102,7 +102,7 @@ describe("Version 346", () => {
     expect(before.aliases.find((item) => item.alias === "Laura Stein")!.aliasCalls).toBeGreaterThan(0);
     // Bestenliste: unter dem echten Namen steht der Alias; die Suche findet ihn auch über den Alias
     let root = await open("page=Gespräche&view=Agenten", 1500);
-    await click(Array.from(root.querySelectorAll(".gq-periods button, .bl-periods button, button")).find((button) => button.textContent === "30 Tage"), 900);
+    expect(root.querySelector<HTMLSelectElement>(".db-bar-host select[aria-label='Gespräche-Zeitraum']")?.value).toBe("last_30"); await settle(400); // seit v429: die Bestenliste beginnt mit „Letzte 30 Tage“ (Leiste wie im Dashboard)
     const aliasNote = Array.from(root.querySelectorAll(".bl-alias")).map((node) => node.textContent); expect(aliasNote).toEqual(expect.arrayContaining(["(Laura Stein)"])); expect(root.querySelector(".bl-alias")!.getAttribute("title")).toContain("am Telefon");
     await type(root.querySelector('input[aria-label="Agent suchen"]'), "laura stein", 500);
     expect(Array.from(root.querySelectorAll(".bl-rows > li .bl-agent-lines b")).map((node) => node.textContent)).toEqual(["Deniz Kaya"]);

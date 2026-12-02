@@ -43,7 +43,7 @@ function handOverTarget(name: string, status?: number | null): string | null {
   return Array.from(new Set((same.length ? same : parts).map((part) => part.host))).join(", ") || null;
 }
 /** v427: interner Vermerk ohne Nutzen im Lead-Log – die Bestellung hat den Lead nicht genommen, er ist frei (steht schon bei „Auslieferung ohne Abnehmer“) */
-const CHAIN_RELEASED = /^Kette „[\s\S]*“ erschöpft – freigegeben für weitere Ketten\/Bestellungen$/;
+const CHAIN_RELEASED = /^Kette „[\s\S]*“ erschöpft – freigegeben für weitere Ketten\/(?:Bestellungen|Auslieferungen)$/; // v429: neu „Auslieferungen“
 type StatusRow = { id: number; occurredAt: Date; previousStatus: string | null; nextStatus: string; note: string | null };
 type DeliveryRow = { id: number; occurredAt: Date; result: string; buyerName: string; unitPrice: string };
 function mergeHandOvers(statusRows: StatusRow[], integrationRows: Array<DateStamped & IntegrationAuditEvent>, deliveries: DeliveryRow[]) {

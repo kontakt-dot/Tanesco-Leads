@@ -30,11 +30,15 @@ export async function removeAvatar(db: Db, userId: number): Promise<{ avatarUrl:
   await db.update(users).set({ avatarKey: null }).where(eq(users.id, userId));
   return { avatarUrl: null };
 }
-/** Wer im Mandanten hat ein Profilbild? (Benutzer → Adresse) – damit Kürzel-Kreise überall das Bild zeigen können. */
-export async function avatarDirectory(db: Db, tenantId: number): Promise<Array<{ userId: number; avatarUrl: string }>> {
-  const rows = await db.select({ userId: users.id, avatarKey: users.avatarKey }).from(memberships).innerJoin(users, eq(users.id, memberships.userId)).where(and(eq(memberships.tenantId, tenantId), isNotNull(users.avatarKey)));
-  const seen = new Set<number>(); const out: Array<{ userId: number; avatarUrl: string }> = [];
-  for (const row of rows) { if (seen.has(row.userId) || !row.avatarKey) continue; seen.add(row.userId); out.push({ userId: row.userId, avatarUrl: avatarUrlOf(row.avatarKey)! }); }
+/**
+ * Wer im Mandanten hat ein Profilbild? (Benutzer → Adresse) – damit Kürzel-Kreise überall das Bild zeigen können.
+ * v429 (Wunsch vom 02.12.: „übernimm hier immer die Profilbilder der Kundenansicht“): dazu Name und Firma – wo nur der Name des Käufers bekannt ist
+ * (Bestellung, Lieferung auf der Lead-Seite), findet die Seite das Bild über den Namen.
+ */
+export async function avatarDirectory(db: Db, tenantId: number): Promise<Array<{ userId: number; avatarUrl: string; names: string[] }>> {
+  const rows = await db.select({ userId: users.id, avatarKey: users.avatarKey, name: users.name, company: users.company }).from(memberships).innerJoin(users, eq(users.id, memberships.userId)).where(and(eq(memberships.tenantId, tenantId), isNotNull(users.avatarKey)));
+  const seen = new Set<number>(); const out: Array<{ userId: number; avatarUrl: string; names: string[] }> = [];
+  for (const row of rows) { if (seen.has(row.userId) || !row.avatarKey) continue; seen.add(row.userId); out.push({ userId: row.userId, avatarUrl: avatarUrlOf(row.avatarKey)!, names: [row.company, row.name].map((value) => String(value ?? "").trim()).filter(Boolean) }); }
   return out;
 }
 /** Bild zu einem Schlüssel laden (für den Abruf). */

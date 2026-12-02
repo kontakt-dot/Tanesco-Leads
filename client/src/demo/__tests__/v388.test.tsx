@@ -26,7 +26,7 @@ describe("Version 388", () => {
     window.history.replaceState(null, "", "/?page=Benutzer&member=2&tab=ansicht"); const root = mount().container;
     await until(() => root.querySelectorAll(".va-areas li").length > 0);
     const items = () => Array.from(root.querySelectorAll<HTMLLIElement>(".va-areas li"));
-    expect(items().map((item) => item.querySelector("b")!.textContent)).toEqual(["Dashboard", "Leads", "Bestellungen", "Shop", "Rechnungen", "Reklamationen", "Integrationen", "Support", "Einstellungen"]); // v393: Rechnungen, v396: Shop (beides nur Käufer)
+    expect(items().map((item) => item.querySelector("b")!.textContent)).toEqual(["Dashboard", "Leads", "Auslieferungen", "Shop", "Rechnungen", "Reklamationen", "Integrationen", "Support", "Einstellungen"]); // seit v429 „Auslieferungen“ // v393: Rechnungen, v396: Shop (beides nur Käufer)
     expect(root.textContent).not.toContain("App-Download-Logos"); expect(root.textContent).not.toContain("Marktplatz");
     expect(items().filter((item) => item.querySelector<HTMLInputElement>("input")!.disabled).map((item) => item.querySelector("b")!.textContent)).toEqual(["Dashboard", "Leads", "Einstellungen"]);
     expect(root.querySelector(".va-note")!.textContent).toContain("„Lead-Import“ (Leads hochladen) gibt es nur bei Lieferanten-Zugängen");

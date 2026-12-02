@@ -50,7 +50,7 @@ const navigation: Array<{ page: Page; icon: typeof LayoutDashboard }> = [{ page:
  * Wie ein Menüpunkt heißt, wenn er anders heißt als seine Seite. Seit v377 hieß „Bestellungen“ im Menü „Auslieferung“, seit v396 „Bestellung“ (Wunsch 28.11.):
  * Dort entstehen Bestellungen UND ihre Lieferketten. In Adressen (?page=Bestellungen) und gespeicherten Einstellungen bleibt der alte Name.
  */
-export const PAGE_LABELS: Partial<Record<Page, string>> = { Bestellungen: "Bestellung" };
+export const PAGE_LABELS: Partial<Record<Page, string>> = { Bestellungen: "Auslieferung" };
 export const pageLabel = (page: Page): string => PAGE_LABELS[page] ?? page;
 /** Menüpunkte, die es gibt (Seitenleiste und „Menüpunkte ein- oder ausblenden“). „Haustür-Erfassung“ steht seit v377 nicht mehr im Menü – die Seite und ihre Daten bleiben, alte Links darauf gehen weiter.
  * „Lieferkette“ steht seit v386 nicht mehr im Menü: Die Ketten entstehen aus den Bestellungen und werden unter „Bestellung“ bearbeitet. Alte Links öffnen die Seite weiter. */

@@ -5,9 +5,9 @@
  */
 export type CustomerArea = { key: string; label: string; hint: string; always?: boolean; onlySupplier?: boolean; onlyBuyer?: boolean };
 export const CUSTOMER_AREAS: CustomerArea[] = [
-  { key: "Dashboard", label: "Dashboard", hint: "Überblick über seine Leads und Bestellungen", always: true },
+  { key: "Dashboard", label: "Dashboard", hint: "Überblick über seine Leads und Auslieferungen", always: true },
   { key: "Leads", label: "Leads", hint: "die Leads, die er bekommen hat", always: true },
-  { key: "Bestellungen", label: "Bestellungen", hint: "seine Bestellungen mit Lieferfortschritt" },
+  { key: "Bestellungen", label: "Auslieferungen", hint: "seine Auslieferungen mit Lieferfortschritt" },
   { key: "Shop", label: "Shop", hint: "Lead-Pakete selbst buchen – nur bei Käufern, nur die für ihn freigeschalteten Produkte", onlyBuyer: true },
   { key: "Rechnungen", label: "Rechnungen", hint: "seine Rechnungen als PDF – nur bei Käufern", onlyBuyer: true },
   { key: "Reklamationen", label: "Reklamationen", hint: "Leads reklamieren und den Stand sehen" },

@@ -31,7 +31,7 @@ describe("Version 384", () => {
     const bar = root.querySelector<HTMLElement>(".lt-bulk")!; await type(bar.querySelector('select[aria-label="Lead-Aktion auswählen"]'), "deliver", 600);
     await until(() => (bar.querySelector<HTMLSelectElement>('select[aria-label="An wen ausliefern?"]')?.options.length ?? 0) > 1);
     const to = bar.querySelector<HTMLSelectElement>('select[aria-label="An wen ausliefern?"]')!;
-    expect(to.options[0].textContent).toBe("Automatisch (an die passende Bestellung)"); /* v418: ohne „Lieferkette“ */ expect(to.querySelector("optgroup")!.getAttribute("label")).toBe("Direkt an einen Kunden senden");
+    expect(to.options[0].textContent).toBe("Automatisch (an die passende Auslieferung)"); /* v418: ohne „Lieferkette“ */ expect(to.querySelector("optgroup")!.getAttribute("label")).toBe("Direkt an einen Kunden senden");
     const names = Array.from(to.querySelectorAll("optgroup option")).map((option) => option.textContent); expect(names).toContain("Nordlicht Energie");
     const nordlicht = Array.from(to.querySelectorAll<HTMLOptionElement>("optgroup option")).find((option) => option.textContent === "Nordlicht Energie")!;
     const publicId = (row.querySelector(".lt-id")?.textContent ?? "").trim();
@@ -39,7 +39,7 @@ describe("Version 384", () => {
     await type(to, nordlicht.value, 300);
     await click(Array.from(bar.querySelectorAll("button")).find((button) => button.textContent === "Ausführen"), 500);
     await until(() => Boolean(document.querySelector(".app-confirm-text")));
-    expect(document.querySelector(".app-confirm-text")!.textContent).toBe("Diesen Lead jetzt direkt an Nordlicht Energie senden? Er geht echt über die Schnittstelle raus – ohne Bestellung.");
+    expect(document.querySelector(".app-confirm-text")!.textContent).toBe("Diesen Lead jetzt direkt an Nordlicht Energie senden? Er geht echt über die Schnittstelle raus – ohne Auslieferung.");
     expect(document.querySelector(".app-confirm-ok")!.textContent).toBe("Jetzt senden");
     await click(document.querySelector(".app-confirm-ok"), 1500);
     const deliveries = () => (getStore().tables.leadDeliveries as unknown as Delivery[]).filter((item) => item.leadId === lead.id && item.buyerName === "Nordlicht Energie");

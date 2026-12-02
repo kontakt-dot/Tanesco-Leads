@@ -35,12 +35,12 @@ describe("Version 366", () => {
   it("Menü: „Bestellungen“ öffnet die Bestellübersicht – Zahlen oben, Kopfzeile, je Bestellung Balken und Status; „Bearbeiten“ öffnet den Editor", async () => {
     const root = await open("page=Bestellungen", 2600);
     expect(root.querySelector(".order-overview")).toBeTruthy(); expect(root.querySelector(".order-main")).toBeNull();
-    expect(button(root, "Bestellübersicht")).toBeUndefined(); expect(Array.from(root.querySelectorAll("button")).some((node) => node.textContent?.includes("Bestellung anlegen"))).toBe(true);
+    expect(button(root, "Auslieferungsübersicht")).toBeUndefined(); expect(Array.from(root.querySelectorAll("button")).some((node) => node.textContent?.includes("Auslieferung anlegen"))).toBe(true);
     // Zahlen über alle Bestellungen
     const orders = table("orders");
     expect(texts(root, ".order-kpis dt")).toEqual(["Aktiv", "Geliefert", "Noch offen", "Wert geliefert"]);
     expect(root.querySelector(".order-kpis .is-active b")!.textContent).toBe(String(orders.filter((order) => order.status === "aktiv").length));
-    expect(texts(root, ".order-stream-head span").filter(Boolean)).toEqual(["Bestellung", "Käufer und Lieferant", "Kategorie", "Lieferstatus", "Preis & Wert", "Status"]);
+    expect(texts(root, ".order-stream-head span").filter(Boolean)).toEqual(["Auslieferung", "Käufer und Lieferant", "Kategorie", "Lieferstatus", "Preis & Wert", "Status"]); // seit v429
     // eine Bestellung mit Menge: Balken und Prozent passen zusammen; Streifen in der Farbe des Status
     const limited = orders.find((order) => order.quantity && order.status === "aktiv")!;
     const row = Array.from(root.querySelectorAll<HTMLElement>(".order-stream-row")).find((node) => node.textContent?.includes(limited.orderNumber))!;
@@ -52,7 +52,7 @@ describe("Version 366", () => {
     cleanup();
     const editor = await open(`page=Bestellungen&orderId=${limited.id}`, 2600);
     expect(editor.querySelector(".order-main")).toBeTruthy(); expect(editor.querySelector(".order-overview")).toBeNull();
-    await click(button(editor, "Bestellübersicht"), 1200); expect(editor.querySelector(".order-overview")).toBeTruthy();
+    await click(button(editor, "Auslieferungsübersicht"), 1200); expect(editor.querySelector(".order-overview")).toBeTruthy();
     // Menü: API-Fehler steht unter „Analyse“
     const analyse = Array.from(editor.querySelectorAll(".nav-group")).find((node) => node.querySelector(".nav-group-label")?.textContent === "ANALYSE")!;
     expect(texts(analyse, ".nav-item > span")).toContain("API-Fehler");

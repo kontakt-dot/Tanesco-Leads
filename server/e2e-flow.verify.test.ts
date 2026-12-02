@@ -274,7 +274,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
 
     // seit v376: Mit dem Speichern der Bestellung steht ihre Lieferkette schon – Station 1 ist die Bestellung (Käufer, Preis und Lieferanten von dort)
     const chain = (await owner.leadops.listDeliveryChains()).find((c) => c.orderId === S.orderId)!; S.chainId = chain.id;
-    expect(chain).toMatchObject({ status: "aktiv", name: `Bestellung ${S.orderNumber}` }); expect(chain.stops).toHaveLength(1);
+    expect(chain).toMatchObject({ status: "aktiv", name: `Auslieferung ${S.orderNumber}` }); expect(chain.stops).toHaveLength(1);
     await owner.leadops.updateDeliveryChain({ id: S.chainId, name: "WP → Partner Solar" });
     // eine von Hand angelegte weitere Kette für dieselbe Bestellung startet inaktiv und bekommt Station 1 gleich mit (eine leere Kette hielte die Leads auf)
     const extra = await owner.leadops.createDeliveryChain({ orderId: S.orderId, categoryId: S.wp.id, name: "WP → Partner Solar (zweite)", priority: 2, sellTarget: 1 });
@@ -332,7 +332,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect(calls[0].headers["x-tanesco-lead-reference"]).toBe(`${S.orderNumber}/${S.leadD}`);
     expect(calls[0].body.lead.fields).toMatchObject({ heizungsart: "Gas", deliveredOrderNumber: S.orderNumber, deliveredUnitPrice: "48.00" });
     const logs = (await owner.leadops.listAutomationExecutionLogs()).filter((l) => l.sourceLeadId === rowD.id).map((l) => `${l.result}: ${l.summary}`).sort();
-    expect(logs).toEqual([`ausgeführt: Bestellung ${S.orderNumber} zugeordnet; ausgeliefert an Partner Solar GmbH (API Partner Solar CRM: HTTP 200)`, "ausgeführt: Integration Partner Solar CRM: geliefert (HTTP 200)"]);
+    expect(logs).toEqual([`ausgeführt: Auslieferung ${S.orderNumber} zugeordnet; ausgeliefert an Partner Solar GmbH (API Partner Solar CRM: HTTP 200)`, "ausgeführt: Integration Partner Solar CRM: geliefert (HTTP 200)"]);
     expect((await db.select().from(orders).where(eq(orders.id, S.orderId)))[0].deliveredCount).toBe(1);
 
     // 5b Lead über die REST-API (Strom) → nur Export-Regel, keine Auslieferung
@@ -364,7 +364,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
 
     // Lead ohne freigegebenen Lieferanten: Bestellung lehnt ab, Grund wird genannt
     const noSupplier = await (await postLead(S.token, { categoryId: S.wp.id, firstName: "Fremd", lastName: "Lieferung", postcode: "01067", city: "Dresden", metadata: { heizungsart: "Strom" } })).json();
-    await expect(owner.leadops.deliverLead({ publicId: noSupplier.id })).rejects.toThrow("Lieferant für diese Bestellung nicht freigegeben");
+    await expect(owner.leadops.deliverLead({ publicId: noSupplier.id })).rejects.toThrow("Lieferant für diese Auslieferung nicht freigegeben");
 
     // Manueller Export über die Integrationsseite (mit Referenz) und Testlead
     const exported = await owner.leadops.exportLeadToPartnerIntegration({ integrationId: S.integrationId, publicId: S.leadA, externalReference: `${S.orderNumber}/${S.leadA}` });
@@ -387,7 +387,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     // Audit-Trail des automatisch gelieferten Leads
     const rowD = await leadRow(S.leadD);
     const notes = (await db.select().from(leadStatusEvents).where(eq(leadStatusEvents.leadId, rowD.id))).map((e) => e.note);
-    expect(notes.length).toBe(4); expect(notes[0]).toBe("Lead manuell oder per Dateiimport angelegt."); expect(notes[1]).toBe(`Automatisierung: Bestellung zugeordnet (${S.orderNumber})`); expect(notes[2]).toContain("Auslieferung an Partner Solar GmbH"); expect(notes[3]).toContain("API-Übergabe an Partner Solar CRM: geliefert (HTTP 200)");
+    expect(notes.length).toBe(4); expect(notes[0]).toBe("Lead manuell oder per Dateiimport angelegt."); expect(notes[1]).toBe(`Automatisierung: Auslieferung zugeordnet (${S.orderNumber})`); expect(notes[2]).toContain("Auslieferung an Partner Solar GmbH"); expect(notes[3]).toContain("API-Übergabe an Partner Solar CRM: geliefert (HTTP 200)");
     expect(JSON.stringify(await owner.leadops.getLeadAuditLog({ publicId: S.leadD }))).toContain("Partner Solar CRM");
     expect((await owner.leadops.dashboard()).kpis.delivered).toBeGreaterThanOrEqual(1);
   });
@@ -1100,8 +1100,14 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect((await owner.leadops.convertRawContact({ id: doppel.id })).alreadyConverted).toBe(true);
     await expect(owner.leadops.discardRawContact({ id: doppel.id })).rejects.toThrow("bereits ein Lead");
     expect((await owner.leadops.listRawBatches())[0].counts).toMatchObject({ konvertiert: 3, verworfen: 1, duplikat: 1 });
-    expect(await owner.leadops.deleteRawBatch({ batchId: batch.batchId })).toMatchObject({ keptConverted: 3 });
-    expect((await owner.leadops.listRawContacts({ batchId: batch.batchId })).length).toBe(3);
+    // v429: Löschen nimmt die ganze Liste weg – auch Kontakte, die schon Leads sind; die Leads selbst bleiben (eigene kleine Liste – die WP-Liste braucht Test 38 noch)
+    const gone = await owner.leadops.createRawBatch({ name: "Lösch-Liste", categoryId: S.wp.id, rows: [{ firstName: "Lisa", lastName: "Löschbar", phone: "+49 30 6600 1190" }, { firstName: "Lars", lastName: "Löschbar", phone: "+49 30 6600 1191" }] });
+    const goneContacts = await owner.leadops.listRawContacts({ batchId: gone.batchId }); expect(goneContacts).toHaveLength(2);
+    const goneLead = await owner.leadops.convertRawContact({ id: goneContacts[0].id, initialStatus: "neu" });
+    expect(await owner.leadops.deleteRawBatch({ batchId: gone.batchId })).toMatchObject({ removed: 2, leads: 1, fromDialer: false });
+    expect((await owner.leadops.listRawContacts({ batchId: gone.batchId })).length).toBe(0);
+    expect((await owner.leadops.listRawBatches()).some((row) => row.id === gone.batchId)).toBe(false);
+    expect((await leadRow(goneLead.publicId)).id).toBeTruthy(); expect((await leadRow(manual.publicId)).id).toBeTruthy();
     await expect(invitee.leadops.listRawBatches()).rejects.toThrow("vorbehalten");
 
     // mehrere Lead-Kategorien je Liste: Kategorie aus der Spalte, Auswahl beim Übernehmen bzw. beim Anruf-Ergebnis, sonst Standard
@@ -1227,7 +1233,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const delivery = (await db.select().from(leadDeliveries).where(eq(leadDeliveries.leadId, row.id)))[0];
     expect(delivery).toMatchObject({ buyerName: "Kundin Solar GmbH", orderId: order.orderId, result: "angenommen", unitPrice: "39.00" });
     const chains = (await owner.leadops.listDeliveryChains()).filter((chain) => chain.orderId === order.orderId);
-    expect(chains).toHaveLength(1); expect(chains[0]).toMatchObject({ name: expect.stringContaining("Bestellung ORD-"), status: "aktiv" }); // Standard-Kette mit Stop wurde bei der ersten Auslieferung automatisch angelegt
+    expect(chains).toHaveLength(1); expect(chains[0]).toMatchObject({ name: expect.stringContaining("Auslieferung ORD-"), status: "aktiv" }); /* seit v429 „Auslieferung …“ */ // Standard-Kette mit Stop wurde bei der ersten Auslieferung automatisch angelegt
     const sent = outbound.slice(before).find((call) => call.url === "https://kundin-crm.example/api/leads");
     expect(sent?.headers.authorization).toBe("Bearer kundin-key");
     expect(sent?.body).toMatchObject({ lead_id: lead.publicId, name: "Peter Probe", phone: "+49 30 5551234", zip: "10115", heizung: "Gas" }); // API-Call des Benutzers wurde genutzt
@@ -1396,7 +1402,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect(evaluateOrderEligibility({ ...base, ongoing: false, endsAt: new Date("2026-09-01") }, lead, 0, monday).reason).toMatch(/abgelaufen/);
     expect(evaluateOrderEligibility({ ...base, deliveryDays: ["Dienstag"] }, lead, 0, monday).reason).toMatch(/Kein Liefertag/);
     expect(evaluateOrderEligibility({ ...base, pauses: [{ from: "2026-09-20", until: "2026-09-22" }] }, lead, 0, monday).reason).toMatch(/pausiert bis 2026-09-22/);
-    expect(evaluateOrderEligibility(base, lead, 10, monday).reason).toMatch(/Bestellmenge erreicht/);
+    expect(evaluateOrderEligibility(base, lead, 10, monday).reason).toMatch(/Leadmenge erreicht/);
     expect(evaluateOrderEligibility({ ...base, supplierRestrictions: { blockUnknownSuppliers: true, allowedSupplierIds: [1] } }, lead, 0, monday).reason).toMatch(/Lieferant/);
     expect(evaluateOrderEligibility({ ...base, advancedFilters: { postcodes: "10, 20" } }, lead, 0, monday).reason).toMatch(/Postleitzahl/);
     expect(evaluateOrderEligibility({ ...base, advancedFilters: { postcodes: "60, 61" } }, lead, 0, monday)).toEqual({ eligible: true });
@@ -2538,7 +2544,8 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       expect(first.avatarUrl).toBe(`/api/avatar/${await keyOf(ownerUserId)}`);
       const got = await fetch(`${apiBase}${first.avatarUrl}`); expect(got.status).toBe(200); expect(got.headers.get("content-type")).toContain("image/jpeg"); expect(got.headers.get("cache-control")).toContain("immutable"); expect(got.headers.get("x-content-type-options")).toBe("nosniff");
       expect(Buffer.from(await got.arrayBuffer()).equals(jpeg)).toBe(true);
-      expect(await owner.leadops.avatarDirectory()).toEqual([{ userId: ownerUserId, avatarUrl: first.avatarUrl }]);
+      expect(await owner.leadops.avatarDirectory()).toEqual([{ userId: ownerUserId, avatarUrl: first.avatarUrl, names: expect.any(Array) }]); // v429: mit Firmen- und Personennamen (Bild des Käufers an der Auslieferung)
+      expect((await owner.leadops.avatarDirectory())[0].names.every((name: unknown) => typeof name === "string" && name.length > 0)).toBe(true);
       expect((await owner.leadops.listMembers()).find((member) => member.userId === ownerUserId)?.avatarUrl).toBe(first.avatarUrl);
       // Ersetzen: neue Adresse, die alte führt ins Leere (kein altes Bild mehr irgendwo) – als „JPEG“ ausgegeben, erkannt wird PNG
       const second = await owner.auth.setAvatar({ dataUrl: asUrl(png, "image/jpeg") }); expect(second.avatarUrl).not.toBe(first.avatarUrl);
@@ -6744,7 +6751,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     await expect(owner.leadops.saveOrderWorkspace({ ...workspace, quantity: 0 })).rejects.toThrow(); // 0 ist keine Menge – leer heißt unbegrenzt
     const config = { ...(await configRow()), active: true };
     expect(evaluateOrderEligibility(config as never, { supplierId: null, postcode: "10115", cost: 0 }, 100000)).toEqual({ eligible: true }); // keine Mengen-Grenze
-    expect(evaluateOrderEligibility({ ...config, requestedQuantity: 25 } as never, { supplierId: null, postcode: "10115", cost: 0 }, 25)).toMatchObject({ eligible: false, reason: "Bestellmenge erreicht (25/25)" });
+    expect(evaluateOrderEligibility({ ...config, requestedQuantity: 25 } as never, { supplierId: null, postcode: "10115", cost: 0 }, 25)).toMatchObject({ eligible: false, reason: "Leadmenge erreicht (25/25)" });
     // Suche zeigt sie (Menge leer)
     const found = await owner.leadops.globalSearch({ query: `V365 Käufer`, limit: 5 }).catch(() => null);
     if (found) expect((found.orders ?? []).some((row: { quantity: number | null }) => row.quantity === null)).toBe(true);
@@ -6896,7 +6903,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     // (f) Startdatum gilt auch bei „fortlaufend“: Vor dem Start nimmt die ganze Kette nichts an
     await db.update(configsTable).set({ startsAt: new Date(Date.now() + 3 * 86_400_000) }).where(eq(configsTable.orderId, order.orderId));
     const early = await makeLead("F", catA.id, "80333");
-    await expect(deliver(early)).rejects.toThrow(/Bestellzeitraum hat noch nicht begonnen/);
+    await expect(deliver(early)).rejects.toThrow(/Auslieferungszeitraum hat noch nicht begonnen/);
     await db.update(configsTable).set({ startsAt: null }).where(eq(configsTable.orderId, order.orderId));
     // (g) Bestellung ohne gewählten Käufer liefert nicht (statt „angeboten an Noch nicht gewählt“)
     const open = await owner.leadops.createOrder({ name: `V376 Offen ${stamp}`, buyerName: "Noch nicht gewählt", categoryId: catB.id, quantity: null, unitPrice: 10, status: "offen" });
@@ -6905,7 +6912,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect((await owner.leadops.chainDetail({ chainId: openChain.id, range: "maximal" })).order).toMatchObject({ buyerMissing: true, missingStation: false });
     await db.update(chainsTable).set({ status: "inaktiv" }).where(eq(chainsTable.id, chainB.id));
     const nobody = await makeLead("G", catB.id, "80335");
-    await expect(deliver(nobody)).rejects.toThrow(/In der Bestellung ist noch kein Käufer gewählt/);
+    await expect(deliver(nobody)).rejects.toThrow(/In der Auslieferung ist noch kein Käufer gewählt/);
     await db.update(chainsTable).set({ status: "aktiv" }).where(eq(chainsTable.id, chainB.id)); await db.update(ordersTable).set({ status: "storniert" }).where(eq(ordersTable.id, open.orderId));
     // (h) Im Hintergrund ändert sich an vorhandenen Ketten nichts: eine von Hand gebaute Kette ohne Station bleibt leer, bis jemand „übernehmen“ wählt
     const manual = await owner.leadops.createOrder({ name: `V376 Hand ${stamp}`, buyerName: zweite.company, categoryId: catA.id, quantity: null, unitPrice: 25, status: "aktiv" });
@@ -7020,9 +7027,9 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       expect((await stopsOf(chainC.id)).map((stop) => [stop.position, stop.orderStop])).toEqual([[1, true]]); expect((await stopsOf(chainB.id)).length).toBe(3);
       // (f) nur innerhalb einer Bestellung – und nicht für Käufer-Zugänge
       const foreign = (await db.select().from(chainsTable).where(and(eq(chainsTable.tenantId, S.tenantId), ne(chainsTable.orderId, order.orderId))).limit(1))[0];
-      if (foreign) await expect(owner.leadops.copyOrderChain({ fromChainId: chainA.id, toChainIds: [foreign.id] })).rejects.toThrow("gehört nicht zu dieser Bestellung");
+      if (foreign) await expect(owner.leadops.copyOrderChain({ fromChainId: chainA.id, toChainIds: [foreign.id] })).rejects.toThrow("gehört nicht zu dieser Auslieferung");
       const loose = (await owner.leadops.createChainRule({ categoryIds: [catA.id], supplierMode: "all", supplierIds: [], buyers: [], name: `V379 frei ${stamp}`, active: false })).created[0];
-      await expect(owner.leadops.copyOrderChain({ fromChainId: loose.chainId, toChainIds: [chainB.id] })).rejects.toThrow("gehört zu keiner Bestellung"); await owner.leadops.deleteDeliveryChain({ chainId: loose.chainId });
+      await expect(owner.leadops.copyOrderChain({ fromChainId: loose.chainId, toChainIds: [chainB.id] })).rejects.toThrow("gehört zu keiner Auslieferung"); await owner.leadops.deleteDeliveryChain({ chainId: loose.chainId });
       await expect(owner.leadops.copyOrderChain({ fromChainId: 999_999_999, toChainIds: [chainB.id] })).rejects.toThrow("nicht gefunden"); expect(await owner.leadops.copyOrderChain({ fromChainId: chainA.id, toChainIds: [] })).toEqual({ success: true, copied: 0, dropped: [] });
       await expect(invitee.leadops.copyOrderChain({ fromChainId: chainA.id, toChainIds: [chainB.id] })).rejects.toThrow(/nicht zur Verfügung|eingeschränkt/);
     } finally {
@@ -7069,9 +7076,9 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await expect(owner.leadops.saveChainScope({ chainId: chainA.id, linkedChainIds: [chainB.id, chainC.id] })).rejects.toThrow("ausgeschaltete Sparte");
       await owner.leadops.updateDeliveryChain({ id: chainC.id, status: "aktiv" });
       const foreign = (await db.select().from(chainsTable).where(and(eq(chainsTable.tenantId, S.tenantId), ne(chainsTable.orderId, order.orderId))).limit(1))[0];
-      if (foreign) await expect(owner.leadops.saveChainScope({ chainId: chainA.id, linkedChainIds: [foreign.id] })).rejects.toThrow("gehört nicht zu dieser Bestellung");
+      if (foreign) await expect(owner.leadops.saveChainScope({ chainId: chainA.id, linkedChainIds: [foreign.id] })).rejects.toThrow("gehört nicht zu dieser Auslieferung");
       const loose = (await owner.leadops.createChainRule({ categoryIds: [catA.id], supplierMode: "all", supplierIds: [], buyers: [], name: `V391 frei ${stamp}`, active: false })).created[0];
-      await expect(owner.leadops.saveChainScope({ chainId: loose.chainId, linkedChainIds: [] })).rejects.toThrow("gehört zu keiner Bestellung"); await owner.leadops.deleteDeliveryChain({ chainId: loose.chainId });
+      await expect(owner.leadops.saveChainScope({ chainId: loose.chainId, linkedChainIds: [] })).rejects.toThrow("gehört zu keiner Auslieferung"); await owner.leadops.deleteDeliveryChain({ chainId: loose.chainId });
       await expect(owner.leadops.saveChainScope({ chainId: 999_999_999, linkedChainIds: [] })).rejects.toThrow("nicht gefunden");
       await expect(invitee.leadops.saveChainScope({ chainId: chainA.id, linkedChainIds: [] })).rejects.toThrow(/nicht zur Verfügung|eingeschränkt/);
     } finally {
@@ -7592,7 +7599,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       expect(await configOf(perLeadRow.orderId!)).toMatchObject({ deliveryArea: "regional", requestedQuantity: 0, compensateClaims: false, advancedFilters: { minAgeDays: null, maxLeadPrice: null, postcodes: "Bayern", areaLabel: "Bayern" } });
       const munich = await makeLead(catB, "80331"); const berlin = await makeLead(catB, "10115");
       expect(await deliver(munich)).toMatchObject({ result: "angenommen", buyerName: company, orderId: perLeadRow.orderId, unitPrice: "55.00" });
-      await expect(deliver(berlin)).rejects.toThrow(`Bestellung ${perLead.orderNumber}: Bundesland außerhalb des Liefergebiets (Bayern)`); // keine weitere Station – der Grund steht im Lead-Log
+      await expect(deliver(berlin)).rejects.toThrow(`Auslieferung ${perLead.orderNumber}: Bundesland außerhalb des Liefergebiets (Bayern)`); // keine weitere Station – der Grund steht im Lead-Log
       expect(await db.select().from(leadDeliveries).where(eq(leadDeliveries.leadId, berlin.id))).toHaveLength(0);
       // Umkreis: PLZ im Umkreis kurz geschrieben, das Gebiet in Worten steht an der Station – und bleibt beim Speichern der Bestellung, solange die PLZ dieselben sind
       const radius = await buyerCaller.leadops.placeShopOrder({ productId: abo.id, quantity: null, openEnded: true, geo: { scope: "regional", postalCode: "80331", radiusKm: 40 }, paymentMethod: "rechnung" });
@@ -8673,7 +8680,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await processCall(db, second.callId); await qc.leadops.reportCallListening({ callId: second.callId, ranges: [[0, 200]], duration: 200 });
       await qc.leadops.reviewCall({ callId: second.callId, decision: "freigegeben" });
       const waiting = await row(second.lead.id); expect(waiting.status).toBe("genehmigt"); expect((waiting.metadata as Record<string, unknown>).assignedOrderId).toBe(order.orderId);
-      expect((await notesOf(second.lead.id)).some((note) => note.startsWith(`Wartet auf Bestellung ${orderNumber}: Die Software versucht es von selbst wieder`))).toBe(true);
+      expect((await notesOf(second.lead.id)).some((note) => note.startsWith(`Wartet auf Auslieferung ${orderNumber}: Die Software versucht es von selbst wieder`))).toBe(true);
       await db.update(leads).set({ email: `lotte.zwei.${stamp}@wf-e2e.example` }).where(eq(leads.id, second.lead.id)); // die Störung ist vorbei (der Test-Partner stört nur bei „stoerung…“)
       await runScheduledDeliveries(db, { tenantId, now: new Date(Date.now() + 31 * 60_000) });
       expect((await row(second.lead.id)).status).toBe("zugewiesen");
@@ -8809,7 +8816,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     await db.update(orders).set({ status: "pausiert" }).where(eq(orders.id, order.orderId));
     const second = await makeLead("B");
     const outcome = await deliverLeadNow(db, { tenantId: S.tenantId, actorUserId: null, lead: second }).catch((error: unknown) => ({ error: error instanceof Error ? error.message : String(error) }));
-    expect(JSON.stringify(outcome)).toContain(`${company} bekommt Leads dieser Sparte nur über die Bestellung`);
+    expect(JSON.stringify(outcome)).toContain(`${company} bekommt Leads dieser Sparte nur über die Auslieferung`);
     expect((await db.select().from(leadDeliveries).where(eq(leadDeliveries.leadId, second.id))).filter((row) => row.chainId === oldChain.chainId && row.result !== "übersprungen")).toEqual([]);
   }, 60000);
 
@@ -8874,7 +8881,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     await save({ quantity: 2, quantityPeriod: "einmalig" }); expect((await orderOf()).status).toBe("erfüllt");
     await save({ quantity: 5, quantityPeriod: "monat" }); expect((await orderOf()).status).toBe("aktiv"); expect(await configOf()).toMatchObject({ quantityPeriod: "monat", requestedQuantity: 5, active: true });
     const events = (await db.select().from(orderEvents).where(eq(orderEvents.orderId, order.orderId))).map((row) => row.note ?? "");
-    expect(events.some((note) => note.includes("Leadmenge: 5 Leads je Monat (vorher 2 Leads insgesamt).") && note.includes("Die Bestellung war erfüllt und läuft wieder."))).toBe(true);
+    expect(events.some((note) => note.includes("Leadmenge: 5 Leads je Monat (vorher 2 Leads insgesamt).") && note.includes("Die Auslieferung war erfüllt und läuft wieder."))).toBe(true);
     // (h) ohne Menge ist die Bestellung unbegrenzt – der Zeitraum wird „einmalig“; ohne Angabe zum Zeitraum bleibt der gespeicherte
     await save({ quantity: 7, quantityPeriod: undefined }); expect(await configOf()).toMatchObject({ quantityPeriod: "monat", requestedQuantity: 7 });
     await save({ quantity: null, quantityPeriod: "woche" }); expect(await configOf()).toMatchObject({ quantityPeriod: "einmalig", requestedQuantity: 0 });
@@ -8920,4 +8927,54 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     await save({ quantity: 10, categoryQuantities: null });
     expect(await configOf()).toMatchObject({ quantityPeriod: "tag", requestedQuantity: 10, categoryQuantities: null }); expect((await orderOf()).quantity).toBe(10);
   }, 60000);
+
+  it("v429. Doppelte Meldung des Dialers zählt einmal; „Vom Dialer heute“; Rohdaten-Liste ganz löschen (die Dialer-Liste kommt wieder); Regeln mit „Lieferkette zuordnen“ zeigen auf die Auslieferung; neue Ketten heißen „Auslieferung …“; Sparten-Filter der Gespräche; Käufer-Konto an der Auslieferung", async () => {
+    const schema = await import("../drizzle/schema"); const { callRecords: callsTable, automationRules: rulesTable, rawBatches: batchesTable, rawContacts: contactsTable, deliveryChains: chainsTable } = schema; const tenantId = S.tenantId as number;
+    const { convertChainRules } = await import("./automation-chain-rules"); const { isOrderChainName } = await import("../shared/order-chain");
+    const settings = await owner.leadops.getCallQaSettings(); const dialerUrl = settings.webhookUrl.replace(/^https?:\/\/[^/]+/, apiBase).replace("/api/partner/dialer/", "/api/partner/ondialer/");
+    const post = async (body: Record<string, unknown>) => { const response = await fetch(dialerUrl, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }); return { status: response.status, json: await response.json() as Record<string, any> }; };
+    const stamp = Date.now().toString(36); const callsOf = async (externalCallId: string) => db.select().from(callsTable).where(and(eq(callsTable.tenantId, tenantId), eq(callsTable.externalCallId, externalCallId)));
+    // (a) dieselbe Meldung zweimal gleichzeitig (Frage vom 02.12.: „513 Anfragen – es waren doch nicht so viele?“) → ein Gespräch, eine Bewertung
+    const body = { call_id: `v429-${stamp}-1`, phone: "+49 2591 5550929", consent: true, duration: 12, agent: "Agent V429", transcript: "Agent: Guten Tag, hier ist das Callcenter. Kunde: Danke, kein Interesse." };
+    const both = await Promise.all([post(body), post(body)]);
+    expect(both.map((item) => item.status)).toEqual([200, 200]); expect(both.filter((item) => item.json.duplicate === true)).toHaveLength(1);
+    expect(await callsOf(body.call_id)).toHaveLength(1);
+    expect((await post(body)).json).toMatchObject({ ok: true, duplicate: true }); expect(await callsOf(body.call_id)).toHaveLength(1); // auch später noch einmal: doppelt
+    // (b) „Vom Dialer heute“ beim Knopf „KI heute“: angekommen, davon kurz (unter 30 Sekunden), doppelt gemeldet
+    const today = await owner.leadops.callAiToday();
+    expect(today.received).toMatchObject({ shortSeconds: 30, duplicates: 0 }); expect(today.received.total).toBeGreaterThanOrEqual(1); expect(today.received.short).toBeGreaterThanOrEqual(1); expect(today.received.short).toBeLessThanOrEqual(today.received.total);
+    // (c) Sparten-Filter der Gespräche (wie im Dashboard, mehrere zugleich): das neue Gespräch hat noch keine Sparte – mit Sparten-Filter fehlt es, ohne ist es da
+    const [stored] = await callsOf(body.call_id); await db.update(callsTable).set({ leadCategoryId: S.wp.id }).where(eq(callsTable.id, stored.id));
+    expect((await owner.leadops.listCalls({ categoryIds: [S.wp.id, S.pv.id], search: body.call_id.slice(-8) } as never)).map((row: { id: number }) => row.id)).toContain(stored.id);
+    expect((await owner.leadops.listCalls({ categoryIds: [S.pv.id] } as never)).map((row: { id: number }) => row.id)).not.toContain(stored.id);
+    expect((await owner.leadops.callStatistics({ categoryIds: [S.pv.id] } as never)).total).toBeGreaterThanOrEqual(0);
+    expect(await owner.leadops.dialerAgentReport({ period: "heute", categoryIds: [S.wp.id] })).toMatchObject({ span: { kind: "heute" } });
+    // (d) Rohdaten: Die Liste „Kontakte vom Dialer“ lässt sich ganz löschen – kommt wieder eine unbekannte Nummer, legt die Software sie neu an
+    const digits = String(Date.now()).slice(-6); const contactOf = async (lastName: string) => (await db.select().from(contactsTable).where(and(eq(contactsTable.tenantId, tenantId), eq(contactsTable.lastName, lastName))))[0];
+    expect((await post({ call_id: `v429-${stamp}-2`, phone: `+49 2591 71${digits}`, consent: true, duration: 95, agent: "Agent V429", contact: { first_name: "Vera", last_name: `Neu${stamp}` }, transcript: "Agent: Guten Tag Frau Neu. Kunde: Rufen Sie später wieder an." })).status).toBe(200);
+    const created = await contactOf(`Neu${stamp}`); expect(created).toBeTruthy();
+    const list = (await db.select().from(batchesTable).where(eq(batchesTable.id, created.batchId)))[0]; expect(list).toMatchObject({ name: "Kontakte vom Dialer", mapping: { auto: "dialer" } });
+    const contactsBefore = (await db.select().from(contactsTable).where(eq(contactsTable.batchId, list.id))).length; expect(contactsBefore).toBeGreaterThan(0);
+    expect(await owner.leadops.deleteRawBatch({ batchId: list.id })).toMatchObject({ removed: contactsBefore, fromDialer: true });
+    expect((await db.select().from(batchesTable).where(eq(batchesTable.id, list.id))).length).toBe(0); expect((await db.select().from(contactsTable).where(eq(contactsTable.batchId, list.id))).length).toBe(0);
+    await post({ call_id: `v429-${stamp}-3`, phone: `+49 2591 72${digits}`, consent: true, duration: 80, agent: "Agent V429", contact: { first_name: "Vito", last_name: `Wieder${stamp}` }, transcript: "Agent: Guten Tag Herr Wieder. Kunde: Schicken Sie mir Unterlagen." });
+    const later = await contactOf(`Wieder${stamp}`); expect(later).toBeTruthy(); expect(later.batchId).not.toBe(list.id);
+    expect((await db.select().from(batchesTable).where(eq(batchesTable.id, later.batchId)))[0]).toMatchObject({ name: "Kontakte vom Dialer", mapping: { auto: "dialer" } }); // die Liste ist wieder da
+    // (e) Auslieferung: neue Ketten heißen „Auslieferung …“, ältere „Bestellung …“ erkennt die Software weiter; listOrders nennt das Käufer-Konto (für das Bild)
+    const order = await owner.leadops.createOrder({ name: `V429 Kette ${stamp}`, buyerName: "Kettenwerk V429 GmbH", categoryId: S.wp.id, quantity: null, unitPrice: 25, status: "aktiv" });
+    // (die Kette der Auslieferung entsteht beim Speichern – Test 3 prüft dort den Namen „Auslieferung …“; hier eine Kette dieser Auslieferung von Hand)
+    const orderChainId = Number((await db.insert(chainsTable).values({ tenantId, orderId: order.orderId, categoryId: S.wp.id, name: `Auslieferung ${order.orderNumber}`, status: "inaktiv" } as never))[0].insertId);
+    expect(isOrderChainName(`Bestellung ${order.orderNumber}`, order.orderNumber)).toBe(true); expect(isOrderChainName(`Auslieferung ${order.orderNumber}`, order.orderNumber)).toBe(true); expect(isOrderChainName("Eigene Kette", order.orderNumber)).toBe(false);
+    expect((await owner.leadops.listOrders({})).find((row) => row.id === order.orderId)).toHaveProperty("buyerUserId", null);
+    // (f) Automatisierung (Wunsch vom 02.12.: „Lieferketten gibt es ja nicht mehr“): eine Regel „Lieferkette zuordnen“ zeigt nach dem Start auf die Auslieferung der Kette – eine Kette ohne Auslieferung bleibt stehen
+    const looseChain = await db.insert(chainsTable).values({ tenantId, orderId: null, categoryId: S.wp.id, name: `Alte Kette ${stamp}`, status: "inaktiv" } as never); const looseChainId = Number(looseChain[0].insertId);
+    const rule = async (chainId: number, label: string) => Number((await db.insert(rulesTable).values({ tenantId, name: `V429 ${label} ${stamp}`, triggerType: "lead_erstellt", sourceCategoryId: S.wp.id, targetCategoryId: S.wp.id, actionType: "lead_lieferkette_zuordnen", actionConfig: { chainId: String(chainId) } } as never))[0].insertId);
+    const withOrder = await rule(orderChainId, "mit Auslieferung"); const withoutOrder = await rule(looseChainId, "ohne Auslieferung");
+    const result = await convertChainRules(db); expect(result.converted).toBeGreaterThanOrEqual(1); expect(result.kept).toBeGreaterThanOrEqual(1);
+    const ruleOf = async (id: number) => (await db.select().from(rulesTable).where(eq(rulesTable.id, id)))[0];
+    expect(await ruleOf(withOrder)).toMatchObject({ actionType: "lead_bestellung_zuordnen", actionConfig: { orderId: String(order.orderId) } });
+    expect(await ruleOf(withoutOrder)).toMatchObject({ actionType: "lead_lieferkette_zuordnen", actionConfig: { chainId: String(looseChainId) } });
+    expect(await convertChainRules(db)).toMatchObject({ converted: 0 }); // läuft einmal – danach gibt es nichts mehr umzustellen
+    await db.delete(rulesTable).where(inArray(rulesTable.id, [withOrder, withoutOrder])); await db.delete(chainsTable).where(inArray(chainsTable.id, [looseChainId, orderChainId]));
+  }, 90000);
 });

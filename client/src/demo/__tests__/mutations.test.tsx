@@ -166,7 +166,7 @@ describe("Mutationen des Chat-Builds (minimale Eingaben wie im Client)", () => {
     await call("leadops.addDeliveryStop", { chainId: newChain.id, buyerName: "Stopp 2", position: 2, unitPrice: 40 });
     const detailChain = ((await call("leadops.listDeliveryChains")) as any[]).find((row) => row.id === newChain.id);
     expect(detailChain.stops).toHaveLength(2);
-    await expect(call("leadops.updateDeliveryStop", { id: detailChain.stops[0].id, active: false })).rejects.toThrow("Station 1 kommt aus der Bestellung");
+    await expect(call("leadops.updateDeliveryStop", { id: detailChain.stops[0].id, active: false })).rejects.toThrow("Station 1 kommt aus der Auslieferung");
     await call("leadops.updateDeliveryStop", { id: detailChain.stops[1].id, active: false });
     await call("leadops.getDeliveryChainMetrics", { chainId: newChain.id }).catch(() => undefined);
     void chain;

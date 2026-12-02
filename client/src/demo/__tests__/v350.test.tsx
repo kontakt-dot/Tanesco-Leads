@@ -44,8 +44,8 @@ describe("Version 350", () => {
     await click(chip, 900); const dialog = document.querySelector<HTMLElement>(".ai-usage")!; expect(dialog).toBeTruthy();
     const line = dialog.querySelector<HTMLElement>('.au-calls[aria-label="KI bei Gesprächen heute"]')!; expect(line).toBeTruthy();
     expect(line.querySelector(".au-calls-main strong")!.textContent).toBe(euro(now.spentCents)); expect(line.querySelector(".au-calls-main small")!.textContent).toBe(`Mitschreiben ${euro(now.transcriptCents)} · Bewerten ${euro(now.ratingCents)}`);
-    expect(texts(line, ".au-calls-fact span")).toEqual(["Je Gespräch", "Obergrenze am Tag"]); expect(texts(line, ".au-calls-fact b")[0]).toMatch(/^etwa \d+(,\d)? Cent$/); expect(texts(line, ".au-calls-fact b")[1]).toBe("keine");
-    expect(texts(line, ".au-calls-fact small")).toEqual([`${now.calls} Gespräche heute`, "Gespräche werden immer bewertet"]);
+    expect(texts(line, ".au-calls-fact span")).toEqual(["Je Gespräch", "Vom Dialer heute", "Obergrenze am Tag"]); expect(texts(line, ".au-calls-fact b")[0]).toMatch(/^etwa \d+(,\d)? Cent$/); expect(texts(line, ".au-calls-fact b")[2]).toBe("keine"); // v429: „Vom Dialer heute“ zum Abgleich
+    const smalls = texts(line, ".au-calls-fact small"); expect(smalls[0]).toBe(`${now.calls} Gespräche bewertet`); expect(smalls[1]).toMatch(/^(davon \d+ kürzer als 30 Sekunden|heute noch keins)/); expect(smalls[2]).toBe("Gespräche werden immer bewertet"); // v429: dazwischen „Vom Dialer heute“
     expect(dialog.querySelector(".au-foot")!.textContent).toContain("warten neue Gespräche und werden später von selbst bewertet"); expect(texts(dialog, ".au-legend li").some((text) => text.startsWith("Gespräche"))).toBe(true);
     // Obergrenze eintragen – gleich im Fenster: unter dem Verbrauch von heute → sofort „erreicht“
     const type = async (value: string) => { const field = document.querySelector<HTMLInputElement>(".au-calls .au-amount input")!; await act(async () => { fireEvent.change(field, { target: { value } }); }); };
@@ -55,8 +55,8 @@ describe("Version 350", () => {
     await type("abc"); expect(form().querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true); expect(form().querySelector("small")!.textContent).toBe("Bitte einen Betrag zwischen 0 und 1000 Euro eingeben."); expect((await today()).capCents).toBe(0);
     await type("1"); await click(form().querySelector('button[type="submit"]'), 900);
     expect(await today()).toMatchObject({ capCents: 100, reached: now.spentCents >= 100 }); expect(document.querySelector(".au-calls .au-amount")).toBeNull();
-    const after = document.querySelector<HTMLElement>(".au-calls")!; expect(texts(after, ".au-calls-fact b")[1]).toBe(euro(100));
-    if (now.spentCents >= 100) { expect(after.classList.contains("is-full")).toBe(true); expect(texts(after, ".au-calls-fact small")[1]).toContain("erreicht"); const button = root.querySelector(".cq-tool.cq-ai")!; expect(button.classList.contains("is-full")).toBe(true); expect(button.textContent).toContain(`/ ${euro(100)}`); expect(button.textContent).toContain("Grenze erreicht"); }
+    const after = document.querySelector<HTMLElement>(".au-calls")!; expect(texts(after, ".au-calls-fact b")[2]).toBe(euro(100)); // v429: davor „Vom Dialer heute“
+    if (now.spentCents >= 100) { expect(after.classList.contains("is-full")).toBe(true); expect(texts(after, ".au-calls-fact small")[2]).toContain("erreicht"); const button = root.querySelector(".cq-tool.cq-ai")!; expect(button.classList.contains("is-full")).toBe(true); expect(button.textContent).toContain(`/ ${euro(100)}`); expect(button.textContent).toContain("Grenze erreicht"); }
     // Abbrechen lässt alles, wie es ist
     await click(after.querySelector(".au-cap-btn"), 200); await type("7,5"); await click(Array.from(document.querySelectorAll(".au-calls .au-amount button")).find((button) => button.textContent === "Abbrechen"), 300); expect((await today()).capCents).toBe(100); expect(document.querySelector(".au-calls .au-amount")).toBeNull();
     // das Tagesbudget der E-Mail-Kampagnen lässt sich im selben Fenster ändern – Komma geht auch

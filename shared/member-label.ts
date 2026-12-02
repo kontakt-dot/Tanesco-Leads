@@ -11,3 +11,9 @@ export function memberLabel(member: LabelledMember): string {
   const company = member.company?.trim() || null; const name = member.name?.trim() || null;
   return (member.partnerType === "käufer" ? company ?? name : name ?? company) ?? member.email ?? `Käufer #${member.id}`;
 }
+
+/**
+ * v429 (Wunsch vom 02.12.: „hier sollen auch nur Kunden rein, keine Benutzer“): Ein Kunde ist ein Käufer-Konto – wie auf der Seite „Kunden“.
+ * Owner, Admins, Vertriebler, Qualitätskontrolle und Lieferanten sind keine Kunden.
+ */
+export const isBuyerAccount = (member: { partnerType?: string | null; role?: string | null }) => member.partnerType === "käufer" && member.role !== "inhaber";

@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 type AssistantMode = "support" | "integration";
 
 const defaults: Record<AssistantMode, { title: string; subtitle: string; question: string; prompts: string[] }> = {
-  support: { title: "Tanesco KI-Hilfe", subtitle: "Frag zu Leads, Bestellungen, Partnern und Automatisierungen. Aktuelle Integrationsfehler kann die KI anhand gespeicherter Ereignisse erklären.", question: "Wie lege ich einen Käufer an und ordne ihm eine API-Integration zu?", prompts: ["Wie importiere ich Leads?", "Wie erstelle ich eine Bestellung?", "Gibt es aktuelle Integrationsfehler?"] },
+  support: { title: "Tanesco KI-Hilfe", subtitle: "Frag zu Leads, Auslieferungen, Partnern und Automatisierungen. Aktuelle Integrationsfehler kann die KI anhand gespeicherter Ereignisse erklären.", question: "Wie lege ich einen Käufer an und ordne ihm eine API-Integration zu?", prompts: ["Wie importiere ich Leads?", "Wie erstelle ich eine Auslieferung?", "Gibt es aktuelle Integrationsfehler?"] },
   integration: { title: "KI-Integrationshilfe", subtitle: "Die KI prüft gespeicherte Endpunkt- und Ereignisdaten, erklärt Fehler und führt dich durch Konfiguration und Exporttest. Zugangsschlüssel bleiben verborgen.", question: "Prüfe die aktuellen Integrationen auf Fehler und nenne mir die nächsten Schritte.", prompts: ["Prüfe aktuelle Fehler.", "Was brauche ich für einen API-Key-Export?", "Wie teste ich einen Lead-Export?"] },
 };
 

@@ -24,12 +24,12 @@ export function orderBlocks(config: OrderEligibilityConfig | undefined, lead: { 
   const categoryCap = categoryAmount(config.categoryQuantities, lead.categoryId);
   const restrictions = (config.supplierRestrictions ?? {}) as { blockUnknownSuppliers?: boolean; allowedSupplierIds?: number[] };
   const allowedIds = Array.isArray(restrictions.allowedSupplierIds) ? restrictions.allowedSupplierIds : [];
-  const chain = !config.active ? "Bestellung ist deaktiviert"
-    : config.startsAt && now < dayStart(config.startsAt) ? "Bestellzeitraum hat noch nicht begonnen"
-    : !config.ongoing && config.endsAt && now > dayEnd(config.endsAt) ? "Bestellzeitraum ist abgelaufen"
+  const chain = !config.active ? "Auslieferung ist deaktiviert"
+    : config.startsAt && now < dayStart(config.startsAt) ? "Auslieferungszeitraum hat noch nicht begonnen"
+    : !config.ongoing && config.endsAt && now > dayEnd(config.endsAt) ? "Auslieferungszeitraum ist abgelaufen"
     : config.requestedQuantity > 0 && deliveredCount >= config.requestedQuantity ? quantityReached(config.quantityPeriod, deliveredCount, config.requestedQuantity, now)
     : categoryCap !== null && categoryDelivered >= categoryCap ? quantityReached(config.quantityPeriod, categoryDelivered, categoryCap, now, categoryName || "diese Kategorie")
-    : restrictions.blockUnknownSuppliers && !(lead.supplierId && allowedIds.includes(lead.supplierId)) ? "Lieferant für diese Bestellung nicht freigegeben"
+    : restrictions.blockUnknownSuppliers && !(lead.supplierId && allowedIds.includes(lead.supplierId)) ? "Lieferant für diese Auslieferung nicht freigegeben"
     : null;
   return { chain, station: stationBlock(config, lead, now) };
 }
@@ -41,7 +41,7 @@ function stationBlock(config: OrderEligibilityConfig, lead: { postcode: string |
     const from = pause.from ? new Date(pause.from) : null; const until = pause.until ? new Date(pause.until) : null;
     if (until && !Number.isNaN(until.getTime())) until.setHours(23, 59, 59, 999);
     const started = !from || Number.isNaN(from.getTime()) || now >= from; const notEnded = !until || Number.isNaN(until.getTime()) || now <= until;
-    if ((from || until) && started && notEnded) return `Bestellung pausiert${pause.until ? ` bis ${pause.until}` : ""}`;
+    if ((from || until) && started && notEnded) return `Auslieferung pausiert${pause.until ? ` bis ${pause.until}` : ""}`;
   }
   const filters = (config.advancedFilters ?? {}) as { maxLeadPrice?: number | null; postcodes?: string | null };
   if (typeof filters.maxLeadPrice === "number" && Number(lead.cost ?? 0) > filters.maxLeadPrice) return `Leadpreis über Limit (${filters.maxLeadPrice})`;

@@ -22,7 +22,7 @@ describe("Version 419 – nach der Freigabe", () => {
     expect(qa).toContain("const waitForFields = Boolean(fill && !fill.done && config.autoDeliver);");
     expect(qa).toContain("{ deferRules: waitForFields }");
     expect(qa).toContain("void fill!.work.then(forward)");
-    expect(qa).toContain("Auslieferung wartet: Die Angaben aus dem Gespräch werden noch übernommen – danach geht der Lead von selbst an die passende Bestellung.");
+    expect(qa).toContain("Auslieferung wartet: Die Angaben aus dem Gespräch werden noch übernommen – danach geht der Lead von selbst an die passende Auslieferung.");
     expect(qa).toContain("if (rulesDue && !options.deferRules) await triggerLeadAutomations(");
   });
   it("klappt es gerade nicht, wartet der Lead auf seine Bestellung – der Zeitplaner versucht es wieder", () => {
@@ -37,7 +37,7 @@ describe("Version 419 – nach der Freigabe", () => {
 describe("Version 419 – Hinweise über den Leads", () => {
   it("„keine aktive Bestellung“; Leads aus Gesprächen liefert die Freigabe selbst aus", () => {
     const names = (id: number) => ({ 1: "Photovoltaik", 2: "Wärmepumpe" } as Record<number, string>)[id];
-    expect(hintText({ kind: "keine_kette", leads: 2, categories: ["Fenster"], categoryIds: [3] }).text).toBe("2 freigegebene Leads können nicht raus: Für „Fenster“ gibt es keine aktive Bestellung.");
+    expect(hintText({ kind: "keine_kette", leads: 2, categories: ["Fenster"], categoryIds: [3] }).text).toBe("2 freigegebene Leads können nicht raus: Für „Fenster“ gibt es keine aktive Auslieferung.");
     const waiting = [{ categoryId: 1, count: 4, fromCalls: 4 }, { categoryId: 2, count: 3, fromCalls: 1 }];
     expect(overviewHints({ waiting, categoryName: names, deliverable: [1, 2], automatic: [], problems: 0 }).map((hint) => [hint.kind, hint.leads])).toEqual([["nicht_von_selbst", 7]]);
     expect(overviewHints({ waiting, categoryName: names, deliverable: [1, 2], automatic: [], problems: 0, callsDeliverThemselves: true }).map((hint) => [hint.kind, hint.leads, hint.categories])).toEqual([["nicht_von_selbst", 2, ["Wärmepumpe"]]]);

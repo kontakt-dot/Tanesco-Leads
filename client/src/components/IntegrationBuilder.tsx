@@ -24,7 +24,7 @@ export type IntegrationBuilderDraft = {
 };
 
 const processLabels: Record<IntegrationBuilderDraft["processes"][number], string> = {
-  lead_import: "Leads empfangen", lead_export: "Leads übergeben", status_callback: "Rückmeldungen erhalten", reklamation: "Reklamationen austauschen", bestellstatus: "Bestellstatus austauschen",
+  lead_import: "Leads empfangen", lead_export: "Leads übergeben", status_callback: "Rückmeldungen erhalten", reklamation: "Reklamationen austauschen", bestellstatus: "Auslieferungsstatus austauschen",
 };
 
 export default function IntegrationBuilder({ onCreated }: { onCreated: (integrationId: number | null) => void }) {

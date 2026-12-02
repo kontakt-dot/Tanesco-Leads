@@ -30,7 +30,7 @@ describe("Bestellarbeitsbereich-Router", () => {
     expect(state.inserts[0]).toMatchObject({ tenantId: 71, name: "PV Rhein-Main August", buyerName: "Tanesco Digital", categoryId: 150001, quantity: 20, unitPrice: "39.90" });
     expect(state.inserts[1]).toMatchObject({ tenantId: 71, orderId: 812, categoryIds: [150001], requestedQuantity: 20, active: false, deliveryDays: ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"] });
     expect(state.inserts[1]).toHaveProperty("syncKey");
-    expect(state.inserts[2]).toMatchObject({ tenantId: 71, orderId: 812, eventType: "erstellt", note: "Bestellung angelegt." });
+    expect(state.inserts[2]).toMatchObject({ tenantId: 71, orderId: 812, eventType: "erstellt", note: "Auslieferung angelegt." });
   });
 
   it("verknüpft eine optional angelegte Lieferkette mit der ausgewählten Bestellung", async () => {

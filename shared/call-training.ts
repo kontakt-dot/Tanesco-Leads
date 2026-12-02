@@ -72,11 +72,28 @@ const LAST = LISTEN_MILESTONES[LISTEN_MILESTONES.length - 1];
 export function isListenMilestone(count: number): boolean { return (LISTEN_MILESTONES as readonly number[]).includes(count) || (count > LAST && count % 500 === 0); }
 export function nextListenMilestone(count: number): number { const next = LISTEN_MILESTONES.find((value) => value > count); return next ?? (Math.floor(count / 500) + 1) * 500; }
 export function previousListenMilestone(count: number): number { const before = [...LISTEN_MILESTONES].reverse().find((value) => value <= count); return count >= LAST ? Math.max(LAST, Math.floor(count / 500) * 500) : before ?? 0; }
-/** Abzeichen für die Leiste: alle erreichten (höchstens die letzten vier) und die nächsten zwei. */
-export function milestoneBadges(count: number): Array<{ value: number; reached: boolean; next: boolean }> {
-  const all: number[] = [...LISTEN_MILESTONES]; while (all[all.length - 1] <= count + 1000) all.push(all[all.length - 1] + 500);
-  const reached = all.filter((value) => value <= count).slice(-4); const ahead = all.filter((value) => value > count).slice(0, Math.max(2, 6 - reached.length));
-  return [...reached.map((value) => ({ value, reached: true, next: false })), ...ahead.map((value, index) => ({ value, reached: false, next: index === 0 }))];
+/**
+ * v429 (Wunsch vom 02.12.: „bau hier mehr Etappen ein – 500, 750, 1000 – und immer mehr Belohnungseffekte“): Stufen der Etappen.
+ * Bronze bis 50, Silber bis 300, Gold bis 750, ab 1.000 Legende. Mit jeder Stufe wird die Erfolgsmeldung größer (rewardOf).
+ */
+export type MilestoneTier = "bronze" | "silber" | "gold" | "legende";
+export const TIER_LABEL: Record<MilestoneTier, string> = { bronze: "Bronze", silber: "Silber", gold: "Gold", legende: "Legende" };
+export const milestoneTier = (value: number): MilestoneTier => (value <= 50 ? "bronze" : value <= 300 ? "silber" : value < LAST ? "gold" : "legende");
+/** Wie groß die Erfolgsmeldung ausfällt: Konfetti, Feuerwerk, Goldregen, wie lange sie stehen bleibt – mit jeder Etappe etwas mehr. */
+export function rewardOf(value: number): { tier: MilestoneTier; confetti: number; fireworks: number; goldRain: boolean; seconds: number } {
+  const tier = milestoneTier(value); const step = Math.max(0, (LISTEN_MILESTONES as readonly number[]).indexOf(value)); // 0 … 9, danach wie 1.000
+  const grow = value > LAST ? 10 + Math.min(10, Math.floor((value - LAST) / 500)) : step;
+  return { tier, confetti: Math.min(260, 72 + grow * 18), fireworks: tier === "bronze" ? 0 : tier === "silber" ? 2 : tier === "gold" ? 4 : 6, goldRain: tier === "legende", seconds: tier === "bronze" ? 12 : tier === "silber" ? 14 : tier === "gold" ? 16 : 20 };
+}
+/**
+ * Abzeichen für die Leiste (seit v429): alle Etappen bis 1.000 – erreichte, die nächste hervorgehoben, die übrigen als Ziel. Ab 1.000 kommen alle 500
+ * dazu: die letzten drei erreichten und die nächsten zwei.
+ */
+export function milestoneBadges(count: number): Array<{ value: number; reached: boolean; next: boolean; tier: MilestoneTier }> {
+  const extra: number[] = []; for (let value = LAST + 500; value <= Math.max(LAST, count) + 1000; value += 500) extra.push(value);
+  const all = [...LISTEN_MILESTONES, ...extra.filter((value) => value <= count).slice(-3), ...(count >= LAST ? extra.filter((value) => value > count).slice(0, 2) : [])];
+  const next = nextListenMilestone(count);
+  return all.map((value) => ({ value, reached: value <= count, next: value === next, tier: milestoneTier(value) }));
 }
 const de = (value: number) => value.toLocaleString("de-DE");
 /** Die Erfolgsmeldung zu einer erreichten Zahl. */

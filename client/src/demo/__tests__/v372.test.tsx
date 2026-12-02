@@ -73,8 +73,8 @@ describe("Version 372", () => {
     // Preis 0 und Start in der Zukunft: beides steht als Hinweis da
     const field = (name: string) => Array.from(form.querySelectorAll<HTMLLabelElement>("label.order-form-field")).find((label) => label.textContent?.startsWith(name))!.querySelector<HTMLInputElement>("input")!;
     const future = new Date(Date.now() + 4 * 86_400_000).toISOString().slice(0, 10);
-    await act(async () => { fireEvent.change(field("Leadpreis"), { target: { value: "0" } }); fireEvent.change(field("Bestellstart"), { target: { value: future } }); }); await settle(200);
-    const warnings = Array.from(summary().querySelectorAll(".of-warn li")).map((node) => node.textContent!); expect(warnings[0]).toBe("Der Leadpreis ist 0,00 € – der Käufer zahlt je Lead nichts."); expect(warnings[1]).toMatch(/^Die Bestellung startet erst am \d\d\.\d\d\.\d{4} – bis dahin geht kein Lead raus\.$/);
+    await act(async () => { fireEvent.change(field("Leadpreis"), { target: { value: "0" } }); fireEvent.change(field("Auslieferungsstart"), { target: { value: future } }); }); await settle(200);
+    const warnings = Array.from(summary().querySelectorAll(".of-warn li")).map((node) => node.textContent!); expect(warnings[0]).toBe("Der Leadpreis ist 0,00 € – der Käufer zahlt je Lead nichts."); expect(warnings[1]).toMatch(/^Die Auslieferung startet erst am \d\d\.\d\d\.\d{4} – bis dahin geht kein Lead raus\.$/);
     expect(line("Start")).toMatch(/· in [34] Tagen$/); expect(summary().querySelector(".of-fine")).toBeNull();
   }, 40_000);
 });

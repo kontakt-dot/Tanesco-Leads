@@ -42,7 +42,7 @@ describe("Version 428 – Täglich und je Kategorie, „Manuell ausgeliefert“,
     const modes = () => Array.from(root.querySelectorAll<HTMLButtonElement>(".of-qty-modes button"));
     expect(modes().map((node) => clean(node.textContent))).toEqual(["Einmalig", "Täglich", "Wöchentlich", "Monatlich", "Unbegrenzt"]);
     await click(modes()[1], 300);
-    expect(clean(root.querySelector(".of-qty-amount span")?.textContent)).toBe("Leads am Tag"); expect(clean(root.querySelector("#order-quantity-hint")?.textContent)).toContain("pausiert die Bestellung bis Mitternacht");
+    expect(clean(root.querySelector(".of-qty-amount span")?.textContent)).toBe("Leads am Tag"); expect(clean(root.querySelector("#order-quantity-hint")?.textContent)).toContain("pausiert die Auslieferung bis Mitternacht");
     // zwei Kategorien: „Zusammen für alle Kategorien“ oder „Je Kategorie“
     const split = () => Array.from(root.querySelectorAll<HTMLButtonElement>(".of-qty-split button"));
     expect(split().map((node) => clean(node.textContent))).toEqual(["Zusammen für alle Kategorien", "Je Kategorie"]); expect(split()[0].getAttribute("aria-checked")).toBe("true");
@@ -52,9 +52,9 @@ describe("Version 428 – Täglich und je Kategorie, „Manuell ausgeliefert“,
     expect(inputs().map((node) => node.getAttribute("aria-label"))).toEqual([`${first.name}: Leads am Tag`, `${second.name}: Leads am Tag`]);
     expect(clean(root.querySelector("#order-quantity-hint")?.textContent)).toContain("leer heißt: ohne Grenze für diese Kategorie");
     // ohne jede Zahl wird nicht gespeichert
-    await click(button(root, "Bestellung speichern"), 900); expect(table("orderOperationalConfigs").find((row) => row.orderId === created.orderId)!.categoryQuantities ?? null).toBeNull();
+    await click(button(root, "Auslieferung speichern"), 900); expect(table("orderOperationalConfigs").find((row) => row.orderId === created.orderId)!.categoryQuantities ?? null).toBeNull();
     await type(inputs()[0], "100"); await type(inputs()[1], "30");
-    await click(button(root, "Bestellung speichern"), 1200);
+    await click(button(root, "Auslieferung speichern"), 1200);
     expect(table("orderOperationalConfigs").find((row) => row.orderId === created.orderId)).toMatchObject({ quantityPeriod: "tag", requestedQuantity: 0, categoryQuantities: { [String(first.id)]: 100, [String(second.id)]: 30 } });
     expect(table("orders").find((row) => row.id === created.orderId)!.quantity).toBe(130); // Summe, weil beide Kategorien eine Menge haben
     // wieder geöffnet: „Täglich“, „Je Kategorie“, beide Zahlen
@@ -74,7 +74,7 @@ describe("Version 428 – Täglich und je Kategorie, „Manuell ausgeliefert“,
     const lead = table("leads").find((row) => row.kind !== "vertrieb")!; const now = new Date();
     table("leadDeliveries").push({ id: Math.max(...table("leadDeliveries").map((row) => Number(row.id) || 0)) + 1, tenantId: lead.tenantId, leadId: lead.id, chainId: null, stopId: null, orderId: null, buyerName: "V428 Direktkäufer GmbH", unitPrice: "0", result: "angenommen", skipReason: null, windowEndsAt: null, acceptedAt: now, claimId: null, occurredAt: now });
     const result = await call("leadops.orderDeliveryStatistics", { from: new Date(now.getTime() - 3_600_000), until: new Date(now.getTime() + 3_600_000) });
-    expect(result.rows.find((row: Row) => row.buyerName === "V428 Direktkäufer GmbH")).toMatchObject({ orderId: null, orderName: "Manuell ausgeliefert", orderNumber: "Ohne Bestellung" });
+    expect(result.rows.find((row: Row) => row.buyerName === "V428 Direktkäufer GmbH")).toMatchObject({ orderId: null, orderName: "Manuell ausgeliefert", orderNumber: "Ohne Nummer" }); // seit v429 „Ohne Nummer“
   }, 30_000);
 
   it("Gespräche: ohne Lead steht „Kein Lead“ (zurückgewiesen) oder „Noch kein Lead“ – nicht mehr „Rohdaten“", async () => {

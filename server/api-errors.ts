@@ -20,7 +20,7 @@ const MAX_EVENTS = 6000; const MAX_NOTES = 3000; const MAX_PRECHECK = 3000;
 function noteFromAutomation(summary: string): string | null {
   const open = /Auslieferung offen:\s*([\s\S]+)$/.exec(summary)?.[1];
   if (open) return `${NOT_POSSIBLE_PREFIX}${open.trim()}`;
-  if (/^(?:Keine aktive Lieferkette|Die zugeordnete (?:Lieferkette|Bestellung))/.test(summary)) return `${NOT_POSSIBLE_PREFIX}${summary.trim()}`;
+  if (/^(?:Keine aktive Lieferkette|Die zugeordnete (?:Lieferkette|Bestellung|Auslieferung))/.test(summary)) return `${NOT_POSSIBLE_PREFIX}${summary.trim()}`;
   return null;
 }
 
@@ -46,7 +46,7 @@ export async function apiErrorOverview(db: Db, tenantId: number, options: { days
     db.select({ id: integrationEvents.id, leadId: integrationEvents.leadId, integrationId: integrationEvents.integrationId, endpointId: integrationEvents.endpointId, eventType: integrationEvents.eventType, responseStatus: integrationEvents.responseStatus, responseBody: integrationEvents.responseBody, externalReference: integrationEvents.externalReference, occurredAt: integrationEvents.occurredAt })
       .from(integrationEvents).where(and(eq(integrationEvents.tenantId, tenantId), gte(integrationEvents.occurredAt, since))).orderBy(desc(integrationEvents.occurredAt)).limit(MAX_EVENTS),
     db.select({ leadId: leadStatusEvents.leadId, note: leadStatusEvents.note, occurredAt: leadStatusEvents.occurredAt })
-      .from(leadStatusEvents).where(and(eq(leadStatusEvents.tenantId, tenantId), gte(leadStatusEvents.occurredAt, since), or(like(leadStatusEvents.note, "Auslieferung ohne Abnehmer:%"), like(leadStatusEvents.note, `${NOT_POSSIBLE_PREFIX}%`), like(leadStatusEvents.note, "Auslieferung an Bestellung % aufgegeben%")))).orderBy(desc(leadStatusEvents.occurredAt)).limit(MAX_NOTES),
+      .from(leadStatusEvents).where(and(eq(leadStatusEvents.tenantId, tenantId), gte(leadStatusEvents.occurredAt, since), or(like(leadStatusEvents.note, "Auslieferung ohne Abnehmer:%"), like(leadStatusEvents.note, `${NOT_POSSIBLE_PREFIX}%`), like(leadStatusEvents.note, "Auslieferung % nach % Versuchen aufgegeben%") /* v429: alte („an Bestellung …“) und neue Vermerke */))).orderBy(desc(leadStatusEvents.occurredAt)).limit(MAX_NOTES),
     db.select({ leadId: automationExecutionLogs.sourceLeadId, summary: automationExecutionLogs.summary, occurredAt: automationExecutionLogs.occurredAt })
       .from(automationExecutionLogs).where(and(eq(automationExecutionLogs.tenantId, tenantId), gte(automationExecutionLogs.occurredAt, since), or(like(automationExecutionLogs.summary, "%Auslieferung offen:%"), like(automationExecutionLogs.summary, "Keine aktive Lieferkette%"), like(automationExecutionLogs.summary, "Die zugeordnete %")))).orderBy(desc(automationExecutionLogs.occurredAt)).limit(MAX_NOTES),
     // Noch nicht ausgeliefert: Angaben vorab prüfen (nur Leads für den Verkauf, die neuesten zuerst)

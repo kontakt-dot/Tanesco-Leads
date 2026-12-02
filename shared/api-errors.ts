@@ -111,7 +111,7 @@ export function explainNoBuyer(note: string | null | undefined): ApiErrorInfo {
   if (/keine aktive lieferkette/i.test(text)) return /\(/.test(text)
     ? info("kein_abnehmer", "Keine Lieferkette kann den Lead gerade annehmen.", "Darunter steht je Kette der Grund. Kette anpassen – dann noch einmal ausliefern.")
     : info("einrichtung", "Für diese Kategorie gibt es keine aktive Lieferkette.", "Unter „Lieferkette“ eine Kette für die Kategorie anlegen und einschalten – dann noch einmal ausliefern.");
-  if (/aufgegeben/i.test(text)) return info("kein_abnehmer", "Nach mehreren Versuchen aufgegeben.", "Die Bestellung hat den Lead mehrmals nicht angenommen. Gründe prüfen, dann noch einmal ausliefern.");
+  if (/aufgegeben/i.test(text)) return info("kein_abnehmer", "Nach mehreren Versuchen aufgegeben.", "Die Auslieferung hat den Lead mehrmals nicht angenommen. Gründe prüfen, dann noch einmal ausliefern.");
   if (/zugeordnete (?:lieferkette|bestellung)/i.test(text)) return info("kein_abnehmer", "Die zugeordnete Kette kann den Lead gerade nicht annehmen.", "Der Grund steht darunter. Zuordnung ändern oder die Kette anpassen – dann noch einmal ausliefern.");
   return info("kein_abnehmer", "Kein Käufer hat den Lead genommen.", "Darunter steht je Käufer der Grund. Lieferkette anpassen oder den Lead korrigieren – dann noch einmal ausliefern.");
 }
@@ -172,7 +172,7 @@ export function noBuyerReasons(note: string | null | undefined): Array<{ who: st
   let rest = String(note ?? "").trim().replace(/^(?:Auslieferung ohne Abnehmer|Auslieferung nicht möglich|Auslieferung offen|Auslieferung abgelehnt)\s*:\s*/i, "");
   const wrapped = /^(?:Keine aktive Lieferkette|Die zugeordnete)[^(]*\(([\s\S]*)\)\.?$/i.exec(rest);
   if (wrapped) rest = wrapped[1];
-  else if (/^(?:Keine aktive Lieferkette|Die zugeordnete|Auslieferung an Bestellung)/i.test(rest)) return [];
+  else if (/^(?:Keine aktive Lieferkette|Die zugeordnete|Auslieferung an Bestellung|Auslieferung \S+ nach \d+ Versuchen)/i.test(rest)) return []; // v429: „Auslieferung ORD-… nach 3 Versuchen aufgegeben“ (bis v428 „Auslieferung an Bestellung …“)
   return splitOutsideBrackets(rest).slice(0, 12).map((part) => {
     const [who, why] = splitWhoWhy(part);
     return { who, why: plainReason(why) };
@@ -180,7 +180,7 @@ export function noBuyerReasons(note: string | null | undefined): Array<{ who: st
 }
 
 /** So beginnt ein Grund im Protokoll der Auslieferung – daran wird erkannt, wo der Name (Käufer oder Kette) endet. */
-const REASON_START = /^(?:Geo-Targeting|Maximale Leads|Feld-Filter|Lieferant |Konflikt-Käufer|Automation-Duplikat|Telefonfilter|Lead zu alt|Dublette|Lieferkette hat|Kette nur|Tageshöchstgrenze|Käufer-Zugang|Auslieferung für|Käufer ist|Lead-Kategorie für|Bestellung \S+ ist|abgelehnt|übersprungen|angeboten|angenommen|nicht verfügbar|kein passender|API-Calls? \(|.{1,80} hat abgelehnt \(HTTP)/i;
+const REASON_START = /^(?:Geo-Targeting|Maximale Leads|Feld-Filter|Lieferant |Konflikt-Käufer|Automation-Duplikat|Telefonfilter|Lead zu alt|Dublette|Lieferkette hat|Kette nur|Tageshöchstgrenze|Käufer-Zugang|Auslieferung für|Käufer ist|Lead-Kategorie für|(?:Bestellung|Auslieferung) \S+ ist|abgelehnt|übersprungen|angeboten|angenommen|nicht verfügbar|kein passender|API-Calls? \(|.{1,80} hat abgelehnt \(HTTP)/i;
 /**
  * „Name: Grund“ trennen. Der Name einer Kette enthält oft selbst einen Doppelpunkt („Photovoltaik: OnDialer → Solar Nord“), ein Grund auch
  * („Geo-Targeting: PLZ passt nicht“) – getrennt wird deshalb dort, wo dahinter ein bekannter Grund beginnt; sonst am ersten Doppelpunkt.
@@ -352,7 +352,7 @@ export const OPEN_LEAD_STATUS = new Set(["neu", "genehmigt", "hängend", "reklam
 /** Status, bei denen die Angaben schon vor dem Ausliefern geprüft werden. */
 export const PRECHECK_STATUS = new Set(["neu", "genehmigt", "hängend"]);
 /** Vermerke im Lead-Log, die ein Problem beim Ausliefern festhalten. */
-export const NO_BUYER_NOTE = /^(?:Auslieferung ohne Abnehmer:|Auslieferung nicht möglich:|Auslieferung an Bestellung .{1,60} aufgegeben)/;
+export const NO_BUYER_NOTE = /^(?:Auslieferung ohne Abnehmer:|Auslieferung nicht möglich:|Auslieferung (?:an Bestellung )?.{1,60} aufgegeben)/; // v429: neu ohne „an Bestellung“
 export const NOT_POSSIBLE_PREFIX = "Auslieferung nicht möglich: ";
 /** So lange kann ein Durchlauf der Auslieferung höchstens dauern (mehrere Käufer nacheinander, jeder mit Wartezeit). */
 const RUN_SPAN = 180_000;

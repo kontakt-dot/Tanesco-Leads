@@ -1,9 +1,9 @@
 import { trpc } from "@/lib/trpc";
-import { Check, Headphones, Play, Trophy } from "lucide-react";
+import { Award, Check, Crown, Gem, Headphones, Medal, Play, Trophy } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
-import { HEARD_PERCENT, heardPercent, heardSeconds, isHeard, mergeRanges, milestoneBadges, milestoneMessage, nextListenMilestone, toNextMilestone, type HeardRange } from "../../../shared/call-training";
+import { HEARD_PERCENT, heardPercent, heardSeconds, isHeard, mergeRanges, milestoneBadges, milestoneMessage, milestoneTier, nextListenMilestone, rewardOf, TIER_LABEL, toNextMilestone, type HeardRange, type MilestoneTier } from "../../../shared/call-training";
 
 /**
  * Einarbeitung (v410) auf der Seite „Gespräche“:
@@ -59,7 +59,7 @@ export function useListenTracker(callId: number, start: ListenStart, loud: boole
         notify();
         if (result.justHeard) {
           void utils.leadops.callTraining.invalidate();
-          if (loudRef.current) { if (result.milestone) setParty(result.milestone); else toast.success(`Angehört ✓ – ${de(result.total)} ${result.total === 1 ? "Gespräch" : "Gespräche"} insgesamt. ${toNextMilestone(result.total)}`); }
+          if (loudRef.current) { if (result.milestone) setParty(result.milestone); else toast.success(`Angehört ✓ – ${de(result.total)} ${result.total === 1 ? "Gespräch" : "Gespräche"} insgesamt. ${toNextMilestone(result.total).replace(/\.$/, "")} (${TIER_LABEL[milestoneTier(nextListenMilestone(result.total))]}).`); }
         }
       })
       .catch(() => { sent.current = 0; askedHeard.current = false; }) // nicht angekommen: beim nächsten Mal alles noch einmal
@@ -90,20 +90,31 @@ export function ListenMeter({ tracker, locked, training = true }: { tracker: Lis
 
 /* ─────────────── Erfolgsmeldung ─────────────── */
 
-const PIECES = Array.from({ length: 72 }, (_, index) => ({ left: (index * 37 + 11) % 100, delay: ((index * 7) % 18) / 10, duration: 2.4 + ((index * 5) % 9) / 6, drift: ((index * 13) % 21) - 10, spin: 260 + ((index * 47) % 400), tone: index % 5, wide: index % 3 === 0 }));
-/** Großer Moment bei 10, 25, 50, 100 … angehörten Gesprächen: Konfetti, Abzeichen, ein Satz – schließt mit „Weiter“, Esc oder nach 12 Sekunden. */
+const PIECES = Array.from({ length: 260 }, (_, index) => ({ left: (index * 37 + 11) % 100, delay: ((index * 7) % 18) / 10 + Math.floor(index / 90) * 0.9, duration: 2.4 + ((index * 5) % 9) / 6, drift: ((index * 13) % 21) - 10, spin: 260 + ((index * 47) % 400), tone: index % 5, wide: index % 3 === 0 }));
+/** v429: Feuerwerk – Stellen am Himmel und Verzögerung je Ausbruch; Goldregen – feine Streifen. */
+const BURSTS = [{ left: 22, top: 24, delay: 0.15 }, { left: 78, top: 20, delay: 0.55 }, { left: 50, top: 12, delay: 1.0 }, { left: 14, top: 52, delay: 1.45 }, { left: 86, top: 48, delay: 1.9 }, { left: 64, top: 34, delay: 2.4 }];
+const RAIN = Array.from({ length: 46 }, (_, index) => ({ left: (index * 29 + 7) % 100, delay: ((index * 11) % 30) / 10, duration: 1.6 + ((index * 7) % 10) / 8 }));
+const TIER_ICON: Record<MilestoneTier, typeof Trophy> = { bronze: Medal, silber: Award, gold: Trophy, legende: Crown };
+/**
+ * Großer Moment bei 10, 25, 50, 100 … angehörten Gesprächen: Konfetti, Abzeichen, ein Satz – schließt mit „Weiter“, Esc oder von selbst.
+ * v429 (Wunsch vom 02.12.: „immer mehr Belohnungseffekte“): je Etappe mehr Konfetti; ab Silber Feuerwerk, ab Gold mehr davon und ein glänzendes
+ * Abzeichen, ab 1.000 („Legende“) Krone und Goldregen. Wer weniger Bewegung eingestellt hat, sieht nur die Karte.
+ */
 export function MilestoneParty({ value, onClose }: { value: number; onClose: () => void }) {
-  const message = milestoneMessage(value); const button = useRef<HTMLButtonElement>(null);
+  const message = milestoneMessage(value); const button = useRef<HTMLButtonElement>(null); const reward = rewardOf(value); const Icon = TIER_ICON[reward.tier];
   useEffect(() => {
     button.current?.focus();
-    const timer = window.setTimeout(onClose, 12_000); const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
+    const timer = window.setTimeout(onClose, reward.seconds * 1000); const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
     window.addEventListener("keydown", onKey); return () => { window.clearTimeout(timer); window.removeEventListener("keydown", onKey); };
-  }, [onClose]);
+  }, [onClose, reward.seconds]);
   if (typeof document === "undefined") return null;
-  return createPortal(<div className="tr-party" role="dialog" aria-modal="true" aria-labelledby="tr-party-title" aria-describedby="tr-party-text" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-    <div className="tr-confetti" aria-hidden="true">{PIECES.map((piece, index) => <i key={index} className={`is-c${piece.tone} ${piece.wide ? "is-wide" : ""}`} style={{ left: `${piece.left}%`, animationDelay: `${piece.delay}s`, animationDuration: `${piece.duration}s`, ["--drift" as string]: `${piece.drift}vw`, ["--spin" as string]: `${piece.spin}deg` }} />)}</div>
+  return createPortal(<div className={`tr-party is-${reward.tier}`} role="dialog" aria-modal="true" aria-labelledby="tr-party-title" aria-describedby="tr-party-text" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <div className="tr-confetti" aria-hidden="true">{PIECES.slice(0, reward.confetti).map((piece, index) => <i key={index} className={`is-c${piece.tone} ${piece.wide ? "is-wide" : ""}`} style={{ left: `${piece.left}%`, animationDelay: `${piece.delay}s`, animationDuration: `${piece.duration}s`, ["--drift" as string]: `${piece.drift}vw`, ["--spin" as string]: `${piece.spin}deg` }} />)}</div>
+    {reward.fireworks > 0 && <div className="tr-fireworks" aria-hidden="true">{BURSTS.slice(0, reward.fireworks).map((burst, index) => <span key={index} className={`tr-burst is-b${index % 3}`} style={{ left: `${burst.left}%`, top: `${burst.top}%`, animationDelay: `${burst.delay}s` }}>{Array.from({ length: 12 }, (_, spark) => <i key={spark} style={{ ["--turn" as string]: `${spark * 30}deg`, animationDelay: `${burst.delay}s` }} />)}</span>)}</div>}
+    {reward.goldRain && <div className="tr-goldrain" aria-hidden="true">{RAIN.map((drop, index) => <i key={index} style={{ left: `${drop.left}%`, animationDelay: `${drop.delay}s`, animationDuration: `${drop.duration}s` }} />)}</div>}
     <div className="tr-party-card">
-      <span className="tr-medal" aria-hidden="true"><Trophy /><b>{de(value)}</b></span>
+      <span className="tr-tier">{reward.tier === "legende" ? "Legende" : `${TIER_LABEL[reward.tier]}-Etappe`}</span>
+      <span className="tr-medal" aria-hidden="true"><Icon /><b>{de(value)}</b></span>
       <h2 id="tr-party-title">{message.title}</h2>
       <p id="tr-party-text">{message.text}</p>
       <p className="tr-party-next">Nächstes Ziel: {de(nextListenMilestone(value))} Gespräche</p>
@@ -114,15 +125,18 @@ export function MilestoneParty({ value, onClose }: { value: number; onClose: () 
 
 /* ─────────────── Karte über der Gesprächsliste ─────────────── */
 
-/** Abzeichen: geschaffte Marken mit Haken, die nächste hervorgehoben, dahinter die übernächste(n). */
+/**
+ * Abzeichen: geschaffte Etappen mit Haken, die nächste hervorgehoben, dahinter alle weiteren bis 1.000 (seit v429) – in den Farben ihrer Stufe
+ * (Bronze, Silber, Gold, Legende), damit man sieht, worauf man hinarbeitet.
+ */
 export function MilestoneBadges({ total }: { total: number }) {
-  return <ol className="tr-badges" aria-label="Erfolgsmeldungen">{milestoneBadges(total).map((badge) => <li key={badge.value} className={badge.reached ? "is-reached" : badge.next ? "is-next" : ""} title={badge.reached ? `${de(badge.value)} Gespräche angehört – geschafft` : badge.next ? `Als Nächstes: ${de(badge.value)} – ${toNextMilestone(total)}` : `${de(badge.value)} Gespräche`}>
-    <span className="tr-badge-icon" aria-hidden="true">{badge.reached ? <Check /> : <Trophy />}</span><b>{de(badge.value)}</b><span className="sr-only">{badge.reached ? " – geschafft" : badge.next ? " – als Nächstes" : ""}</span>
-  </li>)}</ol>;
+  return <ol className="tr-badges" aria-label="Etappen">{milestoneBadges(total).map((badge) => { const Icon = badge.tier === "legende" ? Crown : badge.tier === "gold" ? Gem : Trophy; return <li key={badge.value} className={`tier-${badge.tier} ${badge.reached ? "is-reached" : badge.next ? "is-next" : ""}`.trim()} title={badge.reached ? `${de(badge.value)} Gespräche angehört – geschafft (${TIER_LABEL[badge.tier]})` : badge.next ? `Als Nächstes: ${de(badge.value)} – ${toNextMilestone(total)}` : `${de(badge.value)} Gespräche – ${TIER_LABEL[badge.tier]}`}>
+    <span className="tr-badge-icon" aria-hidden="true">{badge.reached ? <Check /> : <Icon />}</span><b>{de(badge.value)}</b><span className="sr-only">{badge.reached ? " – geschafft" : badge.next ? " – als Nächstes" : ""}</span>
+  </li>; })}</ol>;
 }
 function Ring({ total, progress }: { total: number; progress: number }) {
   const radius = 44; const around = 2 * Math.PI * radius;
-  return <div className="tr-ring" role="img" aria-label={`${de(total)} ${total === 1 ? "Gespräch" : "Gespräche"} angehört`}>
+  return <div className={`tr-ring is-${milestoneTier(nextListenMilestone(total))}`} role="img" aria-label={`${de(total)} ${total === 1 ? "Gespräch" : "Gespräche"} angehört`}>
     <svg viewBox="0 0 100 100" aria-hidden="true"><circle className="tr-ring-track" cx="50" cy="50" r={radius} /><circle className="tr-ring-fill" cx="50" cy="50" r={radius} strokeDasharray={`${(around * progress).toFixed(2)} ${around.toFixed(2)}`} transform="rotate(-90 50 50)" /></svg>
     <span className="tr-ring-num"><b>{de(total)}</b><small>angehört</small></span>
   </div>;

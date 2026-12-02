@@ -44,7 +44,7 @@ describe("Version 347", () => {
     expect(texts(root, ".lt-row .lt-delivered").every((text) => text !== "—" && text.length > 0)).toBe(true);
     // Reiter mit Zahlen – sie stammen aus denselben Filtern wie die Tabelle
     const all = salesLeads(); const tab = (label: string) => Array.from(root.querySelectorAll<HTMLButtonElement>(".lt-tabs button")).find((button) => button.firstChild?.textContent === label)!;
-    expect(texts(root, ".lt-tabs button").map((text) => text.replace(/[\d.]+$/, ""))).toEqual(["Alle", "Neu", "Freigegeben", "Ausgeliefert", "Reklamiert", "Fehlerhaft", "Hängend", "Deaktiviert", "PrePing abgelehnt", "Dubletten"]); // v416: Reiter „PrePing abgelehnt“, v418: „Ausgeliefert“ statt „Zugewiesen“
+    expect(texts(root, ".lt-tabs button").map((text) => text.replace(/[\d.]+$/, ""))).toEqual(["Alle", "Neu", "Freigegeben", "Ausgeliefert", "Reklamiert", "Fehlerhaft", "Hängend", "Deaktiviert", "Dubletten"]); // v418: „Ausgeliefert“ statt „Zugewiesen“; v429: „PrePing abgelehnt“ vorerst ausgeblendet
     expect(tab("Alle").querySelector("span")!.textContent).toBe(String(all.length)); expect(tab("Freigegeben").querySelector("span")!.textContent).toBe(String(all.filter((lead) => lead.status === "genehmigt").length));
     await click(tab("Freigegeben"), 700); expect(root.querySelector(".lt-foot-count")!.textContent).toBe(`${all.filter((lead) => lead.status === "genehmigt").length} Leads gefunden`); expect(texts(root, ".lt-row .lt-pill-status").every((text) => text === "Freigegeben")).toBe(true);
     await click(tab("Alle"), 700);

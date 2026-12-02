@@ -48,7 +48,7 @@ describe("Version 389", () => {
     // fünf Zahlen – genau die aus seinen Lieferungen und Bestellungen
     const stats = expectedStats(user.id, String(user.company)); expect(stats.delivered).toBeGreaterThan(0);
     const tiles = Array.from(root.querySelectorAll(".md-kpis > div"));
-    expect(tiles.map((node) => node.querySelector("dt")!.textContent)).toEqual(["Leads bekommen", "Wert geliefert", "Bestellungen", "Reklamiert", "Abgelehnt"]);
+    expect(tiles.map((node) => node.querySelector("dt")!.textContent)).toEqual(["Leads bekommen", "Wert geliefert", "Auslieferungen", "Reklamiert", "Abgelehnt"]);
     expect(tiles.map((node) => node.querySelector("b")!.textContent)).toEqual([String(stats.delivered), shortMoney(stats.value), String(stats.ordersActive), String(stats.claimed), String(stats.rejected)]);
     expect(tiles.map((node) => node.querySelector("em")!.textContent)).toEqual([`${stats.thisMonth} diesen Monat`, `Ø ${stats.averagePrice.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} € je Lead`, `von ${stats.ordersTotal}`, `${stats.claimRate} % der Leads`, "von seiner Schnittstelle"]);
     expect(tiles[2].querySelector("small")!.textContent).toBe("aktiv");

@@ -37,6 +37,8 @@ async function openBoard() {
 }
 const rowsOf = (panel: HTMLElement) => Array.from(panel.querySelectorAll<HTMLElement>(".bl-rows > li"));
 const nameOfRow = (row: HTMLElement) => row.querySelector(".bl-agent-lines b")?.textContent ?? "";
+/** v429: Zeitraum über die Leiste wie im Dashboard (Auswahl „Zeitraum“ über der Bestenliste) */
+const choosePeriod = async (root: ParentNode, value: string, wait = 700) => { const select = root.querySelector<HTMLSelectElement>(".db-bar-host select[aria-label='Gespräche-Zeitraum']"); expect(select).toBeTruthy(); await act(async () => { fireEvent.change(select!, { target: { value } }); }); await settle(wait); };
 
 describe("Gespräche – Bestenliste der Agenten", () => {
   beforeEach(() => { cleanup(); vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(NOW); resetStore(); forgetLeaderboard(); calm(true); });
@@ -128,21 +130,22 @@ describe("Gespräche – Bestenliste der Agenten", () => {
   });
 
   it("Zeitraum und Kampagne: die Bestenliste gilt für die Auswahl – die Kampagnen sind die der Gespräche", async () => {
-    const { panel } = await openBoard();
-    const periods = Array.from(panel.querySelectorAll<HTMLButtonElement>(".bl-toolbar .gq-periods button")); expect(periods.map((button) => button.textContent)).toEqual(["Heute", "Gestern", "7 Tage", "30 Tage", "Gesamt"]); expect(periods.map((button) => button.getAttribute("aria-pressed"))).toEqual(["false", "false", "false", "true", "false"]); // seit v378 derselbe Zeitraum-Wähler wie in der Gesprächsliste
+    const { root, panel } = await openBoard();
+    // seit v429 die Leiste wie im Dashboard (vorher fünf Knöpfe): Start „Letzte 30 Tage“
+    expect(root.querySelector(".db-bar-host .db-seg-period b")?.textContent).toBe("Letzte 30 Tage"); expect(panel.querySelector(".bl-toolbar .gq-periods")).toBeNull();
     const select = panel.querySelector<HTMLSelectElement>(".bl-campaign select")!; const campaigns = (await callProcedure("leadops.listCallQaCampaigns", undefined)) as Array<{ name: string }>;
     expect(Array.from(select.options).map((option) => option.textContent)).toEqual(["Alle Kampagnen", ...campaigns.map((item) => item.name)]); expect(campaigns.map((item) => item.name)).toEqual(expect.arrayContaining(["PV Q4", "Wärmepumpe Herbst"]));
     // Heute: der Vergleich nennt den letzten Tag mit Gesprächen als Zahl
-    await click(periods[0], 700); const today = await reportOf({ period: "heute" });
+    await choosePeriod(root, "today"); const today = await reportOf({ period: "heute" });
     expect(panel.querySelector(".bl-stage-head > span")?.textContent).toBe("Heute"); expect(panel.querySelector(".bl-team-label")?.textContent).toBe("Team heute"); expect(panel.querySelector(".bl-team-score .bl-count")?.textContent).toBe(String(today.totals.approved));
     expect(panel.querySelector(".bl-team-change")?.textContent).toBe(`am letzten Tag mit Gesprächen: ${today.totals.approvedBefore} ${today.totals.approvedBefore === 1 ? "Lead" : "Leads"}`);
     expect(Array.from(panel.querySelectorAll(".bl-team-facts dt")).map((node) => node.textContent)).toEqual(["Gespräche", "Quote", "am Telefon"]); // „heute“ steht dort schon oben
     expect(rowsOf(panel).map(nameOfRow)).toEqual(ranked(today).slice(0, 10).map((agent) => agent.name));
     // Gesamt: kein Vergleich, niemand ist „neu“ oder steigt
-    await click(periods[4], 700); const total = await reportOf({ period: "alle" });
+    await choosePeriod(root, "all"); const total = await reportOf({ period: "alle" });
     expect(panel.querySelector(".bl-team-label")?.textContent).toBe("Team insgesamt"); expect(panel.querySelector(".bl-team-change")).toBeNull(); expect(panel.querySelector(".bl-move")).toBeNull(); expect(total.awards.some((award) => award.key === "aufsteiger")).toBe(false);
     // Kampagne
-    await click(periods[3], 500); await act(async () => { fireEvent.change(select, { target: { value: "Wärmepumpe Herbst" } }); }); await settle(700);
+    await choosePeriod(root, "last_30", 500); await act(async () => { fireEvent.change(select, { target: { value: "Wärmepumpe Herbst" } }); }); await settle(700);
     const heat = await reportOf({ period: "30", campaign: "Wärmepumpe Herbst" }); const everything = await reportOf({ period: "30" });
     expect(heat.totals.calls).toBeGreaterThan(0); expect(heat.totals.calls).toBeLessThan(everything.totals.calls);
     expect(panel.querySelector(".bl-stage-head > span")?.textContent).toBe("30 Tage · Wärmepumpe Herbst"); expect(panel.querySelector(".bl-team-score .bl-count")?.textContent).toBe(String(heat.totals.approved));
@@ -153,14 +156,14 @@ describe("Gespräche – Bestenliste der Agenten", () => {
 
   it("„Gespräche“ führt zur Liste dieses Agenten – mit Zeitraum und Kampagne der Bestenliste, die Zahl stimmt überein", async () => {
     const { root, panel } = await openBoard();
-    await click(Array.from(panel.querySelectorAll<HTMLButtonElement>(".bl-toolbar .gq-periods button")).find((button) => button.textContent === "7 Tage"), 600);
+    await choosePeriod(root, "last_7", 600);
     await act(async () => { fireEvent.change(panel.querySelector<HTMLSelectElement>(".bl-campaign select")!, { target: { value: "PV Q4" } }); }); await settle(700);
     const report = await reportOf({ period: "7", campaign: "PV Q4" }); const agent = ranked(report)[0]; expect(agent.userId).toBeNull(); expect(agent.calls).toBeGreaterThan(0);
     const row = rowsOf(panel)[0]; expect(nameOfRow(row)).toBe(agent.name);
     await click(row.querySelector(".bl-open"), 900);
     expect(root.querySelector(".gq-agents-panel")).toBeNull(); expect(root.querySelector(".cq-list-panel .gq-table")).toBeTruthy();
     expect(root.querySelector(".gq-pick-button.has-value b")?.textContent).toBe(agent.name);
-    expect(root.querySelector(".gq-period .gq-periods button.active")?.textContent).toBe("7 Tage"); expect(root.querySelector(".cq-campaign-row .dashboard-segments button.active")?.textContent).toBe("PV Q4");
+    expect(root.querySelector(".db-bar-host .db-seg-period b")?.textContent).toBe("Letzte 7 Tage"); expect(root.querySelector(".cq-campaign-row .dashboard-segments button.active")?.textContent).toBe("PV Q4"); // seit v429 die Leiste wie im Dashboard
     expect(root.querySelectorAll(".flux-table tbody tr.gq-call").length).toBe(agent.calls); // dieselbe Zahl wie in der Bestenliste
   });
 
@@ -194,7 +197,7 @@ describe("Gespräche – Bestenliste der Agenten", () => {
     const row = store.tables.callRecords.find((item) => recent(item as never))!; expect(row).toBeTruthy();
     // anderer Zeitraum: dort gibt es noch keinen Stand
     await callProcedure("leadops.reviewCall", { callId: row.id, decision: "freigegeben" });
-    await click(Array.from(first.panel.querySelectorAll<HTMLButtonElement>(".bl-toolbar .gq-periods button")).find((button) => button.textContent === "Gesamt"), 700); expect(first.panel.querySelector(".bl-cheer")).toBeNull();
+    await choosePeriod(first.root, "all"); expect(first.panel.querySelector(".bl-cheer")).toBeNull();
     // nächster Tag: der Stand von gestern zählt nicht mehr
     cleanup(); vi.setSystemTime(new Date(NOW.getTime() + 86_400_000));
     const next = store.tables.callRecords.find((item) => recent(item as never))!; expect(next).toBeTruthy(); await callProcedure("leadops.reviewCall", { callId: next.id, decision: "freigegeben" });

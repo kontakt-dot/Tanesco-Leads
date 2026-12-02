@@ -19,7 +19,7 @@ describe("Lead-Pipeline im Chat-Build", () => {
 
     const order = await call("leadops.createOrder", { name: "Pipeline-Test", buyerName: "Pipeline Käufer", categoryId: cat.id, quantity: 5, unitPrice: 50, status: "aktiv" });
     await call("leadops.saveOrderWorkspace", { orderId: order.orderId, name: "Pipeline-Test", buyerName: "Pipeline Käufer", buyerUserId: buyer.userId, categoryId: cat.id, categoryIds: [cat.id], quantity: 5, unitPrice: 50, supplierId: supplier.id, supplierMode: "ein", supplierIds: [supplier.id], deliveryInterval: "sofort", compensateClaims: false, priority: 1, realtimeDelivery: true, startsAt: null, endsAt: null, ongoing: true, deliveryDays: ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"], deliveryArea: "landesweit", pauses: [], advancedFilters: { minAgeDays: null, maxLeadPrice: null, postcodes: null } });
-    // seit v376: Mit dem Speichern der Bestellung steht ihre Lieferkette – Station 1 ist die Bestellung (Käufer und Preis von dort)
+    // seit v376: Mit dem Speichern der Bestellung steht ihre Lieferkette – Station 1 ist die Auslieferung (Käufer und Preis von dort)
     const chain = (await call("leadops.listDeliveryChains")).find((c: any) => c.orderId === order.orderId);
     // seit v423 heißt die Bestellung (und Station 1) wie das Käufer-Konto – mit Firmenname dieser, sonst der Name aus dem Formular
     const buyerLabel = String((getStore().tables.orders.find((row: any) => row.id === order.orderId) as any).buyerName); expect(buyerLabel).toBe(buyer.company?.trim() && buyer.partnerType === "käufer" ? buyer.company.trim() : "Pipeline Käufer");
@@ -42,7 +42,7 @@ describe("Lead-Pipeline im Chat-Build", () => {
     // Lead ohne passende Stadt: Regel greift nicht, Lead bleibt neu; manuelle Auslieferung nennt die Lieferantensperre
     const other = await call("leadops.importLead", { categoryId: cat.id, firstName: "Olaf", lastName: "Ohne", city: "Bonn" });
     expect(other.automation).toMatchObject({ executed: 0, delivered: 0 });
-    await expect(call("leadops.deliverLead", { publicId: other.publicId, orderId: order.orderId })).rejects.toThrow("Lieferant für diese Bestellung nicht freigegeben");
+    await expect(call("leadops.deliverLead", { publicId: other.publicId, orderId: order.orderId })).rejects.toThrow("Lieferant für diese Auslieferung nicht freigegeben");
     const manual = await call("leadops.runLeadAutomation", { publicId: other.publicId, triggerType: "lead_erstellt" });
     expect(manual).toEqual({ duplicated: 0, executed: 0, delivered: 0 });
   });
@@ -292,7 +292,9 @@ describe("Rohdaten im Chat-Build", () => {
     expect((await call("leadops.listRawContacts", { batchId: seeded.id, status: "verworfen" })).some((row: any) => row.id === other.id)).toBe(true);
     await call("leadops.restoreRawContact", { id: other.id });
     const cleaned = await call("leadops.deleteRawBatch", { batchId: created.batchId });
-    expect(cleaned.keptConverted).toBe(1);
+    // v429: die ganze Liste ist weg (auch der Kontakt, der schon Lead ist) – der Lead selbst bleibt
+    expect(cleaned).toMatchObject({ leads: 1, fromDialer: false }); expect(getStore().tables.rawBatches.some((row) => row.id === created.batchId)).toBe(false);
+    expect(getStore().tables.leads.some((row) => row.id === lead.id)).toBe(true);
     // mehrere Kategorien je Liste: Spalte, Auswahl beim Übernehmen, Standard
     const cats = await call("leadops.listCategories");
     const multi = await call("leadops.createRawBatch", { name: "Multi", categoryId: cats[0].id, categoryIds: [cats[0].id, cats[1].id], rows: [{ firstName: "A", lastName: "Spalte", phone: "+49 30 1112221", category: cats[1].shortcode }, { firstName: "B", lastName: "Standard", phone: "+49 30 1112222" }, { firstName: "C", lastName: "Wahl", phone: "+49 30 1112223", category: "Unbekannt" }] });

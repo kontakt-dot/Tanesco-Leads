@@ -76,7 +76,7 @@ describe("Version 428 – Menge je Kategorie", () => {
     expect(evaluateOrderEligibility(split, { ...lead, categoryId: PV }, 129, wednesday, 29, "Photovoltaik")).toEqual({ eligible: true });
     expect(evaluateOrderEligibility(split, { ...lead, categoryId: PV }, 130, wednesday, 30, "Photovoltaik")).toEqual({ eligible: false, reason: "Tagesmenge für Photovoltaik erreicht (30/30) – ab morgen wieder" });
     expect(evaluateOrderEligibility(split, { ...lead, categoryId: 7 }, 500, wednesday, 400, "Kategorie 7")).toEqual({ eligible: true }); // keine eigene Menge → keine Grenze
-    expect(evaluateOrderEligibility({ ...split, quantityPeriod: "einmalig" }, { ...lead, categoryId: WP }, 100, wednesday, 100, "Wärmepumpe")).toEqual({ eligible: false, reason: "Bestellmenge für Wärmepumpe erreicht (100/100)" });
+    expect(evaluateOrderEligibility({ ...split, quantityPeriod: "einmalig" }, { ...lead, categoryId: WP }, 100, wednesday, 100, "Wärmepumpe")).toEqual({ eligible: false, reason: "Leadmenge für Wärmepumpe erreicht (100/100)" });
     expect(evaluateOrderEligibility(split, { ...lead, categoryId: WP }, 100, wednesday, 100)).toEqual({ eligible: false, reason: "Tagesmenge für diese Kategorie erreicht (100/100) – ab morgen wieder" });
   });
 
@@ -138,7 +138,7 @@ describe("Version 428 – Namen in Bestellverteilung und Gesprächen", () => {
   it("Bestellverteilung: ohne Bestellung „Manuell ausgeliefert – Ohne Bestellung“", () => {
     expect(UNORDERED_NAME).toBe("Manuell ausgeliefert");
     const event = { leadId: 1, orderId: null, orderNumber: null, orderName: null, buyerName: "Beispiel Solar GmbH", supplierName: "Probe-Dialer", categoryId: PV, categoryName: "Photovoltaik", categoryColor: null, chainName: null, result: "angenommen", unitPrice: 0, occurredAt: at("2026-12-02T10:00:00Z") };
-    expect(computeOrderDistribution([event]).rows[0]).toMatchObject({ orderName: "Manuell ausgeliefert", orderNumber: "Ohne Bestellung", buyerName: "Beispiel Solar GmbH" });
+    expect(computeOrderDistribution([event]).rows[0]).toMatchObject({ orderName: "Manuell ausgeliefert", orderNumber: "Ohne Nummer", buyerName: "Beispiel Solar GmbH" });
     expect(helpAnswer("Was heißt Manuell ausgeliefert in der Bestellverteilung?")).toContain("bis Version 427 hieß die Zeile „Nicht zugeordnet“");
     expect(read("../client/src/components/LiveDashboard.tsx")).toContain("„Manuell ausgeliefert“ (bis Version 427 „Nicht zugeordnet“)");
   });

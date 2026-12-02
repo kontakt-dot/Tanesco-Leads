@@ -21,7 +21,7 @@ type Tab = "stammdaten" | "passwort" | "bestellungen" | "lieferant" | "reklamati
 const TABS: Array<{ key: Tab; label: string; hint: string; icon: LucideIcon }> = [
   { key: "stammdaten", label: "Stammdaten", hint: "Persönliche Daten, Adresse, Verhalten", icon: UserRound },
   { key: "passwort", label: "Passwort", hint: "Passwort zurücksetzen: ein neues Passwort festlegen", icon: KeyRound },
-  { key: "bestellungen", label: "Bestellungen", hint: "Aktive, pausierte und beendete Bestellungen", icon: ShoppingCart },
+  { key: "bestellungen", label: "Auslieferungen", hint: "Aktive, pausierte und beendete Auslieferungen", icon: ShoppingCart },
   { key: "lieferant", label: "Lieferant", hint: "Provisionen für gelieferte Leads und Auszahlung", icon: Truck },
   { key: "reklamation", label: "Reklamation", hint: "Frist, Sperren und ausgeschlossene Gründe", icon: ShieldAlert },
   { key: "zahlung", label: "Zahlung", hint: "Abrechnungsart, Intervall und Steuer", icon: CreditCard },
@@ -85,7 +85,7 @@ export default function MemberDetail({ membershipId, onBack }: { membershipId: n
       {buyer ? <dl className="md-kpis" aria-label="Zahlen des Käufers">
         <Kpi icon={Inbox} label="Leads bekommen" value={num(buyer.delivered)} sub={`${num(buyer.thisMonth)} diesen Monat`} />
         <Kpi icon={Euro} label="Wert geliefert" value={shortMoney(buyer.value)} sub={buyer.delivered ? `Ø ${euro(buyer.averagePrice)} je Lead` : "noch nichts geliefert"} />
-        <Kpi icon={ShoppingCart} label="Bestellungen" value={num(buyer.ordersActive)} unit="aktiv" sub={buyer.ordersTotal ? `von ${num(buyer.ordersTotal)}` : "noch keine Bestellung"} />
+        <Kpi icon={ShoppingCart} label="Auslieferungen" value={num(buyer.ordersActive)} unit="aktiv" sub={buyer.ordersTotal ? `von ${num(buyer.ordersTotal)}` : "noch keine Auslieferung"} />
         <Kpi icon={ShieldAlert} label="Reklamiert" value={num(buyer.claimed)} sub={`${buyer.claimRate} % der Leads`} />
         <Kpi icon={Ban} label="Abgelehnt" value={num(buyer.rejected)} sub="von seiner Schnittstelle" />
       </dl> : null}
@@ -189,13 +189,13 @@ function PasswordTab({ membershipId }: { membershipId: number }) {
 
 /** Bestellungen des Käufers (v389) als Karten: Kategorie, Name, Status, Lieferfortschritt, Preis und Wert – ein Klick öffnet die Bestellung. */
 function OrdersTab({ orders, categories }: { orders: Detail["orders"]; categories: Detail["categories"] }) {
-  if (!orders.length) return <section className="surface-panel operations-panel md-card md-empty"><ShoppingCart aria-hidden="true" /><strong>Keine Bestellungen</strong><span>Für diesen Käufer wurde noch keine Bestellung angelegt.</span></section>;
-  return <section className="md-orders" aria-label="Bestellungen">{orders.map((order) => {
+  if (!orders.length) return <section className="surface-panel operations-panel md-card md-empty"><ShoppingCart aria-hidden="true" /><strong>Keine Auslieferungen</strong><span>Für diesen Käufer wurde noch keine Auslieferung angelegt.</span></section>;
+  return <section className="md-orders" aria-label="Auslieferungen">{orders.map((order) => {
     const category = categories.find((item) => item.id === order.categoryId); const label = orderStatusLabel(order.status, order.active);
     const tone = label === "Aktiv" ? "aktiv" : label === "Erfüllt" ? "erfuellt" : label === "Storniert" ? "storniert" : "inaktiv";
     // v426: Menge einmalig, je Woche oder je Monat – bei Woche und Monat zählt der laufende Zeitraum („12 / 50 diese Woche“)
     const delivered = Number(order.deliveredCount) || 0; const state = orderProgress(order); const share = state.share;
-    return <a key={order.id} className={`md-order is-${tone}`} href={`/?page=Bestellungen&orderId=${order.id}`} aria-label={`Bestellung ${order.name || order.orderNumber} öffnen`}>
+    return <a key={order.id} className={`md-order is-${tone}`} href={`/?page=Bestellungen&orderId=${order.id}`} aria-label={`Auslieferung ${order.name || order.orderNumber} öffnen`}>
       <header><span className="md-order-cat" style={{ ["--cat" as string]: categoryColor(category ? { id: category.id, color: (category as { color?: string | null }).color ?? null } : null) } as React.CSSProperties}>{category?.shortcode ?? `#${order.categoryId}`}</span><span className="md-order-name"><b>{order.name || order.orderNumber}</b><small>{order.orderNumber}</small></span><span className={`md-order-state is-${tone}`}>{label}</span></header>
       <div className="md-order-progress"><div><b>{num(state.mode === "unbegrenzt" ? delivered : state.counted)}</b><span>{state.mode === "unbegrenzt" ? " geliefert · ohne Obergrenze" : ` / ${num(state.amount ?? 0)} ${state.scope || "geliefert"}`}</span>{share !== null ? <em>{share} %</em> : null}</div>{share !== null ? <span className="md-order-bar" aria-hidden="true"><i style={{ width: `${share}%` }} /></span> : null}</div>
       <dl><div><dt>Preis</dt><dd>{euro(order.unitPrice)} je Lead</dd></div><div><dt>Wert</dt><dd>{euro(delivered * Number(order.unitPrice ?? 0))}</dd></div><div><dt>Auslieferung</dt><dd>in Echtzeit</dd></div><div><dt>Angelegt</dt><dd>{new Date(order.createdAt).toLocaleDateString("de-DE")}</dd></div></dl>

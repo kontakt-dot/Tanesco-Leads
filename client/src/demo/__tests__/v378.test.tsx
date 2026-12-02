@@ -120,69 +120,75 @@ describe("Version 378", () => {
     for (const agent of ranked(before)) await callProcedure("leadops.hideAgent", { name: agent.name });
     await expect(callProcedure("leadops.hideAgent", { name: "Ohne Agent" })).rejects.toThrow("kein Agent"); expect(await callProcedure("leadops.hideAgent", { name: ranked(before)[0].name.toUpperCase() })).toMatchObject({ changed: false });
     const root = await open("page=Gespräche&view=Agenten", 1200); const panel = root.querySelector<HTMLElement>(".gq-agents-panel")!;
-    await click(Array.from(panel.querySelectorAll<HTMLButtonElement>(".gq-periods button")).find((node) => node.textContent === "Heute"), 900);
+    await change(root.querySelector(".db-bar-host select[aria-label='Gespräche-Zeitraum']"), "today", 900); // seit v429 die Leiste wie im Dashboard
     expect(panel.querySelector(".bl-stage.is-empty .bl-stage-empty")!.textContent).toBe("Alle Agenten mit Gesprächen heute sind gelöscht. Unten kannst du sie zurückholen."); expect(rowsOf(panel).length).toBe(0); expect(panel.querySelector(".bl-remove")).toBeNull();
     expect(panel.querySelector(".bl-gone summary b")!.textContent).toBe(`${ranked(before).length} gelöschte Agenten`); expect(panel.querySelectorAll(".bl-gone .bl-restore").length).toBe(ranked(before).length);
   }, 40_000);
 
-  it("Zeitraum der Bestenliste: fünf schnelle Knöpfe und „Weitere Zeiträume“ wie auf der Leads-Seite – feste Zeiträume und zwischen, ab, vor", async () => {
+  it("Zeitraum der Bestenliste: seit v429 die Leiste wie im Dashboard – Tage, Wochen, Monate, Gesamt, „Erstellt ab/vor“ und „Eigener Zeitraum“", async () => {
     const root = await open("page=Gespräche&view=Agenten", 1200); const panel = root.querySelector<HTMLElement>(".gq-agents-panel")!;
-    expect(texts(panel, ".bl-toolbar .gq-periods button")).toEqual(["Heute", "Gestern", "7 Tage", "30 Tage", "Gesamt"]);
-    const more = panel.querySelector<HTMLSelectElement>('.bl-toolbar select[aria-label="Weitere Zeiträume"]')!; expect(Array.from(more.options).map((option) => option.textContent)).toEqual(["Weitere Zeiträume", "Diese Woche", "Letzte Woche", "Letzte 2 Wochen", "Dieser Monat", "Letzter Monat", "Zwischen …", "Ab …", "Vor …"]);
-    expect(Array.from(more.querySelectorAll("optgroup")).map((group) => group.label)).toEqual(["Feste Zeiträume", "Eigener Zeitraum"]); expect(more.className).not.toContain("is-on"); expect(panel.querySelector(".gq-dates")).toBeNull();
+    const select = root.querySelector<HTMLSelectElement>(".db-bar-host select[aria-label='Gespräche-Zeitraum']")!; expect(select).toBeTruthy(); expect(panel.querySelector(".gq-periods")).toBeNull();
+    expect(Array.from(select.querySelectorAll("optgroup")).map((group) => group.label)).toEqual(["Tage", "Wochen", "Monate", "Alles", "Selbst wählen"]);
+    expect(Array.from(select.options).map((option) => option.textContent)).toEqual(["Heute", "Gestern", "Letzte 7 Tage", "Letzte 30 Tage", "Diese Woche", "Letzte Woche", "Letzte 2 Wochen", "Dieser Monat", "Letzter Monat", "Gesamt", "Erstellt ab …", "Erstellt vor …", "Eigener Zeitraum …"]);
+    expect(select.value).toBe("last_30"); expect(root.querySelector(".db-bar-host .db-days")).toBeNull(); expect(root.querySelector(".db-bar-host .db-reset")).toBeNull();
     const head = () => panel.querySelector(".bl-stage-head > span")?.textContent; const team = () => panel.querySelector(".bl-team-label")?.textContent; const score = () => panel.querySelector(".bl-team-score .bl-count")?.textContent;
-    // Letzte Woche: Montag bis Sonntag; kein schneller Knopf ist gedrückt, die Auswahl ist hervorgehoben; verglichen wird mit der Woche davor
-    await change(more, "letzte_woche"); const lastWeek = await boardOf({ period: "letzte_woche" });
+    // Letzte Woche: Montag bis Sonntag; verglichen wird mit der Woche davor
+    await change(select, "last_week"); const lastWeek = await boardOf({ period: "letzte_woche" });
     expect(lastWeek.span).toEqual({ kind: "letzte_woche", fromDay: "2026-11-09", toDay: "2026-11-15" }); expect(head()).toBe("Letzte Woche"); expect(team()).toBe("Team letzte Woche"); expect(score()).toBe(String(lastWeek.totals.approved));
-    expect(more.className).toContain("is-on"); expect(panel.querySelector(".bl-toolbar .gq-periods button.active")).toBeNull(); expect(lastWeek.totals.approvedBefore).not.toBeNull();
+    expect(root.querySelector(".db-bar-host .db-seg-period b")?.textContent).toBe("Letzte Woche"); expect(root.querySelector(".db-bar-host .db-reset")).toBeTruthy(); expect(lastWeek.totals.approvedBefore).not.toBeNull();
     if (lastWeek.totals.approvedBefore) expect(panel.querySelector(".bl-team-change")!.textContent).toMatch(/ % zur Woche davor$/);
     expect(texts(panel, ".bl-team-facts dt")).not.toContain("heute"); expect(panel.querySelector(".bl-leads-top em")).toBeNull(); expect(panel.querySelector(".bl-pod-facts .is-today")).toBeNull(); // ein abgeschlossener Zeitraum: kein „+2 heute“
     expect(rowsOf(panel).map(nameOfRow)).toEqual(ranked(lastWeek).slice(0, 10).map((agent) => agent.name));
     // dieselben Tage wie von/bis – und mindestens so viele Gespräche, wie an diesen Tagen in der Liste stehen (dazu kommen Anrufe des eigenen Dialers ohne Gespräch)
     const days = (from: string, to: string) => table("callRecords").filter((row) => { const day = row.startedAt ? berlinDay(new Date(row.startedAt)) : ""; return day >= from && day <= to; }).length; const sameDays = async (from: string | null, to: string | null) => (await boardOf({ from, to })).totals.calls;
     expect(lastWeek.totals.calls).toBe(await sameDays("2026-11-09", "2026-11-15")); expect(lastWeek.totals.calls).toBeGreaterThanOrEqual(days("2026-11-09", "2026-11-15")); expect(days("2026-11-09", "2026-11-15")).toBeGreaterThan(0);
-    // Diese Woche, dieser Monat, letzter Monat, letzte 2 Wochen
-    for (const [key, label, inText] of [["woche", "Diese Woche", "diese Woche"], ["letzte_2_wochen", "Letzte 2 Wochen", "in den letzten 2 Wochen"], ["monat", "Dieser Monat", "diesen Monat"], ["letzter_monat", "Letzter Monat", "letzten Monat"]] as const) {
-      await change(more, key); const board = await boardOf({ period: key }); const span = callPeriodSpan({ period: key }, TODAY); expect(board.span, key).toEqual(span);
+    // Diese Woche, letzte 2 Wochen, dieser Monat, letzter Monat
+    for (const [value, key, label, inText] of [["week", "woche", "Diese Woche", "diese Woche"], ["last_two_weeks", "letzte_2_wochen", "Letzte 2 Wochen", "in den letzten 2 Wochen"], ["month", "monat", "Dieser Monat", "diesen Monat"], ["last_month", "letzter_monat", "Letzter Monat", "letzten Monat"]] as const) {
+      await change(select, value); const board = await boardOf({ period: key }); const span = callPeriodSpan({ period: key }, TODAY); expect(board.span, key).toEqual(span);
       expect(head(), key).toBe(label); expect(team(), key).toBe(`Team ${inText}`); expect(score(), key).toBe(String(board.totals.approved)); expect(board.totals.calls, key).toBe(await sameDays(span.fromDay, span.toDay)); expect(board.totals.calls, key).toBeGreaterThanOrEqual(days(span.fromDay!, span.toDay ?? TODAY));
     }
-    // Zwischen: zwei Felder; die Überschrift nennt die Tage, verglichen wird mit genauso vielen Tagen davor
-    await change(more, "zwischen", 400); expect(texts(panel, ".gq-dates label")).toEqual(["von", "bis"]); expect(head()).toBe("Gesamt"); // noch kein Tag gewählt: alles
-    await change(panel.querySelector('input[aria-label="Datum von"]'), "2026-11-10"); await change(panel.querySelector('input[aria-label="Datum bis"]'), "2026-11-14");
+    // Eigener Zeitraum: zwei Felder (vorbelegt wie im Dashboard: die letzten 7 Tage); die Überschrift nennt die Tage, verglichen wird mit genauso vielen Tagen davor
+    await change(select, "custom", 400); const from = root.querySelector<HTMLInputElement>('input[aria-label="Gespräche-Zeitraum von"]')!; const to = root.querySelector<HTMLInputElement>('input[aria-label="Gespräche-Zeitraum bis"]')!;
+    expect([from.value, to.value]).toEqual(["2026-11-13", "2026-11-19"]); expect(head()).toBe("13.11.–19.11.2026");
+    await change(from, "2026-11-10"); await change(to, "2026-11-14");
     const between = await boardOf({ from: "2026-11-10", to: "2026-11-14" }); expect(between.period).toBe("zwischen"); expect(head()).toBe("10.11.–14.11.2026"); expect(team()).toBe("Team vom 10.11. bis 14.11.2026"); expect(score()).toBe(String(between.totals.approved)); expect(between.totals.calls).toBeGreaterThanOrEqual(days("2026-11-10", "2026-11-14")); expect(between.totals.calls).toBeLessThan((await boardOf({ period: "30" })).totals.calls);
     if (between.totals.approvedBefore) expect(panel.querySelector(".bl-team-change")!.textContent).toMatch(/ % zu den 5 Tagen davor$/);
-    // Ab: ein Feld, läuft bis heute. Vor: der gewählte Tag zählt nicht mehr mit.
-    await change(more, "ab", 400); expect(texts(panel, ".gq-dates label")).toEqual(["ab"]); expect((panel.querySelector('input[aria-label="Datum ab"]') as HTMLInputElement).value).toBe("2026-11-10"); await settle(500);
+    expect(root.querySelector(".db-bar-host .db-range")?.textContent).toBe("5 Tage");
+    // Bis vor Von: nichts gefiltert, die Leiste sagt es
+    await change(to, "2026-11-09"); expect(root.querySelector(".db-bar-host .db-range")?.textContent).toBe("Bis liegt vor Von"); expect(head()).toBe("Gesamt"); await change(to, "2026-11-14");
+    // Erstellt ab: ein Feld, läuft bis heute
+    await change(select, "since", 400); await change(root.querySelector('input[aria-label="Gespräche: ab Tag"]'), "2026-11-10");
     expect(head()).toBe("ab 10.11.2026"); expect(team()).toBe("Team seit dem 10.11.2026"); expect((await boardOf({ from: "2026-11-10" })).totals.calls).toBeGreaterThanOrEqual(days("2026-11-10", TODAY)); expect(score()).toBe(String((await boardOf({ from: "2026-11-10" })).totals.approved));
-    await change(more, "vor", 400); expect(texts(panel, ".gq-dates label")).toEqual(["vor"]); await change(panel.querySelector('input[aria-label="Datum vor"]'), "2026-11-10");
+    // Erstellt vor: der gewählte Tag zählt nicht mehr mit
+    await change(select, "before", 400); await change(root.querySelector('input[aria-label="Gespräche: vor Tag"]'), "2026-11-10");
     const beforeDay = await boardOf({ to: "2026-11-09" }); expect(beforeDay.period).toBe("vor"); expect(head()).toBe("vor 10.11.2026"); expect(team()).toBe("Team vor dem 10.11.2026"); expect(score()).toBe(String(beforeDay.totals.approved)); expect(panel.querySelector(".bl-team-change")).toBeNull(); expect(beforeDay.totals.approvedBefore).toBeNull();
-    // zurücksetzen führt zum Zeitraum beim Öffnen (30 Tage)
-    await click(button(panel, "Datum zurücksetzen"), 800); expect(head()).toBe("30 Tage"); expect(panel.querySelector(".gq-dates")).toBeNull(); expect(panel.querySelector(".bl-toolbar .gq-periods button.active")!.textContent).toBe("30 Tage"); expect(more.value).toBe("");
+    // „Zurücksetzen“ führt zum Zeitraum beim Öffnen (Letzte 30 Tage)
+    await click(root.querySelector(".db-bar-host .db-reset"), 800); expect(head()).toBe("30 Tage"); expect(root.querySelector(".db-bar-host .db-days")).toBeNull(); expect(root.querySelector<HTMLSelectElement>(".db-bar-host select[aria-label='Gespräche-Zeitraum']")!.value).toBe("last_30"); expect(root.querySelector(".db-bar-host .db-reset")).toBeNull();
   }, 60_000);
 
   it("„Gespräche“ in der Bestenliste öffnet die Liste mit demselben Zeitraum – auch mit einem festen oder eigenen", async () => {
-    const root = await open("page=Gespräche&view=Agenten", 1200); const panel = () => root.querySelector<HTMLElement>(".gq-agents-panel")!;
-    await change(panel().querySelector('select[aria-label="Weitere Zeiträume"]'), "letzte_woche"); const board = await boardOf({ period: "letzte_woche" }); const agent = ranked(board)[0];
+    const root = await open("page=Gespräche&view=Agenten", 1200); const panel = () => root.querySelector<HTMLElement>(".gq-agents-panel")!; const select = () => root.querySelector<HTMLSelectElement>(".db-bar-host select[aria-label='Gespräche-Zeitraum']")!;
+    await change(select(), "last_week"); const board = await boardOf({ period: "letzte_woche" }); const agent = ranked(board)[0];
     expect(nameOfRow(rowsOf(panel())[0])).toBe(agent.name); await click(rowsOf(panel())[0].querySelector(".bl-open"), 1000);
-    expect(root.querySelector(".gq-agents-panel")).toBeNull(); const list = root.querySelector<HTMLElement>(".cq-list-panel")!; expect(root.querySelector(".gq-pick-button.has-value b")?.textContent).toBe(agent.name);
-    expect((list.querySelector('select[aria-label="Weitere Zeiträume"]') as HTMLSelectElement).value).toBe("letzte_woche"); expect(list.querySelector(".gq-periods button.active")).toBeNull(); expect(root.querySelectorAll(".flux-table tbody tr.gq-call").length).toBe(agent.calls);
+    expect(root.querySelector(".gq-agents-panel")).toBeNull(); expect(root.querySelector(".cq-list-panel")).toBeTruthy(); expect(root.querySelector(".gq-pick-button.has-value b")?.textContent).toBe(agent.name);
+    expect(select().value).toBe("last_week"); expect(root.querySelector(".db-bar-host .db-seg-period b")?.textContent).toBe("Letzte Woche"); expect(root.querySelectorAll(".flux-table tbody tr.gq-call").length).toBe(agent.calls);
     // eigener Zeitraum: Die Liste zeigt dieselben Tage in ihren Datumsfeldern
-    await click(button(root, "Agenten"), 1000); await change(panel().querySelector('select[aria-label="Weitere Zeiträume"]'), "zwischen", 400);
-    await change(panel().querySelector('input[aria-label="Datum von"]'), "2026-11-10"); await change(panel().querySelector('input[aria-label="Datum bis"]'), "2026-11-14");
+    await click(button(root, "Agenten"), 1000); await change(select(), "custom", 400);
+    await change(root.querySelector('input[aria-label="Gespräche-Zeitraum von"]'), "2026-11-10"); await change(root.querySelector('input[aria-label="Gespräche-Zeitraum bis"]'), "2026-11-14");
     const own = await boardOf({ from: "2026-11-10", to: "2026-11-14" }); const top = ranked(own)[0]; expect(nameOfRow(rowsOf(panel())[0])).toBe(top.name); await click(rowsOf(panel())[0].querySelector(".bl-open"), 1000);
-    const again = root.querySelector<HTMLElement>(".cq-list-panel")!; expect((again.querySelector('select[aria-label="Weitere Zeiträume"]') as HTMLSelectElement).value).toBe("zwischen");
-    expect((again.querySelector('input[aria-label="Datum von"]') as HTMLInputElement).value).toBe("2026-11-10"); expect((again.querySelector('input[aria-label="Datum bis"]') as HTMLInputElement).value).toBe("2026-11-14"); expect(root.querySelectorAll(".flux-table tbody tr.gq-call").length).toBe(top.calls);
+    expect(root.querySelector(".cq-list-panel")).toBeTruthy(); expect(select().value).toBe("custom");
+    expect((root.querySelector('input[aria-label="Gespräche-Zeitraum von"]') as HTMLInputElement).value).toBe("2026-11-10"); expect((root.querySelector('input[aria-label="Gespräche-Zeitraum bis"]') as HTMLInputElement).value).toBe("2026-11-14"); expect(root.querySelectorAll(".flux-table tbody tr.gq-call").length).toBe(top.calls);
   }, 60_000);
 
-  it("Gesprächsliste: derselbe Zeitraum-Wähler – feste Zeiträume filtern die Liste, „Vor …“ lässt den gewählten Tag weg", async () => {
-    const root = await open("page=Gespräche", 1400); const bar = root.querySelector<HTMLElement>(".cq-filterbar")!; expect(bar).toBeTruthy();
-    expect(texts(bar, ".gq-periods button")).toEqual(["Heute", "Gestern", "7 Tage", "30 Tage", "Gesamt"]); const more = bar.querySelector<HTMLSelectElement>('select[aria-label="Weitere Zeiträume"]')!; expect(more.options.length).toBe(9); expect(bar.querySelector(".gq-dates")).toBeNull();
+  it("Gesprächsliste: dieselbe Leiste – feste Zeiträume filtern die Liste, „Erstellt vor …“ lässt den gewählten Tag weg, „Zurücksetzen“ zeigt wieder alles", async () => {
+    const root = await open("page=Gespräche", 1400); const select = root.querySelector<HTMLSelectElement>(".db-bar-host select[aria-label='Gespräche-Zeitraum']")!; expect(select).toBeTruthy();
+    expect(select.value).toBe("all"); expect(select.options.length).toBe(13); expect(root.querySelector(".db-bar-host .db-days")).toBeNull(); expect(root.querySelector(".gq-periods")).toBeNull();
     const total = async (input: Record<string, unknown>) => (await callProcedure("leadops.callStatistics", input) as { total: number }).total; const all = await total({ period: "alle" });
-    await change(more, "letzter_monat", 900); const october = await total({ period: "letzter_monat" }); expect(october).toBeGreaterThan(0); expect(october).toBeLessThan(all); expect(await total({ from: "2026-10-01", to: "2026-10-31" })).toBe(october);
-    expect(more.className).toContain("is-on"); expect(bar.querySelector(".gq-periods button.active")).toBeNull(); expect(root.textContent).toContain(`${october.toLocaleString("de-DE")} ${october === 1 ? "Gespräch" : "Gespräche"}`);
-    await change(more, "vor", 400); await change(bar.querySelector('input[aria-label="Datum vor"]'), "2026-11-10", 900);
+    await change(select, "last_month", 900); const october = await total({ period: "letzter_monat" }); expect(october).toBeGreaterThan(0); expect(october).toBeLessThan(all); expect(await total({ from: "2026-10-01", to: "2026-10-31" })).toBe(october);
+    expect(root.querySelector(".db-bar-host .db-seg-period b")?.textContent).toBe("Letzter Monat"); expect(root.textContent).toContain(`${october.toLocaleString("de-DE")} ${october === 1 ? "Gespräch" : "Gespräche"}`);
+    await change(select, "before", 400); await change(root.querySelector('input[aria-label="Gespräche: vor Tag"]'), "2026-11-10", 900);
     const before = await total({ to: "2026-11-09" }); expect(before).toBeLessThan(all); expect(root.textContent).toContain(`${before.toLocaleString("de-DE")} ${before === 1 ? "Gespräch" : "Gespräche"}`);
     expect(await total({ to: "2026-11-09" })).toBe(table("callRecords").filter((row) => row.startedAt && berlinDay(new Date(row.startedAt)) <= shiftDay("2026-11-10", -1)).length);
-    await click(button(bar, "Datum zurücksetzen"), 800); expect(bar.querySelector(".gq-dates")).toBeNull(); expect(bar.querySelector(".gq-periods button.active")!.textContent).toBe("Gesamt"); expect(root.textContent).toContain(`${all.toLocaleString("de-DE")} Gespräche`);
+    await click(root.querySelector(".db-bar-host .db-reset"), 800); expect(root.querySelector(".db-bar-host .db-days")).toBeNull(); expect(select.value).toBe("all"); expect(root.textContent).toContain(`${all.toLocaleString("de-DE")} Gespräche`);
   }, 60_000);
 });

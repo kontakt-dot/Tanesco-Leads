@@ -15,8 +15,8 @@ const wednesday = new Date(2026, 10, 25, 9, 0, 0); // Mittwoch, 25.11.2026, 09:0
 describe("Bestellung: was die ganze Kette betrifft und was nur Station 1", () => {
   it("der Starttag gilt immer – auch bei „fortlaufend“ (bis v375 lieferte eine fortlaufende Bestellung schon vor ihrem Start)", () => {
     const tomorrow = new Date(2026, 10, 26, 12, 0, 0);
-    expect(orderBlocks({ ...base, startsAt: tomorrow }, lead, 0, wednesday)).toEqual({ chain: "Bestellzeitraum hat noch nicht begonnen", station: null });
-    expect(evaluateOrderEligibility({ ...base, startsAt: tomorrow }, lead, 0, wednesday)).toEqual({ eligible: false, reason: "Bestellzeitraum hat noch nicht begonnen" });
+    expect(orderBlocks({ ...base, startsAt: tomorrow }, lead, 0, wednesday)).toEqual({ chain: "Auslieferungszeitraum hat noch nicht begonnen", station: null });
+    expect(evaluateOrderEligibility({ ...base, startsAt: tomorrow }, lead, 0, wednesday)).toEqual({ eligible: false, reason: "Auslieferungszeitraum hat noch nicht begonnen" });
     // Start heute um 12 Uhr gespeichert (so legt das Formular ihn ab) – morgens um 9 läuft die Bestellung schon: Der Starttag zählt ganz
     expect(evaluateOrderEligibility({ ...base, startsAt: new Date(2026, 10, 25, 12, 0, 0) }, lead, 0, wednesday)).toEqual({ eligible: true });
   });
@@ -24,20 +24,20 @@ describe("Bestellung: was die ganze Kette betrifft und was nur Station 1", () =>
   it("das Ende zählt als ganzer Tag und nur ohne „fortlaufend“", () => {
     const endsToday = { ...base, ongoing: false, endsAt: new Date(2026, 10, 25, 12, 0, 0) };
     expect(evaluateOrderEligibility(endsToday, lead, 0, new Date(2026, 10, 25, 18, 0, 0))).toEqual({ eligible: true });
-    expect(evaluateOrderEligibility(endsToday, lead, 0, new Date(2026, 10, 26, 0, 30, 0)).reason).toBe("Bestellzeitraum ist abgelaufen");
+    expect(evaluateOrderEligibility(endsToday, lead, 0, new Date(2026, 10, 26, 0, 30, 0)).reason).toBe("Auslieferungszeitraum ist abgelaufen");
     expect(evaluateOrderEligibility({ ...endsToday, ongoing: true }, lead, 0, new Date(2026, 10, 26, 0, 30, 0))).toEqual({ eligible: true });
   });
 
   it("ganze Kette: ausgeschaltet, Menge erreicht, Lieferant nicht zugelassen", () => {
-    expect(orderBlocks({ ...base, active: false }, lead, 0, wednesday).chain).toBe("Bestellung ist deaktiviert");
-    expect(orderBlocks({ ...base, requestedQuantity: 10 }, lead, 10, wednesday).chain).toBe("Bestellmenge erreicht (10/10)");
-    expect(orderBlocks({ ...base, supplierRestrictions: { blockUnknownSuppliers: true, allowedSupplierIds: [1] } }, lead, 0, wednesday).chain).toBe("Lieferant für diese Bestellung nicht freigegeben");
+    expect(orderBlocks({ ...base, active: false }, lead, 0, wednesday).chain).toBe("Auslieferung ist deaktiviert");
+    expect(orderBlocks({ ...base, requestedQuantity: 10 }, lead, 10, wednesday).chain).toBe("Leadmenge erreicht (10/10)");
+    expect(orderBlocks({ ...base, supplierRestrictions: { blockUnknownSuppliers: true, allowedSupplierIds: [1] } }, lead, 0, wednesday).chain).toBe("Lieferant für diese Auslieferung nicht freigegeben");
     expect(orderBlocks({ ...base, supplierRestrictions: { blockUnknownSuppliers: true, allowedSupplierIds: [7] } }, lead, 0, wednesday)).toEqual({ chain: null, station: null });
   });
 
   it("nur Station 1: Liefertag, Lieferpause, Preisgrenze, Gebiet", () => {
     expect(orderBlocks({ ...base, deliveryDays: ["Montag"] }, lead, 0, wednesday)).toEqual({ chain: null, station: "Kein Liefertag (Mittwoch)" });
-    expect(orderBlocks({ ...base, pauses: [{ from: "2026-11-24", until: "2026-11-26" }] }, lead, 0, wednesday).station).toBe("Bestellung pausiert bis 2026-11-26");
+    expect(orderBlocks({ ...base, pauses: [{ from: "2026-11-24", until: "2026-11-26" }] }, lead, 0, wednesday).station).toBe("Auslieferung pausiert bis 2026-11-26");
     expect(orderBlocks({ ...base, advancedFilters: { maxLeadPrice: 15 } }, { ...lead, cost: "20.00" }, 0, wednesday).station).toBe("Leadpreis über Limit (15)");
     expect(orderBlocks({ ...base, advancedFilters: { postcodes: "10, 20" } }, lead, 0, wednesday).station).toBe("Postleitzahl außerhalb des Liefergebiets");
   });
@@ -52,14 +52,14 @@ describe("Bestellung: was die ganze Kette betrifft und was nur Station 1", () =>
   });
 
   it("trifft beides zu, zählt zuerst, was die ganze Bestellung betrifft", () => {
-    expect(evaluateOrderEligibility({ ...base, deliveryDays: ["Montag"], requestedQuantity: 5 }, lead, 5, wednesday).reason).toBe("Bestellmenge erreicht (5/5)");
+    expect(evaluateOrderEligibility({ ...base, deliveryDays: ["Montag"], requestedQuantity: 5 }, lead, 5, wednesday).reason).toBe("Leadmenge erreicht (5/5)");
   });
 });
 
 describe("orderGate: Station 1 hält nur sich selbst auf, wenn es weitere Stationen gibt", () => {
   const none = { chain: null, station: null };
   it("läuft die Bestellung selbst nicht, geht über die ganze Kette nichts raus", () => {
-    expect(orderGate({ blocks: { chain: "Bestellung ist deaktiviert", station: null }, duplicate: false, stationId: 1, activeStopIds: [1, 2] })).toEqual({ eligible: false, reason: "Bestellung ist deaktiviert", stationSkip: null });
+    expect(orderGate({ blocks: { chain: "Auslieferung ist deaktiviert", station: null }, duplicate: false, stationId: 1, activeStopIds: [1, 2] })).toEqual({ eligible: false, reason: "Auslieferung ist deaktiviert", stationSkip: null });
   });
   it("nichts im Weg: Kette nimmt den Lead, Station 1 auch", () => {
     expect(orderGate({ blocks: none, duplicate: false, stationId: 1, activeStopIds: [1, 2] })).toEqual({ eligible: true, stationSkip: null });
@@ -90,7 +90,7 @@ describe("orderGate: Station 1 hält nur sich selbst auf, wenn es weitere Statio
     expect(orderHasBuyer({ buyerName: ORDER_WITHOUT_BUYER }, { buyerUserId: null })).toBe(false);
     expect(orderHasBuyer({ buyerName: ORDER_WITHOUT_BUYER }, { buyerUserId: 5 })).toBe(true);
     expect(orderHasBuyer({ buyerName: "Sonnenwerk GmbH" }, null)).toBe(true);
-    expect(NO_BUYER_REASON).toBe("In der Bestellung ist noch kein Käufer gewählt");
+    expect(NO_BUYER_REASON).toBe("In der Auslieferung ist noch kein Käufer gewählt");
   });
 });
 
@@ -106,7 +106,7 @@ describe("planOrderChains: was aus einer Bestellung für ihre Ketten folgt", () 
     expect(planHasWork(plan)).toBe(true);
     expect(orderCategoryIds({ categoryId: 1 }, { categoryIds: [2, 1, 2] })).toEqual([1, 2]);
     expect(orderSupplierFilter({ supplierRestrictions: { blockUnknownSuppliers: false, allowedSupplierIds: [7] } })).toEqual({ mode: "all", ids: [] });
-    expect(orderChainName("ORD-TEST")).toBe("Bestellung ORD-TEST");
+    expect(orderChainName("ORD-TEST")).toBe("Auslieferung ORD-TEST"); // v429: neue Ketten heißen „Auslieferung …“ – ältere „Bestellung …“ erkennt die Software weiter (Test darunter)
   });
 
   it("im Hintergrund (Start, Ausliefern) entstehen nur fehlende Ketten – an vorhandenen ändert sich nichts", () => {
@@ -186,7 +186,7 @@ describe("Station 1 in Worten und die Standard-Gründe", () => {
     const station = describeOrderStation({ order: { id: 1, orderNumber: "ORD-1", name: null, status: "offen", buyerName: ORDER_WITHOUT_BUYER, unitPrice: 0, quantity: null }, config: { buyerUserId: null, deliveryDays: [], supplierRestrictions: { mode: "alle" } }, mainCategoryId: 1, supplierName: () => "", categoryName: () => "Photovoltaik" });
     const value = (key: string) => station.facts.find((fact) => fact.key === key)!.value;
     expect([value("lieferant"), value("gebiet"), value("tage"), value("menge"), value("start")]).toEqual(["Alle Lieferanten", "Landesweit", "jeden Tag", "unbegrenzt", "sofort"]);
-    expect(station.name).toBe("Bestellung ORD-1"); expect(station.buyerMissing).toBe(true);
+    expect(station.name).toBe("Auslieferung ORD-1"); expect(station.buyerMissing).toBe(true);
     expect(daysInShort(["Montag", "Mittwoch", "Freitag"])).toBe("Mo, Mi, Fr");
   });
   it("30 Standard-Gründe, jeder einmal – weitergegeben wird nur bei Dublette und fehlgeschlagener Zustellung", () => {

@@ -91,6 +91,6 @@ describe("Version 424 – Opt-in-Angaben, Zurück und die Lead-Kategorie im Gesp
     const lead = table("leads").find((row) => row.categoryId === orderChain.categoryId && row.kind !== "vertrieb" && ["neu", "genehmigt"].includes(String(row.status)) && !table("leadDeliveries").some((delivery) => delivery.leadId === row.id))!; expect(lead).toBeTruthy();
     const outcome = await call("leadops.deliverLead", { publicId: lead.publicId }).catch((error: Error) => ({ error: error.message }));
     expect(table("leadDeliveries").filter((row) => row.leadId === lead.id && row.chainId === created.chainId)).toEqual([]); // nie über die alte Kette
-    if (!("error" in outcome)) expect(outcome.chainId).not.toBe(created.chainId); else expect(String(outcome.error)).toContain("bekommt Leads dieser Sparte nur über die Bestellung");
+    if (!("error" in outcome)) expect(outcome.chainId).not.toBe(created.chainId); else expect(String(outcome.error)).toContain("bekommt Leads dieser Sparte nur über die Auslieferung");
   }, 60_000);
 });

@@ -41,14 +41,14 @@ describe("Version 377", () => {
   it("Menü: „Bestellungen“ heißt „Bestellung“ (bis v395 „Auslieferung“; die Adresse bleibt), „Haustür-Erfassung“ steht nicht mehr im Menü – die Seite geht über ihre Adresse weiter auf", async () => {
     const root = await open("page=Bestellungen");
     const items = texts(root, ".flux-sidebar nav .nav-item > span");
-    expect(items).toContain("Bestellung"); expect(items).not.toContain("Auslieferung"); expect(items).not.toContain("Bestellungen"); expect(items).not.toContain("Haustür-Erfassung"); expect(items).not.toContain("Lieferkette"); /* seit v386 nicht mehr im Menü – die Ketten stehen unter „Bestellung“ */
-    expect(root.querySelector(".flux-sidebar nav .nav-item.active span")!.textContent).toBe("Bestellung");
-    expect(root.querySelector(".page-intro h1")!.textContent).toBe("Bestellung"); expect(root.querySelector(".page-intro p")!.textContent).toContain("Bestellungen und ihre Lieferketten");
-    expect(root.querySelector(".order-overview-head h2")!.textContent).toBe("Alle Bestellungen"); expect(button(root, "Bestellung anlegen")).toBeTruthy(); // drinnen heißt es weiter Bestellung
+    expect(items).toContain("Auslieferung"); expect(items).not.toContain("Bestellung"); expect(items).not.toContain("Bestellungen"); /* seit v429 wieder „Auslieferung“ (v396–v428 „Bestellung“) */ expect(items).not.toContain("Haustür-Erfassung"); expect(items).not.toContain("Lieferkette"); /* seit v386 nicht mehr im Menü – die Ketten stehen unter „Bestellung“ */
+    expect(root.querySelector(".flux-sidebar nav .nav-item.active span")!.textContent).toBe("Auslieferung"); // seit v429
+    expect(root.querySelector(".page-intro h1")!.textContent).toBe("Auslieferung"); expect(root.querySelector(".page-intro p")!.textContent).toContain("Auslieferungen und ihre Lieferketten"); // seit v429
+    expect(root.querySelector(".order-overview-head h2")!.textContent).toBe("Alle Auslieferungen"); expect(button(root, "Auslieferung anlegen")).toBeTruthy(); // drinnen heißt es weiter Bestellung
     expect(new URLSearchParams(window.location.search).get("page")).toBe("Bestellungen");
     // „Menüpunkte ein- oder ausblenden“ kennt denselben Namen und führt die Haustür-Erfassung nicht mehr
     await click(Array.from(root.querySelectorAll<HTMLButtonElement>(".sidebar-bottom .nav-item")).find((node) => node.textContent === "Menüpunkte"));
-    const switches = texts(root, ".content-area .surface-panel label > span"); expect(switches).toContain("Bestellung"); expect(switches).not.toContain("Auslieferung"); expect(switches).not.toContain("Bestellungen"); expect(switches).not.toContain("Haustür-Erfassung");
+    const switches = texts(root, ".content-area .surface-panel label > span"); expect(switches).toContain("Auslieferung"); expect(switches).not.toContain("Bestellung"); expect(switches).not.toContain("Bestellungen"); expect(switches).not.toContain("Haustür-Erfassung");
     // alte Adresse (Lesezeichen): die Seite ist noch da
     cleanup(); const old = await open("page=Haustür-Erfassung"); expect(old.querySelector("h1")!.textContent).toMatch(/Haustür/); expect(texts(old, ".flux-sidebar nav .nav-item > span")).not.toContain("Haustür-Erfassung");
   }, 60_000);

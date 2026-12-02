@@ -81,7 +81,7 @@ describe("Version 399 – Produkte anlegen, Kategorien im Dashboard, Menü im Se
     const section = root.querySelector("#dashboard-bestellverteilung")!;
     // seit v400 kurz und in einer Zeile – der volle Name und die Erklärung kommen beim Klick auf ⓘ
     // v422: Lieferant und Sparte in einer Spalte; Absagen getrennt in „Dublette“ und „Abgelehnt“
-    expect(Array.from(section.querySelectorAll("thead th")).map((node) => clean(node.textContent))).toEqual(["Bestellung", "Lieferant & Sparte", "Gepusht", "Dublette", "Abgelehnt", "Angenommen", "Reklamiert", "Übrig", "Storno", "Annahme", "Umsatz"]);
+    expect(Array.from(section.querySelectorAll("thead th")).map((node) => clean(node.textContent))).toEqual(["Auslieferung", "Lieferant & Sparte", "Gepusht", "Dublette", "Abgelehnt", "Angenommen", "Reklamiert", "Übrig", "Storno", "Annahme", "Umsatz"]); // seit v429
     expect(Array.from(section.querySelectorAll("thead th")).slice(2).map((node) => node.querySelector(".info-tip-trigger")?.getAttribute("aria-label"))).toEqual(["Gepusht", "Dublette", "Abgelehnt (PrePing, andere Gründe)", "Angenommen", "Reklamationen", "Übrig nach Reklamationen", "Stornorate", "Annahmerate", "Umsatz"].map((name) => `Erklärung: ${name}`));
     const count = (value: number) => value.toLocaleString("de-DE"); const rate = (part: number, whole: number) => whole > 0 ? `${((part / whole) * 100).toLocaleString("de-DE", { maximumFractionDigits: 1 })} %` : "–";
     const money = (value: number) => value.toLocaleString("de-DE", { style: "currency", currency: "EUR" });

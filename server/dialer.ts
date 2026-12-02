@@ -721,7 +721,7 @@ export async function liveBoard(db: Db, tenantId: number, now = new Date()) {
  * Agenten, die von Hand gelöscht wurden, zählen nirgends mit – sie stehen mit ihren Zahlen in `hiddenAgents`.
  */
 export type { AgentReportPeriod } from "../shared/agent-ranking";
-export async function agentReport(db: Db, tenantId: number, input: { period?: AgentReportPeriod | null; from?: string | null; to?: string | null; campaignId?: number | null; campaign?: string | null; now?: Date } = {}) {
+export async function agentReport(db: Db, tenantId: number, input: { period?: AgentReportPeriod | null; from?: string | null; to?: string | null; campaignId?: number | null; campaign?: string | null; /** v429: Sparten wie im Dashboard – nur Gespräche dieser Lead-Kategorien */ categoryIds?: number[] | null; now?: Date } = {}) {
   const now = input.now ?? new Date();
   const today = berlinDay(now); const offset = berlinOffsetMinutes(now);
   const chosen = { period: input.period ?? "30", from: input.from ?? null, to: input.to ?? null };
@@ -738,13 +738,14 @@ export async function agentReport(db: Db, tenantId: number, input: { period?: Ag
   if (from) where.push(gte(dialerCalls.startedAt, from)); if (to) where.push(lt(dialerCalls.startedAt, to));
   if (campaignId) where.push(eq(dialerCalls.campaignId, campaignId));
   if (campaign) where.push(sameName.length ? or(eq(callRecords.campaign, campaign), inArray(dialerCalls.campaignId, sameName))! : eq(callRecords.campaign, campaign));
+  const categoryIds = input.categoryIds?.length ? input.categoryIds : null; if (categoryIds) where.push(inArray(callRecords.leadCategoryId, categoryIds));
   const rows = await db.select({ call: dialerCalls, score: callRecords.score, verdict: callRecords.verdict, decision: callRecords.decision, agent: users.name })
     .from(dialerCalls).leftJoin(callRecords, eq(callRecords.id, dialerCalls.callRecordId)).leftJoin(users, eq(users.id, dialerCalls.agentUserId))
     .where(and(...where)).orderBy(desc(dialerCalls.startedAt)).limit(20_000);
   // 2) Gespräche ohne Anruf im eigenen Dialer (vom Dialer gemeldet, hochgeladen, Test): je Agent gezählt, nur über den Namen zuordenbar
   const looseWhere: SQL[] = [eq(callRecords.tenantId, tenantId), isNull(dialerCalls.id)];
   if (from) looseWhere.push(gte(callRecords.startedAt, from)); if (to) looseWhere.push(lt(callRecords.startedAt, to));
-  if (campaign) looseWhere.push(eq(callRecords.campaign, campaign));
+  if (campaign) looseWhere.push(eq(callRecords.campaign, campaign)); if (categoryIds) looseWhere.push(inArray(callRecords.leadCategoryId, categoryIds));
   const loose = campaignId ? [] : await db.select({
     name: callRecords.agentName, calls: sql<number>`count(*)`, talkSeconds: sql<number>`coalesce(sum(${callRecords.durationSeconds}), 0)`, evaluated: count(isScored), scoreSum: sql<number>`coalesce(sum(${callRecords.score}), 0)`,
     approved: count(isLead), review: count(sql`${callRecords.decision} = 'pruefen'`), rejected: count(sql`${callRecords.decision} = 'zurueckgewiesen'`),
@@ -779,7 +780,7 @@ export async function agentReport(db: Db, tenantId: number, input: { period?: Ag
 
   // 3) Was den Wettbewerb ausmacht – aus den Gesprächen gezählt (dort steht, was freigegeben wurde)
   const scope: SQL[] = [eq(callRecords.tenantId, tenantId)];
-  if (campaign) scope.push(eq(callRecords.campaign, campaign));
+  if (campaign) scope.push(eq(callRecords.campaign, campaign)); if (categoryIds) scope.push(inArray(callRecords.leadCategoryId, categoryIds)); // v429
   if (campaignId) scope.push(inArray(callRecords.id, db.select({ id: dialerCalls.callRecordId }).from(dialerCalls).where(and(eq(dialerCalls.tenantId, tenantId), eq(dialerCalls.campaignId, campaignId)))));
   // je Agent und Tag (deutsche Zeit): für Serie, „heute“, den besten Tag und den Abschnitt davor. Das Fenster reicht weiter zurück als der Zeitraum.
   const since = berlinDayStart(dayWindowStart(span, today));

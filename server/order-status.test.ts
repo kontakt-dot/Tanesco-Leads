@@ -15,6 +15,6 @@ describe("Bestellstatus und unbegrenzte Leadmenge (v365)", () => {
     const lead = { supplierId: null, postcode: "10115", cost: 0 };
     expect(evaluateOrderEligibility(config, lead, 5000)).toEqual({ eligible: true });
     expect(evaluateOrderEligibility({ ...config, requestedQuantity: 10 }, lead, 9)).toEqual({ eligible: true });
-    expect(evaluateOrderEligibility({ ...config, requestedQuantity: 10 }, lead, 10)).toEqual({ eligible: false, reason: "Bestellmenge erreicht (10/10)" });
+    expect(evaluateOrderEligibility({ ...config, requestedQuantity: 10 }, lead, 10)).toEqual({ eligible: false, reason: "Leadmenge erreicht (10/10)" });
   });
 });

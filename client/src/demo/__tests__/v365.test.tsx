@@ -53,15 +53,15 @@ describe("Version 365", () => {
     expect(root.querySelector("#order-quantity-hint")!.textContent).toBe("Keine Obergrenze – jeder passende Lead geht raus.");
     await click(mode(root, "Einmalig"), 200);
     const quantity = () => root.querySelector<HTMLInputElement>(".of-qty-amount input")!;
-    expect(quantity().value).toBe(""); expect(root.querySelector("#order-quantity-hint")!.textContent).toBe("Die Bestellung endet, sobald so viele Leads geliefert sind.");
-    const save = () => Array.from(root.querySelectorAll("button")).find((button) => button.textContent?.trim() === "Bestellung speichern");
+    expect(quantity().value).toBe(""); expect(root.querySelector("#order-quantity-hint")!.textContent).toBe("Die Auslieferung endet, sobald so viele Leads geliefert sind.");
+    const save = () => Array.from(root.querySelectorAll("button")).find((button) => button.textContent?.trim() === "Auslieferung speichern");
     await change(quantity(), "120", 100); await click(save(), 1200);
     expect(table("orders").find((row) => row.id === created.orderId)!.quantity).toBe(120); expect(table("orderOperationalConfigs").find((row) => row.orderId === created.orderId)!.requestedQuantity).toBe(120);
     cleanup();
     const again = await open(`page=Bestellungen&orderId=${created.orderId}`, 2400);
     expect(mode(again, "Einmalig").getAttribute("aria-checked")).toBe("true"); expect(again.querySelector<HTMLInputElement>(".of-qty-amount input")!.value).toBe("120");
     expect(table("orderOperationalConfigs").find((row) => row.orderId === created.orderId)!.quantityPeriod).toBe("einmalig");
-    await click(mode(again, "Unbegrenzt"), 200); await click(Array.from(again.querySelectorAll("button")).find((button) => button.textContent?.trim() === "Bestellung speichern"), 1200);
+    await click(mode(again, "Unbegrenzt"), 200); await click(Array.from(again.querySelectorAll("button")).find((button) => button.textContent?.trim() === "Auslieferung speichern"), 1200);
     expect(table("orders").find((row) => row.id === created.orderId)!.quantity).toBeNull(); expect(table("orderOperationalConfigs").find((row) => row.orderId === created.orderId)!.requestedQuantity).toBe(0);
     cleanup();
     const overview = await open(`page=Bestellungen&orderId=${created.orderId}&overview=1`, 2200);

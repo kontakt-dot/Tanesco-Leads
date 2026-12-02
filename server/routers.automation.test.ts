@@ -56,6 +56,6 @@ describe("Automatisierungs-Router", () => {
     expect(result).toEqual({ duplicated: 0, executed: 1, delivered: 1 });
     expect(state.fake.insertCalls.find((call) => call.table === "leadDeliveries")!.values).toMatchObject({ leadId: 91, chainId: 21, orderId: 5, buyerName: "Käufer A", result: "angeboten" });
     expect(state.fake.updateCalls.some((call) => call.table === "orders" && call.values.deliveredCount === 1)).toBe(true);
-    expect(state.fake.insertCalls.at(-1)!.values).toMatchObject({ result: "ausgeführt", summary: "Bestellung ORD-TEST zugeordnet; ausgeliefert an Käufer A" });
+    expect(state.fake.insertCalls.at(-1)!.values).toMatchObject({ result: "ausgeführt", summary: "Auslieferung ORD-TEST zugeordnet; ausgeliefert an Käufer A" });
   });
 });

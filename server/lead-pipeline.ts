@@ -404,7 +404,7 @@ async function deliverLeadCore(db: Db, input: DeliverLeadInput): Promise<Deliver
     /** Käufer-Konto einer Station: ihr eigenes – das der Bestellung nur bei Station 1 (bis v375 bei jeder Station ohne Konto: Eine weitere Station „nur mit Namen“ wäre so über das Konto des Bestell-Käufers geliefert worden) */
     const buyerOf = (stop: StopRow) => stop.buyerUserId ?? (deliversForOrder(stop.id, stationId) ? config?.buyerUserId ?? null : null);
     if (!stops.length) eligibility = viaOrder.length ? { eligible: false, reason: viaOrderReason(viaOrder.map((stop) => stop.buyerName)), viaOrder: true } : { eligible: false, reason: "Lieferkette hat keinen aktiven Stop" };
-    else if (order && !["offen", "aktiv"].includes(order.status)) eligibility = { eligible: false, reason: `Bestellung ${order.orderNumber} ist ${order.status}` };
+    else if (order && !["offen", "aktiv"].includes(order.status)) eligibility = { eligible: false, reason: `Auslieferung ${order.orderNumber} ist ${order.status}` };
     else if (order && !orderHasBuyer(order, config)) eligibility = { eligible: false, reason: NO_BUYER_REASON }; // „Bestellung anlegen“ ohne gewählten Käufer: nahm bis v375 Leads als „angeboten an Noch nicht gewählt“ an
     else if (blocks.chain) eligibility = { eligible: false, reason: blocks.chain }; // zuerst die Bestellung: Dort wird es auch geändert (die Lieferanten der Kette kommen von ihr)
     else if (chain.country && lead.country !== chain.country) eligibility = { eligible: false, reason: `Kette nur für Land ${chain.country}` };
@@ -433,7 +433,7 @@ async function deliverLeadCore(db: Db, input: DeliverLeadInput): Promise<Deliver
     if (preferred.length && preferred[0].eligibility.eligible) pool = preferred; // beim Weitergeben nach Reklamation: Kette nicht mehr zuständig → alle passenden Ketten
   } else if (preferOrderId) {
     const preferred = candidates.filter((item) => item.chain.orderId === preferOrderId);
-    if (preferred.length && !preferred.some((item) => item.eligibility.eligible)) throw new Error(`Die zugeordnete Bestellung kann den Lead gerade nicht annehmen (${explain(preferred)}).`);
+    if (preferred.length && !preferred.some((item) => item.eligibility.eligible)) throw new Error(`Die zugeordnete Auslieferung kann den Lead gerade nicht annehmen (${explain(preferred)}).`);
     if (preferred.length) pool = preferred.filter((item) => item.eligibility.eligible);
   }
   if (!pool.length) throw new Error(`Keine aktive Lieferkette mit Stop für diese Lead-Kategorie verfügbar (${explain(candidates)}).`);
@@ -495,7 +495,7 @@ async function deliverLeadCore(db: Db, input: DeliverLeadInput): Promise<Deliver
       const noteDelivered = async () => {
         if (!deliveredNoted && lead.status !== "zugewiesen") await db.insert(leadStatusEvents).values({ tenantId, leadId: lead.id, previousStatus: lead.status, nextStatus: "zugewiesen", actorUserId: input.actorUserId, note: `Auslieferung an ${stop.buyerName} (${target.chain.name}, Stop ${stop.position})` });
         deliveredNoted = true;
-        await logActivity(db, tenantId, { kind: "lead_verkauft", title: `Lead ${lead.publicId} an ${stop.buyerName} verkauft`, detail: `${Number(stop.unitPrice ?? 0).toFixed(2).replace(".", ",")} € · ${target.chain.name}${ownOrder ? ` · Bestellung ${ownOrder.orderNumber}` : ""}`, leadId: lead.id, actorUserId: input.actorUserId ?? null, refType: "leadDelivery", refId: deliveryId || null });
+        await logActivity(db, tenantId, { kind: "lead_verkauft", title: `Lead ${lead.publicId} an ${stop.buyerName} verkauft`, detail: `${Number(stop.unitPrice ?? 0).toFixed(2).replace(".", ",")} € · ${target.chain.name}${ownOrder ? ` · Auslieferung ${ownOrder.orderNumber}` : ""}`, leadId: lead.id, actorUserId: input.actorUserId ?? null, refType: "leadDelivery", refId: deliveryId || null });
       };
 
       // Übergabe: API-Calls des Käufer-Kontos des Stops (Benutzer → Integration), sonst dessen Partnerintegration, sonst „angeboten“ (manuell)
@@ -560,7 +560,7 @@ async function deliverLeadCore(db: Db, input: DeliverLeadInput): Promise<Deliver
     if (lastResult) return lastResult;
     // Kette erschöpft: Regel „Lead ohne Abnehmer“
     const action = exhaustedActionFor(target.chain, lead);
-    await db.insert(leadStatusEvents).values({ tenantId, leadId: lead.id, previousStatus: "zugewiesen", nextStatus: "zugewiesen", actorUserId: input.actorUserId, note: `Kette „${target.chain.name}“ erschöpft – ${action === "return" ? "zurück an die Quelle" : "freigegeben für weitere Ketten/Bestellungen"}` });
+    await db.insert(leadStatusEvents).values({ tenantId, leadId: lead.id, previousStatus: "zugewiesen", nextStatus: "zugewiesen", actorUserId: input.actorUserId, note: `Kette „${target.chain.name}“ erschöpft – ${action === "return" ? "zurück an die Quelle" : "freigegeben für weitere Ketten/Auslieferungen"}` });
     if (action === "return") { stopOnExhausted = true; break; }
     // freigegeben: alle passenden Ketten (nach Priorität), danach Bestellungen – bei fester Zuordnung nur nach einer Reklamation mit „weitergeben“
     if (!(preferChainId || preferOrderId) || passedOn) pool = candidates.filter((item) => item.eligibility.eligible);
@@ -656,10 +656,10 @@ export async function runAutomationsForLead(db: Db, input: { tenantId: number; a
         } else {
           orderId = numericConfig("orderId") || null;
           const order = orderId ? (await db.select().from(orders).where(and(eq(orders.tenantId, tenantId), eq(orders.id, orderId), or(eq(orders.status, "offen"), eq(orders.status, "aktiv")))).limit(1))[0] : undefined;
-          if (!order) { await log(rule.id, "übersprungen", "Offene Bestellung wurde nicht gefunden."); continue; }
-          label = `Bestellung ${order.orderNumber}`;
+          if (!order) { await log(rule.id, "übersprungen", "Offene Auslieferung wurde nicht gefunden."); continue; }
+          label = `Auslieferung ${order.orderNumber}`;
           await db.update(leads).set({ metadata: { ...metadataOf(await currentLead()), assignedOrderId: order.id, assignedOrderNumber: order.orderNumber } }).where(eq(leads.id, source.id));
-          await db.insert(leadStatusEvents).values({ tenantId, leadId: source.id, previousStatus: source.status, nextStatus: source.status, actorUserId: input.actorUserId, note: `Automatisierung: Bestellung zugeordnet (${order.orderNumber})` });
+          await db.insert(leadStatusEvents).values({ tenantId, leadId: source.id, previousStatus: source.status, nextStatus: source.status, actorUserId: input.actorUserId, note: `Automatisierung: Auslieferung zugeordnet (${order.orderNumber})` });
         }
         summary = `${label} zugeordnet`;
         // Immer in Echtzeit (v391): Der Lead geht sofort raus. Kann die Bestellung ihn gerade nicht nehmen (kein Liefertag, noch nicht gestartet),

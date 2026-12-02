@@ -91,7 +91,7 @@ describe("Menüpunkt „Lieferkette“ ist raus", () => {
     const shell = read("../client/src/components/FluxoraWorkspace.tsx");
     expect(shell).toContain('{ label: "LEAD-OPERATIONS", pages: ["Leads", "Bestellungen", "Lead-Kategorien", "Automatisierung", "Reklamationen", "Tags"] }'); // Reihenfolge seit v392, seit v400 Lead-Kategorien vor Automatisierung
     expect(shell).toContain('page === "Lieferkette"'); // die Seite selbst bleibt erreichbar
-    expect(hintText({ kind: "keine_kette", leads: 3, categories: ["Photovoltaik"], categoryIds: [1] })).toMatchObject({ action: "Bestellung öffnen", page: "Bestellungen" });
-    expect(read("../client/src/components/ApiErrorsWorkspace.tsx")).toContain('href="/?page=Bestellungen">Bestellung öffnen');
+    expect(hintText({ kind: "keine_kette", leads: 3, categories: ["Photovoltaik"], categoryIds: [1] })).toMatchObject({ action: "Auslieferung öffnen", page: "Bestellungen" });
+    expect(read("../client/src/components/ApiErrorsWorkspace.tsx")).toContain('href="/?page=Bestellungen">Auslieferung öffnen');
   });
 });

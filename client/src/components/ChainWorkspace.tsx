@@ -8,6 +8,7 @@ import type { AppRouter } from "../../../server/routers";
 import { AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, CalendarOff, Check, CheckCircle2, ChevronDown, ChevronRight, Copy, CornerDownRight, Gauge, GitBranch, GripVertical, MapPin, MessageSquareWarning, Plus, Save, Send, Trash2, Unplug, UserRoundCog, Users, X } from "lucide-react";
 import { categoryColor } from "@/lib/colors";
 import { categoryEmoji } from "../../../shared/category-emoji";
+import { AvatarContent, useBuyerAvatar } from "@/components/AvatarUpload";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { confirmAction } from "@/lib/confirm";
@@ -95,7 +96,7 @@ function ChainOverviewPage({ range, setRange, onOpen }: { range: Range; setRange
         <ol className="lk-list">{group.chains.map((chain, index) => <li key={chain.id} className={`lk-chain ${chain.status === "aktiv" ? "" : "is-off"}`}>
           <div className="lk-place"><strong title="Platz in der festen Reihenfolge dieser Kategorie">{chain.place}</strong>{group.chains.length > 1 && <span><button type="button" aria-label={`„${chain.name}“ nach oben`} title="Früher drankommen" disabled={index === 0 || reorder.isPending} onClick={() => move(group, chain.id, -1)}><ArrowUp /></button><button type="button" aria-label={`„${chain.name}“ nach unten`} title="Später drankommen" disabled={index === group.chains.length - 1 || reorder.isPending} onClick={() => move(group, chain.id, 1)}><ArrowDown /></button></span>}</div>
           <div className="lk-body">
-            <div className="lk-title"><button type="button" className="lk-name" onClick={() => onOpen(chain.id)}>{chain.name}</button>{chain.orderNumber && <span className="lk-order">Bestellung {chain.orderNumber}</span>}<span className={`lk-status ${chain.status === "aktiv" ? "is-on" : ""}`}>{chain.status === "aktiv" ? "Aktiv" : "Aus"}</span></div>
+            <div className="lk-title"><button type="button" className="lk-name" onClick={() => onOpen(chain.id)}>{chain.name}</button>{chain.orderNumber && <span className="lk-order">Auslieferung {chain.orderNumber}</span>}<span className={`lk-status ${chain.status === "aktiv" ? "is-on" : ""}`}>{chain.status === "aktiv" ? "Aktiv" : "Aus"}</span></div>
             <div className="lk-flow">
               <span className="lk-from"><small>Von</small><b>{chain.supplierText}</b>{chain.country && <i>nur {chain.country}</i>}</span>
               <ArrowRight className="lk-arrow" aria-hidden="true" />
@@ -138,7 +139,7 @@ function ChainWelcome({ onStart }: { onStart: () => void }) {
         <li><em>2</em><span><b>Lieferanten festlegen</b><small>alle oder nur bestimmte</small></span></li>
         <li><em>3</em><span><b>Kunden der Reihe nach</b><small>mit Preis je Lead</small></span></li>
       </ol>
-      <div className="lk-welcome-actions"><Button className="flux-button" onClick={onStart}><Plus className="h-4 w-4" /> Erste Lieferkette anlegen</Button><small>Aus jeder Bestellung entsteht ihre Lieferkette von selbst – die Bestellung ist dort Station 1.</small></div>
+      <div className="lk-welcome-actions"><Button className="flux-button" onClick={onStart}><Plus className="h-4 w-4" /> Erste Lieferkette anlegen</Button><small>Aus jeder Auslieferung entsteht ihre Lieferkette von selbst – die Auslieferung ist dort Station 1.</small></div>
     </div>
   </section>;
 }
@@ -208,6 +209,7 @@ const areaText = (stop: Pick<Stop, "geoMode" | "geoValues">) => stop.geoMode ===
 export function ChainDetailPage({ chainId, range, setRange, onBack, embedded = false, onOpenChain, alone = false }: { chainId: number; range: Range; setRange: (value: Range) => void; onBack: () => void; embedded?: boolean; /** zur Kette einer anderen Leadsparte derselben Bestellung wechseln */ onOpenChain?: (chainId: number) => void; /** die Kette wurde gezielt geöffnet („ansehen“): Dann gilt zunächst nur diese Sparte – sonst alle Sparten mit derselben Kette */ alone?: boolean }) {
   const utils = trpc.useUtils();
   const detail = trpc.leadops.chainDetail.useQuery({ chainId, range }, { retry: false });
+  const pictureOf = useBuyerAvatar(); // v429: Profilbild des Käufers wie in der Kundenansicht
   const refresh = () => { utils.leadops.chainDetail.invalidate(); utils.leadops.chainOverview.invalidate(); utils.leadops.listDeliveryChains.invalidate(); };
   const onError = (error: { message: string }) => toast.error(error.message);
   // Mehrere Leadsparten (v379): Für welche weiteren Sparten gilt, was hier festgelegt wird? Nach jeder Änderung bekommen sie dieselbe Kette.
@@ -228,7 +230,7 @@ export function ChainDetailPage({ chainId, range, setRange, onBack, embedded = f
   const updateStop = trpc.leadops.updateChainStop.useMutation({ onSuccess: afterChange, onError });
   const reorder = trpc.leadops.reorderChainStops.useMutation({ onSuccess: afterChange, onError });
   const deleteStop = trpc.leadops.deleteChainStop.useMutation({ onSuccess: () => { afterChange(); toast.success(`Station gelöscht.${scopeNote()}`); }, onError });
-  const adopt = trpc.leadops.insertOrderStation.useMutation({ onSuccess: () => { refresh(); toast.success("Übernommen: Station 1 ist jetzt die Bestellung."); }, onError });
+  const adopt = trpc.leadops.insertOrderStation.useMutation({ onSuccess: () => { refresh(); toast.success("Übernommen: Station 1 ist jetzt die Auslieferung."); }, onError });
   const addReasons = trpc.leadops.addDefaultReasons.useMutation({ onSuccess: (result) => { refresh(); toast.success(result.added ? `${result.added} Gründe angelegt.` : "Die Standard-Gründe sind schon da."); }, onError });
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [adding, setAdding] = useState<{ buyerUserId: string; buyerName: string; price: string } | null>(null);
@@ -271,14 +273,14 @@ export function ChainDetailPage({ chainId, range, setRange, onBack, embedded = f
   const status = <span className={`lk-status ${chain.status === "aktiv" ? "is-on" : ""}`}>{chain.status === "aktiv" ? "Aktiv" : "Aus"}</span>;
   return <div className="fx-scope lk lk-detail lk-v2">
     {!embedded && <button type="button" className="lk-back" onClick={onBack}><ArrowLeft aria-hidden="true" />Zurück zu den Ketten</button>}
-    {embedded ? <div className="lk-embed-head"><div><h2>{order ? "Lieferkette der Bestellung" : chain.name}</h2><p>{order ? "Station 1 ist diese Bestellung. Darunter legst du fest, wohin ein Lead geht, wenn Station 1 ihn nicht nimmt." : "Die Stationen kommen von oben nach unten dran."}</p></div><div className="lk-head-tools"><RangeSelect range={range} setRange={setRange} />{status}</div></div>
+    {embedded ? <div className="lk-embed-head"><div><h2>{order ? "Lieferkette der Auslieferung" : chain.name}</h2><p>{order ? "Station 1 ist diese Auslieferung. Darunter legst du fest, wohin ein Lead geht, wenn Station 1 ihn nicht nimmt." : "Die Stationen kommen von oben nach unten dran."}</p></div><div className="lk-head-tools"><RangeSelect range={range} setRange={setRange} />{status}</div></div>
     : <header className="page-intro compact"><div><span className="eyebrow">LIEFERKETTE</span><h1>{chain.name}</h1><p>Feste Reihenfolge: Die Kunden kommen von oben nach unten dran – es wird nicht abgewechselt.</p></div><div className="lk-head-tools"><RangeSelect range={range} setRange={setRange} />{status}</div></header>}
 
     {/* Seit v379: Die Kette gilt für alle angehakten Sparten – alle gemeinsam oder einzelne. Was hier geändert wird, bekommen sie alle. */}
-    {order && order.chains.length > 1 && <section className="lk-sparten" aria-label="Leadsparten der Bestellung">
+    {order && order.chains.length > 1 && <section className="lk-sparten" aria-label="Leadsparten der Auslieferung">
       <div className="lk-sparten-head"><b>Für welche Sparten gilt diese Kette?</b><span>{draftIds.length ? `Was du unten festlegst, gilt für ${joinNames(draftNames)}.` : `Was du unten festlegst, gilt nur für ${chain.categoryName}.`}</span></div>
       <div className="lk-sparten-chips" role="group" aria-label="Sparten dieser Kette">
-        {selectable.length > 0 && <button type="button" className={`lk-sparte is-all ${allDraft ? "is-on" : ""}`} aria-pressed={allDraft} disabled={saveScope.isPending} title={allDraft ? "Nur noch für die gezeigte Sparte festlegen" : "Diese Kette für alle Sparten der Bestellung festlegen"} onClick={toggleAll}>{allDraft && <Check aria-hidden="true" />}Alle {selectable.length + 1} Sparten</button>}
+        {selectable.length > 0 && <button type="button" className={`lk-sparte is-all ${allDraft ? "is-on" : ""}`} aria-pressed={allDraft} disabled={saveScope.isPending} title={allDraft ? "Nur noch für die gezeigte Sparte festlegen" : "Diese Kette für alle Sparten der Auslieferung festlegen"} onClick={toggleAll}>{allDraft && <Check aria-hidden="true" />}Alle {selectable.length + 1} Sparten</button>}
         <button type="button" className="lk-sparte is-on is-own" aria-pressed="true" aria-disabled="true" title="Diese Sparte siehst du gerade – ihre Kette steht unten" onClick={(event) => event.preventDefault()}><Check aria-hidden="true" />{chain.categoryName}</button>
         {siblings.map((item) => { const on = draftIds.includes(item.chainId); const off = item.status !== "aktiv";
           return <button key={item.chainId} type="button" className={`lk-sparte ${on ? "is-on" : ""}`} aria-pressed={on} disabled={off || saveScope.isPending} title={off ? "Diese Kette ist ausgeschaltet" : on ? `${item.categoryName} abwählen – die Sparte behält ihre Kette, folgt nach dem Speichern aber den Änderungen nicht mehr` : item.same ? `${item.categoryName} dazunehmen – die Kette ist schon dieselbe` : `${item.categoryName} dazunehmen – beim Speichern bekommt die Sparte diese Kette`} onClick={() => toggleScope(item)}>{on && <Check aria-hidden="true" />}{item.categoryName}{off ? " (aus)" : ""}</button>; })}
@@ -297,8 +299,8 @@ export function ChainDetailPage({ chainId, range, setRange, onBack, embedded = f
       <p className="lk-sentence"><span>So wird verteilt</span>{ruleSentence(scopeNames, fromText, stops.filter((stop) => stop.active).map((stop) => stop.buyerCompany))}</p>
     </section>
 
-    {order?.buyerMissing ? <section className="lk-adopt" role="status"><AlertTriangle aria-hidden="true" /><div><strong>In der Bestellung ist noch kein Käufer gewählt</strong><p>So lange geht über diese Kette kein Lead raus. Wähle in der Bestellung den Käufer und speichere sie – dann steht er hier als Station 1.</p></div>{!embedded && <a className="lk-adopt-link" href={`/?page=Bestellungen&orderId=${order.orderId}`}>Bestellung öffnen</a>}</section>
-    : order?.missingStation ? <section className="lk-adopt" role="status"><AlertTriangle aria-hidden="true" /><div><strong>Diese Kette folgt ihrer Bestellung noch nicht</strong><p>{stops.length ? "Station 1 – der Käufer der Bestellung zu ihrem Preis – ist hier noch nicht festgelegt. Bis dahin läuft die Kette wie bisher." : "Die Kette hat noch keine Station und nimmt deshalb keinen Lead an."} Mit „Übernehmen“ wird {order.buyerName} Station 1; Preis und Lieferanten kommen dann aus der Bestellung.</p></div><Button variant="outline" disabled={adopt.isPending} onClick={async () => { if (await confirmAction(`${order.buyerName} wird Station 1 dieser Bestellung (${money(order.unitPrice)} je Lead) und bekommt ab dann jeden passenden Lead zuerst. Übernehmen?`)) adopt.mutate({ chainId }); }}>Aus der Bestellung übernehmen</Button></section> : null}
+    {order?.buyerMissing ? <section className="lk-adopt" role="status"><AlertTriangle aria-hidden="true" /><div><strong>In der Auslieferung ist noch kein Käufer gewählt</strong><p>So lange geht über diese Kette kein Lead raus. Wähle in der Auslieferung den Käufer und speichere sie – dann steht er hier als Station 1.</p></div>{!embedded && <a className="lk-adopt-link" href={`/?page=Bestellungen&orderId=${order.orderId}`}>Auslieferung öffnen</a>}</section>
+    : order?.missingStation ? <section className="lk-adopt" role="status"><AlertTriangle aria-hidden="true" /><div><strong>Diese Kette folgt ihrer Auslieferung noch nicht</strong><p>{stops.length ? "Station 1 – der Käufer der Auslieferung zu ihrem Preis – ist hier noch nicht festgelegt. Bis dahin läuft die Kette wie bisher." : "Die Kette hat noch keine Station und nimmt deshalb keinen Lead an."} Mit „Übernehmen“ wird {order.buyerName} Station 1; Preis und Lieferanten kommen dann aus der Auslieferung.</p></div><Button variant="outline" disabled={adopt.isPending} onClick={async () => { if (await confirmAction(`${order.buyerName} wird Station 1 dieser Auslieferung (${money(order.unitPrice)} je Lead) und bekommt ab dann jeden passenden Lead zuerst. Übernehmen?`)) adopt.mutate({ chainId }); }}>Aus der Auslieferung übernehmen</Button></section> : null}
 
     <section className="lk-panel lk-stops">
       <header className="lk-stops-head"><div><h2>Stationen der Reihe nach</h2><p>Station 1 bekommt jeden passenden Lead zuerst. Kann sie ihn nicht nehmen, geht er zur nächsten Station – bei jeder steht, wann das passiert.</p></div></header>
@@ -310,8 +312,8 @@ export function ChainDetailPage({ chainId, range, setRange, onBack, embedded = f
             <div className="lk-stop-who">
               {isOrder ? <span className="lk-stop-move is-fixed" aria-hidden="true" /> : <span className="lk-stop-move"><button type="button" className="lk-grip" title="Verschieben (ziehen oder Pfeile)"><GripVertical /></button><span><button type="button" disabled={index === 0 || stops[index - 1].orderStop} aria-label="Nach oben" onClick={() => moveStop(stop.id, -1)}><ArrowUp /></button><button type="button" disabled={index === stops.length - 1} aria-label="Nach unten" onClick={() => moveStop(stop.id, 1)}><ArrowDown /></button></span></span>}
               <strong className="lk-stop-pos" title="Platz in der Reihenfolge">{stop.position}</strong>
-              <span className="lk-stop-avatar" aria-hidden="true">{initials(stop.buyerCompany)}</span>
-              <button type="button" className="lk-stop-name" aria-label={`Station ${stop.position}: ${stop.buyerCompany} – Einstellungen`} aria-expanded={open} title={stop.buyerLabel} onClick={toggle}><span><b>{stop.buyerCompany}</b><small>{isOrder && order ? `Aus der Bestellung ${order.orderNumber}` : stop.buyerContact || (stop.buyerUserId ? "" : "ohne Konto – wird von Hand übergeben")}</small></span><ChevronDown className="lk-stop-chevron" aria-hidden="true" /></button>
+              <span className={`lk-stop-avatar${pictureOf(stop.buyerUserId, stop.buyerCompany) ? " has-picture" : ""}`} aria-hidden="true"><AvatarContent avatarUrl={pictureOf(stop.buyerUserId, stop.buyerCompany)} initials={initials(stop.buyerCompany)} /></span>
+              <button type="button" className="lk-stop-name" aria-label={`Station ${stop.position}: ${stop.buyerCompany} – Einstellungen`} aria-expanded={open} title={stop.buyerLabel} onClick={toggle}><span><b>{stop.buyerCompany}</b><small>{isOrder && order ? `Aus der Auslieferung ${order.orderNumber}` : stop.buyerContact || (stop.buyerUserId ? "" : "ohne Konto – wird von Hand übergeben")}</small></span><ChevronDown className="lk-stop-chevron" aria-hidden="true" /></button>
               <span className="lk-stop-tags">{stop.api && <span className="lk-tag is-api" title="Geht automatisch über die Schnittstelle des Kunden raus">API</span>}{stop.membershipId && <a className="lk-tag is-link" href={`/?page=Kunden&member=${stop.membershipId}`} title="Zum Konto des Kunden" aria-label="Zum Konto des Kunden"><UserRoundCog /></a>}</span>
             </div>
             <div className="lk-stop-numbers" title={`${stop.stats.total} geschickt · ${stop.stats.accepted} angenommen · ${stop.stats.rejected} abgelehnt · Annahme ${stop.stats.acceptanceRate ?? "–"} % (angenommen ÷ entschieden)`}>
@@ -321,7 +323,7 @@ export function ChainDetailPage({ chainId, range, setRange, onBack, embedded = f
               <span className="lk-stop-rate"><b>{stop.stats.acceptanceRate === null ? "–" : `${stop.stats.acceptanceRate} %`}</b><span className="lk-meter" aria-hidden="true">{decided > 0 ? <>{stop.stats.accepted > 0 && <i className="is-good" style={{ flexGrow: stop.stats.accepted }} />}{stop.stats.rejected > 0 && <i className="is-bad" style={{ flexGrow: stop.stats.rejected }} />}</> : <i className="is-none" />}</span></span>
             </div>
             <div className="lk-stop-edit">
-              {isOrder ? <span className="lk-stop-fixed" title="Der Preis kommt aus der Bestellung">{money(stop.unitPrice)}</span> : <StopNumber label="€" value={String(stop.unitPrice).replace(".", ",")} step="0.01" width="w-20" title="Preis je Lead" onCommit={(value) => updateStop.mutate({ id: stop.id, unitPrice: parsePrice(value) })} />}
+              {isOrder ? <span className="lk-stop-fixed" title="Der Preis kommt aus der Auslieferung">{money(stop.unitPrice)}</span> : <StopNumber label="€" value={String(stop.unitPrice).replace(".", ",")} step="0.01" width="w-20" title="Preis je Lead" onCommit={(value) => updateStop.mutate({ id: stop.id, unitPrice: parsePrice(value) })} />}
               <StopNumber label="Std." value={String(stop.reclamationWindowHours)} width="w-14" title="Reklamationsfrist in Stunden (0 = sofort angenommen)" onCommit={(value) => updateStop.mutate({ id: stop.id, reclamationWindowHours: Math.max(0, Number(value) || 0) })} />
               <StopNumber label="" value={stop.maxLeads ? String(stop.maxLeads) : ""} width="w-16" placeholder="max" title="Höchstmenge für diesen Kunden (leer = keine Grenze)" onCommit={(value) => updateStop.mutate({ id: stop.id, maxLeads: value ? Number(value) : null })} />
               {(!isOrder || !stop.active) && <label className="lk-stop-switch" title="Station eingeschaltet – bekommt Leads"><Switch checked={stop.active} onCheckedChange={(checked) => updateStop.mutate({ id: stop.id, active: checked })} aria-label="Station eingeschaltet" />{stop.active ? "An" : "Aus"}</label>}
@@ -330,11 +332,11 @@ export function ChainDetailPage({ chainId, range, setRange, onBack, embedded = f
           </div>
           {isOrder && order && <div className="lk-order-box">
             <dl className="lk-facts">{order.facts.map((item) => <div key={item.key}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}</dl>
-            <p className="lk-order-hint">Das alles kommt aus der Bestellung und wird dort geändert. Vor dem Start, nach dem Ende und wenn die Menge erreicht ist, geht über diese Kette nichts mehr raus.{!embedded && <> <a href={`/?page=Bestellungen&orderId=${order.orderId}`}>Bestellung öffnen</a></>}</p>
+            <p className="lk-order-hint">Das alles kommt aus der Auslieferung und wird dort geändert. Vor dem Start, nach dem Ende und wenn die Menge erreicht ist, geht über diese Kette nichts mehr raus.{!embedded && <> <a href={`/?page=Bestellungen&orderId=${order.orderId}`}>Auslieferung öffnen</a></>}</p>
           </div>}
           <div className="lk-why"><span className="lk-why-lead">{index === stops.length - 1 ? "Der Lead verlässt die Kette, wenn" : "Der Lead geht zur nächsten Station, wenn"}</span>
             <ul>
-              {isOrder && order ? <li><MapPin aria-hidden="true" />das Gebiet der Bestellung nicht passt <em>{fact("gebiet")}</em></li> : <li className="is-button"><button type="button" onClick={toggle} aria-expanded={open} title="Gebiet dieses Kunden einstellen"><MapPin aria-hidden="true" />das Gebiet nicht passt <em>{areaText(stop)}</em></button></li>}
+              {isOrder && order ? <li><MapPin aria-hidden="true" />das Gebiet der Auslieferung nicht passt <em>{fact("gebiet")}</em></li> : <li className="is-button"><button type="button" onClick={toggle} aria-expanded={open} title="Gebiet dieses Kunden einstellen"><MapPin aria-hidden="true" />das Gebiet nicht passt <em>{areaText(stop)}</em></button></li>}
               {isOrder && order && <li><CalendarOff aria-hidden="true" />kein Liefertag ist oder eine Lieferpause läuft <em>geliefert wird {fact("tage")}</em></li>}
               <li><Copy aria-hidden="true" />der Kunde den Kontakt schon hat <em>Dublette</em></li>
               {stop.maxLeads ? <li><Gauge aria-hidden="true" />seine Höchstmenge erreicht ist <em>max. {stop.maxLeads}</em></li> : null}
@@ -357,7 +359,7 @@ export function ChainDetailPage({ chainId, range, setRange, onBack, embedded = f
           {scopeIds.length > 0 && <p className="lk-add-all">Die Station kommt in die Ketten von {joinNames(scopeNames)} – wie oben angehakt.</p>}
           <span className="lk-add-actions"><Button type="submit" variant="outline" disabled={addStop.isPending || (!adding.buyerUserId && adding.buyerName.trim().length < 2)}><Check className="h-4 w-4" /> Station hinzufügen</Button><Button type="button" variant="ghost" onClick={() => setAdding(null)}>Abbrechen</Button></span>
         </form> : <button type="button" className="lk-add-btn" onClick={() => setAdding({ buyerUserId: String(freeBuyers[0]?.userId ?? ""), buyerName: "", price: "" })}><Plus aria-hidden="true" /><span><b>{stops.length ? "Nächste Station hinzufügen" : "Erste Station hinzufügen"}</b><small>{stops.length ? "Wohin der Lead geht, wenn ihn vorher niemand nimmt" : "Wer die Leads dieser Kette bekommt"}</small></span></button>}</li>
-        {stops.length > 0 && <li className="lk-end"><CornerDownRight aria-hidden="true" /><span>Nimmt keine Station den Lead, {chain.exhaustedAction === "return" ? "geht er zurück an die Quelle" : "ist er frei für deine anderen Ketten und Bestellungen"}.</span><button type="button" onClick={openSettings}>ändern</button></li>}
+        {stops.length > 0 && <li className="lk-end"><CornerDownRight aria-hidden="true" /><span>Nimmt keine Station den Lead, {chain.exhaustedAction === "return" ? "geht er zurück an die Quelle" : "ist er frei für deine anderen Ketten und Auslieferungen"}.</span><button type="button" onClick={openSettings}>ändern</button></li>}
       </ol>
     </section>
 
@@ -384,7 +386,7 @@ function ChainSettingsForm({ chain, suppliers, pending, onSave, fromOrder = fals
   const [form, setForm] = useState({ name: chain.name, priority: String(chain.priority), sellTarget: String(chain.sellTarget), dailyCap: chain.dailyCap ? String(chain.dailyCap) : "", totalCap: chain.totalCap ? String(chain.totalCap) : "", active: chain.status === "aktiv", exhaustedAction: chain.exhaustedAction, overrides: chain.exhaustedOverrides, country: chain.country ?? "", supplierFilterMode: chain.supplierFilterMode, supplierIds: chain.supplierIds });
   const [addSupplier, setAddSupplier] = useState(""); const [addOverride, setAddOverride] = useState<string | null>(null);
   const supplierName = (id: number) => suppliers.find((supplier) => supplier.id === id)?.label ?? `Lieferant #${id}`;
-  const actionSelect = (value: "return" | "release", onChange: (value: "return" | "release") => void) => <select className={field} value={value} onChange={(event) => onChange(event.target.value as "return" | "release")}><option value="return">Zurück an die Quelle (reklamieren)</option><option value="release">In meine Lieferketten/Bestellungen freigeben</option></select>;
+  const actionSelect = (value: "return" | "release", onChange: (value: "return" | "release") => void) => <select className={field} value={value} onChange={(event) => onChange(event.target.value as "return" | "release")}><option value="return">Zurück an die Quelle (reklamieren)</option><option value="release">In meine Lieferketten/Auslieferungen freigeben</option></select>;
   return <div className="border-t border-white/8 px-5 py-5">
     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
       <label className="grid gap-1 text-xs text-slate-400">Name<Input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></label>
@@ -396,7 +398,7 @@ function ChainSettingsForm({ chain, suppliers, pending, onSave, fromOrder = fals
     </div>
     <div className="mt-5 rounded-lg border border-white/10 bg-slate-950/30 p-4">
       <h3 className="text-sm font-semibold text-slate-100">Welche Leads laufen in diese Kette?</h3>
-      <p className="mt-1 text-xs leading-5 text-slate-500">Die Kategorie steht fest ({chain.categoryName}). Hier legst du fest, von welchen Lieferanten die Leads kommen dürfen – und aus welchem Land.{fromOrder && " Diese Kette gehört zu einer Bestellung: Die Lieferanten kommen von dort und werden beim Speichern der Bestellung wieder übernommen."}</p>
+      <p className="mt-1 text-xs leading-5 text-slate-500">Die Kategorie steht fest ({chain.categoryName}). Hier legst du fest, von welchen Lieferanten die Leads kommen dürfen – und aus welchem Land.{fromOrder && " Diese Kette gehört zu einer Auslieferung: Die Lieferanten kommen von dort und werden beim Speichern der Auslieferung wieder übernommen."}</p>
       <div className="mt-3 grid gap-4 md:grid-cols-3">
         <label className="grid gap-1 text-xs text-slate-400">Von welchen Lieferanten?<select className={field} value={form.supplierFilterMode} onChange={(event) => setForm({ ...form, supplierFilterMode: event.target.value as typeof form.supplierFilterMode })}><option value="all">Alle Lieferanten</option><option value="include">Nur diese Lieferanten</option><option value="exclude">Alle außer diese Lieferanten</option></select><span className="text-[11px] text-slate-500">Ein Lead, den keine Kette annimmt, bleibt liegen und steht unter „API-Fehler“.</span></label>
         <label className="grid gap-1 text-xs text-slate-400">Land der Kette (optional)<select className={field} value={form.country} onChange={(event) => setForm({ ...form, country: event.target.value })}>{COUNTRIES.map((country) => <option key={country.value} value={country.value}>{country.label}</option>)}</select><span className="text-[11px] text-slate-500">Nur Leads dieses Landes laufen in die Kette.</span></label>
@@ -406,7 +408,7 @@ function ChainSettingsForm({ chain, suppliers, pending, onSave, fromOrder = fals
     </div>
     <div className="mt-5 rounded-lg border border-white/10 bg-slate-950/30 p-4">
       <h3 className="text-sm font-semibold text-slate-100">Lead ohne Abnehmer (erschöpft)</h3>
-      <p className="mt-1 text-xs leading-5 text-slate-500">Läuft ein Lead durch die ganze Kette, ohne dass ihn ein Käufer nimmt, geht er entweder zurück an die Quelle (Reklamation beim Lieferanten bzw. Kooperationspartner) oder wird freigegeben — zuerst für deine weiteren Lieferketten in ihrer festen Reihenfolge, und erst wenn keine greift, für deine Bestellungen.</p>
+      <p className="mt-1 text-xs leading-5 text-slate-500">Läuft ein Lead durch die ganze Kette, ohne dass ihn ein Käufer nimmt, geht er entweder zurück an die Quelle (Reklamation beim Lieferanten bzw. Kooperationspartner) oder wird freigegeben — zuerst für deine weiteren Lieferketten in ihrer festen Reihenfolge, und erst wenn keine greift, für deine Auslieferungen.</p>
       <div className="mt-3 grid gap-4 md:grid-cols-3">
         <label className="grid gap-1 text-xs text-slate-400">Standard für alle Lieferanten{actionSelect(form.exhaustedAction, (value) => setForm({ ...form, exhaustedAction: value }))}</label>
       </div>
@@ -459,7 +461,7 @@ function StationSettings({ stop, isOrder, suppliers, buyers, onSaved }: { stop: 
   const save = () => updateStop.mutate({ id: stop.id, geoCountry: geo.country || null, geoMode: geo.mode, geoValues: geo.values, fieldFilters: geo.filters.filter((filter) => filter.field.trim()), excludedSupplierIds: geo.excludedSuppliers, excludedBuyerUserIds: geo.excludedBuyers, excludeAutomationDuplicates: geo.automationDuplicates, phoneFilter: geo.phoneFilter, maxLeadAgeMinutes: geo.ageValue ? Math.max(1, Math.round(Number(geo.ageValue) * (geo.ageUnit === "stunden" ? 60 : 1))) : null });
   const area = <div className="lk-area">
     <h4>{isOrder ? "Gebiet dieser Station zusätzlich eingrenzen" : "Gebiet dieses Kunden"}</h4>
-    <p>{isOrder ? "Das Gebiet kommt aus der Bestellung. Nur wenn Station 1 noch enger gefasst sein soll, stellst du es hier ein." : "Passt ein Lead nicht hinein, bekommt ihn dieser Kunde nicht – der Lead geht zur nächsten Station."}</p>
+    <p>{isOrder ? "Das Gebiet kommt aus der Auslieferung. Nur wenn Station 1 noch enger gefasst sein soll, stellst du es hier ein." : "Passt ein Lead nicht hinein, bekommt ihn dieser Kunde nicht – der Lead geht zur nächsten Station."}</p>
     <span className="lk-seg" role="group" aria-label="Gebiet">{GEO_MODES.map((item) => <button key={item.value} type="button" aria-pressed={geo.mode === item.value} onClick={() => { if (geo.mode !== item.value) setGeo({ ...geo, mode: item.value, values: [] }); }}>{item.label}</button>)}</span>
     {geo.mode === "bundesland" && <div className="lk-chips">{STATES.map((state) => { const active = geo.values.includes(state); return <button key={state} type="button" className={`lk-chip ${active ? "is-on" : ""}`} aria-pressed={active} onClick={() => setGeo({ ...geo, values: active ? geo.values.filter((item) => item !== state) : [...geo.values, state] })}>{state}</button>; })}</div>}
     {geo.mode === "plz" && <label className="lk-area-plz">Anfänge der Postleitzahlen, mit Komma getrennt<Input value={geo.values.join(", ")} onChange={(event) => setGeo({ ...geo, values: event.target.value.split(",").map((item) => item.trim()).filter(Boolean) })} placeholder="10, 12, 60" /></label>}

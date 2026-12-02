@@ -38,7 +38,7 @@ describe("Leadmenge: einmalig, je Woche, je Monat, unbegrenzt (shared/order-quan
   });
 
   it("Gründe, Texte und Modus – bestehende Bestellungen bleiben „einmalig“ (nichts rückwirkend)", () => {
-    expect(quantityReached("einmalig", 10, 10, wednesday)).toBe("Bestellmenge erreicht (10/10)");
+    expect(quantityReached("einmalig", 10, 10, wednesday)).toBe("Leadmenge erreicht (10/10)");
     expect(quantityReached("woche", 2, 2, wednesday)).toBe("Wochenmenge erreicht (2/2) – ab Montag, 07.12. wieder");
     expect(quantityReached("monat", 5, 5, wednesday)).toBe("Monatsmenge erreicht (5/5) – ab 01.01. wieder");
     expect(quantityResume("woche", wednesday)).toBe("ab Montag, 07.12."); expect(quantityResume("einmalig", wednesday)).toBe("");
@@ -62,7 +62,7 @@ describe("Leadmenge: einmalig, je Woche, je Monat, unbegrenzt (shared/order-quan
     expect(evaluateOrderEligibility({ ...config, quantityPeriod: "woche" }, lead, 1, wednesday)).toEqual({ eligible: true });
     expect(evaluateOrderEligibility({ ...config, quantityPeriod: "woche" }, lead, 2, wednesday)).toEqual({ eligible: false, reason: "Wochenmenge erreicht (2/2) – ab Montag, 07.12. wieder" });
     expect(evaluateOrderEligibility({ ...config, quantityPeriod: "monat" }, lead, 2, wednesday)).toEqual({ eligible: false, reason: "Monatsmenge erreicht (2/2) – ab 01.01. wieder" });
-    expect(evaluateOrderEligibility(config, lead, 2, wednesday)).toEqual({ eligible: false, reason: "Bestellmenge erreicht (2/2)" }); // ohne Zeitraum wie bisher
+    expect(evaluateOrderEligibility(config, lead, 2, wednesday)).toEqual({ eligible: false, reason: "Leadmenge erreicht (2/2)" }); // ohne Zeitraum wie bisher
   });
 
   it("Lieferkette: Station 1 nennt eine Wochenmenge so („50 Leads je Woche“), eine einmalige wie bisher mit dem Lieferstand", () => {

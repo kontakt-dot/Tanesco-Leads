@@ -2,6 +2,18 @@
 /** v400: „last_7“ / „last_30“ = die letzten 7 bzw. 30 Tage bis jetzt (heute eingeschlossen) – dieselbe Leiste für Übersicht und Plattformen. */
 export type DashboardPeriod = "today" | "yesterday" | "week" | "month" | "last_month" | "last_week" | "last_two_weeks" | "last_7" | "last_30" | "all" | "custom" | "since" | "before";
 
+/** v400: dieselbe Zeitraum-Auswahl für Übersicht und Plattformen – in Gruppen; „…“ heißt: Es kommt noch ein Tag dazu (der Name steht ohne „…“ in der Leiste).
+ *  v429: liegt hier, weil die Gespräche (Liste und Bestenliste) dieselbe Leiste bekommen (Wunsch vom 02.12.: „1 zu 1 gleich“). */
+export const PERIOD_GROUPS: Array<{ label: string; options: Array<[DashboardPeriod, string]> }> = [
+  { label: "Tage", options: [["today", "Heute"], ["yesterday", "Gestern"], ["last_7", "Letzte 7 Tage"], ["last_30", "Letzte 30 Tage"]] },
+  { label: "Wochen", options: [["week", "Diese Woche"], ["last_week", "Letzte Woche"], ["last_two_weeks", "Letzte 2 Wochen"]] },
+  { label: "Monate", options: [["month", "Dieser Monat"], ["last_month", "Letzter Monat"]] },
+  { label: "Alles", options: [["all", "Gesamt"]] },
+  { label: "Selbst wählen", options: [["since", "Erstellt ab …"], ["before", "Erstellt vor …"], ["custom", "Eigener Zeitraum …"]] },
+];
+export const PERIOD_OPTIONS: Array<[DashboardPeriod, string]> = PERIOD_GROUPS.flatMap((group) => group.options);
+export const periodName = (period: DashboardPeriod) => (PERIOD_OPTIONS.find(([key]) => key === period)?.[1] ?? "Heute").replace(/ …$/, "");
+
 export type DashboardRange = {
   from: Date;
   until: Date;

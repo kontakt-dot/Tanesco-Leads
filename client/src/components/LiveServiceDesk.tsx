@@ -19,9 +19,9 @@ export default function LiveServiceDesk() {
     ["01", "Benutzer anlegen", "Lege Käufer, Lieferant oder internen Zugang an und prüfe die Rolle."],
     ["02", "Lead-Kategorie bauen", "Erstelle eine Kategorie mit Fachfeldern und Antwortoptionen."],
     ["03", "Leads & Schnittstelle", "Lege einen Testlead an, richte im Integrationsbuilder eine Verbindung ein und sende einen Testlead."],
-    ["04", "Bestellung & Lieferkette", "Erstelle eine Bestellung, wechsle in die Lieferkette und hinterlege die Verteilung."],
+    ["04", "Auslieferung & Lieferkette", "Erstelle eine Auslieferung, wechsle in die Lieferkette und hinterlege die Verteilung."],
     ["05", "Automatisierung", "Beschreibe deinen Ablauf im Automatisierungsbuilder und prüfe die pausierte Regel."],
-    ["06", "Dashboard & Statistik", "Kontrolliere Bestellverteilung, Integrationsgesundheit und die relevanten Kennzahlen."],
+    ["06", "Dashboard & Statistik", "Kontrolliere Auslieferungsverteilung, Integrationsgesundheit und die relevanten Kennzahlen."],
   ];
   const open = (tickets.data ?? []).filter((ticket) => ticket.status === "offen" || ticket.status === "in_bearbeitung").length;
   const priorityClass: Record<string, string> = { dringend: "border-red-400/25 bg-red-500/10 text-red-200", hoch: "border-amber-400/25 bg-amber-500/10 text-amber-200", normal: "border-white/15 text-slate-300", niedrig: "border-white/10 text-slate-400" };

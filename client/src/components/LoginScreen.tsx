@@ -12,7 +12,7 @@ import { useState } from "react";
 const FEATURES = [
   { icon: Zap, title: "In Echtzeit geliefert", text: "Jeder passende Lead geht sofort an den richtigen Käufer." },
   { icon: ShieldCheck, title: "Reklamationen mit klaren Regeln", text: "Gründe, Fristen und Entscheidungen bleiben nachvollziehbar." },
-  { icon: BarChart3, title: "Alles auf einen Blick", text: "Zahlen, Bestellungen und Rechnungen jederzeit aktuell." },
+  { icon: BarChart3, title: "Alles auf einen Blick", text: "Zahlen, Auslieferungen und Rechnungen jederzeit aktuell." },
 ] as const;
 
 export default function LoginScreen() {
@@ -35,7 +35,7 @@ export default function LoginScreen() {
       <div className="lv-copy">
         <span className="lv-chip">TANESCO LEADS</span>
         <h2>Die Plattform für Ihre Leads.</h2>
-        <p>Leads annehmen, prüfen und in Echtzeit liefern – mit Bestellungen, Reklamationen und Abrechnung an einem Ort.</p>
+        <p>Leads annehmen, prüfen und in Echtzeit liefern – mit Auslieferungen, Reklamationen und Abrechnung an einem Ort.</p>
       </div>
       <ul className="lv-features">{FEATURES.map(({ icon: Icon, title, text }) => <li key={title}><span className="lv-feature-icon" aria-hidden="true"><Icon /></span><span><b>{title}</b><small>{text}</small></span></li>)}</ul>
       <p className="lv-foot">© {new Date().getFullYear()} Tanesco Digital · Geschützter Bereich</p>

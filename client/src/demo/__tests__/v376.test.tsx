@@ -7,7 +7,7 @@ import { localDemoLink } from "../link";
 import { callProcedure, getStore, resetStore } from "../backend";
 
 /**
- * Version 376 – Lieferkette aus der Bestellung, einfacher: Station 1 ist die Bestellung (mit allem, was von dort gilt), darunter weitere Stationen;
+ * Version 376 – Lieferkette aus der Bestellung, einfacher: Station 1 ist die Auslieferung (mit allem, was von dort gilt), darunter weitere Stationen;
  * je Station steht, wann der Lead weitergeht; Reklamationsgründe als Liste, die sofort speichert. Dazu der neue Kopf mit Reitern beim Benutzer.
  */
 function mount() {
@@ -31,11 +31,11 @@ describe("Version 376", () => {
   beforeEach(() => { cleanup(); resetStore(); });
   afterEach(() => { document.querySelectorAll(".app-confirm-backdrop").forEach((node) => node.remove()); cleanup(); resetStore(); });
 
-  it("Kette einer Bestellung: Station 1 ist die Bestellung – mit Lieferant, Sparte, Preis, Menge, Start, Gebiet und Liefertagen; sie lässt sich hier nicht löschen oder verschieben", async () => {
+  it("Kette einer Bestellung: Station 1 ist die Auslieferung – mit Lieferant, Sparte, Preis, Menge, Start, Gebiet und Liefertagen; sie lässt sich hier nicht löschen oder verschieben", async () => {
     const root = await open("page=Lieferkette&chain=1"); await until(() => cards(root).length > 0);
     const stops = cards(root); expect(stops).toHaveLength(3);
     const first = stops[0]; expect(first.classList.contains("is-order")).toBe(true);
-    expect(first.querySelector(".lk-stop-name small")!.textContent).toMatch(/^Aus der Bestellung ORD-/);
+    expect(first.querySelector(".lk-stop-name small")!.textContent).toMatch(/^Aus der Auslieferung ORD-/);
     const facts = Object.fromEntries(Array.from(first.querySelectorAll(".lk-facts > div")).map((node) => [node.querySelector("dt")!.textContent, node.querySelector("dd")!.textContent]));
     expect(facts).toMatchObject({ Leadsparte: "Photovoltaik", Preis: "44,00 € je Lead", Menge: "87 von 120 geliefert", Ende: "fortlaufend", Gebiet: "Landesweit", Liefertage: "Mo–Fr" });
     expect(facts.Lieferant).toBeTruthy(); expect(facts.Start).toMatch(/^\d{2}\.\d{2}\.\d{4}$/);
@@ -45,7 +45,7 @@ describe("Version 376", () => {
     expect(stops[1].querySelector(".lk-stop-delete")).toBeTruthy(); expect(stops[1].querySelector<HTMLButtonElement>('button[aria-label="Nach oben"]')!.disabled).toBe(true);
     // je Station: wann der Lead weitergeht
     expect(first.querySelector(".lk-why-lead")!.textContent).toBe("Der Lead geht zur nächsten Station, wenn");
-    expect(chips(first).some((text) => text.startsWith("das Gebiet der Bestellung nicht passt"))).toBe(true);
+    expect(chips(first).some((text) => text.startsWith("das Gebiet der Auslieferung nicht passt"))).toBe(true);
     expect(chips(first).some((text) => text.includes("kein Liefertag ist oder eine Lieferpause läuft") && text.includes("Mo–Fr"))).toBe(true);
     expect(chips(first).some((text) => text.includes("seine Schnittstelle den Lead ablehnt"))).toBe(true);
     for (const text of ["das Gebiet nicht passt", "der Kunde den Kontakt schon hat", "er reklamiert"]) expect(chips(stops[1]).some((chip) => chip.includes(text))).toBe(true);
@@ -109,22 +109,22 @@ describe("Version 376", () => {
   it("Bestellung, Schritt „Lieferkette“: die Kette der Bestellung steht schon da – bei einer neuen Bestellung entsteht sie mit dem Speichern", async () => {
     const { order } = aroundhome();
     const root = await open(`page=Bestellungen&orderId=${order.id}`); await until(() => root.querySelectorAll(".order-steps button").length === 2);
-    const steps = root.querySelectorAll<HTMLButtonElement>(".order-steps button"); expect(steps[1].textContent).toContain("Lieferkette"); expect(steps[1].textContent).toContain("Station 1 ist die Bestellung");
+    const steps = root.querySelectorAll<HTMLButtonElement>(".order-steps button"); expect(steps[1].textContent).toContain("Lieferkette"); expect(steps[1].textContent).toContain("Station 1 ist die Auslieferung");
     await click(steps[1], 900); await until(() => cards(root).length > 0);
-    expect(root.querySelector(".lk-embed-head h2")!.textContent).toBe("Lieferkette der Bestellung");
+    expect(root.querySelector(".lk-embed-head h2")!.textContent).toBe("Lieferkette der Auslieferung");
     expect(cards(root)[0].classList.contains("is-order")).toBe(true); expect(root.querySelector(".lk-sparten")).toBeTruthy();
-    expect(root.textContent).not.toContain("Optionale Lieferkette"); expect(root.textContent).not.toContain("Neue Lieferkette"); expect(cards(root)[0].textContent).not.toContain("Bestellung öffnen");
+    expect(root.textContent).not.toContain("Optionale Lieferkette"); expect(root.textContent).not.toContain("Neue Lieferkette"); expect(cards(root)[0].textContent).not.toContain("Auslieferung öffnen");
     // neue Bestellung: noch keine Kette – mit dem Speichern steht sie; ohne gewählten Käufer geht nichts raus
     cleanup(); const fresh = await open("page=Bestellungen&overview=1"); const ordersBefore = table("orders").length;
-    await click(button(fresh, "Bestellung anlegen"), 1200); await until(() => table("orders").length === ordersBefore + 1);
+    await click(button(fresh, "Auslieferung anlegen"), 1200); await until(() => table("orders").length === ordersBefore + 1);
     const created = table("orders").slice().sort((a, b) => Number(b.id) - Number(a.id))[0]; expect(table("deliveryChains").some((row) => row.orderId === created.id)).toBe(false);
     await until(() => fresh.querySelectorAll(".order-steps button").length === 2);
     await click(fresh.querySelectorAll<HTMLButtonElement>(".order-steps button")[1], 700);
-    expect(fresh.querySelector(".lk-order-empty")!.textContent).toContain("Sie entsteht von selbst, sobald du die Bestellung speicherst");
-    await click(button(fresh.querySelector(".lk-order-empty")!, "Bestellung speichern"), 1500); await until(() => cards(fresh).length > 0);
+    expect(fresh.querySelector(".lk-order-empty")!.textContent).toContain("Sie entsteht von selbst, sobald du die Auslieferung speicherst");
+    await click(button(fresh.querySelector(".lk-order-empty")!, "Auslieferung speichern"), 1500); await until(() => cards(fresh).length > 0);
     const chain = table("deliveryChains").find((row) => row.orderId === created.id)!; expect(chain).toMatchObject({ status: "aktiv", categoryId: created.categoryId });
     expect(stopsOf(chain.id)).toMatchObject([{ orderStop: true, position: 1, buyerName: "Noch nicht gewählt" }]);
-    expect(fresh.querySelector(".lk-adopt strong")!.textContent).toBe("In der Bestellung ist noch kein Käufer gewählt");
+    expect(fresh.querySelector(".lk-adopt strong")!.textContent).toBe("In der Auslieferung ist noch kein Käufer gewählt");
   }, 60000);
 
   it("Auslieferung: Passt ein Lead nicht ins Gebiet der Bestellung, überspringt er nur Station 1 – die nächste Station bekommt ihn, ohne dass er zur Bestellung zählt", async () => {
@@ -150,16 +150,16 @@ describe("Version 376", () => {
     expect(table("leadDeliveries").some((row) => row.leadId === munich.id && row.buyerName === "Aurora Home" && row.result !== "übersprungen")).toBe(false);
   }, 40000);
 
-  it("Ältere Kette, die ihrer Bestellung noch nicht folgt: Hinweis – „Aus der Bestellung übernehmen“ setzt Station 1 davor (nach Rückfrage)", async () => {
+  it("Ältere Kette, die ihrer Bestellung noch nicht folgt: Hinweis – „Aus der Auslieferung übernehmen“ setzt Station 1 davor (nach Rückfrage)", async () => {
     const chain = table("deliveryChains").find((row) => row.orderId && !stopsOf(row.id).some((stop) => stop.orderStop) && stopsOf(row.id).length > 0 && row.status === "aktiv")!; expect(chain).toBeTruthy();
     const order = table("orders").find((row) => row.id === chain.orderId)!; const before = stopsOf(chain.id).map((row) => row.id);
     const root = await open(`page=Lieferkette&chain=${chain.id}`); await until(() => cards(root).length > 0);
-    expect(root.querySelector(".lk-adopt strong")!.textContent).toBe("Diese Kette folgt ihrer Bestellung noch nicht"); expect(root.querySelector(".lk-stop.is-order")).toBeNull();
-    await click(button(root.querySelector(".lk-adopt")!, "Aus der Bestellung übernehmen"), 500);
-    const dialog = document.querySelector(".app-confirm")!; expect(dialog.textContent).toContain(`${order.buyerName} wird Station 1 dieser Bestellung`);
+    expect(root.querySelector(".lk-adopt strong")!.textContent).toBe("Diese Kette folgt ihrer Auslieferung noch nicht"); expect(root.querySelector(".lk-stop.is-order")).toBeNull();
+    await click(button(root.querySelector(".lk-adopt")!, "Aus der Auslieferung übernehmen"), 500);
+    const dialog = document.querySelector(".app-confirm")!; expect(dialog.textContent).toContain(`${order.buyerName} wird Station 1 dieser Auslieferung`);
     // abbrechen: nichts ändert sich
     await click(dialog.querySelector(".app-confirm-cancel"), 500); expect(stopsOf(chain.id).map((row) => row.id)).toEqual(before);
-    await click(button(root.querySelector(".lk-adopt")!, "Aus der Bestellung übernehmen"), 500);
+    await click(button(root.querySelector(".lk-adopt")!, "Aus der Auslieferung übernehmen"), 500);
     await click(document.querySelector(".app-confirm-ok"), 1200); await until(() => root.querySelector(".lk-adopt") === null);
     const after = stopsOf(chain.id); expect(after).toHaveLength(before.length + 1);
     expect(after[0]).toMatchObject({ orderStop: true, position: 1, buyerName: order.buyerName, unitPrice: order.unitPrice }); expect(after.slice(1).map((row) => row.id)).toEqual(before);
@@ -171,7 +171,7 @@ describe("Version 376", () => {
     expect(root.querySelector(".md-hero h1")!.textContent!.length).toBeGreaterThan(2); expect(root.querySelector(".md-state")!.textContent).toMatch(/Aktiv|Eingeladen|Inaktiv/);
     expect(Array.from(root.querySelectorAll(".md-rail dt")).map((node) => node.textContent)).toEqual(["Zahlungsart", "Guthaben", "Letzte Lieferung", "Reklamationsfrist", "Kunde seit"]); // seit v389 bei Käufern: letzte Lieferung und „Kunde seit“ (Team: Webhook, Registriert am)
     const tabs = () => Array.from(root.querySelectorAll<HTMLButtonElement>('.md-tabs [role="tab"]'));
-    expect(tabs().map((node) => node.querySelector("span")!.textContent)).toEqual(["Stammdaten", "Passwort", "Bestellungen", "Lieferant", "Reklamation", "Zahlung", "Benachrichtigungen", "Aktivität", "Ansicht", "Integration"]);
+    expect(tabs().map((node) => node.querySelector("span")!.textContent)).toEqual(["Stammdaten", "Passwort", "Auslieferungen", "Lieferant", "Reklamation", "Zahlung", "Benachrichtigungen", "Aktivität", "Ansicht", "Integration"]); // seit v429 „Auslieferungen“
     expect(tabs().every((node) => node.querySelector("svg") !== null)).toBe(true);
     expect(tabs().filter((node) => node.getAttribute("aria-selected") === "true").map((node) => node.textContent)).toEqual(["Stammdaten"]); expect(tabs()[0].classList.contains("is-on")).toBe(true);
     expect(root.querySelector(".md-tab-hint")!.textContent).toBe("Persönliche Daten, Adresse, Verhalten");

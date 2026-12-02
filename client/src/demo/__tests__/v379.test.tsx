@@ -45,20 +45,20 @@ describe("Version 379", () => {
   beforeEach(() => { cleanup(); resetStore(); });
   afterEach(() => { document.querySelectorAll(".app-confirm-backdrop").forEach((node) => node.remove()); cleanup(); resetStore(); });
 
-  it("Bestellübersicht: Unter jeder Bestellung steht ihre Lieferkette – Station 1 ist die Bestellung, danach die weiteren Stationen und was am Ende passiert", async () => {
+  it("Bestellübersicht: Unter jeder Bestellung steht ihre Lieferkette – Station 1 ist die Auslieferung, danach die weiteren Stationen und was am Ende passiert", async () => {
     const root = await open("page=Bestellungen&overview=1"); await until(() => root.querySelectorAll(".order-route").length > 0);
     const orders = table("orders"); expect(root.querySelectorAll(".order-stream-row").length).toBe(orders.length); expect(root.querySelectorAll(".order-stream-row .order-route").length).toBe(orders.length); // jede Bestellung zeigt ihren Weg
     // eine Bestellung mit drei Stationen
     const chain = table("deliveryChains").find((row) => row.id === 1)!; const order = orders.find((row) => row.id === chain.orderId)!; const stops = stopsOf(chain.id); expect(stops.length).toBe(3);
     const line = routeLines(rowOf(root, order.orderNumber)); expect(line).toHaveLength(1);
     expect(line[0].stops).toEqual(stops.map((stop) => String(stop.buyerName))); expect(line[0].prices).toEqual(stops.map((stop) => plain(Number(stop.unitPrice).toLocaleString("de-DE", { style: "currency", currency: "EUR", minimumFractionDigits: Number.isInteger(Number(stop.unitPrice)) ? 0 : 2, maximumFractionDigits: 2 }))));
-    expect(line[0].end).toBe("sonst frei für deine anderen Ketten und Bestellungen"); expect(line[0].cats).toBe(""); // eine Sparte: kein Name nötig
-    expect(line[0].title).toBe(`Jeder Lead geht zuerst an ${stops[0].buyerName}. Nimmt ${stops[0].buyerName} ihn nicht, geht er an ${stops[1].buyerName}, danach an ${stops[2].buyerName}. Nimmt ihn keine Station, ist er frei für deine anderen Ketten und Bestellungen.`);
+    expect(line[0].end).toBe("sonst frei für deine anderen Ketten und Auslieferungen"); expect(line[0].cats).toBe(""); // eine Sparte: kein Name nötig
+    expect(line[0].title).toBe(`Jeder Lead geht zuerst an ${stops[0].buyerName}. Nimmt ${stops[0].buyerName} ihn nicht, geht er an ${stops[1].buyerName}, danach an ${stops[2].buyerName}. Nimmt ihn keine Station, ist er frei für deine anderen Ketten und Auslieferungen.`);
     const row = rowOf(root, order.orderNumber); expect(row.querySelector(".order-route-stop.is-order b")!.textContent).toBe(String(stops[0].buyerName)); expect(row.querySelectorAll(".order-route-stop.is-order").length).toBe(1);
     expect(row.querySelector<HTMLAnchorElement>(".order-route-edit")!.getAttribute("href")).toBe(`/?page=Bestellungen&orderId=${order.id}&kette=1`); expect(row.querySelector(".order-route-edit")!.textContent).toBe("Kette bearbeiten");
     // zwei Sparten mit demselben Weg stehen zusammen: „Alle Sparten“
     const { order: two, chain: pv, sibling } = aroundhome(); const both = routeLines(rowOf(root, two.orderNumber)); expect(both).toHaveLength(1); expect(both[0].cats).toBe("Alle Sparten"); expect(both[0].stops).toEqual(["Aroundhome GmbH"]);
-    expect(both[0].title).toBe("Jeder Lead geht an Aroundhome GmbH. Nimmt Aroundhome GmbH ihn nicht, ist er frei für deine anderen Ketten und Bestellungen – es gibt keine weitere Station.");
+    expect(both[0].title).toBe("Jeder Lead geht an Aroundhome GmbH. Nimmt Aroundhome GmbH ihn nicht, ist er frei für deine anderen Ketten und Auslieferungen – es gibt keine weitere Station.");
     // dieselbe Rechnung wie in shared/order-route.ts
     const routes = orderRoutes(table("deliveryChains").filter((row) => row.orderId === two.id).map((row) => ({ id: row.id, categoryId: row.categoryId, status: row.status, exhaustedAction: row.exhaustedAction ?? null, stops: stopsOf(row.id) as never })), [pv.categoryId, sibling.categoryId]); expect(routes).toHaveLength(1); expect(routeSentence(routes[0])).toBe(both[0].title);
   }, 40_000);
@@ -72,12 +72,12 @@ describe("Version 379", () => {
     const names = (categoryId: number) => String(table("leadCategories").find((row) => row.id === categoryId)!.name);
     expect(lines.map((line) => line.cats)).toEqual([names(chain.categoryId), names(sibling.categoryId)]); expect(lines[0].stops).toEqual(["Aroundhome GmbH"]); expect(lines[1].stops).toEqual(["Aroundhome GmbH", String(buyer.company), "Nachrücker GmbH"]);
     expect(lines[1].prices).toEqual(["35 €", "19,50 € · aus", "12 €"]); expect(rowOf(root, order.orderNumber).querySelectorAll(".order-route-stop.is-off").length).toBe(1);
-    expect(lines[1].title).toBe("Jeder Lead geht zuerst an Aroundhome GmbH. Nimmt Aroundhome GmbH ihn nicht, geht er an Nachrücker GmbH. Nimmt ihn keine Station, ist er frei für deine anderen Ketten und Bestellungen."); // die ausgeschaltete Station wird übersprungen
+    expect(lines[1].title).toBe("Jeder Lead geht zuerst an Aroundhome GmbH. Nimmt Aroundhome GmbH ihn nicht, geht er an Nachrücker GmbH. Nimmt ihn keine Station, ist er frei für deine anderen Ketten und Auslieferungen."); // die ausgeschaltete Station wird übersprungen
   }, 40_000);
 
   it("„Kette bearbeiten“ öffnet die Bestellung gleich bei der Lieferkette", async () => {
     const { order } = aroundhome(); const root = await open(`page=Bestellungen&orderId=${order.id}&kette=1`); await until(() => cards(root).length > 0);
-    expect(root.querySelector(".lk-embed-head h2")!.textContent).toBe("Lieferkette der Bestellung"); expect(root.querySelector(".order-steps button.active")!.textContent).toContain("Lieferkette"); expect(root.querySelector(".lk-sparten-head b")!.textContent).toBe("Für welche Sparten gilt diese Kette?");
+    expect(root.querySelector(".lk-embed-head h2")!.textContent).toBe("Lieferkette der Auslieferung"); expect(root.querySelector(".order-steps button.active")!.textContent).toContain("Lieferkette"); expect(root.querySelector(".lk-sparten-head b")!.textContent).toBe("Für welche Sparten gilt diese Kette?");
   }, 40_000);
 
   it("Alle Sparten gemeinsam: Haben sie dieselbe Kette, sind alle angehakt – eine neue Station, ein Schalter und das Löschen gelten für alle", async () => {

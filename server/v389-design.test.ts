@@ -43,7 +43,7 @@ describe("Käufer-Seite episch", () => {
     expect(detail).toContain("const title = (isBuyer ? user.company || user.name : user.name) ?? user.email ?? \"Benutzer\";");
     expect(detail).toContain('<span className="md-hero-mark" aria-hidden="true">{initials}</span>');
     expect(detail).toContain('onClick={() => selectTab("tools")}><Plug aria-hidden="true" />');
-    for (const label of ["Leads bekommen", "Wert geliefert", "Bestellungen", "Reklamiert", "Abgelehnt"]) expect(detail).toContain(`label="${label}"`);
+    for (const label of ["Leads bekommen", "Wert geliefert", "Auslieferungen", "Reklamiert", "Abgelehnt"]) expect(detail).toContain(`label="${label}"`);
     expect(detail).toContain('<dl className="md-kpis" aria-label="Zahlen des Käufers">');
     expect(detail).toContain('<Fact label="Letzte Lieferung"'); expect(detail).toContain('label={isBuyer ? "Kunde seit" : "Registriert am"}');
   });

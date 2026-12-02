@@ -142,7 +142,7 @@ export function orderRoutes(chains: RouteChain[], categoryIds: number[]): OrderR
   return routes.map(({ key: _key, ...route }) => route);
 }
 /** Was passiert, wenn keine Station den Lead nimmt – in Worten. */
-export const routeEnd = (route: Pick<OrderRoute, "returns">): string => (route.returns ? "geht er zurück an die Quelle" : "ist er frei für deine anderen Ketten und Bestellungen");
+export const routeEnd = (route: Pick<OrderRoute, "returns">): string => (route.returns ? "geht er zurück an die Quelle" : "ist er frei für deine anderen Ketten und Auslieferungen");
 /**
  * Der Weg in Sätzen: „Jeder Lead geht zuerst an A. Nimmt A ihn nicht, geht er an B, danach an C. Nimmt ihn keine Station, ist er frei …“ –
  * oder was fehlt. Ausgeschaltete Stationen werden übersprungen.
@@ -158,7 +158,7 @@ export function routeSentence(route: Pick<OrderRoute, "active" | "stops" | "retu
 
 /** Die Lieferkette kurz für eine Kachel: „Aurora Home → Vektor Klima“; bei mehreren Wegen deren Zahl. */
 export function routeShort(routes: OrderRoute[]): { text: string; title: string } {
-  if (!routes.length) return { text: "noch keine", title: "Für diese Bestellung gibt es noch keine Lieferkette. Sie entsteht, sobald du die Bestellung speicherst." };
+  if (!routes.length) return { text: "noch keine", title: "Für diese Auslieferung gibt es noch keine Lieferkette. Sie entsteht, sobald du die Auslieferung speicherst." };
   if (routes.length > 1) return { text: `${routes.length} Wege – je nach Sparte`, title: routes.map((route) => routeSentence(route)).join(" · ") };
   const route = routes[0]; const names = route.stops.filter((stop) => stop.active).map((stop) => stop.buyerName);
   return { text: !route.active ? "ausgeschaltet" : names.length ? names.join(" → ") : "keine eingeschaltete Station", title: routeSentence(route) };

@@ -79,7 +79,7 @@ export default function RawDataWorkspace() {
     <ol className="tg-how" aria-label="So wird aus einem Kontakt ein Lead">
       <li><em>1</em><div><b>Liste hochladen</b><p>CSV oder Excel. Kontakte, die es schon als Lead oder Kontakt gibt, werden als „doppelt“ erkannt.</p></div></li>
       <li><em>2</em><div><b>Abtelefonieren</b><p>„Ins Callcenter“ legt aus der Liste eine Wählliste an. Gewählt wird unter Telefonie.</p></div></li>
-      <li><em>3</em><div><b>Aus dem Kontakt wird ein Lead</b><p>Beim Ergebnis „interessiert“ oder „verkauft“ – oder wenn die Gesprächsbewertung ihn freigibt. Ab dann gelten Regeln, Bestellungen und Auslieferung.</p></div></li>
+      <li><em>3</em><div><b>Aus dem Kontakt wird ein Lead</b><p>Beim Ergebnis „interessiert“ oder „verkauft“ – oder wenn die Gesprächsbewertung ihn freigibt. Ab dann gelten Regeln, Auslieferungen und Auslieferung.</p></div></li>
     </ol>
     {showUpload && <UploadDialog onClose={() => setShowUpload(false)} onDone={(batchId) => { setShowUpload(false); setSelected(batchId); refresh(); }} />}
   </div>;
@@ -132,16 +132,25 @@ function CategoryReport({ batchId, batchName, onClear }: { batchId: number | nul
   </section>;
 }
 
+/** Rückfrage vor dem Löschen einer Liste (v429): was verschwindet, was bleibt – und bei der Dialer-Liste, dass sie wiederkommt. */
+export function deleteQuestion(batch: { name: string; counts: { total: number; konvertiert: number }; fromDialer?: boolean }) {
+  const parts = [`Liste „${batch.name}“ mit ${num(batch.counts.total)} ${batch.counts.total === 1 ? "Kontakt" : "Kontakten"} löschen?`];
+  if (batch.counts.konvertiert) parts.push(`${num(batch.counts.konvertiert)} ${batch.counts.konvertiert === 1 ? "Kontakt ist" : "Kontakte sind"} schon Lead – ${batch.counts.konvertiert === 1 ? "dieser Lead bleibt" : "diese Leads bleiben"} unverändert, mit Gesprächen und Lead-Log.`);
+  if (batch.fromDialer) parts.push("In diese Liste legt der Dialer unbekannte Rufnummern. Kommt wieder eine, legt die Software die Liste von selbst neu an.");
+  return parts.join(" ");
+}
+
 function BatchList({ batches, loading, error, selected, onSelect, onFocus, onUpload, onDone }: { batches: Batch[]; loading: boolean; error: string | null; selected: number | null; onSelect: (id: number | null) => void; onFocus: (id: number | null) => void; onUpload: () => void; onDone: () => void }) {
   const onError = (failure: { message: string }) => toast.error(failure.message);
   const convertAll = trpc.leadops.convertRawBatch.useMutation({ onSuccess: (result) => { toast.success(`${result.converted} Kontakte als Leads übernommen${result.delivered ? `, ${result.delivered} direkt ausgeliefert` : ""}.`); onDone(); }, onError });
-  const remove = trpc.leadops.deleteRawBatch.useMutation({ onSuccess: (result) => { toast.success(result.keptConverted ? `Liste bereinigt, ${result.keptConverted} bereits übernommene Kontakte bleiben.` : "Liste gelöscht."); onSelect(null); onDone(); }, onError });
+  const remove = trpc.leadops.deleteRawBatch.useMutation({ onSuccess: (result) => { toast.success(result.leads ? `Liste gelöscht – ${num(result.leads)} ${result.leads === 1 ? "Lead daraus bleibt" : "Leads daraus bleiben"} erhalten.` : "Liste gelöscht."); onSelect(null); onDone(); }, onError });
   const saveCampaign = trpc.leadops.saveDialerCampaign.useMutation({ onError });
   const build = trpc.leadops.buildDialerQueue.useMutation({ onError });
   const activate = trpc.leadops.setDialerCampaignStatus.useMutation({ onError });
   const toDialer = async (batch: Batch) => { const campaign = await saveCampaign.mutateAsync({ name: `Rohdaten: ${batch.name}`, mode: "power", leadFilter: { leadsEnabled: false, rawBatchIds: [batch.id] }, callerNumberId: null, maxAttempts: null, retryMinutes: null, wrapUpSeconds: null, pacingRatio: null, callWindow: null, script: "" }); const built = await build.mutateAsync({ campaignId: campaign.id }); await activate.mutateAsync({ id: campaign.id, status: "aktiv" }); toast.success(`Kampagne angelegt: ${built.added} Nummern in der Wählliste. Unter Telefonie → Wählen starten.`); onDone(); };
   const toLeads = () => openInApp("/?page=Leads");
-  const drop = async (batch: Batch) => { if (await confirmAction(`Liste „${batch.name}“ löschen? Bereits übernommene Leads bleiben erhalten.`)) remove.mutate({ batchId: batch.id }); };
+  // v429: Löschen entfernt die ganze Liste mit allen Kontakten – auch solchen, die schon Leads sind (die Leads selbst bleiben)
+  const drop = async (batch: Batch) => { if (await confirmAction(deleteQuestion(batch))) remove.mutate({ batchId: batch.id }); };
   return <section className="tg-list rd-lists" aria-label="Listen">
     <div className="tg-list-head"><div><h2>Listen</h2><p>Jede hochgeladene Datei ist eine Liste. Der Balken zeigt, was aus ihren Kontakten geworden ist.</p></div><span className="tg-count">{num(batches.length)} {batches.length === 1 ? "Liste" : "Listen"}</span></div>
     {loading ? <p className="tg-note">Listen werden geladen …</p> : error ? <p className="tg-note is-bad">{error}</p> : !batches.length ? <div className="rd-empty"><FileUp aria-hidden="true" /><b>Noch keine Liste</b><p>Lade eine CSV- oder Excel-Datei mit Kontakten hoch. Leads entstehen erst, wenn ein Kontakt am Telefon Interesse zeigt.</p><Button className="flux-button" onClick={onUpload}><Upload aria-hidden="true" /> Liste hochladen</Button></div> :

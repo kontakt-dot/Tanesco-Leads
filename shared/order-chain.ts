@@ -74,7 +74,9 @@ export function orderSupplierFilter(config: PlanConfig): { mode: "all" | "includ
   return restrictions.blockUnknownSuppliers && ids.length ? { mode: "include", ids } : { mode: "all", ids: [] };
 }
 /** Name einer Kette, die die Software für eine Bestellung anlegt. An ihm erkennt sie auch ältere, selbst angelegte Standard-Ketten. */
-export const orderChainName = (orderNumber: string) => `Bestellung ${orderNumber}`;
+export const orderChainName = (orderNumber: string) => `Auslieferung ${orderNumber}`;
+/** Ist das die Kette, die die Software zur Auslieferung angelegt hat? Bis Version 428 hieß sie „Bestellung …“ – ältere Ketten tragen den Namen weiter (nichts wird umbenannt). */
+export const isOrderChainName = (name: string, orderNumber: string) => name === orderChainName(orderNumber) || name === `Bestellung ${orderNumber}`;
 
 export function planOrderChains(order: PlanOrder, config: PlanConfig, chains: PlanChain[], stops: PlanStop[], options: PlanOptions = {}): OrderChainPlan {
   const explicit = (options.mode ?? "explicit") === "explicit";
@@ -95,7 +97,7 @@ export function planOrderChains(order: PlanOrder, config: PlanConfig, chains: Pl
     const mode = chain.supplierFilterMode === "include" || chain.supplierFilterMode === "exclude" ? chain.supplierFilterMode : "all"; const ids = numbers(chain.supplierIds);
     if (mode !== supplier.mode || ids.length !== supplier.ids.length || ids.some((id) => !supplier.ids.includes(id))) plan.setSuppliers.push(chain.id);
     // Station 1: die Station des Käufers der Bestellung – sonst die bisher gekennzeichnete – sonst (ältere Standard-Kette der Software: ein Stop, Name „Bestellung …“) deren einzige
-    const current = (flagged && isBuyer(flagged) ? flagged : undefined) ?? own.find(isBuyer) ?? flagged ?? (own.length === 1 && chain.name === orderChainName(order.orderNumber) ? own[0] : undefined);
+    const current = (flagged && isBuyer(flagged) ? flagged : undefined) ?? own.find(isBuyer) ?? flagged ?? (own.length === 1 && isOrderChainName(chain.name, order.orderNumber) ? own[0] : undefined);
     // Die Bestellung hat jetzt einen anderen Käufer, und der steht schon weiter hinten in der Kette: Er rückt als Station 1 nach vorn (keine doppelte Station), die bisherige geht aus
     if (flagged && current && flagged.id !== current.id) plan.retireStation.push(flagged.id);
     if (!current) { plan.insertStation.push(chain.id); continue; }
@@ -111,7 +113,7 @@ export const planHasWork = (plan: OrderChainPlan) => plan.createChains.length + 
 /** Platzhalter-Name einer Bestellung, in der noch kein Käufer gewählt ist („Bestellung anlegen“ setzt ihn). So lange liefert die Bestellung nicht. */
 export const ORDER_WITHOUT_BUYER = "Noch nicht gewählt";
 export const orderHasBuyer = (order: { buyerName?: string | null }, config: { buyerUserId?: number | null } | null | undefined) => Boolean(config?.buyerUserId) || String(order.buyerName ?? "").trim() !== ORDER_WITHOUT_BUYER;
-export const NO_BUYER_REASON = "In der Bestellung ist noch kein Käufer gewählt";
+export const NO_BUYER_REASON = "In der Auslieferung ist noch kein Käufer gewählt";
 
 /**
  * v424 (Frage vom 02.12.: „Wieso steht hier ‚Nicht zugeordnet‘?“): Käufer mit eigener Bestellung für die Sparte eines Leads bekommen diese Leads nur über
@@ -133,7 +135,7 @@ export function orderBuyersFor(rows: OrderBuyerRow[], categoryId: number) {
   return { ids, names, has: (stop: { buyerUserId?: number | null; buyerName?: string | null }) => Boolean((stop.buyerUserId && ids.has(stop.buyerUserId)) || (key(stop.buyerName) && names.has(key(stop.buyerName)))) };
 }
 /** Grund in der Lieferkette, wenn eine Kette ohne Bestellung deshalb nichts liefert. */
-export const viaOrderReason = (buyerNames: string[]) => `${Array.from(new Set(buyerNames)).join(", ")} bekommt Leads dieser Sparte nur über die Bestellung`;
+export const viaOrderReason = (buyerNames: string[]) => `${Array.from(new Set(buyerNames)).join(", ")} bekommt Leads dieser Sparte nur über die Auslieferung`;
 
 /** Liefert diese Station „für die Bestellung“ (zählt zur Bestellmenge, läuft über das Käufer-Konto der Bestellung)? Ja bei Station 1 – und in älteren Ketten ohne gekennzeichnete Station 1 bei jeder, wie bisher. */
 export const deliversForOrder = (stopId: number, stationId: number | null | undefined) => stationId === null || stationId === undefined || stopId === stationId;

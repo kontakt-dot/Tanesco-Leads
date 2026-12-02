@@ -1200,3 +1200,57 @@ html:not(.dark) .tr-party-card h2{color:var(--trp-ink)!important;font-weight:800
 @keyframes tr-fade{from{opacity:0}to{opacity:1}}
 @keyframes tr-pop{0%{opacity:0;transform:scale(.6)}100%{opacity:1;transform:scale(1)}}
 @keyframes tr-shine{0%{transform:scale(.4) rotate(-18deg)}55%{transform:scale(1.08) rotate(4deg)}100%{transform:scale(1) rotate(0)}}
+
+/* ─────────────── v429: Etappen bis 1.000 in Stufen – und mit jeder Stufe mehr Belohnung (Wunsch vom 02.12.) ───────────────
+ * Abzeichen: die Farbe der Seite bleibt (hell Rot, dunkel Lila); die Stufe zeigt sich am Symbol und am Rand: Bronze, Silber, Gold, Legende.
+ * Erfolgsmeldung: Medaille in der Farbe der Stufe, ab Silber Feuerwerk, ab Gold mehr davon, ab 1.000 Krone und Goldregen. */
+.tr-badges li.tier-bronze{--tier:#b8672f}
+.tr-badges li.tier-silber{--tier:#8d99ab}
+.tr-badges li.tier-gold{--tier:#d4a017}
+.tr-badges li.tier-legende{--tier:#e8b923}
+html.dark .tr-badges li.tier-bronze{--tier:#e9a36d}
+html.dark .tr-badges li.tier-silber{--tier:#cfd8e6}
+html.dark .tr-badges li.tier-gold{--tier:#f5c542}
+html.dark .tr-badges li.tier-legende{--tier:#ffd85c}
+.tr-badges li:not(.is-reached):not(.is-next) .tr-badge-icon{color:var(--tier)}
+.tr-badges li.is-reached{box-shadow:inset 0 0 0 2px var(--tier)}
+.tr-badges li.is-reached.tier-legende{box-shadow:inset 0 0 0 2px var(--tier),0 0 0 2px color-mix(in srgb,var(--tier) 35%,transparent)}
+.tr-badges li.tier-gold b,.tr-badges li.tier-legende b{letter-spacing:-.01em}
+@media(prefers-reduced-motion:no-preference){
+  .tr-badges li.is-next{animation:tr-next 2.4s ease-in-out infinite}
+  .tr-badges li.is-reached.tier-legende{animation:tr-legend 3.2s ease-in-out infinite}
+}
+@keyframes tr-next{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--tr-accent) 0%,transparent)}50%{box-shadow:0 0 0 5px color-mix(in srgb,var(--tr-accent) 18%,transparent)}}
+@keyframes tr-legend{0%,100%{filter:brightness(1)}50%{filter:brightness(1.12)}}
+.tr-ring.is-gold .tr-ring-fill,.tr-ring.is-legende .tr-ring-fill{stroke:#d4a017}
+html.dark .tr-ring.is-gold .tr-ring-fill,html.dark .tr-ring.is-legende .tr-ring-fill{stroke:#f5c542}
+
+/* Erfolgsmeldung je Stufe */
+.tr-tier{display:inline-flex;align-items:center;height:24px;margin:0 auto 12px;padding:0 11px;border-radius:999px;font-size:11.5px;font-weight:800;letter-spacing:.02em;color:var(--trp-tier-ink,var(--trp-ink));background:var(--trp-tier-bg,transparent);border:1px solid var(--trp-tier-edge,var(--trp-edge))}
+.tr-party.is-bronze{--trp-medal:radial-gradient(circle at 30% 24%,#ffd9b8 0%,#e08a4b 46%,#9a4f1f 100%);--trp-medal-ink:#ffffff;--trp-tier-ink:#9a4f1f;--trp-tier-bg:#fff4ec;--trp-tier-edge:#f3cfb4}
+.tr-party.is-silber{--trp-medal:radial-gradient(circle at 30% 24%,#ffffff 0%,#d5dce6 44%,#8d99ab 100%);--trp-medal-ink:#1d2433;--trp-tier-ink:#475467;--trp-tier-bg:#f7f9fc;--trp-tier-edge:#d5dce6}
+.tr-party.is-gold{--trp-medal:radial-gradient(circle at 30% 24%,#fff6c4 0%,#f5c542 46%,#c27c00 100%);--trp-medal-ink:#3b2600;--trp-tier-ink:#8a5a00;--trp-tier-bg:#fffbeb;--trp-tier-edge:#f5d77a;--trp-medal-glow:0 0 0 8px rgba(245,197,66,.18),0 22px 48px -12px rgba(194,124,0,.6)}
+.tr-party.is-legende{--trp-tier-ink:#8a5a00;--trp-tier-bg:#fffbeb;--trp-tier-edge:#f5d77a;--trp-medal-glow:0 0 0 6px rgba(255,216,92,.55),0 0 0 12px rgba(255,216,92,.18),0 26px 60px -12px rgba(194,124,0,.65)}
+html.dark .tr-party.is-bronze{--trp-tier-ink:#f3c9a3;--trp-tier-bg:rgba(233,163,109,.14);--trp-tier-edge:rgba(233,163,109,.4)}
+html.dark .tr-party.is-silber{--trp-tier-ink:#e2e8f0;--trp-tier-bg:rgba(207,216,230,.12);--trp-tier-edge:rgba(207,216,230,.36)}
+html.dark .tr-party.is-gold,html.dark .tr-party.is-legende{--trp-tier-ink:#ffe08a;--trp-tier-bg:rgba(245,197,66,.14);--trp-tier-edge:rgba(245,197,66,.42)}
+.tr-party.is-legende .tr-party-card{border-color:rgba(245,197,66,.55)}
+.tr-party.is-legende .tr-medal{width:128px;height:128px}
+.tr-party.is-gold .tr-medal svg,.tr-party.is-legende .tr-medal svg{width:24px;height:24px}
+
+/* Feuerwerk: Funken fliegen vom Punkt aus in zwölf Richtungen */
+.tr-fireworks,.tr-goldrain{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.tr-burst{position:absolute;width:0;height:0}
+.tr-burst i{position:absolute;left:-2px;top:-2px;width:4px;height:14px;border-radius:4px;opacity:0;background:var(--trp-c1);transform:rotate(var(--turn)) translateY(0);animation:tr-spark 1.35s cubic-bezier(.15,.7,.3,1) forwards}
+.tr-burst.is-b1 i{background:var(--trp-c2)}
+.tr-burst.is-b2 i{background:var(--trp-c4)}
+.tr-party.is-legende .tr-burst i{background:#f5c542}
+@keyframes tr-spark{0%{opacity:1;transform:rotate(var(--turn)) translateY(0) scaleY(.4)}60%{opacity:1}100%{opacity:0;transform:rotate(var(--turn)) translateY(-120px) scaleY(1)}}
+/* Goldregen (Legende) */
+.tr-goldrain i{position:absolute;top:-60px;width:2px;height:54px;border-radius:2px;opacity:0;background:linear-gradient(180deg,rgba(255,216,92,0),#f5c542 60%,#fff6c4);animation:tr-rain linear infinite}
+@keyframes tr-rain{0%{opacity:0;transform:translateY(0)}10%{opacity:.95}100%{opacity:0;transform:translateY(112vh)}}
+@media(prefers-reduced-motion:no-preference){
+  .tr-party.is-gold .tr-medal,.tr-party.is-legende .tr-medal{animation:tr-shine 1.6s ease-out .2s both,tr-glow 2.6s ease-in-out 1.8s infinite}
+}
+@keyframes tr-glow{0%,100%{filter:brightness(1)}50%{filter:brightness(1.14)}}
+@media(prefers-reduced-motion:reduce){.tr-fireworks,.tr-goldrain{display:none}.tr-badges li.is-next,.tr-badges li.is-reached.tier-legende{animation:none}}

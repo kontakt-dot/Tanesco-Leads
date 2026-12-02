@@ -38,6 +38,6 @@ describe("Sichere Bestelllöschung", () => {
 
     await expect(caller.leadops.updateOrderStatus({ id: 812, status: "aktiv" })).resolves.toEqual({ success: true });
     expect(state.updates.map((entry) => (entry as { values: unknown }).values)).toEqual(expect.arrayContaining([{ status: "aktiv" }, { active: true }]));
-    expect(state.inserts[0]).toMatchObject({ orderId: 812, eventType: "aktiviert", note: "Bestellstatus geändert: offen → aktiv." });
+    expect(state.inserts[0]).toMatchObject({ orderId: 812, eventType: "aktiviert", note: "Auslieferungsstatus geändert: offen → aktiv." });
   });
 });

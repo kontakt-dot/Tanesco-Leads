@@ -4,9 +4,9 @@
  * Die Übernahme legt den Lead über denselben Weg wie ein Import an (leads + Verlauf + Automatisierung), sodass
  * Bestellungen, Lieferketten und Auslieferung ohne Sonderlogik greifen.
  */
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
-import { dialerCalls, leadCategories, leadStatusEvents, leads, rawBatches, rawContacts, suppliers, users, type RawContact } from "../drizzle/schema";
+import { dialerCalls, dialerQueueItems, leadCategories, leadStatusEvents, leads, rawBatches, rawContacts, suppliers, users, type RawContact } from "../drizzle/schema";
 import { triggerLeadAutomations, type Db } from "./lead-pipeline";
 import { normalizePostcode } from "../shared/postcode";
 
@@ -23,7 +23,7 @@ export async function listBatches(db: Db, tenantId: number) {
   const batches = await db.select({ batch: rawBatches, category: leadCategories.name, shortcode: leadCategories.shortcode, supplier: suppliers.name, creator: users.name }).from(rawBatches).leftJoin(leadCategories, eq(leadCategories.id, rawBatches.categoryId)).leftJoin(suppliers, eq(suppliers.id, rawBatches.supplierId)).leftJoin(users, eq(users.id, rawBatches.createdByUserId)).where(eq(rawBatches.tenantId, tenantId)).orderBy(desc(rawBatches.createdAt));
   const counts = await db.select({ batchId: rawContacts.batchId, status: rawContacts.status, count: sql<number>`COUNT(*)` }).from(rawContacts).where(eq(rawContacts.tenantId, tenantId)).groupBy(rawContacts.batchId, rawContacts.status);
   const categories = await db.select({ id: leadCategories.id, name: leadCategories.name, shortcode: leadCategories.shortcode }).from(leadCategories).where(eq(leadCategories.tenantId, tenantId));
-  return batches.map(({ batch, category, shortcode, supplier, creator }) => { const own = counts.filter((row) => row.batchId === batch.id); const of = (status: RawContact["status"]) => Number(own.find((row) => row.status === status)?.count ?? 0); const ids = batchCategoryIds(batch); return { ...batch, categoryIds: ids, categories: ids.map((id) => categories.find((item) => item.id === id)).filter((item): item is NonNullable<typeof item> => Boolean(item)), categoryName: category, categoryShortcode: shortcode, supplierName: supplier, createdBy: creator, counts: { total: own.reduce((sum, row) => sum + Number(row.count), 0), neu: of("neu"), in_liste: of("in_liste"), konvertiert: of("konvertiert"), verworfen: of("verworfen"), duplikat: of("duplikat") } }; });
+  return batches.map(({ batch, category, shortcode, supplier, creator }) => { const own = counts.filter((row) => row.batchId === batch.id); const of = (status: RawContact["status"]) => Number(own.find((row) => row.status === status)?.count ?? 0); const ids = batchCategoryIds(batch); return { ...batch, fromDialer: isDialerList(batch), categoryIds: ids, categories: ids.map((id) => categories.find((item) => item.id === id)).filter((item): item is NonNullable<typeof item> => Boolean(item)), categoryName: category, categoryShortcode: shortcode, supplierName: supplier, createdBy: creator, counts: { total: own.reduce((sum, row) => sum + Number(row.count), 0), neu: of("neu"), in_liste: of("in_liste"), konvertiert: of("konvertiert"), verworfen: of("verworfen"), duplikat: of("duplikat") } }; });
 }
 
 /**
@@ -161,13 +161,25 @@ export async function convertBatch(db: Db, tenantId: number, batchId: number, ac
   return { converted, delivered };
 }
 
+/** Die Liste „Kontakte vom Dialer“ (unbekannte Rufnummern aus den Meldungen des Dialers, server/call-qa.ts) */
+export const isDialerList = (batch: { mapping: unknown }) => Boolean(batch.mapping) && typeof batch.mapping === "object" && !Array.isArray(batch.mapping) && (batch.mapping as Record<string, unknown>).auto === "dialer";
+
+/**
+ * Liste löschen (seit v429 ganz – Frage vom 02.12.: „ich kann die Rohdaten hier nicht löschen, wieso?“): Bis Version 428 blieben Kontakte,
+ * die schon Leads sind, stehen – und mit ihnen die Liste; bei einer Liste, deren Kontakte alle Leads sind, passierte scheinbar nichts.
+ * Jetzt verschwinden Liste und alle ihre Kontakte aus den Rohdaten. Die Leads daraus bleiben unverändert (mit Gesprächen, Opt-in, Lead-Log) –
+ * sie hängen an ihren eigenen Daten, nicht am Kontakt. Noch nicht angerufene Einträge der Wählliste zu diesen Kontakten fallen mit weg.
+ * Die Liste „Kontakte vom Dialer“ legt die Software bei der nächsten unbekannten Rufnummer von selbst neu an.
+ */
 export async function deleteBatch(db: Db, tenantId: number, batchId: number) {
-  const batch = (await db.select({ id: rawBatches.id }).from(rawBatches).where(and(eq(rawBatches.id, batchId), eq(rawBatches.tenantId, tenantId))).limit(1))[0];
+  const batch = (await db.select({ id: rawBatches.id, mapping: rawBatches.mapping }).from(rawBatches).where(and(eq(rawBatches.id, batchId), eq(rawBatches.tenantId, tenantId))).limit(1))[0];
   if (!batch) throw new Error("Die Rohdaten-Liste wurde nicht gefunden.");
-  const converted = (await db.select({ id: rawContacts.id }).from(rawContacts).where(and(eq(rawContacts.batchId, batchId), eq(rawContacts.status, "konvertiert")))).length;
-  await db.delete(rawContacts).where(and(eq(rawContacts.batchId, batchId), inArray(rawContacts.status, ["neu", "in_liste", "verworfen", "duplikat"])));
-  if (!converted) await db.delete(rawBatches).where(eq(rawBatches.id, batchId));
-  return { success: true as const, keptConverted: converted };
+  const contacts = await db.select({ id: rawContacts.id, status: rawContacts.status }).from(rawContacts).where(and(eq(rawContacts.tenantId, tenantId), eq(rawContacts.batchId, batchId)));
+  const ids = contacts.map((row) => row.id);
+  for (let index = 0; index < ids.length; index += 500) await db.delete(dialerQueueItems).where(and(eq(dialerQueueItems.tenantId, tenantId), inArray(dialerQueueItems.rawContactId, ids.slice(index, index + 500)), isNull(dialerQueueItems.leadId), inArray(dialerQueueItems.status, ["offen", "wiederholen"])));
+  await db.delete(rawContacts).where(and(eq(rawContacts.tenantId, tenantId), eq(rawContacts.batchId, batchId)));
+  await db.delete(rawBatches).where(and(eq(rawBatches.id, batchId), eq(rawBatches.tenantId, tenantId)));
+  return { success: true as const, removed: contacts.length, leads: contacts.filter((row) => row.status === "konvertiert").length, fromDialer: isDialerList(batch) };
 }
 
 /** Kontaktdaten für den Dialer (Name/Telefon), unabhängig davon, ob Lead oder Rohdaten. */

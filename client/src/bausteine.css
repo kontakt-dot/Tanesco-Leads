@@ -5167,3 +5167,16 @@ html.dark .pp-back{color:#a39bff}
 .pp-back svg{width:16px;height:16px;transition:transform .15s}
 .pp-back:hover svg{transform:translateX(-3px)}
 .pp-back:focus-visible{outline:2px solid currentColor;outline-offset:3px;border-radius:4px}
+
+/* ─────────────── v429: Profilbild des Käufers wie in der Kundenansicht (Bestellungen, Lieferkette, Lead-Seite) ─────────────── */
+.order-card-mono.has-picture,.order-avatar.has-picture,.lk-stop-avatar.has-picture,.lp-entry-avatar.has-picture{overflow:hidden;padding:0;background:#ffffff;box-shadow:inset 0 0 0 1px rgba(16,24,40,.08)}
+.order-card-mono.has-picture{box-shadow:0 1px 2px rgba(16,24,40,.06),0 8px 18px -12px rgba(16,24,40,.35)}
+html.dark .order-card-mono.has-picture,html.dark .order-avatar.has-picture,html.dark .lk-stop-avatar.has-picture,html.dark .lp-entry-avatar.has-picture{box-shadow:0 0 0 1px rgba(255,255,255,.14)}
+.lk-stop-avatar.has-picture{border-color:transparent}
+
+/* v429 (02.12.: „CSV exportieren überlappt“): Ein offenes Menü im roten Kopf (z. B. „Leads exportieren“) liegt über allem darunter –
+   der Kopf bildet eine eigene Ebene (isolation), die Säulen „Neue Leads“ lagen deshalb darüber. Die Kopfzeile des Menüs bleibt lesbar. */
+.ph-heads .page-intro:has([aria-expanded="true"]){z-index:40}
+html:not(.dark) .ph-heads .page-intro .lt-export-menu p,html.dark .ph-heads .page-intro .lt-export-menu p{color:var(--lt-muted)!important}
+/* v429: Name der Auslieferung und Käufer in der Liste nicht mehr abschneiden – lange Namen brechen um */
+.order-stream-identity strong,.order-buyer-text b{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:break-word}

@@ -247,7 +247,7 @@ export function computeOrderDistribution(events: OrderDistributionEvent[], optio
     const buyerName = event.orderId && event.orderBuyerName?.trim() && event.orderBuyerName.trim() !== "Noch nicht gewählt" ? event.orderBuyerName.trim() : event.buyerName;
     const key = `${event.orderId ?? "none"}|${buyerName}|${event.supplierName ?? "Ohne Lieferant"}|${event.chainName ?? ""}|${event.categoryId ?? "x"}`;
     let row = grouped.get(key);
-    if (!row) { row = { orderId: event.orderId, orderNumber: event.orderNumber ?? "Ohne Bestellung", orderName: event.orderName ?? UNORDERED_NAME, buyerName, supplierName: event.supplierName ?? "Ohne Lieferant", categoryId: event.categoryId ?? null, categoryName: event.categoryName ?? "Ohne Sparte", categoryColor: event.categoryColor ?? null, chainName: event.chainName ?? null, hasChain: Boolean(event.chainName), pushed: 0, rejected: 0, duplicates: 0, accepted: 0, claims: 0, claimsOlder: 0, cancelled: 0, remaining: 0, revenue: 0, delivered: 0, open: 0, claimIds: new Set() }; grouped.set(key, row); }
+    if (!row) { row = { orderId: event.orderId, orderNumber: event.orderNumber ?? "Ohne Nummer", orderName: event.orderName ?? UNORDERED_NAME, buyerName, supplierName: event.supplierName ?? "Ohne Lieferant", categoryId: event.categoryId ?? null, categoryName: event.categoryName ?? "Ohne Sparte", categoryColor: event.categoryColor ?? null, chainName: event.chainName ?? null, hasChain: Boolean(event.chainName), pushed: 0, rejected: 0, duplicates: 0, accepted: 0, claims: 0, claimsOlder: 0, cancelled: 0, remaining: 0, revenue: 0, delivered: 0, open: 0, claimIds: new Set() }; grouped.set(key, row); }
     return row;
   };
   for (const raw of events) {

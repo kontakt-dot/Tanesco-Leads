@@ -22,6 +22,7 @@ import { CONTACT_MAPPING, callCategorySource, dialerInfo, extractDialerContact, 
 import { invokeLLM } from "./_core/llm";
 import { cleanSpokenContact, contactFromTranscript, contactParts, EMPTY_INTAKE, intakeVerdict, payloadFieldNames, withSpokenContact, type IntakeCounts, type SpokenContact } from "../shared/dialer-intake";
 import { berlinDay, hiddenAgentKeys } from "../shared/agent-ranking";
+import { berlinBound } from "../shared/partner-report";
 import { noteAfterEvaluation } from "./call-notes";
 import { hasHeard, listenState, trainingConfig } from "./call-training";
 import { decryptIntegrationSecret, encryptIntegrationSecret } from "./integration-secrets";
@@ -426,6 +427,13 @@ export async function setCampaignBuyer(db: Db, tenantId: number, input: { campai
   return { success: true as const, campaign: name, buyerUserId: input.buyerUserId, buyerName };
 }
 
+/**
+ * v429 (Frage vom 02.12.: „513 Anfragen – es waren doch nicht so viele?“): Schickt der Dialer dasselbe Gespräch genau gleichzeitig zweimal, ließ der
+ * Doppelt-Schutz (Abfrage vor dem Anlegen) bis v428 beide durch – beide wurden mitgeschrieben und bewertet. Jetzt sperrt die erste Meldung die
+ * Gesprächs-ID, bis das Gespräch angelegt ist; die zweite bekommt „duplicate“. Nach dem Anlegen wird noch einmal nachgesehen (falls doch zwei da sind,
+ * bleibt das ältere, das eben angelegte wird wieder entfernt).
+ */
+const dialerInFlight = new Set<string>();
 export async function ingestDialerCall(db: Db, token: string, payload: Record<string, unknown>, options: { fetchImpl?: typeof fetch } = {}) {
   const config = (await db.select().from(callQaConfigs).where(eq(callQaConfigs.webhookToken, token)).limit(1))[0];
   if (!config) return { status: 404, body: { error: "unknown webhook token" } };
@@ -459,7 +467,19 @@ export async function ingestDialerCall(db: Db, token: string, payload: Record<st
   }
   if (!config.enabled) return { status: 403, body: { error: "call evaluation disabled" } };
   const externalCallId = text(get("callId")) || null;
-  if (externalCallId) { const existing = (await db.select({ id: callRecords.id, status: callRecords.status }).from(callRecords).where(and(eq(callRecords.tenantId, config.tenantId), eq(callRecords.externalCallId, externalCallId))).limit(1))[0]; if (existing) return { status: 200, body: { ok: true, call_id: existing.id, duplicate: true, status: existing.status } }; }
+  const flightKey = externalCallId ? `${config.tenantId}|${externalCallId}` : null;
+  // v429: dieselbe Meldung kommt gerade schon an (der Dialer schickt sie manchmal doppelt, fast gleichzeitig) – gemerkt wird ohne Warten dazwischen,
+  // sonst kämen beide an der Prüfung vorbei, bevor eine sich eingetragen hat
+  if (flightKey && dialerInFlight.has(flightKey)) return { status: 200, body: { ok: true, duplicate: true, status: "eingegangen" } };
+  if (flightKey) dialerInFlight.add(flightKey);
+  try {
+    if (externalCallId) { const existing = (await db.select({ id: callRecords.id, status: callRecords.status }).from(callRecords).where(and(eq(callRecords.tenantId, config.tenantId), eq(callRecords.externalCallId, externalCallId))).limit(1))[0]; if (existing) return { status: 200, body: { ok: true, call_id: existing.id, duplicate: true, status: existing.status } }; }
+    return await ingestNewDialerCall(db, config, payload, { externalCallId, get, contact, recordingOf, phone, leadRef, dialerCampaign, campaignTarget, mapping }, options);
+  } finally { if (flightKey) dialerInFlight.delete(flightKey); }
+}
+/** Der Rest von ingestDialerCall: Kontakt übernehmen, Gespräch anlegen und bewerten (seit v429 eigene Funktion – unter der Sperre der Gesprächs-ID). */
+async function ingestNewDialerCall(db: Db, config: CallQaConfig, payload: Record<string, unknown>, input: { externalCallId: string | null; get: (key: keyof typeof CALL_MAPPING) => unknown; contact: DialerContact; recordingOf: () => string; phone: string; leadRef: string; dialerCampaign: string | null; campaignTarget: Awaited<ReturnType<typeof campaignTargetFor>>; mapping: Record<string, string> }, options: { fetchImpl?: typeof fetch }) {
+  const { externalCallId, get, contact, recordingOf, phone, leadRef, dialerCampaign, campaignTarget, mapping } = input;
   const target = await findDialerTarget(db, config.tenantId, leadRef, phone); const lead = target.lead; let rawContact = target.rawContact;
   const campaign = campaignTarget.campaign;
   // Kontakt-Daten übernehmen: bekannten Lead oder Kontakt ergänzen – oder (Rufnummer unbekannt, Name oder Firma da) den Kontakt anlegen
@@ -478,6 +498,8 @@ export async function ingestDialerCall(db: Db, token: string, payload: Record<st
   const startedAtRaw = text(get("startedAt")); const startedAt = startedAtRaw && !Number.isNaN(new Date(startedAtRaw).getTime()) ? new Date(startedAtRaw) : new Date();
   const inserted = await db.insert(callRecords).values({ tenantId: config.tenantId, provider: config.provider, externalCallId, leadId: lead?.id ?? null, rawContactId: rawContact?.id ?? null, phone: phone || lead?.phone || null, agentName: dialerAgent ?? (isJunkAgentName(agentRaw) ? null : agentRaw || null), agentSource: dialerAgent ? "dialer" : null, leadCategoryId: namedCategory?.id ?? null, campaign, dialerCampaign, direction: /in|eingehend/i.test(text(get("direction"))) ? "eingehend" : "ausgehend", startedAt, durationSeconds: Number(get("duration")) || null, recordingUrl: recordingOf() || null, consent, consentSource: truthy(get("consent")) ? `Dialer-Feld ${mapping.consent}` : config.consentRequired ? null : "Einstellung: keine Einwilligung erforderlich", transcript: text(get("transcript")) || null, status: consent ? "eingegangen" : "ohne_einwilligung", payload: payload as never });
   const callId = Number(inserted[0]?.insertId) || 0;
+  // v429: zweite Prüfung nach dem Anlegen – kam dasselbe Gespräch doch zweimal an (z. B. zwei Server gleichzeitig), bleibt das ältere
+  if (externalCallId) { const twins = await db.select({ id: callRecords.id, status: callRecords.status }).from(callRecords).where(and(eq(callRecords.tenantId, config.tenantId), eq(callRecords.externalCallId, externalCallId))).orderBy(asc(callRecords.id)); if (twins.length > 1 && twins[0].id !== callId) { await db.delete(callRecords).where(eq(callRecords.id, callId)); return { status: 200, body: { ok: true, call_id: twins[0].id, duplicate: true, status: twins[0].status } }; } }
   if (!consent) { if (lead) await db.insert(leadStatusEvents).values({ tenantId: config.tenantId, leadId: lead.id, previousStatus: lead.status, nextStatus: lead.status, actorUserId: null, note: "Gespräch eingegangen, aber ohne dokumentierte Einwilligung – nicht ausgewertet." }); return { status: 202, body: { ok: true, call_id: callId, lead_id: lead?.publicId ?? null, contact: contactState, evaluated: false, reason: "no consent" } }; }
   const result = await processCall(db, callId, { ...options, auto: true });
   // Lead-Nummer auch dann nennen, wenn der Kontakt erst durch die Freigabe zum Lead wurde
@@ -931,12 +953,18 @@ export async function resumeCappedCalls(db: Db, options: { fetchImpl?: typeof fe
   }
   return { resumed, done };
 }
+/** Unter so vielen Sekunden zählt ein Gespräch beim Abgleich als „kurz“ (Mailbox, sofort aufgelegt). */
+export const SHORT_CALL_SECONDS = 30;
 /** KI bei Gesprächen heute: Kosten (Abschrift und Bewertung), Obergrenze und was gerade wartet – für den Knopf „KI heute“ auf der Seite Gespräche. */
 export async function callAiToday(db: Db, tenantId: number) {
   const config = await ensureCallQaConfig(db, tenantId); const spent = await callAiSpentToday(db); const capCents = config.aiDailyCapCents ?? 0;
   const waiting = (await db.select({ total: sql<number>`count(*)` }).from(callRecords).where(and(eq(callRecords.tenantId, tenantId), inArray(callRecords.status, ["eingegangen", "transkribiert"] as const), like(callRecords.error, "Tagesgrenze der KI erreicht%"))))[0]?.total ?? 0;
   const spentCents = Math.round(spent.cents); const count = Math.max(spent.evaluated, spent.transcribed);
-  return { spentCents, transcriptCents: Math.round(spent.transcriptCents), ratingCents: Math.round(spent.ratingCents), calls: count, perCallCents: count ? Math.round((spent.cents / count) * 10) / 10 : null, capCents, reached: capCents > 0 && spent.cents >= capCents, waiting: Number(waiting) };
+  // v429 (Frage vom 02.12.: „513 Anfragen – es waren doch nicht so viele?“): zum Abgleich, wie viele Gespräche heute wirklich ankamen – und wie viele davon kurz waren
+  const todayRows = await db.select({ externalCallId: callRecords.externalCallId, durationSeconds: callRecords.durationSeconds }).from(callRecords).where(and(eq(callRecords.tenantId, tenantId), gte(callRecords.createdAt, berlinBound(berlinDay(new Date())))));
+  const ids = todayRows.map((row) => row.externalCallId).filter((id): id is string => Boolean(id));
+  const received = { total: todayRows.length, short: todayRows.filter((row) => row.durationSeconds !== null && row.durationSeconds < SHORT_CALL_SECONDS).length, duplicates: ids.length - new Set(ids).size, shortSeconds: SHORT_CALL_SECONDS };
+  return { spentCents, transcriptCents: Math.round(spent.transcriptCents), ratingCents: Math.round(spent.ratingCents), calls: count, perCallCents: count ? Math.round((spent.cents / count) * 10) / 10 : null, capCents, reached: capCents > 0 && spent.cents >= capCents, waiting: Number(waiting), received };
 }
 /** Obergrenze je Tag für die KI bei Gesprächen setzen (Euro; 0 = keine Grenze). */
 export async function setCallAiCap(db: Db, tenantId: number, euros: number) {
@@ -1107,7 +1135,7 @@ export async function queueForOrder(db: Db, tenantId: number, leadId: number, tr
   }
   if (!order) return null;
   await db.update(leads).set({ metadata: { ...meta, assignedOrderId: order.id, assignedOrderNumber: order.orderNumber } }).where(eq(leads.id, lead.id));
-  await db.insert(leadStatusEvents).values({ tenantId, leadId: lead.id, previousStatus: lead.status, nextStatus: lead.status, actorUserId, note: `Wartet auf Bestellung ${order.orderNumber}: Die Software ${QUEUED_FOR_ORDER_NOTE} – alle 15 Minuten, sobald die Bestellung den Lead nehmen kann (nach einer Absage frühestens nach 30 Minuten, höchstens 3 Versuche).` });
+  await db.insert(leadStatusEvents).values({ tenantId, leadId: lead.id, previousStatus: lead.status, nextStatus: lead.status, actorUserId, note: `Wartet auf Auslieferung ${order.orderNumber}: Die Software ${QUEUED_FOR_ORDER_NOTE} – alle 15 Minuten, sobald die Auslieferung den Lead nehmen kann (nach einer Absage frühestens nach 30 Minuten, höchstens 3 Versuche).` });
   return { orderNumber: order.orderNumber };
 }
 /** Neuer Lead aus einem Gespräch: Die Regeln („Lead erstellt“, „Status geändert“) laufen erst jetzt – nachdem die Felder aus dem Gespräch drin sind. */
@@ -1224,7 +1252,7 @@ export async function reviewCall(db: Db, tenantId: number, userId: number, input
       if (input.decision === "freigegeben" && config.autoDeliver) await deliverAfterApproval(db, tenantId, target.id, userId, decidedAt);
     };
     if (waitForFields) {
-      await db.insert(leadStatusEvents).values({ tenantId, leadId: target.id, previousStatus: "genehmigt", nextStatus: "genehmigt", actorUserId: userId, note: "Auslieferung wartet: Die Angaben aus dem Gespräch werden noch übernommen – danach geht der Lead von selbst an die passende Bestellung." });
+      await db.insert(leadStatusEvents).values({ tenantId, leadId: target.id, previousStatus: "genehmigt", nextStatus: "genehmigt", actorUserId: userId, note: "Auslieferung wartet: Die Angaben aus dem Gespräch werden noch übernommen – danach geht der Lead von selbst an die passende Auslieferung." });
       void fill!.work.then(forward).catch((error) => console.error("[Gespräche] Weiterleiten nach der Freigabe:", error instanceof Error ? error.message : error));
     } else await forward();
   }
@@ -1660,11 +1688,11 @@ function callSearchCondition(search: string | null | undefined) {
     )!;
   }))!;
 }
-export async function listCalls(db: Db, tenantId: number, filter: { decision?: string | null; status?: string | null; campaign?: string | null; agentName?: string | null; categoryId?: number | null; search?: string | null; limit?: number; /** nur Gespräche, deren Entscheidung die Nachprüfung geändert hat */ rechecked?: boolean | null } & CallPeriod = {}) {
+export async function listCalls(db: Db, tenantId: number, filter: { decision?: string | null; status?: string | null; campaign?: string | null; agentName?: string | null; categoryId?: number | null; /** v429: mehrere Sparten (wie im Dashboard) */ categoryIds?: number[] | null; search?: string | null; limit?: number; /** nur Gespräche, deren Entscheidung die Nachprüfung geändert hat */ rechecked?: boolean | null } & CallPeriod = {}) {
   const conditions = [eq(callRecords.tenantId, tenantId)]; if (filter.rechecked) conditions.push(isNotNull(callRecords.recheckFrom));
   const found = callSearchCondition(filter.search); if (found) conditions.push(found);
   const range = callPeriodRange(filter); if (range.from) conditions.push(gte(callRecords.startedAt, range.from)); if (range.to) conditions.push(lt(callRecords.startedAt, range.to));
-  if (filter.categoryId) conditions.push(eq(callRecords.leadCategoryId, filter.categoryId));
+  if (filter.categoryIds?.length) conditions.push(inArray(callRecords.leadCategoryId, filter.categoryIds)); else if (filter.categoryId) conditions.push(eq(callRecords.leadCategoryId, filter.categoryId));
   if (filter.decision) conditions.push(eq(callRecords.decision, filter.decision as CallRecord["decision"]));
   if (filter.agentName) conditions.push(eq(callRecords.agentName, filter.agentName));
   if (filter.status) conditions.push(eq(callRecords.status, filter.status as CallRecord["status"]));
@@ -1700,9 +1728,9 @@ export async function getCall(db: Db, tenantId: number, callId: number, viewer?:
   return { ...row.call, categorySource, leadCategory: ownLeadCategory ? { id: ownLeadCategory.id, name: ownLeadCategory.name, emoji: ownLeadCategory.emoji ?? null } : null, training: config.trainingMode, mayDecideUnheard: viewer ? viewer.mayDecideUnheard : true, listen, timeline: undefined, segments: timeline?.segments ?? [], marks: timeline?.marks ?? {}, timelineState: timelineState.state, timelineNote: timelineState.note, category: row.categoryName ? { id: row.call.leadCategoryId!, name: row.categoryName, emoji: row.categoryEmoji ?? null } : null, criteriaCustom: own.custom, callback: Boolean(row.call.transcript && isCallback(row.call.transcript)), recordingUrl: row.call.recordingUrl ? `/api/aufnahmen/${row.call.id}` : null /* immer über die eigene Adresse: nur so lässt sich spulen, und Zugangsdaten im Link des Dialers bleiben bei uns */, recordingSource: row.call.recordingUrl?.startsWith("file:") ? "datei" as const : row.call.recordingUrl ? "link" as const : null, payload: undefined, autoDeliver: config.autoDeliver, dialer: dialerInfo(row.call.payload, { ...DEFAULT_MAPPING, ...((config.fieldMapping ?? {}) as Record<string, string>) }), questions, fulfilment: questionFulfilment(questions, row.call.qualificationAnswers as Record<string, QualificationAnswer> | null), qualificationAnswers: (row.call.qualificationAnswers ?? {}) as Record<string, QualificationAnswer>, leadPublicId: row.leadPublicId, leadName: [row.leadName, row.leadLastName].filter(Boolean).join(" ") || null, leadStatus: row.leadStatus, rawContact: row.call.rawContactId ? { id: row.call.rawContactId, name: [row.rawFirst, row.rawLast].filter(Boolean).join(" ") || row.rawCompany || "Rohdaten-Kontakt", status: row.rawStatus } : null, reviewer: row.reviewer, criteriaUnscored: unscored, criteriaNote: scores.find((item) => item.key === CRITERIA_NOTE_KEY)?.evidence ?? null, score: unscored ? null : row.call.score, criteria: criteria.map((criterion) => ({ ...criterion, score: unscored ? null : scores.find((item) => item.key === criterion.key)?.score ?? null, evidence: unscored ? "" : scores.find((item) => item.key === criterion.key)?.evidence ?? "" })), redFlags: Array.isArray(row.call.redFlags) ? (row.call.redFlags as string[]) : [] };
 }
 
-export async function callStatistics(db: Db, tenantId: number, filter: CallPeriod & { campaign?: string | null; agentName?: string | null; categoryId?: number | null; search?: string | null } = {}) {
+export async function callStatistics(db: Db, tenantId: number, filter: CallPeriod & { campaign?: string | null; agentName?: string | null; categoryId?: number | null; /** v429 */ categoryIds?: number[] | null; search?: string | null } = {}) {
   // Der Agent-Filter wird erst beim Zusammenzählen angewandt: Zahlen und Verlauf gelten für den gewählten Agenten, die Agenten-Leiste zeigt weiter alle
-  const conditions = [eq(callRecords.tenantId, tenantId)]; const range = callPeriodRange(filter); if (range.from) conditions.push(gte(callRecords.startedAt, range.from)); if (range.to) conditions.push(lt(callRecords.startedAt, range.to)); if (filter.campaign) conditions.push(eq(callRecords.campaign, filter.campaign)); if (filter.categoryId) conditions.push(eq(callRecords.leadCategoryId, filter.categoryId));
+  const conditions = [eq(callRecords.tenantId, tenantId)]; const range = callPeriodRange(filter); if (range.from) conditions.push(gte(callRecords.startedAt, range.from)); if (range.to) conditions.push(lt(callRecords.startedAt, range.to)); if (filter.campaign) conditions.push(eq(callRecords.campaign, filter.campaign)); if (filter.categoryIds?.length) conditions.push(inArray(callRecords.leadCategoryId, filter.categoryIds)); else if (filter.categoryId) conditions.push(eq(callRecords.leadCategoryId, filter.categoryId));
   const found = callSearchCondition(filter.search); if (found) conditions.push(found); // die Zahlen über der Liste gelten für dieselbe Suche
   // Die Kriterien-Punkte (großes JSON) braucht es nur bei Note 0: dort ist zu klären, ob wirklich 0 Punkte vergeben wurden oder die Punkte noch fehlen. Die Tafel lädt sich regelmäßig neu – deshalb so schlank wie möglich.
   const zeroScores = sql<unknown>`case when ${callRecords.score} = 0 then ${callRecords.criteriaScores} else null end`;

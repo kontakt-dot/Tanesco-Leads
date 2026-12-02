@@ -34,7 +34,7 @@ describe("Version 423 – der Käufer heißt auch in Bestellung und Lieferkette 
   it("Bestellformular: Auswahl und übernommener Name mit Firmennamen; der Server nimmt beim Speichern den Namen des Kontos", () => {
     const form = read("../client/src/components/OrderWorkspace.tsx");
     expect(form).toContain("update({ buyerUserId: value, buyerName: buyer ? buyerText(buyer) : \"\" });");
-    expect(form).toContain("<option key={buyer.userId} value={buyer.userId}>{buyerText(buyer)}</option>");
+    expect(form).toContain('<option key={buyer.userId} value={buyer.userId}>{buyerText(buyer)}{isBuyerAccount(buyer) ? "" : " (kein Kunde)"}</option>'); // v429: nur Kunden – ein schon gewählter anderer Benutzer bleibt sichtbar
     expect(form).not.toContain("buyerName: buyer?.name ?? buyer?.email");
     const routers = read("./routers.ts");
     expect(routers).toContain('const buyerName = input.buyerUserId ? (await (await import("./buyer-name")).buyerLabel(db, tenant.id, input.buyerUserId)) ?? input.buyerName : input.buyerName;');
@@ -52,7 +52,7 @@ describe("Version 423 – der Käufer heißt auch in Bestellung und Lieferkette 
   it("die Hilfe erklärt beides", () => {
     const help = read("../shared/help-knowledge.ts");
     expect(help).toContain("seit Version 423 steht oben rechts die Gesamtmenge – „Menge unbegrenzt“");
-    expect(help).toContain("seit Version 423 auch in der Bestellung und in ihrer Lieferkette");
+    expect(help).toContain("seit Version 423 auch in der Auslieferung und in ihrer Lieferkette");
     expect(helpAnswer("Was heißt Menge unbegrenzt bei der Bestellung?")).toContain("Version 423");
   });
 });

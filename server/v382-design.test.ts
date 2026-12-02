@@ -83,9 +83,9 @@ describe("Aufbau im Quelltext", () => {
 
   it("Gespräche: die Werkzeuge stehen im Quelltext in der Zeile „Agent“", () => {
     const page = read("../client/src/components/CallQaWorkspace.tsx"); const row = page.slice(page.indexOf('<div className="gq-agent-row">'), page.indexOf("<CallRecheckNotice"));
-    expect(row.indexOf('className="gq-agents"')).toBeGreaterThan(0); expect(row.indexOf('className="gq-tools"')).toBeGreaterThan(row.indexOf('className="gq-agents"')); expect(row.indexOf('className="gq-category"')).toBeGreaterThan(row.indexOf('className="gq-tools"'));
+    expect(row.indexOf('className="gq-agents"')).toBeGreaterThan(0); expect(row.indexOf('className="gq-tools"')).toBeGreaterThan(row.indexOf('className="gq-agents"')); expect(row).not.toContain('className="gq-category"'); // v429: die Sparten stehen in der Leiste wie im Dashboard
     const campaigns = page.slice(page.indexOf('<div className="cq-campaign-row">'), page.indexOf('<div className="gq-agent-row">')); expect(campaigns).not.toContain("gq-tools");
-    expect(page).toContain('<select className="filter-select" aria-label="Nach Lead-Kategorie filtern"');
+    expect(page).not.toContain('aria-label="Nach Lead-Kategorie filtern"'); expect(page).toContain("<PeriodCategoryBar wrap period={bar.period}"); // v429: Zeitraum und Sparten wie im Dashboard
   });
 });
 

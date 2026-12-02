@@ -169,7 +169,7 @@ describe("Version 409 – was die Plattform zahlt, steht unter Leads in „Preis
   it("die Hilfe erklärt den Reiter, die Graphen und den Preis der Plattform", () => {
     const dashboard = HELP_TOPICS.find((topic) => topic.id === "dashboard")!.answer;
     expect(dashboard).toContain("Reiter „Firmenkunden“ (seit Version 409"); expect(dashboard).toContain("Stundenverlauf (seit Version 409 ein Graph statt Balken)");
-    expect(helpAnswer("Was zeigt der Reiter Firmenkunden im Dashboard?")).toContain("Offene Bestellmengen");
+    expect(helpAnswer("Was zeigt der Reiter Firmenkunden im Dashboard?")).toContain("Offene Leadmengen");
     expect(helpAnswer("Warum steht in der Spalte Preis bei einem Lead jetzt der Betrag von WattFox?")).toContain("Ging der Lead an eine Plattform (WattFox, Aroundhome), steht hier, was sie dafür zahlt");
   });
 });

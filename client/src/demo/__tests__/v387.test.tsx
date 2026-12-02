@@ -26,9 +26,9 @@ describe("Version 387", () => {
     window.history.replaceState(null, "", "/?page=Bestellungen&overview=1"); let root = mount().container;
     await until(() => root.querySelectorAll(".order-stream-row").length > 0);
     const orders = (getStore().tables.orders as unknown as Order[]);
-    const view = root.querySelector('[aria-label="Ansicht der Bestellungen"]')!; const [list, cards] = Array.from(view.querySelectorAll("button"));
+    const view = root.querySelector('[aria-label="Ansicht der Auslieferungen"]')!; const [list, cards] = Array.from(view.querySelectorAll("button"));
     expect([list.textContent, cards.textContent]).toEqual(["Liste", "Kacheln"]); expect(list.getAttribute("aria-pressed")).toBe("true");
-    expect(root.querySelector(".order-toolbar-count")!.textContent).toBe(`${orders.length} Bestellungen`);
+    expect(root.querySelector(".order-toolbar-count")!.textContent).toBe(`${orders.length} Auslieferungen`); // seit v429
     expect(root.querySelectorAll(".order-stream-row")).toHaveLength(orders.length); expect(root.querySelector(".order-cards")).toBeNull();
 
     await click(cards, 600);
@@ -49,6 +49,6 @@ describe("Version 387", () => {
     // nach dem Neuladen bleibt die Wahl
     cleanup(); window.history.replaceState(null, "", "/?page=Bestellungen&overview=1"); root = mount().container;
     await until(() => root.querySelectorAll(".order-card").length > 0); expect(root.querySelectorAll(".order-card")).toHaveLength(orders.length);
-    await click(root.querySelector('[aria-label="Ansicht der Bestellungen"] button'), 500); expect(localStorage.getItem(KEY)).toBe("liste"); expect(root.querySelectorAll(".order-stream-row")).toHaveLength(orders.length);
+    await click(root.querySelector('[aria-label="Ansicht der Auslieferungen"] button'), 500); expect(localStorage.getItem(KEY)).toBe("liste"); expect(root.querySelectorAll(".order-stream-row")).toHaveLength(orders.length);
   }, 60_000);
 });

@@ -155,7 +155,7 @@ describe("Version 424 – Käufer mit Bestellung bekommen die Leads der Sparte n
     expect(pv.has({ buyerUserId: 9, buyerName: "Dachwerk Nord" })).toBe(false); expect(pv.has({ buyerUserId: null, buyerName: ORDER_WITHOUT_BUYER })).toBe(false);
     expect(wp.has({ buyerUserId: 7, buyerName: "Sonnenfeld GmbH" })).toBe(true); // weitere Sparte der Bestellung
     expect(other.has({ buyerUserId: null, buyerName: "Dachwerk Nord" })).toBe(true); expect(other.has({ buyerUserId: 7, buyerName: "Sonnenfeld GmbH" })).toBe(false);
-    expect(viaOrderReason(["Sonnenfeld GmbH", "Sonnenfeld GmbH"])).toBe("Sonnenfeld GmbH bekommt Leads dieser Sparte nur über die Bestellung");
+    expect(viaOrderReason(["Sonnenfeld GmbH", "Sonnenfeld GmbH"])).toBe("Sonnenfeld GmbH bekommt Leads dieser Sparte nur über die Auslieferung");
   });
 
   it("Auslieferung (Server und Vorschau): In einer Kette ohne Bestellung fallen diese Käufer weg; eine zugeordnete alte Kette gibt an die Bestellung ab", () => {
@@ -177,10 +177,10 @@ describe("Version 424 – Käufer mit Bestellung bekommen die Leads der Sparte n
     ]);
     const forOrder = result.rows.filter((row) => row.orderId === 5);
     expect(forOrder).toHaveLength(1); expect(forOrder[0]).toMatchObject({ buyerName: "Sonnenfeld GmbH", pushed: 2, accepted: 1 });
-    expect(result.rows.find((row) => row.orderId === null)).toMatchObject({ orderName: "Manuell ausgeliefert" /* seit v428 – vorher „Nicht zugeordnet“ */, orderNumber: "Ohne Bestellung", hasChain: true });
+    expect(result.rows.find((row) => row.orderId === null)).toMatchObject({ orderName: "Manuell ausgeliefert" /* seit v428 – vorher „Nicht zugeordnet“ */, orderNumber: "Ohne Nummer", hasChain: true });
     const dashboard = read("../client/src/components/LiveDashboard.tsx");
     expect(dashboard).toContain("<strong title={row.orderId ? row.orderName : notAssignedHint(row)}>{row.orderName}</strong>");
-    expect(dashboard).toContain("diese Kette gehört zu keiner Bestellung. Seit Version 424 bekommt ein Käufer mit Bestellung seine Leads nur noch über die Bestellung.");
-    expect(helpAnswer("Wieso steht in der Bestellverteilung Nicht zugeordnet?")).toContain("Seit Version 424 bekommt ein Käufer, der eine Bestellung für die Sparte hat, deren Leads nur noch über die Bestellung");
+    expect(dashboard).toContain("diese Kette gehört zu keiner Auslieferung. Seit Version 424 bekommt ein Käufer mit Auslieferung seine Leads nur noch über die Auslieferung.");
+    expect(helpAnswer("Wieso steht in der Bestellverteilung Nicht zugeordnet?")).toContain("Seit Version 424 bekommt ein Käufer, der eine Auslieferung für die Sparte hat, deren Leads nur noch über die Auslieferung");
   });
 });

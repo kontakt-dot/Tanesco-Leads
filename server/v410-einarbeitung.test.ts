@@ -34,9 +34,9 @@ describe("Version 410 – Einarbeitung", () => {
     expect([0, 1, 9, 11, 24, 60, 150, 600, 1250, 1600].some(isListenMilestone)).toBe(false);
     expect([0, 9, 10, 37, 100, 999, 1000, 1499, 1500].map(nextListenMilestone)).toEqual([10, 10, 25, 50, 200, 1000, 1500, 1500, 2000]);
     expect([0, 9, 10, 37, 100, 999, 1000, 1499, 1500].map(previousListenMilestone)).toEqual([0, 0, 10, 25, 100, 750, 1000, 1000, 1500]);
-    expect(milestoneBadges(37)).toEqual([{ value: 10, reached: true, next: false }, { value: 25, reached: true, next: false }, { value: 50, reached: false, next: true }, { value: 100, reached: false, next: false }, { value: 200, reached: false, next: false }, { value: 300, reached: false, next: false }]);
-    expect(milestoneBadges(0).map((badge) => badge.value)).toEqual([10, 25, 50, 100, 200, 300]); expect(milestoneBadges(0)[0].next).toBe(true);
-    expect(milestoneBadges(1200).map((badge) => [badge.value, badge.reached])).toEqual([[400, true], [500, true], [750, true], [1000, true], [1500, false], [2000, false]]);
+    expect(milestoneBadges(37).slice(0, 4)).toEqual([{ value: 10, reached: true, next: false, tier: "bronze" }, { value: 25, reached: true, next: false, tier: "bronze" }, { value: 50, reached: false, next: true, tier: "bronze" }, { value: 100, reached: false, next: false, tier: "silber" }]); // seit v429 alle Etappen bis 1.000 in Stufen
+    expect(milestoneBadges(0).map((badge) => badge.value)).toEqual([10, 25, 50, 100, 200, 300, 400, 500, 750, 1000]); expect(milestoneBadges(0)[0].next).toBe(true);
+    expect(milestoneBadges(1200).map((badge) => [badge.value, badge.reached])).toEqual([[10, true], [25, true], [50, true], [100, true], [200, true], [300, true], [400, true], [500, true], [750, true], [1000, true], [1500, false], [2000, false]]);
     expect(milestoneMessage(10)).toEqual({ title: "Die ersten 10 Gespräche angehört!", text: "Guter Start – du bekommst ein Gefühl dafür, was einen guten Lead ausmacht." });
     expect(milestoneMessage(50)).toEqual({ title: "50 Gespräche angehört!", text: "Stark – ein halbes Hundert." });
     expect(milestoneMessage(1000).title).toBe("1.000 Gespräche angehört!"); expect(milestoneMessage(2500).text).toContain("Wahnsinn");

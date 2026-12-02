@@ -75,7 +75,7 @@ describe("Version 410 – Einarbeitung", () => {
     const card = list.querySelector<HTMLElement>(".tr-card")!; expect(card).toBeTruthy(); expect(clean(card.querySelector("h2")!.textContent)).toMatch(/^Einarbeitungläuft seit \d+\. \S+$/);
     expect(clean(card.querySelector(".tr-lead")!.textContent)).toBe("Alles angehört – gerade wartet kein Gespräch. Neue Gespräche erscheinen hier von selbst.");
     expect(card.querySelector(".tr-go")).toBeNull(); expect(clean(card.querySelector(".tr-goal")!.textContent)).toBe("Noch 10 bis 10.");
-    expect(Array.from(card.querySelectorAll(".tr-badges li b")).map((node) => node.textContent)).toEqual(["10", "25", "50", "100", "200", "300"]);
+    expect(Array.from(card.querySelectorAll(".tr-badges li b")).map((node) => node.textContent)).toEqual(["10", "25", "50", "100", "200", "300", "400", "500", "750", "1.000"]); // seit v429 alle Etappen bis 1.000
   });
 
   it("Bewertung in der Einarbeitung: Die KI schlägt nur vor – auch eine geänderte Antwort ändert nur den Vorschlag", async () => {

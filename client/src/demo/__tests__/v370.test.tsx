@@ -61,7 +61,7 @@ describe("Version 370", () => {
     const stops = Array.from(root.querySelectorAll<HTMLElement>(".lk-stop")); expect(stops.length).toBeGreaterThan(1);
     expect(stops.map((node) => node.querySelector(".lk-stop-pos")!.textContent)).toEqual(stops.map((_, index) => String(index + 1)));
     const first = stops[0]; expect(first.querySelectorAll(".lk-stop-stat")).toHaveLength(3);
-    // Kette 1 gehört zu einer Bestellung: Station 1 ist die Bestellung – ihr Preis steht fest und wird in der Bestellung geändert
+    // Kette 1 gehört zu einer Bestellung: Station 1 ist die Auslieferung – ihr Preis steht fest und wird in der Bestellung geändert
     expect(first.classList.contains("is-order")).toBe(true); expect(first.querySelector(".lk-stop-fixed")!.textContent).toMatch(/^\d+,\d{2} €$/);
     const second = stops[1]; const price = second.querySelector<HTMLInputElement>('.lk-stop-edit input')!; expect(price.value).toMatch(/^\d+,\d{2}$/);
     const stopRow = table("deliveryStops").filter((row) => row.chainId === 1).sort((a, b) => Number(a.position) - Number(b.position))[1]; expect(stopRow).toBeTruthy(); const stopId = Number(stopRow.id);

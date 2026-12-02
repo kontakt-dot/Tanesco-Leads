@@ -14,8 +14,8 @@ export default function OperationsWorkspace({ initialTab = "lieferketten" }: { i
 
   return <>
     <header className="page-intro compact">
-      <div><span className="eyebrow">OPERATIONS / AUSLIEFERUNG</span><h1>Operations</h1><p>Steuern Sie Lieferketten und Bestellungen als zusammenhängenden Ablauf für die operative Lead-Auslieferung.</p></div>
-      <div className="flex gap-2"><Button variant="default"><Workflow /> Lieferketten</Button><Button variant="outline" onClick={() => window.location.assign("/?page=Bestellungen")}><Boxes /> Bestellungen</Button></div>
+      <div><span className="eyebrow">OPERATIONS / AUSLIEFERUNG</span><h1>Operations</h1><p>Steuern Sie Lieferketten und Auslieferungen als zusammenhängenden Ablauf für die operative Lead-Auslieferung.</p></div>
+      <div className="flex gap-2"><Button variant="default"><Workflow /> Lieferketten</Button><Button variant="outline" onClick={() => window.location.assign("/?page=Bestellungen")}><Boxes /> Auslieferungen</Button></div>
     </header>
     <><DeliveryMetricsPanel /><LiveRouting page="Lieferkette" /></>
   </>;

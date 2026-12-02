@@ -3,7 +3,9 @@ import { useAvatarOf } from "@/components/AvatarUpload";
 import { trpc } from "@/lib/trpc";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../server/routers";
-import { CallPeriodControl, callRangeInput, rangeOfSpan, type CallRange } from "@/components/CallScoreboard";
+import { callRangeInput, rangeOfSpan, type CallRange } from "@/components/CallScoreboard";
+import { PeriodCategoryBar } from "@/components/PeriodCategoryBar";
+import { CALL_BAR_LABELS, callBarRange, callBarStart, callRangeOfBar, type CallBar } from "@/lib/callBar";
 import { confirmAction } from "@/lib/confirm";
 import { AGENT_LEVELS, QUOTE_MIN_CALLS, berlinDay, type AgentAwardKey } from "../../../shared/agent-ranking";
 import { callPeriodSpan, callSpanTexts, spanHasToday, type CallSpanTexts } from "../../../shared/call-period";
@@ -16,9 +18,10 @@ type Report = inferRouterOutputs<AppRouter>["leadops"]["dialerAgentReport"];
 type Agent = Report["agents"][number];
 type Award = Report["awards"][number];
 /** Womit die Gesprächsliste geöffnet wird: derselbe Zeitraum und dieselbe Kampagne wie in der Bestenliste. */
-export type LeaderboardFilter = { range: CallRange; campaign: string | null };
+export type LeaderboardFilter = { range: CallRange; campaign: string | null; /** v429: die Sparten der Leiste */ categoryIds?: number[] };
 /** Zeitraum beim Öffnen der Seite – dorthin führt auch „Datum zurücksetzen“. */
-const START_RANGE: CallRange = { period: "30", from: "", to: "" };
+/** Start der Bestenliste: die letzten 30 Tage (in der Leiste wie im Dashboard „Letzte 30 Tage“) */
+const START_PERIOD = "last_30" as const;
 const GONE_DAY = new Intl.DateTimeFormat("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Europe/Berlin" });
 /** So viele Plätze zeigt die Rangliste, bevor „Alle anzeigen“ gedrückt wird – bei 80 Agenten bleibt die Seite kurz. */
 const TOP_ROWS = 10;
@@ -168,9 +171,11 @@ const Awards = ({ awards, pictureOf }: { awards: Award[]; pictureOf: (award: Awa
  * bildschirmfüllend – für den Fernseher im Callcenter.
  */
 export default function AgentLeaderboard({ onShowCalls }: { onShowCalls: (agentName: string, filter: LeaderboardFilter) => void }) {
-  const [range, setRange] = useState<CallRange>(START_RANGE); const [campaign, setCampaign] = useState("");
+  // v429: Zeitraum und Sparten wie im Dashboard (dieselbe Leiste wie die Gesprächsliste, lib/callBar.ts)
+  const [bar, setBar] = useState<CallBar>(() => callBarStart(START_PERIOD)); const range = useMemo(() => callRangeOfBar(bar), [bar]); const [campaign, setCampaign] = useState("");
+  const [categoryIds, setCategoryIds] = useState<number[]>([]); const categories = trpc.leadops.listCategories.useQuery(undefined, { retry: false, staleTime: 60_000 });
   const [query, setQuery] = useState(""); const [showAll, setShowAll] = useState(false); const [wide, setWide] = useState(false);
-  const report = trpc.leadops.dialerAgentReport.useQuery({ ...callRangeInput(range), campaign: campaign || null }, { retry: false, refetchInterval: wide ? 15_000 : 30_000, placeholderData: (previous) => previous });
+  const report = trpc.leadops.dialerAgentReport.useQuery({ ...callRangeInput(range), campaign: campaign || null, categoryIds: categoryIds.length ? categoryIds : null }, { retry: false, refetchInterval: wide ? 15_000 : 30_000, placeholderData: (previous) => previous });
   const campaigns = trpc.leadops.listCallQaCampaigns.useQuery(undefined, { retry: false, staleTime: 60_000 });
   const names = trpc.leadops.callAgentNames.useQuery(undefined, { retry: false, staleTime: 60_000 });
   const avatarOf = useAvatarOf(); const data = report.data;
@@ -222,11 +227,11 @@ export default function AgentLeaderboard({ onShowCalls }: { onShowCalls: (agentN
     <aside className="bl-side"><Team data={data} texts={texts} hasToday={hasToday} /><Feed data={data} limit={wide ? 4 : 5} pictureOf={pictureOfName} /></aside>
   </> : null;
 
-  return <section className={`surface-panel operations-panel cq-list-panel gq-agents-panel bl-scope ${report.isPlaceholderData ? "is-switching" : ""}`}>
+  return <>
+    <PeriodCategoryBar wrap period={bar.period} onPeriod={(period) => setBar({ ...bar, period })} range={callBarRange(bar)} custom={bar.custom} onCustom={(patch) => setBar({ ...bar, custom: { ...bar.custom, ...patch } })} open={bar.open} onOpen={(patch) => setBar({ ...bar, open: { ...bar.open, ...patch } })} categories={categories.data ?? []} categoryIds={categoryIds} onCategories={setCategoryIds} changed={bar.period !== START_PERIOD || categoryIds.length > 0} onReset={() => { setBar(callBarStart(START_PERIOD)); setCategoryIds([]); }} resetTitle="Zeitraum (letzte 30 Tage) und Sparten wie am Anfang" labels={CALL_BAR_LABELS} />
+    <section className={`surface-panel operations-panel cq-list-panel gq-agents-panel bl-scope ${report.isPlaceholderData ? "is-switching" : ""}`}>
     <div className="gq-toolbar bl-toolbar">
       <div className="gq-period-row">
-        <span className="gq-label">Zeitraum</span>
-        <CallPeriodControl range={range} onRange={setRange} resetTo={START_RANGE.period} />
         <label className="gq-category bl-campaign"><span className="gq-label">Kampagne</span><select className="filter-select h-8" aria-label="Kampagne" value={campaign} onChange={(event) => setCampaign(event.target.value)}><option value="">Alle Kampagnen</option>{campaignNames.map((name) => <option key={name} value={name}>{name}</option>)}</select></label>
         <span className="bl-live" title="Die Bestenliste aktualisiert sich alle 30 Sekunden von selbst">{updated ? <><i aria-hidden="true" />Stand {updated} Uhr</> : null}</span>
         <button type="button" className="bl-wide-button" onClick={() => setWide(true)} disabled={!ranked.length} title="Bestenliste bildschirmfüllend zeigen – zum Beispiel auf dem Fernseher im Callcenter"><Maximize2 aria-hidden="true" /><span>Großansicht</span></button>
@@ -259,7 +264,7 @@ export default function AgentLeaderboard({ onShowCalls }: { onShowCalls: (agentN
             <span className="bl-streak" data-label="Serie">{agent.streak >= 1 ? <b className={agent.streak >= 2 ? "is-on" : ""} title={`${agent.streak} ${agent.streak === 1 ? "Arbeitstag" : "Arbeitstage in Folge"} mit mindestens einem Lead`}><Flame aria-hidden="true" />{agent.streak} {dayWord(agent.streak)}</b> : <small>–</small>}</span>
             <span className="bl-outcome" data-label="Ergebnis der Gespräche">{agent.evaluated ? <><Split approved={agent.approved} review={agent.review} rejected={agent.rejected} open={0} /><small title={`${agent.approved} freigegeben, ${agent.review} zur Prüfung, ${agent.rejected} zurückgewiesen von ${agent.evaluated} bewerteten`}>{agent.review} zur Prüfung, {agent.rejected} zurückgewiesen{agent.appointments ? ` · ${agent.appointments} ${agent.appointments === 1 ? "Termin" : "Termine"}` : ""}</small></> : <small>noch nichts bewertet</small>}</span>
             </span>
-            <span className="bl-actions"><button type="button" className="gq-open-calls bl-open" onClick={() => onShowCalls(agent.name, { range: rangeOfSpan(data.span), campaign: data.campaign })}>Gespräche<ChevronRight aria-hidden="true" /></button><button type="button" className="bl-remove" aria-label={`${agent.name} aus der Bestenliste löschen`} title="Agent aus der Bestenliste löschen – die Gespräche bleiben erhalten" disabled={hide.isPending} onClick={() => { void removeAgent(agent); }}><Trash2 aria-hidden="true" /></button></span>
+            <span className="bl-actions"><button type="button" className="gq-open-calls bl-open" onClick={() => onShowCalls(agent.name, { range: rangeOfSpan(data.span), campaign: data.campaign, categoryIds })}>Gespräche<ChevronRight aria-hidden="true" /></button><button type="button" className="bl-remove" aria-label={`${agent.name} aus der Bestenliste löschen`} title="Agent aus der Bestenliste löschen – die Gespräche bleiben erhalten" disabled={hide.isPending} onClick={() => { void removeAgent(agent); }}><Trash2 aria-hidden="true" /></button></span>
           </li>; })}</ol>
         {needle && !found.length && <p className="bl-none">Kein Agent mit „{query.trim()}“.</p>}
         {(hidden > 0 || (showAll && !needle && ranked.length > TOP_ROWS)) && <button type="button" className="bl-more" aria-expanded={showAll} onClick={() => setShowAll((current) => !current)}>{showAll ? `Nur die ersten ${TOP_ROWS} zeigen` : `Alle ${ranked.length} Agenten anzeigen`}</button>}
@@ -286,5 +291,5 @@ export default function AgentLeaderboard({ onShowCalls }: { onShowCalls: (agentN
         {ranked.length > podium.length && <ol className="bl-chase" aria-label="Die Plätze dahinter">{ranked.slice(podium.length, podium.length + 8).map((agent) => <li key={keyOf(agent)} className={fresh.has(keyOf(agent)) ? "is-fresh" : ""}><span className="bl-chase-place">{agent.rank}</span><AgentFace name={agent.name} avatarUrl={pictureOf(agent)} /><b title={agent.name}>{agent.name}</b><Move agent={agent} before={texts.before} />{agent.streak >= 2 && <span className="bl-chase-flame" title="Serie"><Flame aria-hidden="true" />{agent.streak}</span>}<span className="bl-chase-score">{agent.approved}<small>{leadWord(agent.approved)}</small></span></li>)}</ol>}
       </div>
     </div>, document.body)}
-  </section>;
+  </section></>;
 }

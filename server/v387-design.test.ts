@@ -11,13 +11,13 @@ const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf
 describe("Bestellübersicht: Liste oder Kacheln", () => {
   const source = read("../client/src/components/OrderOverview.tsx");
   it("Umschalter über den Bestellungen – die Wahl wird je Browser gemerkt, die Adresse kann sie vorgeben", () => {
-    expect(source).toContain('aria-label="Ansicht der Bestellungen"');
+    expect(source).toContain('aria-label="Ansicht der Auslieferungen"');
     expect(source).toContain('<Rows3 aria-hidden="true" />Liste'); expect(source).toContain('<LayoutGrid aria-hidden="true" />Kacheln');
     expect(source).toContain('const VIEW_KEY = "tanesco-order-view"'); expect(source).toContain('get("ansicht")');
     expect(source).toMatch(/try \{ window\.localStorage\.setItem\(VIEW_KEY, next\); \} catch/); // privater Modus: kein Fehler
   });
   it("die Kachel zeigt dasselbe wie die Zeile: Käufer, Lieferant, Kategorien, Lieferstand, Preis, Wert, Lieferkette, Status und Aktionen", () => {
-    for (const part of ['className={`order-card is-${statusChoice}`}', 'className="order-card-mono"', 'className="order-card-tags"', '<dt>Preis</dt>', '<dt>Wert</dt>', '<dt>Lieferkette</dt>', 'className="order-card-foot">{statusSelect}', 'href={orderChainLink(order.id)}']) expect(source, part).toContain(part);
+    for (const part of ['className={`order-card is-${statusChoice}`}', 'className={`order-card-mono${', 'className="order-card-tags"', '<dt>Preis</dt>', '<dt>Wert</dt>', '<dt>Lieferkette</dt>', 'className="order-card-foot">{statusSelect}', 'href={orderChainLink(order.id)}']) expect(source, part).toContain(part);
     // Status und Löschen gibt es nur einmal – Liste und Kacheln nutzen dieselben
     expect(source.match(/wirklich löschen\?/g)).toHaveLength(1); expect(source.match(/<select aria-label=\{`Status für/g)).toHaveLength(1);
   });

@@ -45,7 +45,7 @@ describe("Version 391", () => {
     expect(texts(root, ".of-card > header p")).toContain("Was ein Lead kostet und wie viele es werden sollen. Geliefert wird immer in Echtzeit.");
     // speichern: Echtzeit bleibt – auch wenn vorher „täglich“ gespeichert war
     const config = table("orderOperationalConfigs").find((row) => row.orderId === order.id)!; config.deliveryInterval = "täglich"; config.realtimeDelivery = false;
-    await click(button(root, "Bestellung speichern"), 1500); expect(table("orderOperationalConfigs").find((row) => row.orderId === order.id)).toMatchObject({ deliveryInterval: "sofort", realtimeDelivery: true });
+    await click(button(root, "Auslieferung speichern"), 1500); expect(table("orderOperationalConfigs").find((row) => row.orderId === order.id)).toMatchObject({ deliveryInterval: "sofort", realtimeDelivery: true });
     // Schritt „Lieferkette“: Station 1 zeigt Takt „in Echtzeit“ (bis v390: „einmal am Tag“)
     await until(() => cards(root).length > 0); const facts = Object.fromEntries(Array.from(cards(root)[0].querySelectorAll(".lk-facts > div")).map((node) => [node.querySelector("dt")!.textContent, node.querySelector("dd")!.textContent]));
     expect(facts.Takt).toBe("in Echtzeit"); expect(root.textContent).not.toContain("einmal am Tag");

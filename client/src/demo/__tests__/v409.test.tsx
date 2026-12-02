@@ -42,7 +42,7 @@ describe("Version 409 – Reiter „Firmenkunden“", () => {
     const report = await call("leadops.companyReport", { from: new Date(0), until: before }); const split = await call("leadops.revenueSplit", { from: new Date(0), until: before });
     expect([report.totals.revenue, report.totals.leads]).toEqual([split.companies, split.companyLeads]); // dieselben Zahlen wie „Umsatz aus Firmenkunden“
     const kpis = Array.from(root.querySelectorAll<HTMLElement>(".fk-rail .fk-kpi"));
-    expect(kpis.map((node) => clean(node.querySelector(".fk-kpi-label")?.textContent))).toEqual(["Aktive Firmenkunden", "Ausgelieferte Leads", "Umsatz", "Reklamationsquote", "Annahme", "Offene Bestellmengen"]);
+    expect(kpis.map((node) => clean(node.querySelector(".fk-kpi-label")?.textContent))).toEqual(["Aktive Firmenkunden", "Ausgelieferte Leads", "Umsatz", "Reklamationsquote", "Annahme", "Offene Leadmengen"]);
     expect(kpis.slice(0, 3).map((node) => clean(node.querySelector("strong")?.textContent))).toEqual([String(report.totals.customers), report.totals.leads.toLocaleString("de-DE"), money(report.totals.revenue)]);
     expect(clean(kpis[0].querySelector("small")?.textContent)).toContain(`von ${report.totals.known} Firmenkunden`);
     expect(clean(root.querySelector(".fk-caption")?.textContent)).toBe(`${report.totals.customers} von ${report.totals.known} Firmenkunden haben im Zeitraum Leads bekommen – zusammen ${report.totals.leads} Leads für ${money(report.totals.revenue)}.`);

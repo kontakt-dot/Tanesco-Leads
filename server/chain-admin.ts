@@ -12,7 +12,7 @@ import { tenants } from "../drizzle/schema";
 import type { Db } from "./lead-pipeline";
 
 /** Station 1 einer Bestell-Kette kommt aus der Bestellung – Käufer und Preis ändert man dort, löschen und verschieben geht hier nicht. */
-export const ORDER_STATION_LOCKED = "Station 1 kommt aus der Bestellung. Käufer und Preis änderst du in der Bestellung – löschen oder verschieben lässt sie sich hier nicht.";
+export const ORDER_STATION_LOCKED = "Station 1 kommt aus der Auslieferung. Käufer und Preis änderst du in der Auslieferung – löschen oder verschieben lässt sie sich hier nicht.";
 
 export type ChainRange = "heute" | "gestern" | "7_tage" | "14_tage" | "30_tage" | "maximal";
 export type FieldFilter = { field: string; op: "gleich" | "ungleich" | "enthaelt" | "gesetzt" | "leer" | "groesser" | "kleiner"; value?: string };
@@ -259,10 +259,10 @@ const foreignFieldsOf = (keys: Map<number, Set<string>>, fromCategoryId: number,
  */
 export async function copyOrderChain(db: Db, tenantId: number, input: { fromChainId: number; toChainIds: number[] }) {
   const source = (await db.select({ id: deliveryChains.id, orderId: deliveryChains.orderId, categoryId: deliveryChains.categoryId }).from(deliveryChains).where(and(eq(deliveryChains.id, input.fromChainId), eq(deliveryChains.tenantId, tenantId))).limit(1))[0];
-  if (!source) throw new Error("Lieferkette wurde nicht gefunden."); if (!source.orderId) throw new Error("Diese Kette gehört zu keiner Bestellung.");
+  if (!source) throw new Error("Lieferkette wurde nicht gefunden."); if (!source.orderId) throw new Error("Diese Kette gehört zu keiner Auslieferung.");
   const wanted = Array.from(new Set(input.toChainIds)).filter((id) => id !== source.id); if (!wanted.length) return { success: true, copied: 0, dropped: [] as Array<{ categoryName: string; buyerName: string; field: string }> };
   const targets = await db.select({ id: deliveryChains.id, categoryId: deliveryChains.categoryId }).from(deliveryChains).where(and(eq(deliveryChains.tenantId, tenantId), eq(deliveryChains.orderId, source.orderId), inArray(deliveryChains.id, wanted)));
-  if (targets.length !== wanted.length) throw new Error("Eine der gewählten Sparten gehört nicht zu dieser Bestellung.");
+  if (targets.length !== wanted.length) throw new Error("Eine der gewählten Sparten gehört nicht zu dieser Auslieferung.");
   const sourceStops = await db.select().from(deliveryStops).where(eq(deliveryStops.chainId, source.id)) as RouteStop[];
   const sourceRules: RouteRule[] = sourceStops.length ? await db.select({ stopId: deliveryStopReasons.stopId, reasonId: deliveryStopReasons.reasonId, allowed: deliveryStopReasons.allowed, passOn: deliveryStopReasons.passOn }).from(deliveryStopReasons).where(inArray(deliveryStopReasons.stopId, sourceStops.map((stop) => stop.id))) : [];
   const fieldKeys = await categoryFieldKeys(db, tenantId, [source.categoryId, ...targets.map((row) => row.categoryId)]);
@@ -294,14 +294,14 @@ export async function copyOrderChain(db: Db, tenantId: number, input: { fromChai
  */
 export async function saveChainScope(db: Db, tenantId: number, input: { chainId: number; linkedChainIds: number[] }) {
   const chain = (await db.select({ id: deliveryChains.id, orderId: deliveryChains.orderId, categoryId: deliveryChains.categoryId }).from(deliveryChains).where(and(eq(deliveryChains.id, input.chainId), eq(deliveryChains.tenantId, tenantId))).limit(1))[0];
-  if (!chain) throw new Error("Lieferkette wurde nicht gefunden."); if (!chain.orderId) throw new Error("Diese Kette gehört zu keiner Bestellung.");
-  const order = (await db.select().from(orders).where(and(eq(orders.id, chain.orderId), eq(orders.tenantId, tenantId))).limit(1))[0]; if (!order) throw new Error("Die Bestellung dieser Kette wurde nicht gefunden.");
+  if (!chain) throw new Error("Lieferkette wurde nicht gefunden."); if (!chain.orderId) throw new Error("Diese Kette gehört zu keiner Auslieferung.");
+  const order = (await db.select().from(orders).where(and(eq(orders.id, chain.orderId), eq(orders.tenantId, tenantId))).limit(1))[0]; if (!order) throw new Error("Die Auslieferung dieser Kette wurde nicht gefunden.");
   const config = (await db.select().from(orderOperationalConfigs).where(eq(orderOperationalConfigs.orderId, order.id)).limit(1))[0];
   const orderCategories = orderCategoryIds(order, config);
   const siblings = (await db.select({ id: deliveryChains.id, categoryId: deliveryChains.categoryId, status: deliveryChains.status, linkGroup: deliveryChains.linkGroup }).from(deliveryChains).where(and(eq(deliveryChains.tenantId, tenantId), eq(deliveryChains.orderId, order.id)))).filter((row) => orderCategories.includes(row.categoryId));
-  if (!siblings.some((row) => row.id === chain.id)) throw new Error("Diese Sparte gehört nicht mehr zur Bestellung.");
+  if (!siblings.some((row) => row.id === chain.id)) throw new Error("Diese Sparte gehört nicht mehr zur Auslieferung.");
   const wanted = Array.from(new Set(input.linkedChainIds)).filter((id) => id !== chain.id);
-  if (wanted.some((id) => !siblings.some((row) => row.id === id))) throw new Error("Eine der gewählten Sparten gehört nicht zu dieser Bestellung.");
+  if (wanted.some((id) => !siblings.some((row) => row.id === id))) throw new Error("Eine der gewählten Sparten gehört nicht zu dieser Auslieferung.");
   // Vor dem ersten Speichern zählen Ketten mit denselben Stationen als gemeinsam (wie bis v390) – dafür der Fingerabdruck jeder Kette
   const allStops = await db.select().from(deliveryStops).where(inArray(deliveryStops.chainId, siblings.map((row) => row.id)));
   const reasons = await db.select({ id: reclamationReasons.id, forwardToNextStop: reclamationReasons.forwardToNextStop }).from(reclamationReasons).where(and(eq(reclamationReasons.tenantId, tenantId), eq(reclamationReasons.active, true))).orderBy(reclamationReasons.id);

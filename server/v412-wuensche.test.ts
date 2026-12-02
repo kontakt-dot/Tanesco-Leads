@@ -19,7 +19,7 @@ describe("Version 412 – Wünsche vom 01.12.", () => {
     expect(at("dashboard-stundenverlauf")).toBeGreaterThan(at("dashboard-bestellverteilung"));
     expect(at("dashboard-karte")).toBeGreaterThan(at("dashboard-stundenverlauf"));
     expect(at("dashboard-lead-puls")).toBeGreaterThan(at("dashboard-karte"));
-    expect(helpAnswer("Wie lese ich das Dashboard?")).toContain("→ Bestellverteilung → Stundenverlauf → Karte „Wo fließen die Leads?“ → Lead-Puls");
+    expect(helpAnswer("Wie lese ich das Dashboard?")).toContain("→ Auslieferungsverteilung → Stundenverlauf → Karte „Wo fließen die Leads?“ → Lead-Puls");
   });
 
   it("Kundenbereich → Bestellungen: alle Lead-Kategorien – am Server und in der Tabelle (die Vorschau prüft der Vorschau-Test)", () => {

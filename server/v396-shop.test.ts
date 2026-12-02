@@ -121,7 +121,7 @@ describe("Oberfläche, Rechte und Anbindung", () => {
   it("Menü: „Produkte“ vor „Rechnungen“, Kundenbereich „Shop“ nur für Käufer, „Auslieferung“ heißt „Bestellung“", () => {
     const workspace = read("../client/src/components/FluxoraWorkspace.tsx");
     expect(workspace).toContain('{ label: "ABRECHNUNG", pages: ["Produkte", "Rechnungen"] }');
-    expect(workspace).toContain('export const PAGE_LABELS: Partial<Record<Page, string>> = { Bestellungen: "Bestellung" };');
+    expect(workspace).toContain('export const PAGE_LABELS: Partial<Record<Page, string>> = { Bestellungen: "Auslieferung" };'); // seit v429 „Auslieferung“
     expect(read("./customer-area.ts")).toContain('(page !== "Shop" || partnerType === "käufer")');
     expect(read("../drizzle/0130_produkte_shop.sql")).toContain("JSON_ARRAY_APPEND(`visibleAreas`, '$', 'Shop')");
   });
@@ -139,9 +139,9 @@ describe("Oberfläche, Rechte und Anbindung", () => {
     expect(read("../client/src/components/PartnerReport.tsx")).not.toMatch(/label="PrePing abgelehnt"/);
   });
   it("Dashboard und Karte: Zeitraum und Sparten in einer Zeile, Sparten mehrfach wählbar", () => {
-    const dashboard = read("../client/src/components/LiveDashboard.tsx");
+    const dashboard = read("../client/src/components/LiveDashboard.tsx") + read("../client/src/components/PeriodCategoryBar.tsx") + read("../client/src/lib/dashboardPeriod.ts") /* v429: die Leiste ist ein eigener Baustein (auch für die Gespräche) */;
     expect(dashboard).toContain('<section className="db-filterbar is-compact is-hero" aria-label="Filter">'); // seit v400 als schlanke Leiste mittig
-    expect(dashboard).toContain("<CategoryMultiSelect categories={categories.data ?? []} value={pickedIds} onChange={setCategoryIds}");
+    expect(dashboard).toContain("<CategoryMultiSelect categories={categories} value={categoryIds} onChange={onCategories}"); expect(dashboard).toContain("categories={categories.data ?? []} categoryIds={pickedIds} onCategories={setCategoryIds}");
     expect(read("../client/src/components/LeadMap.tsx")).not.toContain("lead-map-controls"); // seit v400 folgt die Karte der Leiste oben – keine eigenen Filter mehr
     expect(routers).toMatch(/orderDeliveryStatistics: leadopsProcedure\.input\(z\.object\(\{[^}]*categoryIds: z\.array/);
   });

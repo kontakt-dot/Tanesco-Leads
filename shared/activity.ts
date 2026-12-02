@@ -36,7 +36,7 @@ export const ACTIVITY_LABEL: Record<ActivityKind, { one: string; many: string }>
   gespraech_abgehoert: { one: "Gespräch abgehört", many: "Gespräche abgehört" },
   gespraech_bewertet: { one: "Gespräch bewertet", many: "Gespräche bewertet" },
   lead_verkauft: { one: "Lead verkauft", many: "Leads verkauft" },
-  bestellung: { one: "Bestellung", many: "Bestellungen" },
+  bestellung: { one: "Auslieferung", many: "Auslieferungen" },
   reklamation: { one: "Reklamation", many: "Reklamationen" },
   pipeline_stufe: { one: "Karte verschoben", many: "Karten verschoben" },
   pipeline_uebernommen: { one: "in die Pipeline übernommen", many: "in die Pipeline übernommen" },

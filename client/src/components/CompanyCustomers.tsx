@@ -25,7 +25,7 @@ export const COMPANY_HINTS = {
   revenue: "Lead-Preise der Leads an Firmenkunden, ohne reklamierte – genau wie „Umsatz aus Firmenkunden“ in der Übersicht.",
   claims: "Reklamierte Auslieferungen geteilt durch alle Auslieferungen an Firmenkunden im Zeitraum. Abgelehnte Reklamationen zählen nicht.",
   accepted: "Wie viele der gesendeten Leads die Firmenkunden angenommen haben. „Vorab abgelehnt“: Der Käufer wurde vorher gefragt und hat Nein gesagt – meist kannte er den Kontakt schon.",
-  orders: "Was in den offenen und aktiven Bestellungen der Firmenkunden noch zu liefern ist (bestellt minus geliefert). Bestellungen ohne feste Menge stehen extra.",
+  orders: "Was in den offenen und aktiven Auslieferungen der Firmenkunden noch zu liefern ist (bestellt minus geliefert). Auslieferungen ohne feste Menge stehen extra.",
 };
 
 const count = (value: number) => value.toLocaleString("de-DE");
@@ -88,7 +88,7 @@ function CompanyView({ data, days, categories, look, onOpenLead }: { data: Compa
       <Kpi icon={<Wallet aria-hidden="true" />} label="Umsatz" hint={COMPANY_HINTS.revenue} value={currency(t.revenue)} tone={t.revenue > 0 ? "good" : undefined} trend={<Trend current={t.revenue} previous={previous?.revenue} unit={currency} />} note={t.avgPrice !== null ? `Ø ${currency(t.avgPrice)} je Lead` : "noch kein Umsatz"} />
       <Kpi icon={<ShieldAlert aria-hidden="true" />} label="Reklamationsquote" hint={COMPANY_HINTS.claims} value={rate(t.claims, t.deliveries)} tone={claimRate > 0.1 ? "bad" : claimRate > 0.05 ? "warn" : undefined} note={t.claims ? `${count(t.claims)} von ${count(t.deliveries)} reklamiert` : "nichts reklamiert"} />
       <Kpi icon={<CheckCircle2 aria-hidden="true" />} label="Annahme" hint={COMPANY_HINTS.accepted} value={rate(accepted, t.pushed)} note={t.rejected ? `${count(t.rejected)} vorab abgelehnt von ${count(t.pushed)} gesendeten` : t.pushed ? "nichts vorab abgelehnt" : "noch nichts gesendet"} />
-      <Kpi icon={<PackageOpen aria-hidden="true" />} label="Offene Bestellmengen" hint={COMPANY_HINTS.orders} value={t.openOrders ? leadsWord(t.remaining) : "–"} tone={t.waiting ? "warn" : undefined} note={t.openOrders ? <>in {count(t.openOrders)} {t.openOrders === 1 ? "Bestellung" : "Bestellungen"}{t.unlimitedOrders ? ` · ${count(t.unlimitedOrders)} ohne feste Menge` : ""}{t.waiting ? <b className="fk-wait-note"> · {count(t.waiting)} {t.waiting === 1 ? "wartet" : "warten"} auf Leads</b> : null}</> : "keine offene Bestellung"} />
+      <Kpi icon={<PackageOpen aria-hidden="true" />} label="Offene Leadmengen" hint={COMPANY_HINTS.orders} value={t.openOrders ? leadsWord(t.remaining) : "–"} tone={t.waiting ? "warn" : undefined} note={t.openOrders ? <>in {count(t.openOrders)} {t.openOrders === 1 ? "Auslieferung" : "Auslieferungen"}{t.unlimitedOrders ? ` · ${count(t.unlimitedOrders)} ohne feste Menge` : ""}{t.waiting ? <b className="fk-wait-note"> · {count(t.waiting)} {t.waiting === 1 ? "wartet" : "warten"} auf Leads</b> : null}</> : "keine offene Auslieferung"} />
     </section>
 
     <section className="fk-duo">
@@ -101,7 +101,7 @@ function CompanyView({ data, days, categories, look, onOpenLead }: { data: Compa
     </section>
 
     <section className="surface-panel fk-panel fk-board" aria-label="Firmenkunden im Überblick"><div className="fk-head"><div><span className="eyebrow has-icon"><Building2 className="eyebrow-icon" aria-hidden="true" /> FIRMENKUNDEN</span><h2>Wer wie viel bekommt</h2><p>Der stärkste Firmenkunde oben. Ein Klick auf den Namen öffnet den Kunden.</p></div><span className="fk-head-note">{data.customers.length} {data.customers.length === 1 ? "Firmenkunde" : "Firmenkunden"}</span></div>
-      {data.customers.length ? <div className="dash-table-wrap"><table className="dash-table fk-table"><thead><tr><th>Firmenkunde</th><th className="num">Leads</th><th>Verlauf</th><th>Sparten</th><th className="num">Umsatz</th><th className="num" title="Vorab abgelehnt: Der Käufer wurde vorher gefragt und hat Nein gesagt">Abgelehnt</th><th className="num">Reklamiert</th><th className="num" title="Was in den offenen Bestellungen noch zu liefern ist">Noch offen</th><th>Letzte Lieferung</th></tr></thead>
+      {data.customers.length ? <div className="dash-table-wrap"><table className="dash-table fk-table"><thead><tr><th>Firmenkunde</th><th className="num">Leads</th><th>Verlauf</th><th>Sparten</th><th className="num">Umsatz</th><th className="num" title="Vorab abgelehnt: Der Käufer wurde vorher gefragt und hat Nein gesagt">Abgelehnt</th><th className="num">Reklamiert</th><th className="num" title="Was in den offenen Auslieferungen noch zu liefern ist">Noch offen</th><th>Letzte Lieferung</th></tr></thead>
         <tbody>{data.customers.map((row, index) => <CustomerRow key={row.key} row={row} rank={index + 1} now={now} pill={pill} nameOf={nameOf} />)}</tbody></table></div> : <p className="fk-empty">Im gewählten Zeitraum hat kein Firmenkunde Leads bekommen.</p>}
     </section>
 
@@ -120,8 +120,8 @@ function CompanyView({ data, days, categories, look, onOpenLead }: { data: Compa
         </li>)}</ul> : <p className="fk-empty">Noch keine Auslieferung im Zeitraum.</p>}
     </section>
 
-    {data.waiting.length > 0 && <section className="surface-panel fk-panel fk-waiting" aria-label="Firmenkunden, die auf Leads warten"><div className="fk-head"><div><span className="eyebrow has-icon"><Hourglass className="eyebrow-icon" aria-hidden="true" /> WARTEN AUF LEADS</span><h2>Offene Bestellung, aber nichts bekommen</h2><p>Diese Firmenkunden haben eine offene Bestellung, im Zeitraum aber keinen Lead bekommen – der am längsten wartende zuerst.</p></div></div>
-      <ul className="fk-wait">{data.waiting.map((row) => { const url = customerUrl(row.membershipId); return <li key={row.key}><span className="fk-avatar" aria-hidden="true">{initials(row.name)}</span><span className="fk-wait-name">{url ? <a href={url}>{row.name}</a> : <b>{row.name}</b>}<small>{count(row.orders)} {row.orders === 1 ? "offene Bestellung" : "offene Bestellungen"}{row.remaining ? ` · noch ${leadsWord(row.remaining)}` : ""}{row.unlimited ? ` · ${count(row.unlimited)} ohne feste Menge` : ""}</small></span><span className="fk-wait-since">letzte Lieferung {sinceText(row.lastAt, now)}</span></li>; })}</ul>
+    {data.waiting.length > 0 && <section className="surface-panel fk-panel fk-waiting" aria-label="Firmenkunden, die auf Leads warten"><div className="fk-head"><div><span className="eyebrow has-icon"><Hourglass className="eyebrow-icon" aria-hidden="true" /> WARTEN AUF LEADS</span><h2>Offene Auslieferung, aber nichts bekommen</h2><p>Diese Firmenkunden haben eine offene Auslieferung, im Zeitraum aber keinen Lead bekommen – der am längsten wartende zuerst.</p></div></div>
+      <ul className="fk-wait">{data.waiting.map((row) => { const url = customerUrl(row.membershipId); return <li key={row.key}><span className="fk-avatar" aria-hidden="true">{initials(row.name)}</span><span className="fk-wait-name">{url ? <a href={url}>{row.name}</a> : <b>{row.name}</b>}<small>{count(row.orders)} {row.orders === 1 ? "offene Auslieferung" : "offene Auslieferungen"}{row.remaining ? ` · noch ${leadsWord(row.remaining)}` : ""}{row.unlimited ? ` · ${count(row.unlimited)} ohne feste Menge` : ""}</small></span><span className="fk-wait-since">letzte Lieferung {sinceText(row.lastAt, now)}</span></li>; })}</ul>
     </section>}
   </div>;
 }
@@ -137,7 +137,7 @@ function CustomerRow({ row, rank, now, pill, nameOf }: { row: CompanyCustomer; r
     <td className="num"><span className="fk-money"><b>{currency(row.revenue)}</b><small>{row.avgPrice !== null ? `Ø ${currency(row.avgPrice)}` : "–"}</small></span></td>
     <td className="num">{row.rejected ? <span className="fk-two"><b>{count(row.rejected)}</b><small>{rate(row.rejected, row.pushed)}</small></span> : <span className="fk-none">–</span>}</td>
     <td className="num">{row.claims ? <span className="fk-two is-bad"><b>{count(row.claims)}</b><small>{rate(row.claims, row.pushed - row.rejected)}</small></span> : <span className="fk-none">–</span>}</td>
-    <td className="num">{row.orders.open ? <span className="fk-two fk-orders"><b>{row.orders.remaining ? count(row.orders.remaining) : "–"}</b><small>{row.orders.open === 1 ? "1 Bestellung" : `${count(row.orders.open)} Bestellungen`}{row.orders.unlimited ? " · ohne Grenze" : ""}</small></span> : <span className="fk-none">–</span>}</td>
+    <td className="num">{row.orders.open ? <span className="fk-two fk-orders"><b>{row.orders.remaining ? count(row.orders.remaining) : "–"}</b><small>{row.orders.open === 1 ? "1 Auslieferung" : `${count(row.orders.open)} Auslieferungen`}{row.orders.unlimited ? " · ohne Grenze" : ""}</small></span> : <span className="fk-none">–</span>}</td>
     <td><span className="fk-two"><b>{sinceText(row.lastAt, now)}</b><small>{row.lastAt ? new Date(row.lastAt).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : ""}</small></span></td>
   </tr>;
 }

@@ -333,8 +333,8 @@ describe("Version 382 – Gespräche", () => {
     expect(root.querySelector(".cq-campaign-row .gq-tools")).toBeNull(); expect(root.querySelectorAll(".gq-toolbar .gq-tools")).toHaveLength(1);
     const row = root.querySelector(".gq-agent-row")!; const tools = row.querySelector(".gq-tools")!; expect(tools).toBeTruthy();
     const labels = texts(tools, ".cq-tool"); expect(labels).toHaveLength(3); expect(labels[0]).toMatch(/^KI heute/); expect(labels.slice(1)).toEqual(["Einstellen", "Aufnahmen testen"]);
-    expect(before(row.querySelector(".gq-agents")!, tools)).toBe(true); expect(before(tools, row.querySelector(".gq-category")!)).toBe(true);
-    const select = row.querySelector<HTMLSelectElement>(".gq-category select")!; expect(select.className).toBe("filter-select"); expect(select.options[0].textContent).toBe("Alle Kategorien"); // gleiche Größe wie die übrigen Felder (Stil-Block)
+    expect(before(row.querySelector(".gq-agents")!, tools)).toBe(true); expect(row.querySelector(".gq-category")).toBeNull(); // seit v429 stehen die Sparten in der Leiste wie im Dashboard
+    expect(root.querySelector(".db-bar-host .cms-trigger small")?.textContent).toBe("Sparten");
     // „Einstellen“ öffnet weiter das Fenster der Kampagne
     await click(Array.from(tools.querySelectorAll<HTMLButtonElement>(".cq-tool")).find((node) => /Einstellen/.test(node.textContent ?? "")), 900); expect(document.querySelector('[role="dialog"]')).toBeTruthy();
   });

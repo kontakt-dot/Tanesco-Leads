@@ -69,7 +69,7 @@ export async function deliverLeadToBuyer(db: Db, input: { tenantId: number; acto
     await db.insert(leadDeliveries).values({ tenantId, leadId: lead.id, orderId: null, buyerName, unitPrice, result: "abgelehnt", skipReason: (duplicate ? `Dublette bei ${buyerName}` : `Direkt gesendet: HTTP ${handOver.status ?? "–"}`).slice(0, 160), occurredAt: now });
     if (duplicate) { await markPartnerDuplicate(db, { tenantId, lead, buyerName, status: handOver.status ?? null, message: detail, actorUserId: input.actorUserId }); await settle("dublette", `${buyerName} kennt den Kontakt schon`); return { ...fail(`Dublette – ${buyerName} kennt den Kontakt schon${detail ? ` (${detail})` : ""}. Der Lead steht jetzt unter „Dubletten“.`), unitPrice }; }
     const message = `${buyerName} hat abgelehnt (HTTP ${handOver.status ?? "–"}${detail ? `: ${detail}` : ""})`;
-    await db.insert(leadStatusEvents).values({ tenantId, leadId: lead.id, previousStatus: lead.status, nextStatus: lead.status, actorUserId: input.actorUserId, note: `Direkt an ${buyerName} gesendet (ohne Bestellung): abgelehnt – ${handOver.summary}${detail ? ` – ${detail}` : ""}`.slice(0, 900) });
+    await db.insert(leadStatusEvents).values({ tenantId, leadId: lead.id, previousStatus: lead.status, nextStatus: lead.status, actorUserId: input.actorUserId, note: `Direkt an ${buyerName} gesendet (ohne Auslieferung): abgelehnt – ${handOver.summary}${detail ? ` – ${detail}` : ""}`.slice(0, 900) });
     const refusal = handOver.results.filter((result) => !result.ok).map((result) => refusalStatus(result.status, `${result.body ?? ""} ${result.error ?? ""}`)).find(Boolean) ?? null;
     await settle(refusal, refusal ? `${buyerName} hat den Lead bei der Übergabe abgelehnt` : "die Übergabe hat nicht geklappt");
     return { ...fail(message), unitPrice };
@@ -77,11 +77,11 @@ export async function deliverLeadToBuyer(db: Db, input: { tenantId: number; acto
   await db.transaction(async (tx) => {
     await tx.insert(leadDeliveries).values({ tenantId, leadId: lead.id, orderId: null, buyerName, unitPrice, result: "angenommen", acceptedAt: now, occurredAt: now });
     await tx.update(leads).set({ status: "zugewiesen", assignedAt: now }).where(eq(leads.id, lead.id));
-    await tx.insert(leadStatusEvents).values({ tenantId, leadId: lead.id, previousStatus: lead.status, nextStatus: "zugewiesen", actorUserId: input.actorUserId, note: `Direkt an ${buyerName} gesendet (ohne Bestellung, ${Number(unitPrice).toFixed(2).replace(".", ",")} €${orderNumber ? ` wie Bestellung ${orderNumber}` : ""}): geliefert – ${handOver.summary}${handOver.partnerReference ? ` · Nummer beim Käufer: ${handOver.partnerReference}` : ""}`.slice(0, 900) });
+    await tx.insert(leadStatusEvents).values({ tenantId, leadId: lead.id, previousStatus: lead.status, nextStatus: "zugewiesen", actorUserId: input.actorUserId, note: `Direkt an ${buyerName} gesendet (ohne Auslieferung, ${Number(unitPrice).toFixed(2).replace(".", ",")} €${orderNumber ? ` wie Auslieferung ${orderNumber}` : ""}): geliefert – ${handOver.summary}${handOver.partnerReference ? ` · Nummer beim Käufer: ${handOver.partnerReference}` : ""}`.slice(0, 900) });
   });
   // v414: Eine automatische Reklamation nach einer früheren Ablehnung ist erledigt – der Lead ist jetzt angekommen
   await closeAutomaticRefusalClaims(db, { tenantId, leadId: lead.id, actorUserId: input.actorUserId, buyerName }).catch(() => 0);
-  await logActivity(db, tenantId, { kind: "lead_verkauft", title: `Lead ${lead.publicId} direkt an ${buyerName} gesendet`, detail: `${Number(unitPrice).toFixed(2).replace(".", ",")} € · ohne Bestellung`, leadId: lead.id, actorUserId: input.actorUserId ?? null }).catch(() => undefined);
+  await logActivity(db, tenantId, { kind: "lead_verkauft", title: `Lead ${lead.publicId} direkt an ${buyerName} gesendet`, detail: `${Number(unitPrice).toFixed(2).replace(".", ",")} € · ohne Auslieferung`, leadId: lead.id, actorUserId: input.actorUserId ?? null }).catch(() => undefined);
   return { publicId: lead.publicId, ok: true, buyerName, message: `an ${buyerName} gesendet${handOver.partnerReference ? ` (Nummer ${handOver.partnerReference})` : ""}`, partnerReference: handOver.partnerReference, unitPrice };
 }
 

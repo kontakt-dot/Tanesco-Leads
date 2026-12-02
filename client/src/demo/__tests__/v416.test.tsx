@@ -28,15 +28,15 @@ describe("Version 416 – Status „Dublette“ und „PrePing abgelehnt“", ()
   beforeEach(() => { cleanup(); resetStore(); vi.spyOn(console, "error").mockImplementation(() => {}); });
   afterEach(() => { cleanup(); vi.restoreAllMocks(); resetStore(); });
 
-  it("Reiter „PrePing abgelehnt“ mit Zahl; „Dublette“ als Status (v417: ohne Zeile darunter)", async () => {
+  it("„PrePing abgelehnt“ als Status (Reiter seit v429 ausgeblendet); „Dublette“ als Status (v417: ohne Zeile darunter)", async () => {
     const [dup, refused] = table("leads").filter((row) => row.status === "genehmigt" && row.kind !== "vertrieb").slice(0, 2);
     Object.assign(dup, { status: "dublette", metadata: { ...(dup.metadata ?? {}), partnerDuplicate: { buyerName: "Nordlicht Energie GmbH", at: new Date().toISOString(), status: 400, message: '{"error":"4032: Sorry, we already know this lead"}' } } });
     Object.assign(refused, { status: "vorab_abgelehnt" });
     window.history.replaceState(null, "", "/?page=Leads"); const root = mount().container; await until(() => root.querySelectorAll(".lt-row[data-lead]").length > 0);
-    const tab = Array.from(root.querySelectorAll<HTMLButtonElement>(".lt-tabs button")).find((button) => clean(button.textContent).startsWith("PrePing abgelehnt"))!;
-    expect(tab).toBeTruthy(); expect(clean(tab.textContent)).toMatch(/^PrePing abgelehnt\s*1$/);
-    await click(tab, 900);
-    await until(() => root.querySelectorAll(".lt-row[data-lead]").length === 1);
+    // v429 (Wunsch vom 02.12.: „entfern das erstmal“): kein eigener Reiter mehr – der Lead steht unter „Alle“ mit dem Status „PrePing abgelehnt“
+    expect(Array.from(root.querySelectorAll<HTMLButtonElement>(".lt-tabs button")).some((button) => clean(button.textContent).startsWith("PrePing abgelehnt"))).toBe(false);
+    await type(root.querySelector(".lt-search input"), String(refused.publicId));
+    await until(() => root.querySelectorAll(".lt-row[data-lead]").length === 1 && Boolean(root.querySelector(`.lt-row[data-lead="${refused.publicId}"]`)));
     const only = root.querySelector<HTMLElement>(".lt-row[data-lead]")!; expect(only.dataset.lead).toBe(refused.publicId);
     expect(clean(only.querySelector(".lt-pill-status")?.textContent)).toBe("PrePing abgelehnt");
     // Dublette: nur das Etikett „Dublette“ – „bei <Käufer>“ darunter ist seit v417 weg
@@ -56,7 +56,7 @@ describe("Version 416 – Status „Dublette“ und „PrePing abgelehnt“", ()
     expect(table("leads").find((row) => row.id === second.id)!.status).toBe("reklamiert");
   }, 60_000);
 
-  it("„Freigeben & verkaufen“: der Lead geht gleich an die passende Bestellung – ohne eigene Regel", async () => {
+  it("„Freigeben & verkaufen“: der Lead geht gleich an die passende Auslieferung – ohne eigene Regel", async () => {
     const config = table("callQaConfigs")[0]; if (config) config.autoDeliver = true;
     table("automationRules").forEach((rule) => { rule.status = "pausiert"; }); // ohne Regel – trotzdem raus
     const calls = table("callRecords").filter((row) => row.leadId && row.status === "bewertet");

@@ -45,14 +45,14 @@ describe("Version 426 – Leadmenge je Woche/Monat, Lead-Log ohne frühes „Aus
     expect(clean(modes().find((node) => node.getAttribute("aria-checked") === "true")?.textContent)).toBe("Unbegrenzt"); expect(root.querySelector(".of-qty-amount")).toBeNull();
     expect(clean(root.querySelector("#order-quantity-hint")?.textContent)).toBe("Keine Obergrenze – jeder passende Lead geht raus.");
     await click(modes()[2], 300);
-    expect(clean(root.querySelector(".of-qty-amount span")?.textContent)).toBe("Leads je Woche"); expect(clean(root.querySelector("#order-quantity-hint")?.textContent)).toContain("pausiert die Bestellung bis Montag");
+    expect(clean(root.querySelector(".of-qty-amount span")?.textContent)).toBe("Leads je Woche"); expect(clean(root.querySelector("#order-quantity-hint")?.textContent)).toContain("pausiert die Auslieferung bis Montag");
     const summaryLine = (name: string) => clean(Array.from(root.querySelectorAll(".of-summary dl > div")).find((node) => node.querySelector("dt")?.textContent === name)?.querySelector("dd")?.textContent);
     expect(Array.from(root.querySelectorAll(".of-warn li")).map((node) => node.textContent)).toContain("Es ist keine Leadmenge eingetragen – Zahl eintragen oder „Unbegrenzt“ wählen.");
     // ohne Zahl wird nicht gespeichert
-    await click(button(root, "Bestellung speichern"), 900); expect(table("orders").find((row) => row.id === created.orderId)!.quantity).toBeNull();
+    await click(button(root, "Auslieferung speichern"), 900); expect(table("orders").find((row) => row.id === created.orderId)!.quantity).toBeNull();
     await act(async () => { fireEvent.change(root.querySelector<HTMLInputElement>(".of-qty-amount input")!, { target: { value: "3" } }); }); await settle(200);
     expect(summaryLine("Menge")).toBe("3 Leads je Woche · danach Pause bis Montag");
-    await click(button(root, "Bestellung speichern"), 1200);
+    await click(button(root, "Auslieferung speichern"), 1200);
     expect(table("orders").find((row) => row.id === created.orderId)!.quantity).toBe(3);
     expect(table("orderOperationalConfigs").find((row) => row.orderId === created.orderId)).toMatchObject({ quantityPeriod: "woche", requestedQuantity: 3 });
     // neu geöffnet: „Wöchentlich“ ist gewählt, die 3 steht da

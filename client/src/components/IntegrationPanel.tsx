@@ -16,7 +16,7 @@ const templates = [
   { key: "aroundhome_v2", name: "Aroundhome GmbH", provider: "Aroundhome", text: "Bidirektionaler Lead- und Statusaustausch inklusive Reklamationen.", needs: "Endpunkt, Publisher-ID, API-Key" },
   { key: "wattfox_pv", name: "Wattfox GmbH", provider: "Wattfox", text: "PV-Lead-Austausch mit passenden Kategorie- und Feldzuordnungen.", needs: "Endpunkt, Partnerkennung, API-Key" },
   { key: "gohighlevel_v3", name: "GoHighLevel", provider: "GoHighLevel", text: "Kontakte in einen GoHighLevel-Sub-Account übertragen.", needs: "Location-ID, Bearer-Token" },
-  { key: "leadnodes_core", name: "Leadnodes", provider: "Leadnodes", text: "Lead-, Status-, Bestell- und Reklamationsaustausch als API-Vorlage.", needs: "Endpunkt, Partnerkennung, API-Key" },
+  { key: "leadnodes_core", name: "Leadnodes", provider: "Leadnodes", text: "Lead-, Status-, Auslieferungs- und Reklamationsaustausch als API-Vorlage.", needs: "Endpunkt, Partnerkennung, API-Key" },
 ] as const;
 const readConfig = (value: unknown): IntegrationConfig => value && typeof value === "object" && !Array.isArray(value) ? value as IntegrationConfig : {};
 

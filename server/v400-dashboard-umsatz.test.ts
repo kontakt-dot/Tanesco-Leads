@@ -91,13 +91,13 @@ describe("Version 400 – Plattformen mit den Filtern der Leiste", () => {
 
 describe("Version 400 – eine Leiste für Übersicht und Plattformen, Überschriften, Plattformen, Menü", () => {
   const css = read("../client/src/bausteine.css"); const block = css.slice(css.indexOf("/* ───────── Version 400: Dashboard"));
-  const dashboard = read("../client/src/components/LiveDashboard.tsx");
+  const dashboard = read("../client/src/components/LiveDashboard.tsx") + read("../client/src/components/PeriodCategoryBar.tsx") + read("../client/src/lib/dashboardPeriod.ts") /* v429: die Leiste ist ein eigener Baustein (auch für die Gespräche) */;
 
   it("Leiste: links, schlank und dezent, eine Zeile – dieselbe für Übersicht und Plattformen (dort mit „Zeitraum nach“); Karte und Plattformen ohne eigene Filter; „Zurücksetzen“", () => {
     expect(dashboard).toContain('<section className="db-filterbar is-compact is-hero" aria-label="Filter">'); expect(dashboard).not.toContain('{tab === "uebersicht" && <section className="db-filterbar');
     expect(dashboard).toContain('{tab === "statistik" && <><span className="db-seg-line" aria-hidden="true" /><label className="db-seg db-seg-basis"'); expect(dashboard).toContain('<select aria-label="Zeitraum nach" value={basis}');
     expect(dashboard).toContain("<StatisticsWorkspace embedded filters={reportFilters} />"); expect(dashboard).toContain("const reportFilters = useMemo(() => ({ from: berlinDay(range.from), to: berlinDay(range.until), basis, categoryIds: scopeIds ?? null }), [range, basis, scopeIds]);");
-    expect(dashboard).toContain("{changed && <button type=\"button\" className=\"db-reset\" onClick={resetFilters}"); expect(dashboard).not.toContain("die Plattformen bringen ihre eigenen Filter mit");
+    expect(dashboard).toContain("{changed && <button type=\"button\" className=\"db-reset\" onClick={onReset}"); expect(dashboard).toContain("onReset={resetFilters}"); expect(dashboard).not.toContain("die Plattformen bringen ihre eigenen Filter mit");
     expect(read("../client/src/components/PartnerReport.tsx")).toContain('{!filters && <section className="pr-filter" aria-label="Filter">'); expect(read("../client/src/components/LeadMap.tsx")).not.toContain("lead-map-controls");
     for (const group of ["Tage", "Wochen", "Monate", "Alles", "Selbst wählen"]) expect(dashboard).toContain(`{ label: "${group}", options: [`);
     expect(dashboard).not.toContain(": range.label}</span>"); // bis v399 stand der Zeitraum („Heute“) rechts noch einmal

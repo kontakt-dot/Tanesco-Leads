@@ -140,7 +140,7 @@ describe("Version 400 – Dashboard: eine Leiste für beide Reiter, Umsatz in zw
     expect(clean(popover()?.querySelector("strong")?.textContent)).toBe("Übrig nach Reklamationen"); expect(clean(popover()?.querySelector("span")?.textContent)).toMatch(/^Angenommene Leads aus dem Zeitraum, die nicht reklamiert wurden/);
     await click(left.querySelector(".info-tip-trigger"), 400); expect(popover()).toBeNull();
     const revenue = heads.find((th) => clean(th.textContent) === "Umsatz")!; await click(revenue.querySelector(".info-tip-trigger"), 400);
-    expect(clean(popover()?.querySelector("span")?.textContent)).toBe("Preise der angenommenen Leads laut Bestellung, ohne reklamierte. Was Plattformen wirklich zahlen, steht oben in der Kachel „Umsatz aus Plattformen“.");
+    expect(clean(popover()?.querySelector("span")?.textContent)).toBe("Preise der angenommenen Leads laut Auslieferung, ohne reklamierte. Was Plattformen wirklich zahlen, steht oben in der Kachel „Umsatz aus Plattformen“.");
     await click(revenue.querySelector(".info-tip-trigger"), 400); expect(popover()).toBeNull();
   }, 60_000);
 });

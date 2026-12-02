@@ -104,10 +104,10 @@ describe("Bestellübersicht – wohin die Leads einer Bestellung gehen", () => {
   });
   it("der Weg in Sätzen – mit dem, was am Ende passiert", () => {
     const route = (names: Array<[string, boolean]>, values: { active?: boolean; returns?: boolean } = {}) => ({ active: values.active ?? true, returns: values.returns ?? false, stops: names.map(([buyerName, active], index) => ({ position: index + 1, buyerName, unitPrice: 30, active, orderStop: index === 0, maxLeads: null })) });
-    expect(routeSentence(route([["A", true], ["B", true], ["C", true]]))).toBe("Jeder Lead geht zuerst an A. Nimmt A ihn nicht, geht er an B, danach an C. Nimmt ihn keine Station, ist er frei für deine anderen Ketten und Bestellungen.");
-    expect(routeSentence(route([["A", true]]))).toBe("Jeder Lead geht an A. Nimmt A ihn nicht, ist er frei für deine anderen Ketten und Bestellungen – es gibt keine weitere Station.");
+    expect(routeSentence(route([["A", true], ["B", true], ["C", true]]))).toBe("Jeder Lead geht zuerst an A. Nimmt A ihn nicht, geht er an B, danach an C. Nimmt ihn keine Station, ist er frei für deine anderen Ketten und Auslieferungen.");
+    expect(routeSentence(route([["A", true]]))).toBe("Jeder Lead geht an A. Nimmt A ihn nicht, ist er frei für deine anderen Ketten und Auslieferungen – es gibt keine weitere Station.");
     expect(routeSentence(route([["A", true], ["B", false], ["C", true]], { returns: true }))).toBe("Jeder Lead geht zuerst an A. Nimmt A ihn nicht, geht er an C. Nimmt ihn keine Station, geht er zurück an die Quelle."); // ausgeschaltete Station wird übersprungen
     expect(routeSentence(route([["A", false]]))).toBe("Noch keine eingeschaltete Station – über diese Kette geht kein Lead raus."); expect(routeSentence(route([["A", true]], { active: false }))).toBe("Diese Kette ist ausgeschaltet – über sie geht kein Lead raus.");
-    expect(routeEnd({ returns: false })).toBe("ist er frei für deine anderen Ketten und Bestellungen"); expect(routeEnd({ returns: true })).toBe("geht er zurück an die Quelle");
+    expect(routeEnd({ returns: false })).toBe("ist er frei für deine anderen Ketten und Auslieferungen"); expect(routeEnd({ returns: true })).toBe("geht er zurück an die Quelle");
   });
 });

@@ -4,8 +4,9 @@ import { Input } from "@/components/ui/input";
 import { trpc } from "@/lib/trpc";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../server/routers";
-import { ChevronRight, Crown, Eye, EyeOff, Headphones, Headset, LogIn, Plug, Search, ShieldCheck, ShoppingBag, Truck, UserPlus, X } from "lucide-react";
+import { ChevronRight, Crown, Eye, EyeOff, Headphones, Headset, LayoutGrid, LogIn, Plug, Rows3, Search, ShieldCheck, ShoppingBag, Truck, UserPlus, X } from "lucide-react";
 import { QUALITY_LABEL, QUALITY_ROLE } from "../../../shared/quality-role";
+import { isBuyerAccount } from "../../../shared/member-label";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { confirmAction } from "@/lib/confirm";
@@ -27,7 +28,7 @@ export const IMPERSONATION_RETURN_PAGE_KEY = "tanesco.impersonationReturnPage";
 export function openMember(membershipId: number, page: "Kunden" | "Team" = "Kunden") { window.location.assign(`/?page=${page}&member=${membershipId}`); }
 
 /** Kunde = Käufer-Konto (bekommt Leads), Lieferant = liefert Leads; alle anderen gehören zum Team. */
-const isCustomer = (member: Pick<Member, "partnerType" | "role">) => member.partnerType === "käufer" && member.role !== "inhaber";
+const isCustomer = (member: Pick<Member, "partnerType" | "role">) => isBuyerAccount(member); // seit v429 dieselbe Regel wie in der Käufer-Auswahl der Bestellung
 const isSupplier = (member: Pick<Member, "partnerType" | "role">) => member.partnerType === "lieferant" && member.role !== "inhaber";
 type Group = "kunden" | "team" | "lieferanten";
 export const groupOf = (member: Pick<Member, "partnerType" | "role">): Group => isCustomer(member) ? "kunden" : isSupplier(member) ? "lieferanten" : "team";
@@ -55,6 +56,14 @@ export function lastSeenText(value: Date | string | null | undefined, now = new 
   return { text: `zuletzt am ${at.toLocaleDateString("de-DE")}`, never: false };
 }
 
+/** v429 (Wunsch vom 02.12.: „bau hier auch die Kacheln und die Listen-Funktion ein wie bei den Bestellungen“): Kunden als Kacheln oder als Liste – je Browser gemerkt. */
+export type CustomerView = "kacheln" | "liste";
+const CUSTOMER_VIEW_KEY = "tanesco-customer-view";
+function initialCustomerView(): CustomerView {
+  try { const asked = new URLSearchParams(window.location.search).get("ansicht"); if (asked === "kacheln" || asked === "liste") return asked; } catch { /* egal */ }
+  try { return window.localStorage.getItem(CUSTOMER_VIEW_KEY) === "liste" ? "liste" : "kacheln"; } catch { return "kacheln"; }
+}
+
 function IconAction({ label, onClick, children, tone }: { label: string; onClick: () => void; children: ReactNode; tone?: "danger" }) {
   return <button type="button" className={`bn-icon${tone ? ` is-${tone}` : ""}`} title={label} aria-label={label} onClick={onClick}>{children}</button>;
 }
@@ -66,6 +75,8 @@ export default function MemberDirectory({ audience = "kunden" }: { audience?: Pe
   const [status, setStatus] = useState<"aktiv" | "inaktiv">("aktiv");
   const [query, setQuery] = useState("");
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [view, setViewState] = useState<CustomerView>(initialCustomerView);
+  const setView = (next: CustomerView) => { setViewState(next); try { window.localStorage.setItem(CUSTOMER_VIEW_KEY, next); } catch { /* privater Modus: dann gilt die Wahl bis zum Neuladen */ } };
   const updateMembership = trpc.leadops.updateMembership.useMutation({ onSuccess: (_result, variables) => { utils.leadops.listMembers.invalidate(); toast.success(variables.status === "deaktiviert" ? "Benutzer deaktiviert – er kann sich nicht mehr anmelden." : "Benutzer wieder aktiv."); }, onError: (error) => toast.error(error.message) });
   const impersonate = trpc.auth.impersonate.useMutation({ onSuccess: async (result) => { window.sessionStorage.setItem("tanesco.impersonationReturn", String(result.membershipId)); window.sessionStorage.setItem(IMPERSONATION_RETURN_PAGE_KEY, audiencePage(audience)); await utils.invalidate(); window.location.assign("/?page=Dashboard"); }, onError: (error) => toast.error(error.message) });
 
@@ -83,7 +94,7 @@ export default function MemberDirectory({ audience = "kunden" }: { audience?: Pe
 
   const toggle = async (member: Member) => {
     const off = member.status === "deaktiviert";
-    if (!off && !(await confirmAction(`${member.company || member.name || member.email} deaktivieren? Der Zugang wird gesperrt; Leads, Bestellungen und Verlauf bleiben.`, { confirmLabel: "Deaktivieren", danger: true }))) return;
+    if (!off && !(await confirmAction(`${member.company || member.name || member.email} deaktivieren? Der Zugang wird gesperrt; Leads, Auslieferungen und Verlauf bleiben.`, { confirmLabel: "Deaktivieren", danger: true }))) return;
     updateMembership.mutate({ id: member.membershipId, status: off ? "aktiv" : "deaktiviert" });
   };
   const loginAs = async (member: Member) => { if (await confirmAction(`Als ${member.name ?? member.email} einloggen? Du siehst die Plattform dann genau wie dieser Benutzer.`)) impersonate.mutate({ membershipId: member.membershipId }); };
@@ -116,8 +127,28 @@ export default function MemberDirectory({ audience = "kunden" }: { audience?: Pe
     {members.isLoading ? <p className="bn-empty">Benutzer werden geladen …</p> : null}
 
     {!members.isLoading && audience === "kunden" ? <section className="bn-section" aria-label="Kunden">
-      <div className="bn-section-head"><h2>Kunden <span>{customers.length}</span></h2><p>Käufer-Konten: Sie bekommen Leads – über ihre Schnittstelle oder im eigenen Bereich.</p></div>
-      {customers.length ? <div className="bn-cards">{customers.map((member) => {
+      <div className="bn-section-head"><h2>Kunden <span>{customers.length}</span></h2><p>Käufer-Konten: Sie bekommen Leads – über ihre Schnittstelle oder im eigenen Bereich.</p>
+        <div className="bn-view" role="group" aria-label="Ansicht der Kunden">
+          <button type="button" aria-pressed={view === "liste"} className={view === "liste" ? "is-on" : ""} title="Untereinander, eine Zeile je Kunde" onClick={() => setView("liste")}><Rows3 aria-hidden="true" />Liste</button>
+          <button type="button" aria-pressed={view === "kacheln"} className={view === "kacheln" ? "is-on" : ""} title="Als Kacheln nebeneinander" onClick={() => setView("kacheln")}><LayoutGrid aria-hidden="true" />Kacheln</button>
+        </div></div>
+      {customers.length && view === "liste" ? <ul className="bn-rows is-customers" aria-label="Kunden als Liste">
+        <li className="bn-row bn-row-head" aria-hidden="true"><span>Kunde</span><span>Zahlung</span><span>Schnittstelle</span><span>Anmeldung</span><span /></li>
+        {customers.map((member) => {
+          const seen = lastSeenText((member as { lastSignedIn?: Date | string | null }).lastSignedIn); const endpoints = Number((member as { endpoints?: number }).endpoints) || 0; const off = member.status === "deaktiviert";
+          const title = member.company || member.name || member.email || "Kunde";
+          return <li key={member.membershipId} className={`bn-row is-customer${off ? " is-off" : ""}`}>
+            <button type="button" className="bn-row-main" onClick={() => openMember(member.membershipId, "Kunden")} aria-label={`${title} öffnen`}>
+              <span className="bn-mono is-small" aria-hidden="true">{member.avatarUrl ? <AvatarContent avatarUrl={member.avatarUrl} initials={initialsOf(title)} /> : initialsOf(title)}</span>
+              <span className="bn-row-name"><b>{title}</b><small>{member.company && member.name ? `${member.name} · ` : ""}{member.email ?? "keine E-Mail"}</small></span>
+            </button>
+            <span className="bn-row-cell bn-row-pay" data-label="Zahlung"><span className={`bn-chip${member.paymentMode === "gesperrt" ? " is-bad" : ""}`}>{paymentLabel(member.paymentMode)}</span><span className="bn-num">{euro(member.prepaidBalance)}</span></span>
+            <span className="bn-row-cell" data-label="Schnittstelle">{endpoints ? <span className="bn-good"><Plug aria-hidden="true" />{endpoints} {endpoints === 1 ? "Lieferadresse" : "Lieferadressen"}</span> : member.integrationName ? <span className="bn-good"><Plug aria-hidden="true" />{member.integrationName}</span> : <span className="bn-quiet">noch keine</span>}{member.supplierActive ? <span className="bn-good bn-also"><Truck aria-hidden="true" />liefert auch</span> : null}</span>
+            <span className={`bn-row-cell bn-row-seen${seen.never ? " bn-quiet" : ""}`} data-label="Anmeldung">{seen.text}</span>
+            <div className="bn-icons">{actionsOf(member)}<IconAction label="Öffnen" onClick={() => openMember(member.membershipId, "Kunden")}><ChevronRight /></IconAction></div>
+          </li>;
+        })}
+      </ul> : customers.length ? <div className="bn-cards">{customers.map((member) => {
         const seen = lastSeenText((member as { lastSignedIn?: Date | string | null }).lastSignedIn); const endpoints = Number((member as { endpoints?: number }).endpoints) || 0; const off = member.status === "deaktiviert";
         const title = member.company || member.name || member.email || "Kunde";
         return <article key={member.membershipId} className={`bn-card${off ? " is-off" : ""}`}>

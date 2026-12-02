@@ -20,10 +20,10 @@ export const QUANTITY_PERIODS = ["einmalig", "tag", "woche", "monat"] as const;
 /** Was auf die Menge zählt (wie seit jeher bei „Bestellmenge erreicht“) */
 export const QUANTITY_COUNTED_RESULTS = ["angeboten", "angenommen"] as const;
 export const QUANTITY_MODES: Array<{ key: QuantityMode; label: string; unit: string; hint: string }> = [
-  { key: "einmalig", label: "Einmalig", unit: "Leads insgesamt", hint: "Die Bestellung endet, sobald so viele Leads geliefert sind." },
-  { key: "tag", label: "Täglich", unit: "Leads am Tag", hint: "So viele Leads je Tag. Ist die Menge erreicht, pausiert die Bestellung bis Mitternacht und läuft am nächsten Tag von selbst weiter." },
-  { key: "woche", label: "Wöchentlich", unit: "Leads je Woche", hint: "So viele Leads je Woche (Montag bis Sonntag). Ist die Menge erreicht, pausiert die Bestellung bis Montag und läuft dann von selbst weiter." },
-  { key: "monat", label: "Monatlich", unit: "Leads je Monat", hint: "So viele Leads je Kalendermonat. Ist die Menge erreicht, pausiert die Bestellung bis zum Monatsersten und läuft dann von selbst weiter." },
+  { key: "einmalig", label: "Einmalig", unit: "Leads insgesamt", hint: "Die Auslieferung endet, sobald so viele Leads geliefert sind." },
+  { key: "tag", label: "Täglich", unit: "Leads am Tag", hint: "So viele Leads je Tag. Ist die Menge erreicht, pausiert die Auslieferung bis Mitternacht und läuft am nächsten Tag von selbst weiter." },
+  { key: "woche", label: "Wöchentlich", unit: "Leads je Woche", hint: "So viele Leads je Woche (Montag bis Sonntag). Ist die Menge erreicht, pausiert die Auslieferung bis Montag und läuft dann von selbst weiter." },
+  { key: "monat", label: "Monatlich", unit: "Leads je Monat", hint: "So viele Leads je Kalendermonat. Ist die Menge erreicht, pausiert die Auslieferung bis zum Monatsersten und läuft dann von selbst weiter." },
   { key: "unbegrenzt", label: "Unbegrenzt", unit: "", hint: "Keine Obergrenze – jeder passende Lead geht raus." },
 ];
 export const readQuantityPeriod = (value: unknown): QuantityPeriod => (value === "tag" || value === "woche" || value === "monat" ? value : "einmalig");
@@ -88,7 +88,7 @@ const PERIOD_WORD: Record<Exclude<QuantityPeriod, "einmalig">, string> = { tag: 
 /** Der Grund, wenn die Menge erreicht ist – steht bei der Auslieferung („Auslieferung nicht möglich: …“) und im Lead-Log. `category`: Name, wenn es die Menge einer Kategorie ist. */
 export function quantityReached(period: unknown, delivered: number, amount: number, now: Date, category?: string | null): string {
   const key = readQuantityPeriod(period); const of = category ? ` für ${category}` : "";
-  if (key === "einmalig") return `Bestellmenge${of} erreicht (${delivered}/${amount})`;
+  if (key === "einmalig") return `Leadmenge${of} erreicht (${delivered}/${amount})`;
   return `${PERIOD_WORD[key]}${of} erreicht (${delivered}/${amount}) – ${quantityResume(key, now)} wieder`;
 }
 

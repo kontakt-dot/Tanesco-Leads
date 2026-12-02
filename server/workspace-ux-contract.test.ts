@@ -128,7 +128,7 @@ describe("Tanesco Leads UX-Verträge", () => {
     expect(source).toContain("Änderungen speichern");
     expect(source).toContain("Archivierung derzeit gesperrt");
     expect(source).toContain("Leads ·");
-    expect(source).toContain("Bestellungen ·");
+    expect(source).toContain("Auslieferungen ·"); // seit v429 „Auslieferungen“
     expect(source).toContain("Automatisierungen ·");
     expect(source).toContain("PAPIERKORB · 30 TAGE");
     expect(source).toContain("Wiederherstellen");
@@ -216,9 +216,9 @@ describe("Tanesco Leads UX-Verträge", () => {
 
   it("Version 377: Menü – „Bestellungen“ heißt „Auslieferung“ (seit v396 „Bestellung“), „Haustür-Erfassung“ steht nicht mehr im Menü (die Seite bleibt erreichbar)", () => {
     const shell = component("FluxoraWorkspace.tsx");
-    expect(shell).toContain('PAGE_LABELS: Partial<Record<Page, string>> = { Bestellungen: "Bestellung" }');
+    expect(shell).toContain('PAGE_LABELS: Partial<Record<Page, string>> = { Bestellungen: "Auslieferung" }'); // seit v429 „Auslieferung“
     expect(shell).toContain('{ label: "VERTRIEB", pages: ["Vertriebspipeline", "E-Mail-Kampagnen", "Verträge"] }');
     expect(shell).toContain('page === "Haustür-Erfassung" ? <D2dWorkspace />'); // alte Links gehen weiter
-    expect(component("OrderWorkspace.tsx")).toContain("<h1>Bestellung</h1>");
+    expect(component("OrderWorkspace.tsx")).toContain("<h1>Auslieferung</h1>"); // seit v429
   });
 });

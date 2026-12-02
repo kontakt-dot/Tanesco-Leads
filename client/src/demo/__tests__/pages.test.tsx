@@ -53,7 +53,7 @@ describe("Seiten des Chat-Builds", () => {
       // Jede Seite zeigt ihre eigene Überschrift (nicht die einer anderen Seite)
       const page = new URLSearchParams(route).get("page") ?? "Dashboard";
       const expectedHeading: Record<string, RegExp> = { Benutzer: /^Kunden$/, Teams: /^Team$/, Kunden: /^Kunden$/, Team: /^Team$/, // seit v392: alte Links „Benutzer“ und „Teams“ landen auf Kunden bzw. Team
-        Tags: /Tags/, Leads: /Leads|Lead/, Lieferkette: /Lieferkette/, Bestellungen: /^Bestellung$/, Produkte: /^Produkte$/, // seit v396: Menüpunkt und Überschrift „Bestellung“
+        Tags: /Tags/, Leads: /Leads|Lead/, Lieferkette: /Lieferkette/, Bestellungen: /^Auslieferung$/, Produkte: /^Produkte$/, // seit v429: Menüpunkt und Überschrift „Auslieferung“ (v396–v428 „Bestellung“)
         Statistik: /Plattformen/, Reklamationen: /Reklamationen/, Automatisierung: /Automatisierung/ };
       const heading = view.container.querySelector("h1")?.textContent ?? "";
       if (page === "Statistik") expect(view.container.querySelector("#dashboard-statistik"), `Statistik-Abschnitt im Dashboard bei ${route}`).not.toBeNull(); // Statistik ist ein Abschnitt des Dashboards
@@ -240,21 +240,20 @@ describe("Gespräche – Prozent neben dem Smiley, Datums- und Kategorie-Filter,
     const percents = Array.from(view.container.querySelectorAll(".flux-table tbody .cq-percent")).map((node) => node.textContent ?? "");
     expect(percents.length).toBeGreaterThan(0); expect(percents.some((text) => /\d+ %/.test(text))).toBe(true);
     const all = view.container.querySelectorAll(".flux-table tbody tr.gq-call").length;
-    const filterbar = view.container.querySelector(".cq-filterbar")!; expect(filterbar).toBeTruthy();
-    const heute = Array.from(filterbar.querySelectorAll<HTMLButtonElement>("button")).find((node) => node.textContent === "Heute")!;
-    await act(async () => { fireEvent.click(heute); }); await settle(400);
+    // seit v429 die Leiste wie im Dashboard: Zeitraum zum Aufklappen, Sparten, „Zurücksetzen“
+    const bar = view.container.querySelector<HTMLElement>(".db-bar-host .db-filterbar")!; expect(bar).toBeTruthy(); const period = bar.querySelector<HTMLSelectElement>("select[aria-label='Gespräche-Zeitraum']")!;
+    await act(async () => { fireEvent.change(period, { target: { value: "today" } }); }); await settle(400);
     expect(view.container.querySelectorAll(".flux-table tbody tr.gq-call").length).toBeLessThanOrEqual(all);
-    // eigener Zeitraum (seit v378 über „Weitere Zeiträume“): Die Datumsfelder stehen erst da, wenn „Zwischen …“ gewählt ist
-    expect(filterbar.querySelector("input[aria-label='Datum von']")).toBeNull();
-    await act(async () => { fireEvent.change(filterbar.querySelector<HTMLSelectElement>("select[aria-label='Weitere Zeiträume']")!, { target: { value: "zwischen" } }); }); await settle(400);
-    const from = filterbar.querySelector<HTMLInputElement>("input[aria-label='Datum von']")!;
-    fireEvent.change(from, { target: { value: "2031-01-01" } }); await settle(400);
+    // eigener Zeitraum: Die Datumsfelder stehen erst da, wenn „Eigener Zeitraum …“ gewählt ist
+    expect(bar.querySelector("input[aria-label='Gespräche-Zeitraum von']")).toBeNull();
+    await act(async () => { fireEvent.change(period, { target: { value: "custom" } }); }); await settle(400);
+    const from = bar.querySelector<HTMLInputElement>("input[aria-label='Gespräche-Zeitraum von']")!; const to = bar.querySelector<HTMLInputElement>("input[aria-label='Gespräche-Zeitraum bis']")!;
+    fireEvent.change(from, { target: { value: "2031-01-01" } }); fireEvent.change(to, { target: { value: "2031-01-31" } }); await settle(400);
     expect(view.container.querySelectorAll(".flux-table tbody tr.gq-call").length).toBe(0);
     expect(view.container.textContent).toContain("im gewählten Zeitraum");
-    const reset = Array.from(filterbar.querySelectorAll<HTMLButtonElement>("button")).find((node) => /Datum zurücksetzen/.test(node.textContent ?? ""))!;
-    await act(async () => { fireEvent.click(reset); }); await settle(400);
+    await act(async () => { fireEvent.click(bar.querySelector<HTMLButtonElement>(".db-reset")!); }); await settle(400);
     expect(view.container.querySelectorAll(".flux-table tbody tr.gq-call").length).toBe(all);
-    expect(view.container.querySelector("select[aria-label='Nach Lead-Kategorie filtern']")).toBeTruthy();
+    expect(view.container.querySelector("select[aria-label='Nach Lead-Kategorie filtern']")).toBeNull(); expect(bar.querySelector(".cms-trigger small")?.textContent).toBe("Sparten"); // statt der Auswahl „Lead-Kategorie“
   });
 
   it("legt eigene Kriterien für eine Kampagne an und zeigt sie als „eigene“", async () => {
@@ -528,7 +527,7 @@ describe("Gespräche – Liste: Zähler als Filter, Zeilen als ruhiges Protokoll
     expect(root.querySelector(".gq-stage")).toBeNull(); expect(root.querySelector(".gq-wave-toggle")).toBeNull(); expect(root.querySelector(".gq-wave")).toBeNull(); expect(root.querySelector(".gq-slot")).toBeNull();
     expect(Array.from(root.querySelectorAll(".gq-toolbar button")).some((node) => /Verlauf/.test(node.textContent ?? ""))).toBe(false);
     expect(root.querySelector(".gq-sum")?.textContent).toMatch(new RegExp(`^${total} Gespräche, .+ am Telefon$`));
-    expect(Array.from(root.querySelectorAll(".gq-toolbar .gq-label")).map((node) => node.textContent)).toEqual(["Suche", "Zeitraum", "Ergebnis", "Kampagne", "Agent", "Lead-Kategorie"]);
+    expect(Array.from(root.querySelectorAll(".gq-toolbar .gq-label")).map((node) => node.textContent)).toEqual(["Suche", "Ergebnis", "Kampagne", "Agent"]); // Zeitraum und Sparten seit v429 in der Leiste darüber
     const counts = ["Freigegeben", "Zur Prüfung", "Zurückgewiesen", "Offen"].map((label) => Number(tally(root, label).querySelector("strong")?.textContent));
     expect(counts.reduce((sum, value) => sum + value, 0)).toBe(total); expect(counts[1]).toBeGreaterThan(0);
     expect(root.querySelectorAll(".gq-day").length).toBeGreaterThan(1); // die Liste ist nach Tagen gebündelt
@@ -972,7 +971,7 @@ describe("Gespräche – Dialer & Bewertung: Abschnitte mit Stand, ein Abschnitt
   it("Anbindung: freigegebene Leads nur empfangen oder sofort ausliefern – die Wahl wird gespeichert und steht im Gespräch", async () => {
     const root = await open(); expect(config().autoDeliver).toBe(true);
     const modes = () => Array.from(root.querySelectorAll<HTMLButtonElement>(".gs-deliver .gs-mode")); expect(modes().map((node) => node.querySelector("b")?.textContent)).toEqual(["Nur empfangen", "Sofort ausliefern"]);
-    expect(modes().map((node) => node.getAttribute("aria-checked"))).toEqual(["false", "true"]); expect(root.querySelector(".gs-deliver-head p")!.textContent).toContain("geht gleich an die passende Bestellung"); // v419: „Klappt es gerade nicht, versucht es die Software von selbst wieder.“
+    expect(modes().map((node) => node.getAttribute("aria-checked"))).toEqual(["false", "true"]); expect(root.querySelector(".gs-deliver-head p")!.textContent).toContain("geht gleich an die passende Auslieferung"); // v419: „Klappt es gerade nicht, versucht es die Software von selbst wieder.“
     await click(modes()[0]);
     expect(modes().map((node) => node.className.includes("is-on"))).toEqual([true, false]); expect(modes().map((node) => node.getAttribute("aria-checked"))).toEqual(["true", "false"]);
     expect(root.querySelector(".gs-deliver-head p")!.textContent).toContain("bleiben unter „Leads“ liegen");
