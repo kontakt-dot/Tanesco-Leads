@@ -49,11 +49,11 @@ describe("Leadmenge: einmalig, je Woche, je Monat, unbegrenzt (shared/order-quan
   });
 
   it("Lieferstand für die Seiten: „12 / 50 diese Woche“, „38 offen bis Sonntag“, erreicht „ab Montag … wieder“", () => {
-    expect(orderProgress({ quantity: 50, deliveredCount: 130, quantityPeriod: "woche", periodDelivered: 12 }, wednesday)).toEqual({ mode: "woche", amount: 50, counted: 12, share: 24, remaining: 38, reached: false, scope: "diese Woche", foot: "38 offen bis Sonntag" });
+    expect(orderProgress({ quantity: 50, deliveredCount: 130, quantityPeriod: "woche", periodDelivered: 12 }, wednesday)).toEqual({ mode: "woche", amount: 50, counted: 12, share: 24, remaining: 38, reached: false, scope: "diese Woche", foot: "38 offen bis Sonntag", label: "38 offen bis Sonntag" });
     expect(orderProgress({ quantity: 50, deliveredCount: 130, quantityPeriod: "woche", periodDelivered: 50 }, wednesday)).toMatchObject({ share: 100, remaining: 0, reached: true, foot: "Wochenmenge erreicht – ab Montag, 07.12. wieder" });
     expect(orderProgress({ quantity: 300, deliveredCount: 900, quantityPeriod: "monat", periodDelivered: 30 }, wednesday)).toMatchObject({ counted: 30, share: 10, scope: "diesen Monat", foot: "270 offen bis Monatsende" });
     expect(orderProgress({ quantity: 50, deliveredCount: 20, quantityPeriod: "einmalig", periodDelivered: null }, wednesday)).toMatchObject({ mode: "einmalig", counted: 20, share: 40, remaining: 30, scope: "", foot: "30 offen" });
-    expect(orderProgress({ quantity: null, deliveredCount: 7, quantityPeriod: "woche" }, wednesday)).toEqual({ mode: "unbegrenzt", amount: null, counted: 7, share: null, remaining: null, reached: false, scope: "", foot: "" });
+    expect(orderProgress({ quantity: null, deliveredCount: 7, quantityPeriod: "woche" }, wednesday)).toEqual({ mode: "unbegrenzt", amount: null, counted: 7, share: null, remaining: null, reached: false, scope: "", foot: "", label: "" });
   });
 
   it("Auslieferung: Ist die Wochenmenge erreicht, nimmt die Bestellung keine Leads – mit dem Tag, ab dem es weitergeht", () => {

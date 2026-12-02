@@ -24,17 +24,26 @@ function statusItem(event: { id: number; occurredAt: Date; previousStatus: strin
  *     und fehlt der Antwort das Ziel (Lieferadresse eines Käufers), steht die Adresse aus dem Vermerk da.
  *  2. „Lead-Status: Ausgeliefert“ mit „Auslieferung an X (…)“, wenn im selben Durchlauf alle Käufer abgelehnt haben – darunter X: Bis v425 stand der
  *     Vermerk schon vor der Antwort des Käufers im Lead-Log, ausgeliefert war der Lead aber nie. „Auslieferung abgelehnt“ (die Lieferung) bleibt.
+ *  3. v427: „Kette „…“ erschöpft – freigegeben für weitere Ketten/Bestellungen“ steht nicht mehr da – ein interner Vermerk (wir arbeiten mit Bestellungen);
+ *     dass niemand den Lead genommen hat, steht bei „Auslieferung ohne Abnehmer“.
  * Nur die Anzeige – gespeichert bleibt alles, wie es war. Seit v426 schreibt die Auslieferung „Ausgeliefert“ erst, wenn der Käufer den Lead hat.
  */
 const SAME_RUN_MS = 2 * 60_000;
 const HANDOVER_NOTE = /^API-Übergabe an ([\s\S]+): (geliefert|abgelehnt) \(HTTP [^)]*\)([\s\S]*)$/;
-/** „API-Call (api.beispiel.de/leads: HTTP 409)“ → „api.beispiel.de“ – die Adresse einer Lieferadresse ohne Pfad (darin könnte ein Schlüssel stehen) */
-function handOverTarget(name: string): string | null {
+/**
+ * „API-Call (api.beispiel.de/leads: HTTP 409)“ → „api.beispiel.de“ – die Adresse einer Lieferadresse ohne Pfad (darin könnte ein Schlüssel stehen).
+ * Nennt der Vermerk mehrere Adressen, zählt die mit demselben HTTP-Code wie die Antwort (v427: bis v426 standen alle da, auch die, die angenommen hatte).
+ * Nur noch für ältere Antworten ohne Namen (Lieferadresse gelöscht) – sonst kommt der Name der Lieferadresse vom Server (endpointLabel).
+ */
+function handOverTarget(name: string, status?: number | null): string | null {
   const inner = /^API-Calls? \(([\s\S]*)\)$/.exec(name.trim())?.[1];
   if (!inner) return name.trim() || null;
-  const hosts = Array.from(new Set(inner.split("; ").map((part) => part.replace(/: HTTP [\s\S]*$/, "").split(/[/?#]/)[0].trim()).filter(Boolean)));
-  return hosts.join(", ") || null;
+  const parts = inner.split("; ").map((part) => ({ host: part.replace(/: HTTP [\s\S]*$/, "").split(/[/?#]/)[0].trim(), status: /: HTTP (\d{3})/.exec(part)?.[1] ?? null })).filter((part) => part.host);
+  const same = status ? parts.filter((part) => part.status === String(status)) : [];
+  return Array.from(new Set((same.length ? same : parts).map((part) => part.host))).join(", ") || null;
 }
+/** v427: interner Vermerk ohne Nutzen im Lead-Log – die Bestellung hat den Lead nicht genommen, er ist frei (steht schon bei „Auslieferung ohne Abnehmer“) */
+const CHAIN_RELEASED = /^Kette „[\s\S]*“ erschöpft – freigegeben für weitere Ketten\/Bestellungen$/;
 type StatusRow = { id: number; occurredAt: Date; previousStatus: string | null; nextStatus: string; note: string | null };
 type DeliveryRow = { id: number; occurredAt: Date; result: string; buyerName: string; unitPrice: string };
 function mergeHandOvers(statusRows: StatusRow[], integrationRows: Array<DateStamped & IntegrationAuditEvent>, deliveries: DeliveryRow[]) {
@@ -49,8 +58,9 @@ function mergeHandOvers(statusRows: StatusRow[], integrationRows: Array<DateStam
       const gap = Math.abs(event.occurredAt.getTime() - row.occurredAt.getTime()); if (gap <= SAME_RUN_MS && gap < bestGap) { best = index; bestGap = gap; }
     });
     if (best < 0) continue;
-    hidden.add(row.id); extras.set(best, { extra: rest.split(" · ").map((part) => part.trim()).filter(Boolean), target: handOverTarget(name) });
+    hidden.add(row.id); extras.set(best, { extra: rest.split(" · ").map((part) => part.trim()).filter(Boolean), target: handOverTarget(name, integrationRows[best].responseStatus) });
   }
+  for (const row of statusRows) if (row.previousStatus === row.nextStatus && row.note && CHAIN_RELEASED.test(row.note)) hidden.add(row.id); // v427
   for (const row of statusRows) {
     if (row.previousStatus === row.nextStatus || row.nextStatus !== "zugewiesen" || !row.note?.startsWith("Auslieferung an ")) continue;
     const run = deliveries.filter((delivery) => Math.abs(delivery.occurredAt.getTime() - row.occurredAt.getTime()) <= SAME_RUN_MS);

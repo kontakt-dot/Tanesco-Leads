@@ -67,16 +67,19 @@ export type OrderProgress = {
   counted: number; share: number | null; remaining: number | null; reached: boolean;
   /** „diese Woche“, „diesen Monat“ – leer bei einmalig und unbegrenzt */
   scope: string;
-  /** Satz unter dem Balken: „38 offen“, „38 offen bis Sonntag“, „Wochenmenge erreicht – ab Montag, 07.12., wieder“ – leer bei unbegrenzt */
+  /** der ganze Satz: „38 offen“, „38 offen bis Sonntag“, „Wochenmenge erreicht – ab Montag, 07.12. wieder“ – leer bei unbegrenzt (beim Drüberfahren) */
   foot: string;
+  /** v427: was unter dem Balken passt – bei voller Wochen- oder Monatsmenge „Voll – weiter ab Montag, 07.12.“ (der ganze Satz wurde in der Spalte abgeschnitten) */
+  label: string;
 };
 /** Lieferstand einer Bestellung für die Seiten (Bestellübersicht, Kunden, Käufer im Team). `periodDelivered`: gezählte Lieferungen im laufenden Zeitraum. */
 export function orderProgress(input: { quantity: number | null | undefined; deliveredCount: number | null | undefined; quantityPeriod?: unknown; periodDelivered?: number | null }, now = new Date()): OrderProgress {
   const mode = quantityMode(input.quantity, input.quantityPeriod); const total = Math.max(0, Number(input.deliveredCount) || 0);
-  if (mode === "unbegrenzt") return { mode, amount: null, counted: total, share: null, remaining: null, reached: false, scope: "", foot: "" };
+  if (mode === "unbegrenzt") return { mode, amount: null, counted: total, share: null, remaining: null, reached: false, scope: "", foot: "", label: "" };
   const amount = Number(input.quantity); const counted = mode === "einmalig" ? total : Math.max(0, Number(input.periodDelivered) || 0);
   const share = Math.min(100, Math.round((counted / amount) * 100)); const remaining = Math.max(0, amount - counted); const reached = counted >= amount;
   const scope = mode === "woche" ? "diese Woche" : mode === "monat" ? "diesen Monat" : "";
   const foot = mode === "einmalig" ? `${count(remaining)} offen` : reached ? `${mode === "woche" ? "Wochenmenge" : "Monatsmenge"} erreicht – ${quantityResume(mode, now)} wieder` : `${count(remaining)} offen ${mode === "woche" ? "bis Sonntag" : "bis Monatsende"}`;
-  return { mode, amount, counted, share, remaining, reached, scope, foot };
+  const label = mode !== "einmalig" && reached ? `Voll – weiter ${quantityResume(mode, now)}` : foot;
+  return { mode, amount, counted, share, remaining, reached, scope, foot, label };
 }

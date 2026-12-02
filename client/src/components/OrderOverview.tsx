@@ -153,7 +153,8 @@ export function OrderOverview({ categories }: OrderOverviewProps) {
       const live = statusChoice === "aktiv" && !startsLater && !ended;
       const stateLine = <span className="order-progress-line"><b>{number(unlimited ? delivered : amountState.counted)}</b>{unlimited ? <span>geliefert</span> : <span>/ {number(amountState.amount!)} {periodic ? amountState.scope : "geliefert"}</span>}<em>{unlimited ? "Menge unbegrenzt" : `${completion} %`}</em></span>;
       const stateBar = unlimited ? <OrderPulse values={recentDaily} live={live} /> : <span className="order-bar" role="progressbar" aria-label={`${completion} % geliefert`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={completion}><i style={{ width: `${completion}%` }} /></span>;
-      const stateFoot = <span className={`order-progress-foot ${periodic && amountState.reached ? "is-paused" : ""}`}>{unlimited ? (delivered ? `Lieferung ${interval}` : `Noch keine Lieferung · ${interval}`) : periodic && amountState.reached ? amountState.foot : `${amountState.foot} · ${interval}`}</span>;
+      // v427: Ist die Wochen- oder Monatsmenge voll, steht kurz „Voll – weiter ab Montag, 07.12.“ da (der ganze Satz wurde abgeschnitten) – beim Drüberfahren der ganze Satz
+      const stateFoot = <span className={`order-progress-foot ${periodic && amountState.reached ? "is-paused" : ""}`} title={periodic ? amountState.foot : undefined}>{unlimited ? (delivered ? `Lieferung ${interval}` : `Noch keine Lieferung · ${interval}`) : periodic && amountState.reached ? amountState.label : `${amountState.foot} · ${interval}`}</span>;
       const progress = <div className={`order-progress order-card-progress ${unlimited ? "is-unlimited" : ""}`}>{stateLine}{stateBar}{stateFoot}</div>;
       if (view === "kacheln") { const short = routeShort(routes); const title = order.name || order.orderNumber;
         return <article key={order.id} className={`order-card is-${statusChoice}`}>
