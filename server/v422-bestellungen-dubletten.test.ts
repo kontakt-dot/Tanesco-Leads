@@ -60,9 +60,8 @@ describe("Version 422 – Verlauf statt Unendlich-Balken", () => {
 
   it("Seite: „Unbegrenzt“ nur einmal, kein ∞ und kein gestreifter Balken; im hellen Schema ohne rosa Fläche", () => {
     const page = read("../client/src/components/OrderOverview.tsx");
-    expect(page).not.toContain("Infinity as Unlimited"); expect(page).not.toContain("Menge unbegrenzt");
-    expect(page.match(/Unbegrenzt · \$\{interval\}/g)).toHaveLength(1);
-    expect(page).toContain("<em>{unlimited ? `${number(recent)} in 14 Tagen` : `${completion} %`}</em>");
+    expect(page).not.toContain("Infinity as Unlimited"); expect(page).not.toContain("`Menge unbegrenzt · ${interval}`");
+    // seit v423 oben rechts die Gesamtmenge („Menge unbegrenzt“) statt „… in 14 Tagen“ – siehe server/v423-menge-firmenname.test.ts
     expect(page).toContain("const stateBar = unlimited ? <OrderPulse values={recentDaily} live={live} />");
     const css = read("../client/src/bausteine.css");
     expect(css).not.toContain(".order-progress.is-unlimited .order-bar i{background:repeating-linear-gradient");

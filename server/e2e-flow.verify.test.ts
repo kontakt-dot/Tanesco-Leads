@@ -8706,4 +8706,36 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect(stats.rows.reduce((sum, item) => sum + item.rejected, 0)).toBe(2); expect(stats.rows.reduce((sum, item) => sum + item.duplicates, 0)).toBe(1);
     expect(stats.totals).toMatchObject({ rejected: 2, duplicates: 1 });
   }, 60000);
+
+  it("v423. Bestellung mit Käufer-Konto heißt wie der Käufer (Firmenname) – beim Speichern und in Station 1; bestehende Bestellungen und Stationen mit dem Personennamen bekommen beim Start den Firmennamen, frühere Auslieferungen nicht", async () => {
+    const { deliveryChains: chainsTable, deliveryStops: stopsTable, leadDeliveries: deliveriesTable, orderOperationalConfigs: configsTable } = await import("../drizzle/schema");
+    const { alignBuyerNames } = await import("./buyer-name"); const { syncOrderChains } = await import("./lead-pipeline");
+    const tenantId = S.tenantId; const stamp = Date.now().toString(36).slice(-6); const company = `Sonnenfeld ${stamp} GmbH`;
+    const member = await owner.leadops.createMember({ firstName: "Nora", lastName: `Neumann${stamp}`, company, email: `nora-${stamp}@kunde.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
+    const person = `Nora Neumann${stamp}`;
+    // (a) Speichern mit Käufer-Konto: der Name kommt vom Konto, nicht aus dem Formular
+    const first = await owner.leadops.createOrder({ name: `Firmenname ${stamp}`, buyerName: person, categoryId: S.pv.id, quantity: null, unitPrice: 20, status: "aktiv" });
+    await owner.leadops.saveOrderWorkspace({ orderId: first.orderId, name: `Firmenname ${stamp}`, buyerName: person, buyerUserId: member.userId, categoryId: S.pv.id, categoryIds: [S.pv.id], quantity: null, unitPrice: 20, supplierId: null, supplierMode: "alle", supplierIds: [], deliveryInterval: "sofort", compensateClaims: true, priority: 1, realtimeDelivery: true, startsAt: null, endsAt: null, ongoing: true, deliveryDays: ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"], deliveryArea: "landesweit", pauses: [], advancedFilters: { minAgeDays: null, maxLeadPrice: null, postcodes: null } });
+    expect((await db.select({ buyerName: orders.buyerName }).from(orders).where(eq(orders.id, first.orderId)))[0].buyerName).toBe(company);
+    const firstChains = await db.select({ id: chainsTable.id }).from(chainsTable).where(eq(chainsTable.orderId, first.orderId));
+    const firstStation = (await db.select().from(stopsTable).where(inArray(stopsTable.chainId, firstChains.map((chain) => chain.id)))).find((stop) => stop.orderStop)!;
+    expect(firstStation).toMatchObject({ buyerName: company, buyerUserId: member.userId });
+    // (b) wie bis v422: Bestellung und Station tragen den Personennamen → beim Start der Firmenname; die frühere Auslieferung behält ihren Namen
+    const old = await owner.leadops.createOrder({ name: `Altname ${stamp}`, buyerName: person, categoryId: S.pv.id, quantity: null, unitPrice: 20, status: "aktiv" });
+    await db.update(configsTable).set({ buyerUserId: member.userId }).where(eq(configsTable.orderId, old.orderId));
+    await syncOrderChains(db, tenantId, old.orderId, { mode: "background" });
+    const oldChains = await db.select({ id: chainsTable.id }).from(chainsTable).where(eq(chainsTable.orderId, old.orderId));
+    const oldStation = (await db.select().from(stopsTable).where(inArray(stopsTable.chainId, oldChains.map((chain) => chain.id)))).find((stop) => stop.orderStop)!;
+    expect(oldStation.buyerName).toBe(person);
+    await db.insert(stopsTable).values({ chainId: oldChains[0].id, buyerName: "Andere Station", buyerUserId: member.userId, position: 9, unitPrice: "10.00", active: false });
+    const anyLead = (await db.select({ id: leads.id }).from(leads).where(eq(leads.tenantId, tenantId)).limit(1))[0];
+    await db.insert(deliveriesTable).values({ tenantId, leadId: anyLead.id, chainId: oldChains[0].id, stopId: oldStation.id, orderId: old.orderId, buyerName: person, unitPrice: "20.00", result: "angenommen", occurredAt: new Date() } as never);
+    const named = await alignBuyerNames(db);
+    expect(named.orders).toBeGreaterThanOrEqual(1); expect(named.stops).toBeGreaterThanOrEqual(1);
+    expect((await db.select({ buyerName: orders.buyerName }).from(orders).where(eq(orders.id, old.orderId)))[0].buyerName).toBe(company);
+    const after = await db.select().from(stopsTable).where(inArray(stopsTable.chainId, oldChains.map((chain) => chain.id)));
+    expect(after.find((stop) => stop.id === oldStation.id)!.buyerName).toBe(company); expect(after.find((stop) => stop.buyerName === "Andere Station")).toBeTruthy();
+    expect((await db.select({ buyerName: deliveriesTable.buyerName }).from(deliveriesTable).where(eq(deliveriesTable.orderId, old.orderId)))[0].buyerName).toBe(person);
+    expect(await alignBuyerNames(db)).toEqual({ orders: 0, stops: 0 }); // nur einmal
+  }, 60000);
 });

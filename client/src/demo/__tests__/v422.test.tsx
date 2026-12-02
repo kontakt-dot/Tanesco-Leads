@@ -50,7 +50,7 @@ describe("Version 422 – unbegrenzte Bestellung und Bestellverteilung", () => {
     const card = Array.from(root.querySelectorAll<HTMLElement>(".order-card")).find((node) => node.querySelector(".order-pulse"))!;
     expect(card).toBeTruthy(); expect(card.querySelector(".order-bar")).toBeNull();
     const progress = clean(card.querySelector(".order-card-progress")!.textContent);
-    expect(progress.match(/unbegrenzt/gi)).toHaveLength(1); expect(progress).toContain("Unbegrenzt · in Echtzeit"); expect(progress).toContain("3 in 14 Tagen");
+    expect(progress.match(/unbegrenzt/gi)).toHaveLength(1); expect(progress).toContain("Menge unbegrenzt"); expect(progress).toContain("Lieferung in Echtzeit"); expect(progress).not.toContain("in 14 Tagen"); // v423: oben die Gesamtmenge
     const pulse = card.querySelector<HTMLElement>(".order-pulse")!;
     expect(pulse.getAttribute("role")).toBe("img"); expect(pulse.getAttribute("aria-label")).toMatch(/^Letzte 14 Tage: 3 Leads/);
     expect(pulse.className).toContain("is-live"); expect(pulse.querySelector("svg .order-pulse-line")).toBeTruthy();

@@ -53,7 +53,7 @@ describe("Version 391", () => {
 
   it("Die Bestellübersicht nennt „in Echtzeit“ statt eines Lieferintervalls", async () => {
     const root = await open("page=Bestellungen&overview=1"); await until(() => root.querySelectorAll(".order-progress-foot").length > 0);
-    const feet = texts(root, ".order-progress-foot"); expect(feet.length).toBeGreaterThan(0); for (const foot of feet) expect(foot).toMatch(/ · in Echtzeit$/);
+    const feet = texts(root, ".order-progress-foot"); expect(feet.length).toBeGreaterThan(0); for (const foot of feet) expect(foot).toMatch(/( · in Echtzeit|^Lieferung in Echtzeit)$/); // v423: ohne Mengengrenze „Lieferung in Echtzeit“
     expect(feet.join(" ")).not.toMatch(/täglich|wöchentlich|monatlich/);
   }, 40_000);
 
