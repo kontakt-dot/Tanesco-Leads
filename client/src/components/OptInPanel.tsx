@@ -2,7 +2,7 @@ import { Button } from "@/components/ui/button";
 import { trpc } from "@/lib/trpc";
 import { confirmAction } from "@/lib/confirm";
 import { CHECK_KEYS, CHECK_LABEL, OPT_IN_KIND_LABEL, OPT_IN_STATUS_LABEL, type OptInChecks, type OptInKind, type OptInStatus } from "../../../shared/opt-in";
-import { Ban, Download, FileCheck2, MessageSquareText, Mic, Smartphone, FileText } from "lucide-react";
+import { Ban, Download, FileCheck2, Mic, Smartphone, FileText } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -54,7 +54,7 @@ export default function OptInPanel({ publicId, onChanged, compact = false }: { p
         {!compact && row.usages.length > 0 && <p className="opt-in-usages">Verwendet: {row.usages.slice(-3).map((usage) => `${day(usage.at)}${usage.buyerName ? ` an ${usage.buyerName}` : ""}`).join(" · ")}{row.usages.length > 3 ? ` · +${row.usages.length - 3}` : ""} · Aufbewahrung bis {day(row.retainUntil)}</p>}
         {!compact && <div className="opt-in-actions">
           <button type="button" className="cj-btn" onClick={() => void downloadPdf(row.id)}><Download className="h-3.5 w-3.5" /> Nachweis (PDF)</button>
-          {row.proofUrl && <button type="button" className="cj-btn" title="Link zum Nachweis für den Käufer kopieren" onClick={async () => { try { await navigator.clipboard.writeText(row.proofUrl!); toast.success("Nachweis-Link kopiert."); } catch { toast.error("Kopieren nicht möglich – Link: " + row.proofUrl); } }}><MessageSquareText className="h-3.5 w-3.5" /> Link für Käufer</button>}
+          {/* v424: kein „Link für Käufer“ mehr – Opt-in-Angaben gehen wie Gespräche nie an Käufer; intern gibt es den Nachweis über „Nachweis (PDF)“ */}
           {row.status !== "widerrufen" && row.status !== "abgelehnt" && <button type="button" className="cj-btn is-danger" disabled={revoke.isPending} onClick={async () => { if (await confirmAction(`Opt-in ${row.number} als widerrufen erfassen? Der Kontakt kommt auf die Sperrliste und wird nicht mehr angerufen.`, { danger: true, confirmLabel: "Widerruf erfassen" })) revoke.mutate({ optInId: row.id, note: "Vom Kunden widerrufen" }); }}><Ban className="h-3.5 w-3.5" /> Widerruf erfassen</button>}
         </div>}
       </li>; })}

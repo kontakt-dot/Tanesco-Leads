@@ -189,7 +189,13 @@ export async function handOverToBuyerEndpoints(db: Db, input: { tenantId: number
   }
   const failed = results.find((result) => !result.ok);
   const partnerReference = results.find((result) => result.partnerReference)?.partnerReference ?? null;
-  if (partnerReference) { const meta = input.lead.metadata && typeof input.lead.metadata === "object" && !Array.isArray(input.lead.metadata) ? (input.lead.metadata as Record<string, unknown>) : {}; await db.update(leads).set({ metadata: { ...meta, partnerReference, partnerReferenceAt: new Date().toISOString() } }).where(eq(leads.id, input.lead.id)); }
+  if (partnerReference) {
+    // v424: Die Nummer des Käufers kommt zu den gespeicherten Angaben des Leads – nicht zur Übergabe-Kopie. Die trägt die Opt-in-Angaben für den Käufer
+    // (Nummer, Art, Status, Link zum Nachweis) nur für den Versand; bis v423 standen sie danach als Fachfelder beim Lead.
+    const stored = (await db.select({ metadata: leads.metadata }).from(leads).where(eq(leads.id, input.lead.id)).limit(1))[0]?.metadata;
+    const meta = stored && typeof stored === "object" && !Array.isArray(stored) ? (stored as Record<string, unknown>) : {};
+    await db.update(leads).set({ metadata: { ...meta, partnerReference, partnerReferenceAt: new Date().toISOString() } }).where(eq(leads.id, input.lead.id));
+  }
   let matchedRule: BuyerHandOver["matchedRule"] = null;
   if (failed && loaded.mappingEnabled && loaded.rules.length) {
     const rule = evaluateResponseRules(loaded.rules, failed);

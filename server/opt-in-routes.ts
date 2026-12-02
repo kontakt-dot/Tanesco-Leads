@@ -1,9 +1,10 @@
 /**
  * Öffentliche Seiten für Opt-ins: /opt-in/:token (Bestätigung per SMS-Link, mit Ja/Nein), POST /api/opt-in/:token/confirm und /decline,
- * GET /api/opt-in/nachweis/:token.pdf (Einwilligungsnachweis für den Käufer – der Link ist das Geheimnis).
+ * GET /api/opt-in/nachweis/:token.pdf (Einwilligungsnachweis als PDF – seit v424 nur für angemeldete Teammitglieder, nie für Käufer).
  */
 import type { Express, Request, Response } from "express";
-import { getDb } from "./db";
+import { authenticateRequest } from "./_core/auth";
+import { ensureTenantForUser, getDb } from "./db";
 import * as optIn from "./opt-in";
 
 const clientIp = (req: Request) => { const forwarded = String(req.headers["x-forwarded-for"] ?? "").split(",")[0]?.trim(); return (forwarded || req.socket?.remoteAddress || req.ip || "").replace(/^::ffff:/, "").slice(0, 64) || null; };
@@ -37,9 +38,14 @@ export function registerOptInRoutes(app: Express) {
     catch (error) { return res.status(400).json({ error: error instanceof Error ? error.message : "Fehler" }); }
   });
   app.get("/api/opt-in/nachweis/:token.pdf", async (req: Request, res: Response) => {
+    // v424 (Wunsch vom 02.12.: „Die Opt-in-Infos dürfen wie die Gespräche niemals an Kunden gehen“): Der Link ist nicht mehr für Käufer gedacht.
+    // Er öffnet nur für angemeldete Teammitglieder des eigenen Mandanten – nie für Käufer- oder Lieferanten-Zugänge und nie ohne Anmeldung.
+    let tenantId = 0;
+    try { const user = await authenticateRequest(req); const context = await ensureTenantForUser(user.id); if (!context || context.membership.partnerType === "käufer" || context.membership.partnerType === "lieferant") return res.status(403).send("Kein Zugriff."); tenantId = context.tenant.id; }
+    catch { return res.status(403).send("Bitte anmelden."); }
     const db = await getDb(); if (!db) return res.status(503).send("Gerade nicht erreichbar.");
     try {
-      const proof = await optIn.optInProof(db, { proofToken: String(req.params.token) }); if (!proof) return res.status(404).send("Nicht gefunden.");
+      const proof = await optIn.optInProof(db, { proofToken: String(req.params.token), tenantId }); if (!proof) return res.status(404).send("Nicht gefunden.");
       res.set({ "content-type": "application/pdf", "content-disposition": `inline; filename="${proof.fileName.replace(/"/g, "")}"`, "cache-control": "no-store", "x-robots-tag": "noindex" }); return res.send(Buffer.from(proof.buffer));
     } catch (error) { console.error("[Opt-in] Nachweis:", error instanceof Error ? error.message : error); return res.status(500).send("Nachweis konnte nicht erstellt werden."); }
   });

@@ -1032,7 +1032,10 @@ describe("Gespräche – der Dialer schickt den ganzen Kontakt mit", () => {
     expect(stageFacts["Ergebnis im Dialer"]).toBe("Angebot gewünscht");
     // Agent und Leadsparte hat der Dialer genannt: der Agent gilt (ohne Nachprüfung aus dem Gespräch), die Leadsparte bestimmt die Kategorie
     expect(call.agentSource).toBe("dialer"); expect(stageFacts.Agent).toMatch(/^.+ \(laut Dialer\) ändern$/); expect(stageFacts["Lead-Kategorie"]).toContain("Photovoltaik");
-    expect(Array.from(root.querySelectorAll<HTMLElement>(".gq-call-facts > div")).find((node) => node.querySelector("dt")?.textContent === "Lead-Kategorie")!.querySelector("dd")!.title).toBe("Leadsparte laut Dialer: PV");
+    // seit v424 steht die Herkunft dahinter („laut Dialer“); hat der Lead eine andere Kategorie, steht die des Gesprächs klein darunter – mit derselben Erklärung
+    const categoryFact = Array.from(root.querySelectorAll<HTMLElement>(".gq-call-facts > div")).find((node) => node.querySelector("dt")?.textContent === "Lead-Kategorie")!.querySelector<HTMLElement>("dd")!;
+    expect(categoryFact.textContent).toContain("Photovoltaik (laut Dialer)");
+    expect([categoryFact, ...Array.from(categoryFact.querySelectorAll<HTMLElement>("small"))].some((node) => node.title === "Der Dialer nennt die Leadsparte „PV“ – daraus wird die Kategorie.")).toBe(true);
     // ein Gespräch ohne Kontakt-Daten hat den Bereich nicht
     const other = getStore().tables.callRecords.find((item: any) => !item.payload && item.status === "bewertet")!; expect(other).toBeTruthy(); cleanup();
     window.history.replaceState(null, "", `/?page=Gespräche&callId=${other.id}`); const second = mount(); await settle(700);

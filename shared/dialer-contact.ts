@@ -196,6 +196,21 @@ export function dialerInfo(payload: unknown, mapping: Partial<Record<string, str
 }
 export type DialerInfo = NonNullable<ReturnType<typeof dialerInfo>>;
 
+/**
+ * v424 (Frage vom 02.12.: „Wie kommt die Lead-Kategorie zustande?“): Woher die Kategorie eines Gesprächs kommt – „dialer“: Der Dialer nennt die
+ * Leadsparte (Feld „category“), „dialer-felder“: aus seinen ausgefüllten Feldern (pv_…, wp_…), „gespraech“: Der Dialer nennt keine (passende) –
+ * dann hat die Software sie aus dem Gespräch erkannt (KI, sonst Stichwörter). `null`: Das Gespräch hat (noch) keine Kategorie.
+ */
+export type CallCategorySource = "dialer" | "dialer-felder" | "gespraech";
+export function callCategorySource<T extends { id: number; name: string; shortcode?: string | null }>(payload: unknown, mapping: Partial<Record<string, string>>, categories: T[], callCategoryId: number | null | undefined): CallCategorySource | null {
+  if (!callCategoryId) return null;
+  const contact = extractDialerContact(payload, mapping); const named = contact.category ? matchDialerCategory(categories, contact.category) : null;
+  if (named && named.id === callCategoryId) return contact.found.includes("category (aus den Feldnamen)") ? "dialer-felder" : "dialer";
+  return "gespraech";
+}
+/** Kurzer Zusatz hinter der Kategorie im Gespräch – wie „(laut Dialer)“ beim Agenten. */
+export const CALL_CATEGORY_SOURCE_LABEL: Record<CallCategorySource, string> = { dialer: "laut Dialer", "dialer-felder": "aus den Feldern des Dialers", gespraech: "aus dem Gespräch erkannt" };
+
 /** Welche Produkte nennt eine Leadsparte? „PV“, „Photovoltaik“, „Solar“ → PV; „WP“, „Wärmepumpe“ → WP; „PV+WP“, „beides“ → beide. */
 export function categoryProducts(value: string | null | undefined): { pv: boolean; wp: boolean } {
   const text = ` ${String(value ?? "").toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss").replace(/[^a-z0-9]+/g, " ").trim()} `;

@@ -185,7 +185,7 @@ describe("Version 377", () => {
     expect(root.querySelector(".gq-lead-line .gq-lead-id")!.textContent).toBe(lead.publicId);
     await click(root.querySelector(".gq-lead-line .gq-link"), 1500);
     const address = new URLSearchParams(window.location.search); expect(address.get("page")).toBe("Leads"); expect(address.get("lead")).toBe(lead.publicId); expect(address.get("leadId")).toBeNull();
-    await until(() => Boolean(button(root, "Zurück zu den Leads"))); expect(button(root, "Zurück zu den Leads")).toBeTruthy(); // die Lead-Seite, nicht die Liste
+    await until(() => Boolean(button(root, "Zurück zum Gespräch"))); expect(button(root, "Zurück zum Gespräch")).toBeTruthy(); // die Lead-Seite, nicht die Liste (seit v424 führt „Zurück“ zum Gespräch)
     expect(root.querySelector(".flux-sidebar nav .nav-item.active span")!.textContent).toBe("Leads"); expect(root.querySelector(".lt-tabrow")).toBeNull();
     expect(root.querySelector("h1")!.textContent).toContain(String(lead.lastName ?? lead.firstName ?? lead.publicId));
   }, 40_000);

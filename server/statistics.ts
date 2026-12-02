@@ -211,6 +211,7 @@ export type OrderDistributionEvent = {
   result: string; unitPrice: string | number | null; occurredAt: Date; claimId?: number | null; claimStatus?: string | null; claimCreatedAt?: Date | null;
   /** v422: Grund der Lieferung („Dublette bei …“ bei direkt gesendeten Leads) */ skipReason?: string | null;
   /** v422: bei welchem Käufer der Lead als Dublette vermerkt ist (metadata.partnerDuplicate) */ duplicateBuyer?: string | null;
+  /** v424: Käufer laut Bestellung (seit v423 der Firmenname) – die Zeile der Bestellung nennt ihn, auch wenn ältere Lieferungen den Namen der Person tragen */ orderBuyerName?: string | null;
 };
 /**
  * v422 (Wunsch vom 01.12.: „Splitte das mit PrePing abgelehnt – Dubletten direkt anzeigen und Abgelehnt dann die restlichen Gründe“):
@@ -241,9 +242,10 @@ export function computeOrderDistribution(events: OrderDistributionEvent[], optio
   const inScope = (event: OrderDistributionEvent) => (options.categoryIds?.length ? event.categoryId !== null && options.categoryIds.includes(event.categoryId) : !options.categoryId || event.categoryId === options.categoryId) && (!options.orderId || event.orderId === options.orderId);
   const grouped = new Map<string, OrderDistributionRow & { claimIds: Set<number> }>();
   const rowOf = (event: OrderDistributionEvent) => {
-    const key = `${event.orderId ?? "none"}|${event.buyerName}|${event.supplierName ?? "Ohne Lieferant"}|${event.chainName ?? ""}|${event.categoryId ?? "x"}`;
+    const buyerName = event.orderId && event.orderBuyerName?.trim() && event.orderBuyerName.trim() !== "Noch nicht gewählt" ? event.orderBuyerName.trim() : event.buyerName;
+    const key = `${event.orderId ?? "none"}|${buyerName}|${event.supplierName ?? "Ohne Lieferant"}|${event.chainName ?? ""}|${event.categoryId ?? "x"}`;
     let row = grouped.get(key);
-    if (!row) { row = { orderId: event.orderId, orderNumber: event.orderNumber ?? "Ohne Bestellung", orderName: event.orderName ?? "Nicht zugeordnet", buyerName: event.buyerName, supplierName: event.supplierName ?? "Ohne Lieferant", categoryId: event.categoryId ?? null, categoryName: event.categoryName ?? "Ohne Sparte", categoryColor: event.categoryColor ?? null, chainName: event.chainName ?? null, hasChain: Boolean(event.chainName), pushed: 0, rejected: 0, duplicates: 0, accepted: 0, claims: 0, claimsOlder: 0, cancelled: 0, remaining: 0, revenue: 0, delivered: 0, open: 0, claimIds: new Set() }; grouped.set(key, row); }
+    if (!row) { row = { orderId: event.orderId, orderNumber: event.orderNumber ?? "Ohne Bestellung", orderName: event.orderName ?? "Nicht zugeordnet", buyerName, supplierName: event.supplierName ?? "Ohne Lieferant", categoryId: event.categoryId ?? null, categoryName: event.categoryName ?? "Ohne Sparte", categoryColor: event.categoryColor ?? null, chainName: event.chainName ?? null, hasChain: Boolean(event.chainName), pushed: 0, rejected: 0, duplicates: 0, accepted: 0, claims: 0, claimsOlder: 0, cancelled: 0, remaining: 0, revenue: 0, delivered: 0, open: 0, claimIds: new Set() }; grouped.set(key, row); }
     return row;
   };
   for (const raw of events) {

@@ -2,7 +2,7 @@
  * Reine Template-, Filter- und Mapping-Logik der ausgehenden API-Calls – ohne Node-/Datenbankabhängigkeiten,
  * damit Server und Browser-Demo dieselben Regeln nutzen.
  */
-import { isConversationKey, leadSalutation, outboundMeta, realText } from "../shared/lead-fields";
+import { isConversationKey, isOptInKey, isOptInValue, leadSalutation, outboundMeta, realText } from "../shared/lead-fields";
 import { isWattfoxTemplate, wattfoxLeadId, wattfoxOrigin, wattfoxPayload, wattfoxTemplateOptions } from "../shared/wattfox";
 import { internationalPhone, nationalPhone, repairedPhone } from "../shared/phone";
 import { normalizePostcode } from "../shared/postcode";
@@ -25,11 +25,13 @@ export const PLACEHOLDERS = ["lead_id", "lead_number", "salutation", "first_name
 const WITHHELD = Symbol("zurückgehalten");
 /** Kategorie des Leads bei der Übergabe; `conversationKeys`: Felder der Kategorie mit Gesprächs-Namen – sie gehen nie mit (v398). */
 export type TemplateCategory = { name: string; shortcode: string; conversationKeys?: readonly string[] };
+/** v424: Zusätzliche Werte der Übergabe ohne Opt-in-Angaben (Name oder Link) – die gehen nie an einen Käufer, auch nicht über eigene Platzhalter. */
+const withoutOptIn = (extra: Record<string, unknown>) => Object.fromEntries(Object.entries(extra).filter(([key, value]) => !isOptInKey(key) && !isOptInValue(value)));
 export function leadTemplateValues(lead: TemplateLead, category?: TemplateCategory | null, extra: Record<string, unknown> = {}) {
   const custom = outboundMeta(lead.metadata, category?.conversationKeys ?? []); // ohne die Merker der Software (z. B. „API-Fehler abgehakt am …“) und ohne Gesprächsdaten (v398)
   const street = String(custom.street ?? custom.strasse ?? "");
   const match = /^(.*?)[\s,]*(\d+[a-zA-Z]?(?:[-/]\d+[a-zA-Z]?)?)\s*$/.exec(street);
-  const values: Record<string, unknown> = { lead_id: lead.publicId, lead_number: lead.id, salutation: leadSalutation(custom) ?? realText(custom.salutation, 20) ?? realText(custom.anrede, 20) ?? "", /* v386: erkannte Anrede aus „salutation“ ODER „anrede“ – ein leerer Wert im ersten Feld verdeckt die echte Anrede nicht mehr */ first_name: lead.firstName ?? "", last_name: lead.lastName ?? "", email: lead.email ?? "", phone: repairedPhone(lead.phone, lead.country) /* v390: nie „49…“ ohne Plus – kaputte Formen werden „+49…“ */, phone_e164: internationalPhone(lead.phone, lead.country) ?? "", phone_national: nationalPhone(lead.phone, lead.country) ?? "", street, street_name: match ? match[1].trim() : street, house_number: match ? match[2] : "", postal_code: normalizePostcode(lead.postcode, lead.country) ?? "", city: lead.city ?? "", country_code: lead.country ?? "DE", lead_type: category?.name ?? "", lead_type_shortcode: category?.shortcode ?? "", date: new Date(lead.createdAt).toISOString(), ...extra };
+  const values: Record<string, unknown> = { lead_id: lead.publicId, lead_number: lead.id, salutation: leadSalutation(custom) ?? realText(custom.salutation, 20) ?? realText(custom.anrede, 20) ?? "", /* v386: erkannte Anrede aus „salutation“ ODER „anrede“ – ein leerer Wert im ersten Feld verdeckt die echte Anrede nicht mehr */ first_name: lead.firstName ?? "", last_name: lead.lastName ?? "", email: lead.email ?? "", phone: repairedPhone(lead.phone, lead.country) /* v390: nie „49…“ ohne Plus – kaputte Formen werden „+49…“ */, phone_e164: internationalPhone(lead.phone, lead.country) ?? "", phone_national: nationalPhone(lead.phone, lead.country) ?? "", street, street_name: match ? match[1].trim() : street, house_number: match ? match[2] : "", postal_code: normalizePostcode(lead.postcode, lead.country) ?? "", city: lead.city ?? "", country_code: lead.country ?? "DE", lead_type: category?.name ?? "", lead_type_shortcode: category?.shortcode ?? "", date: new Date(lead.createdAt).toISOString(), ...withoutOptIn(extra) };
   for (const [key, value] of Object.entries(custom)) values[`custom_data.${key}`] = value;
   const raw = lead.metadata && typeof lead.metadata === "object" && !Array.isArray(lead.metadata) ? Object.keys(lead.metadata as Record<string, unknown>) : [];
   Object.defineProperty(values, WITHHELD, { value: new Set(raw.filter((key) => !(key in custom)).map((key) => `custom_data.${key}`)), enumerable: false });
@@ -49,7 +51,7 @@ export function leadFilterValues(lead: TemplateLead, category?: TemplateCategory
 }
 
 /** Platzhalter für ein Gesprächsfeld („{{custom_data.recording}}“, „{{custom_data.callScore}}“) – wird immer leer eingesetzt (v398). */
-const isConversationPlaceholder = (key: string) => isConversationKey(key.startsWith("custom_data.") ? key.slice("custom_data.".length) : key);
+const isConversationPlaceholder = (key: string) => { const name = key.startsWith("custom_data.") ? key.slice("custom_data.".length) : key; return isConversationKey(name) || isOptInKey(name); }; // v424: Opt-in-Platzhalter ({{opt_in_number}}) bleiben ebenso leer
 
 const jsonEscape = (value: unknown) => JSON.stringify(value === undefined || value === null ? "" : typeof value === "object" ? JSON.stringify(value) : String(value)).slice(1, -1);
 

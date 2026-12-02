@@ -21,7 +21,9 @@ describe("Lead-Pipeline im Chat-Build", () => {
     await call("leadops.saveOrderWorkspace", { orderId: order.orderId, name: "Pipeline-Test", buyerName: "Pipeline Käufer", buyerUserId: buyer.userId, categoryId: cat.id, categoryIds: [cat.id], quantity: 5, unitPrice: 50, supplierId: supplier.id, supplierMode: "ein", supplierIds: [supplier.id], deliveryInterval: "sofort", compensateClaims: false, priority: 1, realtimeDelivery: true, startsAt: null, endsAt: null, ongoing: true, deliveryDays: ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"], deliveryArea: "landesweit", pauses: [], advancedFilters: { minAgeDays: null, maxLeadPrice: null, postcodes: null } });
     // seit v376: Mit dem Speichern der Bestellung steht ihre Lieferkette – Station 1 ist die Bestellung (Käufer und Preis von dort)
     const chain = (await call("leadops.listDeliveryChains")).find((c: any) => c.orderId === order.orderId);
-    expect(chain.status).toBe("aktiv"); expect(chain.stops).toHaveLength(1); expect(chain.stops[0]).toMatchObject({ buyerName: "Pipeline Käufer", position: 1 });
+    // seit v423 heißt die Bestellung (und Station 1) wie das Käufer-Konto – mit Firmenname dieser, sonst der Name aus dem Formular
+    const buyerLabel = String((getStore().tables.orders.find((row: any) => row.id === order.orderId) as any).buyerName); expect(buyerLabel).toBe(buyer.company?.trim() && buyer.partnerType === "käufer" ? buyer.company.trim() : "Pipeline Käufer");
+    expect(chain.status).toBe("aktiv"); expect(chain.stops).toHaveLength(1); expect(chain.stops[0]).toMatchObject({ buyerName: buyerLabel, position: 1 });
     await call("leadops.updateDeliveryChain", { id: chain.id, name: "Pipeline-Kette" });
     await expect(call("leadops.addDeliveryStop", { chainId: chain.id, buyerName: "Pipeline Käufer", position: 1, unitPrice: 50 })).rejects.toThrow("Diese Position ist in der Lieferkette bereits belegt.");
     await call("leadops.createAutomationRule", { name: "Pipeline-Regel", triggerType: "lead_erstellt", sourceCategoryId: cat.id, targetCategoryId: cat.id, conditions: [{ field: "city", operator: "gleich", value: "Kiel" }], actionType: "lead_bestellung_zuordnen", actionConfig: { orderId: order.orderId }, status: "aktiv" });
@@ -32,10 +34,10 @@ describe("Lead-Pipeline im Chat-Build", () => {
     const lead = getStore().tables.leads.find((row) => row.publicId === imported.publicId)!;
     expect(lead.status).toBe("zugewiesen");
     const delivery = getStore().tables.leadDeliveries.find((row) => row.leadId === lead.id)!;
-    expect(delivery).toMatchObject({ orderId: order.orderId, buyerName: "Pipeline Käufer", result: "angenommen" });
+    expect(delivery).toMatchObject({ orderId: order.orderId, buyerName: buyerLabel, result: "angenommen" });
     expect(getStore().tables.integrationEvents.length).toBe(before + 1);
     const log = (await call("leadops.listAutomationExecutionLogs")).find((l: any) => l.ruleName === "Pipeline-Regel");
-    expect(log.summary).toContain("ausgeliefert an Pipeline Käufer (API");
+    expect(log.summary).toContain(`ausgeliefert an ${buyerLabel} (API`);
 
     // Lead ohne passende Stadt: Regel greift nicht, Lead bleibt neu; manuelle Auslieferung nennt die Lieferantensperre
     const other = await call("leadops.importLead", { categoryId: cat.id, firstName: "Olaf", lastName: "Ohne", city: "Bonn" });

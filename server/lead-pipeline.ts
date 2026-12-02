@@ -14,7 +14,7 @@ import { automationExecutionLogs, automationRules, claimEvents, claims, delivery
 import { callQaCampaigns, callRecords } from "../drizzle/schema";
 import { campaignDeliverySkip, leadCampaignCall, type LeadCampaignRules } from "../shared/dialer-campaign";
 import { GERMAN_STATES } from "../shared/german-states";
-import { NO_BUYER_REASON, deliversForOrder, orderChainName, orderGate, orderHasBuyer, planHasWork, planOrderChains } from "../shared/order-chain";
+import { NO_BUYER_REASON, deliversForOrder, orderBuyersFor, orderChainName, orderGate, orderHasBuyer, planHasWork, planOrderChains, viaOrderReason } from "../shared/order-chain";
 import type { getDb } from "./db";
 import { decryptIntegrationSecret } from "./integration-secrets";
 import { dispatchLeadExport, type ExportableLead, type IntegrationExportConfig } from "./lead-integration-export";
@@ -92,7 +92,7 @@ export type DeliveryAttempt = { chainId: number; chainName: string; stopId: numb
 export type DeliveryResult = { chainId: number; stopId: number; buyerName: string; unitPrice: string; orderId: number | null; result: "angeboten" | "angenommen" | "abgelehnt"; export: { integrationId: number; integrationName: string; eventType: "geliefert" | "abgelehnt"; responseStatus: number | undefined } | null; attempts: DeliveryAttempt[]; claimId?: number };
 
 type StopRow = typeof deliveryStops.$inferSelect;
-type Candidate = { chain: typeof deliveryChains.$inferSelect; stops: StopRow[]; config: OrderConfigRow | undefined; order: typeof orders.$inferSelect | undefined; eligibility: { eligible: boolean; reason?: string }; /** Station 1 der Bestellung (null: keine Bestell-Kette oder ältere Kette ohne) */ stationId: number | null; /** warum Station 1 den Lead gerade nicht nimmt – die übrigen Stationen bekommen ihn */ stationSkip: string | null };
+type Candidate = { chain: typeof deliveryChains.$inferSelect; stops: StopRow[]; config: OrderConfigRow | undefined; order: typeof orders.$inferSelect | undefined; eligibility: { eligible: boolean; reason?: string; /** v424: Kette ohne Bestellung, ihre Käufer bekommen die Leads über ihre Bestellung */ viaOrder?: boolean }; /** Station 1 der Bestellung (null: keine Bestell-Kette oder ältere Kette ohne) */ stationId: number | null; /** warum Station 1 den Lead gerade nicht nimmt – die übrigen Stationen bekommen ihn */ stationSkip: string | null };
 const numberList = (value: unknown) => Array.isArray(value) ? (value as unknown[]).map(Number).filter((id) => Number.isInteger(id) && id > 0) : [];
 const stringList = (value: unknown) => Array.isArray(value) ? (value as unknown[]).map(String).map((item) => item.trim()).filter(Boolean) : [];
 
@@ -378,23 +378,27 @@ async function deliverLeadCore(db: Db, input: DeliverLeadInput): Promise<Deliver
   const conflictBuyerIds = new Set<number>();
   if (duplicates.buyerNames.size) { const stopRows = await db.select({ buyerName: deliveryStops.buyerName, buyerUserId: deliveryStops.buyerUserId }).from(deliveryStops).innerJoin(deliveryChains, eq(deliveryChains.id, deliveryStops.chainId)).where(eq(deliveryChains.tenantId, tenantId)); for (const row of stopRows) if (row.buyerUserId && duplicates.buyerNames.has(row.buyerName.toLowerCase())) conflictBuyerIds.add(row.buyerUserId); for (const config of configs) if (config.buyerUserId && duplicates.orderIds.has(config.orderId)) conflictBuyerIds.add(config.buyerUserId); }
   const stopBuyerIds = new Set<number>();
+  // v424: Käufer mit eigener Bestellung für diese Sparte bekommen deren Leads nur über die Bestellung – nie über eine Kette ohne Bestellung (shared/order-chain.ts)
+  const orderBuyers = orderBuyersFor(await db.select({ categoryId: orders.categoryId, categoryIds: orderOperationalConfigs.categoryIds, buyerUserId: orderOperationalConfigs.buyerUserId, buyerName: orders.buyerName, company: users.company }).from(orders).leftJoin(orderOperationalConfigs, eq(orderOperationalConfigs.orderId, orders.id)).leftJoin(users, eq(users.id, orderOperationalConfigs.buyerUserId)).where(eq(orders.tenantId, tenantId)), lead.categoryId);
   const loaded = await Promise.all(chains.map(async (chain) => {
     const allStops = await db.select().from(deliveryStops).where(eq(deliveryStops.chainId, chain.id)).orderBy(deliveryStops.position);
-    const stops = allStops.filter((stop) => stop.active);
+    const activeStops = allStops.filter((stop) => stop.active);
+    const viaOrder = chain.orderId ? [] : activeStops.filter((stop) => orderBuyers.has(stop));
+    const stops = viaOrder.length ? activeStops.filter((stop) => !orderBuyers.has(stop)) : activeStops;
     for (const stop of stops) if (stop.buyerUserId) stopBuyerIds.add(stop.buyerUserId);
     // Station 1 der Bestellung (v376) – auch wenn sie ausgeschaltet ist: Dann liefert keine der übrigen Stationen „für die Bestellung“
     const stationId = chain.orderId ? allStops.find((stop) => stop.orderStop)?.id ?? null : null;
-    return { chain, stops, stationId, config: chain.orderId ? configs.find((row) => row.orderId === chain.orderId) : undefined, order: chain.orderId ? orderRows.find((row) => row.id === chain.orderId) : undefined };
+    return { chain, stops, viaOrder, stationId, config: chain.orderId ? configs.find((row) => row.orderId === chain.orderId) : undefined, order: chain.orderId ? orderRows.find((row) => row.id === chain.orderId) : undefined };
   }));
   const memberBlocks = await buyerMemberBlocks(db, tenantId, [...configs, ...Array.from(stopBuyerIds).map((buyerUserId) => ({ buyerUserId } as OrderConfigRow))], lead.categoryId);
-  const candidates: Candidate[] = loaded.map(({ chain, stops, stationId, config, order }) => {
+  const candidates: Candidate[] = loaded.map(({ chain, stops, viaOrder, stationId, config, order }) => {
     let eligibility: Candidate["eligibility"]; let stationSkip: string | null = null;
     const supplierIds = numberList(chain.supplierIds);
     // Was die Bestellung selbst betrifft (ausgeschaltet, noch nicht gestartet, beendet, Menge erreicht, Lieferant nicht zugelassen) – und was nur ihren Käufer
     const blocks = orderBlocks(config, lead, chain.orderId ? deliveredCount.get(chain.orderId) ?? 0 : 0, now);
     /** Käufer-Konto einer Station: ihr eigenes – das der Bestellung nur bei Station 1 (bis v375 bei jeder Station ohne Konto: Eine weitere Station „nur mit Namen“ wäre so über das Konto des Bestell-Käufers geliefert worden) */
     const buyerOf = (stop: StopRow) => stop.buyerUserId ?? (deliversForOrder(stop.id, stationId) ? config?.buyerUserId ?? null : null);
-    if (!stops.length) eligibility = { eligible: false, reason: "Lieferkette hat keinen aktiven Stop" };
+    if (!stops.length) eligibility = viaOrder.length ? { eligible: false, reason: viaOrderReason(viaOrder.map((stop) => stop.buyerName)), viaOrder: true } : { eligible: false, reason: "Lieferkette hat keinen aktiven Stop" };
     else if (order && !["offen", "aktiv"].includes(order.status)) eligibility = { eligible: false, reason: `Bestellung ${order.orderNumber} ist ${order.status}` };
     else if (order && !orderHasBuyer(order, config)) eligibility = { eligible: false, reason: NO_BUYER_REASON }; // „Bestellung anlegen“ ohne gewählten Käufer: nahm bis v375 Leads als „angeboten an Noch nicht gewählt“ an
     else if (blocks.chain) eligibility = { eligible: false, reason: blocks.chain }; // zuerst die Bestellung: Dort wird es auch geändert (die Lieferanten der Kette kommen von ihr)
@@ -419,7 +423,8 @@ async function deliverLeadCore(db: Db, input: DeliverLeadInput): Promise<Deliver
   let pool = candidates.filter((item) => item.eligibility.eligible);
   if (preferChainId) {
     const preferred = candidates.filter((item) => item.chain.id === preferChainId);
-    if (preferred.length && !preferred[0].eligibility.eligible && !input.passedOn) throw new Error(`Die zugeordnete Lieferkette kann den Lead gerade nicht annehmen (${explain(preferred)}).`);
+    // v424: Eine (alte) Kette ohne Bestellung, deren Käufer eine Bestellung hat, gibt den Lead an die Bestellung ab – statt den Lead aufzuhalten
+    if (preferred.length && !preferred[0].eligibility.eligible && !input.passedOn && !preferred[0].eligibility.viaOrder) throw new Error(`Die zugeordnete Lieferkette kann den Lead gerade nicht annehmen (${explain(preferred)}).`);
     if (preferred.length && preferred[0].eligibility.eligible) pool = preferred; // beim Weitergeben nach Reklamation: Kette nicht mehr zuständig → alle passenden Ketten
   } else if (preferOrderId) {
     const preferred = candidates.filter((item) => item.chain.orderId === preferOrderId);
@@ -474,11 +479,10 @@ async function deliverLeadCore(db: Db, input: DeliverLeadInput): Promise<Deliver
 
       // Übergabe: API-Calls des Käufer-Kontos des Stops (Benutzer → Integration), sonst dessen Partnerintegration, sonst „angeboten“ (manuell)
       let integration: IntegrationRow | undefined; let outcome: ExportOutcome | undefined; let handOverName = ""; let matchedRule: Awaited<ReturnType<typeof handOverToBuyerEndpoints>>["matchedRule"] = null;
-      // Opt-in-Angaben für den Käufer (flache Felder für die Feldzuordnung: opt_in_number, opt_in_status, opt_in_kind, opt_in_given_at, opt_in_proof_url)
-      const optInFields = await (async () => { try { const { optInSummaryFor } = await import("./opt-in"); const summary = await optInSummaryFor(db, tenantId, lead.id, process.env.APP_URL ?? null, { buyerUserId, buyerName: stop.buyerName }); return summary ? { optInNumber: summary.number, optInStatus: summary.status, optInKind: summary.kind, optInBuyer: summary.buyerName, optInGivenAt: summary.givenAt ? new Date(summary.givenAt).toISOString() : null, optInProofUrl: summary.proofUrl } : {}; } catch { return {}; } })();
-      const currentLeadWithOptIn = { ...currentLead, metadata: { ...metadataOf(currentLead), ...optInFields } } as typeof currentLead;
+      // v424 (Wunsch vom 02.12.: „Die Opt-in-Infos dürfen wie die Gespräche niemals an Kunden gehen“): Der Käufer bekommt keine Angaben zur Einwilligung –
+      // weder Nummer, Art, Status noch den Link zum Nachweis. Bis v423 gingen sie als opt_in_number, opt_in_status, opt_in_proof_url und als Zusatzfelder mit.
       if (buyerUserId) {
-        const handOver = await handOverToBuyerEndpoints(db, { tenantId, buyerUserId, lead: currentLeadWithOptIn, extraValues: { order_number: target.order?.orderNumber ?? "", unit_price: stop.unitPrice, opt_in_number: String(optInFields.optInNumber ?? ""), opt_in_status: String(optInFields.optInStatus ?? ""), opt_in_proof_url: String(optInFields.optInProofUrl ?? "") }, skipEmptyFields: settings.skipEmptyApiFields });
+        const handOver = await handOverToBuyerEndpoints(db, { tenantId, buyerUserId, lead: currentLead, extraValues: { order_number: target.order?.orderNumber ?? "", unit_price: stop.unitPrice }, skipEmptyFields: settings.skipEmptyApiFields });
         // v414: Bei einer Ablehnung zählt die Antwort des Empfängers (z. B. „4032: Sorry, we already know this lead“) – daran wird eine Dublette erkannt, und sie steht als Grund im Lead-Log
         if (handOver.attempted) { outcome = { eventType: handOver.ok ? "geliefert" : "abgelehnt", externalReference: handOver.partnerReference ?? lead.publicId, responseStatus: handOver.status, responseBody: handOver.ok ? handOver.summary : handOver.failureText || handOver.summary }; handOverName = `API-Call${handOver.results.length > 1 ? "s" : ""} (${handOver.summary})`; matchedRule = handOver.matchedRule; }
       }
@@ -488,7 +492,7 @@ async function deliverLeadCore(db: Db, input: DeliverLeadInput): Promise<Deliver
           attempts.push({ chainId: target.chain.id, chainName: target.chain.name, stopId: stop.id, buyerName: stop.buyerName, orderId: rowOrderId, outcome: "angeboten", responseStatus: undefined });
           return { chainId: target.chain.id, stopId: stop.id, buyerName: stop.buyerName, unitPrice: stop.unitPrice, orderId: rowOrderId, result: "angeboten", export: null, attempts };
         }
-        outcome = await exportLeadToIntegration(db, { tenantId, integration, lead: { ...currentLead, metadata: { ...metadataOf(currentLead), ...optInFields, deliveredOrderNumber: target.order?.orderNumber ?? null, deliveredUnitPrice: stop.unitPrice } }, externalReference: `${target.order?.orderNumber ?? target.chain.name}/${lead.publicId}`, settings });
+        outcome = await exportLeadToIntegration(db, { tenantId, integration, lead: { ...currentLead, metadata: { ...metadataOf(currentLead), deliveredOrderNumber: target.order?.orderNumber ?? null, deliveredUnitPrice: stop.unitPrice } }, externalReference: `${target.order?.orderNumber ?? target.chain.name}/${lead.publicId}`, settings });
         handOverName = integration.name;
       }
       const exported = { integrationId: integration?.id ?? 0, integrationName: integration?.name ?? "API-Call", eventType: outcome.eventType, responseStatus: outcome.responseStatus };

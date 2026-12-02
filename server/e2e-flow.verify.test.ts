@@ -5465,10 +5465,13 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect(auto.coveredForBuyer).toBe(false); expect(auto.smsSent).toBe(true);
     const autoRow = (await owner.leadops.listOptIns({ publicId: petra.publicId })).find((row) => row.kind === "sms" && row.buyerName === "Ganz Neuer Betrieb, Kassel")!; expect(autoRow.status).toBe("offen"); expect(autoRow.collectedBy).toBe("automatisch nach Zuteilung");
     await owner.leadops.saveOptInSettings({ ...saved, autoSms: false });
-    // 6) Nachweis-PDF: über die App und über den öffentlichen Nachweis-Link für den Käufer
+    // 6) Nachweis-PDF: über die App – der Link öffnet seit v424 nur für das angemeldete Team (Opt-in-Angaben gehen wie Gespräche nie an Käufer)
     const pdf = await owner.leadops.optInPdf({ id: sms.id }); expect(Buffer.from(pdf.base64, "base64").subarray(0, 5).toString("latin1")).toBe("%PDF-"); expect(pdf.fileName).toContain(smsRow.number);
-    const proof = await fetch(after.proofUrl!.replace(/^https?:\/\/[^/]+/, apiBase)); expect(proof.status).toBe(200); expect(proof.headers.get("content-type")).toContain("application/pdf");
-    expect((await fetch(`${apiBase}/api/opt-in/nachweis/gibt-es-nicht.pdf`)).status).toBe(404);
+    const proofLink = after.proofUrl!.replace(/^https?:\/\/[^/]+/, apiBase); expect((await fetch(proofLink)).status).toBe(403);
+    const { sdk: authSdk } = await import("./_core/auth"); const { users: usersT } = await import("../drizzle/schema");
+    const teamCookie = `app_session_id=${await authSdk.createSessionToken((await db.select({ openId: usersT.openId }).from(usersT).where(eq(usersT.id, ownerUserId)))[0].openId)}`;
+    const proof = await fetch(proofLink, { headers: { cookie: teamCookie } }); expect(proof.status).toBe(200); expect(proof.headers.get("content-type")).toContain("application/pdf");
+    expect((await fetch(`${apiBase}/api/opt-in/nachweis/gibt-es-nicht.pdf`, { headers: { cookie: teamCookie } })).status).toBe(404);
     // 7) Widerruf: Status, Sperrliste (E-Mail), „nicht anrufen“ am Lead, Verlauf
     expect((await owner.leadops.revokeOptIn({ optInId: sms.id, note: "Kunde will keinen Kontakt mehr" })).status).toBe("widerrufen");
     const revoked = (await owner.leadops.listOptIns({ publicId: olaf.publicId })).find((row) => row.id === sms.id)!; expect(revoked.revokedAt).toBeTruthy(); expect(revoked.revokeNote).toBe("Kunde will keinen Kontakt mehr");
@@ -5480,7 +5483,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect(form.status).toBe("gueltig"); const formRow = (await owner.leadops.listOptIns({ publicId: petra.publicId })).find((row) => row.id === form.id)!; expect(formRow).toMatchObject({ kind: "formular", grantedTo: "eigen", collectedBy: "facebook" }); expect(new Date(formRow.givenAt!).toISOString()).toBe("2026-10-30T09:15:00.000Z");
     const bare = await optInModule.createFormOptIn(db, tenantId, petra.id, { formId: "form-2", formName: "Nur Anfrage", leadgenId: "lg-2", createdTime: new Date(), disclaimerResponses: [], legalText: null, platform: "facebook" });
     expect(bare.status).toBe("unvollstaendig"); expect((await owner.leadops.listOptIns({ publicId: petra.publicId })).find((row) => row.id === bare.id)!.missing).toEqual(["Einwilligungstext oder Häkchen im Formular"]);
-    // Kurzfassung für Käufer/API: beste Einwilligung für den Fachbetrieb, Nachweis-Link
+    // Kurzfassung (intern, z. B. Callcenter-Konsole – seit v424 geht sie nie an Käufer): beste Einwilligung für den Fachbetrieb, Nachweis-Link
     const summary = await optInModule.optInSummaryFor(db, tenantId, petra.id, apiBase, { buyerName: "Schmidt Energie, Kassel" }); expect(summary?.status).toBe("gueltig"); expect(summary?.proofUrl).toContain("/api/opt-in/nachweis/");
     // 9) Callcenter: Anruf aus einer Rohdaten-Liste ohne Lead – Skript aus den Kontaktdaten (pending), beim Start wird der Kontakt zum Lead (Stufe „neu“) und am Anruf verknüpft; Anruf-Detail trägt die Opt-in-Kurzfassung
     const rawBatch = await owner.leadops.createRawBatch({ name: "Opt-in Rohliste", categoryId: S.pv.id, sourceName: "Messe", mapping: {}, rows: [{ firstName: "Rosa", lastName: "Rohdaten", phone: "+49 30 9177 5004", postcode: "60311", city: "Frankfurt" }] });
@@ -8737,5 +8740,76 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect(after.find((stop) => stop.id === oldStation.id)!.buyerName).toBe(company); expect(after.find((stop) => stop.buyerName === "Andere Station")).toBeTruthy();
     expect((await db.select({ buyerName: deliveriesTable.buyerName }).from(deliveriesTable).where(eq(deliveriesTable.orderId, old.orderId)))[0].buyerName).toBe(person);
     expect(await alignBuyerNames(db)).toEqual({ orders: 0, stops: 0 }); // nur einmal
+  }, 60000);
+
+  it("v424. Opt-in-Angaben gehen nie an Käufer – wie Gespräche (Wunsch vom 02.12.): weder bei der Auslieferung über die Kette noch über eigene Platzhalter, auch nicht aus älteren Leads; zum Lead kommt nur die Nummer des Käufers; der Nachweis-Link öffnet nur für das angemeldete Team", async () => {
+    const { deliverLeadNow } = await import("./lead-pipeline"); const optInModule = await import("./opt-in"); const { sdk: authSdk } = await import("./_core/auth"); const { users: usersT } = await import("../drizzle/schema");
+    const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase(); const company = `Sonnenfeld ${stamp} GmbH`;
+    await owner.leadops.createCategory({ shortcode: `K4O${tag}`, name: `V424 Solar ${stamp}`, defaultLeadPrice: "40.00" });
+    const cat = (await owner.leadops.listCategories()).find((row) => row.shortcode === `K4O${tag}`)!;
+    const buyer = await owner.leadops.createMember({ firstName: "Nora", lastName: `Neumann${stamp}`, company, email: `v424-kaeufer-${stamp}@kunde.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
+    const base = { membershipId: buyer.membershipId, categoryId: cat.id, enabled: true, method: "POST" as const, sourceFilterMode: "alle" as const, sourceSupplierIds: [], fieldFilters: [], headers: [], authEnabled: false, auth: null, omitAutoFields: false, rotate: false, valueMappings: [] };
+    await owner.leadops.saveDeliveryEndpoint({ ...base, url: `https://optin-crm.example/v424-${stamp}/standard`, bodyTemplate: "" });
+    await owner.leadops.saveDeliveryEndpoint({ ...base, url: `https://optin-crm.example/v424-${stamp}/vorlage`, bodyTemplate: '{ "name": "{{first_name}}", "nummer": "{{opt_in_number}}", "status": "{{opt_in_status}}", "link": "{{opt_in_proof_url}}", "art": "{{custom_data.optInKind}}", "beleg": "{{custom_data.optInProofUrl}}", "dach": "{{custom_data.pv_dachart}}" }' });
+    const chain = await owner.leadops.createDeliveryChain({ categoryId: cat.id, name: `V424 Kette ${stamp}`, priority: 1, sellTarget: 1, status: "aktiv" });
+    await owner.leadops.addChainStop({ chainId: chain.chainId, buyerUserId: buyer.userId, buyerName: company, unitPrice: 40, reclamationWindowHours: 0 });
+    const makeLead = async (key: string, metadata: Record<string, unknown>) => { const inserted = await db.insert(leads).values({ tenantId: S.tenantId, publicId: `K4${key}${tag}`, categoryId: cat.id, kind: "verkauf", firstName: "Olga", lastName: `Kundin${key}`, email: `v424-${key.toLowerCase()}-${stamp}@example.de`, phone: `+49 40 42400${key.charCodeAt(0)}${stamp.length}`, postcode: "20095", city: "Hamburg", country: "DE", status: "genehmigt", cost: "0.00", supplierId: null, metadata } as never); return (await db.select().from(leads).where(eq(leads.id, Number(inserted[0].insertId))))[0]; };
+    const leaks = (body: unknown) => /opt.?in|nachweis|OPT-\d{4}/i.test(JSON.stringify(body));
+    // (a) Lead mit Einwilligung (Formular): an beide Schnittstellen des Käufers – ohne Opt-in-Angabe, ohne Link; eigene Platzhalter bleiben leer
+    const fresh = await makeLead("A", { pv_dachart: "Satteldach" });
+    const consent = await optInModule.createFormOptIn(db, S.tenantId, fresh.id, { formId: "form-v424", formName: "PV Anfrage", leadgenId: `lg-v424-${stamp}`, createdTime: new Date(), disclaimerResponses: [{ checkbox_key: "kontakt_ok", is_checked: "true" }], legalText: "Ich bin einverstanden, dass die Beispiel Energie GmbH mich telefonisch oder per E-Mail zu meiner Anfrage kontaktiert. Widerruf jederzeit.\n[x] Ja", platform: "facebook" });
+    const before = outbound.length;
+    expect(await deliverLeadNow(db, { tenantId: S.tenantId, actorUserId: null, lead: fresh })).toMatchObject({ buyerName: company });
+    const sent = outbound.slice(before).filter((call) => call.url.includes(`v424-${stamp}`));
+    expect(sent.map((call) => call.url.split("/").pop()).sort()).toEqual(["standard", "vorlage"]); for (const call of sent) expect(leaks(call.body), call.url).toBe(false);
+    expect(sent.find((call) => call.url.endsWith("/vorlage"))!.body).toEqual({ lead_id: fresh.publicId, lead_number: fresh.id, name: "Olga", nummer: "", status: "", link: "", art: "", beleg: "", dach: "Satteldach" });
+    expect((sent.find((call) => call.url.endsWith("/standard"))!.body as { custom_data: Record<string, unknown> }).custom_data).toMatchObject({ pv_dachart: "Satteldach" });
+    // zum Lead kommt nur die Nummer des Käufers (bis v423 landeten dort auch die Opt-in-Angaben)
+    const stored = (await db.select().from(leads).where(eq(leads.id, fresh.id)))[0].metadata as Record<string, unknown>;
+    expect(String(stored.partnerReference)).toMatch(/^ah-/); expect(Object.keys(stored).filter((key) => /^opt.?in/i.test(key))).toEqual([]); expect(stored.pv_dachart).toBe("Satteldach");
+    // intern wird die Verwendung einer gültigen Einwilligung weiter festgehalten
+    if (consent.status === "gueltig") expect((await owner.leadops.listOptIns({ publicId: fresh.publicId })).find((row) => row.id === consent.id)!.usages.some((usage) => usage.kind === "zustellung")).toBe(true);
+    // (b) älterer Lead, bei dem die Angaben bis v423 aus Versehen gespeichert wurden: Sie gehen trotzdem nicht mit
+    const older = await makeLead("B", { pv_dachart: "Flachdach", optInNumber: "OPT-2026-000424", optInKind: "sprache", optInStatus: "unvollstaendig", optInProofUrl: `${apiBase}/api/opt-in/nachweis/erfunden${stamp}.pdf` });
+    const beforeOlder = outbound.length;
+    await deliverLeadNow(db, { tenantId: S.tenantId, actorUserId: null, lead: older });
+    const sentOlder = outbound.slice(beforeOlder).filter((call) => call.url.includes(`v424-${stamp}`)); expect(sentOlder).toHaveLength(2);
+    for (const call of sentOlder) expect(leaks(call.body), call.url).toBe(false);
+    // (c) Der Link zum Nachweis: nicht ohne Anmeldung, nicht für den Käufer – nur für das Team
+    const link = (await owner.leadops.listOptIns({ publicId: fresh.publicId })).find((row) => row.id === consent.id)!.proofUrl!.replace(/^https?:\/\/[^/]+/, apiBase);
+    const cookieOf = async (userId: number) => `app_session_id=${await authSdk.createSessionToken((await db.select({ openId: usersT.openId }).from(usersT).where(eq(usersT.id, userId)))[0].openId)}`;
+    expect((await fetch(link)).status).toBe(403);
+    expect((await fetch(link, { headers: { cookie: await cookieOf(buyer.userId) } })).status).toBe(403);
+    const asTeam = await fetch(link, { headers: { cookie: await cookieOf(ownerUserId) } }); expect(asTeam.status).toBe(200); expect(asTeam.headers.get("content-type")).toContain("application/pdf");
+  }, 60000);
+
+  it("v424b. „Nicht zugeordnet“ (Frage vom 02.12.): Ein Käufer mit Bestellung bekommt die Leads der Sparte nur über die Bestellung – eine ältere Kette ohne Bestellung überspringt ihn, auch wenn die Bestellung aus ist; die Zeile der Bestellung nennt ihren Käufer", async () => {
+    const { deliverLeadNow } = await import("./lead-pipeline"); const { deliveryChains: chainsTable } = await import("../drizzle/schema");
+    const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase(); const company = `Lichtwerk ${stamp} GmbH`;
+    await owner.leadops.createCategory({ shortcode: `K4R${tag}`, name: `V424 Route ${stamp}`, defaultLeadPrice: "40.00" });
+    const cat = (await owner.leadops.listCategories()).find((row) => row.shortcode === `K4R${tag}`)!;
+    const buyer = await owner.leadops.createMember({ firstName: "Rita", lastName: `Route${stamp}`, company, email: `v424-route-${stamp}@kunde.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
+    await owner.leadops.saveDeliveryEndpoint({ membershipId: buyer.membershipId, categoryId: cat.id, enabled: true, method: "POST", url: `https://route-crm.example/v424-${stamp}/leads`, sourceFilterMode: "alle", sourceSupplierIds: [], fieldFilters: [], headers: [], authEnabled: false, auth: null, bodyTemplate: "", omitAutoFields: false, rotate: false, valueMappings: [] });
+    // (a) zuerst die alte Kette ohne Bestellung (älter = bis v423 zuerst dran), dann die Bestellung für denselben Käufer – gleiche Priorität
+    const oldChain = await owner.leadops.createDeliveryChain({ categoryId: cat.id, name: `V424 Alte Kette ${stamp}`, priority: 1, sellTarget: 1, status: "aktiv" });
+    await owner.leadops.addChainStop({ chainId: oldChain.chainId, buyerUserId: buyer.userId, buyerName: company, unitPrice: 30, reclamationWindowHours: 0 });
+    const order = await owner.leadops.createOrder({ name: `V424 Bestellung ${stamp}`, buyerName: company, categoryId: cat.id, quantity: null, unitPrice: 40, status: "aktiv" });
+    await owner.leadops.saveOrderWorkspace({ orderId: order.orderId, name: `V424 Bestellung ${stamp}`, buyerName: company, buyerUserId: buyer.userId, categoryId: cat.id, categoryIds: [cat.id], quantity: null, unitPrice: 40, supplierId: null, supplierMode: "alle", supplierIds: [], deliveryInterval: "sofort", compensateClaims: true, priority: 1, realtimeDelivery: true, startsAt: null, endsAt: null, ongoing: true, deliveryDays: ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"], deliveryArea: "landesweit", pauses: [], advancedFilters: { minAgeDays: null, maxLeadPrice: null, postcodes: null } });
+    const orderChain = (await db.select().from(chainsTable).where(eq(chainsTable.orderId, order.orderId)))[0]; expect(orderChain.id).toBeGreaterThan(oldChain.chainId);
+    const makeLead = async (key: string) => { const inserted = await db.insert(leads).values({ tenantId: S.tenantId, publicId: `K4${key}R${tag}`.slice(0, 12), categoryId: cat.id, kind: "verkauf", firstName: "Rosa", lastName: `Weg${key}`, email: `v424r-${key.toLowerCase()}-${stamp}@example.de`, phone: `+49 30 42401${key.charCodeAt(0)}${stamp.length}`, postcode: "10115", city: "Berlin", country: "DE", status: "genehmigt", cost: "0.00", supplierId: null, metadata: {} } as never); return (await db.select().from(leads).where(eq(leads.id, Number(inserted[0].insertId))))[0]; };
+    const first = await makeLead("A");
+    expect(await deliverLeadNow(db, { tenantId: S.tenantId, actorUserId: null, lead: first })).toMatchObject({ buyerName: company, orderId: order.orderId });
+    const rows = await db.select().from(leadDeliveries).where(eq(leadDeliveries.leadId, first.id));
+    expect(rows.length).toBeGreaterThan(0); expect(rows.every((row) => row.chainId === orderChain.id && row.orderId === order.orderId)).toBe(true); // nichts über die alte Kette
+    // (b) die Zeile der Bestellung nennt den Käufer der Bestellung – auch für eine ältere Lieferung mit dem Namen der Person
+    await db.insert(leadDeliveries).values({ tenantId: S.tenantId, leadId: first.id, chainId: orderChain.id, orderId: order.orderId, buyerName: `Rita Route${stamp}`, unitPrice: "40.00", result: "abgelehnt", occurredAt: new Date() } as never);
+    const stats = await owner.leadops.orderDeliveryStatistics({ orderId: order.orderId });
+    expect(stats.rows.map((row) => row.buyerName)).toEqual([company]);
+    // (c) Bestellung aus: Die alte Kette liefert trotzdem nicht an diesen Käufer
+    await db.update(orders).set({ status: "pausiert" }).where(eq(orders.id, order.orderId));
+    const second = await makeLead("B");
+    const outcome = await deliverLeadNow(db, { tenantId: S.tenantId, actorUserId: null, lead: second }).catch((error: unknown) => ({ error: error instanceof Error ? error.message : String(error) }));
+    expect(JSON.stringify(outcome)).toContain(`${company} bekommt Leads dieser Sparte nur über die Bestellung`);
+    expect((await db.select().from(leadDeliveries).where(eq(leadDeliveries.leadId, second.id))).filter((row) => row.chainId === oldChain.chainId && row.result !== "übersprungen")).toEqual([]);
   }, 60000);
 });

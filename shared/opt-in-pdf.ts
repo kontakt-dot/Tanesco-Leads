@@ -17,7 +17,7 @@ const day = (value: Date | string | null | undefined) => (value ? new Date(value
 const seconds = (value: number | null | undefined) => (value === null || value === undefined ? null : `${Math.floor(value / 60)}:${String(value % 60).padStart(2, "0")} min`);
 
 /**
- * `audience` (v398): „intern“ (Standard) zeigt alles. „kaeufer“ ist der Nachweis hinter dem Link, den Käufer bekommen – ohne jeden Inhalt
+ * `audience` (v398): „intern“ (Standard) zeigt alles. „kaeufer“ ist der Nachweis hinter dem Link (seit v424 nur noch für angemeldete Teammitglieder – Käufer bekommen ihn nie) – ohne jeden Inhalt
  * aus dem Gespräch: keine zitierte Stelle, keine Stelle in der Aufnahme, kein Agent und keine Notiz des Agenten, keine Namen anderer Käufer.
  * Wer, was, wann, wie, die Prüfung der Pflichtbestandteile und die Aufbewahrung bleiben drin.
  */

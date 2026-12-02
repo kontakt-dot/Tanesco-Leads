@@ -342,7 +342,7 @@ export async function recordOptInUsage(db: Db, tenantId: number, leadId: number,
 
 /* ---------------------------------------------------------------- Nachweis (PDF) */
 export async function optInProof(db: Db, ref: { tenantId?: number; optInId?: number; proofToken?: string }) {
-  const where = ref.proofToken ? eq(optIns.proofToken, ref.proofToken) : and(eq(optIns.id, ref.optInId ?? 0), eq(optIns.tenantId, ref.tenantId ?? 0));
+  const where = ref.proofToken ? and(eq(optIns.proofToken, ref.proofToken), ...(ref.tenantId ? [eq(optIns.tenantId, ref.tenantId)] : [])) : and(eq(optIns.id, ref.optInId ?? 0), eq(optIns.tenantId, ref.tenantId ?? 0)); // v424: über den Link nur der eigene Mandant
   const row = (await db.select().from(optIns).where(where).limit(1))[0]; if (!row) return null;
   const lead = (await db.select().from(leads).where(eq(leads.id, row.leadId)).limit(1))[0]; if (!lead) return null;
   const settings = await optInSettingsFor(db, row.tenantId);

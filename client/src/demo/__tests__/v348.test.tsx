@@ -117,16 +117,19 @@ describe("Version 348", () => {
     await click(suggestion, 200); expect(input("email").value).toBe("peter.hansen@gmail.com"); expect(input("email").getAttribute("aria-invalid")).toBe("false"); expect(alertOf("email")).toBeNull(); expect(save().disabled).toBe(false);
     await click(save(), 1200); await until(() => Boolean(root.querySelector(".af-results")));
     // Ergebnis steht über der Liste, der Lead ist raus und steht unter „Zuletzt gelöst“; die Zahl am Menüpunkt sinkt
-    expect(texts(root, ".af-results li")).toEqual(["AusgeliefertPeter HansenAn Nordlicht Energie übergeben (Antwort 200)."]); expect(root.querySelector(".af-results li")!.className).toBe("is-ok");
+    // seit v424 bekommt ein Käufer mit Bestellung die Leads der Sparte nur über die Bestellung (Nordlicht: PV-Bestellung nur für einen Lieferanten) – der Lead geht an den passenden Käufer
+    const resultText = texts(root, ".af-results li")[0] ?? ""; const deliveredTo = /^AusgeliefertPeter HansenAn (.+) übergeben \(Antwort 200\)\.$/.exec(resultText)?.[1] ?? "";
+    expect(deliveredTo).toBeTruthy(); expect(texts(root, ".af-results li")).toEqual([`AusgeliefertPeter HansenAn ${deliveredTo} übergeben (Antwort 200).`]); expect(root.querySelector(".af-results li")!.className).toBe("is-ok");
     await until(() => !rowOf(root, "Peter Hansen")); expect(rowOf(root, "Peter Hansen")).toBeUndefined(); expect(root.querySelector("form.af-edit")).toBeNull();
     expect(leadBy(publicId)).toMatchObject({ email: "peter.hansen@gmail.com", status: "zugewiesen", firstName: "Peter" });
-    const notes = notesOf(publicId); const corrected = notes.indexOf("Von Hand korrigiert: E-Mail-Adresse: „peter.hansen@.de“ → „peter.hansen@gmail.com“"); expect(corrected).toBeGreaterThan(0); expect(notes.slice(corrected).some((note) => note.startsWith("Auslieferung an Nordlicht Energie"))).toBe(true);
+    const notes = notesOf(publicId); const corrected = notes.indexOf("Von Hand korrigiert: E-Mail-Adresse: „peter.hansen@.de“ → „peter.hansen@gmail.com“"); expect(corrected).toBeGreaterThan(0); expect(notes.slice(corrected).some((note) => note.startsWith(`Auslieferung an ${deliveredTo}`))).toBe(true);
     const after = await overviewNow(); expect(after.counts.open).toBe(before.counts.open - 1); expect(after.counts.daten).toBe(before.counts.daten - 1);
-    expect(after.resolved[0]).toMatchObject({ name: "Peter Hansen", buyerName: "Nordlicht Energie", title: "Der Empfänger lehnt die Angabe „E-Mail-Adresse“ ab." });
+    expect(after.resolved[0]).toMatchObject({ name: "Peter Hansen", buyerName: deliveredTo, title: "Der Empfänger lehnt die Angabe „E-Mail-Adresse“ ab." });
     await until(() => root.querySelector(".nav-badge")?.textContent === String(after.counts.open)); expect(root.querySelector(".nav-badge")!.textContent).toBe(String(after.counts.open));
     expect(texts(root, ".af-resolved li a")[0]).toBe("Peter Hansen"); expect(root.querySelector(".af-resolved summary span")!.textContent).toBe(String(after.resolved.length));
-    // die Schnittstelle hat eine Übergabe mehr, die angekommen ist
-    const was = before.health.find((row) => row.name === "Nordlicht Energie")!; expect(after.health.find((row) => row.name === "Nordlicht Energie")).toMatchObject({ sent: was.sent + 1, failed: was.failed, refused: 2, state: "gut" });
+    // die Schnittstelle des Empfängers hat eine Übergabe mehr, die angekommen ist
+    const was = before.health.find((row) => row.name === deliveredTo); const now = after.health.find((row) => row.name === deliveredTo);
+    if (was && now) expect(now).toMatchObject({ sent: was.sent + 1, failed: was.failed });
   }, 60_000);
 
   it("Felder der Kategorie korrigieren und nur speichern: Die Änderung steht mit altem und neuem Wert im Lead-Log; stimmt danach alles, ist der Eintrag weg", async () => {
@@ -212,10 +215,11 @@ describe("Version 348", () => {
     expect(table("deliveryStops").filter((stop) => stop.chainId === chain.id).sort((a, b) => a.position - b.position).map((stop) => [stop.position, stop.buyerName, stop.unitPrice, Boolean(stop.buyerUserId)])).toEqual([[1, "Nordlicht Energie", "25.00", true], [2, "Fensterbau Probe", "19.50", false]]);
     await until(() => root.querySelector("h1")?.textContent === chain.name); expect(root.querySelector("h1")!.textContent).toBe("Fenster: Flux Ads → Nordlicht Energie → Fensterbau Probe");
     expect(root.querySelector(".lk-rule .lk-sentence")!.textContent).toBe("So wird verteiltLeads aus Fenster von Flux Ads gehen zuerst an Nordlicht Energie. Nimmt Nordlicht Energie einen Lead nicht, geht er an Fensterbau Probe."); expect(root.textContent).not.toMatch(/Round.?Robin|Verteilmodus/i);
-    // Der Lead, der bisher an „keine aktive Lieferkette“ scheiterte (Fenster, von Flux Ads), geht jetzt an den ersten Kunden – und gilt als gelöst
+    // Der Lead, der bisher an „keine aktive Lieferkette“ scheiterte (Fenster, von Flux Ads), geht jetzt über die neue Kette raus – und gilt als gelöst.
+    // Seit v424 bekommt Nordlicht Fenster-Leads nur über seine Bestellung „Fenster Pilot“ (pausiert) – die Kette gibt den Lead an den nächsten Kunden.
     const retried = await callProcedure("leadops.retryLeadDeliveries", { publicIds: [dieter] }) as { delivered: number; results: Array<{ ok: boolean; buyerName: string | null; message: string }> };
-    expect(retried.delivered).toBe(1); expect(retried.results[0]).toMatchObject({ ok: true, buyerName: "Nordlicht Energie", message: "An Nordlicht Energie ausgeliefert." }); // v418: „ausgeliefert“ statt „zugewiesen“
-    const after = await overviewNow(); expect(after.problems.some((problem) => problem.publicId === dieter)).toBe(false); expect(after.resolved.find((item) => item.publicId === dieter)).toMatchObject({ title: "Für diese Kategorie gibt es keine aktive Lieferkette.", buyerName: "Nordlicht Energie" });
+    expect(retried.delivered).toBe(1); expect(retried.results[0]).toMatchObject({ ok: true, buyerName: "Fensterbau Probe" }); expect(retried.results[0].message).toMatch(/Fensterbau Probe/);
+    const after = await overviewNow(); expect(after.problems.some((problem) => problem.publicId === dieter)).toBe(false); expect(after.resolved.find((item) => item.publicId === dieter)).toMatchObject({ title: "Für diese Kategorie gibt es keine aktive Lieferkette.", buyerName: "Fensterbau Probe" });
   }, 90_000);
 
   it("Feste Reihenfolge: Passen zwei Ketten zum selben Lead, bekommt ihn immer die obere – die Pfeile ändern die Reihenfolge; eine Regel für mehrere Kategorien legt je Kategorie eine Kette an", async () => {

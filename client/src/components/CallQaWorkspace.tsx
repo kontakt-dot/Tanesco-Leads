@@ -8,7 +8,7 @@ import { SCOPE_LABEL } from "../../../shared/call-qualification";
 import OptInPanel, { OptInBadge } from "@/components/OptInPanel";
 import type { OptInKind, OptInStatus } from "../../../shared/opt-in";
 import { dialerGuideText } from "../../../shared/dialer-guide";
-import { CONTACT_MAPPING, CONTACT_MAPPING_LABELS } from "../../../shared/dialer-contact";
+import { CALL_CATEGORY_SOURCE_LABEL, CONTACT_MAPPING, CONTACT_MAPPING_LABELS, type CallCategorySource } from "../../../shared/dialer-contact";
 import { CALL_QA_PRESETS } from "../../../shared/call-qa-presets";
 import { campaignKey, type DialerCampaignVia } from "../../../shared/dialer-campaign";
 import { Button } from "@/components/ui/button";
@@ -45,6 +45,20 @@ const decisionLabel: Record<string, string> = { offen: "Offen", freigegeben: "Fr
 const statusLabel: Record<string, string> = { eingegangen: "Eingegangen", transkribiert: "Transkribiert", bewertet: "Bewertet", fehlgeschlagen: "Fehlgeschlagen", ohne_einwilligung: "Ohne Einwilligung" };
 const decisionClass = (decision: string) => decision === "freigegeben" ? "border-emerald-400/25 bg-emerald-500/10 text-emerald-200" : decision === "zurueckgewiesen" ? "border-red-400/25 bg-red-500/10 text-red-200" : decision === "pruefen" ? "border-amber-400/25 bg-amber-500/10 text-amber-200" : "border-white/15 text-slate-300";
 /** Agent im Gespräch: Name aus dem Transkript – von Hand korrigierbar (bleibt dann fest, auch bei neuer Bewertung). */
+/**
+ * v424 (Frage vom 02.12.: „Wie kommt die Lead-Kategorie zustande?“): Hinter der Kategorie steht, woher sie kommt – „laut Dialer“ (er nennt die
+ * Leadsparte), „aus den Feldern des Dialers“ (ausgefüllte pv_…/wp_…-Felder) oder „aus dem Gespräch erkannt“. Hat der Lead eine andere Kategorie
+ * (den Kunden gab es schon), steht seine vorn und die des Gesprächs darunter – maßgeblich für die Auslieferung ist die des Leads.
+ */
+type CategoryRef = { name: string; emoji: string | null };
+function CategoryFact({ category, leadCategory, source, dialerCategory }: { category: CategoryRef | null; leadCategory: CategoryRef | null; source: CallCategorySource | null; dialerCategory: string | null }) {
+  const label = (item: CategoryRef) => `${item.emoji ? `${item.emoji} ` : ""}${item.name}`;
+  const why = source === "dialer" ? `Der Dialer nennt die Leadsparte „${dialerCategory ?? ""}“ – daraus wird die Kategorie.` : source === "dialer-felder" ? "Der Dialer nennt keine Leadsparte, hat aber ausgefüllte Felder dieser Sparte geschickt (z. B. „pv_dachart“) – daraus erkannt." : "Der Dialer nennt keine Leadsparte – die Software hat aus dem Gespräch erkannt, worum es hauptsächlich ging.";
+  const note = source ? ` (${CALL_CATEGORY_SOURCE_LABEL[source]})` : "";
+  if (leadCategory) return <dd className="gq-cat-fact" title="Den Kunden gab es schon (als Lead oder Kontakt) – der Lead behält seine Kategorie. Für die Auslieferung zählt die Kategorie des Leads.">{label(leadCategory)}{category ? <small className="gq-dialer-campaign" title={why}>im Gespräch: {label(category)}{note}</small> : null}</dd>;
+  return <dd className="gq-cat-fact" title={why}>{category ? label(category) : ""}{note}</dd>;
+}
+
 function AgentEdit({ callId, agentName, manual, fromDialer = false, alias = null, viaAlias = false, onChanged, bare = false }: { callId: number; agentName: string | null; manual: boolean; /** der Dialer hat den Agenten genannt */ fromDialer?: boolean; /** Name, mit dem sich der Agent am Telefon vorstellt */ alias?: string | null; /** der echte Name kam über den Alias */ viaAlias?: boolean; onChanged: () => void; /** nur der Name – die Beschriftung „Agent“ steht schon daneben */ bare?: boolean }) {
   const [editing, setEditing] = useState(false); const [value, setValue] = useState(agentName ?? ""); const quality = useQualityMode();
   const agents = trpc.leadops.callAgentNames.useQuery(undefined, { retry: false, staleTime: 60_000, enabled: editing });
@@ -608,7 +622,7 @@ function CallDetail({ callId, onBack, onOpenCall }: { callId: number; onBack: ()
       <dl className="gq-call-facts">
         <div><dt>Agent</dt><dd><AgentEdit bare callId={data.id} agentName={data.agentName ?? null} manual={data.agentSource === "manuell"} fromDialer={data.agentSource === "dialer"} alias={(data as { agentAlias?: string | null }).agentAlias || null} viaAlias={data.agentSource === "alias"} onChanged={() => { call.refetch(); utils.leadops.listCalls.invalidate(); utils.leadops.callStatistics.invalidate(); utils.leadops.dialerAgentReport.invalidate(); utils.leadops.callAgentNames.invalidate(); }} /></dd></div>
         <div><dt>Kampagne</dt><dd>{data.campaign ?? data.provider}{data.dialerCampaign && campaignKey(data.dialerCampaign) !== campaignKey(data.campaign) ? <small className="gq-dialer-campaign" title="So heißt die Kampagne im Dialer">im Dialer: {data.dialerCampaign}</small> : null}</dd></div>
-        {data.category ? <div><dt>Lead-Kategorie</dt><dd title={dialer?.category ? `Leadsparte laut Dialer: ${dialer.category}` : "Von der KI aus dem Gespräch erkannt"}>{data.category.emoji ? `${data.category.emoji} ` : ""}{data.category.name}</dd></div> : null}
+        {data.category || data.leadCategory ? <div><dt>Lead-Kategorie</dt><CategoryFact category={data.category} leadCategory={data.leadCategory ?? null} source={(data.categorySource ?? null) as CallCategorySource | null} dialerCategory={dialer?.category ?? null} /></div> : null}
         <div><dt>Einwilligung zur Aufnahme</dt><dd>{data.consent ? `Ja (${data.consentSource ?? "Dialer"})` : "Nein"}</dd></div>
         {dialer?.result ? <div><dt>Ergebnis im Dialer</dt><dd>{dialer.result}</dd></div> : null}
       </dl>

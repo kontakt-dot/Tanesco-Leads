@@ -30,8 +30,10 @@ describe("Version 398 – Gesprächsdaten gehen nie nach außen", () => {
     for (const key of ["dachneigung", "erreichbarkeit", "stromverbrauch", "anrede", "street", "utm_campaign", "invoice_email", "callback_wunsch", "optInNumber", "optInProofUrl", "kundenalter", "personen_im_haushalt", "umsetzungszeitraum"]) expect(isConversationKey(key), key).toBe(false);
     expect(isConversationValue("https://leadshome.ondialer.com/x")).toBe(true); expect(isConversationValue("https://example.org/a/b.WAV?sig=1")).toBe(true); expect(isConversationValue(["https://x.example/rec.m4a"])).toBe(true);
     expect(isConversationValue("https://leads.example/api/opt-in/nachweis/tok.pdf")).toBe(false); expect(isConversationValue("abends")).toBe(false); expect(isConversationValue(87)).toBe(false);
-    expect(Object.keys(withoutConversation(lead.metadata)).sort()).toEqual(Object.keys(customer).sort());
-    expect(Object.keys(outboundMeta(lead.metadata)).sort()).toEqual(Object.keys(customer).filter((key) => key !== "apiErrorsDismissedAt").sort());
+    // v424 („Die Opt-in-Infos dürfen wie die Gespräche niemals an Kunden gehen“): Nummer und Link der Einwilligung gehen ebenfalls nie mit
+    const customerOnly = Object.keys(customer).filter((key) => !key.startsWith("optIn"));
+    expect(Object.keys(withoutConversation(lead.metadata)).sort()).toEqual(customerOnly.sort());
+    expect(Object.keys(outboundMeta(lead.metadata)).sort()).toEqual(customerOnly.filter((key) => key !== "apiErrorsDismissedAt").sort());
   });
 
   it("Auslieferung an Schnittstellen: Standard-Body ohne Gesprächsdaten, Platzhalter für Gesprächsfelder bleiben leer – Feldfilter sehen alles", () => {

@@ -63,7 +63,9 @@ export function leadDisplayName(lead: { firstName?: string | null; lastName?: st
 
 /* ------------------------------------------------------------------ Vermerke der Software */
 
-const TECHNICAL = new Set([
+/** v424: Opt-in-Angaben, die bei der Übergabe an einen Käufer mitgehen (aus der Einwilligung des Leads, nicht aus den Lead-Daten). */
+export const OPT_IN_HANDOVER_KEYS = ["optInNumber", "optInStatus", "optInKind", "optInBuyer", "optInGivenAt", "optInProofUrl"] as const;
+const TECHNICAL = new Set<string>([
   // Herkunft und Rohdaten
   "rawContactId", "rawBatch", "source", "automationPending", "importBatchId",
   // Gesprächsbewertung
@@ -72,6 +74,9 @@ const TECHNICAL = new Set([
   "street", "company", "dialerContactId", "dialerResult", "dialerNote", "dialerCallbackAt",
   // Auslieferung
   "assignedDeliveryChainId", "assignedDeliveryChainName", "assignedOrderId", "assignedOrderNumber", "assignedBuyerUserId", "partnerReference", "partnerReferenceAt", "deliveredOrderNumber", "deliveredUnitPrice", "apiErrorsDismissedAt",
+  // Opt-in für den Käufer (v424): Diese Angaben gehen nur bei der Übergabe mit (Feldzuordnung beim Käufer) – kein Fachfeld des Kunden. Bis v423 landeten sie
+  // aus Versehen im Lead, wenn der Käufer seine Nummer zurückgab („Opt In Kind: Sprache“, „Opt In Proof URL“). Der Nachweis steht beim Gespräch.
+  ...OPT_IN_HANDOVER_KEYS,
   // Automatisierung
   "duplicatedFromLeadId", "automationDuplicate", "duplicateOf", "creditCheck", "smartflow", "lastAutomationRule",
   // Rufnummernprüfung
@@ -109,11 +114,30 @@ export function isConversationValue(value: unknown): boolean {
 export function conversationFieldKeys(fields: Iterable<{ fieldKey: string; label?: string | null }>): string[] {
   const out: string[] = []; for (const field of Array.from(fields)) if (field && typeof field.fieldKey === "string" && (isConversationKey(field.fieldKey) || isConversationKey(field.label ?? ""))) out.push(field.fieldKey); return out;
 }
-/** Zusatzfelder ohne jede Gesprächsangabe – für alles, was ein Käufer, Lieferant oder Partner zu sehen bekommt. `alsoHidden`: Felder der Kategorie mit Gesprächs-Namen. */
+/*
+ * Opt-in-Angaben (v424, Wunsch vom 02.12.: „Die Opt-in-Infos dürfen wie die Gespräche niemals an Kunden gehen“) – gehen nie nach außen: nicht an
+ * Käufer (Wattfox, Aroundhome, Shop-Käufer), nicht an Lieferanten oder Partner, weder bei der Auslieferung noch über Vorlagen ({{opt_in_number}},
+ * {{custom_data.optInProofUrl}} bleiben leer), Exporte, Webhooks oder Integrationen. Dazu zählen Nummer, Art, Status, Käufer und Datum der
+ * Einwilligung und jeder Link der Software zum Opt-in (Nachweis-PDF, Bestätigung per SMS). Erkannt am Namen des Feldes UND am Link. Intern bleibt alles sichtbar.
+ */
+/** Feldname einer Opt-in-Angabe: „optInNumber“, „opt_in_status“, „Opt In Proof URL“, „optin“ – nicht „optional“ oder „options“. */
+const OPT_IN_NAME = /^[oO][pP][tT][\s_-]?[iI][nN](?![a-z])/;
+export const isOptInKey = (key: string): boolean => typeof key === "string" && ((OPT_IN_HANDOVER_KEYS as readonly string[]).includes(key) || OPT_IN_NAME.test(key.trim()));
+/** Link der Software zu einem Opt-in: Nachweis-PDF („…/api/opt-in/nachweis/….pdf“) oder Bestätigungsseite der SMS („…/opt-in/…“). */
+const OPT_IN_LINK = /https?:\/\/\S*\/(api\/)?opt-in\//i;
+export function isOptInValue(value: unknown): boolean {
+  if (typeof value === "string") return OPT_IN_LINK.test(value);
+  if (value && typeof value === "object") { try { return OPT_IN_LINK.test(JSON.stringify(value)); } catch { return false; } }
+  return false;
+}
+/**
+ * Zusatzfelder ohne jede Gesprächsangabe und (seit v424) ohne Opt-in-Angaben – für alles, was ein Käufer, Lieferant oder Partner zu sehen bekommt.
+ * `alsoHidden`: Felder der Kategorie mit Gesprächs-Namen.
+ */
 export function withoutConversation(metadata: unknown, alsoHidden: Iterable<string> = []): Record<string, unknown> {
   if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return {};
   const hidden = new Set(Array.from(alsoHidden));
-  return Object.fromEntries(Object.entries(metadata as Record<string, unknown>).filter(([key, value]) => !hidden.has(key) && !isConversationKey(key) && !isConversationValue(value)));
+  return Object.fromEntries(Object.entries(metadata as Record<string, unknown>).filter(([key, value]) => !hidden.has(key) && !isConversationKey(key) && !isConversationValue(value) && !isOptInKey(key) && !isOptInValue(value)));
 }
 /** Zusatzfelder eines Leads für die Übergabe nach außen: ohne die Merker der Software und ohne Gesprächsdaten (v398). */
 /**
@@ -121,7 +145,7 @@ export function withoutConversation(metadata: unknown, alsoHidden: Iterable<stri
  * die Nummer beim Käufer, der Dubletten-Vermerk, „API-Fehler erledigt“ und was zur Auslieferung des Originals gehört. Sonst lieferte der
  * Zeitplaner die Kopie von selbst an die Bestellung des Originals, und sie stünde unter „Dubletten“.
  */
-export const NOT_COPIED_META = new Set(["assignedOrderId", "assignedOrderNumber", "assignedDeliveryChainId", "assignedDeliveryChainName", "assignedAutomationRuleId", "assignedAutomationRuleName", "partnerReference", "partnerReferenceAt", "partnerDuplicate", "apiErrorsDismissedAt", "deliveredOrderNumber", "deliveredUnitPrice", "duplicatedFrom"]);
+export const NOT_COPIED_META = new Set<string>(["assignedOrderId", "assignedOrderNumber", "assignedDeliveryChainId", "assignedDeliveryChainName", "assignedAutomationRuleId", "assignedAutomationRuleName", "partnerReference", "partnerReferenceAt", "partnerDuplicate", "apiErrorsDismissedAt", "deliveredOrderNumber", "deliveredUnitPrice", "duplicatedFrom", /* v424: die Einwilligung gehört zum Original */ ...OPT_IN_HANDOVER_KEYS]);
 export function copyableLeadMetadata(metadata: unknown): Record<string, unknown> {
   const meta = metadata && typeof metadata === "object" && !Array.isArray(metadata) ? metadata as Record<string, unknown> : {};
   return Object.fromEntries(Object.entries(meta).filter(([key]) => !NOT_COPIED_META.has(key)));

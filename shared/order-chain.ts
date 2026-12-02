@@ -112,6 +112,28 @@ export const ORDER_WITHOUT_BUYER = "Noch nicht gewählt";
 export const orderHasBuyer = (order: { buyerName?: string | null }, config: { buyerUserId?: number | null } | null | undefined) => Boolean(config?.buyerUserId) || String(order.buyerName ?? "").trim() !== ORDER_WITHOUT_BUYER;
 export const NO_BUYER_REASON = "In der Bestellung ist noch kein Käufer gewählt";
 
+/**
+ * v424 (Frage vom 02.12.: „Wieso steht hier ‚Nicht zugeordnet‘?“): Käufer mit eigener Bestellung für die Sparte eines Leads bekommen diese Leads nur über
+ * ihre Bestellung. Eine Kette ohne Bestellung (seit v386 nicht mehr im Menü) überspringt sie. Bis v423 lieferte so eine Kette zuerst (gleiche Priorität,
+ * ältere Kette): Die Leads zählten zu keiner Bestellung („Nicht zugeordnet – Ohne Bestellung“), und lehnte der Käufer ab, ging derselbe Lead über die
+ * Bestellung noch einmal an ihn. Es zählt jede Bestellung, auch eine ausgeschaltete – wer sie ausschaltet, will dem Käufer darüber nichts schicken.
+ * Erkannt am Käufer-Konto, sonst am Namen (Name der Bestellung oder Firmenname des Kontos, Groß-/Kleinschreibung egal).
+ */
+export type OrderBuyerRow = { categoryId: number | null; categoryIds?: unknown; buyerUserId?: number | null; buyerName?: string | null; company?: string | null };
+export function orderBuyersFor(rows: OrderBuyerRow[], categoryId: number) {
+  const key = (value: string | null | undefined) => String(value ?? "").trim().toLowerCase();
+  const ids = new Set<number>(); const names = new Set<string>();
+  for (const row of rows) {
+    const categories = Array.isArray(row.categoryIds) ? (row.categoryIds as unknown[]).map(Number) : [];
+    if (row.categoryId !== categoryId && !categories.includes(categoryId)) continue;
+    if (row.buyerUserId) ids.add(row.buyerUserId);
+    for (const name of [row.buyerName, row.company]) { const value = key(name); if (value && value !== key(ORDER_WITHOUT_BUYER)) names.add(value); }
+  }
+  return { ids, names, has: (stop: { buyerUserId?: number | null; buyerName?: string | null }) => Boolean((stop.buyerUserId && ids.has(stop.buyerUserId)) || (key(stop.buyerName) && names.has(key(stop.buyerName)))) };
+}
+/** Grund in der Lieferkette, wenn eine Kette ohne Bestellung deshalb nichts liefert. */
+export const viaOrderReason = (buyerNames: string[]) => `${Array.from(new Set(buyerNames)).join(", ")} bekommt Leads dieser Sparte nur über die Bestellung`;
+
 /** Liefert diese Station „für die Bestellung“ (zählt zur Bestellmenge, läuft über das Käufer-Konto der Bestellung)? Ja bei Station 1 – und in älteren Ketten ohne gekennzeichnete Station 1 bei jeder, wie bisher. */
 export const deliversForOrder = (stopId: number, stationId: number | null | undefined) => stationId === null || stationId === undefined || stopId === stationId;
 

@@ -26,7 +26,7 @@ import { leadDisplayName, realText } from "../../../shared/lead-fields";
 import { GERMAN_STATES_SORTED, parsePostcodePrefixes } from "../../../shared/german-states";
 import { tilePeriod } from "../../../shared/lead-period";
 import { pageItems } from "@/lib/pageItems";
-import { openInApp } from "@/lib/navigate";
+import { cameFrom, openInApp } from "@/lib/navigate";
 
 // v416: Reiter „PrePing abgelehnt“ (der Käufer hat den Lead bei der Übergabe abgelehnt); „Dubletten“ zeigt auch Leads mit dem Status „Dublette“
 // v418: „Zugewiesen“ heißt jetzt „Ausgeliefert“ (Wunsch vom 01.12.) – der Wert dahinter bleibt „zugewiesen“
@@ -58,6 +58,21 @@ const countryFlag = (country: string) => country === "AT" ? "🇦🇹" : country
 /** Kurzes Datum für die Tabelle („20.11.26 19:15“) – ganz ausgeschrieben steht es im Hinweis der Zelle. */
 const shortStamp = (value: Date | string | null | undefined) => value ? new Date(value).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(",", "") : "—";
 const EXPORT_LIMIT = 5000;
+/** v424: Merker im Browser-Verlauf – dieser Eintrag ist ein Lead, der aus der Liste aufging (Zurück führt zur Liste). */
+const LEAD_HISTORY = "tanesco-lead";
+/** v424: So heißt „Zurück“ auf der Lead-Seite – je nachdem, von wo der Lead aufging. */
+const BACK_TO: Record<string, string> = { Leads: "Zurück zu den Leads", "Gespräche": "Zurück zum Gespräch", Reklamationen: "Zurück zur Reklamation", Rohdaten: "Zurück zu den Rohdaten" };
+/**
+ * v424: Wohin führt „Zurück“ auf der Lead-Seite? Dorthin, wo der Lead aufging: zur Liste (mit Suche und Filtern), zum Gespräch („Lead öffnen“),
+ * zur Reklamation oder zu den Rohdaten – genau wie der Zurück-Knopf des Browsers. Ohne Merker (Adresse direkt aufgerufen, neu geladen): zur Liste.
+ */
+function leadBack(): { history: boolean; toList: boolean; label: string } {
+  try {
+    if (((window.history.state ?? {}) as Record<string, unknown>)[LEAD_HISTORY]) return { history: true, toList: true, label: BACK_TO.Leads };
+    const from = cameFrom(); if (from) return { history: true, toList: false, label: BACK_TO[from] ?? "Zurück" };
+  } catch { /* ohne Verlauf */ }
+  return { history: false, toList: true, label: BACK_TO.Leads };
+}
 
 function datePreset(preset: Exclude<LeadPeriod, "custom">) {
   const range = dashboardRange(preset, "", "");
@@ -163,7 +178,23 @@ export default function LiveLeads({ readOnly = false }: { readOnly?: boolean } =
   const statusTile = status === "Freigegeben" ? "ready" as const : status === "Ausgeliefert" ? "delivered" as const : null;
   const overviewActive = !onlyDates ? null : status !== "Alle" ? statusTile : activeDay ? "day" as const
     : activePeriod === "today" ? "today" as const : filters.createdFrom === weekStartInput && filters.createdTo === todayInput ? "week" as const : tileRange ? "today" as const : !activeFilterCount ? "all" as const : null;
-  const openDetail = (id: string | null) => { setDetailId(id); const params = new URLSearchParams(window.location.search); params.set("page", "Leads"); if (id) params.set("lead", id); else params.delete("lead"); window.history.replaceState(null, "", `/?${params.toString()}`); };
+  /**
+   * v424 (Wunsch vom 02.12.: „Wenn ich hier zurückgehe, komme ich zu Gespräche“): Ein Lead, der aus der Liste aufgeht, bekommt einen eigenen Eintrag im
+   * Browser-Verlauf. Zurück (Browser, Maus, Wischgeste) führt so wieder zur Liste – mit Suche und Filtern – statt zur Seite davor. „Zurück zu den Leads“
+   * geht denselben Weg. Kam der Lead von woanders (z. B. „Lead öffnen“ im Gespräch), führt der Knopf zur Liste und der Browser dorthin zurück.
+   */
+  const openDetail = (id: string | null) => {
+    const fromList = Boolean(id) && !detailId; setDetailId(id);
+    const params = new URLSearchParams(window.location.search); params.set("page", "Leads"); if (id) params.set("lead", id); else params.delete("lead");
+    const url = `/?${params.toString()}`;
+    try { if (fromList) window.history.pushState({ [LEAD_HISTORY]: true }, "", url); else window.history.replaceState(id ? window.history.state : null, "", url); } catch { /* ohne Verlauf weiter */ }
+  };
+  /** „Zurück …“ auf der Lead-Seite: derselbe Weg wie mit dem Zurück-Knopf des Browsers. Zur Liste geht es sofort (die Adresse folgt). */
+  const closeDetail = () => {
+    const back = leadBack(); if (back.toList) setDetailId(null);
+    if (back.history) { try { window.history.back(); return; } catch { /* dann über die Adresse */ } }
+    openDetail(null);
+  };
   useEffect(() => { if (typeof window.matchMedia !== "function") return; const media = window.matchMedia("(max-width: 760px)"); const onChange = () => setMobileViewport(media.matches); media.addEventListener("change", onChange); return () => media.removeEventListener("change", onChange); }, []);
   useEffect(() => { const sync = () => setDetailId(new URLSearchParams(window.location.search).get("lead")); window.addEventListener("fluxora:navigate", sync); window.addEventListener("popstate", sync); return () => { window.removeEventListener("fluxora:navigate", sync); window.removeEventListener("popstate", sync); }; }, []);
   const toggleSelection = (id: string) => setSelectedIds((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
@@ -197,7 +228,7 @@ export default function LiveLeads({ readOnly = false }: { readOnly?: boolean } =
   const footFirst = footTotal ? (footPage - 1) * footSize + 1 : 0; const footLast = Math.min(footPage * footSize, footTotal);
   /** Zeitraum in der Werkzeugzeile (seit v366 schmal in der Zeile statt eigener Karte): Erklärung im Hinweis beim Überfahren und für Screenreader */
   const customNote = activePeriod === "since" ? (filters.createdFrom ? `Leads ab dem ${new Date(`${filters.createdFrom}T12:00:00`).toLocaleDateString("de-DE")} – bis heute.` : "Tag wählen: Leads ab diesem Tag, bis heute.") : activePeriod === "before" ? (filters.createdTo ? `Leads vor dem ${new Date(`${shiftDay(filters.createdTo, 1)}T12:00:00`).toLocaleDateString("de-DE")} – dieser Tag zählt nicht mit.` : "Tag wählen: Leads, die vor diesem Tag kamen.") : "Leads, die zwischen diesen Tagen kamen – beide Tage zählen mit.";
-  if (detailId) return <div className="live-leads-workspace">{logId && <LeadLogDrawer publicId={logId} name={rows.find((row) => row.id === logId)?.name} onClose={() => setLogId(null)} />}<LeadDetailPage readOnly={readOnly} publicId={detailId} onBack={() => openDetail(null)} onOpenLog={() => setLogId(detailId)} /></div>;
+  if (detailId) return <div className="live-leads-workspace">{logId && <LeadLogDrawer publicId={logId} name={rows.find((row) => row.id === logId)?.name} onClose={() => setLogId(null)} />}<LeadDetailPage readOnly={readOnly} publicId={detailId} onBack={closeDetail} backLabel={leadBack().label} onOpenLog={() => setLogId(detailId)} /></div>;
   return <div className="live-leads-workspace"><header className="page-intro compact"><div><span className="eyebrow">LEAD CONTROL</span><h1>Leads</h1><p>{readOnly ? "Alle Leads zum Ansehen: Kontakt, Fachfelder, Gespräch und Lead-Log. Ändern und ausliefern können nur Admins." : "Leads, Kategorien, Auslieferung und Audit-Log an einem Ort. Kleine Hebel, große Pipeline."}</p></div>{!readOnly && <div className="lead-header-actions"><Button variant="outline" onClick={() => setTestLeadOpen(true)}><TestTube2 /> Testlead senden</Button><Button variant="outline" onClick={() => setOpenFileImport(true)} disabled={isImporting}>{isImporting ? <LoaderCircle className="animate-spin" /> : <Download />}{isImporting ? "Import läuft …" : "Leads importieren"}</Button><div className="lt-export" ref={exportRef}><Button variant="outline" aria-haspopup="menu" aria-expanded={exportOpen} disabled={exportBusy} onClick={() => setExportOpen((open) => !open)}>{exportBusy ? <LoaderCircle className="animate-spin" /> : <Download />}{exportBusy ? "Export läuft …" : `Leads exportieren${selectedIds.length ? ` (${selectedIds.length})` : ""}`}<ChevronDown className="lt-export-caret" aria-hidden="true" /></Button>{exportOpen && <div className="lt-export-menu" role="menu" aria-label="Leads exportieren"><p>{selectedIds.length ? `${selectedIds.length} ausgewählte ${selectedIds.length === 1 ? "Lead" : "Leads"}` : `Alle ${(leads.data?.total ?? 0).toLocaleString("de-DE")} gefundenen Leads`}</p><button type="button" role="menuitem" onClick={() => void exportLeads("xlsx")}><FileSpreadsheet aria-hidden="true" /><span><b>Excel</b><small>.xlsx – für Excel und Numbers</small></span></button><button type="button" role="menuitem" onClick={() => void exportLeads("csv")}><FileText aria-hidden="true" /><span><b>CSV</b><small>.csv – für alle anderen Programme</small></span></button></div>}</div><Button className="flux-button" onClick={() => setOpenCreate(true)}><Plus /> Lead anlegen</Button></div>}</header>
     {testLeadOpen && <TestLeadPanel onClose={() => setTestLeadOpen(false)} />}
     {openCreate && <section className="surface-panel mb-4 p-5"><div className="mb-4 flex items-center justify-between"><div><span className="eyebrow">MANUELLE ANLAGE</span><h2 className="mt-1 text-lg">Neuen Lead anlegen</h2><p className="mt-1 text-xs text-slate-400">Wähle zuerst die Kategorie, damit die passenden Fachfelder und Antwortoptionen erscheinen.</p></div><Button variant="ghost" size="icon" onClick={() => setOpenCreate(false)}><X /></Button></div><div className="grid gap-3 md:grid-cols-3"><select className="filter-select col-span-full" value={form.categoryId} onChange={(event) => setForm({ ...form, categoryId: event.target.value, metadata: {} })}><option value="">Lead-Kategorie auswählen</option>{categories.data?.map((category) => <option key={category.id} value={category.id}>{category.name} ({category.shortcode})</option>)}</select>{([['firstName','Vorname'],['lastName','Nachname'],['email','E-Mail'],['phone','Telefon'],['postcode','PLZ'],['city','Ort']] as const).map(([key,label]) => <Input key={key} value={form[key]} onChange={(event) => setForm({ ...form, [key]: event.target.value })} placeholder={label} />)}<DynamicCategoryFields fields={categoryFields.data ?? []} values={form.metadata} onChange={(fieldKey, value) => setForm((current) => ({ ...current, metadata: { ...current.metadata, [fieldKey]: value } }))} /></div><div className="mt-4 flex justify-end gap-2"><Button variant="outline" onClick={() => setOpenCreate(false)}>Abbrechen</Button><Button className="flux-button" disabled={create.isPending} onClick={submit}>Lead speichern</Button></div></section>}

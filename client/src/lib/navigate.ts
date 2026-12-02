@@ -3,7 +3,18 @@
  * (die Seitenleiste und die Seiten hören auf „popstate“). Geht das nicht, wird die Adresse normal geladen.
  */
 export function openInApp(url: string) {
-  try { window.history.pushState(null, "", url); window.dispatchEvent(new PopStateEvent("popstate")); } catch { window.location.assign(url); }
+  let from: string | null = null; try { from = new URLSearchParams(window.location.search).get("page"); } catch { /* ohne Herkunft */ }
+  try { window.history.pushState(from ? { [CAME_FROM]: from } : null, "", url); window.dispatchEvent(new PopStateEvent("popstate")); } catch { window.location.assign(url); }
+}
+
+/**
+ * v424: Merker im Browser-Verlauf – von welcher Seite der Software ein Link kam (z. B. „Gespräche“ bei „Lead öffnen“). So führt „Zurück“ auf der
+ * Lead-Seite genau dorthin und heißt auch so („Zurück zum Gespräch“).
+ */
+export const CAME_FROM = "tanesco-from";
+/** Von welcher Seite kam der aktuelle Eintrag im Verlauf (über einen Link in der Software)? `null`: Adresse direkt aufgerufen oder neu geladen. */
+export function cameFrom(): string | null {
+  try { const value = ((window.history.state ?? {}) as Record<string, unknown>)[CAME_FROM]; return typeof value === "string" && value.trim() ? value : null; } catch { return null; }
 }
 
 /**

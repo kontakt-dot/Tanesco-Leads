@@ -126,7 +126,9 @@ describe("Version 358", () => {
     await callProcedure("leadops.addDeliveryStop", { chainId: chain.id, buyerName: "V358 Gebunden", position: 1, unitPrice: 20 });
     await callProcedure("leadops.addDeliveryStop", { chainId: chain.id, buyerName: "V358 Frei", position: 2, unitPrice: 15 });
     await callProcedure("leadops.updateDeliveryChain", { id: chain.id, status: "aktiv" });
-    const buyer = tables().users.find((user) => tables().memberships.some((row) => row.userId === user.id && isCustomer(row) && row.status === "aktiv"))!;
+    // seit v424 bekommt ein Käufer mit Bestellung für die Sparte deren Leads nur über die Bestellung – hier ein Käufer ohne Bestellung, damit die Kette ihn nimmt
+    const withOrder = (userId: number) => tables().orderOperationalConfigs.some((config) => config.buyerUserId === userId && tables().orders.some((order) => order.id === config.orderId && (order.categoryId === categoryId || (Array.isArray(config.categoryIds) && (config.categoryIds as unknown[]).map(Number).includes(categoryId)))));
+    const buyer = tables().users.find((user) => tables().memberships.some((row) => row.userId === user.id && isCustomer(row) && row.status === "aktiv") && !withOrder(user.id as number))!; expect(buyer).toBeTruthy();
     tables().deliveryStops.find((stop) => stop.chainId === chain.id && stop.position === 1)!.buyerUserId = buyer.id;
     await callProcedure("leadops.setCallQaCampaignBuyer", { campaign: "PV Q4", buyerUserId: buyer.id });
     const lead = await callProcedure("leadops.importLead", { categoryId, firstName: "Lea", lastName: "Andere", email: "lea.andere@beispiel.example", city: "Kiel" }) as { publicId: string };
