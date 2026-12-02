@@ -131,9 +131,11 @@
 .side-drawer-foot{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid rgba(255,255,255,.08)}
 .side-drawer .lead-summary-card{margin-bottom:4px}
 .side-drawer .lead-detail-section{margin-top:14px}
-.lead-log-list{position:relative;margin:0;padding:0;list-style:none;display:grid;gap:14px}
+.lead-log-list{position:relative;margin:0;padding:0;list-style:none;display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
 .lead-log-list::before{content:"";position:absolute;left:5px;top:6px;bottom:6px;width:1px;background:rgba(255,255,255,.1)}
-.lead-log-item{position:relative;display:flex;gap:12px;align-items:flex-start}
+.lead-log-item{position:relative;display:flex;gap:12px;align-items:flex-start;min-width:0}
+/* v425 (02.12.: „Der Text geht weiter, als die Breite es zulässt“): lange Antworten der Schnittstelle (JSON ohne Leerzeichen) und Adressen brechen um, statt die Spalte zu verbreitern */
+.lead-log-item p,.lead-log-item strong{overflow-wrap:anywhere;word-break:break-word}
 .lead-log-dot{position:relative;z-index:1;margin-top:5px;width:11px;height:11px;flex:0 0 11px;border-radius:999px;box-shadow:0 0 0 3px #161428}
 /* Lead-Seite */
 .lead-page-grid{display:grid;gap:16px;grid-template-columns:minmax(0,1fr);align-items:start}.lead-page-grid>div{align-content:start}
