@@ -960,6 +960,13 @@
       "when": 1798000000000,
       "tag": "0136_bestellmenge_zeitraum",
       "breakpoints": true
+    },
+    {
+      "idx": 137,
+      "version": "5",
+      "when": 1798100000000,
+      "tag": "0137_menge_tag_kategorie",
+      "breakpoints": true
     }
   ]
 }

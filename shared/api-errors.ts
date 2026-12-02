@@ -89,7 +89,7 @@ export function explainApiError(input: { status?: number | null; body?: string |
   if (status === 400 || status === 406 || status === 412 || status === 415 || status === 422) {
     // v414: Wattfox kennt einen Wert einer Zusatzangabe nicht („4013: Invalid option …“) – seit v414 geht der Lead dann ohne diese Angabe raus
     const option = wattfoxRejectedOption(body);
-    if (option && !WATTFOX_KEEP_FIELDS.has(option.field)) return info("daten", `Der Empfänger kennt den Wert${option.value ? ` „${option.value}“` : ""} für „${wattfoxFieldLabel(option.field)}“ nicht.`, "Seit Version 414 geht der Lead dann ohne diese Angabe raus – der Wert steht im Hinweisfeld. Einfach noch einmal ausliefern.", "warten");
+    if (option && !WATTFOX_KEEP_FIELDS.has(option.field)) return info("daten", `Der Empfänger kennt den Wert${option.value ? ` „${option.value}“` : ""} für „${wattfoxFieldLabel(option.field)}“ nicht.`, "Seit Version 414 geht der Lead dann ohne diese Angabe raus (seit Version 428 bleibt das Hinweisfeld dabei leer). Einfach noch einmal ausliefern.", "warten");
     return refused() ?? info("abgelehnt", "Der Empfänger lehnt die Angaben des Leads ab.", "In der Antwort des Empfängers steht meist, was nicht passt. Angaben korrigieren und noch einmal ausliefern.", "lead");
   }
   if (status === 401 || status === 403 || status === 407) return info("zugang", "Der Empfänger lässt uns nicht hinein.", "Schlüssel oder Passwort der Schnittstelle stimmen nicht (mehr). Bitte beim Käufer unter „Integration“ neu eintragen.", "schnittstelle");

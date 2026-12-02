@@ -6650,7 +6650,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const start = outbound.length;
     expect(await owner.leadops.sendWattfoxTestLeads({ membershipId, id: endpoint.id })).toMatchObject({ sent: 3, ok: 3, total: 3 });
     const pv = outbound.slice(start).find((call) => call.url === WATTFOX.leadsUrl && (call.body as { productId?: number }).productId === 2)!.body as { stromverbrauch?: unknown; notes?: string };
-    expect(pv.stromverbrauch).toBe(5000); expect(String(pv.notes)).toContain("Stromverbrauch laut Kunde: 4.000 - 6.000 kWh");
+    expect(pv.stromverbrauch).toBe(5000); expect(pv.notes).toBe("TESTLEAD – bitte nicht bearbeiten"); // v428: Hinweisfeld sonst leer (bis v427 „Stromverbrauch laut Kunde: …“)
     // (b) gespeichert: Benutzername lesbar, Passwort verdeckt; unverändert speichern behält beides
     const listed = async () => (await owner.leadops.getMemberIntegration({ membershipId })).endpoints.find((row) => row.id === endpoint.id)!;
     expect((await listed()).auth?.credentials).toEqual([{ name: "user", value: "testfirma" }, { name: "pass", value: "••••••••" }]);
@@ -8264,7 +8264,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect(mine.categories.every((category) => typeof category.emoji === "string" && category.emoji.length > 0)).toBe(true);
   }, 60000);
 
-  it("v414. Auslieferung: Wattfox kennt einen Wert nicht → gleich noch einmal ohne das Feld (Wert im Hinweisfeld, gemerkt); „already know“ = Dublette, nicht unter API-Fehler; Angaben-Fehler ohne automatische Reklamation, eine alte erledigt sich; Aktionen der Leads-Liste setzen den Status", async () => {
+  it("v414. Auslieferung: Wattfox kennt einen Wert nicht → gleich noch einmal ohne das Feld (gemerkt; seit v428 ohne Eintrag im Hinweisfeld); „already know“ = Dublette, nicht unter API-Fehler; Angaben-Fehler ohne automatische Reklamation, eine alte erledigt sich; Aktionen der Leads-Liste setzen den Status", async () => {
     const { WATTFOX, WATTFOX_TEMPLATE } = await import("../shared/wattfox");
     const { forgetWattfoxRefusals } = await import("./outbound-endpoints");
     const { deliverLeadToBuyer } = await import("./direct-delivery");
@@ -8285,20 +8285,20 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     let ruleName = "";
     S.v414 = true; forgetWattfoxRefusals();
     try {
-      // (a) Wattfox kennt „Ja, im Haus“ beim Gasanschluss nicht → gleich noch einmal ohne das Feld; der Wert steht im Hinweisfeld
+      // (a) Wattfox kennt „Ja, im Haus“ beim Gasanschluss nicht → gleich noch einmal ohne das Feld (seit v428 bleibt das Hinweisfeld leer)
       const first = await make("A"); const before = outbound.length;
       expect((await deliverLeadToBuyer(db, { tenantId: S.tenantId, actorUserId: ownerUserId, lead: first, buyerUserId: created.userId })).ok).toBe(true);
       const calls = outbound.slice(before).filter((call) => call.url === WATTFOX.leadsUrl);
       expect(calls).toHaveLength(2);
       expect(calls[0].body.hz_gasanschluss).toBe("Ja, im Haus"); expect(calls[1].body.hz_gasanschluss).toBeUndefined();
-      expect(String(calls[1].body.notes)).toContain("Gasanschluss: Ja, im Haus");
+      expect(String(calls[1].body.notes)).not.toContain("Gasanschluss");
       expect((await row(first.id)).status).toBe("zugewiesen");
-      expect(await notesOf(first.id)).toContain("Wattfox kennt den Wert „Ja, im Haus“ für „Gasanschluss“ nicht – ohne diese Angabe gesendet, der Wert steht im Hinweisfeld.");
+      expect(await notesOf(first.id)).toContain("Wattfox kennt den Wert „Ja, im Haus“ für „Gasanschluss“ nicht – ohne diese Angabe gesendet.");
       // (b) gemerkt: der nächste Lead geht gleich ohne das Feld raus – keine Ablehnung vorweg
       const second = await make("B"); const middle = outbound.length;
       expect((await deliverLeadToBuyer(db, { tenantId: S.tenantId, actorUserId: ownerUserId, lead: second, buyerUserId: created.userId })).ok).toBe(true);
       const once = outbound.slice(middle).filter((call) => call.url === WATTFOX.leadsUrl);
-      expect(once).toHaveLength(1); expect(once[0].body.hz_gasanschluss).toBeUndefined(); expect(String(once[0].body.notes)).toContain("Gasanschluss: Ja, im Haus");
+      expect(once).toHaveLength(1); expect(once[0].body.hz_gasanschluss).toBeUndefined(); expect(String(once[0].body.notes)).not.toContain("Gasanschluss");
       // (c) „4032: Sorry, we already know this lead“ → Dublette (Reiter „Dubletten“) – kein Fehler, nicht unter „API-Fehler“
       const known = await make("C", { email: `dublette.${stamp.toLowerCase()}@wf-e2e.example` });
       const refused = await deliverLeadToBuyer(db, { tenantId: S.tenantId, actorUserId: ownerUserId, lead: known, buyerUserId: created.userId });
@@ -8878,5 +8878,46 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     // (h) ohne Menge ist die Bestellung unbegrenzt – der Zeitraum wird „einmalig“; ohne Angabe zum Zeitraum bleibt der gespeicherte
     await save({ quantity: 7, quantityPeriod: undefined }); expect(await configOf()).toMatchObject({ quantityPeriod: "monat", requestedQuantity: 7 });
     await save({ quantity: null, quantityPeriod: "woche" }); expect(await configOf()).toMatchObject({ quantityPeriod: "einmalig", requestedQuantity: 0 });
+  }, 60000);
+
+  it("v428. Leadmenge „Täglich“ je Kategorie (Wunsch vom 02.12.: „z. B. 100 WP am Tag und 30 PV am Tag“): jede Kategorie hält ihre eigene Tagesmenge, gestern zählt nicht, die Bestellung bleibt aktiv; Übersicht je Kategorie; zurück auf eine Menge für alle", async () => {
+    const { deliverLeadNow } = await import("./lead-pipeline"); const { orderEvents } = await import("../drizzle/schema");
+    const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase(); const company = `Tageswerk ${stamp} GmbH`;
+    const category = async (code: string, name: string) => { await owner.leadops.createCategory({ shortcode: `${code}${tag}`, name: `${name} ${stamp}`, defaultLeadPrice: "40.00" }); return (await owner.leadops.listCategories()).find((row) => row.shortcode === `${code}${tag}`)!; };
+    const sun = await category("K8S", "V428 Sonne"); const heat = await category("K8W", "V428 Wärme");
+    const buyer = await owner.leadops.createMember({ firstName: "Tilda", lastName: `Tag${stamp}`, company, email: `v428-tag-${stamp}@kunde.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
+    for (const categoryId of [sun.id, heat.id]) await owner.leadops.saveDeliveryEndpoint({ membershipId: buyer.membershipId, categoryId, enabled: true, method: "POST", url: `https://tages-crm.example/v428-${stamp}/leads/${categoryId}`, sourceFilterMode: "alle", sourceSupplierIds: [], fieldFilters: [], headers: [], authEnabled: false, auth: null, bodyTemplate: "", omitAutoFields: false, rotate: false, valueMappings: [] });
+    const days = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
+    const order = await owner.leadops.createOrder({ name: `V428 Tag ${stamp}`, buyerName: company, categoryId: sun.id, quantity: null, unitPrice: 40, status: "aktiv" });
+    const save = (changes: Record<string, unknown>) => owner.leadops.saveOrderWorkspace({ orderId: order.orderId, name: `V428 Tag ${stamp}`, buyerName: company, buyerUserId: buyer.userId, categoryId: sun.id, categoryIds: [sun.id, heat.id], quantity: null, quantityPeriod: "tag", categoryQuantities: [{ categoryId: sun.id, amount: 2 }, { categoryId: heat.id, amount: 1 }], unitPrice: 40, supplierId: null, supplierMode: "alle", supplierIds: [], compensateClaims: true, priority: 1, startsAt: null, endsAt: null, ongoing: true, deliveryDays: days, deliveryArea: "landesweit", pauses: [], advancedFilters: { minAgeDays: null, maxLeadPrice: null, postcodes: null }, ...changes } as never);
+    await save({});
+    const configOf = async () => (await db.select().from(orderOperationalConfigs).where(eq(orderOperationalConfigs.orderId, order.orderId)))[0];
+    const orderOf = async () => (await db.select().from(orders).where(eq(orders.id, order.orderId)))[0];
+    expect(await configOf()).toMatchObject({ quantityPeriod: "tag", requestedQuantity: 0, categoryQuantities: { [String(sun.id)]: 2, [String(heat.id)]: 1 } });
+    expect((await orderOf()).quantity).toBe(3); // Summe – beide Kategorien haben eine Menge
+    let seq = 0; const makeLead = async (categoryId: number) => { seq += 1; const inserted = await db.insert(leads).values({ tenantId: S.tenantId, publicId: `K8${seq}T${tag}`.slice(0, 12), categoryId, kind: "verkauf", firstName: "Theo", lastName: `Tages${seq}`, email: `v428-${seq}-${stamp}@example.de`, phone: `+49 30 42800${seq}${stamp.length}`, postcode: "10115", city: "Berlin", country: "DE", status: "genehmigt", cost: "0.00", supplierId: null, metadata: {} } as never); return (await db.select().from(leads).where(eq(leads.id, Number(inserted[0].insertId))))[0]; };
+    // (a) Lieferungen von gestern zählen nicht
+    const old = await makeLead(sun.id); const yesterday = new Date(Date.now() - 30 * 3_600_000);
+    for (let index = 0; index < 3; index += 1) await db.insert(leadDeliveries).values({ tenantId: S.tenantId, leadId: old.id, chainId: null, orderId: order.orderId, buyerName: company, unitPrice: "40.00", result: "angenommen", occurredAt: yesterday } as never);
+    // (b) Sonne: zwei am Tag – der dritte bleibt liegen; Wärme: einer am Tag
+    for (let index = 0; index < 2; index += 1) expect(await deliverLeadNow(db, { tenantId: S.tenantId, actorUserId: null, lead: await makeLead(sun.id) })).toMatchObject({ result: "angenommen", orderId: order.orderId });
+    const blockedSun = await deliverLeadNow(db, { tenantId: S.tenantId, actorUserId: null, lead: await makeLead(sun.id) }).catch((error: unknown) => ({ error: error instanceof Error ? error.message : String(error) }));
+    expect(JSON.stringify(blockedSun)).toContain(`Tagesmenge für V428 Sonne ${stamp} erreicht (2/2) – ab morgen wieder`);
+    expect(await deliverLeadNow(db, { tenantId: S.tenantId, actorUserId: null, lead: await makeLead(heat.id) })).toMatchObject({ result: "angenommen", orderId: order.orderId }); // eigene Menge: Wärme läuft weiter
+    const blockedHeat = await deliverLeadNow(db, { tenantId: S.tenantId, actorUserId: null, lead: await makeLead(heat.id) }).catch((error: unknown) => ({ error: error instanceof Error ? error.message : String(error) }));
+    expect(JSON.stringify(blockedHeat)).toContain(`Tagesmenge für V428 Wärme ${stamp} erreicht (1/1) – ab morgen wieder`);
+    expect(await orderOf()).toMatchObject({ status: "aktiv", deliveredCount: 3 }); // nie „erfüllt“ – morgen geht es weiter
+    // (c) Übersicht: heute je Kategorie
+    const listed = (await owner.leadops.listOrders({})).find((row) => row.id === order.orderId)!;
+    expect(listed).toMatchObject({ quantityPeriod: "tag", periodDelivered: 3, categoryQuantities: [{ categoryId: sun.id, amount: 2 }, { categoryId: heat.id, amount: 1 }], periodByCategory: { [String(sun.id)]: 2, [String(heat.id)]: 1 } });
+    const events = (await db.select().from(orderEvents).where(eq(orderEvents.orderId, order.orderId))).map((row) => row.note ?? "");
+    expect(events.some((note) => note.includes(`Leadmenge: V428 Sonne ${stamp} 2 · V428 Wärme ${stamp} 1 am Tag`))).toBe(true);
+    // (d) eine Kategorie ohne Zahl hat keine Grenze – keine Summe
+    await save({ categoryQuantities: [{ categoryId: sun.id, amount: 2 }, { categoryId: heat.id, amount: null }] });
+    expect(await configOf()).toMatchObject({ categoryQuantities: { [String(sun.id)]: 2 }, requestedQuantity: 0 }); expect((await orderOf()).quantity).toBeNull();
+    expect(await deliverLeadNow(db, { tenantId: S.tenantId, actorUserId: null, lead: await makeLead(heat.id) })).toMatchObject({ result: "angenommen", orderId: order.orderId });
+    // (e) zurück auf eine Menge für alle: keine Mengen je Kategorie mehr
+    await save({ quantity: 10, categoryQuantities: null });
+    expect(await configOf()).toMatchObject({ quantityPeriod: "tag", requestedQuantity: 10, categoryQuantities: null }); expect((await orderOf()).quantity).toBe(10);
   }, 60000);
 });

@@ -45,15 +45,15 @@ describe("Leadmenge: einmalig, je Woche, je Monat, unbegrenzt (shared/order-quan
     expect(quantityText(50, "woche")).toBe("50 Leads je Woche"); expect(quantityText(1, "monat")).toBe("1 Lead je Monat");
     expect(quantityText(1200, "einmalig")).toBe("1.200 Leads insgesamt"); expect(quantityText(null, "woche")).toBe("unbegrenzt");
     expect(quantityMode(null, "woche")).toBe("unbegrenzt"); expect(quantityMode(5, undefined)).toBe("einmalig"); expect(quantityMode(5, "monat")).toBe("monat");
-    expect([undefined, null, "", "täglich", "woche", "monat", "einmalig"].map(readQuantityPeriod)).toEqual(["einmalig", "einmalig", "einmalig", "einmalig", "woche", "monat", "einmalig"]);
+    expect([undefined, null, "", "täglich", "tag", "woche", "monat", "einmalig"].map(readQuantityPeriod)).toEqual(["einmalig", "einmalig", "einmalig", "einmalig", "tag", "woche", "monat", "einmalig"]); // „tag“ seit v428
   });
 
   it("Lieferstand für die Seiten: „12 / 50 diese Woche“, „38 offen bis Sonntag“, erreicht „ab Montag … wieder“", () => {
-    expect(orderProgress({ quantity: 50, deliveredCount: 130, quantityPeriod: "woche", periodDelivered: 12 }, wednesday)).toEqual({ mode: "woche", amount: 50, counted: 12, share: 24, remaining: 38, reached: false, scope: "diese Woche", foot: "38 offen bis Sonntag", label: "38 offen bis Sonntag" });
+    expect(orderProgress({ quantity: 50, deliveredCount: 130, quantityPeriod: "woche", periodDelivered: 12 }, wednesday)).toEqual({ mode: "woche", amount: 50, counted: 12, share: 24, remaining: 38, reached: false, scope: "diese Woche", foot: "38 offen bis Sonntag", label: "38 offen bis Sonntag", categories: [] });
     expect(orderProgress({ quantity: 50, deliveredCount: 130, quantityPeriod: "woche", periodDelivered: 50 }, wednesday)).toMatchObject({ share: 100, remaining: 0, reached: true, foot: "Wochenmenge erreicht – ab Montag, 07.12. wieder" });
     expect(orderProgress({ quantity: 300, deliveredCount: 900, quantityPeriod: "monat", periodDelivered: 30 }, wednesday)).toMatchObject({ counted: 30, share: 10, scope: "diesen Monat", foot: "270 offen bis Monatsende" });
     expect(orderProgress({ quantity: 50, deliveredCount: 20, quantityPeriod: "einmalig", periodDelivered: null }, wednesday)).toMatchObject({ mode: "einmalig", counted: 20, share: 40, remaining: 30, scope: "", foot: "30 offen" });
-    expect(orderProgress({ quantity: null, deliveredCount: 7, quantityPeriod: "woche" }, wednesday)).toEqual({ mode: "unbegrenzt", amount: null, counted: 7, share: null, remaining: null, reached: false, scope: "", foot: "", label: "" });
+    expect(orderProgress({ quantity: null, deliveredCount: 7, quantityPeriod: "woche" }, wednesday)).toEqual({ mode: "unbegrenzt", amount: null, counted: 7, share: null, remaining: null, reached: false, scope: "", foot: "", label: "", categories: [] });
   });
 
   it("Auslieferung: Ist die Wochenmenge erreicht, nimmt die Bestellung keine Leads – mit dem Tag, ab dem es weitergeht", () => {
@@ -75,14 +75,14 @@ describe("Leadmenge: einmalig, je Woche, je Monat, unbegrenzt (shared/order-quan
     const sql = read("../drizzle/0136_bestellmenge_zeitraum.sql");
     expect(sql).toContain("ALTER TABLE `orderOperationalConfigs` ADD `quantityPeriod` enum('einmalig','woche','monat') DEFAULT 'einmalig' NOT NULL;");
     expect(read("../drizzle/meta/_journal.json")).toContain('"tag": "0136_bestellmenge_zeitraum"');
-    expect(read("../drizzle/schema.ts")).toContain('quantityPeriod: mysqlEnum("quantityPeriod", ["einmalig", "woche", "monat"]).default("einmalig").notNull()');
+    expect(read("../drizzle/schema.ts")).toContain('quantityPeriod: mysqlEnum("quantityPeriod", ["einmalig", "tag", "woche", "monat"]).default("einmalig").notNull()'); // „tag“ seit v428 (Migration 0137)
     const pipeline = read("./lead-pipeline.ts");
     expect(pipeline).toContain("countTowardsQuantity(deliveredRows.filter((row) => row.orderId === orderId), configs.find((row) => row.orderId === orderId)?.quantityPeriod, now)");
-    expect(pipeline).toContain('const once = readQuantityPeriod(target.config?.quantityPeriod) === "einmalig"'); expect(pipeline).toContain('status: once && ownOrder.quantity && delivered >= ownOrder.quantity ? "erfüllt" : ownOrder.status');
+    expect(pipeline).toContain('const once = readQuantityPeriod(target.config?.quantityPeriod) === "einmalig"'); expect(pipeline).toContain(': Boolean(ownOrder.quantity && delivered >= ownOrder.quantity);'); expect(pipeline).toContain('status: full ? "erfüllt" : ownOrder.status'); expect(pipeline).toContain("const full = !once ? false :"); // v428: mit Mengen je Kategorie erst, wenn jede voll ist
     const routers = read("./routers.ts");
-    expect(routers).toContain("quantityPeriod: z.enum(QUANTITY_PERIODS).optional()"); expect(routers).toContain('const quantityPeriod = input.quantity ? input.quantityPeriod ?? readQuantityPeriod(before?.quantityPeriod) : "einmalig";');
-    expect(routers).toContain('const reopen = order.status === "erfüllt" && (!input.quantity || quantityPeriod !== "einmalig" || input.quantity > order.deliveredCount);');
-    expect(routers).toContain("/** v426 */ quantityPeriod: readQuantityPeriod(configuration?.quantityPeriod), periodDelivered: periodCounts.get(order.id) ?? null");
+    expect(routers).toContain("quantityPeriod: z.enum(QUANTITY_PERIODS).optional()"); expect(routers).toContain('const quantityPeriod = quantity || split ? input.quantityPeriod ?? readQuantityPeriod(before?.quantityPeriod) : "einmalig";'); // v428: auch mit Mengen je Kategorie
+    expect(routers).toContain('const reopen = order.status === "erfüllt" && (split ? !(await splitFull()) : (!quantity || quantityPeriod !== "einmalig" || quantity > order.deliveredCount));');
+    expect(routers).toContain("/** v426 */ quantityPeriod: readQuantityPeriod(configuration?.quantityPeriod), periodDelivered: periodCounts.get(order.id)?.total ?? null");
     const form = read("../client/src/components/OrderWorkspace.tsx");
     expect(form).toContain('role="radiogroup" aria-labelledby="of-qty-label"'); expect(form).toContain('quantityPeriod: form.quantityMode === "unbegrenzt" ? "einmalig" : form.quantityMode');
     expect(form).toContain("Bitte eine Leadmenge eintragen – oder „Unbegrenzt“ wählen.");

@@ -177,7 +177,7 @@ describe("Version 424 – Käufer mit Bestellung bekommen die Leads der Sparte n
     ]);
     const forOrder = result.rows.filter((row) => row.orderId === 5);
     expect(forOrder).toHaveLength(1); expect(forOrder[0]).toMatchObject({ buyerName: "Sonnenfeld GmbH", pushed: 2, accepted: 1 });
-    expect(result.rows.find((row) => row.orderId === null)).toMatchObject({ orderName: "Nicht zugeordnet", orderNumber: "Ohne Bestellung", hasChain: true });
+    expect(result.rows.find((row) => row.orderId === null)).toMatchObject({ orderName: "Manuell ausgeliefert" /* seit v428 – vorher „Nicht zugeordnet“ */, orderNumber: "Ohne Bestellung", hasChain: true });
     const dashboard = read("../client/src/components/LiveDashboard.tsx");
     expect(dashboard).toContain("<strong title={row.orderId ? row.orderName : notAssignedHint(row)}>{row.orderName}</strong>");
     expect(dashboard).toContain("diese Kette gehört zu keiner Bestellung. Seit Version 424 bekommt ein Käufer mit Bestellung seine Leads nur noch über die Bestellung.");

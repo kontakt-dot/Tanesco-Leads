@@ -39,12 +39,12 @@ describe("Version 426 – Leadmenge je Woche/Monat, Lead-Log ohne frühes „Aus
   it("Leadmenge: Einmalig, Wöchentlich, Monatlich, Unbegrenzt zum Anklicken – „Wöchentlich“ mit 3 gespeichert, die Übersicht zeigt „/ 3 diese Woche“", async () => {
     const created = await call("leadops.createOrder", { name: "V426 Menge", buyerName: "V426 Käufer", categoryId: table("leadCategories")[0].id, quantity: null, unitPrice: 30, status: "offen" }) as { orderId: number };
     const root = await open(`page=Bestellungen&orderId=${created.orderId}`);
-    await until(() => root.querySelectorAll(".of-qty-modes button").length === 4);
+    await until(() => root.querySelectorAll(".of-qty-modes button").length === 5); // seit v428 mit „Täglich“
     const modes = () => Array.from(root.querySelectorAll<HTMLButtonElement>(".of-qty-modes button"));
-    expect(modes().map((node) => clean(node.textContent))).toEqual(["Einmalig", "Wöchentlich", "Monatlich", "Unbegrenzt"]);
+    expect(modes().map((node) => clean(node.textContent))).toEqual(["Einmalig", "Täglich", "Wöchentlich", "Monatlich", "Unbegrenzt"]);
     expect(clean(modes().find((node) => node.getAttribute("aria-checked") === "true")?.textContent)).toBe("Unbegrenzt"); expect(root.querySelector(".of-qty-amount")).toBeNull();
     expect(clean(root.querySelector("#order-quantity-hint")?.textContent)).toBe("Keine Obergrenze – jeder passende Lead geht raus.");
-    await click(modes()[1], 300);
+    await click(modes()[2], 300);
     expect(clean(root.querySelector(".of-qty-amount span")?.textContent)).toBe("Leads je Woche"); expect(clean(root.querySelector("#order-quantity-hint")?.textContent)).toContain("pausiert die Bestellung bis Montag");
     const summaryLine = (name: string) => clean(Array.from(root.querySelectorAll(".of-summary dl > div")).find((node) => node.querySelector("dt")?.textContent === name)?.querySelector("dd")?.textContent);
     expect(Array.from(root.querySelectorAll(".of-warn li")).map((node) => node.textContent)).toContain("Es ist keine Leadmenge eingetragen – Zahl eintragen oder „Unbegrenzt“ wählen.");

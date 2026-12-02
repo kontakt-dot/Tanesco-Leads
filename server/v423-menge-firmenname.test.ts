@@ -17,7 +17,7 @@ const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf
 describe("Version 423 – Gesamtmenge statt „in 14 Tagen“", () => {
   it("Kachel und Liste: oben rechts die Gesamtmenge, unten Lieferung oder „Noch keine Lieferung“ – „unbegrenzt“ nur einmal", () => {
     const page = read("../client/src/components/OrderOverview.tsx");
-    expect(page).toContain('<em>{unlimited ? "Menge unbegrenzt" : `${completion} %`}</em>');
+    expect(page).toContain('<em>{unlimited ? "Menge unbegrenzt" : amountState.share !== null ? `${completion} %` : "je Kategorie"}</em>'); // v428: Mengen je Kategorie ohne Gesamtzahl
     // seit v426 kommt der Satz bei einer Menge aus orderProgress („30 offen“, „38 offen bis Sonntag“, „Wochenmenge erreicht – …“) – unbegrenzt wie in v423
     expect(page).toContain("{unlimited ? (delivered ? `Lieferung ${interval}` : `Noch keine Lieferung · ${interval}`) : periodic && amountState.reached ? amountState.label : `${amountState.foot} · ${interval}`}"); // v427: kurz „Voll – weiter ab …“
     expect(page).not.toContain("in 14 Tagen`"); expect(page.match(/unbegrenzt/gi)?.length).toBeGreaterThanOrEqual(1);

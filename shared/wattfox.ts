@@ -9,10 +9,12 @@
  *    utm_campaign laut Wattfox (Mail vom 25.11.2026): „Hauskompass, Meta vorqualifiziert“ – zeigt den Callagents von Wattfox, unter welcher
  *    Marke der Kunde gewonnen wurde; nur nach Rücksprache mit Wattfox ändern (andere Marke = anderer Wert). Leer wird es gar nicht mitgeschickt.
  *  - Unsere Angaben werden in die Werte von Wattfox übersetzt. Was nicht genau passt (Dachalter, beheizte Fläche …),
- *    geht mit dem nächstliegenden Wert raus – der genaue Wert steht zusätzlich im Hinweisfeld (notes).
+ *    geht mit dem nächstliegenden Wert raus. Bis v427 stand der genaue Wert zusätzlich im Hinweisfeld (notes).
+ *  - v428 (Wunsch vom 02.12.: „Lass mal die Hinweisfelder einfach leer“): Das Hinweisfeld bleibt leer – Wattfox bekommt nur noch seine eigenen
+ *    Felder. Einzige Ausnahme: Testleads (nur an die Testumgebung) tragen „TESTLEAD – bitte nicht bearbeiten“.
  *  - Rückmeldung der Qualitätskontrolle von Wattfox (27.11.2026, zu einer anderen Software) – bei uns ausgeschlossen (v390):
  *    · Telefonnummer immer international („+4917012345678“), nie „49…“ ohne Plus – sonst kann der Dialer von Wattfox nicht automatisch anrufen.
- *    · Alles, was wir wissen, geht mit: wo es ein Feld gibt, im Feld; alles Übrige als „Bezeichnung: Wert“ im Hinweisfeld (Freitext).
+ *    · Alles, was wir wissen, geht mit: wo es ein Feld gibt, im Feld; alles Übrige ging bis v427 als „Bezeichnung: Wert“ ins Hinweisfeld (seit v428 leer).
  *      Nie dabei: Aufnahme, Transkript, Name des Agenten, Bewertung, Einwilligung, Herkunft der Anzeige, Lieferant, Preise, interne Nummern.
  *    · Herkunft ohne Tippfehler: utm_source und utm_medium immer genau wie vereinbart; utm_campaign mit kleinem Tippfehler → vereinbarter Wert.
  *
@@ -492,8 +494,8 @@ export function wattfoxPayload(values: Values): { payload: WattfoxPayload; produ
   fields.get("kombi_lead", "wp_kombi_lead", "pv_kombi_lead"); fields.get("waermepumpe", "pv_waermepumpe", "interesse_waermepumpe"); // stecken im Zusatzinteresse
   fields.get("interesse_photovoltaikanlage", "wp_interesse_photovoltaikanlage", "wp_interesse_photovolatikanalge", "interesse_photovolatikanalge", "interesse_photovoltaik");
   for (const item of fields.rest()) if (wattfoxExtraAllowed(item.key, item.value)) note(wattfoxLabel(item.key), item.value);
-  if (values.test === true || fields.get("test") === "true") notes.unshift("TESTLEAD – bitte nicht bearbeiten");
-  payload.notes = notes.join("\n").slice(0, 2000) || undefined;
+  // v428: Das Hinweisfeld bleibt leer (Wunsch vom 02.12.) – nur Testleads tragen den Vermerk. Die Zeilen oben (`notes`) gehen nicht mehr mit.
+  payload.notes = values.test === true || fields.get("test") === "true" ? "TESTLEAD – bitte nicht bearbeiten" : undefined; void notes;
 
   const clean = compact(payload);
   return { payload: clean, products, missing: wattfoxMissing(clean, products.main) };
@@ -517,7 +519,7 @@ export function wattfoxMissing(payload: WattfoxPayload, main: Product): string[]
 /**
  * Diese Felder lässt die Software nie weg: Ohne sie nimmt Wattfox den Lead nicht (Produkt, Name, Anschrift, Telefon, E-Mail, Umsetzung),
  * oder wir setzen sie immer selbst (Hinweisfeld, Herkunft). Alles andere sind Zusatzangaben – kennt Wattfox einen Wert dort nicht,
- * geht der Lead ohne dieses Feld raus und der Wert steht im Hinweisfeld.
+ * geht der Lead ohne dieses Feld raus (bis v427 stand der Wert dann im Hinweisfeld; seit v428 bleibt es leer).
  */
 export const WATTFOX_KEEP_FIELDS: ReadonlySet<string> = new Set(["productId", "childinterests", "otherinterests", "salutation", "firstname", "lastname", "street", "zip", "city", "country", "phone", "email", "implementation", "notes", "utm_source", "utm_medium", "utm_campaign"]);
 const WATTFOX_FIELD_LABELS: Record<string, string> = {
@@ -544,16 +546,14 @@ export function wattfoxRejectedOption(body: string | null | undefined): { field:
   return match ? { field: match[2], value: match[1] ?? null } : null;
 }
 /**
- * Ein Zusatzfeld weglassen: Der Wert kommt als „Bezeichnung: Wert“ ins Hinweisfeld (so geht keine Angabe verloren).
+ * Ein Zusatzfeld weglassen. Bis v427 kam der Wert als „Bezeichnung: Wert“ ins Hinweisfeld – seit v428 bleibt das Hinweisfeld leer (Wunsch vom 02.12.).
  * Pflichtfelder und Felder, die gar nicht drin sind, bleiben – dann null.
  */
 export function wattfoxWithoutField(payload: WattfoxPayload, field: string): { payload: WattfoxPayload; label: string; value: string } | null {
   if (WATTFOX_KEEP_FIELDS.has(field) || !(field in payload) || payload[field] === undefined || payload[field] === null || payload[field] === "") return null;
   const raw = payload[field]; const value = Array.isArray(raw) ? raw.map((item) => String(item)).join(", ") : String(raw);
   const label = wattfoxFieldLabel(field); const line = `${label}: ${value}`;
-  const next: WattfoxPayload = { ...payload }; delete next[field];
-  const notes = typeof next.notes === "string" && next.notes.trim() ? next.notes : "";
-  next.notes = (notes.split("\n").includes(line) ? notes : notes ? `${notes}\n${line}` : line).slice(0, 2000);
+  const next: WattfoxPayload = { ...payload }; delete next[field]; void line;
   return { payload: next, label, value };
 }
 

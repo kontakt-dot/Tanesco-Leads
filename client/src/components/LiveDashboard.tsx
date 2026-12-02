@@ -105,14 +105,14 @@ const ORDER_FIGURES: Array<{ key: string; label: string; name: string; hint: str
 ];
 /** v400: Erklärungen zu den Spalten links – die Überschriften sind kurz, darunter steht mehr. */
 /**
- * v424 (Frage vom 02.12.: „Wieso kommt hier ‚Nicht zugeordnet‘?“): Beim Drüberfahren sagt die Zeile, warum der Lead zu keiner Bestellung zählt –
+ * v424 (Frage vom 02.12.: „Wieso kommt hier ‚Nicht zugeordnet‘?“ – seit v428 heißt die Zeile „Manuell ausgeliefert“): Beim Drüberfahren sagt die Zeile, warum der Lead zu keiner Bestellung zählt –
  * über eine Kette ohne Bestellung (die ältere Kette kam bis v423 zuerst dran) oder direkt gesendet.
  */
 const notAssignedHint = (row: { hasChain: boolean; chainName: string | null; buyerName: string }) => row.hasChain
   ? `Über die Kette „${row.chainName ?? ""}“ an ${row.buyerName} – diese Kette gehört zu keiner Bestellung. Seit Version 424 bekommt ein Käufer mit Bestellung seine Leads nur noch über die Bestellung.`
   : `Direkt an ${row.buyerName} gesendet („Ausliefern → Direkt an einen Kunden“) – ohne Bestellung.`;
 const ORDER_TEXT_HEADS: Array<{ label: string; hint?: string }> = [
-  { label: "Bestellung", hint: "Name der Bestellung, darunter Bestellnummer und Käufer. „Nicht zugeordnet“: ohne Bestellung an den Käufer gegangen – direkt gesendet oder über eine Kette ohne Bestellung. Seit Version 424 bekommt ein Käufer mit Bestellung seine Leads nur noch über die Bestellung." },
+  { label: "Bestellung", hint: "Name der Bestellung, darunter Bestellnummer und Käufer. „Manuell ausgeliefert“ (bis Version 427 „Nicht zugeordnet“): ohne Bestellung an den Käufer gegangen – direkt gesendet oder über eine Kette ohne Bestellung. Seit Version 424 bekommt ein Käufer mit Bestellung seine Leads nur noch über die Bestellung." },
   { label: "Lieferant & Sparte", hint: "Wer die Leads geliefert hat und in welcher Sparte. „direkt“: ohne Lieferkette – von Hand ausgeliefert oder direkt der Bestellung zugeordnet. Die Lieferkette steht beim Drüberfahren." },
 ];
 /** Anteil in Prozent mit höchstens einer Stelle nach dem Komma („83 %“, „98,8 %“) – ohne Grundlage „–“. */

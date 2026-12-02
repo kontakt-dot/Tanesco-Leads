@@ -1,10 +1,10 @@
 /** Reine Regeln der Bestellkonfiguration – ohne Datenbankabhängigkeiten, damit Server und Browser-Demo dieselbe Logik nutzen. */
 import { readDeliveryArea } from "../shared/german-states";
-import { quantityReached } from "../shared/order-quantity";
+import { categoryAmount, quantityReached } from "../shared/order-quantity";
 
 const WEEKDAYS = ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"];
 
-export type OrderEligibilityConfig = { active: boolean; ongoing: boolean; startsAt: Date | null; endsAt: Date | null; deliveryDays: unknown; pauses: unknown; requestedQuantity: number; /** v426: Menge insgesamt (einmalig), je Woche oder je Monat */ quantityPeriod?: string | null; advancedFilters: unknown; supplierRestrictions: unknown };
+export type OrderEligibilityConfig = { active: boolean; ongoing: boolean; startsAt: Date | null; endsAt: Date | null; deliveryDays: unknown; pauses: unknown; requestedQuantity: number; /** v426: Menge insgesamt (einmalig), je Woche oder je Monat; v428 auch je Tag */ quantityPeriod?: string | null; /** v428: Menge je Kategorie { "<Kategorie>": Menge } */ categoryQuantities?: unknown; advancedFilters: unknown; supplierRestrictions: unknown };
 
 const dayStart = (date: Date) => { const copy = new Date(date); copy.setHours(0, 0, 0, 0); return copy; };
 const dayEnd = (date: Date) => { const copy = new Date(date); copy.setHours(23, 59, 59, 999); return copy; };
@@ -16,16 +16,19 @@ const dayEnd = (date: Date) => { const copy = new Date(date); copy.setHours(23, 
  *  - `station`: Nur der Käufer der Bestellung kann diesen Lead jetzt nicht nehmen (kein Liefertag, Lieferpause, Preisgrenze, Gebiet).
  *    Hat die Kette weitere Stationen, bekommen sie den Lead; sonst nimmt die Kette ihn nicht an.
  * Der Starttag gilt immer (bis v375 nur ohne „fortlaufend“ – eine fortlaufende Bestellung lieferte schon vor ihrem Start). Start und Ende zählen als ganze Tage.
- * `deliveredCount` (v426): was auf die Menge zählt – bei einer Wochen- oder Monatsmenge nur der laufende Zeitraum (shared/order-quantity.ts countTowardsQuantity).
+ * `deliveredCount` (v426): was auf die Menge zählt – bei einer Tages-, Wochen- oder Monatsmenge nur der laufende Zeitraum (shared/order-quantity.ts countTowardsQuantity).
+ * `categoryDelivered` (v428): dasselbe nur für die Kategorie des Leads – hat sie eine eigene Menge („Wärmepumpe 100 am Tag“), zählt diese; `categoryName` steht im Grund.
  */
-export function orderBlocks(config: OrderEligibilityConfig | undefined, lead: { supplierId: number | null; postcode: string | null; cost: string | number | null }, deliveredCount: number, now = new Date()): { chain: string | null; station: string | null } {
+export function orderBlocks(config: OrderEligibilityConfig | undefined, lead: { supplierId: number | null; postcode: string | null; cost: string | number | null; categoryId?: number | null }, deliveredCount: number, now = new Date(), categoryDelivered = 0, categoryName?: string | null): { chain: string | null; station: string | null } {
   if (!config) return { chain: null, station: null };
+  const categoryCap = categoryAmount(config.categoryQuantities, lead.categoryId);
   const restrictions = (config.supplierRestrictions ?? {}) as { blockUnknownSuppliers?: boolean; allowedSupplierIds?: number[] };
   const allowedIds = Array.isArray(restrictions.allowedSupplierIds) ? restrictions.allowedSupplierIds : [];
   const chain = !config.active ? "Bestellung ist deaktiviert"
     : config.startsAt && now < dayStart(config.startsAt) ? "Bestellzeitraum hat noch nicht begonnen"
     : !config.ongoing && config.endsAt && now > dayEnd(config.endsAt) ? "Bestellzeitraum ist abgelaufen"
     : config.requestedQuantity > 0 && deliveredCount >= config.requestedQuantity ? quantityReached(config.quantityPeriod, deliveredCount, config.requestedQuantity, now)
+    : categoryCap !== null && categoryDelivered >= categoryCap ? quantityReached(config.quantityPeriod, categoryDelivered, categoryCap, now, categoryName || "diese Kategorie")
     : restrictions.blockUnknownSuppliers && !(lead.supplierId && allowedIds.includes(lead.supplierId)) ? "Lieferant für diese Bestellung nicht freigegeben"
     : null;
   return { chain, station: stationBlock(config, lead, now) };
@@ -50,8 +53,8 @@ function stationBlock(config: OrderEligibilityConfig, lead: { postcode: string |
 }
 
 /** Prüft, ob eine Bestellung den Lead jetzt annehmen darf. Reine Funktion (testbar). Erst, was die ganze Bestellung betrifft, dann der Käufer. */
-export function evaluateOrderEligibility(config: OrderEligibilityConfig | undefined, lead: { supplierId: number | null; postcode: string | null; cost: string | number | null }, deliveredCount: number, now = new Date()): { eligible: boolean; reason?: string } {
-  const blocks = orderBlocks(config, lead, deliveredCount, now); const reason = blocks.chain ?? blocks.station;
+export function evaluateOrderEligibility(config: OrderEligibilityConfig | undefined, lead: { supplierId: number | null; postcode: string | null; cost: string | number | null; categoryId?: number | null }, deliveredCount: number, now = new Date(), categoryDelivered = 0, categoryName?: string | null): { eligible: boolean; reason?: string } {
+  const blocks = orderBlocks(config, lead, deliveredCount, now, categoryDelivered, categoryName); const reason = blocks.chain ?? blocks.station;
   return reason ? { eligible: false, reason } : { eligible: true };
 }
 

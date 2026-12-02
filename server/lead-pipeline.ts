@@ -14,8 +14,8 @@ import { automationExecutionLogs, automationRules, claimEvents, claims, delivery
 import { callQaCampaigns, callRecords } from "../drizzle/schema";
 import { campaignDeliverySkip, leadCampaignCall, type LeadCampaignRules } from "../shared/dialer-campaign";
 import { GERMAN_STATES } from "../shared/german-states";
-import { NO_BUYER_REASON, deliversForOrder, orderBuyersFor, orderChainName, orderGate, orderHasBuyer, planHasWork, planOrderChains, viaOrderReason } from "../shared/order-chain";
-import { QUANTITY_COUNTED_RESULTS, countTowardsQuantity, readQuantityPeriod } from "../shared/order-quantity";
+import { NO_BUYER_REASON, deliversForOrder, orderBuyersFor, orderCategoryIds, orderChainName, orderGate, orderHasBuyer, planHasWork, planOrderChains, viaOrderReason } from "../shared/order-chain";
+import { QUANTITY_COUNTED_RESULTS, categoryAmount, countByCategory, countTowardsQuantity, readCategoryQuantities, readQuantityPeriod } from "../shared/order-quantity";
 import type { getDb } from "./db";
 import { decryptIntegrationSecret } from "./integration-secrets";
 import { dispatchLeadExport, type ExportableLead, type IntegrationExportConfig } from "./lead-integration-export";
@@ -365,9 +365,12 @@ async function deliverLeadCore(db: Db, input: DeliverLeadInput): Promise<Deliver
   const orderIds = Array.from(new Set(chains.map((chain) => chain.orderId).filter((id): id is number => typeof id === "number")));
   const configs = orderIds.length ? await db.select().from(orderOperationalConfigs).where(and(eq(orderOperationalConfigs.tenantId, tenantId), inArray(orderOperationalConfigs.orderId, orderIds))) : [];
   const orderRows = orderIds.length ? await db.select().from(orders).where(and(eq(orders.tenantId, tenantId), inArray(orders.id, orderIds))) : [];
-  const deliveredRows = orderIds.length ? await db.select({ orderId: leadDeliveries.orderId, occurredAt: leadDeliveries.occurredAt }).from(leadDeliveries).where(and(eq(leadDeliveries.tenantId, tenantId), inArray(leadDeliveries.orderId, orderIds), inArray(leadDeliveries.result, [...QUANTITY_COUNTED_RESULTS]))) : [];
-  // v426: Was auf die Leadmenge zählt – insgesamt (einmalig) bzw. in der laufenden Woche / im laufenden Monat (shared/order-quantity.ts)
+  const deliveredRows = orderIds.length ? await db.select({ orderId: leadDeliveries.orderId, occurredAt: leadDeliveries.occurredAt, categoryId: leads.categoryId }).from(leadDeliveries).innerJoin(leads, eq(leads.id, leadDeliveries.leadId)).where(and(eq(leadDeliveries.tenantId, tenantId), inArray(leadDeliveries.orderId, orderIds), inArray(leadDeliveries.result, [...QUANTITY_COUNTED_RESULTS]))) : [];
+  // v426: Was auf die Leadmenge zählt – insgesamt (einmalig) bzw. am laufenden Tag (v428) / in der laufenden Woche / im laufenden Monat (shared/order-quantity.ts)
   const deliveredCount = new Map<number, number>(); for (const orderId of orderIds) deliveredCount.set(orderId, countTowardsQuantity(deliveredRows.filter((row) => row.orderId === orderId), configs.find((row) => row.orderId === orderId)?.quantityPeriod, now));
+  // v428: dasselbe je Kategorie des Leads – für Mengen je Kategorie („Wärmepumpe 100 am Tag, Photovoltaik 30 am Tag“)
+  const deliveredByCategory = new Map<number, Map<number, number>>(); for (const orderId of orderIds) deliveredByCategory.set(orderId, countByCategory(deliveredRows.filter((row) => row.orderId === orderId), configs.find((row) => row.orderId === orderId)?.quantityPeriod, now));
+  const categoryLabel = configs.some((row) => categoryAmount(row.categoryQuantities, lead.categoryId) !== null) ? (await db.select({ name: leadCategories.name }).from(leadCategories).where(eq(leadCategories.id, lead.categoryId)).limit(1))[0]?.name ?? null : null;
   const duplicates = await duplicateTargets(db, tenantId, lead, settings, now);
   const campaignRules = await leadCampaignRules(db, tenantId, lead.id); // Kampagne mit eigenem Käufer: nur an ihn – Käufer anderer Kampagnen: nicht
   // Kappen je Kette (Tag / gesamt) und je Stop (max. Leads)
@@ -397,7 +400,7 @@ async function deliverLeadCore(db: Db, input: DeliverLeadInput): Promise<Deliver
     let eligibility: Candidate["eligibility"]; let stationSkip: string | null = null;
     const supplierIds = numberList(chain.supplierIds);
     // Was die Bestellung selbst betrifft (ausgeschaltet, noch nicht gestartet, beendet, Menge erreicht, Lieferant nicht zugelassen) – und was nur ihren Käufer
-    const blocks = orderBlocks(config, lead, chain.orderId ? deliveredCount.get(chain.orderId) ?? 0 : 0, now);
+    const blocks = orderBlocks(config, lead, chain.orderId ? deliveredCount.get(chain.orderId) ?? 0 : 0, now, chain.orderId ? deliveredByCategory.get(chain.orderId)?.get(lead.categoryId) ?? 0 : 0, categoryLabel);
     /** Käufer-Konto einer Station: ihr eigenes – das der Bestellung nur bei Station 1 (bis v375 bei jeder Station ohne Konto: Eine weitere Station „nur mit Namen“ wäre so über das Konto des Bestell-Käufers geliefert worden) */
     const buyerOf = (stop: StopRow) => stop.buyerUserId ?? (deliversForOrder(stop.id, stationId) ? config?.buyerUserId ?? null : null);
     if (!stops.length) eligibility = viaOrder.length ? { eligible: false, reason: viaOrderReason(viaOrder.map((stop) => stop.buyerName)), viaOrder: true } : { eligible: false, reason: "Lieferkette hat keinen aktiven Stop" };
@@ -474,8 +477,14 @@ async function deliverLeadCore(db: Db, input: DeliverLeadInput): Promise<Deliver
         deliveryId = Number(inserted[0]?.insertId) || 0;
         await tx.update(leads).set({ status: "zugewiesen", assignedAt: now }).where(eq(leads.id, lead.id));
         // v426: Der Vermerk „Auslieferung an …“ (im Lead-Log „Lead-Status: Ausgeliefert“) kommt erst, wenn der Käufer den Lead hat – noteDelivered
-        // „erfüllt“ nur bei einer einmaligen Menge – eine Wochen- oder Monatsmenge läuft im nächsten Zeitraum weiter (v426)
-        if (ownOrder) { const delivered = ownOrder.deliveredCount + 1; const once = readQuantityPeriod(target.config?.quantityPeriod) === "einmalig"; await tx.update(orders).set({ deliveredCount: delivered, status: once && ownOrder.quantity && delivered >= ownOrder.quantity ? "erfüllt" : ownOrder.status }).where(eq(orders.id, ownOrder.id)); }
+        // „erfüllt“ nur bei einer einmaligen Menge – eine Tages-, Wochen- oder Monatsmenge läuft im nächsten Zeitraum weiter (v426).
+        // v428: Mit Mengen je Kategorie erst, wenn jede Kategorie der Bestellung ihre Menge hat (eine Kategorie ohne Menge: nie).
+        if (ownOrder) {
+          const delivered = ownOrder.deliveredCount + 1; const once = readQuantityPeriod(target.config?.quantityPeriod) === "einmalig"; const split = readCategoryQuantities(target.config?.categoryQuantities);
+          const counts = deliveredByCategory.get(ownOrder.id) ?? new Map<number, number>(); const ids = orderCategoryIds(ownOrder, target.config ?? null);
+          const full = !once ? false : split.length ? ids.length > 0 && ids.every((id) => { const cap = split.find((item) => item.categoryId === id)?.amount; return cap !== undefined && (counts.get(id) ?? 0) + (id === lead.categoryId ? 1 : 0) >= cap; }) : Boolean(ownOrder.quantity && delivered >= ownOrder.quantity);
+          await tx.update(orders).set({ deliveredCount: delivered, status: full ? "erfüllt" : ownOrder.status }).where(eq(orders.id, ownOrder.id));
+        }
       });
       stopTotal.set(stop.id, (stopTotal.get(stop.id) ?? 0) + 1);
       // Opt-in: jede Zustellung ist eine „Verwendung“ der Einwilligung (Frist von 5 Jahren beginnt neu); fehlt für diesen Käufer eine Einwilligung, geht auf Wunsch die SMS-Bestätigung raus

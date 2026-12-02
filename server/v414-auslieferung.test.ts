@@ -9,7 +9,7 @@ import { WATTFOX_KEEP_FIELDS, wattfoxFieldLabel, wattfoxRejectedOption, wattfoxW
 /**
  * Version 414 (Wünsche vom 01.12.):
  *  1. Wattfox lehnte einen Lead ab: „4013: Invalid option "Ja, im Haus" for field hz_gasanschluss“. Kennt Wattfox den Wert einer Zusatzangabe nicht,
- *     geht der Lead gleich noch einmal raus – ohne dieses Feld, der Wert steht im Hinweisfeld. Die Software merkt sich den Wert.
+ *     geht der Lead gleich noch einmal raus – ohne dieses Feld (bis v427 stand der Wert im Hinweisfeld, seit v428 bleibt es leer). Die Software merkt sich den Wert.
  *  2. „4032: Sorry, we already know this lead“ ist eine Dublette: Der Lead steht unter „Dubletten“ – und nicht unter „API-Fehler“ (kein Fehler).
  *  3. Lehnt ein Käufer nur eine Angabe ab, entsteht keine automatische Reklamation (PrePing). Geht der Lead danach doch raus, ist eine alte
  *     automatische Reklamation erledigt.
@@ -29,13 +29,13 @@ describe("Version 414 – Wattfox: unbekannter Wert", () => {
     expect(wattfoxFieldLabel("hz_gasanschluss")).toBe("Gasanschluss"); expect(wattfoxFieldLabel("hz_neues_feld")).toBe("neues feld");
   });
 
-  it("lässt eine Zusatzangabe weg – der Wert steht im Hinweisfeld; Pflichtangaben bleiben immer", () => {
+  it("lässt eine Zusatzangabe weg – seit v428 ohne Eintrag im Hinweisfeld; Pflichtangaben bleiben immer", () => {
     const payload = { firstname: "Max", hz_gasanschluss: "Ja, im Haus", wp_nutzung: ["zum Heizen"], notes: "Erreichbarkeit: abends" };
     const without = wattfoxWithoutField(payload, "hz_gasanschluss")!;
-    expect(without.payload).toEqual({ firstname: "Max", wp_nutzung: ["zum Heizen"], notes: "Erreichbarkeit: abends\nGasanschluss: Ja, im Haus" });
+    expect(without.payload).toEqual({ firstname: "Max", wp_nutzung: ["zum Heizen"], notes: "Erreichbarkeit: abends" }); // v428: der Wert kommt nicht ins Hinweisfeld
     expect(without).toMatchObject({ label: "Gasanschluss", value: "Ja, im Haus" });
     expect(payload.hz_gasanschluss).toBe("Ja, im Haus"); // das Original bleibt
-    expect(wattfoxWithoutField({ wp_nutzung: ["zum Heizen"] }, "wp_nutzung")!.payload).toEqual({ notes: "Nutzung der Wärmepumpe: zum Heizen" });
+    expect(wattfoxWithoutField({ wp_nutzung: ["zum Heizen"] }, "wp_nutzung")!.payload).toEqual({});
     for (const field of ["firstname", "lastname", "salutation", "street", "zip", "city", "phone", "email", "implementation", "productId", "utm_source"]) { expect(WATTFOX_KEEP_FIELDS.has(field)).toBe(true); expect(wattfoxWithoutField({ [field]: "x" }, field)).toBeNull(); }
     expect(wattfoxWithoutField(payload, "ph_neigungderflaeche")).toBeNull(); // gar nicht drin
   });
@@ -48,7 +48,7 @@ describe("Version 414 – Wattfox: unbekannter Wert", () => {
     const sender = read("./outbound-endpoints.ts");
     expect(sender).toContain("for (let round = 0; wattfox && response.status === 400 && round < WATTFOX_RETRIES; round += 1) {");
     expect(sender).toContain("wattfoxRefused.set(refused.field, (wattfoxRefused.get(refused.field) ?? new Set<string>()).add(refusedKey(sentValue)));");
-    expect(sender).toContain("Wattfox kennt den Wert ${list} nicht – ohne ${one ? \"diese Angabe\" : \"diese Angaben\"} gesendet, ${one ? \"der Wert steht\" : \"die Werte stehen\"} im Hinweisfeld.");
+    expect(sender).toContain("Wattfox kennt den Wert ${list} nicht – ohne ${one ? \"diese Angabe\" : \"diese Angaben\"} gesendet.");
   });
 });
 

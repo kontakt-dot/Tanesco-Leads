@@ -9,7 +9,7 @@
  * Server und Vorschau führen es aus – so gilt an beiden Stellen dieselbe Regel.
  */
 import { readDeliveryArea } from "./german-states";
-import { quantityText, readQuantityPeriod } from "./order-quantity";
+import { quantityText, readCategoryQuantities, readQuantityPeriod } from "./order-quantity";
 
 export type PlanOrder = { id: number; orderNumber: string; buyerName: string; unitPrice: string | number; categoryId: number };
 export type PlanConfig = { buyerUserId?: number | null; categoryIds?: unknown; priority?: number | null; supplierRestrictions?: unknown } | null | undefined;
@@ -160,7 +160,7 @@ export function orderGate(input: { blocks: { chain: string | null; station: stri
 
 export type OrderStationInput = {
   order: { id: number; orderNumber: string; name: string | null; status: string; buyerName: string; unitPrice: string | number; quantity: number | null; deliveredCount?: number | null };
-  config: { buyerUserId?: number | null; startsAt?: Date | string | null; endsAt?: Date | string | null; ongoing?: boolean | null; deliveryDays?: unknown; deliveryInterval?: string | null; deliveryArea?: string | null; advancedFilters?: unknown; supplierRestrictions?: unknown; categoryIds?: unknown; /** v426 */ quantityPeriod?: string | null } | null | undefined;
+  config: { buyerUserId?: number | null; startsAt?: Date | string | null; endsAt?: Date | string | null; ongoing?: boolean | null; deliveryDays?: unknown; deliveryInterval?: string | null; deliveryArea?: string | null; advancedFilters?: unknown; supplierRestrictions?: unknown; categoryIds?: unknown; /** v426 */ quantityPeriod?: string | null; /** v428: Menge je Kategorie */ categoryQuantities?: unknown } | null | undefined;
   supplierName: (id: number) => string; categoryName: (id: number) => string; mainCategoryId: number;
 };
 export type OrderStation = {
@@ -197,8 +197,8 @@ export function describeOrderStation(input: OrderStationInput): OrderStation {
     { key: "lieferant", label: supplier.ids.length === 1 ? "Lieferant" : "Lieferanten", value: supplier.mode === "all" ? "Alle Lieferanten" : supplier.ids.map(input.supplierName).join(", ") },
     { key: "sparten", label: categories.length === 1 ? "Leadsparte" : "Leadsparten", value: categories.join(", ") || "–" },
     { key: "preis", label: "Preis", value: `${euro(order.unitPrice)} je Lead` },
-    // v426: Wochen- und Monatsmengen heißen so („50 Leads je Woche“) – „x von y geliefert“ nur bei einer einmaligen Menge
-    { key: "menge", label: "Menge", value: quantity ? (readQuantityPeriod(config?.quantityPeriod) === "einmalig" ? `${delivered} von ${quantity} geliefert` : quantityText(quantity, config?.quantityPeriod)) : "unbegrenzt" },
+    // v426: Wochen- und Monatsmengen heißen so („50 Leads je Woche“) – „x von y geliefert“ nur bei einer einmaligen Menge; v428: je Kategorie („Photovoltaik 30 · Wärmepumpe 100 am Tag“)
+    { key: "menge", label: "Menge", value: readCategoryQuantities(config?.categoryQuantities).length ? quantityText(quantity, config?.quantityPeriod, config?.categoryQuantities, input.categoryName) : quantity ? (readQuantityPeriod(config?.quantityPeriod) === "einmalig" ? `${delivered} von ${quantity} geliefert` : quantityText(quantity, config?.quantityPeriod)) : "unbegrenzt" },
     { key: "start", label: "Start", value: start || "sofort" },
     { key: "ende", label: "Ende", value: end || "fortlaufend" },
     { key: "gebiet", label: area.states.length ? (area.states.length === 1 ? "Bundesland" : "Bundesländer") : "Gebiet", value: areaText },

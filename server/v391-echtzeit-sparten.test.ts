@@ -29,7 +29,7 @@ describe("1. Takt: immer in Echtzeit", () => {
     expect(read("../client/src/components/OrderOverview.tsx")).toContain('const interval = "in Echtzeit"'); expect(read("../client/src/components/MemberDetail.tsx")).toContain("<dt>Auslieferung</dt><dd>in Echtzeit</dd>");
   });
   it("der Server speichert immer Echtzeit, die Automatisierung liefert nach dem Zuordnen immer gleich, der Zeitplaner kennt kein Tagesfenster mehr", () => {
-    const routers = read("./routers.ts"); expect(routers).toContain('deliveryInterval: "sofort" as const, requestedQuantity: input.quantity ?? 0, compensateClaims: input.compensateClaims, priority: input.priority, realtimeDelivery: true');
+    const routers = read("./routers.ts"); expect(routers).toContain('deliveryInterval: "sofort" as const, requestedQuantity: split ? 0 : quantity ?? 0, compensateClaims: input.compensateClaims, priority: input.priority, realtimeDelivery: true'); // v428: mit Mengen je Kategorie 0
     expect(routers).toMatch(/assignLeadsToOrder[\s\S]{0,2200}deliverLeadNow\(db, \{ tenantId: tenant\.id, actorUserId: ctx\.user\.id, lead: fresh, preferOrderId: order\.id \}\)/);
     const pipeline = read("./lead-pipeline.ts"); expect(pipeline).not.toContain("config?.realtimeDelivery");
     const scheduler = read("./delivery-scheduler.ts"); expect(scheduler).not.toMatch(/intervalWindowOpen\(config/); expect(scheduler).not.toContain("config.realtimeDelivery"); expect(NACHHOLEN_NACH_MS).toBe(120_000); expect(NACHHOLEN_TAGE).toBe(14);
