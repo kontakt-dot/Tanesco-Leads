@@ -55,6 +55,8 @@ export async function getMemberDetail(db: Db, tenantId: number, membershipId: nu
   const periodCounts = await (await import("./order-period")).deliveredThisPeriod(db, tenantId, buyerOrders.map(({ config }) => ({ orderId: config.orderId, quantityPeriod: config.quantityPeriod })));
   const orderRows = buyerOrders.map(({ order, config }) => ({ id: order.id, orderNumber: order.orderNumber, name: order.name, status: order.status, quantity: order.quantity, deliveredCount: order.deliveredCount, unitPrice: order.unitPrice, categoryId: order.categoryId, createdAt: order.createdAt, active: config.active, realtimeDelivery: config.realtimeDelivery, quantityPeriod: config.quantityPeriod, periodDelivered: periodCounts.get(order.id) ?? null }));
   const buyer = membership.partnerType === "käufer" ? await buyerOverview(db, tenantId, membership.id, user, orderRows) : null;
+  // v434: Art des Kunden – was die Erkennung sagt (für „Automatisch – …“); die eigene Wahl steht in settings.customerKind
+  const kindInfo = membership.partnerType === "käufer" ? await (await import("./customer-scope")).customerKindOf(db, tenantId, { userId: user.id, name: user.name, company: user.company }).catch(() => null) : null;
   return {
     membership: { id: membership.id, role: membership.role, partnerType: membership.partnerType, status: membership.status, integrationId: membership.integrationId, teamId: membership.teamId, createdAt: membership.createdAt },
     user: { ...safeUser, avatarUrl: avatarUrlOf(safeUser.avatarKey) },
@@ -69,6 +71,8 @@ export async function getMemberDetail(db: Db, tenantId: number, membershipId: nu
     buyerAreas: BUYER_AREAS,
     /** v389: Zahlen für den Kopf der Käufer-Seite – nur bei Käufern */
     buyer,
+    /** v434: Art des Kunden laut Erkennung (ohne eigene Wahl) – nur bei Käufern */
+    customerKindAuto: kindInfo?.auto ?? null,
   };
 }
 
@@ -116,7 +120,7 @@ export async function createMember(db: Db, tenantId: number, input: CreateMember
   return { membershipId, userId };
 }
 
-export async function updateMemberProfile(db: Db, tenantId: number, membershipId: number, input: { salutation?: string | null; firstName?: string; lastName?: string; company?: string | null; phone?: string | null; billingStreet?: string | null; billingPostalCode?: string | null; billingCity?: string | null; billingCountry?: string | null; billingVatId?: string | null; kind?: "benutzer" | "admin" | "vertriebler" | "qualitaet"; active?: boolean; duplicateProtection?: boolean; inboundPrePing?: boolean }) {
+export async function updateMemberProfile(db: Db, tenantId: number, membershipId: number, input: { salutation?: string | null; firstName?: string; lastName?: string; company?: string | null; phone?: string | null; billingStreet?: string | null; billingPostalCode?: string | null; billingCity?: string | null; billingCountry?: string | null; billingVatId?: string | null; kind?: "benutzer" | "admin" | "vertriebler" | "qualitaet"; active?: boolean; duplicateProtection?: boolean; inboundPrePing?: boolean; /** v434: Art des Kunden – null = automatisch */ customerKind?: "firma" | "plattform" | null }) {
   const { membership, user } = await requireMembership(db, tenantId, membershipId);
   const name = [input.firstName ?? user.firstName ?? "", input.lastName ?? user.lastName ?? ""].join(" ").trim() || user.name;
   await db.update(users).set({ salutation: input.salutation ?? user.salutation, firstName: input.firstName ?? user.firstName, lastName: input.lastName ?? user.lastName, name, company: input.company ?? user.company, phone: input.phone ?? user.phone, billingStreet: input.billingStreet ?? user.billingStreet, billingPostalCode: input.billingPostalCode ?? user.billingPostalCode, billingCity: input.billingCity ?? user.billingCity, billingCountry: input.billingCountry ?? user.billingCountry, billingVatId: input.billingVatId !== undefined ? (input.billingVatId?.replace(/\s+/g, "").toUpperCase() || null) : user.billingVatId }).where(eq(users.id, user.id));
@@ -124,9 +128,10 @@ export async function updateMemberProfile(db: Db, tenantId: number, membershipId
     await db.update(memberships).set({ role: input.kind === "admin" ? "admin" : input.kind === "vertriebler" ? "vertrieb" : input.kind === "qualitaet" ? "qualitaet" : membership.partnerType === "intern" ? "manager" : membership.role, partnerType: input.kind === "benutzer" ? (membership.partnerType === "intern" ? "käufer" : membership.partnerType) : "intern" }).where(eq(memberships.id, membershipId));
   }
   if (typeof input.active === "boolean" && membership.role !== "inhaber") await db.update(memberships).set({ status: input.active ? "aktiv" : "deaktiviert" }).where(eq(memberships.id, membershipId));
-  if (typeof input.duplicateProtection === "boolean" || typeof input.inboundPrePing === "boolean") {
+  if (membership.partnerType !== "käufer") delete input.customerKind; // die Art gibt es nur bei Käufern
+  if (typeof input.duplicateProtection === "boolean" || typeof input.inboundPrePing === "boolean" || input.customerKind !== undefined) {
     await ensureMemberSettings(db, tenantId, membershipId);
-    await db.update(memberOperationalSettings).set({ ...(typeof input.duplicateProtection === "boolean" ? { duplicateProtection: input.duplicateProtection } : {}), ...(typeof input.inboundPrePing === "boolean" ? { inboundPrePing: input.inboundPrePing } : {}) }).where(eq(memberOperationalSettings.membershipId, membershipId));
+    await db.update(memberOperationalSettings).set({ ...(typeof input.duplicateProtection === "boolean" ? { duplicateProtection: input.duplicateProtection } : {}), ...(typeof input.inboundPrePing === "boolean" ? { inboundPrePing: input.inboundPrePing } : {}), ...(input.customerKind !== undefined ? { customerKind: input.customerKind } : {}) }).where(eq(memberOperationalSettings.membershipId, membershipId));
   }
   return { success: true as const };
 }

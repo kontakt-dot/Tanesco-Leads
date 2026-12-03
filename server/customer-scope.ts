@@ -5,12 +5,12 @@
  */
 import { and, eq } from "drizzle-orm";
 import { deliveryStops, leadDeliveries, memberships, orderOperationalConfigs, orders, users } from "../drizzle/schema";
-import { accountBuyer, customerMatcher, customerOptions, type CustomerMatcher, type CustomerOption, type CustomerScope, type PlatformIdentity } from "../shared/customer-scope";
+import { accountBuyer, customerMatcher, customerOptions, isPlatformCustomer, type CustomerKind, type CustomerMatcher, type CustomerOption, type CustomerScope, type PlatformIdentity } from "../shared/customer-scope";
 import { platformIdentityOf } from "../shared/partner-report";
 import { loadReportRows } from "./partner-report";
 import type { Db } from "./lead-pipeline";
 
-export type CustomerContext = { options: CustomerOption[]; platforms: PlatformIdentity; accounts: Array<{ id: number; buyerUserId: number | null; buyerName: string | null; providerName: string }> };
+export type CustomerContext = { options: CustomerOption[]; platforms: PlatformIdentity; accounts: Array<{ id: number; buyerUserId: number | null; buyerName: string | null; providerName: string }>; /** v434: was die Erkennung ohne eigene Wahl sagt (für „Automatisch – …“ unter Kunden) */ autoPlatforms: PlatformIdentity };
 /** Platzhalter einer Bestellung ohne Käufer – kein Kunde */
 export const NO_BUYER_YET = "noch nicht gewählt";
 const cache = new Map<number, { at: number; value: CustomerContext }>();
@@ -34,16 +34,26 @@ async function loadCustomerContext(db: Db, tenantId: number): Promise<CustomerCo
     db.select({ buyerName: orders.buyerName, buyerUserId: orderOperationalConfigs.buyerUserId }).from(orders).leftJoin(orderOperationalConfigs, eq(orderOperationalConfigs.orderId, orders.id)).where(eq(orders.tenantId, tenantId)),
     db.select({ userId: memberships.userId, status: memberships.status, name: users.name, company: users.company, email: users.email }).from(memberships).innerJoin(users, eq(users.id, memberships.userId)).where(and(eq(memberships.tenantId, tenantId), eq(memberships.partnerType, "käufer"))),
   ]);
-  const identity = platformIdentityOf(report);
+  const identity = platformIdentityOf(report); // seit v434 mit der eigenen Wahl unter Kunden („Art des Kunden“)
+  const auto = platformIdentityOf({ accounts: report.accounts, deliveries: report.deliveries });
   const options = customerOptions({
     platforms: identity, platformAccounts: identity.accounts,
     deliveries: deliveryRows.map((row) => ({ buyerName: row.buyerName, buyerUserId: row.stopBuyerUserId ?? row.orderBuyerUserId ?? null })),
     orders: orderRows.map((row) => ({ buyerName: (row.buyerName ?? "").trim().toLowerCase() === NO_BUYER_YET ? null : row.buyerName, buyerUserId: row.buyerUserId ?? null })),
     buyers: buyerRows.map((row) => ({ userId: row.userId, name: row.name || row.email, company: row.company, active: row.status === "aktiv" })),
   });
-  const value: CustomerContext = { options, platforms: { buyerUserIds: identity.buyerUserIds, buyerNames: identity.buyerNames }, accounts: identity.accounts };
+  const value: CustomerContext = { options, platforms: { buyerUserIds: identity.buyerUserIds, buyerNames: identity.buyerNames }, accounts: identity.accounts, autoPlatforms: { buyerUserIds: auto.buyerUserIds, buyerNames: auto.buyerNames } };
   cache.set(tenantId, { at: Date.now(), value });
   return value;
+}
+
+/**
+ * v434: Art eines Käufers – `auto`: was die Erkennung sagt (Plattform = Partnerkonto mit Rückmeldung oder ihr Name), `kind`: was gilt
+ * (die eigene Wahl unter Kunden, sonst die Erkennung). Dieselbe Liste wie im Dashboard.
+ */
+export async function customerKindOf(db: Db, tenantId: number, buyer: { userId: number; name: string | null; company: string | null }): Promise<{ auto: CustomerKind; kind: CustomerKind }> {
+  const context = await customerContext(db, tenantId);
+  return { auto: isPlatformCustomer(context.autoPlatforms, buyer.userId, buyer.company, buyer.name) ? "plattform" : "firma", kind: isPlatformCustomer(context.platforms, buyer.userId, buyer.company, buyer.name) ? "plattform" : "firma" };
 }
 
 /** Filter für eine Abfrage des Dashboards: `match` ist null, wenn alle Kunden zählen. `accountIds`: die gewählten Plattform-Konten (für ihr Geld). */

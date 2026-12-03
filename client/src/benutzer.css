@@ -155,3 +155,8 @@ html:not(.dark) .bn-welcome small{color:#5b6472}
 @media (prefers-reduced-motion:reduce){
   .bn-card,.bn-card:hover,.bn-open svg,.bn-view button{transition:none;transform:none}
 }
+
+/* ─────────────────────────── Version 434: Art des Kunden ───────────────────────────
+ * In der Liste steht „Plattform“ vor Name und E-Mail (in der Kartenansicht als Angabe „Art“). Farbe über --bn-accent: hell Rot, dunkel Lila. */
+.bn-row-name small .bn-kind{font-style:normal;font-weight:700;color:var(--bn-accent)}
+.bn-row-name small .bn-kind::after{content:" · ";font-weight:400;color:var(--bn-faint)}

@@ -379,9 +379,10 @@ export const isPaidPlatform = (account: Pick<ReportAccount, "provider">): boolea
  * Leads – stornierte nicht, offene stehen extra. Mit gewählten Sparten zählen nur Leads dieser Sparten (Transaktionen ohne Zustellung haben
  * keine Sparte und fallen dann weg – wie bei den Plattformen).
  */
-export function computePlatformMoney(input: { accounts: ReportAccount[]; deliveries: ReportDelivery[]; transactions: ReportTransaction[]; from: Date; until: Date; categoryIds?: number[] | null; /** v432: Geld nur dieser Konten (Kunden-Filter) – erkannt werden weiter alle Plattformen */ onlyAccountIds?: number[] | null }): PlatformMoney {
+export function computePlatformMoney(input: { accounts: ReportAccount[]; deliveries: ReportDelivery[]; transactions: ReportTransaction[]; from: Date; until: Date; categoryIds?: number[] | null; /** v432: Geld nur dieser Konten (Kunden-Filter) – erkannt werden weiter alle Plattformen */ onlyAccountIds?: number[] | null; /** v434: eigene Wahl unter Kunden („Art des Kunden“) */ kinds?: CustomerKindChoice[] | null }): PlatformMoney {
   const identity = platformIdentityOf(input); const only = input.onlyAccountIds ? new Set(input.onlyAccountIds) : null;
-  const platforms = new Map(input.accounts.filter((account) => isPaidPlatform(account) && (!only || only.has(account.id))).map((account) => [account.id, account]));
+  const counted = new Set(identity.accounts.map((account) => account.id)); // v434: Konten eines Käufers, der als Firmenkunde eingestellt ist, bringen kein Plattform-Geld
+  const platforms = new Map(input.accounts.filter((account) => counted.has(account.id) && (!only || only.has(account.id))).map((account) => [account.id, account]));
   const filter: ReportFilter = { from: input.from, until: input.until, basis: "delivery" }; const picked = input.categoryIds?.length ? new Set(input.categoryIds) : null;
   const deliveries = input.deliveries.filter((row) => platforms.has(row.accountId)); const { txOf, loose } = link(deliveries, input.transactions.filter((tx) => platforms.has(tx.accountId)));
   const total = { confirmed: 0, confirmedLeads: 0, open: 0, openLeads: 0 }; const groups = new Map<string, PlatformMoney["byPlatform"][number]>();
@@ -402,14 +403,35 @@ export function computePlatformMoney(input: { accounts: ReportAccount[]; deliver
   };
 }
 /**
- * v432: Woran Plattformen zu erkennen sind (Nummer des Käufer-Kontos, Name) und wie sie heißen – dieselbe Liste wie beim Umsatz aus Plattformen.
- * Der Kunden-Filter des Dashboards baut daraus seine Plattformen.
+ * v434: eigene Wahl unter Kunden → Stammdaten → „Art des Kunden“ (Wunsch vom 03.12.: „ich will, dass man bei den Kunden auswählen kann, um welche
+ * Art von Kunden es sich handelt“). Sie schlägt die Erkennung: Ein Käufer als Plattform zählt dort – auch ohne Partnerkonto; ein Käufer als
+ * Firmenkunde zählt dort – auch mit Partnerkonto (dessen Geld zählt dann nicht beim Umsatz aus Plattformen). Ohne Wahl gilt die Erkennung.
  */
-export function platformIdentityOf(input: { accounts: ReportAccount[]; deliveries: ReportDelivery[] }): { buyerUserIds: number[]; buyerNames: string[]; accounts: Array<{ id: number; buyerUserId: number | null; buyerName: string | null; providerName: string }> } {
-  const platforms = input.accounts.filter(isPaidPlatform); const ids = new Set(platforms.map((account) => account.id));
-  const names = new Set<string>(); for (const account of platforms) if (account.buyerName?.trim()) names.add(account.buyerName.trim()); for (const row of input.deliveries) if (ids.has(row.accountId) && row.buyerName?.trim()) names.add(row.buyerName.trim());
+export type CustomerKindChoice = { buyerUserId: number; kind: "firma" | "plattform"; /** so heißt der Käufer in seinen Auslieferungen */ names: Array<string | null | undefined> };
+/**
+ * Eine Wahl aus der Datenbank: Der Käufer heißt in seinen Auslieferungen wie seine Firma (seit v418) – nur ohne Firma wie die Person. Den Namen der
+ * Person nicht dazu: Zwei Kunden können denselben Ansprechpartner-Namen haben, dann landete der andere sonst auf derselben Seite.
+ */
+export function customerKindChoice(row: { userId: number; kind: string | null | undefined; company: string | null | undefined; name: string | null | undefined }): CustomerKindChoice | null {
+  if (row.kind !== "firma" && row.kind !== "plattform") return null;
+  const company = (row.company ?? "").trim();
+  return { buyerUserId: row.userId, kind: row.kind, names: [company || (row.name ?? "").trim() || null] };
+}
+/**
+ * v432: Woran Plattformen zu erkennen sind (Nummer des Käufer-Kontos, Name) und wie sie heißen – dieselbe Liste wie beim Umsatz aus Plattformen.
+ * Der Kunden-Filter des Dashboards baut daraus seine Plattformen. Seit v434 mit der eigenen Wahl unter Kunden (`kinds`).
+ */
+export function platformIdentityOf(input: { accounts: ReportAccount[]; deliveries: ReportDelivery[]; kinds?: CustomerKindChoice[] | null }): { buyerUserIds: number[]; buyerNames: string[]; accounts: Array<{ id: number; buyerUserId: number | null; buyerName: string | null; providerName: string }> } {
+  const nameKey = (name: string | null | undefined) => (name ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+  const chosen = input.kinds ?? []; const firms = chosen.filter((row) => row.kind === "firma"); const manual = chosen.filter((row) => row.kind === "plattform");
+  const firmIds = new Set(firms.map((row) => row.buyerUserId)); const firmNames = new Set(firms.flatMap((row) => row.names.map(nameKey)).filter(Boolean));
+  const platforms = input.accounts.filter((account) => isPaidPlatform(account) && !(typeof account.buyerUserId === "number" && firmIds.has(account.buyerUserId))); const ids = new Set(platforms.map((account) => account.id));
+  const names = new Map<string, string>(); const addName = (name: string | null | undefined) => { const clean = (name ?? "").replace(/\s+/g, " ").trim(); const key = nameKey(clean); if (key && !firmNames.has(key) && !names.has(key)) names.set(key, clean); };
+  for (const account of platforms) addName(account.buyerName); for (const row of input.deliveries) if (ids.has(row.accountId)) addName(row.buyerName);
+  for (const row of manual) for (const name of row.names) addName(name);
+  const buyerUserIds = new Set([...platforms.map((account) => account.buyerUserId), ...manual.map((row) => row.buyerUserId)].filter((id): id is number => typeof id === "number" && id > 0 && !firmIds.has(id)));
   return {
-    buyerUserIds: Array.from(new Set(platforms.map((account) => account.buyerUserId).filter((id): id is number => typeof id === "number" && id > 0))), buyerNames: Array.from(names),
+    buyerUserIds: Array.from(buyerUserIds), buyerNames: Array.from(names.values()),
     accounts: platforms.map((account) => ({ id: account.id, buyerUserId: account.buyerUserId ?? null, buyerName: account.buyerName ?? null, providerName: providerName(account.provider) })),
   };
 }

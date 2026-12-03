@@ -9126,4 +9126,44 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await owner.leadops.saveCallQaSettings({ ...settings, instructions: settings.instructions ?? "" } as never).catch(() => undefined);
     }
   }, 60000);
+
+  it("v434. Art des Kunden (Wunsch vom 03.12.): unter Kunden → Stammdaten Firmenkunde oder Plattform – das Dashboard folgt sofort (Filter, Kacheln, Reiter „Firmenkunden“, Kundenliste); leer = automatisch; nur bei Käufern", async () => {
+    const { leadDeliveries: deliveriesTable, memberOperationalSettings: settingsTable } = await import("../drizzle/schema"); const { forgetCustomerContext } = await import("./customer-scope");
+    const tenantId = S.tenantId as number; const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase();
+    const buyer = async (company: string, mail: string) => { const created = await owner.leadops.createMember({ firstName: "Erika", lastName: "Muster", company, email: `${mail}-${stamp}@kunde.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" }); return { membershipId: created.membershipId, userId: (await owner.leadops.getMemberDetail({ membershipId: created.membershipId })).user.id, company }; };
+    const portal = await buyer(`V434 Dachportal ${stamp}`, "v434-p"); const firm = await buyer(`V434 Kesselbau ${stamp}`, "v434-f"); const tracked = await buyer(`V434 Sonnenkraft ${stamp}`, "v434-w");
+    await owner.leadops.createWattfoxAccount({ label: "", reclaimOnCancel: false, reclaimReasonId: null, buyerUserId: tracked.userId }); // Partnerkonto mit Rückmeldung: automatisch Plattform
+    await owner.leadops.createCategory({ shortcode: `KA${tag}`, name: `V434 Art ${stamp}`, defaultLeadPrice: "40.00" }); const cat = (await owner.leadops.listCategories()).find((row) => row.shortcode === `KA${tag}`)!;
+    const lead = async (index: number) => { const inserted = await db.insert(leads).values({ tenantId, publicId: `V434${index}${tag}`.slice(0, 12), categoryId: cat.id, kind: "verkauf", firstName: "Kai", lastName: `Art${index}`, email: `v434-${index}-${stamp}@example.de`, phone: `+49 30 43400${index}`, postcode: "10115", city: "Berlin", country: "DE", status: "zugewiesen", cost: "0.00", supplierId: null, metadata: {} } as never); return Number(inserted[0].insertId); };
+    const deliver = (leadId: number, buyerName: string, price: string) => db.insert(deliveriesTable).values({ tenantId, leadId, chainId: null, orderId: null, buyerName, unitPrice: price, result: "angenommen", skipReason: null, occurredAt: new Date() } as never);
+    await deliver(await lead(1), portal.company, "45.00"); await deliver(await lead(2), firm.company, "30.00"); await deliver(await lead(3), tracked.company, "0.00");
+    const scope = { from: new Date(Date.now() - 3_600_000), until: new Date(Date.now() + 3_600_000), categoryIds: [cat.id] };
+    const kindOf = async (company: string) => (await owner.leadops.dashboardCustomers()).customers.find((row) => row.name === company || row.name.startsWith(`${company} · `))?.kind;
+    const companies = async () => (await owner.leadops.companyReport(scope)).customers.map((row) => row.name);
+    forgetCustomerContext(tenantId);
+    // automatisch: ohne Partnerkonto Firmenkunde, mit Partnerkonto Plattform
+    expect(await kindOf(portal.company)).toBe("firma"); expect(await kindOf(tracked.company)).toBe("plattform");
+    const detail = await owner.leadops.getMemberDetail({ membershipId: portal.membershipId }); expect(detail.settings.customerKind).toBeNull(); expect(detail.customerKindAuto).toBe("firma");
+    expect((await owner.leadops.getMemberDetail({ membershipId: tracked.membershipId })).customerKindAuto).toBe("plattform");
+    expect(await owner.leadops.revenueSplit(scope)).toMatchObject({ companies: 75, companyLeads: 2, platformDelivered: 1 }); expect(await companies()).toContain(portal.company);
+    // „Plattform“ gewählt: sofort im Dashboard (ohne Warten), in der Kundenliste und auf seiner Seite
+    expect(await owner.leadops.updateMemberProfile({ membershipId: portal.membershipId, customerKind: "plattform" })).toEqual({ success: true });
+    expect(await kindOf(portal.company)).toBe("plattform");
+    const chosen = await owner.leadops.getMemberDetail({ membershipId: portal.membershipId }); expect(chosen.settings.customerKind).toBe("plattform"); expect(chosen.customerKindAuto).toBe("firma");
+    expect(await owner.leadops.revenueSplit(scope)).toMatchObject({ companies: 30, companyLeads: 1, platformDelivered: 2 });
+    expect(await companies()).toContain(firm.company); expect(await companies()).not.toContain(portal.company);
+    expect((await owner.leadops.statistics({ ...scope, customers: { firms: [], platforms: "alle" } })).delivered).toBe(2);
+    const listed = await owner.leadops.listMembers(); expect(listed.find((row) => row.membershipId === portal.membershipId)?.customerKind).toBe("plattform"); expect(listed.find((row) => row.membershipId === firm.membershipId)?.customerKind).toBe("firma");
+    // „Firmenkunde“ gewählt: auch mit Partnerkonto bei den Firmenkunden
+    await owner.leadops.updateMemberProfile({ membershipId: tracked.membershipId, customerKind: "firma" });
+    expect(await kindOf(tracked.company)).toBe("firma"); expect(await companies()).toContain(tracked.company);
+    // zurück auf „Automatisch“
+    await owner.leadops.updateMemberProfile({ membershipId: portal.membershipId, customerKind: null }); await owner.leadops.updateMemberProfile({ membershipId: tracked.membershipId, customerKind: null });
+    expect(await kindOf(portal.company)).toBe("firma"); expect(await kindOf(tracked.company)).toBe("plattform"); expect((await owner.leadops.getMemberDetail({ membershipId: portal.membershipId })).settings.customerKind).toBeNull();
+    // nur bei Käufern: bei einem Teammitglied wird nichts gespeichert; Teammitglieder haben keine Art
+    const team = listed.find((row) => row.partnerType === "intern" && row.role !== "inhaber")!; expect(team.customerKind).toBeNull();
+    await owner.leadops.updateMemberProfile({ membershipId: team.membershipId, customerKind: "plattform" });
+    expect((await db.select({ kind: settingsTable.customerKind }).from(settingsTable).where(eq(settingsTable.membershipId, team.membershipId)))[0]?.kind ?? null).toBeNull();
+    expect((await owner.leadops.getMemberDetail({ membershipId: team.membershipId })).customerKindAuto).toBeNull();
+  }, 60000);
 });

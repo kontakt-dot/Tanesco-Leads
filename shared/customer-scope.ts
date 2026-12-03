@@ -101,6 +101,11 @@ export function customerMatcher(scope: CustomerScope | null | undefined, options
 export function accountBuyer(account: { buyerUserId?: number | null; buyerName?: string | null; providerName: string }): CustomerRow {
   return { buyerName: account.buyerName || (validUser(account.buyerUserId) ? null : account.providerName), buyerUserId: account.buyerUserId ?? null };
 }
+/** v434: Ist ein Käufer eine Plattform? An seinem Konto oder an einem seiner Namen – wie im Dashboard (Kunden-Filter, Kacheln, Reiter). */
+export function isPlatformCustomer(platforms: PlatformIdentity, userId: number | null | undefined, ...names: Array<string | null | undefined>): boolean {
+  const known = new Set(platforms.buyerNames.map(customerKey).filter(Boolean));
+  return (validUser(userId) && platforms.buyerUserIds.includes(userId)) || names.some((name) => Boolean(customerKey(name)) && known.has(customerKey(name)));
+}
 /** Mehrere Namen derselben Zeile (z. B. Käufer der Auslieferung und Käufer der Bestellung): einer genügt. */
 export const matchesAny = (match: CustomerMatcher, buyerUserId: number | null | undefined, ...names: Array<string | null | undefined>) => names.some((name) => customerKey(name) && match({ buyerName: name, buyerUserId })) || (validUser(buyerUserId) && match({ buyerName: null, buyerUserId }));
 

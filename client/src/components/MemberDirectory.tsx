@@ -164,7 +164,7 @@ export default function MemberDirectory({ audience = "kunden" }: { audience?: Pe
           return <li key={member.membershipId} className={`bn-row is-customer${off ? " is-off" : ""}`}>
             <button type="button" className="bn-row-main" onClick={() => openMember(member.membershipId, "Kunden")} aria-label={`${title} öffnen`}>
               <span className="bn-mono is-small" aria-hidden="true">{member.avatarUrl ? <AvatarContent avatarUrl={member.avatarUrl} initials={initialsOf(title)} /> : initialsOf(title)}</span>
-              <span className="bn-row-name"><b>{title}</b><small>{member.company && member.name ? `${member.name} · ` : ""}{member.email ?? "keine E-Mail"}</small></span>
+              <span className="bn-row-name"><b>{title}</b><small>{member.customerKind === "plattform" ? <em className="bn-kind">Plattform</em> : null /* v434 */}{member.company && member.name ? `${member.name} · ` : ""}{member.email ?? "keine E-Mail"}</small></span>
             </button>
             <span className="bn-row-cell bn-row-pay" data-label="Zahlung"><span className={`bn-chip${member.paymentMode === "gesperrt" ? " is-bad" : ""}`}>{paymentLabel(member.paymentMode)}</span><span className="bn-num">{euro(member.prepaidBalance)}</span></span>
             <span className="bn-row-cell" data-label="Schnittstelle">{endpoints ? <span className="bn-good"><Plug aria-hidden="true" />{endpoints} {endpoints === 1 ? "Lieferadresse" : "Lieferadressen"}</span> : member.integrationName ? <span className="bn-good"><Plug aria-hidden="true" />{member.integrationName}</span> : <span className="bn-quiet">noch keine</span>}{member.supplierActive ? <span className="bn-good bn-also"><Truck aria-hidden="true" />liefert auch</span> : null}</span>
@@ -185,6 +185,7 @@ export default function MemberDirectory({ audience = "kunden" }: { audience?: Pe
             <div><dt>Zahlung</dt><dd><span className={`bn-chip${member.paymentMode === "gesperrt" ? " is-bad" : ""}`}>{paymentLabel(member.paymentMode)}</span><span className="bn-num">{euro(member.prepaidBalance)}</span></dd></div>
             <div><dt>Schnittstelle</dt><dd>{endpoints ? <span className="bn-good"><Plug aria-hidden="true" />{endpoints} {endpoints === 1 ? "Lieferadresse" : "Lieferadressen"}</span> : member.integrationName ? <span className="bn-good"><Plug aria-hidden="true" />{member.integrationName}</span> : <span className="bn-quiet">noch keine</span>}</dd></div>
             <div><dt>Anmeldung</dt><dd className={seen.never ? "bn-quiet" : ""}>{seen.text}</dd></div>
+            {member.customerKind ? <div><dt>Art</dt><dd>{member.customerKind === "plattform" ? "Plattform" : "Firmenkunde"}</dd></div> : null /* v434: unter Stammdaten änderbar */}
             {member.supplierActive ? <div><dt>Lieferant</dt><dd><span className="bn-good"><Truck aria-hidden="true" />liefert auch Leads</span></dd></div> : null}
           </dl>
           <footer className="bn-card-foot"><button type="button" className="bn-open" onClick={() => openMember(member.membershipId, "Kunden")}>Öffnen<ChevronRight aria-hidden="true" /></button><div className="bn-icons">{actionsOf(member)}</div></footer>

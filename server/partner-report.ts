@@ -4,11 +4,11 @@
  *  - Transaktionen: was der Partner zum Lead führt – aus dem Abgleich (Aroundhome) oder aus seinen Aufrufen (WattFox).
  * Der Abgleich legt eine Transaktion über Konto + Partner-Nummer an oder aktualisiert sie – er kann beliebig oft laufen.
  */
-import { and, eq, inArray, ne, or, isNull } from "drizzle-orm";
-import { deliveryEndpoints, integrationEvents, leadCategories, leads, memberships, partnerAccounts, partnerTransactions, users } from "../drizzle/schema";
+import { and, eq, inArray, ne, or, isNull, isNotNull } from "drizzle-orm";
+import { deliveryEndpoints, integrationEvents, leadCategories, leads, memberOperationalSettings, memberships, partnerAccounts, partnerTransactions, users } from "../drizzle/schema";
 import { leadDisplayName } from "../shared/lead-fields";
 import { HEALTH_CHECK } from "../shared/api-errors";
-import { assembleReport, berlinBound, berlinDay, buildPartnerReport, cleanQuotaRules, computePlatformMoney, endpointAccount, isDay, listPartnerContacts, quickRange, type ContactStatus, type RawAccount, type RawEndpoint, type ReportBasis, type ReportFilter, type ReportLead, type ReportTransaction, type QuotaPeriod } from "../shared/partner-report";
+import { assembleReport, berlinBound, berlinDay, buildPartnerReport, cleanQuotaRules, computePlatformMoney, endpointAccount, isDay, listPartnerContacts, quickRange, type ContactStatus, customerKindChoice, type CustomerKindChoice, type RawAccount, type RawEndpoint, type ReportBasis, type ReportFilter, type ReportLead, type ReportTransaction, type QuotaPeriod } from "../shared/partner-report";
 import type { Db } from "./lead-pipeline";
 
 export type ReportQuery = { from?: string | null; to?: string | null; basis?: ReportBasis | null; categoryId?: number | null; /** v400: mehrere Sparten (Leiste des Dashboards) */ categoryIds?: number[] | null };
@@ -42,8 +42,11 @@ export async function loadReportRows(db: Db, tenantId: number) {
   const events = endpointIds.length ? await db.select({ id: integrationEvents.id, endpointId: integrationEvents.endpointId, leadId: integrationEvents.leadId, categoryId: integrationEvents.categoryId, eventType: integrationEvents.eventType, occurredAt: integrationEvents.occurredAt })
     .from(integrationEvents).where(and(eq(integrationEvents.tenantId, tenantId), inArray(integrationEvents.endpointId, endpointIds), or(isNull(integrationEvents.externalReference), ne(integrationEvents.externalReference, HEALTH_CHECK)))) : [];
   const { accounts, deliveries } = assembleReport({ accounts: rawAccounts, endpoints, events, buyers: buyerRows.map((row) => ({ userId: row.id, membershipId: row.membershipId ?? null, name: row.company ?? row.name ?? null })) });
+  // v434: eigene Wahl unter Kunden → „Art des Kunden“ (Firmenkunde oder Plattform) – schlägt die Erkennung
+  const kindRows = await db.select({ userId: memberships.userId, kind: memberOperationalSettings.customerKind, name: users.name, company: users.company }).from(memberOperationalSettings).innerJoin(memberships, eq(memberships.id, memberOperationalSettings.membershipId)).innerJoin(users, eq(users.id, memberships.userId)).where(and(eq(memberOperationalSettings.tenantId, tenantId), eq(memberships.tenantId, tenantId), eq(memberships.partnerType, "käufer"), isNotNull(memberOperationalSettings.customerKind)));
+  const kinds = kindRows.map(customerKindChoice).filter((row): row is CustomerKindChoice => row !== null);
   const transactions: ReportTransaction[] = txRows.map((row) => ({ id: row.id, accountId: row.accountId, leadId: row.leadId, status: row.status, transactionAt: row.transactionAt ?? row.createdAt, processedAt: row.processedAt, paidAt: row.paidAt, commission: Number(row.commission) || 0, campaignId: row.campaignId, campaignName: row.campaignName, partnerCategory: row.partnerCategory, subId: row.subId, cancelReason: row.cancelReason }));
-  return { accounts, deliveries, transactions };
+  return { accounts, deliveries, transactions, kinds };
 }
 
 export async function partnerReport(db: Db, tenantId: number, query: ReportQuery) {

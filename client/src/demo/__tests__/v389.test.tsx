@@ -44,7 +44,7 @@ describe("Version 389", () => {
     expect(hero.querySelector("h1")!.textContent).toBe(user.company); expect(hero.querySelector(".md-hero-who p")!.textContent).toBe(`${user.name} · ${user.email}`);
     expect(hero.querySelector(".md-hero-mark")!.textContent).toBe(String(user.company).split(/\s+/).map((part: string) => part[0]).join("").slice(0, 2).toUpperCase());
     const endpoints = t.deliveryEndpoints.filter((row) => row.membershipId === 2 && row.enabled).length; expect(endpoints).toBeGreaterThan(0);
-    expect(texts(hero, ".md-chip")).toEqual(["Käufer", `${endpoints} ${endpoints === 1 ? "Schnittstelle" : "Schnittstellen"} an`]);
+    expect(texts(hero, ".md-chip")).toEqual(["Käufer", "Firmenkunde", `${endpoints} ${endpoints === 1 ? "Schnittstelle" : "Schnittstellen"} an`]); // seit v434 dazu die Art des Kunden
     // fünf Zahlen – genau die aus seinen Lieferungen und Bestellungen
     const stats = expectedStats(user.id, String(user.company)); expect(stats.delivered).toBeGreaterThan(0);
     const tiles = Array.from(root.querySelectorAll(".md-kpis > div"));

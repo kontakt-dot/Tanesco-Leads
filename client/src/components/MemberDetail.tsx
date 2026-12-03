@@ -77,6 +77,7 @@ export default function MemberDetail({ membershipId, onBack }: { membershipId: n
           <div className="md-chips">
             <span className={`md-state ${membership.status === "aktiv" ? "is-on" : ""}`}>{membership.status === "aktiv" ? "Aktiv" : membership.status === "eingeladen" ? "Eingeladen" : "Inaktiv"}</span>
             <span className="md-chip">{kind}</span>
+            {isBuyer ? <span className={`md-chip md-chip-kind is-${settings.customerKind ?? data.customerKindAuto ?? "firma"}`} title="Art des Kunden – unter Stammdaten änderbar">{(settings.customerKind ?? data.customerKindAuto) === "plattform" ? "Plattform" : "Firmenkunde"}</span> : null /* v434 */}
             {buyer ? <button type="button" className={`md-chip md-chip-plug${buyer.endpoints ? " is-on" : ""}`} title="Reiter „Integration“ öffnen" onClick={() => selectTab("tools")}><Plug aria-hidden="true" />{buyer.endpoints ? `${num(buyer.endpoints)} ${buyer.endpoints === 1 ? "Schnittstelle" : "Schnittstellen"} an` : "Keine Schnittstelle"}</button> : null}
           </div>
         </div>
@@ -131,7 +132,8 @@ function BalanceCard({ membershipId, balance, onDone }: { membershipId: number; 
 function ProfileTab({ data, onDone }: { data: Detail; onDone: () => void }) {
   const { user, membership, settings } = data;
   const kind = membership.role === "admin" || membership.role === "inhaber" ? "admin" : membership.role === "vertrieb" && membership.partnerType === "intern" ? "vertriebler" : membership.role === "qualitaet" && membership.partnerType === "intern" ? "qualitaet" : "benutzer";
-  const [form, setForm] = useState({ salutation: user.salutation ?? "", firstName: user.firstName ?? (user.name ?? "").split(" ")[0] ?? "", lastName: user.lastName ?? (user.name ?? "").split(" ").slice(1).join(" "), company: user.company ?? "", phone: user.phone ?? "", billingStreet: user.billingStreet ?? "", billingPostalCode: user.billingPostalCode ?? "", billingCity: user.billingCity ?? "", billingCountry: user.billingCountry ?? "DE", billingVatId: (user as { billingVatId?: string | null }).billingVatId ?? "", kind: kind as "benutzer" | "admin" | "vertriebler" | "qualitaet", active: membership.status === "aktiv", duplicateProtection: settings.duplicateProtection, inboundPrePing: settings.inboundPrePing });
+  const [form, setForm] = useState({ salutation: user.salutation ?? "", firstName: user.firstName ?? (user.name ?? "").split(" ")[0] ?? "", lastName: user.lastName ?? (user.name ?? "").split(" ").slice(1).join(" "), company: user.company ?? "", phone: user.phone ?? "", billingStreet: user.billingStreet ?? "", billingPostalCode: user.billingPostalCode ?? "", billingCity: user.billingCity ?? "", billingCountry: user.billingCountry ?? "DE", billingVatId: (user as { billingVatId?: string | null }).billingVatId ?? "", kind: kind as "benutzer" | "admin" | "vertriebler" | "qualitaet", active: membership.status === "aktiv", duplicateProtection: settings.duplicateProtection, inboundPrePing: settings.inboundPrePing, /** v434: Art des Kunden – leer = automatisch */ customerKind: (settings.customerKind ?? "") as "" | "firma" | "plattform" });
+  const isBuyer = membership.partnerType === "käufer"; const autoKind = data.customerKindAuto === "plattform" ? "Plattform" : "Firmenkunde";
   const set = (key: keyof typeof form) => (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setForm((current) => ({ ...current, [key]: event.target.value }));
   const save = trpc.leadops.updateMemberProfile.useMutation({ onSuccess: () => { toast.success("Stammdaten gespeichert."); onDone(); }, onError: (error) => toast.error(error.message) });
   const [passwordOpen, setPasswordOpen] = useState(false);
@@ -147,6 +149,7 @@ function ProfileTab({ data, onDone }: { data: Detail; onDone: () => void }) {
         <label className="text-xs text-slate-300">Nachname<Input value={form.lastName} onChange={set("lastName")} /></label>
         <label className="text-xs text-slate-300">Firma<Input value={form.company} onChange={set("company")} /></label>
         <label className="text-xs text-slate-300">Telefon<Input type="tel" value={form.phone} onChange={set("phone")} /></label>
+        {isBuyer ? <label className="text-xs text-slate-300 md-kind-field">Art des Kunden<select className={field} value={form.customerKind} onChange={set("customerKind")} aria-label="Art des Kunden"><option value="">Automatisch – {autoKind}</option><option value="firma">Firmenkunde</option><option value="plattform">Plattform</option></select><span className="mt-1 block text-[11px] text-slate-500">Bestimmt, ob er im Dashboard bei den Firmenkunden oder bei den Plattformen steht. Automatisch: Plattform, wenn er ein Partnerkonto mit Rückmeldung hat (z. B. WattFox).</span></label> : null /* v434 */}
       </div>
     </section>
     <section className="surface-panel operations-panel md-card" aria-label="Rechnungsadresse">
@@ -170,7 +173,7 @@ function ProfileTab({ data, onDone }: { data: Detail; onDone: () => void }) {
         {supplies ? <Toggle checked={form.inboundPrePing} onChange={(value) => setForm((current) => ({ ...current, inboundPrePing: value }))} label="Doppelte Leads vorab ablehnen" hint="An: Schickt dieser Lieferant einen Kontakt, den es schon gibt, wird er sofort abgelehnt (Antwort 409 – „Vorab abgelehnt“). Aus: Seine doppelten Leads werden angenommen. Standard: an." /> : null}
       </div>
     </section>
-    <div className="md-savebar"><Button variant="outline" size="sm" onClick={() => setPasswordOpen(true)}>Passwort neu setzen</Button><Button className="flux-button" onClick={() => save.mutate({ membershipId: membership.id, ...form, salutation: form.salutation || null, company: form.company || null, phone: form.phone || null, billingStreet: form.billingStreet || null, billingPostalCode: form.billingPostalCode || null, billingCity: form.billingCity || null, billingCountry: form.billingCountry || null, billingVatId: form.billingVatId.trim() || null })} disabled={save.isPending}>Speichern</Button></div>
+    <div className="md-savebar"><Button variant="outline" size="sm" onClick={() => setPasswordOpen(true)}>Passwort neu setzen</Button><Button className="flux-button" onClick={() => save.mutate({ membershipId: membership.id, ...form, salutation: form.salutation || null, company: form.company || null, phone: form.phone || null, billingStreet: form.billingStreet || null, billingPostalCode: form.billingPostalCode || null, billingCity: form.billingCity || null, billingCountry: form.billingCountry || null, billingVatId: form.billingVatId.trim() || null, customerKind: isBuyer ? form.customerKind || null : undefined })} disabled={save.isPending}>Speichern</Button></div>
     {passwordOpen && <PasswordDialogInline membershipId={membership.id} onClose={() => setPasswordOpen(false)} />}
   </div>;
 }

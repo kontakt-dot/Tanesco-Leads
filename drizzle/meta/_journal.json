@@ -967,6 +967,13 @@
       "when": 1798100000000,
       "tag": "0137_menge_tag_kategorie",
       "breakpoints": true
+    },
+    {
+      "idx": 138,
+      "version": "5",
+      "when": 1798200000000,
+      "tag": "0138_kundenart",
+      "breakpoints": true
     }
   ]
 }
