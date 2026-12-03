@@ -43,7 +43,7 @@ export { markItems, timelineStateOf, type MarkItem, type TimelineState };
 import { agentNameMerges, canonicalAgentName, cleanAgentName, detectAgent, detectAgentName, isJunkAgentName, sameAgentName } from "../shared/agent-names";
 export { cleanAgentName, detectAgentName };
 export { callPeriodRange, detectTopic, type CallPeriod };
-import { answerQuestionsHeuristically, decideByQuestions, DEFAULT_QUALIFICATION_QUESTIONS, normalizeQuestions, summarizeAnswers, type QualificationAnswer, type QualificationQuestion, applyQuestionScope, softenGasHeatPumpNo, isCallback, questionFulfilment, recheckReasonLabel, SCOPE_LABEL } from "../shared/call-qualification";
+import { answerQuestionsHeuristically, applyDataOriginRule, DATA_ORIGIN_KEY, decideByQuestions, withDataOriginCheck, DEFAULT_QUALIFICATION_QUESTIONS, normalizeQuestions, summarizeAnswers, type QualificationAnswer, type QualificationQuestion, applyQuestionScope, softenGasHeatPumpNo, isCallback, questionFulfilment, recheckReasonLabel, SCOPE_LABEL } from "../shared/call-qualification";
 
 /** Kampagnen mit eigenen Qualifizierungsfragen. Fehlt eine Kampagne, gilt der Standardfragensatz. */
 export async function listCampaigns(db: Db, tenantId: number) {
@@ -120,6 +120,10 @@ export async function applyCallQaPreset(db: Db, tenantId: number, input: { prese
   if (input.allCampaigns) { const result = await db.update(callQaCampaigns).set({ questions: preset.questions, presetKey: preset.key }).where(eq(callQaCampaigns.tenantId, tenantId)); campaigns = Number((result as unknown as [{ affectedRows?: number }])[0]?.affectedRows ?? 0); }
   return { success: true as const, preset: preset.key, campaigns };
 }
+/** v433: gespeicherte Antworten eines schon bewerteten Gesprächs – undefined, wenn es noch nie bewertet wurde (dann gilt die eingebaute Frage) */
+function storedAnswers(value: unknown): Record<string, QualificationAnswer> | undefined {
+  return value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length ? value as Record<string, QualificationAnswer> : undefined;
+}
 /** Antworten je Frage: KI (wenn verfügbar) – sonst Stichwort-Regeln. */
 export async function answerQualification(questions: QualificationQuestion[], transcript: string, options: { /** KI-Fehler werfen statt auf Stichworte auszuweichen */ strict?: boolean } = {}): Promise<Record<string, QualificationAnswer>> {
   const heuristic = answerQuestionsHeuristically(questions, transcript);
@@ -158,7 +162,7 @@ export async function setQualificationAnswer(db: Db, tenantId: number, callId: n
   if (listener && record.recordingUrl && !listener.mayDecideUnheard && !(await hasHeard(db, tenantId, record.id, listener.userId))) throw new Error("Bitte das Gespräch erst anhören – die ganze Aufnahme (100 %). Danach kannst du die Prüffragen beantworten.");
   const current = (record.qualificationAnswers && typeof record.qualificationAnswers === "object" ? record.qualificationAnswers : {}) as Record<string, QualificationAnswer>;
   const next = { ...current, [key]: { answer, ...(note ? { note } : {}) } };
-  const byQuestions = record.decidedBy === "manuell" ? null : decideByQuestions(await questionsForCampaign(db, tenantId, record.campaign), next);
+  const byQuestions = record.decidedBy === "manuell" ? null : decideByQuestions(withDataOriginCheck(await questionsForCampaign(db, tenantId, record.campaign), next), next); // v433: mit der eingebauten K.-o.-Frage, wenn das Gespräch sie hat
   // Einarbeitung (v410): Eine geänderte Antwort ändert nur den Vorschlag der KI – entschieden wird weiter von Hand
   const training = byQuestions ? (await ensureCallQaConfig(db, tenantId)).trainingMode : false;
   await db.update(callRecords).set({ qualificationAnswers: next, ...(byQuestions ? (training ? { aiDecision: byQuestions.decision, nextStep: byQuestions.reason.slice(0, 320) } : { decision: byQuestions.decision, aiDecision: byQuestions.decision, decidedBy: "automatisch" as const, nextStep: byQuestions.reason.slice(0, 320) }) : {}) }).where(eq(callRecords.id, callId));
@@ -734,7 +738,7 @@ export async function ensureCallTimeline(db: Db, tenantId: number, callId: numbe
 }
 /** Stellen je Prüffrage und Kriterium aus dem aktuellen Stand des Gesprächs suchen und zusammen mit den Abschnitten speichern. */
 async function storeCallMarks(db: Db, call: CallRecord, segments: CallSegment[], config: CallQaConfig): Promise<Record<string, number>> {
-  const questions = await questionsForCampaign(db, call.tenantId, call.campaign); const own = await criteriaForCampaign(db, call.tenantId, call.campaign, config);
+  const questions = withDataOriginCheck(await questionsForCampaign(db, call.tenantId, call.campaign), (call.qualificationAnswers ?? null) as Record<string, QualificationAnswer> | null); const own = await criteriaForCampaign(db, call.tenantId, call.campaign, config);
   const scores = (Array.isArray(call.criteriaScores) ? (call.criteriaScores as Evaluation["criteria"]) : []).filter((item) => item.key !== CRITERIA_NOTE_KEY);
   const marks = await locateMarks(segments, markItems(questions, call.qualificationAnswers as Record<string, QualificationAnswer> | null, own.criteria, scores)).catch(() => ({} as Record<string, number>));
   await db.update(callRecords).set({ timeline: { segments, marks } satisfies CallTimeline }).where(eq(callRecords.id, call.id));
@@ -1008,8 +1012,11 @@ export async function processCall(db: Db, callId: number, options: { fetchImpl?:
     if (!call.leadCategoryId) { const categoryId = await resolveCallCategory(db, call.tenantId, evaluation.topic || detectTopic(transcript)).catch(() => null); if (categoryId) await db.update(callRecords).set({ leadCategoryId: categoryId }).where(eq(callRecords.id, callId)); }
     const dialer = extractDialerContact(call.payload, { ...DEFAULT_MAPPING, ...((config.fieldMapping ?? {}) as Record<string, string>) }); // Ergebnis im Dialer – für eigene Regeln
     const decided = decideCall(config, evaluation, transcript, { dialerResult: dialer.result }); let decision = decided.decision; const rule = decided.rule;
-    const questions = await questionsForCampaign(db, call.tenantId, call.campaign);
-    const qualificationAnswers = await answerQualification(questions, transcript);
+    // v433: Jedes neue Gespräch prüft zusätzlich die eingebaute K.-o.-Frage „Weiß der Kunde, woher wir seine Daten haben?“ – sagt der Kunde „Woher haben Sie meine Daten?“, gilt Nein.
+    // Nie rückwirkend: Ein Gespräch, das schon vor v433 bewertet wurde (Antworten ohne diese Frage), bekommt sie auch beim „Neu bewerten“ nicht
+    const questions = withDataOriginCheck(await questionsForCampaign(db, call.tenantId, call.campaign), storedAnswers(call.qualificationAnswers));
+    const answered = await answerQualification(questions, transcript);
+    const qualificationAnswers = questions.some((question) => question.key === DATA_ORIGIN_KEY) ? applyDataOriginRule(answered, transcript) : answered;
     const byQuestions = decideByQuestions(questions, qualificationAnswers);
     const strictness = { freigegeben: 0, pruefen: 1, zurueckgewiesen: 2 } as const;
     if (byQuestions) { decision = byQuestions.decision; if (rule && strictness[decided.decision] > strictness[decision]) decision = decided.decision; } // Kampagnenfragen entscheiden; eine ausdrücklich angelegte Entscheidungsregel darf nur strenger machen
@@ -1708,7 +1715,7 @@ export async function listCalls(db: Db, tenantId: number, filter: { decision?: s
   const defaults = await defaultQuestionsFor(db, tenantId); const questionSets = new Map<string, QualificationQuestion[]>();
   for (const row of await db.select({ name: callQaCampaigns.name, questions: callQaCampaigns.questions }).from(callQaCampaigns).where(eq(callQaCampaigns.tenantId, tenantId))) { const qs = normalizeQuestions(row.questions as QualificationQuestion[] | null); if (qs.length) questionSets.set(row.name, qs); }
   const questionsOf = (campaign: string | null) => (campaign ? questionSets.get(campaign) : undefined) ?? defaults;
-  return rows.map(({ call, leadPublicId, leadName, leadLastName, leadStatus, reviewer, rawFirst, rawLast, rawCompany, categoryName, categoryEmoji }) => ({ id: call.id, recheckFrom: (call.recheckFrom ?? null) as CallRecord["decision"] | null, fulfilment: questionFulfilment(questionsOf(call.campaign), call.qualificationAnswers as Record<string, QualificationAnswer> | null), optIn: optInOf(call.leadId, call.id), leadCategoryId: call.leadCategoryId, category: categoryName ? { id: call.leadCategoryId!, name: categoryName, emoji: categoryEmoji ?? null } : null, externalCallId: call.externalCallId, dialerCampaign: call.dialerCampaign ?? null, provider: call.provider, leadId: call.leadId, rawContactId: call.rawContactId, rawContactName: call.rawContactId ? [rawFirst, rawLast].filter(Boolean).join(" ") || rawCompany || "Rohdaten-Kontakt" : null, leadPublicId, leadName: [leadName, leadLastName].filter(Boolean).join(" ") || null, leadStatus, phone: call.phone, agentName: call.agentName, campaign: call.campaign, direction: call.direction, startedAt: call.startedAt, durationSeconds: call.durationSeconds, consent: call.consent, status: call.status, score: call.score, verdict: call.verdict, decision: call.decision, aiDecision: (call.aiDecision ?? null) as CallRecord["aiDecision"], decidedBy: call.decidedBy, reviewer, reviewedAt: call.reviewedAt, summary: call.summary, nextStep: call.nextStep, error: call.error, createdAt: call.createdAt, qualificationAnswers: (call.qualificationAnswers ?? null) as Record<string, QualificationAnswer> | null }));
+  return rows.map(({ call, leadPublicId, leadName, leadLastName, leadStatus, reviewer, rawFirst, rawLast, rawCompany, categoryName, categoryEmoji }) => ({ id: call.id, recheckFrom: (call.recheckFrom ?? null) as CallRecord["decision"] | null, fulfilment: questionFulfilment(withDataOriginCheck(questionsOf(call.campaign), call.qualificationAnswers as Record<string, QualificationAnswer> | null), call.qualificationAnswers as Record<string, QualificationAnswer> | null), optIn: optInOf(call.leadId, call.id), leadCategoryId: call.leadCategoryId, category: categoryName ? { id: call.leadCategoryId!, name: categoryName, emoji: categoryEmoji ?? null } : null, externalCallId: call.externalCallId, dialerCampaign: call.dialerCampaign ?? null, provider: call.provider, leadId: call.leadId, rawContactId: call.rawContactId, rawContactName: call.rawContactId ? [rawFirst, rawLast].filter(Boolean).join(" ") || rawCompany || "Rohdaten-Kontakt" : null, leadPublicId, leadName: [leadName, leadLastName].filter(Boolean).join(" ") || null, leadStatus, phone: call.phone, agentName: call.agentName, campaign: call.campaign, direction: call.direction, startedAt: call.startedAt, durationSeconds: call.durationSeconds, consent: call.consent, status: call.status, score: call.score, verdict: call.verdict, decision: call.decision, aiDecision: (call.aiDecision ?? null) as CallRecord["aiDecision"], decidedBy: call.decidedBy, reviewer, reviewedAt: call.reviewedAt, summary: call.summary, nextStep: call.nextStep, error: call.error, createdAt: call.createdAt, qualificationAnswers: (call.qualificationAnswers ?? null) as Record<string, QualificationAnswer> | null }));
 }
 
 export async function getCall(db: Db, tenantId: number, callId: number, viewer?: { userId: number; /** Inhaber und Admins: entscheiden auch ohne Anhören */ mayDecideUnheard: boolean }) {
@@ -1717,7 +1724,7 @@ export async function getCall(db: Db, tenantId: number, callId: number, viewer?:
   const config = await ensureCallQaConfig(db, tenantId);
   const own = await criteriaForCampaign(db, tenantId, row.call.campaign, config); const criteria = own.criteria;
   const scores = Array.isArray(row.call.criteriaScores) ? (row.call.criteriaScores as Evaluation["criteria"]) : [];
-  const questions = await questionsForCampaign(db, tenantId, row.call.campaign);
+  const questions = withDataOriginCheck(await questionsForCampaign(db, tenantId, row.call.campaign), (row.call.qualificationAnswers ?? null) as Record<string, QualificationAnswer> | null); // v433: die eingebaute K.-o.-Frage, wenn das Gespräch sie hat
   const unscored = row.call.status === "bewertet" && criteriaUnscored(row.call); // Kriterien-Punkte fehlen (werden automatisch nachgeholt) – nicht als 0 % zeigen
   const timeline = readTimeline(row.call.timeline); const timelineState = timelineStateOf(row.call);
   // Einarbeitung (v410): wie weit die angemeldete Person das Gespräch angehört hat – und ob sie auch ohne Anhören entscheiden darf

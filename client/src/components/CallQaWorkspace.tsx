@@ -4,7 +4,7 @@ import CallAiChip from "@/components/CallAiChip";
 import CallRecheckNotice from "@/components/CallRecheckNotice";
 import DialerIntake from "@/components/DialerIntake";
 import { Badge } from "@/components/ui/badge";
-import { SCOPE_LABEL } from "../../../shared/call-qualification";
+import { DATA_ORIGIN_QUESTION, SCOPE_LABEL } from "../../../shared/call-qualification";
 import OptInPanel, { OptInBadge } from "@/components/OptInPanel";
 import type { OptInKind, OptInStatus } from "../../../shared/opt-in";
 import { dialerGuideText } from "../../../shared/dialer-guide";
@@ -541,6 +541,11 @@ function CampaignPanel({ campaigns, campaign, onSelect, onChanged, onDirty }: { 
             <textarea className={`${fieldClass} mt-2`} rows={2} value={question.hint} placeholder="Hinweis für die KI (optional): Wann gilt Ja, wann Nein?" aria-label="Hinweis für die KI" maxLength={500} onChange={(event) => patchQuestion(index, { hint: event.target.value })} />
           </div>)}
           {!questionsDraft.length && <p className="text-xs text-slate-500">Noch keine Fragen – füge die erste hinzu.</p>}
+          {/* v433: eingebaute K.-o.-Frage – gilt in jeder Kampagne für neue Gespräche, lässt sich hier nicht ändern */}
+          <div className="cq-question-row is-ko cq-builtin" aria-label="Immer geprüft: Herkunft der Daten">
+            <div className="flex flex-wrap items-center gap-2"><span className="cq-qnum" aria-hidden="true">K.-o.</span><span className="cq-builtin-label">{DATA_ORIGIN_QUESTION.label}</span><span className="cq-builtin-tag">immer dabei</span></div>
+            <p className="cq-builtin-hint">Fragt der Kunde „Woher haben Sie meine Daten?“ oder sagt er, er wisse nicht, woher wir seine Daten haben, wird das Gespräch zurückgewiesen. Gilt in jeder Kampagne – für Gespräche ab Version 433.</p>
+          </div>
         </div>
         <Button size="sm" variant="outline" className="mt-2" onClick={() => setQuestionsDraft([...questionsDraft, { label: "", rule: "info", hint: "", onlyFor: null }])}>Frage hinzufügen</Button>
         <div className="cq-savebar">

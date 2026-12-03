@@ -81,7 +81,7 @@ export function answerQuestionsHeuristically(questions: QualificationQuestion[],
     else if (/wintergarten/.test(label)) answer = { answer: mentions(/wintergarten|glashaus|terrassenüberdachung/) ? "ja" : "nein", note: mentions(/wintergarten/) ? "Wintergarten wurde angesprochen" : "Kein Hinweis auf Wintergarten" };
     else if (/vor-ort|vor ort|termin/.test(label)) answer = mentions(/kein termin|keinen termin|nicht vor ort/) ? { answer: "nein", note: "Kunde lehnt Termin ab" } : mentions(/termin|vor ort|vorbeikommen|besichtigung|aufmaß/) && mentions(/monat|woche|tage|nächste|kommende|zeitnah|bald|ja,? gerne|passt/) ? { answer: "ja", note: "Termin innerhalb eines Monats zugesagt" } : mentions(/termin|vor ort/) ? { answer: "unklar", note: "Termin angesprochen, Zeitraum unklar" } : { answer: "unklar" };
     else if (/telefon|kontaktaufnahme|rückruf|anruf/.test(label)) answer = mentions(/nicht anrufen|nicht mehr anrufen|nicht angerufen|keine anrufe|nicht telefonisch|keine weitergabe/) ? { answer: "nein", note: "Kunde möchte nicht angerufen werden" } : mentions(/anrufen|rückruf|telefonisch|erreichbar|melden sie sich|kontakt aufnehmen/) ? { answer: "ja", note: "Telefonische Kontaktaufnahme gewünscht" } : { answer: "unklar" };
-    else if (/alle fragen/.test(label)) { const asked = questions.filter((item) => item.key !== key && answers[item.key]?.answer !== "unklar" && answers[item.key]?.answer !== undefined).length; answer = asked >= Math.max(1, questions.length - 2) ? { answer: "ja", note: `${asked} von ${questions.length - 1} Fragen belegt` } : { answer: "nein", note: `${asked} von ${questions.length - 1} Fragen belegt` }; }
+    else if (/alle fragen/.test(label)) { const pool = questions.filter((item) => item.key !== DATA_ORIGIN_KEY); /* v433: die eingebaute Frage zählt hier nicht mit */ const asked = pool.filter((item) => item.key !== key && answers[item.key]?.answer !== "unklar" && answers[item.key]?.answer !== undefined).length; answer = asked >= Math.max(1, pool.length - 2) ? { answer: "ja", note: `${asked} von ${pool.length - 1} Fragen belegt` } : { answer: "nein", note: `${asked} von ${pool.length - 1} Fragen belegt` }; }
     answers[key] = answer;
   }
   return applyQuestionScope(questions, answers, transcript);
@@ -96,7 +96,7 @@ export type QuestionDecision = { decision: "freigegeben" | "pruefen" | "zurueckg
 export type Fulfilment = { yes: number; no: number; unclear: number; total: number; percent: number; /** Fragen mit „Nein“ (für den Hinweis am Smiley) */ failed?: string[]; /** Fragen, die unklar geblieben sind */ open?: string[] };
 export function questionFulfilment(questions: QualificationQuestion[], answers: Record<string, QualificationAnswer> | null | undefined): Fulfilment | null {
   if (!answers || !Object.keys(answers).length) return null;
-  const decisive = questions.filter((question) => question.rule === "ko" || question.rule === "required"); const counted = decisive.length ? decisive : questions;
+  const decisive = decisiveQuestions(questions); const counted = decisive.length ? decisive : questions;
   if (!counted.length) return null;
   let yes = 0; let no = 0; let unclear = 0; const failed: string[] = []; const open: string[] = [];
   for (const question of counted) { const answer = answers[question.key]?.answer ?? "unklar"; if (answer === "ja") yes += 1; else if (answer === "nein") { no += 1; failed.push(question.label); } else { unclear += 1; open.push(question.label); } }
@@ -112,10 +112,18 @@ export function recheckReasonLabel(nextStep: string | null | undefined): string 
   const match = /^K\.-o\.: „(.+)“ = Nein$/.exec(reason) ?? /^Pflichtfrage „(.+)“ = Nein$/.exec(reason) ?? /^„(.+)“ ist unklar – bitte reinhören$/.exec(reason);
   return match ? match[1] : null;
 }
+/**
+ * Entscheidende Fragen (K.-o./Pflicht). v433: Die eingebaute Frage zur Herkunft der Daten zählt nur mit, wenn die Kampagne selbst entscheidende Fragen hat –
+ * sonst entscheidet wie bisher die allgemeine Bewertung, und die eingebaute Frage kann nur zurückweisen (nie allein freigeben).
+ */
+function decisiveQuestions(questions: QualificationQuestion[]): QualificationQuestion[] {
+  const isDecisive = (question: QualificationQuestion) => question.rule === "ko" || question.rule === "required";
+  return questions.some((question) => isDecisive(question) && question.key !== DATA_ORIGIN_KEY) ? questions.filter(isDecisive) : [];
+}
 export function decideByQuestions(questions: QualificationQuestion[], answers: Record<string, QualificationAnswer> | null | undefined): QuestionDecision {
-  const decisive = questions.filter((question) => question.rule === "ko" || question.rule === "required");
-  if (!decisive.length) return null;
   const value = (key: string) => answers?.[key]?.answer ?? "unklar";
+  const decisive = decisiveQuestions(questions);
+  if (!decisive.length) { const builtIn = questions.find((question) => question.key === DATA_ORIGIN_KEY); return builtIn && value(builtIn.key) === "nein" ? { decision: "zurueckgewiesen", reason: `K.-o.: „${builtIn.label}“ = Nein` } : null; }
   const koNo = decisive.find((question) => question.rule === "ko" && value(question.key) === "nein");
   if (koNo) return { decision: "zurueckgewiesen", reason: `K.-o.: „${koNo.label}“ = Nein` };
   const requiredNo = decisive.find((question) => question.rule === "required" && value(question.key) === "nein");
@@ -123,4 +131,75 @@ export function decideByQuestions(questions: QualificationQuestion[], answers: R
   const unclear = decisive.find((question) => value(question.key) === "unklar");
   if (unclear) return { decision: "pruefen", reason: `„${unclear.label}“ ist unklar – bitte reinhören` };
   return { decision: "freigegeben", reason: `Alle ${decisive.length} entscheidenden Fragen erfüllt` };
+}
+
+/* ───────── v433: eingebautes K.-o.-Kriterium „Herkunft der Daten“ ─────────
+ * Wunsch vom 03.12.: „wenn jemand den Satz nennt ‚Woher haben Sie meine Daten?‘ oder ‚Ich weiß nicht, woher Sie das haben, meine Daten‘,
+ * dann soll es auch als K.-o.-Kriterium markiert werden“. Gilt für jedes neue Gespräch, steht aber in keiner Kampagne: So holt die Nachprüfung
+ * (neue Prüffragen bei älteren Gesprächen) sie nicht nach – nichts wirkt rückwirkend. Ältere Gespräche zeigen sie nicht.
+ * Die KI beantwortet sie wie jede Prüffrage (auch sinngemäß); sagt der Kunde einen der Sätze ausdrücklich, gilt Nein – auch wenn die KI es übersieht.
+ */
+export const DATA_ORIGIN_KEY = "_datenherkunft";
+export const DATA_ORIGIN_QUESTION: QualificationQuestion = {
+  key: DATA_ORIGIN_KEY, rule: "ko", label: "Weiß der Kunde, woher wir seine Daten haben?",
+  hint: "Nein, wenn der Kunde fragt, woher wir seine Daten, seine Nummer oder seine Adresse haben – z. B. „Woher haben Sie meine Daten?“ – oder sagt, er wisse nicht, woher wir sie haben. Fragt er nicht danach, ist die Antwort Ja.",
+};
+/** Für ein neues Gespräch immer; für ein bewertetes nur, wenn es die Antwort schon hat (ältere Gespräche bleiben, wie sie waren). */
+export function withDataOriginCheck(questions: QualificationQuestion[], answers?: Record<string, QualificationAnswer> | null): QualificationQuestion[] {
+  const own = questions.filter((question) => question.key !== DATA_ORIGIN_KEY);
+  return answers === undefined || (answers && answers[DATA_ORIGIN_KEY]) ? [...own, DATA_ORIGIN_QUESTION] : own;
+}
+const DATA_NOUN = "(?:daten|kontaktdaten|telefonnummer|handynummer|handy-?nummer|rufnummer|nummer|adresse|anschrift|e-?mail(?:-?adresse)?)";
+const FILLER = "(?:\\s+(?:denn|eigentlich|überhaupt|ueberhaupt|bitte|jetzt|nochmal|noch mal|genau|bloß|bloss|nur|so))*";
+const WHO = "(?:sie|ihr|du|die|man|ihre firma|die firma)";
+const MINE = "(?:meine|meinen|meiner|meines|die|diese)";
+/** „die Daten zum Verbrauch“ o. Ä. – dann geht es nicht um seine Kontaktdaten */
+const NOT_HIS = "(?!\\s+(?:zu|zum|zur|über|ueber|für|fuer|vom)\\b)";
+const DATA_ORIGIN_PATTERNS: RegExp[] = [
+  // „Woher haben Sie (denn) meine Daten?“ · „Woher hat die Firma meine Nummer?“ · „Woher haben Sie die Daten?“
+  new RegExp(`\\bwoher${FILLER}\\s+(?:haben|habt|hast|hat|hätten|bekommen|bekommt|kriegen)${FILLER}\\s+${WHO}${FILLER}\\s+${MINE}\\s+${DATA_NOUN}\\b${NOT_HIS}`, "i"),
+  // „Von wem haben Sie meine Nummer?“
+  new RegExp(`\\bvon\\s+wem${FILLER}\\s+(?:haben|habt|hast|hat|bekommen|bekommt|kriegen)${FILLER}\\s+${WHO}${FILLER}\\s+${MINE}\\s+${DATA_NOUN}\\b${NOT_HIS}`, "i"),
+  // „Wer hat Ihnen meine Nummer gegeben?“
+  new RegExp(`\\bwer${FILLER}\\s+hat${FILLER}\\s+(?:ihnen|euch|dir)${FILLER}\\s+(?:meine|meinen|meiner)\\s+${DATA_NOUN}\\b`, "i"),
+  // „Wo haben Sie meine Nummer her?“
+  new RegExp(`\\bwo${FILLER}\\s+(?:haben|habt|hast|hat)${FILLER}\\s+${WHO}${FILLER}\\s+${MINE}\\s+${DATA_NOUN}${FILLER}\\s+her\\b`, "i"),
+  // „Wie kommen Sie an meine Nummer?“ · „Wie sind Sie an meine Daten gekommen?“
+  new RegExp(`\\bwie${FILLER}\\s+(?:kommen|kommt|kommst|sind|seid|bist|ist)${FILLER}\\s+${WHO}${FILLER}\\s+(?:an|zu)\\s+${MINE}\\s+${DATA_NOUN}\\b`, "i"),
+  // „Woher stammen meine Daten?“
+  new RegExp(`\\bwoher${FILLER}\\s+(?:stammen|kommen)${FILLER}\\s+(?:meine|meinen|meiner)\\s+${DATA_NOUN}\\b`, "i"),
+];
+/** „Ich weiß nicht, woher Sie das haben“ – zählt, wenn in der Nähe von Daten, Nummer oder Adresse die Rede ist (davor oder danach). */
+const DONT_KNOW = /\bich\s+wei(?:ß|ss|s)\s+(?:gar\s+|überhaupt\s+|ueberhaupt\s+|auch\s+|echt\s+)?nicht,?\s+(?:mehr\s+)?woher\s+(?:sie|ihr|du|die)\s+(?:das|die|diese|meine|meinen|meiner)\b[^.?!]{0,40}?\b(?:haben|habt|hast|hat|bekommen)\b/i;
+const NEAR_DATA = new RegExp(`\\b${DATA_NOUN}\\b`, "i");
+/** Was der Mitarbeiter sagt, zählt nicht („Sie fragen sich vielleicht, woher wir Ihre Daten haben …“): Abschnitte mit „Agent:“, „Mitarbeiter:“ o. Ä. fallen weg. */
+const SPEAKER = /(?:^|\n|\s)(agent(?:in)?|mitarbeiter(?:in)?|berater(?:in)?|verkäufer(?:in)?|verkaeufer(?:in)?|callcenter|kunde|kundin|interessent(?:in)?|anrufer(?:in)?)\s*:/gi;
+function withoutAgent(transcript: string): string {
+  const text = String(transcript ?? ""); const marks = Array.from(text.matchAll(SPEAKER));
+  if (!marks.length) return text;
+  let out = text.slice(0, marks[0].index);
+  marks.forEach((mark, index) => { const end = index + 1 < marks.length ? marks[index + 1].index : text.length; if (!/^(agent|mitarbeiter|berater|verk|callcenter)/i.test(mark[1])) out += `\n${text.slice(mark.index, end)}`; });
+  return out;
+}
+/** Fragt der Kunde ausdrücklich, woher wir seine Daten haben? Gibt die Stelle im Gespräch zurück (für den Beleg), sonst null. */
+export function dataOriginQuote(transcript: string): string | null {
+  const text = withoutAgent(transcript);
+  for (const pattern of DATA_ORIGIN_PATTERNS) { const hit = pattern.exec(text); if (hit) return hit[0].replace(/\s+/g, " ").trim(); }
+  const doubt = DONT_KNOW.exec(text);
+  if (doubt) { const around = text.slice(Math.max(0, doubt.index - 80), doubt.index + doubt[0].length + 60); if (NEAR_DATA.test(around)) { const tail = text.slice(doubt.index + doubt[0].length, doubt.index + doubt[0].length + 30).match(/^[\s,]*(?:meine|meinen|meiner)\s+\S+/i)?.[0] ?? ""; return `${doubt[0]}${tail}`.replace(/\s+/g, " ").trim(); } }
+  return null;
+}
+/** Hinweise, dass es um die Herkunft der Daten gehen könnte – dann gilt ein „Nein“ der KI, ein „unklar“ bleibt stehen (bitte reinhören). */
+const DATA_ORIGIN_SOFT = new RegExp(`\\bwoher\\b[^.?!]{0,40}\\b(?:${DATA_NOUN}|mich)\\b|\\bvon\\s+wem\\b[^.?!]{0,40}\\b${DATA_NOUN}\\b|\\bwer\\b[^.?!]{0,30}\\b(?:ihnen|euch)\\b[^.?!]{0,30}\\b${DATA_NOUN}\\b|\\bwie\\s+(?:kommen|kommt|sind|seid)\\s+(?:sie|ihr)\\b[^.?!]{0,30}\\b(?:${DATA_NOUN}|mich)\\b|\\bwoher\\s+(?:kennen|wissen)\\s+sie\\b`, "i");
+/**
+ * Antwort auf die eingebaute Frage festlegen: Sagt der Kunde einen der Sätze, gilt Nein (mit der Stelle als Beleg). Sonst bleibt die Antwort der KI –
+ * ein „unklar“ nur, wenn das Gespräch Hinweise darauf enthält; ohne Hinweis gilt Ja (sonst ginge jedes Gespräch zur Prüfung).
+ */
+export function applyDataOriginRule(answers: Record<string, QualificationAnswer>, transcript: string): Record<string, QualificationAnswer> {
+  const quote = dataOriginQuote(transcript);
+  if (quote) return { ...answers, [DATA_ORIGIN_KEY]: { answer: "nein", note: `Der Kunde fragt, woher wir seine Daten haben: „${quote.slice(0, 160)}“.` } };
+  const current = answers[DATA_ORIGIN_KEY]; const hinted = DATA_ORIGIN_SOFT.test(withoutAgent(transcript));
+  if (current?.answer === "nein") return hinted ? answers /* die KI hat es sinngemäß erkannt */ : { ...answers, [DATA_ORIGIN_KEY]: { answer: "unklar", note: `Die KI meint Nein${current.note ? ` („${current.note.slice(0, 140)}“)` : ""}, ein passender Satz des Kunden fehlt aber – bitte reinhören.` } };
+  if (current?.answer === "unklar" && hinted) return answers;
+  return { ...answers, [DATA_ORIGIN_KEY]: current?.answer === "ja" ? current : { answer: "ja", note: "Der Kunde hat nicht gefragt, woher wir seine Daten haben." } };
 }
