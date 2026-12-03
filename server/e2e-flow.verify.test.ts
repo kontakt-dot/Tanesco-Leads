@@ -9166,4 +9166,39 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect((await db.select({ kind: settingsTable.customerKind }).from(settingsTable).where(eq(settingsTable.membershipId, team.membershipId)))[0]?.kind ?? null).toBeNull();
     expect((await owner.leadops.getMemberDetail({ membershipId: team.membershipId })).customerKindAuto).toBeNull();
   }, 60000);
+
+  it("v435. Gesprächsnotizen in freien Feldern (Wunsch vom 03.12.): Klingt der Inhalt von „Info“, „Hinweis“ & Co. nach Gespräch oder Opt-in, geht das ganze Feld nicht an den Käufer – weder im Standard-Body noch über Platzhalter noch in der Lead-Tabelle; Angaben des Kunden gehen weiter mit; intern bleibt alles", async () => {
+    const tenantId = S.tenantId as number; const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase();
+    const cat = (await owner.leadops.createCategory({ shortcode: `N5A${tag}`, name: `V435 Solar ${stamp}`, defaultLeadPrice: "40.00" })).id!;
+    await owner.leadops.addCategoryField({ categoryId: cat, label: "Info", fieldKey: "info", fieldType: "text" }); // ganz normaler Name – der Inhalt entscheidet
+    const created = await owner.leadops.createMember({ firstName: "Klara", lastName: "Käufer", company: `V435 Dachwerk ${stamp}`, email: `v435-kaeufer-${stamp}@kunde.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
+    const buyer = { membershipId: created.membershipId, userId: (await owner.leadops.getMemberDetail({ membershipId: created.membershipId })).user.id };
+    const endpoint = (url: string, bodyTemplate: string) => owner.leadops.saveDeliveryEndpoint({ membershipId: buyer.membershipId, categoryId: cat, enabled: true, method: "POST", url, sourceFilterMode: "alle", sourceSupplierIds: [], fieldFilters: [], headers: [], authEnabled: false, auth: null, bodyTemplate, omitAutoFields: false, rotate: false, valueMappings: [] });
+    const plainUrl = `https://v435-standard-${stamp}.example/api/leads`; const templateUrl = `https://v435-vorlage-${stamp}.example/api/leads`;
+    await endpoint(plainUrl, ""); await endpoint(templateUrl, JSON.stringify({ name: "{{first_name}} {{last_name}}", info: "{{custom_data.info}}", hinweis: "{{custom_data.hinweis}}", kommentar: "{{custom_data.kommentar}}", wunsch: "{{custom_data.wunsch}}" }));
+    const notes = { info: "Laut Telefonat: Dach 60 qm – Agent Lisa", hinweis: "Opt-in per Telefon liegt vor", verlauf: "2x nicht erreicht, dann Wiedervorlage" };
+    const customer = { dachneigung: "30°", kommentar: "Rückruf erwünscht ab 17 Uhr", wunsch: "Kunde wünscht ein Beratungsgespräch vor Ort" };
+    const inserted = await db.insert(leads).values({ tenantId, publicId: `N5${tag}1`, categoryId: cat, kind: "verkauf", firstName: "Gerda", lastName: "Notiz", email: `v435-${stamp}@beispiel.de`, phone: "+49 151 43500 4351", postcode: "60311", city: "Frankfurt am Main", country: "DE", status: "genehmigt", cost: "0.00", supplierId: null, metadata: { ...customer, ...notes } } as never);
+    const lead = (await db.select().from(leads).where(eq(leads.id, Number(inserted[0].insertId))))[0];
+    const leaks = (body: unknown) => { const text = JSON.stringify(body); return ["Agent Lisa", "Laut Telefonat", "Opt-in per Telefon", "nicht erreicht", "Wiedervorlage"].filter((part) => text.includes(part)); };
+    const company = `V435 Dachwerk ${stamp}`; const order = await owner.leadops.createOrder({ name: `V435 ${stamp}`, buyerName: company, categoryId: cat, quantity: 5, unitPrice: 40, status: "aktiv" });
+    await owner.leadops.saveOrderWorkspace({ orderId: order.orderId, name: `V435 ${stamp}`, buyerName: company, buyerUserId: buyer.userId, categoryId: cat, categoryIds: [cat], quantity: 5, unitPrice: 40, supplierId: null, supplierMode: "alle", supplierIds: [], deliveryInterval: "sofort", compensateClaims: true, priority: 1, realtimeDelivery: true, startsAt: null, endsAt: null, ongoing: true, deliveryDays: ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"], deliveryArea: "landesweit", pauses: [], advancedFilters: { minAgeDays: null, maxLeadPrice: null, postcodes: null } });
+    await owner.leadops.setOrderWorkspaceActive({ orderId: order.orderId, active: true });
+    try {
+      const before = outbound.length;
+      await owner.leadops.deliverLead({ publicId: lead.publicId, orderId: order.orderId });
+      const sent = outbound.slice(before); const plain = sent.find((call) => call.url === plainUrl)!; const templated = sent.find((call) => call.url === templateUrl)!;
+      expect(plain).toBeTruthy(); expect(templated).toBeTruthy();
+      expect(Object.keys(plain.body.custom_data).filter((key) => !key.startsWith("optIn")).sort()).toEqual(["dachneigung", "kommentar", "wunsch"]); expect(leaks(plain.body)).toEqual([]);
+      expect(templated.body).toEqual({ lead_id: lead.publicId, lead_number: lead.id, name: "Gerda Notiz", info: "", hinweis: "", kommentar: customer.kommentar, wunsch: customer.wunsch });
+      // Lead-Tabelle zum Herunterladen: ohne die Notizen
+      const table = await owner.leadops.exportLeadsTable({ publicIds: [lead.publicId] }); expect(leaks(table)).toEqual([]); expect(JSON.stringify(table.rows)).toContain(customer.kommentar);
+      // intern bleibt alles da
+      expect((await owner.leadops.getLeadDetail({ publicId: lead.publicId })).metadata).toMatchObject({ ...customer, ...notes });
+    } finally {
+      const { deliveryEndpoints: endpointsTable } = await import("../drizzle/schema");
+      await db.update(endpointsTable).set({ enabled: false }).where(and(eq(endpointsTable.tenantId, tenantId), eq(endpointsTable.categoryId, cat)));
+      await owner.leadops.setOrderWorkspaceActive({ orderId: order.orderId, active: false }).catch(() => undefined);
+    }
+  }, 60000);
 });

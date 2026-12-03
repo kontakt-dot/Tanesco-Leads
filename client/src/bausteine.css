@@ -5252,3 +5252,9 @@ html.dark .category-builder-head [data-slot="button"] svg,html.dark .automation-
 .cms-kind{flex:none;min-width:20px;font-size:12px;font-weight:600;line-height:18px;text-align:right;color:var(--lt-muted)} /* Zahl der Kunden je Seite – ohne Hintergrund */
 .cms-empty{margin:4px 6px;padding:8px 6px;font-size:12.5px;line-height:1.4;color:var(--lt-muted)}
 @media (max-width:760px){.db-filterbar.is-hero .cms.db-seg-customers{max-width:none}.db-filterbar.is-hero .db-seg-line:has(+.db-seg-customers){display:none} /* v433: „Kunden“ steht mobil in eigener Zeile – ohne Strich am Zeilenende davor */}
+
+/* ───────── Version 435: „bleibt intern“ an Fachfeldern, die nie an Kunden gehen ─────────
+ * Am Namen oder am Inhalt erkannt (z. B. eine Notiz des Agenten in „Info“). Nur Schrift, keine Fläche: hell Rot, dunkel Lila. */
+.lead-kv dt .lp-internal{margin-left:6px;font-style:normal;font-size:10.5px;font-weight:700;letter-spacing:0;text-transform:none;white-space:nowrap}
+html:not(.dark) .lead-kv dt .lp-internal{color:#bc001d!important}
+html.dark .lead-kv dt .lp-internal{color:#a39bff!important}

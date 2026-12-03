@@ -104,10 +104,37 @@ const CONVERSATION_LINK = /https?:\/\/\S*(ondialer|voicefile|recording|aufnahme|
 const NOT_CONVERSATION = /kontaktaufnahme|(zu|ab|be|ein|über|ueber)stimmung|agentur/gi;
 /** Ist dieses Zusatzfeld ein Teil des Gesprächs (Name)? Gilt genauso für den Namen eines Feldes der Lead-Kategorie („Notiz vom Telefonat“). */
 export const isConversationKey = (key: string): boolean => typeof key === "string" && (CONVERSATION_KEYS.has(key) || CONVERSATION_CAMEL.test(key) || CONVERSATION_NAME.test(key.replace(NOT_CONVERSATION, " ")));
-/** Steckt im Wert ein Link auf eine Aufnahme (auch in einer Liste oder einem Objekt)? */
+/*
+ * v435 (Wunsch vom 03.12.: „Okay, mach das“ – den Inhalt freier Felder wie „Info“ oder „Kommentare“ auf Gesprächsnotizen prüfen und diese Felder
+ * zurückhalten): Ein Text, der nach einer Notiz aus dem Gespräch klingt, geht nicht nach außen – das ganze Feld nicht. Erkannt werden:
+ * Agent, Telefonist, Callcenter, Dialer; „laut Telefonat“, „im Gespräch“, „Telefonat vom 03.12.“; Gesprächs-/Telefonnotiz, Anrufprotokoll,
+ * Gesprächsdauer; aufgezeichnet, Mitschnitt, Abschrift, Transkript; Bewertung der KI und „8 von 10 Punkten“; Opt-in und Einwilligung;
+ * „nicht erreicht“, Anrufbeantworter, Mailbox, Wiedervorlage, Anrufversuch; mitgeschriebene Rollen („Agent: …“, „Mitarbeiter: …“).
+ * Wörter, die nur so ähnlich aussehen, zählen nicht: Agentur, Beratungsgespräch, Kontaktaufnahme, Bestandsaufnahme, „telefonisch erreichbar“,
+ * „Rückruf erwünscht“, „bitte nicht anrufen“ – das sind Angaben des Kunden und gehen weiter mit.
+ */
+/** Ganzes Wort – auch mit Umlauten („Gespräch“), ohne Rückschau (läuft auch in älteren Browsern) */
+const word = (body: string) => new RegExp(`(?:^|[^\\p{L}\\p{N}])(?:${body})(?![\\p{L}\\p{N}])`, "iu");
+const CALL_NOTE_TEXT: RegExp[] = [
+  word("agent(?:in|en|innen)?|telefonist(?:in|en|innen)?|call-?center|dialer|ondialer"),
+  word("(?:laut|lt\\.?|im|beim|aus\\s+dem|während\\s+des|waehrend\\s+des|nach\\s+dem|vor\\s+dem|vom|seit\\s+dem)\\s+(?:telefonat|telefongespräch|telefongespraech|gespräch|gespraech|anruf|call)"),
+  word("(?:telefonat|gespräch|gespraech|anruf)\\s+(?:vom|am|um)\\s+\\d+"),
+  word("(?:gesprächs|gespraechs|telefon|telefonat|telefonats|anruf|anrufs|call)[-\\s]?(?:notiz|notizen|vermerk|protokoll|bericht|zusammenfassung|ergebnis|bewertung|dauer|länge|laenge|mitschnitt|aufnahme|aufzeichnung)"),
+  word("aufgezeichnet|aufzeichnung|mitschnitt|transkript|transcript|abschrift|sprachaufnahme"),
+  word("(?:ki|ai)[-\\s]?(?:bewertung|einschätzung|einschaetzung|score|analyse)|bewertung\\s+(?:der|durch\\s+die)\\s+ki|\\d{1,3}\\s*(?:\\/|von)\\s*(?:10|100)\\s*punkt\\p{L}*"),
+  word("double[-\\s]?opt[-\\s]?in|opt[-\\s]?in|einwilligung\\p{L}*"),
+  word("nicht\\s+erreicht|anrufbeantworter|mailbox|wiedervorlage|anrufversuch\\p{L}*"),
+  new RegExp("(?:^|[\\s(\\[,;])(?:agent(?:in)?|ma|mitarbeiter(?:in)?|sprecher\\s*\\d)\\s*:", "iu"), // mitgeschriebene Rollen („Agent: …“)
+];
+/** v435: Klingt der Text nach einer Notiz aus dem Gespräch (oder nach Opt-in)? Dann geht das ganze Feld nicht nach außen. */
+export function isCallNoteText(text: string): boolean {
+  const value = String(text ?? ""); if (!value.trim()) return false;
+  return CALL_NOTE_TEXT.some((pattern) => pattern.test(value));
+}
+/** Steckt im Wert ein Link auf eine Aufnahme (auch in einer Liste oder einem Objekt)? Seit v435 auch: Text, der nach einer Gesprächsnotiz klingt. */
 export function isConversationValue(value: unknown): boolean {
-  if (typeof value === "string") return CONVERSATION_LINK.test(value);
-  if (value && typeof value === "object") { try { return CONVERSATION_LINK.test(JSON.stringify(value)); } catch { return false; } }
+  if (typeof value === "string") return CONVERSATION_LINK.test(value) || isCallNoteText(value);
+  if (value && typeof value === "object") { try { const text = JSON.stringify(value); return CONVERSATION_LINK.test(text) || isCallNoteText(Array.isArray(value) ? value.join(" · ") : text); } catch { return false; } }
   return false;
 }
 /** Felder einer Lead-Kategorie, die nach Gespräch klingen – am Schlüssel ODER am Namen (z. B. „Notiz vom Telefonat“ mit dem Schlüssel „notiz2“). */
