@@ -5217,3 +5217,24 @@ html:not(.dark) .opt-in-check.is-offen,html:not(.dark) .opt-in-check.is-nicht_pr
 @media (max-width:640px){.db-pick-list button{grid-template-columns:minmax(0,1fr) 16px;gap:4px 10px}.db-pick-list button>*:not(svg){grid-column:1}.db-pick-list button>svg{grid-column:2;grid-row:1/span 3}}
 /* Kacheln (Team und Kunden): Fußzeile immer gleich hoch – auch ohne Knöpfe (Inhaber) steht „Öffnen“ auf einer Linie mit den anderen Kacheln */
 .bn-card-foot{min-height:58px}
+
+/* ───────── Version 431: Köpfe im dunklen Design kräftig lila – wie das Rot im hellen ─────────
+   Wunsch vom 03.12.: „mach das rote wie im hellen design“. Dieselben Köpfe, die im hellen Design rot sind (v377/v386: Kategorien-,
+   Automatisierungs- und Integrationsbuilder, Regel-Editor, Gebiets-KI), tragen im dunklen Design das Lila des Seitenkopfs darüber (--ph-bg).
+   Links dunkel, damit die kleine weiße Schrift gut lesbar bleibt (Weiß auf #4536c8: 8 : 1); rechts das helle Lila wie im Seitenkopf. */
+html.dark{--head-lilac:linear-gradient(90deg,#4536c8,#7a6dff);--head-ink:#ffffff;--head-ink-2:#e2deff;--head-chip:rgba(255,255,255,.15);--head-chip-line:rgba(255,255,255,.34)}
+html.dark .automation-editor-head,
+html.dark .category-builder-head,
+html.dark .lead-overlay-head,
+html.dark .territory-ai-head{border-color:transparent!important;background:var(--head-lilac)!important;color:var(--head-ink)!important}
+html.dark .automation-editor-head h2,html.dark .category-builder-head h2,html.dark .lead-overlay-head h2,html.dark .territory-ai-head strong{color:var(--head-ink)!important}
+html.dark .automation-editor-head p,html.dark .category-builder-head p,html.dark .lead-overlay-head p,html.dark .territory-ai-head span,html.dark .territory-ai-head small{color:var(--head-ink-2)!important}
+html.dark .territory-ai-head>svg{color:var(--head-ink)!important}
+/* Schildchen auf Lila: weiße Pille wie im Seitenkopf (vorher lila Schrift ohne Pille – auf Lila kaum zu sehen) */
+html.dark .automation-editor-head .eyebrow,html.dark .category-builder-head .eyebrow,html.dark .lead-overlay-head .eyebrow{display:inline-flex;align-items:center;gap:6px;padding:4px 11px 4px 9px;border:1px solid var(--head-chip-line)!important;border-radius:999px;background:var(--head-chip)!important;color:var(--head-ink)!important;box-shadow:none!important}
+html.dark .automation-editor-head [data-slot="badge"]{border-color:var(--head-chip-line)!important;background:var(--head-chip)!important;color:var(--head-ink)!important;box-shadow:none!important}
+html.dark .automation-editor-head .eyebrow svg,html.dark .category-builder-head .eyebrow svg,html.dark .lead-overlay-head .eyebrow svg{color:var(--head-ink)!important}
+/* Knöpfe auf Lila („Schließen“): weiß beschriftet, beim Überfahren weiß durchscheinend */
+html.dark .category-builder-head [data-slot="button"],html.dark .automation-editor-head [data-slot="button"],html.dark .lead-overlay-head [data-slot="button"]{border-color:var(--head-chip-line)!important;background:transparent!important;color:var(--head-ink)!important;box-shadow:none!important}
+html.dark .category-builder-head [data-slot="button"]:hover,html.dark .automation-editor-head [data-slot="button"]:hover,html.dark .lead-overlay-head [data-slot="button"]:hover{background:var(--head-chip)!important}
+html.dark .category-builder-head [data-slot="button"] svg,html.dark .automation-editor-head [data-slot="button"] svg,html.dark .lead-overlay-head [data-slot="button"] svg{color:var(--head-ink)!important}
