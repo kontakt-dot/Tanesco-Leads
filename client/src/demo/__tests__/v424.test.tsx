@@ -50,11 +50,11 @@ describe("Version 424 – Opt-in-Angaben, Zurück und die Lead-Kategorie im Gesp
     await click(root.querySelector(".lt-row .lt-name"), 900);
     expect(address().get("lead")).toBeTruthy(); expect((window.history.state ?? {})["tanesco-lead"]).toBe(true);
     const back = button(root, "Zurück zu den Leads"); expect(back).toBeTruthy();
-    await click(back, 900); await until(() => !address().get("lead") && root.querySelectorAll(".lt-row").length > 0);
+    await click(back, 900); await until(() => !address().get("lead") && root.querySelectorAll(".lt-row:not(.lt-skeleton)").length > 0);
     expect(address().get("page")).toBe("Leads"); expect(address().get("lead")).toBeNull(); expect(root.querySelectorAll(".lt-row").length).toBeGreaterThan(0);
     // derselbe Weg mit dem Zurück-Knopf des Browsers
     await click(root.querySelector(".lt-row .lt-name"), 900); expect(address().get("lead")).toBeTruthy();
-    await act(async () => { window.history.back(); }); await until(() => !address().get("lead") && root.querySelectorAll(".lt-row").length > 0);
+    await act(async () => { window.history.back(); }); await until(() => !address().get("lead") && root.querySelectorAll(".lt-row:not(.lt-skeleton)").length > 0);
     expect(address().get("page")).toBe("Leads"); expect(root.querySelectorAll(".lt-row").length).toBeGreaterThan(0);
   }, 60_000);
 

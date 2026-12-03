@@ -39,7 +39,7 @@ describe("Version 388", () => {
 
   it("Leads: in der Leiste „Alle Lead-Kategorien“ statt „Neueste zuerst“ – wählt die Kategorie; sortieren unter „Filter“", async () => {
     window.history.replaceState(null, "", "/?page=Leads"); const root = mount().container;
-    await until(() => root.querySelectorAll(".lt-row").length > 0);
+    await until(() => root.querySelectorAll(".lt-row:not(.lt-skeleton)").length > 0);
     // seit v396: eine, mehrere oder alle Kategorien zum Anhaken
     const pick = root.querySelector<HTMLButtonElement>(".lt-cms .cms-trigger")!;
     expect(pick.textContent).toContain("Alle Lead-Kategorien"); expect(root.querySelector(".lt-panel select[aria-label='Leadliste sortieren']")?.closest(".lt-filters")).toBeFalsy();

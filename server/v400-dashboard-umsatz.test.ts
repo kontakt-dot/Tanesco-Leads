@@ -66,14 +66,14 @@ describe("Version 400 – Umsatz aus Firmenkunden und aus Plattformen", () => {
     expect(computeRevenueSplit(rows, none, range).byCompany).toEqual([{ name: "Firma Nord", revenue: 70, leads: 3 }, { name: "Aroundhome GmbH", revenue: 35, leads: 1 }, { name: "wattfox käufer", revenue: 35, leads: 1 }]); // von welchen Kunden der Umsatz kommt – der stärkste zuerst
     // Server: Käufer der Auslieferung = Station mit eigenem Konto, sonst Käufer der Bestellung; nur für interne Zugänge
     const routers = read("./routers.ts");
-    expect(routers).toContain("revenueSplit: leadopsProcedure.input(z.object({ from: z.coerce.date().optional(), until: z.coerce.date().optional(), categoryIds: z.array(z.number().int().positive()).max(200).optional() }))");
+    expect(routers).toContain("revenueSplit: leadopsProcedure.input(z.object({ from: z.coerce.date().optional(), until: z.coerce.date().optional(), categoryIds: z.array(z.number().int().positive()).max(200).optional(), /** v432 */ customers: customerScopeInput }))");
     expect(routers).toContain("buyerUserId: stopBuyerUserId ?? orderBuyerUserId ?? null"); expect(routers).toMatch(/const INTERNAL_QUERIES = new Set\(\["partnerReport", "partnerContacts", "revenueSplit"/);
-    expect(read("./partner-report.ts")).toContain("export async function platformMoney(db: Db, tenantId: number, range: { from?: Date; until?: Date; categoryIds?: number[] | null })");
+    expect(read("./partner-report.ts")).toContain("export async function platformMoney(db: Db, tenantId: number, range: { from?: Date; until?: Date; categoryIds?: number[] | null; /** v432: nur diese Plattform-Konten (Kunden-Filter) */ onlyAccountIds?: number[] | null })"); // seit v432 mit dem Kunden-Filter
     // Dashboard: zwei Kacheln mit Erklärung statt „Umsatz Leads“
     const dashboard = read("../client/src/components/LiveDashboard.tsx");
     expect(dashboard).toContain('label="Umsatz aus Firmenkunden" hint={REVENUE_HINTS.companies}'); expect(dashboard).toContain('label="Umsatz aus Plattformen" hint={REVENUE_HINTS.platforms}');
     expect(dashboard).toContain('<MoneyRows rows={companyRows} label="Umsatz je Firmenkunde" />'); // seit v408 jeder Firmenkunde als eigene Zeile (vorher drei Schilder) expect(dashboard).not.toContain('label="Vorab abgelehnt"'); // „Vorab abgelehnt“ steht nur noch in der Bestellverteilung
-    expect(dashboard).not.toContain('label="Umsatz Leads"'); expect(dashboard).toContain("const revenue = trpc.leadops.revenueSplit.useQuery(input, { retry: false, enabled: range.valid });");
+    expect(dashboard).not.toContain('label="Umsatz Leads"'); expect(dashboard).toContain("const revenue = trpc.leadops.revenueSplit.useQuery(input, { retry: false, enabled: range.valid && customersReady });"); // seit v432: wartet auf die gemerkten Kunden
     expect(read("../client/src/bausteine.css")).toContain("/* Kacheln: Ausgelieferte Leads, Umsatz aus Firmenkunden, Umsatz aus Plattformen („Vorab abgelehnt“ steht seit v400 nur noch in der Bestellverteilung) */\n.db-rail{grid-template-columns:1.3fr repeat(2,minmax(0,1fr))}");
   });
 });
@@ -96,7 +96,7 @@ describe("Version 400 – eine Leiste für Übersicht und Plattformen, Überschr
   it("Leiste: links, schlank und dezent, eine Zeile – dieselbe für Übersicht und Plattformen (dort mit „Zeitraum nach“); Karte und Plattformen ohne eigene Filter; „Zurücksetzen“", () => {
     expect(dashboard).toContain('<section className="db-filterbar is-compact is-hero" aria-label="Filter">'); expect(dashboard).not.toContain('{tab === "uebersicht" && <section className="db-filterbar');
     expect(dashboard).toContain('{tab === "statistik" && <><span className="db-seg-line" aria-hidden="true" /><label className="db-seg db-seg-basis"'); expect(dashboard).toContain('<select aria-label="Zeitraum nach" value={basis}');
-    expect(dashboard).toContain("<StatisticsWorkspace embedded filters={reportFilters} />"); expect(dashboard).toContain("const reportFilters = useMemo(() => ({ from: berlinDay(range.from), to: berlinDay(range.until), basis, categoryIds: scopeIds ?? null }), [range, basis, scopeIds]);");
+    expect(dashboard).toContain("<StatisticsWorkspace embedded filters={reportFilters} />"); expect(dashboard).toContain("const reportFilters = useMemo(() => ({ from: berlinDay(range.from), to: berlinDay(range.until), basis, categoryIds: scopeIds ?? null, customers: customers ?? null }), [range, basis, scopeIds, customers]);"); // seit v432 mit den gewählten Kunden
     expect(dashboard).toContain("{changed && <button type=\"button\" className=\"db-reset\" onClick={onReset}"); expect(dashboard).toContain("onReset={resetFilters}"); expect(dashboard).not.toContain("die Plattformen bringen ihre eigenen Filter mit");
     expect(read("../client/src/components/PartnerReport.tsx")).toContain('{!filters && <section className="pr-filter" aria-label="Filter">'); expect(read("../client/src/components/LeadMap.tsx")).not.toContain("lead-map-controls");
     for (const group of ["Tage", "Wochen", "Monate", "Alles", "Selbst wählen"]) expect(dashboard).toContain(`{ label: "${group}", options: [`);

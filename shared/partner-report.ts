@@ -379,8 +379,9 @@ export const isPaidPlatform = (account: Pick<ReportAccount, "provider">): boolea
  * Leads – stornierte nicht, offene stehen extra. Mit gewählten Sparten zählen nur Leads dieser Sparten (Transaktionen ohne Zustellung haben
  * keine Sparte und fallen dann weg – wie bei den Plattformen).
  */
-export function computePlatformMoney(input: { accounts: ReportAccount[]; deliveries: ReportDelivery[]; transactions: ReportTransaction[]; from: Date; until: Date; categoryIds?: number[] | null }): PlatformMoney {
-  const platforms = new Map(input.accounts.filter(isPaidPlatform).map((account) => [account.id, account]));
+export function computePlatformMoney(input: { accounts: ReportAccount[]; deliveries: ReportDelivery[]; transactions: ReportTransaction[]; from: Date; until: Date; categoryIds?: number[] | null; /** v432: Geld nur dieser Konten (Kunden-Filter) – erkannt werden weiter alle Plattformen */ onlyAccountIds?: number[] | null }): PlatformMoney {
+  const identity = platformIdentityOf(input); const only = input.onlyAccountIds ? new Set(input.onlyAccountIds) : null;
+  const platforms = new Map(input.accounts.filter((account) => isPaidPlatform(account) && (!only || only.has(account.id))).map((account) => [account.id, account]));
   const filter: ReportFilter = { from: input.from, until: input.until, basis: "delivery" }; const picked = input.categoryIds?.length ? new Set(input.categoryIds) : null;
   const deliveries = input.deliveries.filter((row) => platforms.has(row.accountId)); const { txOf, loose } = link(deliveries, input.transactions.filter((tx) => platforms.has(tx.accountId)));
   const total = { confirmed: 0, confirmedLeads: 0, open: 0, openLeads: 0 }; const groups = new Map<string, PlatformMoney["byPlatform"][number]>();
@@ -394,11 +395,22 @@ export function computePlatformMoney(input: { accounts: ReportAccount[]; deliver
     const tx = txOf(delivery); if (tx) book(delivery.accountId, tx);
   }
   if (!picked) for (const tx of loose) if (inRange(tx.transactionAt, filter)) book(tx.accountId, tx);
-  const names = new Set<string>(); for (const account of Array.from(platforms.values())) if (account.buyerName?.trim()) names.add(account.buyerName.trim()); for (const row of deliveries) if (row.buyerName?.trim()) names.add(row.buyerName.trim());
   return {
     confirmed: cents(total.confirmed), confirmedLeads: total.confirmedLeads, open: cents(total.open), openLeads: total.openLeads,
     byPlatform: Array.from(groups.values()).map((row) => ({ ...row, confirmed: cents(row.confirmed) })).sort((a, b) => b.confirmed - a.confirmed || b.confirmedLeads - a.confirmedLeads || a.name.localeCompare(b.name, "de")),
-    buyerUserIds: Array.from(new Set(Array.from(platforms.values()).map((account) => account.buyerUserId).filter((id): id is number => typeof id === "number" && id > 0))), buyerNames: Array.from(names),
+    buyerUserIds: identity.buyerUserIds, buyerNames: identity.buyerNames,
+  };
+}
+/**
+ * v432: Woran Plattformen zu erkennen sind (Nummer des Käufer-Kontos, Name) und wie sie heißen – dieselbe Liste wie beim Umsatz aus Plattformen.
+ * Der Kunden-Filter des Dashboards baut daraus seine Plattformen.
+ */
+export function platformIdentityOf(input: { accounts: ReportAccount[]; deliveries: ReportDelivery[] }): { buyerUserIds: number[]; buyerNames: string[]; accounts: Array<{ id: number; buyerUserId: number | null; buyerName: string | null; providerName: string }> } {
+  const platforms = input.accounts.filter(isPaidPlatform); const ids = new Set(platforms.map((account) => account.id));
+  const names = new Set<string>(); for (const account of platforms) if (account.buyerName?.trim()) names.add(account.buyerName.trim()); for (const row of input.deliveries) if (ids.has(row.accountId) && row.buyerName?.trim()) names.add(row.buyerName.trim());
+  return {
+    buyerUserIds: Array.from(new Set(platforms.map((account) => account.buyerUserId).filter((id): id is number => typeof id === "number" && id > 0))), buyerNames: Array.from(names),
+    accounts: platforms.map((account) => ({ id: account.id, buyerUserId: account.buyerUserId ?? null, buyerName: account.buyerName ?? null, providerName: providerName(account.provider) })),
   };
 }
 

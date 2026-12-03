@@ -102,7 +102,7 @@ describe("Version 389", () => {
 
   it("Leads: „Freigegeben“ in Türkisblau – jede Kapsel in der Tabelle", async () => {
     window.history.replaceState(null, "", "/?page=Leads"); const root = mount().container;
-    await until(() => root.querySelectorAll(".lt-row").length > 0);
+    await until(() => root.querySelectorAll(".lt-row:not(.lt-skeleton)").length > 0);
     await click(Array.from(root.querySelectorAll(".lt-tabs button")).find((node) => node.textContent?.trim().startsWith("Freigegeben")), 1200);
     await until(() => root.querySelectorAll(".lt-pill-status").length > 0);
     const pills = Array.from(root.querySelectorAll<HTMLElement>(".lt-pill-status")); expect(pills.length).toBeGreaterThan(0);

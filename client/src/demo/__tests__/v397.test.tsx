@@ -114,7 +114,7 @@ describe("Version 397 – Zahlungsrhythmus und Filter nach Bundesland / PLZ-Gebi
   }, 45_000);
 
   it("Leads: neben „Land“ auch „Bundesland“ (genau nach PLZ) und „PLZ-Gebiet“ – die Zahl stimmt mit der Abfrage; Österreich und Schweiz haben kein Bundesland", async () => {
-    const root = await open("page=Leads", 2200); await until(() => root.querySelectorAll(".lt-row").length > 0);
+    const root = await open("page=Leads", 2200); await until(() => root.querySelectorAll(".lt-row:not(.lt-skeleton)").length > 0);
     const found = () => Number(clean(root.querySelector(".lt-foot-count b")?.textContent).replace(/\./g, ""));
     const all = found();
     await click(Array.from(root.querySelectorAll("button")).find((node) => node.textContent?.trim().startsWith("Filter")), 500);

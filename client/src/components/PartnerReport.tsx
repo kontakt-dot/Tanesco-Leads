@@ -4,6 +4,7 @@ import { BadgeCheck, Cable, CalendarRange, Check, ChevronDown, Inbox, Info, KeyR
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { toast } from "sonner";
 import CategoryMultiSelect from "./CategoryMultiSelect";
+import type { CustomerScope } from "../../../shared/customer-scope";
 import { WattfoxConnect, WattfoxFold } from "./WattfoxConnect";
 import { CONTACT_FILTERS, CONTACT_STATUS, MAX_QUOTAS, QUICK_RANGES, QUOTA_PERIODS, REPORT_BASES, activeQuickRange, berlinDay, euro, isDay, providerName, quickRange, quotaPeriod, quotaSentence, share, type ContactStatus, type QuotaPeriod, type QuotaRule, type ReportBasis, type ReportCard, type ReportCounts, type ReportQuota } from "../../../shared/partner-report";
 
@@ -33,7 +34,7 @@ function ago(value: Date | string | null): string {
 }
 type Query = { from: string; to: string; basis: ReportBasis; categoryId: number | null; /** v400: mehrere Sparten aus der Leiste des Dashboards */ categoryIds?: number[] | null };
 /** v400: Filter aus der Leiste des Dashboards (dieselbe für Übersicht und Plattformen) – Tage in deutscher Zeit (JJJJ-MM-TT). */
-export type ReportFilters = { from: string; to: string; basis: ReportBasis; categoryIds: number[] | null };
+export type ReportFilters = { from: string; to: string; basis: ReportBasis; categoryIds: number[] | null; /** v432: Kunden-Filter des Dashboards – nur die Karten dieser Kunden */ customers?: CustomerScope | null };
 function readQuery(): Partial<Query> {
   const params = new URLSearchParams(window.location.search); const basis = params.get("basis") as ReportBasis | null; const leadType = Number(params.get("leadType"));
   return { from: isDay(params.get("from")) ? params.get("from")! : undefined, to: isDay(params.get("to")) ? params.get("to")! : undefined, basis: REPORT_BASES.some((item) => item.key === basis) ? basis! : undefined, categoryId: Number.isInteger(leadType) && leadType > 0 ? leadType : undefined };
@@ -228,7 +229,7 @@ export default function PartnerReport({ filters }: { filters?: ReportFilters } =
   const [draft, setDraft] = useState({ from: query.from, to: query.to });
   const apply = (next: Partial<Query>) => { const merged = { ...query, ...next }; if (merged.from > merged.to) [merged.from, merged.to] = [merged.to, merged.from]; setQuery(merged); setDraft({ from: merged.from, to: merged.to }); writeQuery(merged, merged.from === standard.from && merged.to === standard.to); };
   const categories = trpc.leadops.listCategories.useQuery(undefined, { retry: false });
-  const report = trpc.leadops.partnerReport.useQuery({ from: query.from, to: query.to, basis: query.basis, categoryId: query.categoryId, categoryIds: query.categoryIds ?? undefined }, { retry: false, refetchInterval: 120_000, placeholderData: (previous) => previous });
+  const report = trpc.leadops.partnerReport.useQuery({ from: query.from, to: query.to, basis: query.basis, categoryId: query.categoryId, categoryIds: query.categoryIds ?? undefined, customers: filters?.customers ?? undefined }, { retry: false, refetchInterval: 120_000, placeholderData: (previous) => previous });
   const [syncingId, setSyncingId] = useState<number | null>(null);
   const sync = trpc.leadops.syncAroundhomeAccount.useMutation({ onSuccess: (result) => { toast.success(result.summary); utils.leadops.partnerReport.invalidate(); utils.leadops.partnerContacts.invalidate(); }, onError: (error) => toast.error(error.message), onSettled: () => setSyncingId(null) });
   const quick = activeQuickRange(query.from, query.to, today); const basis = REPORT_BASES.find((item) => item.key === query.basis)!;
@@ -254,7 +255,7 @@ export default function PartnerReport({ filters }: { filters?: ReportFilters } =
       <div className="pr-quick" role="group" aria-label="Schnellwahl"><CalendarRange aria-hidden="true" />{QUICK_RANGES.map((item) => <button key={item.key} type="button" aria-pressed={quick === item.key} className={quick === item.key ? "is-on" : ""} onClick={() => apply(quickRange(item.key, today))}>{item.label}</button>)}</div>
     </section>}
     {basis.note && <p className="pr-basis-note"><Info aria-hidden="true" /><span><b>{basis.label}:</b> {basis.note}</span></p>}
-    {report.isLoading ? <div className="pr-skeleton" aria-label="Wird geladen"><i /><i /><i /></div> : report.error ? <p className="pr-note is-bad">{report.error.message}</p> : !cards.length ? <section className="pr-empty"><Cable aria-hidden="true" /><h3>Noch keine Integration</h3><p>Sobald ein Käufer eine Schnittstelle hat, steht hier von selbst, was aus den gesendeten Leads wurde. Du richtest sie beim Käufer ein: Kunden → Käufer öffnen → Reiter „Integration“.</p><a className="flux-button pr-empty-link" href="/?page=Kunden">Zu den Benutzern</a></section> : <>
+    {report.isLoading ? <div className="pr-skeleton" aria-label="Wird geladen"><i /><i /><i /></div> : report.error ? <p className="pr-note is-bad">{report.error.message}</p> : !cards.length ? (filters?.customers ? <section className="pr-empty"><Cable aria-hidden="true" /><h3>Keine Plattform gewählt</h3><p>Im Filter „Kunden“ oben ist keine Plattform und kein Kunde mit Schnittstelle gewählt. Wähle dort „Alle Plattformen“, eine Plattform oder „Alle Kunden“.</p></section> : <section className="pr-empty"><Cable aria-hidden="true" /><h3>Noch keine Integration</h3><p>Sobald ein Käufer eine Schnittstelle hat, steht hier von selbst, was aus den gesendeten Leads wurde. Du richtest sie beim Käufer ein: Kunden → Käufer öffnen → Reiter „Integration“.</p><a className="flux-button pr-empty-link" href="/?page=Kunden">Zu den Benutzern</a></section>) : <>
       {/* v406: kinderleicht – oben steht, welche Partner gemeint sind und welcher Zeitraum; die Kacheln folgen dem Weg der Leads */}
       <p className="pr-rail-cap">{one ? <b>{partnerNames}</b> : <><b>Alle {count(cards.length)} zusammen:</b> {partnerNames}</>}{" "}<span>{rangeText}</span></p>
       <section className={`pr-rail ${quotas.length ? "has-quota" : ""}`} aria-label="Alle Partner zusammen">

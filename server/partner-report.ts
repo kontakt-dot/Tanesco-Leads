@@ -25,7 +25,8 @@ export { endpointAccount } from "../shared/partner-report";
  * Rohdaten laden: Konten, die Schnittstellen der Käufer (mit Käufer) und ihre Übergaben. Was daraus Karten und Zustellungen werden,
  * entscheidet `assembleReport` (shared) – seit v383 bekommt auch jeder Käufer mit Schnittstelle eine Karte, zu dem es kein Konto gibt.
  */
-async function loadReportRows(db: Db, tenantId: number) {
+/** v432: auch für den Kunden-Filter des Dashboards (welche Käufer Plattformen sind) */
+export async function loadReportRows(db: Db, tenantId: number) {
   const [accountRows, endpointRows, txRows] = await Promise.all([
     db.select().from(partnerAccounts).where(and(eq(partnerAccounts.tenantId, tenantId), ne(partnerAccounts.provider, "hlrlookup"))).orderBy(partnerAccounts.id),
     db.select({ id: deliveryEndpoints.id, url: deliveryEndpoints.url, bodyTemplate: deliveryEndpoints.bodyTemplate, enabled: deliveryEndpoints.enabled, membershipId: deliveryEndpoints.membershipId, buyerUserId: memberships.userId, name: users.name, company: users.company })
@@ -51,9 +52,9 @@ export async function partnerReport(db: Db, tenantId: number, query: ReportQuery
 }
 
 /** v400: Geld der Plattformen im Zeitraum des Dashboards (Kachel „Umsatz aus Plattformen“) – aus denselben Zeilen wie die Plattformen-Seite. */
-export async function platformMoney(db: Db, tenantId: number, range: { from?: Date; until?: Date; categoryIds?: number[] | null }) {
+export async function platformMoney(db: Db, tenantId: number, range: { from?: Date; until?: Date; categoryIds?: number[] | null; /** v432: nur diese Plattform-Konten (Kunden-Filter) */ onlyAccountIds?: number[] | null }) {
   const rows = await loadReportRows(db, tenantId);
-  return computePlatformMoney({ ...rows, from: range.from ?? new Date(0), until: range.until ?? new Date(), categoryIds: range.categoryIds ?? null });
+  return computePlatformMoney({ ...rows, from: range.from ?? new Date(0), until: range.until ?? new Date(), categoryIds: range.categoryIds ?? null, onlyAccountIds: range.onlyAccountIds ?? null });
 }
 
 /**

@@ -13,7 +13,8 @@ const rules = Array.from(css.matchAll(/([^{}]+)\{([^{}]*)\}/g)).map((match) => (
 const bodies = new Map<string, string[]>();
 for (const rule of rules) for (const part of rule.selector.split(",")) { const key = part.trim(); bodies.set(key, [...(bodies.get(key) ?? []), rule.body]); }
 const of = (selector: string) => (bodies.get(selector) ?? []).join(" ; ");
-const block = source.slice(source.lastIndexOf("/*", source.indexOf("Version 431: Köpfe im dunklen Design"))); // ab dem Kommentar über dem Block
+const blockStart = source.lastIndexOf("/*", source.indexOf("Version 431: Köpfe im dunklen Design")); const blockEnd = source.indexOf("/* ───────── Version", blockStart + 10);
+const block = source.slice(blockStart, blockEnd > 0 ? blockEnd : undefined); // ab dem Kommentar über dem Block bis zum nächsten Block
 const blockRules = Array.from(block.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)).map((match) => ({ selector: match[1].replace(/\s+/g, " ").trim(), body: match[2] }));
 
 const HEADS = [".automation-editor-head", ".category-builder-head", ".lead-overlay-head", ".territory-ai-head"];

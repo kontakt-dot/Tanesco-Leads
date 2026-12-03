@@ -101,13 +101,13 @@ describe("Version 409 – Reiter „Firmenkunden“", () => {
 
   it("Server und Dashboard: nur für interne Zugänge, drei Reiter, Adresse ?tab=firmenkunden", () => {
     const routers = read("./routers.ts");
-    expect(routers).toContain('companyReport: leadopsProcedure.input(z.object({ from: z.coerce.date().optional(), until: z.coerce.date().optional(), categoryIds: z.array(z.number().int().positive()).max(200).optional() }))');
+    expect(routers).toContain('companyReport: leadopsProcedure.input(z.object({ from: z.coerce.date().optional(), until: z.coerce.date().optional(), categoryIds: z.array(z.number().int().positive()).max(200).optional(), /** v432 */ customers: customerScopeInput }))'); // seit v432 mit dem Kunden-Filter
     expect(routers).toMatch(/const INTERNAL_QUERIES = new Set\(\["partnerReport", "partnerContacts", "revenueSplit", "companyReport"/);
     const dashboard = read("../client/src/components/LiveDashboard.tsx");
     expect(dashboard).toContain('type DashboardTab = "uebersicht" | "firmenkunden" | "statistik";');
     expect(dashboard).toContain('if (next === "firmenkunden") url.searchParams.set("tab", "firmenkunden"); else url.searchParams.delete("tab");');
-    expect(dashboard).toContain("<CompanyCustomers range={range} categoryIds={scopeIds} days={days}");
-    expect(read("../client/src/components/CompanyCustomers.tsx")).toContain("trpc.leadops.companyReport.useQuery({ from: range.from, until: range.until, categoryIds }");
+    expect(dashboard).toContain("<CompanyCustomers range={range} categoryIds={scopeIds} customers={customers} ready={customersReady} days={days}"); // seit v432 mit dem Kunden-Filter
+    expect(read("../client/src/components/CompanyCustomers.tsx")).toContain("trpc.leadops.companyReport.useQuery({ from: range.from, until: range.until, categoryIds, customers: customers ?? undefined }"); // seit v432 mit dem Kunden-Filter
     expect(read("../client/src/demo/" + "back" + "end.ts")).toContain("return computeCompanyReport({ deliveries, buyers, orders, platforms: platform }, { from, until, categoryIds });");
   });
 });

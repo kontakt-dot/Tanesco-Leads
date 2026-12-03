@@ -5,6 +5,7 @@ import { trpc } from "@/lib/trpc";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../server/routers";
 import { useMemo, useState } from "react";
+import type { CustomerScope } from "../../../shared/customer-scope";
 
 type Geo = inferRouterOutputs<AppRouter>["leadops"]["deliveryGeo"];
 type Zone = { name: string; state: string; x: number; y: number };
@@ -12,11 +13,11 @@ const zones = map.zones as Record<string, Zone>;
 const money = (value: number) => value.toLocaleString("de-DE", { style: "currency", currency: "EUR" });
 
 /** Deutschlandkarte: Bundesländer eingefärbt nach gelieferten Leads, PLZ-Gebiete als Kreise; Klick zeigt Lieferant → Kunde je Sparte. Zeitraum und Sparten kommen aus der Leiste oben (v400). */
-export default function LeadMap({ from, until, categoryId, categoryIds }: { from: Date; until: Date; categoryId?: number; /** v396: mehrere Sparten aus dem Dashboard */ categoryIds?: number[] }) {
+export default function LeadMap({ from, until, categoryId, categoryIds, customers }: { from: Date; until: Date; categoryId?: number; /** v396: mehrere Sparten aus dem Dashboard */ categoryIds?: number[]; /** v432: Kunden-Filter des Dashboards */ customers?: CustomerScope }) {
   // v400: Die Karte folgt der Leiste oben im Dashboard (Zeitraum und Sparten) – eigene Filter hatte sie bis v399 zusätzlich (doppelt)
   const effectiveCategories = categoryIds?.length ? categoryIds : categoryId ? [categoryId] : [];
   const range = { from, until };
-  const geo = trpc.leadops.deliveryGeo.useQuery({ from: range.from, until: range.until, categoryIds: effectiveCategories.length ? effectiveCategories : undefined }, { retry: false });
+  const geo = trpc.leadops.deliveryGeo.useQuery({ from: range.from, until: range.until, categoryIds: effectiveCategories.length ? effectiveCategories : undefined, customers }, { retry: false });
   const [selected, setSelected] = useState<string | null>(null);
   const [hover, setHover] = useState<string | null>(null);
   const [stateFilter, setStateFilter] = useState<string | null>(null);

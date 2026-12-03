@@ -9035,4 +9035,44 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect((await owner.leadops.listOptIns({ publicId: person.publicId })).find((item) => item.id === partial.id)!.missing).toEqual(["Eindeutiges „Ja“"]);
     const pdf = await owner.leadops.optInPdf({ id: derived!.id }); const pdfText = Buffer.from(pdf.base64, "base64").toString("latin1"); expect(pdfText).toContain("Nicht pr"); expect(pdfText).not.toContain("Fehlt:");
   }, 90000);
+
+  it("v432. Kunden-Filter im Dashboard: alle Firmenkunden, alle Plattformen, ein oder mehrere Kunden – Kacheln, Verteilung, Stundenverlauf, Karte, Lead-Puls, Firmenkunden und Plattformen folgen", async () => {
+    const { leadDeliveries: deliveriesTable } = await import("../drizzle/schema"); const { forgetCustomerContext } = await import("./customer-scope");
+    const tenantId = S.tenantId as number; const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase();
+    const buyer = async (company: string, mail: string) => { const created = await owner.leadops.createMember({ firstName: "Vera", lastName: "Kauf", company, email: `${mail}-${stamp}@kunde.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" }); return { membershipId: created.membershipId, userId: (await owner.leadops.getMemberDetail({ membershipId: created.membershipId })).user.id, company }; };
+    const firmA = await buyer(`V432 Nordhaus ${stamp}`, "v432-a"); const firmB = await buyer(`V432 Südblick ${stamp}`, "v432-b"); const portal = await buyer(`V432 Portal ${stamp}`, "v432-p");
+    await owner.leadops.createWattfoxAccount({ label: "", reclaimOnCancel: false, reclaimReasonId: null, buyerUserId: portal.userId }); // eine Plattform mit Rückmeldung
+    await owner.leadops.createCategory({ shortcode: `KF${tag}`, name: `V432 Kunden ${stamp}`, defaultLeadPrice: "40.00" }); const cat = (await owner.leadops.listCategories()).find((row) => row.shortcode === `KF${tag}`)!;
+    const lead = async (index: number) => { const inserted = await db.insert(leads).values({ tenantId, publicId: `V432${index}${tag}`.slice(0, 12), categoryId: cat.id, kind: "verkauf", firstName: "Kai", lastName: `Kunde${index}`, email: `v432-${index}-${stamp}@example.de`, phone: `+49 30 43200${index}`, postcode: "10115", city: "Berlin", country: "DE", status: "zugewiesen", cost: "0.00", supplierId: null, metadata: {} } as never); return Number(inserted[0].insertId); };
+    const [l1, l2, l3, l4] = [await lead(1), await lead(2), await lead(3), await lead(4)];
+    const deliver = (leadId: number, buyerName: string, result: string, price: string) => db.insert(deliveriesTable).values({ tenantId, leadId, chainId: null, orderId: null, buyerName, unitPrice: price, result, skipReason: null, occurredAt: new Date() } as never);
+    await deliver(l1, firmA.company, "angenommen", "50.00"); await deliver(l2, firmB.company, "angenommen", "40.00"); await deliver(l3, portal.company, "angenommen", "0.00"); await deliver(l4, firmA.company, "abgelehnt", "50.00");
+    forgetCustomerContext(tenantId);
+    // die Liste: Firmenkunden und Plattformen getrennt
+    const choices = (await owner.leadops.dashboardCustomers()).customers; const keyOf = (name: string) => choices.find((row) => row.name === name || row.name.startsWith(`${name} · `))!;
+    expect(keyOf(firmA.company)).toMatchObject({ kind: "firma" }); expect(keyOf(firmB.company)).toMatchObject({ kind: "firma" }); expect(keyOf(portal.company)).toMatchObject({ kind: "plattform", name: `${portal.company} · WattFox` });
+    const A = keyOf(firmA.company).key; const B = keyOf(firmB.company).key; const P = keyOf(portal.company).key;
+    const from = new Date(Date.now() - 3_600_000); const until = new Date(Date.now() + 3_600_000); const scope = { from, until, categoryIds: [cat.id] };
+    const delivered = async (customers?: { firms: "alle" | string[]; platforms: "alle" | string[] }) => (await owner.leadops.statistics({ ...scope, customers })).delivered;
+    expect(await delivered()).toBe(3); expect(await delivered({ firms: [A], platforms: [] })).toBe(1); expect(await delivered({ firms: "alle", platforms: [] })).toBe(2);
+    expect(await delivered({ firms: [], platforms: "alle" })).toBe(1); expect(await delivered({ firms: [B], platforms: [P] })).toBe(2); expect(await delivered({ firms: "alle", platforms: "alle" })).toBe(3);
+    // Umsatz: nur der gewählte Firmenkunde, keine Plattform
+    const onlyA = await owner.leadops.revenueSplit({ ...scope, customers: { firms: [A], platforms: [] } });
+    expect(onlyA).toMatchObject({ companies: 50, companyLeads: 1, platformDelivered: 0, platforms: 0 }); expect(onlyA.byCompany.map((row) => row.name)).toEqual([firmA.company]);
+    expect(await owner.leadops.revenueSplit({ ...scope, customers: { firms: [], platforms: [P] } })).toMatchObject({ companies: 0, companyLeads: 0, platformDelivered: 1 });
+    // Auslieferungsverteilung und die Leads hinter einer Zahl
+    const rows = (await owner.leadops.orderDeliveryStatistics({ ...scope, customers: { firms: [A], platforms: [] } })).rows; expect(rows.map((row) => row.buyerName)).toEqual([firmA.company]); expect(rows[0]).toMatchObject({ pushed: 2, rejected: 1, accepted: 1 });
+    expect((await owner.leadops.orderDistributionLeads({ ...scope, rowKey: null, figure: "pushed", customers: { firms: [A], platforms: [] } })).total).toBe(2);
+    expect((await owner.leadops.orderDeliveryStatistics(scope)).rows.length).toBe(3);
+    // Stundenverlauf, Karte, Lead-Puls
+    const hourly = await owner.leadops.hourlyDeliverySeries({ from, until, categoryIds: [cat.id], customers: { firms: [A], platforms: [] } }); expect(hourly.reduce((sum, bucket) => sum + bucket.accepted, 0)).toBe(1); expect(hourly.reduce((sum, bucket) => sum + bucket.rejected, 0)).toBe(1);
+    expect((await owner.leadops.deliveryGeo({ ...scope, customers: { firms: [], platforms: "alle" } })).totals.delivered).toBe(1);
+    expect((await owner.leadops.dashboard({ ...scope })).leadTotal).toBe(4); expect((await owner.leadops.dashboard({ ...scope, customers: { firms: [A], platforms: [] } })).leadTotal).toBe(1); // der abgelehnte Lead ging nicht an Firmenkunde A
+    // Reiter „Firmenkunden“ und „Plattformen“
+    expect((await owner.leadops.companyReport({ ...scope, customers: { firms: [B], platforms: [] } })).customers.map((row) => row.name)).toEqual([firmB.company]);
+    expect((await owner.leadops.companyReport({ ...scope, customers: { firms: [], platforms: "alle" } })).customers).toEqual([]);
+    const cards = (await owner.leadops.partnerReport({ from: null, to: null, customers: { firms: [], platforms: [P] } })).cards; expect(cards.length).toBeGreaterThan(0); expect(cards.every((card) => card.account.buyerUserId === portal.userId)).toBe(true);
+    // unbekannte Wahl: keine Zahlen statt aller (die Oberfläche räumt die Wahl vorher auf)
+    expect(await delivered({ firms: ["gibt es nicht"], platforms: [] })).toBe(0);
+  }, 90000);
 });

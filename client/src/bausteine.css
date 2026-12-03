@@ -5238,3 +5238,17 @@ html.dark .automation-editor-head .eyebrow svg,html.dark .category-builder-head 
 html.dark .category-builder-head [data-slot="button"],html.dark .automation-editor-head [data-slot="button"],html.dark .lead-overlay-head [data-slot="button"]{border-color:var(--head-chip-line)!important;background:transparent!important;color:var(--head-ink)!important;box-shadow:none!important}
 html.dark .category-builder-head [data-slot="button"]:hover,html.dark .automation-editor-head [data-slot="button"]:hover,html.dark .lead-overlay-head [data-slot="button"]:hover{background:var(--head-chip)!important}
 html.dark .category-builder-head [data-slot="button"] svg,html.dark .automation-editor-head [data-slot="button"] svg,html.dark .lead-overlay-head [data-slot="button"] svg{color:var(--head-ink)!important}
+
+/* ───────── Version 432: Kunden-Filter im Dashboard – Firmenkunden und Plattformen, eine Seite oder einzelne ─────────
+   Ein Feld der Leiste wie die Sparten; aufgeklappt „Alle Kunden“, darunter je Seite eine Überschrift, „Alle …“ und die Kunden zum Anhaken.
+   Ist eine Seite nur teilweise gewählt, zeigt ihr Kästchen einen Strich. */
+.db-filterbar.is-hero .cms.db-seg-customers{flex:0 1 auto;max-width:340px}
+.cms-pop.cms-customers{min-width:min(300px,calc(100vw - 32px));max-height:min(440px,70vh);overflow-y:auto}
+.cms-group-block{display:grid;gap:1px}
+.cms-group{display:flex;align-items:center;gap:7px;padding:6px 10px 3px;font-size:11.5px;font-weight:700;letter-spacing:.03em;color:var(--lt-muted)}
+.cms-group svg{flex:none;width:13px;height:13px}
+.cms-option.is-group .cms-name{font-weight:650}
+.cms-option.is-part .cms-box{border-color:var(--lt-accent-strong);color:var(--lt-accent-strong)}
+.cms-kind{flex:none;min-width:20px;font-size:12px;font-weight:600;line-height:18px;text-align:right;color:var(--lt-muted)} /* Zahl der Kunden je Seite – ohne Hintergrund */
+.cms-empty{margin:4px 6px;padding:8px 6px;font-size:12.5px;line-height:1.4;color:var(--lt-muted)}
+@media (max-width:760px){.db-filterbar.is-hero .cms.db-seg-customers{max-width:none}}

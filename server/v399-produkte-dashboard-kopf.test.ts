@@ -83,7 +83,7 @@ describe("Version 399", () => {
     expect(computeDeliveredByCategory(deliveries, { ...today, supplierId: 7 })).toEqual([{ categoryId: 2, delivered: 1, revenue: 25 }]);
     expect(computeDeliveredByCategory(deliveries)).toEqual(expect.arrayContaining([{ categoryId: 3, delivered: 1, revenue: 40 }])); expect(computeDeliveredByCategory([])).toEqual([]);
     // Server und Vorschau liefern die Liste mit, das Dashboard zeigt sie unter „Ausgelieferte Leads“
-    expect(read("./routers.ts")).toContain("deliveredByCategory: computeDeliveredByCategory(deliveryRows, input)");
+    expect(read("./routers.ts")).toContain("deliveredByCategory: computeDeliveredByCategory(deliveries, input)"); // seit v432: nur die Auslieferungen an die gewählten Kunden
     const dashboard = read("../client/src/components/LiveDashboard.tsx"); expect(dashboard).toContain('label="Ausgelieferte Leads" hint={REVENUE_HINTS.delivered} foot={deliveredSplit}') /* seit v408 stehen die Sparten je Seite (an Firmenkunden, an Plattformen) */; expect(dashboard).toContain('catPills(sideCats(split?.companyByCategory), "An Firmenkunden je Sparte")');
   });
 
@@ -118,7 +118,7 @@ describe("Version 399", () => {
     const legacy = [ev(order, 20, "reklamiert", 24), ev(order, 21, "reklamiert", 24)];
     const byLead = new Map([[20, { id: 200, status: "abgelehnt", createdAt: at(25) }]]);
     expect(computeOrderDistribution(legacy, { ...week, claimsByLead: byLead }).totals).toMatchObject({ accepted: 2, claims: 2, remaining: 1 }); // Lead 20: Reklamation abgelehnt → übrig; Lead 21 ohne gespeicherte Reklamation → zählt als Reklamation und ist nicht übrig
-    expect(read("./routers.ts")).toContain("const { picked: _picked, ...distribution } = computeOrderDistribution(deliveryRows, { from: input.from, until: input.until, categoryId: input.categoryId, categoryIds: input.categoryIds, orderId: input.orderId, cancelledLeadIds, claimsByLead });"); // seit v430 ohne die Liste der Leads (eigene Abfrage)
+    expect(read("./routers.ts")).toContain("const { picked: _picked, ...distribution } = computeOrderDistribution(byCustomers(deliveryRows, customers.match, { orderRows: true }), { from: input.from, until: input.until, categoryId: input.categoryId, categoryIds: input.categoryIds, orderId: input.orderId, cancelledLeadIds, claimsByLead });"); // seit v430 ohne die Liste der Leads (eigene Abfrage), seit v432 mit dem Kunden-Filter
     const dashboard = read("../client/src/components/LiveDashboard.tsx");
     for (const label of ["Gepusht", "Dublette", "Abgelehnt (PrePing, andere Gründe)", "Angenommen", "Reklamationen", "Übrig nach Reklamationen", "Stornorate", "Annahmerate", "Umsatz"]) expect(dashboard).toContain(`name: "${label}"`); // seit v400 der volle Name beim ⓘ, darüber kurz; v422: „Vorab abgelehnt“ getrennt in Dublette und Abgelehnt
     expect(dashboard).toContain("<tfoot><tr><th scope=\"row\" colSpan={2}>Gesamt"); // v422: Lieferant und Sparte in einer Spalte

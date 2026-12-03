@@ -24,7 +24,7 @@ describe("Version 384", () => {
   afterEach(() => { cleanup(); vi.restoreAllMocks(); resetStore(); });
 
   it("Ausliefern: „An wen?“ zeigt Automatisch und die Kunden mit Schnittstelle – direkt senden fragt nach und liefert ohne Bestellung", async () => {
-    window.history.replaceState(null, "", "/?page=Leads"); const root = mount().container; await until(() => root.querySelectorAll(".lt-row").length > 0);
+    window.history.replaceState(null, "", "/?page=Leads"); const root = mount().container; await until(() => root.querySelectorAll(".lt-row:not(.lt-skeleton)").length > 0);
     const rows = Array.from(root.querySelectorAll<HTMLElement>(".lt-row"));
     const row = rows.find((item) => /Freigegeben|Neu/.test(item.textContent ?? "")) ?? rows[0];
     await click(row.querySelector(".lt-select input"), 200);
