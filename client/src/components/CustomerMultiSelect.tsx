@@ -42,3 +42,38 @@ export default function CustomerMultiSelect({ customers, value, onChange, classN
     </div>}
   </div>;
 }
+
+/**
+ * v436 (Wunsch vom 03.12.: „Wenn ich auf Firmenkunden oder Plattformen klicke, will ich, dass man auch nur Firmenkunden oder Plattformen filtern kann
+ * und nicht alle“): Feld „Kunden“ im Reiter „Firmenkunden“ bzw. „Plattformen“ – nur die Kunden dieser Seite. Oben „Alle Firmenkunden“ bzw.
+ * „Alle Plattformen“, darunter jeder Kunde einzeln (wie bei den Sparten: nichts angehakt = alle). `value`: die gewählten Kunden (leer = alle).
+ */
+export function CustomerSideSelect({ kind, customers, value, onChange, className, loading = false }: { kind: CustomerKind; customers: CustomerChoice[]; value: string[]; onChange: (next: string[]) => void; className?: string; loading?: boolean }) {
+  const [open, setOpen] = useState(false); const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (event: PointerEvent) => { if (!ref.current?.contains(event.target as Node)) setOpen(false); };
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setOpen(false); };
+    window.addEventListener("pointerdown", onDown); window.addEventListener("keydown", onKey);
+    return () => { window.removeEventListener("pointerdown", onDown); window.removeEventListener("keydown", onKey); };
+  }, [open]);
+  const group = GROUPS.find((item) => item.kind === kind)!; const Icon = group.icon;
+  const rows = customers.filter((customer) => customer.kind === kind); const known = new Set(rows.map((row) => row.key));
+  const picked = loading ? value : value.filter((key) => known.has(key)); const all = !picked.length || (rows.length > 0 && picked.length >= rows.length);
+  const word = kind === "firma" ? "Firmenkunden" : "Plattformen";
+  const summary = all ? group.all : loading ? "wird geladen …" : picked.length <= 2 ? picked.map((key) => rows.find((row) => row.key === key)?.name ?? key).join(", ") : `${picked.length} ${word}`;
+  const toggle = (key: string) => { const next = all ? [key] : picked.includes(key) ? picked.filter((item) => item !== key) : [...picked, key]; onChange(next.length >= rows.length ? [] : next); };
+  const box = (state: boolean) => <span className="cms-box" aria-hidden="true">{state ? <Check /> : null}</span>;
+  return <div className={`cms ${open ? "is-open" : ""} ${className ?? ""}`} ref={ref}>
+    <button type="button" className={`cms-trigger has-caption ${all ? "" : "is-set"}`} aria-haspopup="listbox" aria-expanded={open} aria-label={`${word} wählen: ${summary}`} onClick={() => setOpen((current) => !current)}>
+      <span className="cms-badge" aria-hidden="true"><Icon /></span><span className="cms-text"><small>Kunden</small><b className="cms-sum">{summary}</b></span>
+      <ChevronDown className="cms-caret" aria-hidden="true" />
+    </button>
+    {open && <div className="cms-pop cms-customers" role="listbox" aria-multiselectable="true" aria-label={`${word} wählen`}>
+      <button type="button" role="option" aria-selected={all} className={`cms-option is-all ${all ? "is-on" : ""}`} onClick={() => onChange([])}>{box(all)}<span className="cms-name">{group.all}</span><span className="cms-kind">{rows.length}</span></button>
+      {!rows.length ? <p className="cms-empty">{loading ? `${word} werden geladen …` : kind === "firma" ? "Noch keine Firmenkunden – sobald ein Käufer Leads bekommt, steht er hier." : "Noch keine Plattformen – eine Plattform ist ein Käufer mit Rückmeldung (z. B. WattFox) oder unter Kunden als Plattform eingestellt."}</p>
+      : <><span className="cms-sep" aria-hidden="true" />{rows.map((customer) => { const on = !all && picked.includes(customer.key); return <button key={customer.key} type="button" role="option" aria-selected={on} className={`cms-option is-customer ${on ? "is-on" : ""}`} title={customer.name} onClick={() => toggle(customer.key)}>{box(on)}<span className="cms-name">{customer.name}</span></button>; })}</>}
+      {!all && <button type="button" className="cms-reset" onClick={() => { onChange([]); setOpen(false); }}>Auswahl aufheben</button>}
+    </div>}
+  </div>;
+}

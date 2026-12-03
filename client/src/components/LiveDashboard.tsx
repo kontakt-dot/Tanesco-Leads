@@ -15,7 +15,7 @@ import StatisticsWorkspace from "@/components/StatisticsWorkspace";
 import { InfoTip } from "@/components/InfoTip";
 import { LineGraph, Sparkline } from "@/components/LineGraph";
 import CompanyCustomers from "@/components/CompanyCustomers";
-import CustomerMultiSelect from "@/components/CustomerMultiSelect";
+import CustomerMultiSelect, { CustomerSideSelect } from "@/components/CustomerMultiSelect";
 import { customerScopeLabel, customerSides, normalizeCustomerScope, type CustomerScope } from "../../../shared/customer-scope";
 import { isMobileViewport } from "@/components/MobileAppShell";
 import { currency } from "@/lib/leadOps";
@@ -26,6 +26,17 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 const CUSTOM_RANGE_KEY = "tanesco.dashboard-custom-range";
 /** v432: gewählte Kunden (Firmenkunden und Plattformen) – gemerkt wie die Sparten; null = alle Kunden */
 const CUSTOMER_KEY = "tanesco.dashboard-customers";
+/** v436: eigene Wahl der Reiter „Firmenkunden“ und „Plattformen“ – nur Kunden dieser Seite (leer = alle) */
+const FIRM_PICK_KEY = "tanesco.dashboard-customers.firmenkunden"; const PLATFORM_PICK_KEY = "tanesco.dashboard-customers.plattformen";
+function loadSidePick(key: string): string[] { try { const stored = JSON.parse(window.localStorage.getItem(key) ?? "[]") as unknown; return Array.isArray(stored) ? stored.filter((item): item is string => typeof item === "string" && item.length > 0).slice(0, 200) : []; } catch { return []; } }
+function saveSidePick(key: string, value: string[]) { try { if (value.length) window.localStorage.setItem(key, JSON.stringify(value)); else window.localStorage.removeItem(key); } catch { /* ignorieren */ } }
+/** Filter eines Reiters: null = alle Kunden der Seite (kein Filter); gewählte Kunden, die es nicht mehr gibt, fallen weg. Solange die Liste lädt, gilt die gemerkte Wahl. */
+function sideScope(kind: "firma" | "plattform", picked: string[], choices: Array<{ key: string; kind: string }> | null): CustomerScope | null {
+  const keys = choices ? choices.filter((choice) => choice.kind === kind).map((choice) => choice.key) : null;
+  const kept = keys ? picked.filter((key) => keys.includes(key)) : picked;
+  if (!kept.length || (keys && kept.length >= keys.length)) return null;
+  return kind === "firma" ? { firms: kept, platforms: [] } : { firms: [], platforms: kept };
+}
 function loadCustomerPick(): CustomerScope | null {
   try { const stored = JSON.parse(window.localStorage.getItem(CUSTOMER_KEY) ?? "null") as Partial<CustomerScope> | null; const side = (value: unknown) => value === "alle" ? "alle" as const : Array.isArray(value) ? value.filter((key): key is string => typeof key === "string" && key.length > 0 && key.length <= 200).slice(0, 500) : null; if (stored && typeof stored === "object") { const firms = side(stored.firms); const platforms = side(stored.platforms); if (firms && platforms) return { firms, platforms }; } } catch { /* ignorieren */ }
   return null;
@@ -183,23 +194,31 @@ export default function LiveDashboard({ setPage, initialTab = "uebersicht" }: { 
   // gemerkte Kunden: erst laden, wenn die Liste da ist – sonst stünden kurz die Zahlen aller Kunden da
   const customersReady = !customerPick || Boolean(customerList.data) || Boolean(customerList.error);
   const customerInput = customers ?? undefined; const sides = customerSides(customers); const customerText = customers ? customerScopeLabel(customers, customerChoices) : "";
+  // v436 (Wunsch vom 03.12.): Die Reiter „Firmenkunden“ und „Plattformen“ haben ihr eigenes Feld „Kunden“ – nur mit den Kunden dieser Seite, jede
+  // Wahl für sich gemerkt (leer = alle). Die Wahl der Übersicht gilt dort nicht.
+  const [firmPick, setFirmPickState] = useState<string[]>(() => loadSidePick(FIRM_PICK_KEY)); const [platformPick, setPlatformPickState] = useState<string[]>(() => loadSidePick(PLATFORM_PICK_KEY));
+  const setFirmPick = (next: string[]) => { setFirmPickState(next); saveSidePick(FIRM_PICK_KEY, next); }; const setPlatformPick = (next: string[]) => { setPlatformPickState(next); saveSidePick(PLATFORM_PICK_KEY, next); };
+  const firmScope = useMemo(() => sideScope("firma", firmPick, customerList.data ? customerChoices : null), [firmPick, customerList.data, customerChoices]);
+  const platformScope = useMemo(() => sideScope("plattform", platformPick, customerList.data ? customerChoices : null), [platformPick, customerList.data, customerChoices]);
+  const firmsReady = !firmPick.length || Boolean(customerList.data) || Boolean(customerList.error); const platformsReady = !platformPick.length || Boolean(customerList.data) || Boolean(customerList.error);
+  const overview = tab === "uebersicht"; // v436: die Zahlen der Übersicht laden nur in der Übersicht – vorher liefen sie in den anderen Reitern bei jeder Wahl mit
   const range = useMemo(() => period === "since" ? dashboardRange("since", open.since, "") : period === "before" ? dashboardRange("before", "", open.before) : dashboardRange(period, custom.from, custom.to), [period, custom, open]);
   // gewählte Sparten, die es (noch) gibt – leer = alle
   const pickedIds = useMemo(() => categoryIds.filter((id) => !categories.data || categories.data.some((category) => category.id === id)), [categoryIds, categories.data]);
   const scopeIds = pickedIds.length && pickedIds.length !== categories.data?.length ? pickedIds : undefined;
   const input = useMemo(() => ({ from: range.from, until: range.until, categoryIds: scopeIds, customers: customerInput }), [range, scopeIds, customerInput]);
-  const dashboard = trpc.leadops.dashboard.useQuery(range.valid ? { from: range.from, until: range.until, categoryIds: scopeIds, customers: customerInput } : { customers: customerInput }, { retry: false, enabled: customersReady }); // Lead-Puls folgt Zeitraum, Sparten und Kunden
-  const statistics = trpc.leadops.statistics.useQuery(input, { retry: false, enabled: range.valid && customersReady });
-  const hourly = trpc.leadops.hourlyDeliverySeries.useQuery({ from: range.from, until: range.until, categoryIds: scopeIds, customers: customerInput }, { retry: false, enabled: range.valid && customersReady });
-  const orderDistribution = trpc.leadops.orderDeliveryStatistics.useQuery({ from: range.from, until: range.until, categoryIds: scopeIds, customers: customerInput }, { retry: false, enabled: range.valid && customersReady });
-  const revenue = trpc.leadops.revenueSplit.useQuery(input, { retry: false, enabled: range.valid && customersReady }); // v400: Umsatz aus Firmenkunden und aus Plattformen
+  const dashboard = trpc.leadops.dashboard.useQuery(range.valid ? { from: range.from, until: range.until, categoryIds: scopeIds, customers: customerInput } : { customers: customerInput }, { retry: false, enabled: overview && customersReady }); // Lead-Puls folgt Zeitraum, Sparten und Kunden
+  const statistics = trpc.leadops.statistics.useQuery(input, { retry: false, enabled: overview && range.valid && customersReady });
+  const hourly = trpc.leadops.hourlyDeliverySeries.useQuery({ from: range.from, until: range.until, categoryIds: scopeIds, customers: customerInput }, { retry: false, enabled: overview && range.valid && customersReady });
+  const orderDistribution = trpc.leadops.orderDeliveryStatistics.useQuery({ from: range.from, until: range.until, categoryIds: scopeIds, customers: customerInput }, { retry: false, enabled: overview && range.valid && customersReady });
+  const revenue = trpc.leadops.revenueSplit.useQuery(input, { retry: false, enabled: overview && range.valid && customersReady }); // v400: Umsatz aus Firmenkunden und aus Plattformen
   const scopeText = scopeIds ? categorySummary(categories.data ?? [], scopeIds) : "";
   const [selectedHour, setSelectedHour] = useState<number | null>(null); const [fullDay, setFullDay] = useState(false);
   const [mobile, setMobile] = useState(() => isMobileViewport()); const [showAllOrders, setShowAllOrders] = useState(false);
   const [pick, setPick] = useState<OrderPickState | null>(null); // v430: Leads hinter einer Zahl der Auslieferungsverteilung
   useEffect(() => { if (typeof window.matchMedia !== "function") return; const media = window.matchMedia("(max-width: 760px)"); const onChange = () => setMobile(media.matches); media.addEventListener("change", onChange); return () => media.removeEventListener("change", onChange); }, []);
   const money = (value: number) => value.toLocaleString("de-DE", { style: "currency", currency: "EUR" });
-  const integrations = trpc.leadops.listPartnerIntegrations.useQuery(undefined, { retry: false });
+  const integrations = trpc.leadops.listPartnerIntegrations.useQuery(undefined, { retry: false, enabled: overview });
   // Ausgeliefert, Umsatz und Reklamationen nach dem Zeitpunkt der Auslieferung bzw. Reklamation (nicht nach dem Eingang des Leads) – solange sie laden, steht „–“
   const current = statistics.data ? { delivered: statistics.data.delivered, revenue: statistics.data.revenue, duplicates: statistics.data.duplicates, claimed: statistics.data.claims } : null;
   const hasHourlyEvents = hourly.data?.some((bucket) => bucket.offered > 0 || bucket.accepted > 0 || bucket.rejected > 0) ?? false;
@@ -227,9 +246,10 @@ export default function LiveDashboard({ setPage, initialTab = "uebersicht" }: { 
   const totalRows: MoneyRow[] = split && (split.total > 0 || companyRows.length > 0 || platformRows.length > 0) ? [...(sides.firms ? [{ key: "firms", name: "aus Firmenkunden", meta: leadsWord(split.companyLeads), amount: split.companies }] : []), ...(sides.platforms ? [{ key: "platforms", name: "aus Plattformen", meta: `${leadsWord(split.platformConfirmedLeads)} anerkannt`, amount: split.platforms }] : [])] : [];
   const companyFoot = <MoneyRows rows={companyRows} label="Umsatz je Firmenkunde" />;
   // v400: eine Leiste für beide Reiter – die Plattformen bekommen Tage (deutsche Zeit), Sparten und „Zeitraum nach“ von hier
-  const reportFilters = useMemo(() => ({ from: berlinDay(range.from), to: berlinDay(range.until), basis, categoryIds: scopeIds ?? null, customers: customers ?? null }), [range, basis, scopeIds, customers]);
-  const changed = period !== defaultPeriod || Boolean(scopeIds) || Boolean(customers) || (tab === "statistik" && basis !== "delivery");
-  const resetFilters = () => { setPeriod(defaultPeriod); setCategoryIds([]); setCustomerPick(null); setBasis("delivery"); };
+  const reportFilters = useMemo(() => ({ from: berlinDay(range.from), to: berlinDay(range.until), basis, categoryIds: scopeIds ?? null, customers: platformScope }), [range, basis, scopeIds, platformScope]); // v436: nur die Plattformen dieses Reiters
+  const tabCustomers = tab === "firmenkunden" ? firmScope : tab === "statistik" ? platformScope : customers;
+  const changed = period !== defaultPeriod || Boolean(scopeIds) || Boolean(tabCustomers) || (tab === "statistik" && basis !== "delivery");
+  const resetFilters = () => { setPeriod(defaultPeriod); setCategoryIds([]); if (tab === "firmenkunden") setFirmPick([]); else if (tab === "statistik") setPlatformPick([]); else setCustomerPick(null); setBasis("delivery"); }; // v436: die Kunden des Reiters
   // v405: „Ausgelieferte Leads“ aufgeteilt – an Firmenkunden und an Plattformen (dieselbe Zählung wie die Kachel: jeder Lead je Seite einmal,
   // nach dem Zeitpunkt der Auslieferung). Darunter der stärkste Käufer je Seite, alle Namen beim Drüberfahren.
   const shippedTo = split && delivered ? { firms: split.companyLeads, platforms: split.platformDelivered, both: split.bothLeads ?? 0, firmRows: split.byCompany.filter((row) => row.leads > 0).map((row) => ({ name: row.name, leads: row.leads })).sort((a, b) => b.leads - a.leads || a.name.localeCompare(b.name, "de")), platformRows: split.platformByBuyer ?? [] } : null;
@@ -255,11 +275,13 @@ export default function LiveDashboard({ setPage, initialTab = "uebersicht" }: { 
         „Zurücksetzen“ erscheint, sobald etwas anders ist als am Anfang. */}
     <PeriodCategoryBar period={period} onPeriod={setPeriod} range={range} custom={custom} onCustom={updateCustom} open={open} onOpen={updateOpen} categories={categories.data ?? []} categoryIds={pickedIds} onCategories={setCategoryIds} changed={changed} onReset={resetFilters} resetTitle="Zeitraum, Sparten, Kunden und „Zeitraum nach“ wie am Anfang" labels={DASHBOARD_BAR_LABELS}>
       {/* v432: Kunden – alle, alle Firmenkunden, alle Plattformen oder einzelne */}
-      <span className="db-seg-line" aria-hidden="true" /><CustomerMultiSelect customers={customerChoices} value={customers ?? (customerList.data ? null : customerPick)} onChange={setCustomerPick} loading={!customerList.data && !customerList.error} className="db-seg db-seg-cats db-seg-customers" />
+      <span className="db-seg-line" aria-hidden="true" />{tab === "firmenkunden" ? <CustomerSideSelect kind="firma" customers={customerChoices} value={firmPick} onChange={setFirmPick} loading={!customerList.data && !customerList.error} className="db-seg db-seg-cats db-seg-customers" />
+      : tab === "statistik" ? <CustomerSideSelect kind="plattform" customers={customerChoices} value={platformPick} onChange={setPlatformPick} loading={!customerList.data && !customerList.error} className="db-seg db-seg-cats db-seg-customers" />
+      : <CustomerMultiSelect customers={customerChoices} value={customers ?? (customerList.data ? null : customerPick)} onChange={setCustomerPick} loading={!customerList.data && !customerList.error} className="db-seg db-seg-cats db-seg-customers" />}
       {tab === "statistik" && <><span className="db-seg-line" aria-hidden="true" /><label className="db-seg db-seg-basis" title={REPORT_BASES.find((item) => item.key === basis)?.note || "Gezählt wird nach dem Tag, an dem der Lead an den Partner ging."}><span className="db-seg-badge" aria-hidden="true"><Clock3 /></span><span className="db-seg-text" aria-hidden="true"><small>Zeitraum nach</small><b>{(REPORT_BASES.find((item) => item.key === basis)?.label ?? "Zustelldatum").replace(/ \(.*\)$/, "")}</b></span><ChevronDown className="db-seg-caret" aria-hidden="true" /><select aria-label="Zeitraum nach" value={basis} onChange={(event) => setBasis(event.target.value as ReportBasis)}>{REPORT_BASES.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select></label></>}
     </PeriodCategoryBar>
     {tab === "statistik" ? <section id="dashboard-statistik" className="dashboard-stats" aria-label="Plattformen">{range.valid ? <StatisticsWorkspace embedded filters={reportFilters} /> : <p className="dashboard-range-note">Wähle oben einen vollständigen Zeitraum.</p>}</section>
-    : tab === "firmenkunden" ? <section id="dashboard-firmenkunden" className="dashboard-firms" aria-label="Firmenkunden">{!sides.firms ? <p className="dashboard-range-note">Im Filter „Kunden“ ist kein Firmenkunde gewählt – wähle oben „Alle Firmenkunden“ oder einzelne Firmenkunden.</p> : <CompanyCustomers range={range} categoryIds={scopeIds} customers={customers} ready={customersReady} days={days} categories={categories.data ?? []} look={look} onOpenLead={(publicId) => setPage("Leads", "lead", publicId)} />}</section> : <>
+    : tab === "firmenkunden" ? <section id="dashboard-firmenkunden" className="dashboard-firms" aria-label="Firmenkunden"><CompanyCustomers range={range} categoryIds={scopeIds} customers={firmScope} ready={firmsReady} days={days} categories={categories.data ?? []} look={look} onOpenLead={(publicId) => setPage("Leads", "lead", publicId)} /></section> : <>
     <section className="db-rail" aria-label="Kennzahlen im gewählten Zeitraum">
       <Stat icon={<Send aria-hidden="true" />} label="Ausgelieferte Leads" hint={REVENUE_HINTS.delivered} foot={deliveredSplit} value={ready ? delivered.toLocaleString("de-DE") : "–"} note={!ready ? "wird geladen …" : !delivered ? "noch nichts ausgeliefert" : days > 1 ? `Ø ${(delivered / days).toLocaleString("de-DE", { maximumFractionDigits: 1 })} am Tag · ${days} Tage` : days === 1 ? "an diesem Tag" : "im gesamten Zeitraum"}><Sparkline values={hours} className="db-spark" title="Verteilung über den Tag (0–23 Uhr)" /></Stat>
       <Stat icon={<Building2 aria-hidden="true" />} label="Umsatz aus Firmenkunden" hint={REVENUE_HINTS.companies} value={split && sides.firms ? currency(split.companies) : "–"} note={!sides.firms ? "kein Firmenkunde gewählt" : !split ? waiting : split.companyLeads ? `Ø ${currency(split.companies / split.companyLeads)} je Lead · ${leadsWord(split.companyLeads)}` : "noch kein Umsatz"} foot={companyFoot} tone={split && split.companies > 0 ? "good" : undefined} />

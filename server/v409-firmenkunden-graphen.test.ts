@@ -106,7 +106,7 @@ describe("Version 409 – Reiter „Firmenkunden“", () => {
     const dashboard = read("../client/src/components/LiveDashboard.tsx");
     expect(dashboard).toContain('type DashboardTab = "uebersicht" | "firmenkunden" | "statistik";');
     expect(dashboard).toContain('if (next === "firmenkunden") url.searchParams.set("tab", "firmenkunden"); else url.searchParams.delete("tab");');
-    expect(dashboard).toContain("<CompanyCustomers range={range} categoryIds={scopeIds} customers={customers} ready={customersReady} days={days}"); // seit v432 mit dem Kunden-Filter
+    expect(dashboard).toContain("<CompanyCustomers range={range} categoryIds={scopeIds} customers={firmScope} ready={firmsReady} days={days}"); // seit v432 mit dem Kunden-Filter, seit v436 dem eigenen des Reiters
     expect(read("../client/src/components/CompanyCustomers.tsx")).toContain("trpc.leadops.companyReport.useQuery({ from: range.from, until: range.until, categoryIds, customers: customers ?? undefined }"); // seit v432 mit dem Kunden-Filter
     expect(read("../client/src/demo/" + "back" + "end.ts")).toContain("return computeCompanyReport({ deliveries, buyers, orders, platforms: platform }, { from, until, categoryIds });");
   });

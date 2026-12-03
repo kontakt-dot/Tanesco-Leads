@@ -64,12 +64,14 @@ describe("Version 432 – Kunden-Filter im Dashboard", () => {
     expect(trigger(root)!.getAttribute("aria-label")).toBe("Kunden wählen: Alle Kunden"); expect(window.localStorage.getItem("tanesco.dashboard-customers")).toBeNull();
   }, 60_000);
 
-  it("die Wahl bleibt gemerkt; im Reiter „Firmenkunden“ steht ein Hinweis, wenn nur Plattformen gewählt sind", async () => {
+  it("die Wahl der Übersicht bleibt gemerkt – im Reiter „Firmenkunden“ gilt seit v436 seine eigene Wahl (nur Firmenkunden)", async () => {
     window.localStorage.setItem("tanesco.dashboard-customers", JSON.stringify({ firms: [], platforms: "alle" }));
-    const root = await open("page=Dashboard&tab=firmenkunden", 3000);
-    await until(() => clean(trigger(root)?.getAttribute("aria-label")) === "Kunden wählen: Alle Plattformen");
-    expect(trigger(root)!.getAttribute("aria-label")).toBe("Kunden wählen: Alle Plattformen");
-    await until(() => clean(root.textContent).includes("kein Firmenkunde gewählt"));
-    expect(clean(root.querySelector("#dashboard-firmenkunden")?.textContent)).toContain("Im Filter „Kunden“ ist kein Firmenkunde gewählt");
+    const overview = await open("page=Dashboard", 3000);
+    await until(() => clean(trigger(overview)?.getAttribute("aria-label")) === "Kunden wählen: Alle Plattformen");
+    expect(trigger(overview)!.getAttribute("aria-label")).toBe("Kunden wählen: Alle Plattformen");
+    cleanup(); const root = await open("page=Dashboard&tab=firmenkunden", 3000);
+    await until(() => clean(root.querySelector(".db-seg-customers .cms-trigger")?.getAttribute("aria-label")) === "Firmenkunden wählen: Alle Firmenkunden");
+    expect(root.querySelector(".db-seg-customers .cms-trigger")!.getAttribute("aria-label")).toBe("Firmenkunden wählen: Alle Firmenkunden");
+    expect(clean(root.querySelector("#dashboard-firmenkunden")?.textContent)).not.toContain("kein Firmenkunde gewählt");
   }, 45_000);
 });
