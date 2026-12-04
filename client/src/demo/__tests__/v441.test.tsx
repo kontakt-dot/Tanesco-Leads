@@ -52,7 +52,8 @@ describe("Version 441 – Regel greift, Memo, Freigabe planen", () => {
     expect(clean(item.querySelector(".rc-line.is-problem")?.textContent)).toBe("Greift nicht: Pausiert – die Regel läuft erst, wenn du sie einschaltest. (+1 weitere – unter „Bearbeiten“)");
     await click(buttonWith(item, "Bearbeiten"), 900);
     const box = root.querySelector('[aria-label="Regel-Check"]')!; expect(box).toBeTruthy();
-    expect(Array.from(box.querySelectorAll("li.is-problem")).map((node) => clean(node.textContent))).toEqual(["Pausiert – die Regel läuft erst, wenn du sie einschaltest.", "Das Feld „gibtsnicht“ gibt es in „Wärmepumpe“ nicht – diese Bedingung trifft nie zu."]);
+    const problems = Array.from(box.querySelectorAll("li.is-problem")).map((node) => clean(node.textContent)); expect(problems[0]).toBe("Pausiert – die Regel läuft erst, wenn du sie einschaltest.");
+    expect(problems[1]).toMatch(/^Das Feld „gibtsnicht“ gibt es in „Wärmepumpe“ nicht, und es stand bei keinem der letzten \d+ Leads in den Angaben – diese Bedingung trifft nie zu\.$/); // seit v442 mit Blick in die Angaben der Leads
     // Kategorie ändern (bis v440 nicht übernommen) und gleich einschalten
     const categorySelect = Array.from(root.querySelectorAll<HTMLSelectElement>(".trigger-node select")).find((node) => Array.from(node.options).some((option) => clean(option.textContent).startsWith("Kategorie:")))!;
     await type(categorySelect, String(pv.id)); await settle(200);

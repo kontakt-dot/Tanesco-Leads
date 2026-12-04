@@ -35,7 +35,8 @@ describe("Version 441 – Regel-Check", () => {
   it("was sie aufhält: pausiert, gelöschte Kategorie, unbekanntes Feld, Auslieferung ohne die Kategorie, fehlender Tag oder Status", () => {
     expect(checkRule(rule({ status: "pausiert" }), base()).problems[0]).toBe("Pausiert – die Regel läuft erst, wenn du sie einschaltest.");
     expect(checkRule(rule({ sourceCategoryId: 99 }), base()).problems).toContain("Die Ausgangs-Kategorie gibt es nicht mehr – bitte in der Regel eine Kategorie wählen.");
-    expect(checkRule(rule({ conditions: [{ field: "Körpergröße", operator: "größer_als", value: "1" }] }), base()).problems).toEqual(["Das Feld „Körpergröße“ gibt es in „Treppenlifte“ nicht – diese Bedingung trifft nie zu."]);
+    // seit v442: nur „trifft nie zu“, wenn die letzten Leads es auch nicht in ihren Angaben haben
+    expect(checkRule(rule({ conditions: [{ field: "Körpergröße", operator: "größer_als", value: "1" }] }), base({ filled: (_, key) => ({ filled: key === "Körpergröße" ? 0 : 8, of: 12 }) })).problems).toEqual(["Das Feld „Körpergröße“ gibt es in „Treppenlifte“ nicht, und es stand bei keinem der letzten 12 Leads in den Angaben – diese Bedingung trifft nie zu."]);
     expect(checkRule(rule({ actionConfig: { orderId: "8" } }), base()).problems).toEqual(["Auslieferung ORD-WATT nimmt keine Leads der Kategorie „Treppenlifte“ (nur Photovoltaik) – bitte dort die Kategorie ergänzen oder eine andere Auslieferung wählen."]);
     expect(checkRule(rule({ actionConfig: {} }), base()).problems).toEqual(["Keine Auslieferung gewählt – bitte in der Regel unter „Offene Auslieferung“ wählen."]);
     expect(checkRule(rule({ falseActionType: "lead_bestellung_zuordnen", falseActionConfig: { orderId: "55" } }), base()).problems).toEqual(["Die gewählte Auslieferung (sonst) gibt es nicht mehr – bitte eine andere wählen."]);

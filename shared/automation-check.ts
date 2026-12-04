@@ -40,7 +40,16 @@ export function checkRule(rule: CheckRule, input: CheckInput): RuleCheck {
   for (const condition of conditions) {
     const field = String(condition.field ?? "").trim(); if (!field) continue;
     const key = builderFieldKey(field, fields);
-    if (!key) { problems.push(`Das Feld „${field}“ gibt es${category ? ` in „${category.name}“` : ""} nicht – diese Bedingung trifft nie zu.`); continue; }
+    if (!key) {
+      // v442: Kein Feld der Kategorie – aber Angaben aus Anzeigen, Gesprächen oder der Schnittstelle stehen oft unter eigenem Namen in den Angaben des Leads
+      // (die Regel liest auch sie). Nur wenn die letzten Leads es dort auch nicht haben, trifft die Bedingung nie zu. Bis v441 hieß es hier immer „trifft nie zu“.
+      const stat = category ? input.filled(category.id, field) : null;
+      if (stat && stat.filled > 0) continue;
+      if (category && stat && stat.of >= 3) problems.push(`Das Feld „${field}“ gibt es in „${category.name}“ nicht, und es stand bei keinem der letzten ${stat.of} Leads in den Angaben – diese Bedingung trifft nie zu.`);
+      else if (category) hints.push(`„${field}“ ist kein Feld der Kategorie „${category.name}“ – die Bedingung zählt nur, wenn die Leads es in ihren Angaben mitbringen.`);
+      else problems.push(`Das Feld „${field}“ gibt es nicht – diese Bedingung trifft nie zu.`);
+      continue;
+    }
     if (!category || condition.operator === "gesetzt") continue;
     const stat = input.filled(category.id, key); const label = fields.find((item) => item.key === key)?.label ?? key;
     if (stat && stat.of >= 3 && stat.filled === 0) hints.push(`„${label}“ war bei keinem der letzten ${stat.of} Leads aus „${category.name}“ ausgefüllt – ohne Wert entscheidet die Regel so, als stünde dort nichts (bei Zahlen: 0).`);
