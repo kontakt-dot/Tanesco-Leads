@@ -64,7 +64,7 @@ describe("Version 438 – Rolle Agent", () => {
     expect(calls).toContain("disabled={locked || agentView}");
     expect(read("client/src/components/CallTraining.tsx")).toContain("if (!reportRef.current) return; // v438: Agent – nichts melden");
     const board = read("client/src/components/AgentLeaderboard.tsx");
-    expect(board).toContain("{!readOnly && <button type=\"button\" className=\"bl-remove\""); expect(board).toContain("{gone.length > 0 && !readOnly &&");
+    expect(board).toContain("{!readOnly && <span className=\"bl-actions\">"); expect(board).toContain("{gone.length > 0 && !readOnly &&"); // seit v443 ohne Knopf-Spalte für Agenten
     const directory = read("client/src/components/MemberDirectory.tsx");
     expect(directory).toContain("<option value=\"agent\">Agent (eigene Gespräche &amp; Bestenliste)</option>"); expect(directory).toContain("Name im Dialer");
     expect(read("client/src/components/MemberDetail.tsx")).toContain("agentName: form.kind === \"agent\" ? form.agentName.trim() || null : undefined");

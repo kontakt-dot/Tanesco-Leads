@@ -12,8 +12,9 @@ const board = readFileSync("client/src/components/AgentLeaderboard.tsx", "utf8")
 describe("Version 440 – eigene Zeile in der Bestenliste", () => {
   it("nur in der Ansicht des Agenten ist die letzte Spalte breiter – Admins sehen die Rangliste wie bisher", () => {
     expect(board).toContain("<div className={readOnly ? \"bl-list is-readonly\" : \"bl-list\"}>");
-    expect(css).toContain(".bl-list{--bl-cols:62px minmax(180px,1.25fr) minmax(180px,1.3fr) 88px 108px 86px minmax(150px,1fr) 150px}");
-    expect(css).toContain(".bl-list.is-readonly{--bl-cols:62px minmax(180px,1.25fr) minmax(180px,1.3fr) 88px 108px 86px minmax(150px,1fr) 196px}");
+    // seit v443: kleinere Mindestbreiten (passt bei 1440 px mit Menü), für Agenten ohne Knopf-Spalte
+    expect(css).toContain(".bl-list{--bl-cols:62px minmax(150px,1.25fr) minmax(150px,1.3fr) 88px 108px 86px minmax(130px,1fr) 150px}");
+    expect(css).toContain(".bl-list.is-readonly{--bl-cols:62px minmax(150px,1.25fr) minmax(150px,1.3fr) 88px 108px 86px minmax(130px,1fr)}");
   });
 
   it("die eigene Zeile: Leiste und Abzeichen in der Akzentfarbe des Schemas, kein Hintergrund", () => {

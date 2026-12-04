@@ -89,7 +89,7 @@ describe("Version 438 – Rolle Agent", () => {
     expect(clean(board.querySelector(".page-intro h1")?.textContent)).toBe("Bestenliste");
     const mine = board.querySelector(".bl-row.is-me")!; expect(mine).toBeTruthy(); expect(clean(mine.querySelector(".bl-me")?.textContent)).toBe("Du"); expect(clean(mine.querySelector(".bl-name b")?.textContent)).toBe(name);
     expect(board.querySelectorAll(".bl-remove")).toHaveLength(0); expect(board.querySelector(".bl-gone")).toBeNull();
-    expect(Array.from(board.querySelectorAll(".bl-open")).map((node) => clean(node.textContent))).toEqual(["Meine Gespräche"]);
+    expect(board.querySelectorAll(".bl-open")).toHaveLength(0); expect(board.querySelector(".bl-actions")).toBeNull(); // seit v443: „Meine Gespräche“ steht im Menü, die Rangliste hat keine Knopf-Spalte
     await settle(400); expect(forbidden()).toEqual([]);
   }, 90_000);
 

@@ -45,7 +45,7 @@ describe("Version 440 – eigene Zeile in der Bestenliste", () => {
     await until(() => board.querySelectorAll(".bl-row:not(.is-head)").length > 0);
     expect(board.querySelector(".bl-list")!.classList.contains("is-readonly")).toBe(true);
     const mine = board.querySelectorAll(".bl-row.is-me"); expect(mine).toHaveLength(1);
-    expect(clean(mine[0].querySelector(".bl-me")?.textContent)).toBe("Du"); expect(clean(mine[0].querySelector(".bl-open")?.textContent)).toBe("Meine Gespräche");
+    expect(clean(mine[0].querySelector(".bl-me")?.textContent)).toBe("Du"); expect(mine[0].querySelector(".bl-open")).toBeNull(); // seit v443 ohne Knopf (steht im Menü)
     expect(forbidden()).toEqual([]);
   }, 60_000);
 
