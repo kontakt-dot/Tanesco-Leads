@@ -66,7 +66,8 @@ describe("Version 383 – Statistik je Käufer von selbst", () => {
     // Leiste: seit v406 steht davor in Worten, welche Partner gemeint sind (statt der Kachel „Plattformen 5“) – die Kacheln folgen dem Weg der Leads
     const rail = Array.from(root.querySelectorAll(".pr-rail .pr-stat")).map((stat) => [(stat.querySelector("span")!.textContent ?? "").trim(), stat.querySelector("strong")!.firstChild!.textContent]);
     expect(rail.map((item) => item[0]).slice(0, 4)).toEqual(["Gesendet", "Angenommen", "Anerkannt", "Provision"]); // danach „Noch nachschieben“ (die Vorschau hat Kontingente) expect(rail[0][1]).toBe(cards.reduce((sum, item) => sum + item.counts.delivered, 0).toLocaleString("de-DE"));
-    expect(rail[1][1]).toBe(cards.reduce((sum, item) => sum + item.counts.accepted, 0).toLocaleString("de-DE")); expect(root.querySelector(".pr-rail-cap b")!.textContent).toBe("Alle 5 zusammen:");
+    expect(rail[1][1]).toBe(cards.filter((item) => item.side !== "firma").reduce((sum, item) => sum + item.counts.accepted, 0).toLocaleString("de-DE")); expect(root.querySelector(".pr-rail-cap b")!.textContent).toBe("Alle 3 zusammen:"); // v437: oben nur Plattformen – Nordlicht Energie steht im Abschnitt „Firmenkunden mit Schnittstelle“
+    expect(node.closest(".pr-firms")).toBeTruthy(); expect(first.closest(".pr-firms")).toBeNull();
     expect(root.querySelector(".pr-rail")!.getAttribute("aria-label")).toBe("Alle Partner zusammen");
     expect(table("partnerAccounts")).toHaveLength(0); // ansehen legt nichts an
   }, 40_000);

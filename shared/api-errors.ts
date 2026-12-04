@@ -325,8 +325,11 @@ export type ApiResolved = { leadId: number; publicId: string; name: string; cate
 export type ApiHealthState = "gut" | "warnung" | "gestoert" | "unbekannt";
 export type ApiHealthRow = {
   key: string; kind: "kaeufer" | "partner" | "rueckgabe"; name: string; detail: string | null; host: string | null; active: boolean; membershipId: number | null;
-  /** `failed` = alles, was nicht ankam; davon `refused` = Absagen wegen der Angaben des Leads (die Schnittstelle selbst lief) */
-  state: ApiHealthState; stateText: string; sent: number; failed: number; refused: number; rate: number | null;
+  /**
+   * `failed` = alles, was nicht ankam; davon `refused` = Absagen wegen der Angaben des Leads (die Schnittstelle selbst lief) und – seit v437 getrennt –
+   * `duplicates` = „Der Empfänger kennt den Kontakt schon“ (kein Fehler: die Schnittstelle arbeitet, der Kunde hat den Kontakt nur schon)
+   */
+  state: ApiHealthState; stateText: string; sent: number; failed: number; refused: number; duplicates: number; rate: number | null;
   lastOkAt: string | null; lastErrorAt: string | null; lastError: { title: string; httpStatus: number | null } | null; lastCheck: { at: string; ok: boolean; text: string } | null;
 };
 export type ApiErrorOverview = {
@@ -399,20 +402,21 @@ const LEAD_KINDS = new Set<ApiErrorKind>(["daten", "abgelehnt", "dublette"]);
  * Zustand einer Schnittstelle. Maßgeblich sind Fehler der Schnittstelle selbst (kein Zugang, falsche Adresse, Störung, keine Antwort).
  * Lehnt der Empfänger einen Lead wegen seiner Angaben ab, ist die Schnittstelle erreichbar – das steht bei den Leads, nicht hier als Störung.
  */
-function healthState(counts: { sent: number; faults: number; refused: number; arrived: number; faultLatest: boolean; lastArrived: boolean }, lastCheck: { at: number; ok: boolean } | null): { state: ApiHealthState; text: string } {
-  const { sent, faults, refused, arrived, faultLatest, lastArrived } = counts;
+function healthState(counts: { sent: number; faults: number; refused: number; duplicates?: number; arrived: number; faultLatest: boolean; lastArrived: boolean }, lastCheck: { at: number; ok: boolean } | null): { state: ApiHealthState; text: string } {
+  const { sent, faults, refused, arrived, faultLatest, lastArrived } = counts; const duplicates = counts.duplicates ?? 0;
   if (!sent) {
     if (lastCheck) return lastCheck.ok ? { state: "gut", text: "Erreichbar – noch keine Übergabe im Zeitraum" } : { state: "gestoert", text: "Bei der letzten Probe nicht erreichbar" };
     return { state: "unbekannt", text: "Noch keine Übergabe im Zeitraum" };
   }
-  if (!faults && !refused) return { state: "gut", text: "Alle Übergaben angekommen" };
+  // v437: Dubletten sind kein Fehler – der Empfänger hat geantwortet, er kennt den Kontakt nur schon
+  if (!faults && !refused) return { state: "gut", text: !duplicates ? "Alle Übergaben angekommen" : arrived ? `Läuft – ${duplicates === 1 ? "einen Kontakt" : `${duplicates} Kontakte`} kannte der Empfänger schon` : duplicates === 1 ? "Läuft – der Empfänger kannte den Kontakt schon" : "Läuft – der Empfänger kannte alle Kontakte schon" };
   if (faults) {
     if (faults === sent || (faultLatest && faults >= 3 && faults / sent >= 0.5)) return { state: "gestoert", text: arrived || refused ? "Die letzten Übergaben sind fehlgeschlagen" : "Keine Übergabe ist angekommen" };
     if (faultLatest) return { state: "warnung", text: "Die letzte Übergabe ist fehlgeschlagen" };
     return faults / sent >= 0.2 ? { state: "warnung", text: lastArrived ? "Viele Übergaben fehlgeschlagen – die letzte kam an" : "Viele Übergaben fehlgeschlagen – zuletzt hat der Empfänger wieder geantwortet" } : { state: "gut", text: "Läuft – einzelne Übergaben fehlgeschlagen" };
   }
-  // nur Absagen wegen der Leads: Lehnt der Empfänger (fast) alles ab, stimmt meist die Zuordnung der Felder nicht
-  if (refused >= 3 && refused / sent >= 0.5) return { state: "warnung", text: arrived ? "Erreichbar – der Empfänger lehnt viele Leads ab" : "Erreichbar – der Empfänger lehnt jeden Lead ab" };
+  // nur Absagen wegen der Leads: Lehnt der Empfänger (fast) alles ab, stimmt meist die Zuordnung der Felder nicht – Dubletten zählen dabei nicht mit (v437)
+  if (refused >= 3 && refused / Math.max(1, sent - duplicates) >= 0.5) return { state: "warnung", text: arrived ? "Erreichbar – der Empfänger lehnt viele Leads ab" : "Erreichbar – der Empfänger lehnt jeden Lead ab" };
   return { state: "gut", text: refused === 1 ? "Erreichbar – ein Lead wurde abgelehnt" : `Erreichbar – ${refused} Leads wurden abgelehnt` };
 }
 
@@ -523,14 +527,16 @@ export function buildApiErrorOverview(input: {
   const measure = (rows: ApiEventRow[]) => {
     const real = rows.filter((event) => !isHealthCheck(event)); const checks = rows.filter(isHealthCheck).sort((a, b) => (later(a, b) ? -1 : 1));
     const failed = real.filter((event) => !isOk(event)); const ok = real.filter(isOk);
+    // v437: „Der Empfänger kennt den Kontakt schon“ ist kein API-Fehler – eigene Zahl „Dubletten“; zählt weder für „Wackelt“ noch als „Letzter Fehler“
+    const duplicates = failed.filter(isDuplicateRefusal);
     // Absage wegen des Leads (die Schnittstelle hat geantwortet) oder Fehler der Schnittstelle selbst?
-    const refused = failed.filter((event) => LEAD_KINDS.has(explainApiError({ status: event.responseStatus, body: event.responseBody }).kind)); const faults = failed.filter((event) => !refused.includes(event));
+    const refused = failed.filter((event) => !duplicates.includes(event) && LEAD_KINDS.has(explainApiError({ status: event.responseStatus, body: event.responseBody }).kind)); const faults = failed.filter((event) => !duplicates.includes(event) && !refused.includes(event));
     const newest = (rows: ApiEventRow[]) => rows.reduce<ApiEventRow | null>((latest, event) => (!latest || later(event, latest) ? event : latest), null);
-    const lastOkEvent = newest(ok); const lastFailEvent = newest(failed); const lastFault = newest(faults); const lastAlive = newest([...ok, ...refused]);
+    const lastOkEvent = newest(ok); const lastFailEvent = newest([...refused, ...faults]); const lastFault = newest(faults); const lastAlive = newest([...ok, ...refused, ...duplicates]);
     const lastOk = lastOkEvent ? time(lastOkEvent.occurredAt) : 0; const lastFail = lastFailEvent ? time(lastFailEvent.occurredAt) : 0; const check = checks[0] ? { at: time(checks[0].occurredAt), ok: isOk(checks[0]) } : null;
-    const state = healthState({ sent: real.length, faults: faults.length, refused: refused.length, arrived: ok.length, faultLatest: Boolean(lastFault && (!lastAlive || later(lastFault, lastAlive))), lastArrived: Boolean(lastAlive && isOk(lastAlive)) }, check);
+    const state = healthState({ sent: real.length, faults: faults.length, refused: refused.length, duplicates: duplicates.length, arrived: ok.length, faultLatest: Boolean(lastFault && (!lastAlive || later(lastFault, lastAlive))), lastArrived: Boolean(lastAlive && isOk(lastAlive)) }, check);
     return {
-      state: state.state, stateText: state.text, sent: real.length, failed: failed.length, refused: refused.length, rate: real.length ? Math.round((ok.length / real.length) * 100) : null,
+      state: state.state, stateText: state.text, sent: real.length, failed: failed.length, refused: refused.length, duplicates: duplicates.length, rate: real.length ? Math.round((ok.length / real.length) * 100) : null,
       lastOkAt: lastOk ? new Date(lastOk).toISOString() : null, lastErrorAt: lastFail ? new Date(lastFail).toISOString() : null,
       lastError: lastFailEvent ? { title: explainApiError({ status: lastFailEvent.responseStatus, body: lastFailEvent.responseBody }).title, httpStatus: lastFailEvent.responseStatus ?? null } : null,
       lastCheck: checks[0] ? { at: iso(checks[0].occurredAt), ok: isOk(checks[0]), text: short(checks[0].responseBody, 200) ?? (isOk(checks[0]) ? "Erreichbar" : "Nicht erreichbar") } : null,
@@ -565,7 +571,7 @@ export function buildApiErrorOverview(input: {
 export const API_ERROR_GUIDE: Array<{ kind: ApiErrorKind; codes: string; what: string; todo: string }> = [
   { kind: "daten", codes: "400 · 422", what: "Eine Angabe des Leads fehlt oder passt dem Empfänger nicht – zum Beispiel keine E-Mail-Adresse, keine Anrede, eine zu kurze Rufnummer oder eine PLZ, die es nicht gibt. Fehlende Angaben stehen hier schon, bevor der Lead rausgeht.", todo: "Lead korrigieren oder Fehlendes nachtragen und noch einmal ausliefern." },
   { kind: "abgelehnt", codes: "400 · 413 · 422", what: "Der Empfänger nimmt den Lead nicht an: Die PLZ liegt nicht in seinem Gebiet, der Kontakt steht auf seiner Sperrliste, sein Kontingent ist voll – oder er nennt kein bestimmtes Feld. Der Grund steht in seiner Antwort.", todo: "Antwort lesen. Liegt es am Gebiet oder am Kontingent: noch einmal ausliefern, dann geht der Lead an den nächsten Käufer." },
-  { kind: "dublette", codes: "409", what: "Der Empfänger kennt den Kontakt schon.", todo: "An einen anderen Käufer ausliefern oder abhaken." },
+  { kind: "dublette", codes: "400 · 409", what: "Der Empfänger kennt den Kontakt schon. Das ist kein Fehler der Schnittstelle: Sie hat geantwortet und arbeitet. Der Lead steht unter Leads mit dem Status „Dublette“, nicht in dieser Liste – und bei der API-Gesundheit zählt er als Dublette, nicht als Fehler.", todo: "An einen anderen Käufer ausliefern – oder so lassen." },
   { kind: "zugang", codes: "401 · 402 · 403", what: "Schlüssel oder Passwort der Schnittstelle stimmen nicht (mehr) – oder das Konto beim Empfänger ist gesperrt.", todo: "Zugang beim Käufer unter „Integration“ neu eintragen." },
   { kind: "adresse", codes: "301 · 404 · 405 · 410", what: "Unter der hinterlegten Adresse nimmt der Empfänger nichts an – sie ist falsch geschrieben, umgezogen oder abgeschaltet.", todo: "Adresse beim Käufer unter „Integration“ prüfen." },
   { kind: "limit", codes: "429", what: "Der Empfänger bremst, weil zu viele Leads in kurzer Zeit kamen.", todo: "Etwas warten und noch einmal ausliefern." },

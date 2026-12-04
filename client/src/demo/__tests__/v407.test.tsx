@@ -71,8 +71,10 @@ describe("Version 407 – Kontingent mit Sparten", () => {
     expect(texts(node(), ".pr-quota-sparten")).toEqual([sparte.name, "Alle Sparten"]); expect(texts(node(), ".pr-quota-head h4").map((text) => text.split(" ").slice(0, 3).join(" "))).toEqual(["Kontingent diese Woche", "Kontingent diesen Monat"]);
     expect(stored()[0].quotas).toEqual([{ amount: 12, period: "week", categoryIds: [sparte.id] }, { amount: 5, period: "month", categoryIds: null }]);
     // die Leiste zählt jedes Kontingent einzeln
-    const all = (await cardsNow()).flatMap((item) => item.quotas); const left = all.reduce((total, quota) => total + quota.open, 0);
-    expect(root.querySelector(".pr-rail .pr-stat.is-push strong")!.textContent).toBe(left.toLocaleString("de-DE"));
+    // v437: oben nur die Plattformen – die Kontingente der Firmenkunden mit Schnittstelle (hier Nordlicht Energie) stehen über ihrem Abschnitt
+    const reportCards = await cardsNow(); const openOf = (side: "plattform" | "firma") => reportCards.filter((item) => (item.side === "firma") === (side === "firma")).flatMap((item) => item.quotas).reduce((total, quota) => total + quota.open, 0);
+    expect(root.querySelector(".pr-rail .pr-stat.is-push strong")!.textContent).toBe(openOf("plattform").toLocaleString("de-DE"));
+    expect(node().closest(".pr-firms")).toBeTruthy(); expect(root.querySelector(".pr-firms .pr-rail-cap span")!.textContent).toBe(openOf("firma") ? `${openOf("firma").toLocaleString("de-DE")} noch nachschieben` : "Kontingente erfüllt");
     // 3. das erste ändern: das Formular zeigt Menge und Sparte – dann entfernen; das zweite bleibt
     await click(node().querySelectorAll(".pr-quota-edit")[0], 400);
     expect((form().querySelector('input[aria-label="Bestellte Leads"]') as HTMLInputElement).value).toBe("12"); expect(form().querySelector(".pr-quota-cats .cms-trigger")!.getAttribute("aria-label")).toBe(`Sparten des Kontingents: ${sparte.name}`);

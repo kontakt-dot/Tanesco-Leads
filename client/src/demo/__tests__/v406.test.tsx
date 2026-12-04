@@ -38,9 +38,10 @@ describe("Version 406 – Plattformen kinderleicht", () => {
 
   it("oben in Worten, welche Partner und welcher Zeitraum; die Leiste folgt dem Weg der Leads – jede Zahl mit einem Satz", async () => {
     const root = await open(STATS); await until(() => root.querySelectorAll(".pr-card").length === 5);
-    const cards = await cardsNow(); const range = last30();
-    const cap = root.querySelector(".pr-rail-cap")!; expect(clean(cap.querySelector("b")?.textContent)).toBe("Alle 5 zusammen:");
-    expect(clean(cap.textContent)).toBe(`Alle 5 zusammen: Aroundhome (Account 1), Aroundhome (D2D Account), WattFox, Leadnodes und Nordlicht Energie ${day(range.from)} – ${day(range.to)}`);
+    const cards = (await cardsNow()).filter((item) => item.side !== "firma"); const range = last30(); // v437: oben zählen nur die Plattformen
+    const cap = root.querySelector(".pr-rail-cap")!; expect(clean(cap.querySelector("b")?.textContent)).toBe("Alle 3 zusammen:");
+    expect(clean(cap.textContent)).toBe(`Alle 3 zusammen: Aroundhome (Account 1), Aroundhome (D2D Account) und WattFox ${day(range.from)} – ${day(range.to)}`);
+    expect(clean(root.querySelector(".pr-firms .pr-rail-cap")?.textContent)).toMatch(/^Firmenkunden mit Schnittstelle: Helios Solar und Nordlicht Energie/);
     expect(clean(cap.querySelector("span")?.textContent)).toBe(`${day(range.from)} – ${day(range.to)}`);
     // keine Kachel mit der Zahl der Partner mehr
     const stats = Array.from(root.querySelectorAll<HTMLElement>(".pr-rail .pr-stat")); expect(stats.map((node) => clean(node.querySelector("span")?.textContent))).toEqual(["Gesendet", "Angenommen", "Anerkannt", "Provision", "Noch nachschieben"]);
@@ -48,7 +49,7 @@ describe("Version 406 – Plattformen kinderleicht", () => {
     const delivered = sum((item) => item.counts.delivered); const accepted = sum((item) => item.counts.accepted); const rejected = sum((item) => item.counts.rejected); const confirmed = sum((item) => item.counts.confirmed); const undecided = sum((item) => item.counts.open);
     const matched = sum((item) => item.counts.commission - item.unmatchedCommission);
     expect(stats.map((node) => clean(node.querySelector("strong")?.firstChild?.textContent))).toEqual([delivered, accepted, confirmed].map((value) => value.toLocaleString("de-DE")).concat(clean(stats[3].querySelector("strong")?.textContent), clean(stats[4].querySelector("strong")?.textContent)));
-    expect(clean(stats[0].querySelector("small")?.textContent)).toBe("Leads an alle 5 zusammen");
+    expect(clean(stats[0].querySelector("small")?.textContent)).toBe("Leads an alle 3 zusammen");
     expect(rejected).toBeGreaterThan(0); expect(clean(stats[1].querySelector("small")?.textContent)).toBe(`${rejected} vorab abgelehnt – hatten die Partner schon`);
     expect(undecided).toBeGreaterThan(0); expect(clean(stats[2].querySelector("small")?.textContent)).toBe(`${undecided} noch offen – die Partner entscheiden noch`); expect(clean(stats[2].querySelector("strong em")?.textContent)).toBe(share(confirmed, delivered));
     expect(clean(stats[3].querySelector("small")?.textContent)).toBe(`Ø ${clean(euro(matched / confirmed))} je anerkanntem Lead`);

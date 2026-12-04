@@ -278,7 +278,8 @@ describe("API-Fehler – Übersicht", () => {
     const refusing = (events: Array<Partial<ApiEventRow>>) => buildApiErrorOverview({ ...base, leads: [], deliveries: [], notes: [], events: events.map((values, index) => event({ leadId: index + 1, endpointId: 10, occurredAt: ago(60 - index), ...values })) }).health.find((row) => row.name === "Solar Nord")!;
     const badMail = { responseStatus: 422, responseBody: '{"errors":{"email":["is invalid"]}}' }; const arrived = { eventType: "geliefert", responseStatus: 200 };
     expect(refusing([badMail])).toMatchObject({ state: "gut", stateText: "Erreichbar – ein Lead wurde abgelehnt", sent: 1, failed: 1, refused: 1, rate: 0 });
-    expect(refusing([arrived, arrived, arrived, { responseStatus: 409, responseBody: "duplicate" }, badMail])).toMatchObject({ state: "gut", stateText: "Erreichbar – 2 Leads wurden abgelehnt", sent: 5, failed: 2, refused: 2, rate: 60 });
+    // v437: eine Dublette ist keine Absage und kein Fehler – sie zählt für sich
+    expect(refusing([arrived, arrived, arrived, { responseStatus: 409, responseBody: "duplicate" }, badMail])).toMatchObject({ state: "gut", stateText: "Erreichbar – ein Lead wurde abgelehnt", sent: 5, failed: 2, refused: 1, duplicates: 1, rate: 60 });
     expect(refusing([badMail, badMail, badMail])).toMatchObject({ state: "warnung", stateText: "Erreichbar – der Empfänger lehnt jeden Lead ab", refused: 3 }); // fast alles abgelehnt → meist stimmt die Zuordnung der Felder nicht
     expect(refusing([arrived, badMail, badMail, badMail])).toMatchObject({ state: "warnung", stateText: "Erreichbar – der Empfänger lehnt viele Leads ab" });
     // eine Absage nach einer Störung zeigt: Die Schnittstelle antwortet wieder

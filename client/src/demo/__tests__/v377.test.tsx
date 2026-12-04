@@ -161,17 +161,19 @@ describe("Version 377", () => {
     await change(select(), "since", 900);
     const panel = () => root.querySelector<HTMLElement>(".db-filterbar .db-days")!; expect(panel().getAttribute("aria-label")).toBe("Erstellt ab"); expect(panel().querySelectorAll('input[type="date"]')).toHaveLength(1); expect(root.querySelector('[aria-label="Eigener Zeitraum"]')).toBeNull();
     expect(panel().querySelector<HTMLInputElement>('input[aria-label="Dashboard: erstellt ab Tag"]')!.value).toMatch(/^\d{4}-\d{2}-01$/); expect(note().classList.contains("is-invalid")).toBe(false); // vorbelegt: der Monatserste
-    await change(panel().querySelector('input[aria-label="Dashboard: erstellt ab Tag"]'), day(-3), 1200);
-    expect(note().textContent).toBe("4 Tage"); expect(note().classList.contains("is-invalid")).toBe(false);
-    const since = await count(dashboardRange("since", day(-3), "")); await until(() => delivered() === since.toLocaleString("de-DE")); expect(delivered()).toBe(since.toLocaleString("de-DE"));
-    expect(JSON.parse(localStorage.getItem("tanesco.dashboard-open-range")!).since).toBe(day(-3)); expect(localStorage.getItem("tanesco.dashboard-period")).toBe("since"); // die Wahl wird gemerkt
+    // Tag vor drei Tagen – außer er ist der Monatserste (der steht schon im Feld, dann ändert sich nichts): dann vor zwei Tagen
+    const back = day(-3).endsWith("-01") ? -2 : -3;
+    await change(panel().querySelector('input[aria-label="Dashboard: erstellt ab Tag"]'), day(back), 1200);
+    expect(note().textContent).toBe(`${1 - back} Tage`); expect(note().classList.contains("is-invalid")).toBe(false);
+    const since = await count(dashboardRange("since", day(back), "")); await until(() => delivered() === since.toLocaleString("de-DE")); expect(delivered()).toBe(since.toLocaleString("de-DE"));
+    expect(JSON.parse(localStorage.getItem("tanesco.dashboard-open-range")!).since).toBe(day(back)); expect(localStorage.getItem("tanesco.dashboard-period")).toBe("since"); // die Wahl wird gemerkt
     // ein Tag in der Zukunft: gültig, aber leer
     await change(panel().querySelector('input[aria-label="Dashboard: erstellt ab Tag"]'), day(5), 1000); expect(note().textContent).toBe("1 Tag"); await until(() => delivered() === "0"); expect(delivered()).toBe("0");
     // Erstellt vor: alles vor dem Tag – der Tag selbst zählt nicht mit; zusammen mit „ab demselben Tag“ ergibt es alles
     await change(select(), "before", 900); expect(panel().getAttribute("aria-label")).toBe("Erstellt vor");
-    await change(panel().querySelector('input[aria-label="Dashboard: erstellt vor Tag"]'), day(-3), 1200);
-    expect(note().textContent).toBe(`bis ${german(day(-4))}`);
-    const before = await count(dashboardRange("before", "", day(-3))); await until(() => delivered() === before.toLocaleString("de-DE")); expect(delivered()).toBe(before.toLocaleString("de-DE"));
+    await change(panel().querySelector('input[aria-label="Dashboard: erstellt vor Tag"]'), day(back), 1200);
+    expect(note().textContent).toBe(`bis ${german(day(back - 1))}`);
+    const before = await count(dashboardRange("before", "", day(back))); await until(() => delivered() === before.toLocaleString("de-DE")); expect(delivered()).toBe(before.toLocaleString("de-DE"));
     expect(before + since).toBeGreaterThanOrEqual(total); expect(since).toBeGreaterThan(0); expect(before).toBeGreaterThan(0); expect(before).toBeLessThan(total); // „vor“ und „ab“ demselben Tag teilen alles auf
     // ohne Tag: Hinweis statt Zahlen
     await change(panel().querySelector('input[aria-label="Dashboard: erstellt vor Tag"]'), "", 600); expect(note().classList.contains("is-invalid")).toBe(true); expect(note().textContent).toBe("Bitte Tag wählen");

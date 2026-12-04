@@ -9201,4 +9201,60 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await owner.leadops.setOrderWorkspaceActive({ orderId: order.orderId, active: false }).catch(() => undefined);
     }
   }, 60000);
+
+  it("v437. Gelöschte Lead-Kategorie (Wunsch vom 04.12.: „Wieso stellt sich Photovoltaik & Wärmepumpe wieder her von alleine?“): Die Software legt sie nie wieder von selbst an – Vertriebspipeline, Abgleich beim Start und KI-Thema nehmen dann Photovoltaik; vor dem Löschen zählt sie, was noch daran hängt; von Hand neu angelegt gilt sie wieder", async () => {
+    const tenantId = S.tenantId as number; const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase();
+    const { ensureCombinedEnergyCategory, vertriebCategoryId, removedCategoryNames, mergeEnergyCategories } = await import("./vertrieb-category");
+    const { resolveCallCategory } = await import("./call-qa"); const { resolveSparte } = await import("../shared/lead-sparte");
+    const all = () => db.select({ id: leadCategories.id, name: leadCategories.name, status: leadCategories.status }).from(leadCategories).where(and(eq(leadCategories.tenantId, tenantId), eq(leadCategories.isTemplate, false)));
+    const combinedRows = async () => (await all()).filter((row) => resolveSparte(row.name)?.key === "pv-wp");
+    // Photovoltaik gibt es (sonst anlegen) – die gemeinsame Kategorie entsteht wie bisher von selbst
+    if (!(await all()).some((row) => row.name === "Photovoltaik" && row.status === "aktiv")) await owner.leadops.createCategory({ shortcode: `PV${tag}`, name: "Photovoltaik" });
+    const combined = (await ensureCombinedEnergyCategory(db, tenantId, undefined, { force: true }))!; expect(combined).toBeTruthy();
+    // ein Kontakt der Vertriebspipeline trägt sie – das zählt die Software vor dem Löschen
+    await db.insert(leads).values({ tenantId, publicId: `K7${tag}1`, categoryId: combined.id, kind: "vertrieb", firstName: "Paul", lastName: "Pipeline", company: `V437 Dach ${stamp}`, email: `v437-${stamp}@firma.example`, phone: "+49 151 43700 4371", postcode: "60311", city: "Frankfurt am Main", country: "DE", status: "neu", cost: "0.00", supplierId: null } as never);
+    expect(await owner.leadops.categoryUsage({ id: combined.id })).toMatchObject({ contacts: expect.any(Number), leads: expect.any(Number), orders: expect.any(Number) });
+    expect((await owner.leadops.categoryUsage({ id: combined.id })).contacts).toBeGreaterThanOrEqual(1);
+    // löschen → gemerkt
+    for (const row of await combinedRows()) await owner.leadops.deleteCategory({ id: row.id });
+    expect(await combinedRows()).toEqual([]); expect((await removedCategoryNames(db, tenantId)).some((name) => resolveSparte(name)?.key === "pv-wp")).toBe(true);
+    // 1) Vertriebspipeline ohne Wahl: keine neue gemeinsame Kategorie – Photovoltaik
+    const picked = await vertriebCategoryId(db, tenantId, null); const nameOf = async (id: number | null) => (await all()).find((row) => row.id === id)?.name ?? null;
+    expect(resolveSparte(await nameOf(picked))?.key).toBe("photovoltaik"); expect(await combinedRows()).toEqual([]);
+    expect(await ensureCombinedEnergyCategory(db, tenantId, undefined, { force: true })).toBeNull(); expect(await combinedRows()).toEqual([]);
+    // 2) Abgleich beim Start: ein Pipeline-Kontakt mit „Photovoltaik“ bleibt so – die gemeinsame Kategorie entsteht nicht neu
+    const pvId = picked!; const inserted = await db.insert(leads).values({ tenantId, publicId: `K7${tag}2`, categoryId: pvId, kind: "vertrieb", firstName: "Petra", lastName: "Pipeline", company: `V437 Solar ${stamp}`, email: `v437b-${stamp}@firma.example`, phone: "+49 151 43700 4372", postcode: "60311", city: "Frankfurt am Main", country: "DE", status: "neu", cost: "0.00", supplierId: null } as never);
+    await mergeEnergyCategories(db); expect(await combinedRows()).toEqual([]);
+    expect((await db.select({ categoryId: leads.categoryId }).from(leads).where(eq(leads.id, Number(inserted[0].insertId))))[0].categoryId).toBe(pvId);
+    // 3) KI erkennt im Gespräch „Photovoltaik & Wärmepumpe“ → nicht neu anlegen, sondern Photovoltaik
+    expect(await resolveCallCategory(db, tenantId, "Photovoltaik & Wärmepumpe")).toBe((await all()).find((row) => row.name.trim().toLowerCase() === "photovoltaik" && row.status !== "inaktiv")!.id); expect(await combinedRows()).toEqual([]);
+    // 4) von Hand wieder angelegt → gilt wieder, die Software darf sie benutzen
+    const again = (await owner.leadops.createCategory({ shortcode: `PVWP${tag}`, name: "Photovoltaik & Wärmepumpe" })).id!;
+    expect((await removedCategoryNames(db, tenantId)).some((name) => resolveSparte(name)?.key === "pv-wp")).toBe(false);
+    expect((await ensureCombinedEnergyCategory(db, tenantId))?.id).toBe(again); expect(await vertriebCategoryId(db, tenantId, null)).toBe(again);
+  }, 60000);
+
+  it("v437b. Willkommensmail je Rolle (Wunsch vom 04.12.): Vertriebler, Admin und Qualitätskontrolle bekommen ihre eigene Mail im Du, dazu Erinnerungen fürs Team; Kunden weiter die Kunden-Mail – eine bearbeitete Kunden-Vorlage bleibt, wie sie ist; „Standardtext wiederherstellen“ nimmt den Text derselben Rolle", async () => {
+    const tenantId = S.tenantId as number; const stamp = Date.now().toString(36).slice(-6);
+    const tenantName = (await db.select({ name: tenants.name }).from(tenants).where(eq(tenants.id, tenantId)))[0].name;
+    const before = await owner.leadops.emailOverview({});
+    const general = before.templates.find((template) => template.kind === "willkommen" && !template.audience)!; expect(general).toBeTruthy();
+    await owner.leadops.updateEmailTemplate({ id: general.id, subject: `Hallo {{vorname}} – V437 ${stamp}`, status: "aktiv" });
+    const make = async (kind: "vertriebler" | "admin" | "qualitaet" | "benutzer", first: string) => (await owner.leadops.createMember({ firstName: first, lastName: "Beispiel", email: `v437-${first.toLowerCase()}-${stamp}@team.example`, password: "Sicher!Passwort2026", kind, status: "aktiv", welcomeMail: true })).membershipId;
+    const subjects = async (membershipId: number) => (await db.select({ subject: emailEvents.subject }).from(emailEvents).where(eq(emailEvents.membershipId, membershipId)).orderBy(emailEvents.id)).map((row) => row.subject);
+    expect(await subjects(await make("vertriebler", "Vera"))).toEqual(["Willkommen im Vertrieb, Vera!", `Dein Zugang zu ${tenantName} wartet, Vera`, `Kurze Erinnerung: deine Anmeldung bei ${tenantName}`]);
+    expect((await subjects(await make("admin", "Ada")))[0]).toBe(`Dein Admin-Zugang zu ${tenantName}, Ada`);
+    expect((await subjects(await make("qualitaet", "Quirin")))[0]).toBe("Willkommen in der Qualitätskontrolle, Quirin!");
+    const customer = await subjects(await make("benutzer", "Kurt")); expect(customer[0]).toBe(`Hallo Kurt – V437 ${stamp}`); expect(customer[1]).toBe(`Ihr Zugang zu ${tenantName} wartet auf Sie`);
+    // je Art und Rolle genau eine Vorlage; die bearbeitete Kunden-Vorlage ist unverändert
+    const after = await owner.leadops.emailOverview({});
+    expect(after.templates.filter((template) => template.kind === "willkommen").map((template) => template.audience ?? "kunden").sort()).toEqual(["admin", "kunden", "qualitaet", "vertrieb"]);
+    expect(after.templates.filter((template) => template.kind !== "willkommen" && template.kind !== "frei").map((template) => `${template.kind}/${template.audience ?? "kunden"}`).sort()).toEqual(["erinnerung_1/kunden", "erinnerung_1/team", "erinnerung_2/kunden", "erinnerung_2/team"]);
+    expect(after.templates.find((template) => template.id === general.id)!.subject).toBe(`Hallo {{vorname}} – V437 ${stamp}`);
+    // Standardtext wiederherstellen: derselben Rolle
+    const sales = after.templates.find((template) => template.kind === "willkommen" && template.audience === "vertrieb")!;
+    await owner.leadops.updateEmailTemplate({ id: sales.id, subject: `Geändert ${stamp}` }); await owner.leadops.resetEmailTemplate({ id: sales.id });
+    expect((await owner.leadops.emailOverview({})).templates.find((template) => template.id === sales.id)!.subject).toBe("Willkommen im Vertrieb, {{vorname}}!");
+    await owner.leadops.resetEmailTemplate({ id: general.id }); // aufräumen: Kunden-Vorlage wieder im Standard
+  }, 60000);
 });

@@ -96,6 +96,8 @@ export type ReportDirect = {
   categories: Array<{ name: string; total: number; open: number; confirmed: number; cancelled: number; commission: number }>;
 };
 export type ReportCard = {
+  /** v437: gesetzt von der Abfrage „partnerReport“ – Käufer ist eine Plattform oder ein Firmenkunde (dieselbe Erkennung wie das Feld „Kunden“) */
+  side?: "plattform" | "firma";
   account: ReportAccount; title: string; counts: ReportCounts;
   /** Kontingent des laufenden Tages, der laufenden Woche oder des laufenden Monats – unabhängig vom Zeitraum und von der Sparte der Seite (seit v407 das erste der Liste) */
   quota: ReportQuota | null;

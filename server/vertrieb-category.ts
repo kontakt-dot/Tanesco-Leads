@@ -8,8 +8,8 @@
  */
 import { and, desc, eq, inArray, isNull, like, ne, or } from "drizzle-orm";
 import { shortCategoryCode } from "../shared/category-code";
-import { leadCategories, leads, pipelineEvents } from "../drizzle/schema";
-import { COMBINED_ENERGY_CATEGORY, combinedEnergyCategory, isSingleEnergyCategory, vertriebCategory } from "../shared/lead-sparte";
+import { leadCategories, leads, pipelineEvents, tenantSettings } from "../drizzle/schema";
+import { COMBINED_ENERGY_CATEGORY, combinedEnergyCategory, isRemovedCategoryName, isSingleEnergyCategory, singleEnergyCategory, vertriebCategory } from "../shared/lead-sparte";
 import type { Db } from "./lead-pipeline";
 
 export type CategoryRow = { id: number; name: string; status?: string | null };
@@ -20,11 +20,40 @@ export async function loadCategories(db: Db, tenantId: number): Promise<Category
   return db.select({ id: leadCategories.id, name: leadCategories.name, status: leadCategories.status }).from(leadCategories).where(and(eq(leadCategories.tenantId, tenantId), eq(leadCategories.isTemplate, false)));
 }
 
-/** Lead-Kategorie anlegen (Name = Sparte, Kürzel aus dem Namen oder vorgegeben, Emoji passend) – gibt es den Namen schon, die vorhandene. */
-export async function createCategoryForSparte(db: Db, tenantId: number, label: string, options: { shortcode?: string; emoji?: string; color?: string; detail?: string } = {}): Promise<{ id: number; name: string }> {
+/**
+ * v437 (Wunsch 04.12.: „Wieso stellt sich Photovoltaik & Wärmepumpe wieder her von alleine?“): Namen der Kategorien, die jemand gelöscht hat.
+ * Die Software legt sie nie wieder von selbst an – erst, wenn sie jemand von Hand wieder anlegt.
+ */
+export async function removedCategoryNames(db: Db, tenantId: number): Promise<string[]> {
+  const row = (await db.select({ names: tenantSettings.removedCategoryNames }).from(tenantSettings).where(eq(tenantSettings.tenantId, tenantId)).limit(1))[0];
+  return Array.isArray(row?.names) ? (row!.names as unknown[]).filter((name): name is string => typeof name === "string" && name.trim().length > 0) : [];
+}
+async function saveRemovedCategoryNames(db: Db, tenantId: number, names: string[]) {
+  const existing = (await db.select({ id: tenantSettings.id }).from(tenantSettings).where(eq(tenantSettings.tenantId, tenantId)).limit(1))[0];
+  if (existing) await db.update(tenantSettings).set({ removedCategoryNames: names }).where(eq(tenantSettings.id, existing.id));
+  else await db.insert(tenantSettings).values({ tenantId, removedCategoryNames: names });
+}
+/** Beim Löschen einer Kategorie: ihren Namen merken (höchstens die letzten 200). */
+export async function rememberRemovedCategory(db: Db, tenantId: number, name: string) {
+  const clean = name.trim().slice(0, 160); if (!clean) return;
+  const names = (await removedCategoryNames(db, tenantId)).filter((item) => item.trim().toLowerCase() !== clean.toLowerCase());
+  await saveRemovedCategoryNames(db, tenantId, [...names, clean].slice(-200));
+}
+/** Legt jemand eine Kategorie von Hand an (oder benennt eine so), darf die Software sie wieder benutzen. */
+export async function forgetRemovedCategory(db: Db, tenantId: number, name: string) {
+  const names = await removedCategoryNames(db, tenantId); if (!names.length) return;
+  const kept = names.filter((item) => !isRemovedCategoryName([item], name)); if (kept.length !== names.length) await saveRemovedCategoryNames(db, tenantId, kept);
+}
+
+/**
+ * Lead-Kategorie anlegen (Name = Sparte, Kürzel aus dem Namen oder vorgegeben, Emoji passend) – gibt es den Namen schon, die vorhandene.
+ * v437: `null`, wenn jemand eine Kategorie mit diesem Namen (oder derselben Sparte) gelöscht hat – dann wird nichts von selbst angelegt.
+ */
+export async function createCategoryForSparte(db: Db, tenantId: number, label: string, options: { shortcode?: string; emoji?: string; color?: string; detail?: string } = {}): Promise<{ id: number; name: string } | null> {
   const name = label.trim().slice(0, 160);
   const existing = await db.select({ id: leadCategories.id, name: leadCategories.name, shortcode: leadCategories.shortcode }).from(leadCategories).where(and(eq(leadCategories.tenantId, tenantId), eq(leadCategories.isTemplate, false)));
   const same = existing.find((row) => row.name.trim().toLowerCase() === name.toLowerCase()); if (same) return { id: same.id, name: same.name };
+  if (isRemovedCategoryName(await removedCategoryNames(db, tenantId), name)) return null; // gelöscht bleibt gelöscht
   const base = (options.shortcode ?? shortCategoryCode(name)) || "KAT";
   const codes = new Set(existing.map((row) => row.shortcode.toUpperCase())); let code = base; for (let n = 2; codes.has(code); n += 1) code = `${base.slice(0, 6)}${n}`;
   const { suggestCategoryEmoji } = await import("../shared/category-emoji");
@@ -43,19 +72,22 @@ export async function ensureCombinedEnergyCategory(db: Db, tenantId: number, row
   const found = combinedEnergyCategory(categories); if (found) return found;
   if (!options.force && !categories.some((row) => isSingleEnergyCategory(row.name))) return null;
   const created = await createCategoryForSparte(db, tenantId, COMBINED_ENERGY_CATEGORY.name, { shortcode: COMBINED_ENERGY_CATEGORY.shortcode, emoji: COMBINED_ENERGY_CATEGORY.emoji, color: COMBINED_ENERGY_CATEGORY.color, detail: "Automatisch: In der Vertriebspipeline laufen Photovoltaik und Wärmepumpe als eine Kategorie – wie die Leadsparte der E-Mail-Kampagnen." });
+  if (!created) return null; // v437: von Hand gelöscht – kommt nicht von selbst zurück
   const row = { id: created.id, name: created.name, status: "aktiv" }; if (rows && !rows.some((item) => item.id === row.id)) rows.push(row);
   return row;
 }
 
 /**
  * Lead-Kategorie für einen neuen Kontakt der Vertriebspipeline: die ausdrücklich gewählte bleibt; ohne Wahl gilt
- * „Photovoltaik & Wärmepumpe“ (wird angelegt, wenn es Photovoltaik- oder Wärmepumpen-Kategorien gibt), sonst die erste aktive Kategorie.
+ * „Photovoltaik & Wärmepumpe“ (wird angelegt, wenn es Photovoltaik- oder Wärmepumpen-Kategorien gibt – nie, wenn sie jemand gelöscht hat),
+ * dann Photovoltaik, dann Wärmepumpe, sonst die erste aktive Kategorie.
  */
 export async function vertriebCategoryId(db: Db, tenantId: number, chosen?: number | null): Promise<number | null> {
   if (chosen) return chosen;
   const rows = await loadCategories(db, tenantId); const active = rows.filter((row) => row.status !== "inaktiv").sort((a, b) => a.id - b.id);
   const combined = await ensureCombinedEnergyCategory(db, tenantId, active);
-  return combined?.id ?? active[0]?.id ?? null;
+  // v437: Wurde „Photovoltaik & Wärmepumpe“ gelöscht, gilt Photovoltaik (sonst Wärmepumpe) – nicht irgendeine erste Kategorie
+  return combined?.id ?? singleEnergyCategory(active, "photovoltaik")?.id ?? singleEnergyCategory(active, "waermepumpe")?.id ?? active[0]?.id ?? null;
 }
 
 /** Wie vertriebCategoryId – ohne eine einzige Kategorie geht es nicht weiter. */

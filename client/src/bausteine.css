@@ -5258,3 +5258,15 @@ html.dark .category-builder-head [data-slot="button"] svg,html.dark .automation-
 .lead-kv dt .lp-internal{margin-left:6px;font-style:normal;font-size:10.5px;font-weight:700;letter-spacing:0;text-transform:none;white-space:nowrap}
 html:not(.dark) .lead-kv dt .lp-internal{color:#bc001d!important}
 html.dark .lead-kv dt .lp-internal{color:#a39bff!important}
+
+/* ───────── Version 437: Reiter „Plattformen“ – Firmenkunden mit Schnittstelle im eigenen Abschnitt ─────────
+ * Unter „Alle Plattformen“ zählen oben nur Plattformen. Darunter, durch eine feine Linie getrennt, die Karten der Firmenkunden mit
+ * Schnittstelle – Überschrift wie „Alle … zusammen“, darunter ein Satz in gedämpfter Schrift. Nur Linie und Schrift, keine Fläche. */
+.pr-firms{display:grid;gap:14px;margin-top:6px;padding-top:18px;border-top:1px solid var(--lt-line)}
+.pr-firms-note{margin:-8px 2px 0;max-width:78ch;font-size:12.5px;line-height:1.5;color:var(--lt-muted)}
+
+/* ───────── Version 437: E-Mails → Vorlagen – „Für wen“ (Kunden, Vertriebler, Admin, Qualitätskontrolle) ─────────
+ * Dieselbe Leiste wie die Reiter der Seite; daneben ein Satz in gedämpfter Schrift, was für die Gruppe gilt. */
+.em-aud{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin:0 0 14px}
+.em-aud .em-tabs{margin:0}
+.em-aud p{margin:0;font-size:12.5px;line-height:1.45;color:var(--lt-muted)}

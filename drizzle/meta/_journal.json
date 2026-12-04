@@ -974,6 +974,20 @@
       "when": 1798200000000,
       "tag": "0138_kundenart",
       "breakpoints": true
+    },
+    {
+      "idx": 139,
+      "version": "5",
+      "when": 1798300000000,
+      "tag": "0139_geloeschte_kategorien",
+      "breakpoints": true
+    },
+    {
+      "idx": 140,
+      "version": "5",
+      "when": 1798400000000,
+      "tag": "0140_willkommen_je_rolle",
+      "breakpoints": true
     }
   ]
 }

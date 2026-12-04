@@ -855,7 +855,10 @@ export async function resolveCallCategory(db: Db, tenantId: number, topic: strin
   if (parts.length === 1) { const contains = rows.find((row) => norm(row.name).split(" & ").some((part) => part === parts[0])); if (contains && norm(contains.name).split(" & ").length === 1) return contains.id; }
   const { createCategoryForSparte } = await import("./vertrieb-category");
   const created = await createCategoryForSparte(db, tenantId, wanted, { detail: "Automatisch aus einem Gespräch: Die KI hat erkannt, worum es ging, und eine passende Lead-Kategorie angelegt – Name, Kürzel und Emoji kannst du unter Lead-Kategorien anpassen." });
-  return created.id;
+  if (created) return created.id;
+  // v437: Hat jemand diese Kategorie gelöscht (z. B. „Photovoltaik & Wärmepumpe“), kommt sie nicht wieder – bei zwei Themen gilt das erste, wenn es die Kategorie gibt
+  const first = parts.length > 1 ? rows.find((row) => row.status !== "inaktiv" && norm(row.name) === parts[0]) : undefined;
+  return first?.id ?? null;
 }
 export async function evaluateTranscript(config: Pick<CallQaConfig, "criteria" | "instructions"> & Partial<Pick<CallQaConfig, "examples" | "extractFields">>, transcript: string, context: { leadCategory?: string | null; leadName?: string | null }): Promise<Evaluation> {
   const criteria = (Array.isArray(config.criteria) && config.criteria.length ? config.criteria : DEFAULT_CRITERIA) as Criterion[];

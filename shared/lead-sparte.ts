@@ -136,6 +136,15 @@ export function vertriebCategory<T extends { name: string }>(categories: T[], pi
 /** Die gemeinsame Kategorie „Photovoltaik & Wärmepumpe“ (auch „PV & WP“)? – in der Pipeline „E-Mail-Kampagne“ gibt es sie nicht. */
 export const isCombinedEnergyCategory = (name: string | null | undefined) => resolveSparte(name)?.key === "pv-wp";
 /**
+ * v437: Hat jemand eine Kategorie mit diesem Namen gelöscht? Gleicher Name (ohne Groß-/Kleinschreibung) oder dieselbe Sparte – wer
+ * „Photovoltaik & Wärmepumpe“ löscht, will auch „PV & WP“ nicht von selbst zurück. Eine einzelne Sparte („Photovoltaik“) ist eine andere.
+ */
+export function isRemovedCategoryName(removed: readonly string[], name: string | null | undefined): boolean {
+  const norm = (value: string) => value.trim().toLowerCase(); const target = norm(String(name ?? "")); if (!target) return false;
+  const key = resolveSparte(target)?.key ?? null;
+  return removed.some((item) => norm(item) === target || (key !== null && resolveSparte(item)?.key === key));
+}
+/**
  * Welche Leadsparte hat eine E-Mail-Kampagne – für die Pipeline „E-Mail-Kampagne“? „photovoltaik“ oder „waermepumpe“, wenn sie genau
  * eins davon ist; „beides“ bei Photovoltaik & Wärmepumpe (auch ohne gewählte Sparte); null, wenn es keine PV/WP-Kampagne ist.
  * Gewählte Lead-Kategorien zählen vor der eingetragenen bzw. erkannten Sparte (alle gewählten: Photovoltaik + Wärmepumpe = beides).

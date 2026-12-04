@@ -9,21 +9,15 @@ import type { Db } from "./lead-pipeline";
 import { signedInAfter } from "../shared/signed-in";
 import { noteSenderResult, senderTransportFor, transportFor } from "./mail-settings";
 
-export type OnboardingKind = "willkommen" | "erinnerung_1" | "erinnerung_2" | "erinnerung_3";
-export const ONBOARDING_KINDS: OnboardingKind[] = ["willkommen", "erinnerung_1", "erinnerung_2", "erinnerung_3"];
+import { DEFAULT_TEMPLATES, ONBOARDING_KINDS, mailAudienceOf, onboardingTemplatesFor, defaultTemplateFor, AUDIENCE_LABEL, type MailAudience, type OnboardingKind } from "../shared/onboarding-mails";
+export { DEFAULT_TEMPLATES, ONBOARDING_KINDS, mailAudienceOf, onboardingTemplatesFor, defaultTemplateFor, AUDIENCE_LABEL, type MailAudience, type OnboardingKind };
 export const KIND_LABEL: Record<string, string> = { willkommen: "Willkommensmail", erinnerung_1: "1. Erinnerung", erinnerung_2: "2. Erinnerung", erinnerung_3: "3. Erinnerung", frei: "Freie Vorlage", test: "Testmail" };
-
-/** Standardvorlagen – werden je Mandant einmal angelegt und können danach bearbeitet werden. */
-export const DEFAULT_TEMPLATES: Array<{ kind: OnboardingKind; name: string; subject: string; delayDays: number; bodyHtml: string }> = [
-  { kind: "willkommen", name: "Willkommen bei Tanesco Leads", subject: "Willkommen bei {{firma_plattform}}, {{vorname}}!", delayDays: 0, bodyHtml: "<p>Hallo {{vorname}} {{nachname}},</p><p>Ihr Zugang zu {{firma_plattform}} ist eingerichtet. So melden Sie sich an:</p><p><strong>Adresse:</strong> {{login_url}}<br><strong>Benutzername:</strong> {{email}}<br><strong>Passwort:</strong> {{passwort}}</p><p>Nach der ersten Anmeldung sehen Sie Ihre Leads, Auslieferungen und Reklamationen im Bereich „Mein Bereich“.</p><p>Bei Fragen antworten Sie einfach auf diese E-Mail.</p><p>Viele Grüße<br>Ihr Team von {{firma_plattform}}</p>" },
-  { kind: "erinnerung_1", name: "Erinnerung: Ihr Zugang wartet", subject: "Ihr Zugang zu {{firma_plattform}} wartet auf Sie", delayDays: 3, bodyHtml: "<p>Hallo {{vorname}},</p><p>Sie haben sich noch nicht bei {{firma_plattform}} angemeldet. Ihr Zugang ist bereit:</p><p><strong>{{login_url}}</strong><br>Benutzername: {{email}}</p><p>Falls Sie Ihr Passwort nicht mehr haben, nutzen Sie bitte „Passwort vergessen“ auf der Anmeldeseite.</p><p>Viele Grüße<br>Ihr Team von {{firma_plattform}}</p>" },
-  { kind: "erinnerung_2", name: "Zweite Erinnerung", subject: "Kurze Erinnerung: Anmeldung bei {{firma_plattform}}", delayDays: 7, bodyHtml: "<p>Hallo {{vorname}},</p><p>nur eine kurze Erinnerung: Ihr Zugang zu {{firma_plattform}} ist weiterhin für Sie reserviert.</p><p>Anmelden: <strong>{{login_url}}</strong></p><p>Gern helfen wir bei der ersten Anmeldung – antworten Sie einfach auf diese E-Mail.</p><p>Viele Grüße<br>Ihr Team von {{firma_plattform}}</p>" },
-];
 
 export async function ensureOnboardingTemplates(db: Db, tenantId: number) {
   const existing = await db.select().from(emailTemplates).where(eq(emailTemplates.tenantId, tenantId));
-  const missing = DEFAULT_TEMPLATES.filter((template) => !existing.some((row) => row.kind === template.kind));
-  if (missing.length) await db.insert(emailTemplates).values(missing.map((template) => ({ tenantId, name: template.name, subject: template.subject, bodyHtml: template.bodyHtml, status: "aktiv" as const, kind: template.kind, delayDays: template.delayDays })));
+  // je Art UND Zielgruppe einmal (v437) – vorhandene, auch bearbeitete Vorlagen bleiben, wie sie sind
+  const missing = DEFAULT_TEMPLATES.filter((template) => !existing.some((row) => row.kind === template.kind && (row.audience ?? null) === (template.audience ?? null)));
+  if (missing.length) await db.insert(emailTemplates).values(missing.map((template) => ({ tenantId, name: template.name, subject: template.subject, bodyHtml: template.bodyHtml, status: "aktiv" as const, kind: template.kind, audience: template.audience ?? null, delayDays: template.delayDays })));
   return db.select().from(emailTemplates).where(eq(emailTemplates.tenantId, tenantId)).orderBy(asc(emailTemplates.delayDays), asc(emailTemplates.id));
 }
 
@@ -43,11 +37,12 @@ export async function mailContextFor(db: Db, tenantId: number, membershipId: num
   return { membership: row.membership, user: row.user, context: { vorname: firstName, nachname: lastName, name: row.user.name ?? "", firma: row.user.company ?? "", email: row.user.email ?? "", login_url: process.env.APP_URL ?? "https://leads.tanesco.digital", firma_plattform: tenant?.name ?? "Tanesco Leads", passwort: password } };
 }
 
-/** Beim Anlegen eines Benutzers: Willkommensmail sofort, Erinnerungen nach delayDays (nur aktive Vorlagen). */
+/** Beim Anlegen eines Benutzers: Willkommensmail sofort, Erinnerungen nach delayDays (nur aktive Vorlagen) – passend zur Rolle (v437). */
 export async function scheduleOnboardingEmails(db: Db, tenantId: number, membershipId: number, password?: string) {
-  const templates = (await ensureOnboardingTemplates(db, tenantId)).filter((template) => template.status === "aktiv" && ONBOARDING_KINDS.includes(template.kind as OnboardingKind));
+  const all = await ensureOnboardingTemplates(db, tenantId);
   const info = await mailContextFor(db, tenantId, membershipId, password);
   if (!info || !info.context.email) return { scheduled: 0, sent: 0 };
+  const templates = onboardingTemplatesFor(all, info.membership);
   const now = new Date(); let scheduled = 0; let sent = 0;
   for (const template of templates) {
     const scheduledFor = new Date(now.getTime() + template.delayDays * 86_400_000);

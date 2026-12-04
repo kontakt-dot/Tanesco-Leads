@@ -6,6 +6,7 @@ import { catPill } from "@/lib/colors";
 import { trpc } from "@/lib/trpc";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../server/routers";
+import { AUDIENCE_LABEL } from "../../../shared/onboarding-mails";
 import { BellRing, CircleCheck, Clock3, Eye, FileText, FlaskConical, Inbox, Mail, MailCheck, MailWarning, Play, RotateCcw, Search, Send, Settings2, SkipForward, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -14,6 +15,17 @@ type Overview = inferRouterOutputs<AppRouter>["leadops"]["emailOverview"];
 type Template = Overview["templates"][number];
 type EmailEvent = Overview["events"][number];
 type Tab = "versand" | "vorlagen" | "ablauf";
+/** v437: Für wen die Vorlagen gelten – Kunden (Sie) oder eine Rolle im Team (du). Die Erinnerungen gelten fürs ganze Team. */
+type Audience = "kunden" | "vertrieb" | "admin" | "qualitaet";
+const AUDIENCES: Array<{ key: Audience; hint: string }> = [
+  { key: "kunden", hint: "Käufer und Lieferanten – im Sie." },
+  { key: "vertrieb", hint: "Eigene Willkommensmail im Du. Die Erinnerungen gelten für das ganze Team." },
+  { key: "admin", hint: "Eigene Willkommensmail im Du. Die Erinnerungen gelten für das ganze Team." },
+  { key: "qualitaet", hint: "Eigene Willkommensmail im Du. Die Erinnerungen gelten für das ganze Team." },
+];
+const audienceOf = (template: { audience?: string | null }) => template.audience ?? null;
+/** Welche Vorlagen gehören zur gewählten Gruppe? Kunden: die ohne Zielgruppe. Team-Rolle: ihre Willkommensmail und die Erinnerungen fürs Team. */
+const forAudience = (template: { kind: string | null; audience?: string | null }, audience: Audience) => audience === "kunden" ? !audienceOf(template) : template.kind === "willkommen" ? audienceOf(template) === audience : audienceOf(template) === "team";
 
 /**
  * E-Mails (seit v392 neu gestaltet): roter Kopf (dunkel: lila) mit den vier Zahlen als Kacheln – ein Klick filtert das Versandprotokoll.
@@ -40,7 +52,7 @@ const when = (event: EmailEvent) => event.sentAt ? { date: stamp(event.sentAt), 
 const initials = (name: string | null | undefined, email: string) => { const words = (name ?? "").trim().split(/\s+/).filter(Boolean); if (words.length > 1) return `${words[0][0]}${words[words.length - 1][0]}`.toUpperCase(); if (words.length === 1) return words[0].slice(0, 2).toUpperCase(); return email.slice(0, 2).toUpperCase(); };
 
 export default function EmailWorkspace() {
-  const [tab, setTab] = useState<Tab>("versand"); const [status, setStatus] = useState(""); const [query, setQuery] = useState(""); const [preview, setPreview] = useState<EmailEvent | null>(null);
+  const [tab, setTab] = useState<Tab>("versand"); const [audience, setAudience] = useState<Audience>("kunden"); const [status, setStatus] = useState(""); const [query, setQuery] = useState(""); const [preview, setPreview] = useState<EmailEvent | null>(null);
   const utils = trpc.useUtils();
   const tile = TILES.find((item) => item.key === status);
   const overview = trpc.leadops.emailOverview.useQuery(tile ? { statuses: [...tile.statuses] } : { status: status || undefined }, { retry: false });
@@ -80,11 +92,15 @@ export default function EmailWorkspace() {
           <td><div className="em-actions"><Button size="sm" variant="ghost" title="Vorschau" aria-label="Vorschau" onClick={() => setPreview(event)}><Eye className="h-4 w-4" /></Button>{(event.deliveryStatus === "geplant" || event.deliveryStatus === "fehlgeschlagen") && <Button size="sm" variant="outline" disabled={sendNow.isPending} onClick={() => sendNow.mutate({ eventId: event.id })}><Send className="h-3.5 w-3.5" /> Jetzt senden</Button>}{(event.deliveryStatus === "gesendet" || event.deliveryStatus === "simuliert") && <Button size="sm" variant="outline" disabled={sendNow.isPending} onClick={() => sendNow.mutate({ eventId: event.id })}><RotateCcw className="h-3.5 w-3.5" /> Erneut</Button>}{event.deliveryStatus === "geplant" && <Button size="sm" variant="ghost" aria-label="Abbrechen" title="Abbrechen" onClick={async () => { if (await confirmAction("Geplante E-Mail wirklich abbrechen?")) cancel.mutate({ eventId: event.id }); }}><X className="h-4 w-4" /></Button>}</div></td></tr>; })}</tbody></table></div>}
     </section>}
 
-    {tab === "vorlagen" && <div className="em-tpls">{templates.map((template) => <TemplateCard key={template.id} template={template} from={smtp?.from ?? null} onSaved={refresh} />)}{overview.data && !templates.length && <p className="em-loading">Vorlagen werden angelegt …</p>}</div>}
+    {tab === "vorlagen" && <>
+      {/* v437: Willkommensmails je Rolle – erst wählen, für wen; dann stehen nur diese Vorlagen da */}
+      <div className="em-aud"><div className="em-tabs" role="group" aria-label="Für wen">{AUDIENCES.map(({ key }) => <button key={key} type="button" aria-pressed={audience === key} className={audience === key ? "is-on" : ""} onClick={() => setAudience(key)}>{AUDIENCE_LABEL[key]}</button>)}</div><p>{AUDIENCES.find((item) => item.key === audience)!.hint}</p></div>
+      <div className="em-tpls">{templates.filter((template) => forAudience(template, audience)).map((template) => <TemplateCard key={template.id} template={template} from={smtp?.from ?? null} onSaved={refresh} />)}{overview.data && !templates.length && <p className="em-loading">Vorlagen werden angelegt …</p>}</div>
+    </>}
 
     {tab === "ablauf" && <div className="em-flow">
       <section className="surface-panel em-card"><h2>So läuft es</h2><p>Von der Anlage bis zur Anmeldung – nichts geht ungefragt raus.</p><ol className="em-steps">
-        <li><span className="em-step-num" aria-hidden="true">1</span><div><b>Kunde oder Teammitglied anlegen</b><p>Unter Kunden → „Neuer Kunde“ oder Team → „Neues Teammitglied“. Nur wenn du „Willkommensmail mit Zugangsdaten schicken“ anhakst (standardmäßig aus), geht sie sofort raus – mit Anmeldeadresse, Benutzername und Passwort.</p></div></li>
+        <li><span className="em-step-num" aria-hidden="true">1</span><div><b>Kunde oder Teammitglied anlegen</b><p>Unter Kunden → „Neuer Kunde“ oder Team → „Neues Teammitglied“. Nur wenn du „Willkommensmail mit Zugangsdaten schicken“ anhakst (standardmäßig aus), geht sie sofort raus – mit Anmeldeadresse, Benutzername und Passwort. Sie passt zur Rolle: Kunden bekommen die Kunden-Mail im Sie, Vertriebler, Admins und die Qualitätskontrolle ihre eigene im Du (Vorlagen → „Für wen“).</p></div></li>
         <li><span className="em-step-num" aria-hidden="true">2</span><div><b>Erinnerungen</b><p>Werden mit der Willkommensmail gleich mitgeplant (Standard: nach 3 und 7 Tagen). Der Zeitplaner prüft alle 15 Minuten, was fällig ist.</p></div></li>
         <li><span className="em-step-num" aria-hidden="true">3</span><div><b>Meldet sich jemand an</b><p>Dann werden offene Erinnerungen automatisch übersprungen – niemand bekommt eine unnötige Mail.</p></div></li>
         <li><span className="em-step-num" aria-hidden="true">4</span><div><b>Alles nachvollziehbar</b><p>Im Versandprotokoll: geplant, gesendet, übersprungen, fehlgeschlagen – jede Mail lässt sich ansehen, sofort senden oder abbrechen.</p></div></li></ol>
@@ -110,8 +126,9 @@ function TemplateCard({ template, from, onSaved }: { template: Template; from: s
   const dirty = form.subject !== template.subject || form.bodyHtml !== template.bodyHtml || Number(form.delayDays) !== template.delayDays || form.active !== (template.status === "aktiv");
   const isWelcome = template.kind === "willkommen";
   const kind = kindOf(String(template.kind)); const KindIcon = isWelcome ? Mail : Clock3;
+  const own = audienceOf(template); const forWhom = own === "team" ? "für das ganze Team" : `für ${AUDIENCE_LABEL[(own ?? "kunden") as keyof typeof AUDIENCE_LABEL] ?? "Kunden"}`; // v437
   return <section className="surface-panel em-tpl" aria-label={template.name}>
-    <div className="em-tpl-head"><div className="em-tpl-title"><span className="em-tpl-icon" aria-hidden="true"><KindIcon /></span><div><small>{kind.label}{!isWelcome && ` · nach ${template.delayDays} ${template.delayDays === 1 ? "Tag" : "Tagen"}`}</small><h2>{template.name}</h2><p>{isWelcome ? "Geht nur raus, wenn du sie beim Anlegen anhakst (standardmäßig aus)." : "Geht nur raus, wenn die Willkommensmail verschickt wurde und sich der Empfänger bis dahin noch nicht angemeldet hat."}</p></div></div>
+    <div className="em-tpl-head"><div className="em-tpl-title"><span className="em-tpl-icon" aria-hidden="true"><KindIcon /></span><div><small>{kind.label} {forWhom}{!isWelcome && ` · nach ${template.delayDays} ${template.delayDays === 1 ? "Tag" : "Tagen"}`}</small><h2>{template.name}</h2><p>{isWelcome ? "Geht nur raus, wenn du sie beim Anlegen anhakst (standardmäßig aus)." : "Geht nur raus, wenn die Willkommensmail verschickt wurde und sich der Empfänger bis dahin noch nicht angemeldet hat."}</p></div></div>
       <label className="em-tpl-switch"><Switch checked={form.active} onCheckedChange={(checked) => setForm({ ...form, active: checked })} aria-label="Vorlage aktiv" />{form.active ? "Aktiv" : "Aus"}</label></div>
     <div className="em-tpl-body">
       <div className="em-tpl-form">
