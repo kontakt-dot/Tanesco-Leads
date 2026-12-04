@@ -74,7 +74,9 @@ function finishAction(actionType: string, config: BuilderConfig, context: Builde
     const wanted = String(config.orderId ?? "").trim();
     const chosen = context.orders.find((order) => String(order.id) === wanted) ?? context.orders.find((order) => wanted && plain(order.orderNumber) === plain(wanted)) ?? orderFromDescription(text, context.orders, sourceCategory);
     if (chosen) out.orderId = String(chosen.id);
-    else notes.push(context.orders.length ? `Welche Auslieferung${where}? Der Builder hat keine eindeutig gefunden – bitte in der Regel unter „Offene Auslieferung“ wählen.` : "Es gibt noch keine offene Auslieferung – bitte zuerst eine anlegen und dann in der Regel wählen.");
+    // v441: Nimmt die Auslieferung Leads der Ausgangs-Kategorie gar nicht, greift die Regel nie – gleich sagen
+    if (chosen && sourceCategory && chosen.categories.length && !chosen.categories.some((name) => plain(name) === plain(sourceCategory))) notes.push(`Die Auslieferung ${chosen.orderNumber}${where} nimmt keine Leads der Kategorie „${sourceCategory}“ (nur ${chosen.categories.join(", ")}) – bitte dort die Kategorie ergänzen oder eine andere Auslieferung wählen.`);
+    if (!chosen) notes.push(context.orders.length ? `Welche Auslieferung${where}? Der Builder hat keine eindeutig gefunden – bitte in der Regel unter „Offene Auslieferung“ wählen.` : "Es gibt noch keine offene Auslieferung – bitte zuerst eine anlegen und dann in der Regel wählen.");
   }
   if (actionType === "lead_tags_setzen") {
     const wanted = String(config.tagId ?? "").trim(); const named = context.tags.filter((item) => plain(item.name).length >= 3 && plain(text).includes(plain(item.name)));

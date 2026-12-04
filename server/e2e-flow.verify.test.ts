@@ -9296,4 +9296,62 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     await owner.leadops.updateMemberProfile({ membershipId: created.membershipId, kind: "vertriebler" });
     expect((await db.select().from(membershipsTable).where(eq(membershipsTable.id, created.membershipId)))[0].role).toBe("vertrieb");
   }, 60000);
+
+  it("v441. Regel greift (Wunsch vom 04.12.: „Der Automatisierungsbuilder funktioniert nicht“ → „Die Regel greift nicht“): Kategorie einer Regel lässt sich ändern, der Regel-Check nennt, was sie aufhält, eine zugeordnete Auslieferung ohne diese Kategorie liefert nicht still woandershin; Gespräche: Memo, Zeitpunkt der Entscheidung, Freigabe planen", async () => {
+    const schema = await import("../drizzle/schema"); const { automationRules: rulesTable, callRecords: callsTable, leadDeliveries: deliveriesTable } = schema; const tenantId = S.tenantId as number;
+    const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase(); const builder = globalThis as { __builderDraft?: unknown };
+    await owner.leadops.createCategory({ shortcode: `RA${tag}`, name: `V441 Rasen ${stamp}`, defaultLeadPrice: "20.00" }); await owner.leadops.createCategory({ shortcode: `ZA${tag}`, name: `V441 Zaun ${stamp}`, defaultLeadPrice: "20.00" });
+    const categories = await owner.leadops.listCategories(); const lawn = categories.find((row) => row.shortcode === `RA${tag}`)!; const fence = categories.find((row) => row.shortcode === `ZA${tag}`)!;
+    const lawnOrder = await owner.leadops.createOrder({ name: `Rasenprofi V441 ${stamp}`, buyerName: `Rasenprofi V441 ${stamp} GmbH`, categoryId: lawn.id, quantity: null, unitPrice: 20, status: "aktiv" });
+    // (a) Builder: die genannte Auslieferung nimmt die Kategorie der Regel nicht – das steht gleich als Hinweis da
+    builder.__builderDraft = { name: "Zaun an Rasenprofi", triggerType: "lead_erstellt", actionType: "lead_bestellung_zuordnen", actionConfig: { orderId: String(lawnOrder.orderId) }, conditionMode: "alle", conditions: [], summary: "Alle an den Rasenprofi." };
+    const made = await owner.leadops.createAutomationFromBuilder({ description: "Liefer alle Zaun-Leads an den Rasenprofi", sourceCategoryId: fence.id, targetCategoryId: fence.id }); builder.__builderDraft = undefined;
+    expect(made.notes.join(" ")).toContain(`Die Auslieferung ${lawnOrder.orderNumber} nimmt keine Leads der Kategorie „V441 Zaun ${stamp}“ (nur V441 Rasen ${stamp})`);
+    // Regel-Check: pausiert, Auslieferung ohne die Kategorie
+    let checks = await owner.leadops.automationRuleChecks();
+    expect(checks[made.ruleId!].problems[0]).toBe("Pausiert – die Regel läuft erst, wenn du sie einschaltest.");
+    expect(checks[made.ruleId!].problems.join(" ")).toContain(`Auslieferung ${lawnOrder.orderNumber} nimmt keine Leads der Kategorie „V441 Zaun ${stamp}“ (nur V441 Rasen ${stamp})`);
+    // Kategorie ändern und einschalten: wird übernommen (bis v440 blieb die alte Kategorie) – danach hält nichts die Regel auf
+    await owner.leadops.updateAutomationRule({ id: made.ruleId!, status: "aktiv", sourceCategoryId: lawn.id });
+    expect((await db.select().from(rulesTable).where(eq(rulesTable.id, made.ruleId!)))[0]).toMatchObject({ status: "aktiv", sourceCategoryId: lawn.id });
+    checks = await owner.leadops.automationRuleChecks(); expect(checks[made.ruleId!].problems).toEqual([]); expect(checks[made.ruleId!].hints.join(" ")).toContain(`kam kein neuer Lead in „V441 Rasen ${stamp}“`);
+    await expect(owner.leadops.updateAutomationRule({ id: made.ruleId!, sourceCategoryId: 99_999_999 })).rejects.toThrow("Die gewählte Ausgangs-Kategorie gibt es nicht.");
+    await db.delete(rulesTable).where(eq(rulesTable.id, made.ruleId!));
+    // (b) Zugeordnete Auslieferung nimmt die Kategorie des Leads nicht: kein stilles Ausliefern an eine andere (hier gäbe es eine passende) – klarer Grund
+    await owner.leadops.createOrder({ name: `Zaunbau V441 ${stamp}`, buyerName: `Zaunbau V441 ${stamp} GmbH`, categoryId: fence.id, quantity: null, unitPrice: 20, status: "aktiv" });
+    const leadRow = async (suffix: string, categoryId: number, metadata: Record<string, unknown>) => { const inserted = await db.insert(leads).values({ tenantId, publicId: `V441${suffix}${tag}`.slice(0, 12), categoryId, kind: "verkauf", firstName: "Zora", lastName: `Zaun${suffix}`, email: `v441-${suffix}-${stamp}@example.de`, phone: `+49 30 4410${suffix.length}${stamp.length}`, postcode: "10115", city: "Berlin", country: "DE", status: "genehmigt", cost: "0.00", supplierId: null, metadata } as never); return (await db.select().from(leads).where(eq(leads.id, Number(inserted[0].insertId))))[0]; };
+    const fenceLead = await leadRow("Z", fence.id, { assignedOrderId: lawnOrder.orderId, assignedOrderNumber: lawnOrder.orderNumber });
+    const { deliverLeadNow } = await import("./lead-pipeline");
+    await expect(deliverLeadNow(db, { tenantId, actorUserId: null, lead: fenceLead })).rejects.toThrow(`Die zugeordnete Auslieferung ${lawnOrder.orderNumber} nimmt keine Leads der Kategorie „V441 Zaun ${stamp}“`);
+    expect(await db.select().from(deliveriesTable).where(eq(deliveriesTable.leadId, fenceLead.id))).toHaveLength(0);
+    // (c) Gespräche: Memo des Agenten, Zeitpunkt der Entscheidung, Freigabe planen (Lead ohne Auslieferung: Rasen hat nur „Rasenprofi“ ohne Käufer-Konto)
+    const call = async (suffix: string, leadId: number) => Number((await db.insert(callsTable).values({ tenantId, provider: "ondialer", externalCallId: `v441-${suffix}-${stamp}`, leadId, phone: "+49 30 5554410", agentName: "V441 Agent", agentSource: "dialer", startedAt: new Date(), durationSeconds: 120, consent: true, status: "bewertet", decision: "pruefen", decidedBy: "automatisch", aiDecision: "pruefen", transcript: "Mitarbeiter: Guten Tag. Kunde: Ja, gerne.", payload: { note: "Rückruf Donnerstag ab 17 Uhr." } } as never))[0].insertId);
+    const plannedCall = await call("plan", (await leadRow("P", lawn.id, {})).id);
+    let detail = await owner.leadops.getCall({ callId: plannedCall });
+    expect(detail.dialer?.note).toBe("Rückruf Donnerstag ab 17 Uhr."); expect(detail.decidedAt ?? null).toBeNull(); // älteres Gespräch ohne Zeitpunkt: nichts nachträglich
+    await expect(owner.leadops.planCallRelease({ callId: plannedCall, at: new Date(Date.now() - 60_000).toISOString() })).rejects.toThrow("Der Zeitpunkt liegt nicht in der Zukunft");
+    await expect(owner.leadops.planCallRelease({ callId: plannedCall, at: new Date(Date.now() + 61 * 86_400_000).toISOString() })).rejects.toThrow("Höchstens 60 Tage im Voraus.");
+    const at = new Date(Math.ceil((Date.now() + 2 * 3_600_000) / 60_000) * 60_000);
+    const planned = await owner.leadops.planCallRelease({ callId: plannedCall, at: at.toISOString(), note: "Erst am Abend raus" });
+    expect(planned.label).toMatch(/ um \d\d:\d\d Uhr$/);
+    detail = await owner.leadops.getCall({ callId: plannedCall });
+    expect(new Date(detail.plannedReleaseAt!).getTime()).toBe(at.getTime()); expect(detail.plannedReleaseNote).toBe("Erst am Abend raus"); expect(detail.plannedReleaseByName).toBeTruthy();
+    expect((await owner.leadops.listCalls({})).find((row) => row.id === plannedCall)?.plannedReleaseAt).toBeTruthy();
+    const { runPlannedReleases } = await import("./call-release-plan");
+    expect((await runPlannedReleases(db, new Date())).released).toBe(0); // noch nicht fällig
+    expect(await runPlannedReleases(db, new Date(at.getTime() + 60_000))).toEqual({ released: 1, failed: 0 });
+    detail = await owner.leadops.getCall({ callId: plannedCall });
+    expect(detail).toMatchObject({ decision: "freigegeben", decidedBy: "manuell", plannedReleaseAt: null, plannedReleaseBy: null, reviewNote: "Erst am Abend raus" });
+    expect(detail.decidedAt).toBeTruthy(); expect(detail.reviewer).toBe(detail.plannedReleaseByName ?? detail.reviewer);
+    expect((await runPlannedReleases(db, new Date(at.getTime() + 120_000))).released).toBe(0); // nie zweimal
+    await expect(owner.leadops.planCallRelease({ callId: plannedCall, at: at.toISOString() })).rejects.toThrow("Das Gespräch ist schon freigegeben.");
+    // „Planung aufheben“ und eine Entscheidung von Hand heben den Plan auf
+    const second = await call("cancel", (await leadRow("C", lawn.id, {})).id);
+    await owner.leadops.planCallRelease({ callId: second, at: at.toISOString() }); await owner.leadops.cancelCallRelease({ callId: second });
+    expect((await owner.leadops.getCall({ callId: second })).plannedReleaseAt).toBeNull();
+    await owner.leadops.planCallRelease({ callId: second, at: at.toISOString() }); await owner.leadops.reviewCall({ callId: second, decision: "zurueckgewiesen" });
+    detail = await owner.leadops.getCall({ callId: second }); expect(detail).toMatchObject({ decision: "zurueckgewiesen", plannedReleaseAt: null }); expect(detail.decidedAt).toBeTruthy();
+    const { QUALITY_MUTATIONS } = await import("../shared/quality-role"); const { agentMay } = await import("../shared/agent-role");
+    expect(QUALITY_MUTATIONS.has("planCallRelease") && QUALITY_MUTATIONS.has("cancelCallRelease")).toBe(true); expect(agentMay("planCallRelease", true)).toBe(false);
+  }, 60000);
 });

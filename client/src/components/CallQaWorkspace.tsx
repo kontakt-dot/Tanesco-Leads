@@ -17,7 +17,7 @@ import { trpc } from "@/lib/trpc";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../server/routers";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useRef } from "react";
-import { BookOpenText, Cable, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, FileCheck2, FileText, FlaskConical, Gauge, Headphones, Inbox, Info, LayoutTemplate, ListOrdered, PhoneIncoming, Play, Plus, RefreshCw, Search, Send, Settings2, ShieldCheck, Sparkles, TextSearch, TriangleAlert, Upload, Users, X } from "lucide-react";
+import { BookOpenText, Cable, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, FileCheck2, FileText, FlaskConical, Gauge, Headphones, Inbox, Info, LayoutTemplate, ListOrdered, PhoneIncoming, Play, Plus, RefreshCw, Search, Send, Settings2, ShieldCheck, Sparkles, TextSearch, TriangleAlert, Upload, Users, X, AlarmClock, StickyNote } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { confirmAction } from "@/lib/confirm";
@@ -33,6 +33,7 @@ import { CALL_BAR_LABELS, callBarOfRange, callBarRange, callBarStart, callRangeO
 import { clockText } from "../../../shared/call-overview";
 import { ListenMeter, MilestoneParty, TrainingCard, useListenTracker } from "@/components/CallTraining";
 import { CHOICE_DONE, CHOICE_LABEL, heldByTraining, shownDecision } from "../../../shared/call-training";
+import { berlinMoment, berlinWallToDate, decisionMoment, defaultPlanInputs, planWindowError, untilText } from "../../../shared/call-release";
 /**
  * v411: Rolle „Qualitätskontrolle“ – anhören, Prüffragen beantworten und entscheiden. Ohne Agenten-Seite, „Dialer & Bewertung“, Einstellen,
  * Aufnahmen testen, KI-Kosten, Auswählen, Löschen, Neu bewerten, Opt-in und Lead-Zuordnung (der Server sperrt das ohnehin).
@@ -283,7 +284,7 @@ function CallList({ onOpen, agent, onAgent, campaign, onCampaign, range, bar, on
                 {gist && <span className={`gq-summary ${gist.cls}`} title={gist.text}>{gist.text}</span>}
               </td>
               <td className="gq-agent"><span className="gq-agent-cell">{call.agentName ? <AgentFace name={call.agentName} avatarUrl={pictureOf(call.agentName)} /> : <span className="gq-who is-none" aria-hidden="true">–</span>}<span className="gq-agent-lines"><b className={call.agentName ? "" : "gq-none"} title={(call as { agentAlias?: string | null }).agentAlias ? `Am Telefon: ${(call as { agentAlias?: string | null }).agentAlias}` : undefined}>{call.agentName ?? "Ohne Agent"}</b><small title={`Kampagne: ${call.campaign ?? call.provider}`}>{call.campaign ?? call.provider}</small></span></span></td>
-              <td className="gq-result"><span className={`gq-pill is-${call.decision}`}>{decisionLabel[call.decision]}{call.decidedBy === "manuell" ? <i title="Von Hand entschieden"> · von Hand</i> : null}</span>{heldByTraining(call) && call.aiDecision ? <span className={`gq-ai-hint is-${call.aiDecision}`} title="Vorschlag der KI – in der Einarbeitung entscheidet ein Mensch, nachdem er das Gespräch angehört hat">KI: {CHOICE_LABEL[call.aiDecision].toLowerCase()}</span> : null}{call.recheckFrom ? <span className="gq-rechecked" title={`Durch die Nachprüfung geändert – vorher „${decisionLabel[call.recheckFrom] ?? call.recheckFrom}“. Grund: ${call.nextStep ?? ""}`}>nachgeprüft</span> : null}{optIn && <span className="gq-optin"><OptInBadge status={optIn.status} kind={optIn.kind} buyerName={optIn.buyerName} missing={optIn.missing} compact /></span>}</td>
+              <td className="gq-result"><span className={`gq-pill is-${call.decision}`}>{decisionLabel[call.decision]}{call.decidedBy === "manuell" ? <i title="Von Hand entschieden"> · von Hand</i> : null}</span>{call.plannedReleaseAt ? <span className="gq-planned" title={`Freigabe geplant: ${berlinMoment(call.plannedReleaseAt)}`}><AlarmClock aria-hidden="true" />{plannedShort(call.plannedReleaseAt)}</span> : null}{heldByTraining(call) && call.aiDecision ? <span className={`gq-ai-hint is-${call.aiDecision}`} title="Vorschlag der KI – in der Einarbeitung entscheidet ein Mensch, nachdem er das Gespräch angehört hat">KI: {CHOICE_LABEL[call.aiDecision].toLowerCase()}</span> : null}{call.recheckFrom ? <span className="gq-rechecked" title={`Durch die Nachprüfung geändert – vorher „${decisionLabel[call.recheckFrom] ?? call.recheckFrom}“. Grund: ${call.nextStep ?? ""}`}>nachgeprüft</span> : null}{optIn && <span className="gq-optin"><OptInBadge status={optIn.status} kind={optIn.kind} buyerName={optIn.buyerName} missing={optIn.missing} compact /></span>}</td>
               <td className="gq-col-go" aria-hidden="true"><ChevronRight /></td>
             </tr>; })}
         </tbody>)}
@@ -596,6 +597,7 @@ function CallDetail({ callId, onBack, onOpenCall }: { callId: number; onBack: ()
   if (!call.data) return <section className="surface-panel p-6 text-sm text-slate-400">Gespräch wird geladen…</section>;
   const data = call.data;
   const shown = shownDecision(data); const mood = moodOf(shown); const started = data.startedAt ? new Date(data.startedAt) : null;
+  const decidedAt = decisionMoment(data); // v441: wann entschieden (Tag, Datum, Uhrzeit)
   // Anhören (v410, seit v413 immer – auch ohne Einarbeitung): Wer nicht Inhaber oder Admin ist (vor allem die Qualitätskontrolle), entscheidet erst, wenn
   // die ganze Aufnahme gelaufen ist (100 %) – Freigeben, Zur Prüfung, Zurückweisen und die Prüffragen. Ohne Aufnahme gibt es nichts anzuhören, dann ist nichts gesperrt.
   const locked = !agentView && Boolean(data.recordingUrl) && !data.mayDecideUnheard && !listen.heard;
@@ -658,8 +660,12 @@ function CallDetail({ callId, onBack, onOpenCall }: { callId: number; onBack: ()
         <p className="tr-advice-text"><b>{training ? "Einarbeitung:" : "Anhören:"}</b> {locked ? "Erst ganz anhören, dann entscheiden: Freigeben, Zur Prüfung und Zurückweisen gehen erst, wenn die ganze Aufnahme gelaufen ist (100 %) – die Prüffragen auch. Lädt die Aufnahme nicht, sag einem Admin Bescheid." : data.decidedBy === "manuell" ? `Entschieden${data.reviewer ? ` von ${data.reviewer}` : ""}. Du kannst die Entscheidung noch ändern.` : data.recordingUrl && !listen.heard ? "Du hast das Gespräch noch nicht angehört. Als Inhaber oder Admin kannst du trotzdem entscheiden." : "Die KI hat nur einen Vorschlag gemacht – du entscheidest."}{training && data.aiDecision ? <> Vorschlag der KI: <span className={`tr-ai is-${data.aiDecision}`}>{CHOICE_LABEL[data.aiDecision]}</span></> : null}</p>
         {nextCall && <button type="button" className="tr-next" onClick={() => onOpenCall(nextCall.callId)}>Nächstes Gespräch<ChevronRight aria-hidden="true" /></button>}
       </div>}
+      {/* v441 (Wunsch vom 04.12.): Freigeben, Zur Prüfung und Zurückweisen direkt unter der Memo des Agenten aus dem Dialer */}
+      {dialer?.note && <div className="gq-memo" role="note" aria-label="Memo des Agenten"><StickyNote aria-hidden="true" /><div><b>Memo des Agenten</b><p>{dialer.note}</p></div></div>}
       <div className="gq-decide-row"><Input value={note} placeholder="Notiz zur Entscheidung (optional)" aria-label="Notiz zur Entscheidung" onChange={(event) => setNote(event.target.value)} />
         <div className="gq-choices" role="group" aria-label="Entscheidung treffen">{([["freigegeben", "gruen", data.autoDeliver ? "Freigeben & verkaufen" : "Freigeben"], ["pruefen", "gelb", "Zur Prüfung"], ["zurueckgewiesen", "rot", "Zurückweisen"]] as const).map(([key, mood, label]) => <button key={key} type="button" className={`gq-choice is-${mood} ${data.decision === key ? "is-on" : ""} ${locked ? "is-waiting" : ""}`} aria-pressed={data.decision === key} disabled={review.isPending || locked} title={locked ? "Erst ganz anhören – bei 100 % der Aufnahme kannst du entscheiden" : undefined} onClick={() => review.mutate({ callId, decision: key, note })}><i aria-hidden="true" />{label}</button>)}</div></div>
+      {decidedAt && data.decision !== "offen" && <p className="gq-decided-at"><b>{decisionLabel[data.decision]}</b> am {berlinMoment(decidedAt)}{data.decidedBy === "manuell" ? (data.reviewer ? ` · von ${data.reviewer}` : " · von Hand") : " · automatisch"}</p>}
+      <ReleasePlan callId={callId} decision={data.decision} plannedAt={data.plannedReleaseAt ?? null} plannedBy={data.plannedReleaseByName ?? null} plannedNote={data.plannedReleaseNote ?? null} plannedError={data.plannedReleaseError ?? null} note={note} locked={locked} onChanged={refresh} />
       {data.reviewNote && <p className="gq-decide-note">Notiz: {data.reviewNote}</p>}
       {!quality && <div className="gq-decide-foot"><div className="gq-tools"><button type="button" className="cq-tool" disabled={reevaluate.isPending || data.status === "ohne_einwilligung"} title="Das Gespräch nach den aktuellen Regeln der Kampagne neu bewerten" onClick={() => reevaluate.mutate({ callId })}><RefreshCw aria-hidden="true" /><span>Neu bewerten</span></button>{data.leadId && <button type="button" className="cq-tool" title="Einwilligungsstelle aus der Abschrift als Opt-in-Nachweis anlegen (ohne Freigabe)" disabled={optInFromCall.isPending} onClick={() => optInFromCall.mutate({ callId })}><FileCheck2 aria-hidden="true" /><span>Opt-in aus Gespräch</span></button>}</div>
         <div className="gq-assign"><Input value={linkId} placeholder="Lead-ID zuordnen" aria-label="Lead-ID zuordnen" onChange={(event) => setLinkId(event.target.value)} /><Button size="sm" variant="outline" onClick={() => link.mutate({ callId, publicId: linkId.trim() })} disabled={!linkId.trim()}>Zuordnen</Button></div></div>}
@@ -687,10 +693,10 @@ function CallDetail({ callId, onBack, onOpenCall }: { callId: number; onBack: ()
     </div>
     {/* Seit v377 unter Prüffragen und Kriterien in dieser Reihenfolge: Opt-in-Nachweise → was der Dialer gemeldet hat → Transkript (das Längste steht am Ende) */}
     {data.leadPublicId && !quality && <section className="surface-panel operations-panel gq-panel"><OptInPanel publicId={data.leadPublicId} onChanged={refresh} /></section>}
-    {dialer && (dialerFacts.length > 0 || dialer.fields.length > 0 || dialer.note) && <section className="surface-panel operations-panel gq-panel gq-dialer" aria-label="Vom Dialer gemeldet">
+    {dialer && (dialerFacts.length > 0 || dialer.fields.length > 0 || (dialer.note && agentView)) && <section className="surface-panel operations-panel gq-panel gq-dialer" aria-label="Vom Dialer gemeldet">
       <div className="gq-panel-head"><div><h2>Vom Dialer gemeldet</h2><p>Diese Angaben hat der Dialer mit dem Gespräch geschickt. {data.leadPublicId ? "Sie stehen im Lead; vorhandene Angaben wurden nicht überschrieben." : "Bei einer Freigabe wird daraus der Lead."}</p></div></div>
       {(dialerFacts.length > 0 || dialer.fields.length > 0) && <dl className="gq-dialer-facts">{dialerFacts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}{dialer.fields.map((field) => <div key={field.label} className="is-extra"><dt>{field.label}</dt><dd>{field.value}</dd></div>)}</dl>}
-      {dialer.note && <p className="gq-dialer-note"><b>Notiz des Agenten</b>{dialer.note}</p>}
+      {dialer.note && agentView && <p className="gq-dialer-note"><b>Memo des Agenten</b>{dialer.note}</p>}
     </section>}
     <section className="surface-panel operations-panel gq-panel is-wide" aria-label="Transkript">
       <div className="gq-panel-head"><div><h2>Transkript</h2>{segments.length > 0 && <p>{canPlay ? "Ein Klick auf eine Zeile spielt die Aufnahme ab dieser Stelle. Die Zeile, die gerade läuft, ist hervorgehoben." : "Links steht, wann im Gespräch der Satz fällt."}</p>}</div></div>
@@ -968,5 +974,40 @@ function SettingsForm({ data, onDone, tab, onTab, onOpenCall }: { data: Settings
         <Button className="flux-button" size="sm" onClick={submit} disabled={!dirty || save.isPending}>{save.isPending ? "Speichert …" : "Änderungen speichern"}</Button>
       </div>
     </div>
+  </div>;
+}
+
+/** v441: „Mo 08:00“ – geplante Freigabe in der Liste (deutsche Zeit) */
+function plannedShort(value: Date | string): string {
+  const date = new Date(value); const day = date.toLocaleDateString("de-DE", { timeZone: "Europe/Berlin", weekday: "short" }).replace(".", "");
+  return `geplant · ${day} ${date.toLocaleTimeString("de-DE", { timeZone: "Europe/Berlin", hour: "2-digit", minute: "2-digit" })}`;
+}
+/**
+ * v441 – Freigabe planen (Wunsch vom 04.12.: „… dass bei Freigeben ein Timer mit eingebaut wird, wann der Lead freigegeben wird – Uhrzeit, Tag, Datum“;
+ * auf die Rückfrage: „Beides“). Tag und Uhrzeit wählen (Vorschlag: morgen 08:00). Geplant: Zeitpunkt mit Restzeit, wer geplant hat, „Planung aufheben“.
+ * Bis dahin bleibt alles stehen; dann gibt die Software frei wie „Freigeben“ von Hand. Die Notiz von oben geht mit.
+ */
+function ReleasePlan({ callId, decision, plannedAt, plannedBy, plannedNote, plannedError, note, locked, onChanged }: { callId: number; decision: string; plannedAt: Date | string | null; plannedBy: string | null; plannedNote: string | null; plannedError: string | null; note: string; locked: boolean; onChanged: () => void }) {
+  const [open, setOpen] = useState(false); const [inputs, setInputs] = useState(() => defaultPlanInputs());
+  const [, setTick] = useState(0); const planned = plannedAt ? new Date(plannedAt) : null; const plannedMs = planned?.getTime() ?? 0;
+  useEffect(() => { if (!plannedMs) return; const timer = window.setInterval(() => setTick((value) => value + 1), 30_000); return () => window.clearInterval(timer); }, [plannedMs]);
+  const plan = trpc.leadops.planCallRelease.useMutation({ onSuccess: (result) => { toast.success(`Freigabe geplant: ${result.label}.`); setOpen(false); onChanged(); }, onError: (error) => toast.error(error.message) });
+  const cancel = trpc.leadops.cancelCallRelease.useMutation({ onSuccess: () => { toast.success("Planung aufgehoben – das Gespräch wartet wieder auf deine Entscheidung."); onChanged(); }, onError: (error) => toast.error(error.message) });
+  if (planned) return <div className="gq-plan is-set" role="status"><AlarmClock aria-hidden="true" />
+    <p><b>Freigabe geplant:</b> {berlinMoment(planned)} <span className="gq-plan-left">({untilText(planned)})</span>{plannedBy ? ` – von ${plannedBy}` : ""}{plannedNote ? ` · Notiz: ${plannedNote}` : ""}. Bis dahin bleibt der Lead stehen.</p>
+    <button type="button" className="gq-link" disabled={cancel.isPending} onClick={() => cancel.mutate({ callId })}>Planung aufheben</button>
+  </div>;
+  if (decision === "freigegeben") return plannedError ? <p className="gq-plan-error">Geplante Freigabe – {plannedError}</p> : null;
+  const at = berlinWallToDate(inputs.date, inputs.time); const problem = planWindowError(at);
+  return <div className="gq-plan">
+    {plannedError && <p className="gq-plan-error">Die geplante Freigabe hat nicht geklappt ({plannedError}). Bitte von Hand freigeben oder neu planen.</p>}
+    {!open ? <button type="button" className="gq-plan-open" disabled={locked} title={locked ? "Erst ganz anhören – bei 100 % der Aufnahme kannst du die Freigabe planen" : "Tag und Uhrzeit wählen – bis dahin bleibt der Lead stehen"} onClick={() => setOpen(true)}><AlarmClock aria-hidden="true" />Freigabe planen</button>
+      : <div className="gq-plan-form" role="group" aria-label="Freigabe planen">
+        <label>Tag<input type="date" value={inputs.date} onChange={(event) => setInputs((current) => ({ ...current, date: event.target.value }))} /></label>
+        <label>Uhrzeit<input type="time" value={inputs.time} step={300} onChange={(event) => setInputs((current) => ({ ...current, time: event.target.value }))} /></label>
+        <Button size="sm" className="flux-button" disabled={Boolean(problem) || plan.isPending || locked} onClick={() => plan.mutate({ callId, at: at.toISOString(), note: note.trim() || undefined })}>Freigabe planen</Button>
+        <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>Abbrechen</Button>
+        <small className={problem ? "is-problem" : ""}>{problem ?? `Freigabe am ${berlinMoment(at)} (${untilText(at)}) – bis dahin bleibt der Lead stehen, dann gibt die Software ihn frei wie „Freigeben“.`}</small>
+      </div>}
   </div>;
 }

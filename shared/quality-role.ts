@@ -19,7 +19,7 @@ export const QUALITY_QUERIES: ReadonlySet<string> = new Set([
 ]);
 
 /** Aktionen der Qualitätskontrolle: entscheiden, Prüffragen beantworten, Anhören melden, Zeitmarken einer Aufnahme nachholen. */
-export const QUALITY_MUTATIONS: ReadonlySet<string> = new Set(["reviewCall", "setCallQualificationAnswer", "reportCallListening", "markCallListened", "fetchCallTimeline"]);
+export const QUALITY_MUTATIONS: ReadonlySet<string> = new Set(["reviewCall", "planCallRelease", "cancelCallRelease" /* v441: Freigabe planen */, "setCallQualificationAnswer", "reportCallListening", "markCallListened", "fetchCallTimeline"]);
 
 /** Ist dieser Zugang die Qualitätskontrolle? (immer ein interner Zugang – nie Käufer oder Lieferant) */
 export function isQualityRole(member: { role?: string | null; partnerType?: string | null } | null | undefined): boolean {

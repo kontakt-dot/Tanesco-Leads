@@ -23,6 +23,7 @@ export default function LiveRouting({ page }: { page: "Lieferkette" | "Automatis
   const suppliers = trpc.leadops.listSuppliers.useQuery(undefined, { retry: false });
   const chains = trpc.leadops.listDeliveryChains.useQuery(undefined, { retry: false });
   const rules = trpc.leadops.listAutomationRules.useQuery(undefined, { retry: false });
+  const ruleChecks = trpc.leadops.automationRuleChecks.useQuery(undefined, { retry: false, enabled: page === "Automatisierung" }); // v441: Regel-Check
   const members = trpc.leadops.listMembers.useQuery(undefined, { retry: false });
   const tags = trpc.leadops.listTags.useQuery(undefined, { retry: false });
   const integrations = trpc.leadops.listPartnerIntegrations.useQuery(undefined, { retry: false });
@@ -37,15 +38,15 @@ export default function LiveRouting({ page }: { page: "Lieferkette" | "Automatis
   const updateChain = trpc.leadops.updateDeliveryChain.useMutation({ onSuccess: refreshChains, onError: (error) => toast.error(error.message) });
   const addStop = trpc.leadops.addDeliveryStop.useMutation({ onSuccess: () => { refreshChains(); setStopDraft(null); toast.success("Stop wurde angelegt."); }, onError: (error) => toast.error(error.message) });
   const updateStop = trpc.leadops.updateDeliveryStop.useMutation({ onSuccess: () => { refreshChains(); setStopDraft(null); toast.success("Stop wurde gespeichert."); }, onError: (error) => toast.error(error.message) });
-  const createRule = trpc.leadops.createAutomationRule.useMutation({ onSuccess: () => { utils.leadops.listAutomationRules.invalidate(); setRuleDraft(null); toast.success("Automatisierungsregel angelegt."); }, onError: (error) => toast.error(error.message) });
+  const createRule = trpc.leadops.createAutomationRule.useMutation({ onSuccess: () => { utils.leadops.listAutomationRules.invalidate(); void utils.leadops.automationRuleChecks.invalidate(); setRuleDraft(null); toast.success("Automatisierungsregel angelegt."); }, onError: (error) => toast.error(error.message) });
   // v430: Nach dem Anlegen öffnet sich die Regel direkt zum Prüfen; was der Builder nicht eindeutig zuordnen konnte, steht als Hinweis da
   const createRuleFromBuilder = trpc.leadops.createAutomationFromBuilder.useMutation({ onSuccess: async (result) => {
-    await utils.leadops.listAutomationRules.invalidate(); const notes = (result as { notes?: string[] }).notes ?? [];
+    await utils.leadops.listAutomationRules.invalidate(); void utils.leadops.automationRuleChecks.invalidate(); const notes = (result as { notes?: string[] }).notes ?? [];
     if (notes.length) toast.warning(`„${result.name}“ ist pausiert angelegt. Bitte noch prüfen: ${notes.join(" ")}`, { duration: 15000 }); else toast.success(`„${result.name}“ ist pausiert angelegt – mit allem, was du beschrieben hast. Prüfe sie kurz und aktiviere sie dann.`);
     const created = (await utils.leadops.listAutomationRules.fetch()).find((rule) => rule.id === result.ruleId); if (created) editRule(created);
   }, onError: (error) => toast.error(error.message) });
-  const updateRule = trpc.leadops.updateAutomationRule.useMutation({ onSuccess: () => { utils.leadops.listAutomationRules.invalidate(); setRuleDraft(null); toast.success("Automatisierungsregel gespeichert."); }, onError: (error) => toast.error(error.message) });
-  const deleteRule = trpc.leadops.deleteAutomationRule.useMutation({ onSuccess: () => { utils.leadops.listAutomationRules.invalidate(); toast.success("Automatisierungsregel gelöscht."); }, onError: (error) => toast.error(error.message) });
+  const updateRule = trpc.leadops.updateAutomationRule.useMutation({ onSuccess: () => { utils.leadops.listAutomationRules.invalidate(); void utils.leadops.automationRuleChecks.invalidate(); setRuleDraft(null); toast.success("Automatisierungsregel gespeichert."); }, onError: (error) => toast.error(error.message) });
+  const deleteRule = trpc.leadops.deleteAutomationRule.useMutation({ onSuccess: () => { utils.leadops.listAutomationRules.invalidate(); void utils.leadops.automationRuleChecks.invalidate(); toast.success("Automatisierungsregel gelöscht."); }, onError: (error) => toast.error(error.message) });
 
   const newRule = () => {
     if (!firstCategory) return toast.error("Legen Sie zuerst eine Lead-Kategorie an.");
@@ -70,12 +71,13 @@ export default function LiveRouting({ page }: { page: "Lieferkette" | "Automatis
     const conditions = Array.isArray(rule.conditions) ? rule.conditions.map((condition) => ({ field: condition.field ?? "", operator: condition.operator ?? "gleich", value: condition.value ?? "" })) : [];
     setRuleDraft({ id: rule.id, name: rule.name, triggerType: rule.triggerType, sourceCategoryId: rule.sourceCategoryId, targetCategoryId: rule.targetCategoryId, supplierId: rule.supplierId ?? "", conditionMode: rule.conditionMode, actionType: rule.actionType ?? "lead_typ_duplizieren", actionConfig: rule.actionConfig && typeof rule.actionConfig === "object" && !Array.isArray(rule.actionConfig) ? Object.fromEntries(Object.entries(rule.actionConfig).map(([key, value]) => [key, String(value ?? "")])) : {}, falseActionType: rule.falseActionType ?? undefined, falseActionConfig: rule.falseActionConfig && typeof rule.falseActionConfig === "object" && !Array.isArray(rule.falseActionConfig) ? Object.fromEntries(Object.entries(rule.falseActionConfig).map(([key, value]) => [key, String(value ?? "")])) : {}, conditions });
   };
-  const saveRule = () => {
+  const saveRule = (activate = false) => {
     if (!ruleDraft) return;
     const conditions = ruleDraft.conditions.filter((condition) => condition.field.trim()).map((condition) => ({ field: condition.field.trim(), operator: condition.operator, value: condition.operator === "gesetzt" ? undefined : condition.value || undefined }));
     const data = { name: ruleDraft.name, triggerType: ruleDraft.triggerType, sourceCategoryId: Number(ruleDraft.sourceCategoryId), targetCategoryId: Number(ruleDraft.targetCategoryId), supplierId: ruleDraft.supplierId ? Number(ruleDraft.supplierId) : undefined, conditionMode: ruleDraft.conditionMode, actionType: ruleDraft.actionType, actionConfig: ruleDraft.actionConfig, falseActionType: ruleDraft.falseActionType, falseActionConfig: ruleDraft.falseActionConfig, conditions };
-    if (ruleDraft.id) updateRule.mutate({ id: ruleDraft.id, name: data.name, triggerType: data.triggerType, targetCategoryId: data.targetCategoryId, supplierId: data.supplierId ?? null, conditionMode: data.conditionMode, actionType: data.actionType, actionConfig: data.actionConfig, falseActionType: data.falseActionType ?? null, falseActionConfig: data.falseActionType ? data.falseActionConfig : null, conditions: data.conditions });
-    else createRule.mutate({ ...data, status: "pausiert" });
+    // v441: die Ausgangs-Kategorie wird mitgespeichert (bis v440 blieb eine geänderte Kategorie stillschweigend die alte – die Regel „griff nicht“); „Speichern & einschalten“
+    if (ruleDraft.id) updateRule.mutate({ id: ruleDraft.id, ...(activate ? { status: "aktiv" as const } : {}), name: data.name, triggerType: data.triggerType, sourceCategoryId: data.sourceCategoryId || undefined, targetCategoryId: data.targetCategoryId, supplierId: data.supplierId ?? null, conditionMode: data.conditionMode, actionType: data.actionType, actionConfig: data.actionConfig, falseActionType: data.falseActionType ?? null, falseActionConfig: data.falseActionType ? data.falseActionConfig : null, conditions: data.conditions });
+    else createRule.mutate({ ...data, status: activate ? "aktiv" : "pausiert" });
   };
   const saveChain = () => {
     if (!chainDraft?.name.trim() || !Number(chainDraft.categoryId)) return toast.error("Wählen Sie eine Kategorie und vergeben Sie einen Kettennamen.");
@@ -94,7 +96,7 @@ export default function LiveRouting({ page }: { page: "Lieferkette" | "Automatis
   if (page === "Automatisierung" && new URLSearchParams(window.location.search).get("view") === "Protokoll") return <AutomationLogPanel />;
   if (page === "Automatisierung" && (rules.isLoading || categories.isLoading || suppliers.isLoading || members.isLoading || tags.isLoading || integrations.isLoading || orders.isLoading || chains.isLoading)) return <LoadingAutomation />;
   if (page === "Automatisierung" && (rules.error || categories.error || suppliers.error || members.error || tags.error || integrations.error || orders.error || chains.error)) return <AutomationError onRetry={() => { rules.refetch(); categories.refetch(); suppliers.refetch(); members.refetch(); tags.refetch(); integrations.refetch(); orders.refetch(); chains.refetch(); }} />;
-  if (page === "Automatisierung") return <AutomationWorkspace categories={categories.data ?? []} suppliers={suppliers.data ?? []} members={members.data ?? []} tags={tags.data ?? []} integrations={integrations.data ?? []} deliveryChains={chains.data ?? []} orders={orders.data ?? []} rules={rules.data ?? []} draft={ruleDraft} onNew={newRule} onChange={setRuleDraft} onSave={saveRule} onCancel={() => setRuleDraft(null)} onEdit={editRule} onToggle={(id, active) => updateRule.mutate({ id, status: active ? "aktiv" : "pausiert" })} onAutomationBuild={(request) => createRuleFromBuilder.mutate(request)} isAutomationBuilding={createRuleFromBuilder.isPending} onDelete={async (id) => { if (await confirmAction("Diese Automatisierungsregel wirklich löschen?")) deleteRule.mutate({ id }); }} />;
+  if (page === "Automatisierung") return <AutomationWorkspace categories={categories.data ?? []} suppliers={suppliers.data ?? []} members={members.data ?? []} tags={tags.data ?? []} integrations={integrations.data ?? []} deliveryChains={chains.data ?? []} orders={orders.data ?? []} rules={rules.data ?? []} draft={ruleDraft} onNew={newRule} onChange={setRuleDraft} onSave={saveRule} onCancel={() => setRuleDraft(null)} onEdit={editRule} onToggle={(id, active) => updateRule.mutate({ id, status: active ? "aktiv" : "pausiert" })} ruleChecks={ruleChecks.data ?? {}} onAutomationBuild={(request) => createRuleFromBuilder.mutateAsync(request).then(() => true, () => false)} isAutomationBuilding={createRuleFromBuilder.isPending} onDelete={async (id) => { if (await confirmAction("Diese Automatisierungsregel wirklich löschen?")) deleteRule.mutate({ id }); }} />;
 
   return <>
     <header className="page-intro compact"><div><span className="eyebrow">ROUTING ENGINE</span><h1>Lieferketten</h1><p>Feste Verteilung: je Kategorie die Kunden in fester Reihenfolge – es wird nicht abgewechselt.</p></div><Button className="flux-button" onClick={() => newChain()}><Plus /> Neue Kette</Button></header>

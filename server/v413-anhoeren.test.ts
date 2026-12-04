@@ -71,7 +71,7 @@ describe("Version 413 – erst ganz anhören, dann entscheiden", () => {
 
   it("Vorschau rechnet genauso – Entscheidung, Prüffragen und „ganz gehört“", () => {
     const demo = read("../client/src/demo/" + "back" + "end.ts");
-    expect(demo).toContain(`if (row.recordingUrl && !demoMayDecideUnheard() && !demoHeard(row.id, effectiveUser().id)) fail("${DECIDE}");`);
+    expect(demo).toContain(`if (row.recordingUrl && !planRun && !demoMayDecideUnheard() && !demoHeard(row.id, effectiveUser().id)) fail("${DECIDE}");`); // v441: nicht bei der geplanten Freigabe (die wurde nach dem Anhören geplant)
     expect(demo).toContain(`if (record.recordingUrl && !demoMayDecideUnheard() && !demoHeard(record.id, effectiveUser().id)) fail("${ANSWER}");`);
     expect(demo).toContain("const ranges = mergeRanges(readRanges(row.ranges), duration); return { ranges, duration, heard: isHeard(ranges, duration) };");
     expect(demo).not.toContain("Math.max(percent, 80)");

@@ -353,7 +353,18 @@ async function deliverLeadCore(db: Db, input: DeliverLeadInput): Promise<Deliver
 
   const excluded = new Set(input.excludeChainIds ?? []);
   // Bestellungen ohne eigene Lieferkette bekommen bei Bedarf eine Standard-Kette (ein Stop = Käufer der Bestellung)
-  if (preferOrderId) { const forOrder = await db.select({ id: deliveryChains.id }).from(deliveryChains).where(and(eq(deliveryChains.tenantId, tenantId), eq(deliveryChains.orderId, preferOrderId), eq(deliveryChains.categoryId, lead.categoryId))); if (!forOrder.length) await ensureOrderChains(db, tenantId, preferOrderId); }
+  if (preferOrderId) {
+    const forOrder = await db.select({ id: deliveryChains.id }).from(deliveryChains).where(and(eq(deliveryChains.tenantId, tenantId), eq(deliveryChains.orderId, preferOrderId), eq(deliveryChains.categoryId, lead.categoryId))); if (!forOrder.length) await ensureOrderChains(db, tenantId, preferOrderId);
+    // v441: Nimmt die zugeordnete Auslieferung (Regel „Auslieferung zuordnen“ oder von Hand) Leads dieser Kategorie gar nicht, geht der Lead nicht
+    // stillschweigend an eine andere Auslieferung (bis v440: an irgendeine passende – die Regel „griff nicht“), sondern bleibt mit klarem Grund stehen.
+    if (!forOrder.length && !input.passedOn) {
+      const assigned = (await db.select({ order: orders, config: orderOperationalConfigs }).from(orders).leftJoin(orderOperationalConfigs, eq(orderOperationalConfigs.orderId, orders.id)).where(and(eq(orders.tenantId, tenantId), eq(orders.id, preferOrderId))).limit(1))[0];
+      if (assigned && ["offen", "aktiv"].includes(assigned.order.status) && !orderCategoryIds(assigned.order, assigned.config ?? null).includes(lead.categoryId)) {
+        const categoryName = (await db.select({ name: leadCategories.name }).from(leadCategories).where(eq(leadCategories.id, lead.categoryId)).limit(1))[0]?.name ?? "dieses Leads";
+        throw new Error(`Die zugeordnete Auslieferung ${assigned.order.orderNumber} nimmt keine Leads der Kategorie „${categoryName}“ – bitte in der Auslieferung die Kategorie ergänzen oder die Zuordnung (Regel) ändern.`);
+      }
+    }
+  }
   else if (!preferChainId) {
     // Offene Bestellungen, zu denen die Kategorie des Leads gehört (Hauptkategorie ODER eine der weiteren – bis v375 zählte hier nur die Hauptkategorie,
     // ein Lead der zweiten Kategorie fand dann keine Kette): Fehlt für diese Kategorie die Kette, wird sie aus der Bestellung angelegt.

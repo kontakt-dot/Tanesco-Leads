@@ -1026,7 +1026,8 @@ describe("Gespräche – der Dialer schickt den ganzen Kontakt mit", () => {
     const facts = Object.fromEntries(Array.from(panel.querySelectorAll(".gq-dialer-facts > div")).map((node) => [node.querySelector("dt")!.textContent, node.querySelector("dd")!.textContent]));
     expect(facts).toMatchObject({ "Leadsparte": "PV", "Straße": "Hauptstraße 12", "Kontakt-Nummer im Dialer": "C-88412", "Mitarbeiter": "12" }); expect(facts.Name).toBeTruthy(); expect(facts["PLZ und Ort"]).toBeTruthy();
     expect(Object.keys(facts)[0]).toBe("Leadsparte"); // die Leadsparte laut Dialer steht vorn
-    expect(panel.querySelector(".gq-dialer-note")?.textContent).toContain("Preis ist das Thema");
+    // seit v441 steht die Notiz („Memo des Agenten“) direkt über Freigeben / Zur Prüfung / Zurückweisen – nicht mehr doppelt im Dialer-Block
+    expect(panel.querySelector(".gq-dialer-note")).toBeNull(); expect(root.querySelector(".gq-decide .gq-memo")?.textContent).toContain("Preis ist das Thema");
     const stageFacts = Object.fromEntries(Array.from(root.querySelectorAll(".gq-call-facts > div")).map((node) => [node.querySelector("dt")!.textContent, node.querySelector("dd")!.textContent]));
     expect(stageFacts["Ergebnis im Dialer"]).toBe("Angebot gewünscht");
     // Agent und Leadsparte hat der Dialer genannt: der Agent gilt (ohne Nachprüfung aus dem Gespräch), die Leadsparte bestimmt die Kategorie

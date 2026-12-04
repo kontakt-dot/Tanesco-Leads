@@ -1260,3 +1260,34 @@ html.dark .tr-party.is-gold,html.dark .tr-party.is-legende{--trp-tier-ink:#ffe08
 .cq-builtin-label{flex:1 1 220px;min-width:0;font-size:13.5px;font-weight:650;color:var(--gl-ink,inherit)}
 .cq-builtin-tag{flex:none;font-size:12px;font-weight:600;color:var(--gl-dim,inherit)}
 .cq-builtin-hint{margin:6px 0 0;font-size:12.5px;line-height:1.45;color:var(--gl-dim,inherit)}
+
+/* ─────────────────────────── v441: Memo des Agenten über der Entscheidung, Zeitpunkt, „Freigabe planen“ ───────────────────────────
+   Die Memo aus dem Dialer steht direkt über Freigeben / Zur Prüfung / Zurückweisen (Leiste links in der Akzentfarbe des Schemas, ohne Hintergrund).
+   Darunter: wann entschieden wurde, und die geplante Freigabe mit Restzeit. In der Liste: „geplant · Mo 08:00“. */
+.gq-memo{display:flex;gap:10px;margin:0 0 12px;padding:11px 14px;border:1px solid var(--gl-line);border-left:3px solid var(--gl-accent);border-radius:12px;background:var(--gl-softer)}
+.gq-memo>svg{flex:none;width:17px;height:17px;margin-top:2px;color:var(--gl-accent)}
+.gq-memo b{display:block;margin-bottom:2px;font-size:11.5px;font-weight:700;color:var(--gl-dim)}
+.gq-memo p{margin:0;font-size:14px;line-height:1.5;color:var(--gl-ink);white-space:pre-line}
+.gq-decided-at{margin:10px 0 0;font-size:12.5px;color:var(--gl-dim)}
+.gq-decided-at b{font-weight:700;color:var(--gl-ink)}
+.gq-plan{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:10px 0 0}
+.gq-plan-open{display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 12px;border:1px dashed var(--gl-edge);border-radius:9px;background:none;color:var(--gl-ink);font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.gq-plan-open svg,.gq-plan.is-set>svg{width:16px;height:16px;color:var(--gl-accent)}
+.gq-plan-open:hover:not(:disabled){border-color:var(--gl-accent)}
+.gq-plan-open:disabled{opacity:.5;cursor:not-allowed}
+.gq-plan-form{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 10px;width:100%}
+.gq-plan-form label{display:grid;gap:4px;font-size:11.5px;font-weight:600;color:var(--gl-dim)}
+.gq-plan-form input{height:34px;padding:0 10px;border:1px solid var(--gl-edge);border-radius:9px;background:var(--gl-softer);color:var(--gl-ink);font:inherit;font-size:13px;color-scheme:dark}
+html:not(.dark) .gq-plan-form input{color-scheme:light}
+.gq-plan-form small{flex-basis:100%;font-size:12px;line-height:1.45;color:var(--gl-dim)}
+.gq-plan-form small.is-problem{color:#fcd34d}
+html:not(.dark) .gq-plan-form small.is-problem{color:#b42318}
+.gq-plan.is-set{flex-wrap:nowrap;align-items:flex-start;padding:10px 14px;border:1px solid var(--gl-line);border-left:3px solid var(--gl-accent);border-radius:12px}
+.gq-plan.is-set>svg{flex:none;margin-top:2px}
+.gq-plan.is-set p{flex:1;margin:0;font-size:13px;line-height:1.5;color:var(--gl-ink)}
+.gq-plan-left{color:var(--gl-dim);font-variant-numeric:tabular-nums}
+.gq-plan.is-set .gq-link{flex:none;white-space:nowrap}
+.gq-plan-error{margin:10px 0 0;font-size:12.5px;line-height:1.45;color:#fcd34d}
+html:not(.dark) .gq-plan-error{color:#b42318}
+.gq-planned{display:inline-flex;align-items:center;gap:4px;margin-left:6px;padding:1px 8px;border:1px solid color-mix(in srgb,var(--gl-accent) 55%,transparent);border-radius:999px;font-size:11px;font-weight:600;color:var(--gl-accent);white-space:nowrap;vertical-align:middle}
+.gq-planned svg{width:12px;height:12px}

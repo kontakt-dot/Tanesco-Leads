@@ -995,6 +995,13 @@
       "when": 1798500000000,
       "tag": "0141_rolle_agent",
       "breakpoints": true
+    },
+    {
+      "idx": 142,
+      "version": "5",
+      "when": 1798600000000,
+      "tag": "0142_freigabe_geplant",
+      "breakpoints": true
     }
   ]
 }
