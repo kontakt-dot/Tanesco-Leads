@@ -30,8 +30,10 @@ type Lead = { id: number; publicId: string; firstName: string | null; lastName: 
 const salesLeads = () => (getStore().tables.leads as unknown as Lead[]).filter((lead) => (lead.kind ?? "verkauf") === "verkauf");
 
 describe("Version 347", () => {
-  beforeEach(() => { cleanup(); resetStore(); try { localStorage.removeItem("tanesco-lead-hidden-columns"); localStorage.removeItem("tanesco-lead-saved-views"); } catch { /* egal */ } });
-  afterEach(() => { cleanup(); vi.restoreAllMocks(); resetStore(); });
+  // v439: feste Uhrzeit (die Uhr läuft weiter). Die Kacheln zählen Kalendertage in Berlin, der Filter nach dem Klick den Tag des Browsers –
+  // der Test läuft in UTC. Lag ein Lead der Vorschau zwischen 0 und 1 Uhr deutscher Zeit (je nach Uhrzeit des Testlaufs), zählten beide verschieden.
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true }); vi.setSystemTime(new Date("2026-12-04T10:30:00Z")); cleanup(); resetStore(); try { localStorage.removeItem("tanesco-lead-hidden-columns"); localStorage.removeItem("tanesco-lead-saved-views"); } catch { /* egal */ } });
+  afterEach(() => { cleanup(); vi.restoreAllMocks(); resetStore(); vi.useRealTimers(); });
 
   it("Leads-Tabelle: vollständig – auch nach „Zurück“ von einem Lead; rechts Preis, Ansicht und Lead-Log; Zahlen an jedem Reiter", async () => {
     const root = await open("page=Leads", 2000);
