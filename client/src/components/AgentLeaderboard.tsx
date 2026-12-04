@@ -248,7 +248,7 @@ export default function AgentLeaderboard({ onShowCalls, readOnly = false, me = n
 
       {data.awards.length > 0 && <Awards awards={data.awards} pictureOf={pictureOf} />}
 
-      <div className="bl-list">
+      <div className={readOnly ? "bl-list is-readonly" : "bl-list"}>{/* v439: Agent – Platz für „Meine Gespräche“ in der eigenen Zeile */}
         <div className="bl-list-head">
           <h3>Rangliste</h3><span className="bl-list-count">{ranked.length === 1 ? "1 Agent" : `${ranked.length} Agenten`}</span>
           <label className="bl-search"><Search aria-hidden="true" /><input type="search" aria-label="Agent suchen" placeholder="Agent suchen" value={query} onChange={(event) => setQuery(event.target.value)} />{query && <button type="button" aria-label="Suche leeren" onClick={() => setQuery("")}><X aria-hidden="true" /></button>}</label>
