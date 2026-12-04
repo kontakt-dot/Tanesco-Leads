@@ -45,7 +45,7 @@ describe("Version 437 – Willkommensmail je Rolle", () => {
 
   it("Standardtexte: Team im Du, Kunden unverändert im Sie; Zurücksetzen findet den Text derselben Zielgruppe", () => {
     const team = DEFAULT_TEMPLATES.filter((template) => template.audience);
-    expect(team.map((template) => `${template.kind}/${template.audience}`)).toEqual(["willkommen/vertrieb", "willkommen/admin", "willkommen/qualitaet", "erinnerung_1/team", "erinnerung_2/team"]);
+    expect(team.map((template) => `${template.kind}/${template.audience}`)).toEqual(["willkommen/vertrieb", "willkommen/admin", "willkommen/qualitaet", "willkommen/agent", "erinnerung_1/team", "erinnerung_2/team"]); // v438: Agenten
     for (const template of team) { expect(template.bodyHtml).toMatch(/\b(dein|du|dich|dir)\b/i); expect(template.bodyHtml).not.toMatch(/\b(Ihr|Ihnen|Sie)\b/); }
     const customers = DEFAULT_TEMPLATES.filter((template) => !template.audience);
     expect(customers.map((template) => template.subject)).toEqual(["Willkommen bei {{firma_plattform}}, {{vorname}}!", "Ihr Zugang zu {{firma_plattform}} wartet auf Sie", "Kurze Erinnerung: Anmeldung bei {{firma_plattform}}"]);

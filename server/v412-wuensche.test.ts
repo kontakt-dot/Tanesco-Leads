@@ -38,7 +38,7 @@ describe("Version 412 – Wünsche vom 01.12.", () => {
   });
 
   it("Team-Texte und Hilfe nennen die Qualitätskontrolle", () => {
-    expect(read("../client/src/components/MemberDirectory.tsx")).toContain("Owner, Admins, Vertriebler und Qualitätskontrolle – wer bei dir mitarbeitet und Zugang zur Plattform hat.");
+    expect(read("../client/src/components/MemberDirectory.tsx")).toContain("Owner, Admins, Vertriebler, Qualitätskontrolle und Agenten – wer bei dir mitarbeitet und Zugang zur Plattform hat."); // v438: Agenten
     expect(helpAnswer("Wo lege ich ein Teammitglied an?")).toContain("Unter „Team“ stehen Owner, Admins und Vertriebler (seit Version 411 auch die Qualitätskontrolle");
   });
 });

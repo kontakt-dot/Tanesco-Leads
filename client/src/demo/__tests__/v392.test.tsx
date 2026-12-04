@@ -64,7 +64,7 @@ describe("Version 392", () => {
     await click(Array.from(root.querySelectorAll<HTMLButtonElement>(".page-intro button")).find((node) => node.textContent?.includes("Neues Teammitglied")), 400);
     form = document.querySelector<HTMLElement>(".bn-welcome")!.closest("form")!;
     expect(form.querySelector<HTMLInputElement>(".bn-welcome input")!.checked).toBe(false);
-    expect(Array.from(form.querySelectorAll("select")[0].options).map((option) => option.value)).toEqual(["vertriebler", "qualitaet", "admin"]); // seit v411 auch „Qualitätskontrolle“
+    expect(Array.from(form.querySelectorAll("select")[0].options).map((option) => option.value)).toEqual(["vertriebler", "qualitaet", "agent", "admin"]); // seit v411 auch „Qualitätskontrolle“, seit v438 „Agent“
   }, 40_000);
 
   it("roter Kopf in jedem Menü – seit v394 auch in der Automatisierung", async () => {

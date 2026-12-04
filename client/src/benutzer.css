@@ -9,6 +9,7 @@
   --bn-owner-ink:#fcd34d;--bn-owner-bg:rgba(252,211,77,.12);--bn-admin-ink:#c7d2fe;--bn-admin-bg:rgba(199,210,254,.1);
   --bn-sales-ink:#7dd3fc;--bn-sales-bg:rgba(125,211,252,.1);--bn-customer-ink:#ff8a8c;--bn-customer-bg:rgba(255,100,103,.12);--bn-supplier-ink:#6ee7b7;--bn-supplier-bg:rgba(110,231,183,.1);
   --bn-quality-ink:#c4b5fd;--bn-quality-bg:rgba(196,181,253,.12);
+  --bn-agent-ink:#5eead4;--bn-agent-bg:rgba(94,234,212,.1); /* v438: Agent */
   display:grid;grid-template-columns:minmax(0,1fr);gap:18px
 }
 html:not(.dark) .bn-page{
@@ -20,7 +21,8 @@ html:not(.dark) .bn-page{
   --bn-mono-glow:0 10px 22px -12px rgba(220,38,38,.55);
   --bn-owner-ink:#b54708;--bn-owner-bg:#fffaeb;--bn-admin-ink:#344054;--bn-admin-bg:#f2f4f7;
   --bn-sales-ink:#026aa2;--bn-sales-bg:#f0f9ff;--bn-customer-ink:#bc001d;--bn-customer-bg:#fff1f2;--bn-supplier-ink:#067647;--bn-supplier-bg:#ecfdf3;
-  --bn-quality-ink:#3538cd;--bn-quality-bg:#eef4ff
+  --bn-quality-ink:#3538cd;--bn-quality-bg:#eef4ff;
+  --bn-agent-ink:#0f766e;--bn-agent-bg:#f0fdfa /* v438: Agent */
 }
 
 /* Steuerleiste: wer – Status – Suche */
@@ -99,6 +101,7 @@ html:not(.dark) .bn-page{
 .bn-role.is-customer{color:var(--bn-customer-ink);background:var(--bn-customer-bg)}
 .bn-role.is-supplier{color:var(--bn-supplier-ink);background:var(--bn-supplier-bg)}
 .bn-role.is-quality{color:var(--bn-quality-ink);background:var(--bn-quality-bg)} /* v411: Qualitätskontrolle */
+.bn-role.is-agent{color:var(--bn-agent-ink);background:var(--bn-agent-bg)} /* v438: Agent */
 .bn-row-seen,.bn-row-since{font-size:12.5px;color:var(--bn-dim);white-space:nowrap}
 .bn-row-since{color:var(--bn-faint)}
 

@@ -39,6 +39,9 @@ import { CHOICE_DONE, CHOICE_LABEL, heldByTraining, shownDecision } from "../../
  */
 const QualityMode = createContext(false);
 const useQualityMode = () => useContext(QualityMode);
+/** v438: Ansicht eines Agenten – nur seine eigenen Gespräche, nur ansehen und anhören (gilt zusätzlich zur schlanken Ansicht der Qualitätskontrolle) */
+const AgentMode = createContext(false);
+const useAgentMode = () => useContext(AgentMode);
 
 type Settings = inferRouterOutputs<AppRouter>["leadops"]["getCallQaSettings"];
 type CallRow = inferRouterOutputs<AppRouter>["leadops"]["listCalls"][number];
@@ -74,10 +77,10 @@ function Expandable({ text, quote = false, className = "" }: { text: string; quo
   return <span className={`cq-expand ${className} ${long && !open ? "is-clamped" : ""}`}><span className="cq-expand-text">{quote ? `„${text}“` : text}</span>{long && <button type="button" className="cq-expand-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "weniger anzeigen" : "alles anzeigen"}</button>}</span>;
 }
 
-export default function CallQaWorkspace({ quality = false }: { /** v411: Ansicht der Qualitätskontrolle */ quality?: boolean } = {}) {
+export default function CallQaWorkspace({ quality = false, agent: agentView = false }: { /** v411: Ansicht der Qualitätskontrolle */ quality?: boolean; /** v438: Ansicht eines Agenten – nur eigene Gespräche */ agent?: boolean } = {}) {
   const params = new URLSearchParams(window.location.search);
   type CqView = "liste" | "agenten" | "einstellungen";
-  const readUrl = () => { const current = new URLSearchParams(window.location.search); return { view: (quality ? "liste" : current.get("view") === "Einstellungen" ? "einstellungen" : current.get("view") === "Agenten" ? "agenten" : "liste") as CqView, callId: Number(current.get("callId")) || null }; };
+  const readUrl = () => { const current = new URLSearchParams(window.location.search); return { view: (quality || agentView ? "liste" : current.get("view") === "Einstellungen" ? "einstellungen" : current.get("view") === "Agenten" ? "agenten" : "liste") as CqView, callId: Number(current.get("callId")) || null }; };
   const [view, setViewState] = useState<CqView>(() => readUrl().view);
   const [selected, setSelectedState] = useState<number | null>(() => readUrl().callId);
   // Jeder Schritt innerhalb von „Gespräche“ (Reiter, Gespräch öffnen) bekommt einen eigenen Verlaufseintrag – „Zurück“ bleibt so in Gespräche statt auf die vorherige Seite zu springen.
@@ -97,10 +100,10 @@ export default function CallQaWorkspace({ quality = false }: { /** v411: Ansicht
   const [searchTerm, setSearchTerm] = useState<string>(() => (params.get("search") ?? "").trim()); const [searchKey, setSearchKey] = useState(0);
   const statsInput = { ...callRangeInput(range), campaign: campaign || null, agentName: agent || null, categoryIds: categoryIds.length ? categoryIds : null, search: searchTerm || null };
   const stats = trpc.leadops.callStatistics.useQuery(statsInput, { retry: false, placeholderData: (previous) => previous, refetchInterval: 30_000 });
-  return <QualityMode.Provider value={quality}>
-    <header className="page-intro compact"><div><span className="eyebrow">CALLCENTER</span><h1>Gespräche</h1><p>{quality ? "Hör dir jedes Gespräch ganz an – dann beantwortest du die Prüffragen und entscheidest: freigeben, zur Prüfung oder zurückweisen. Was du freigibst, steht danach unter „Leads“." : "Jedes Telefonat aus dem Dialer wird mitgeschnitten, in Text umgewandelt und von der KI bewertet. Was passt, wird als Lead freigegeben und steht unter „Leads“."}</p></div>{!quality && <div className="people-header-actions"><Button variant={view === "liste" ? "default" : "outline"} className={view === "liste" ? "flux-button" : ""} onClick={() => go("liste", null)}>Gespräche</Button><Button variant={view === "agenten" ? "default" : "outline"} className={view === "agenten" ? "flux-button" : ""} onClick={() => go("agenten", null)}><Users className="h-4 w-4" /> Agenten</Button><Button variant={view === "einstellungen" ? "default" : "outline"} className={view === "einstellungen" ? "flux-button" : ""} onClick={() => go("einstellungen", null)}>Dialer & Bewertung</Button></div>}</header>
-    {view === "einstellungen" ? <CallQaSettings onOpenCall={(id) => go("liste", id)} /> : view === "agenten" ? <AgentLeaderboard onShowCalls={(name, filter) => { setAgent(name); setCampaign(filter.campaign ?? ""); setBar(callBarOfRange(filter.range)); setDecision(""); setCategoryIds(filter.categoryIds ?? []); go("liste", null); }} /> : selected ? <CallDetail key={selected} callId={selected} onBack={() => setSelected(null)} onOpenCall={(id) => go("liste", id)} /> : <><TrainingCard onOpen={(id) => go("liste", id)} /><CallList onOpen={(id) => go("liste", id)} agent={agent} onAgent={setAgent} campaign={campaign} onCampaign={setCampaign} range={range} bar={bar} onBar={setBar} categories={categories.data ?? []} categoryIds={categoryIds} onCategories={setCategoryIds} decision={decision} onDecision={setDecision} overview={stats.data ?? null} searchTerm={searchTerm} onSearchTerm={setSearchTerm} searchKey={searchKey} onClearSearch={() => { setSearchTerm(""); setSearchKey((key) => key + 1); }} /></>}
-  </QualityMode.Provider>;
+  return <QualityMode.Provider value={quality || agentView}><AgentMode.Provider value={agentView}>
+    <header className="page-intro compact"><div><span className="eyebrow">CALLCENTER</span><h1>{agentView ? "Meine Gespräche" : "Gespräche"}</h1><p>{agentView ? "Hier stehen deine eigenen Gespräche. Hör sie dir an und sieh, wie sie bewertet wurden – mit den Prüffragen, den Kriterien und dem Grund." : quality ? "Hör dir jedes Gespräch ganz an – dann beantwortest du die Prüffragen und entscheidest: freigeben, zur Prüfung oder zurückweisen. Was du freigibst, steht danach unter „Leads“." : "Jedes Telefonat aus dem Dialer wird mitgeschnitten, in Text umgewandelt und von der KI bewertet. Was passt, wird als Lead freigegeben und steht unter „Leads“."}</p></div>{!quality && <div className="people-header-actions"><Button variant={view === "liste" ? "default" : "outline"} className={view === "liste" ? "flux-button" : ""} onClick={() => go("liste", null)}>Gespräche</Button><Button variant={view === "agenten" ? "default" : "outline"} className={view === "agenten" ? "flux-button" : ""} onClick={() => go("agenten", null)}><Users className="h-4 w-4" /> Agenten</Button><Button variant={view === "einstellungen" ? "default" : "outline"} className={view === "einstellungen" ? "flux-button" : ""} onClick={() => go("einstellungen", null)}>Dialer & Bewertung</Button></div>}</header>
+    {view === "einstellungen" ? <CallQaSettings onOpenCall={(id) => go("liste", id)} /> : view === "agenten" ? <AgentLeaderboard onShowCalls={(name, filter) => { setAgent(name); setCampaign(filter.campaign ?? ""); setBar(callBarOfRange(filter.range)); setDecision(""); setCategoryIds(filter.categoryIds ?? []); go("liste", null); }} /> : selected ? <CallDetail key={selected} callId={selected} onBack={() => setSelected(null)} onOpenCall={(id) => go("liste", id)} /> : <>{!agentView && <TrainingCard onOpen={(id) => go("liste", id)} />}<CallList onOpen={(id) => go("liste", id)} agent={agent} onAgent={setAgent} campaign={campaign} onCampaign={setCampaign} range={range} bar={bar} onBar={setBar} categories={categories.data ?? []} categoryIds={categoryIds} onCategories={setCategoryIds} decision={decision} onDecision={setDecision} overview={stats.data ?? null} searchTerm={searchTerm} onSearchTerm={setSearchTerm} searchKey={searchKey} onClearSearch={() => { setSearchTerm(""); setSearchKey((key) => key + 1); }} /></>}
+  </AgentMode.Provider></QualityMode.Provider>;
 }
 
 type Overview = inferRouterOutputs<AppRouter>["leadops"]["callStatistics"];
@@ -178,7 +181,7 @@ function CallSearchBox({ initial, onTerm }: { initial: string; onTerm: (term: st
   return <div className="gq-search"><Search aria-hidden="true" /><input id="gq-search" type="search" autoComplete="off" value={text} onChange={(event) => setText(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape" && text) { event.stopPropagation(); clear(); } if (event.key === "Enter") { sent.current = text.trim(); onTerm(text.trim()); } }} placeholder="Name, Rufnummer, Agent, Kampagne oder ein Wort aus dem Gespräch …" aria-label="Gespräche durchsuchen" />{text && <button type="button" className="gq-search-clear" aria-label="Suche leeren" title="Suche leeren" onClick={clear}><X aria-hidden="true" /></button>}</div>;
 }
 function CallList({ onOpen, agent, onAgent, campaign, onCampaign, range, bar, onBar, categories, categoryIds, onCategories, decision, onDecision, overview, searchTerm, onSearchTerm, searchKey, onClearSearch }: { onOpen: (id: number) => void; agent: string; onAgent: (name: string) => void; campaign: string; onCampaign: (name: string) => void; range: CallRange; bar: CallBar; onBar: (bar: CallBar) => void; categories: Array<{ id: number; name: string; shortcode?: string | null; color?: string | null; emoji?: string | null }>; categoryIds: number[]; onCategories: (ids: number[]) => void; decision: DecisionFilter; onDecision: (decision: DecisionFilter) => void; overview: Overview | null; searchTerm: string; onSearchTerm: (value: string) => void; searchKey: number; onClearSearch: () => void }) {
-  const utils = trpc.useUtils(); const quality = useQualityMode();
+  const utils = trpc.useUtils(); const quality = useQualityMode(); const agentView = useAgentMode();
   const [linkText, setLinkText] = useState(""); const [linkAgent, setLinkAgent] = useState(""); const [linkCampaign, setLinkCampaign] = useState("");
   const fileInput = useRef<HTMLInputElement>(null); const [uploading, setUploading] = useState<{ done: number; total: number } | null>(null); const [dropOver, setDropOver] = useState(false);
   const importFile = trpc.leadops.importRecordingFile.useMutation();
@@ -249,14 +252,14 @@ function CallList({ onOpen, agent, onAgent, campaign, onCampaign, range, bar, on
           <div className="dashboard-segments"><button type="button" className={campaign ? "" : "active"} onClick={() => onCampaign("")}>Alle</button>{(campaigns.data ?? []).map((item) => <button key={item.name} type="button" className={campaign === item.name ? "active" : ""} onClick={() => onCampaign(item.name)}>{item.name}</button>)}</div>
         </div>
         <div className="gq-agent-row">
-          <div className="gq-agents" role="group" aria-label="Nach Agent filtern">
+          {!agentView && <div className="gq-agents" role="group" aria-label="Nach Agent filtern">
             <span className="gq-label">Agent</span>
             <AgentPicker agents={agentChips} value={agent} onChange={onAgent} pictureOf={pictureOf} />
-          </div>
+          </div>}
           {!quality && <div className="gq-tools"><CallAiChip /><button type="button" className="cq-tool" title={`Kampagne einstellen: Kriterien, Prüffragen, Auswertung${campaign ? ` für „${campaign}“` : ""}`} onClick={() => setShowSettings(true)}><Settings2 aria-hidden="true" /><span>Einstellen</span></button><button type="button" className="cq-tool" title="Aufnahmen testen – Datei hochladen oder Links einfügen" onClick={() => setShowImport(true)}><Upload aria-hidden="true" /><span>Aufnahmen testen</span></button></div>}
         </div>
       </div>
-      <CallRecheckNotice active={rechecked} onShow={setRechecked} />
+      {!agentView && <CallRecheckNotice active={rechecked} onShow={setRechecked} />}
       {rechecked && <div className="gq-result-line"><span>Die Liste zeigt nur Gespräche, deren Entscheidung die Nachprüfung geändert hat – {rows.length === 1 ? "1 Gespräch" : `${rows.length} Gespräche`}.</span><button type="button" className="gq-link" onClick={() => setRechecked(false)}>Alle zeigen</button></div>}
       {decision && <div className="gq-result-line"><span>Die Liste zeigt nur Gespräche mit dem Ergebnis „{DECISION_LABEL[decision]}“ – {rows.length === 1 ? "1 Gespräch" : `${rows.length} Gespräche`}.</span><button type="button" className="gq-link" onClick={() => onDecision("")}>Alle zeigen</button></div>}
       {selected.size > 0 && <div className="cq-bulk gq-bulk"><b>{selected.size} ausgewählt</b><Button size="sm" variant="outline" className="cq-bulk-reevaluate" disabled={reevaluateMany.isPending} title="Die ausgewählten Gespräche nach den aktuellen Regeln der Kampagne neu bewerten" onClick={() => reevaluateMany.mutate({ callIds: Array.from(selected) })}>{reevaluateMany.isPending ? "Starte …" : "Neu bewerten"}</Button><Button size="sm" variant="outline" className="gq-danger" disabled={removeMany.isPending} onClick={async () => { if (!(await confirmAction(`${selected.size} ${selected.size === 1 ? "Gespräch" : "Gespräche"} samt Transkript, Bewertung und hochgeladenen Aufnahmen endgültig löschen? Kontakte/Leads bleiben erhalten.`, { confirmLabel: "Löschen", danger: true }))) return; removeMany.mutate({ callIds: Array.from(selected) }); }}>{removeMany.isPending ? "Lösche …" : "Ausgewählte löschen"}</Button><button type="button" className="gq-link" onClick={() => setSelected(new Set())}>Auswahl aufheben</button></div>}
@@ -564,14 +567,14 @@ function CampaignPanel({ campaigns, campaign, onSelect, onChanged, onDirty }: { 
 }
 
 function CallDetail({ callId, onBack, onOpenCall }: { callId: number; onBack: () => void; /** v410: zum nächsten Gespräch der Einarbeitung */ onOpenCall: (callId: number) => void }) {
-  const utils = trpc.useUtils(); const quality = useQualityMode();
+  const utils = trpc.useUtils(); const quality = useQualityMode(); const agentView = useAgentMode();
   const listened = trpc.leadops.markCallListened.useMutation({ onSuccess: () => utils.leadops.activityFeed.invalidate() }); // Glocke: „Gespräch abgehört“ – einmal je Aufruf der Seite
   const listenedOnce = useRef(false);
   const setAnswer = trpc.leadops.setCallQualificationAnswer.useMutation({ onSuccess: (result) => { utils.leadops.getCall.invalidate({ callId }); utils.leadops.listCalls.invalidate(); utils.leadops.callQaCampaignSummary.invalidate(); if (result.reason) toast.success(result.training && result.aiDecision ? `Vorschlag der KI: ${CHOICE_LABEL[result.aiDecision]} – ${result.reason}` : `Entscheidung: ${decisionLabel[result.decision] ?? result.decision} – ${result.reason}`); }, onError: (error) => toast.error(error.message) });
   const call = trpc.leadops.getCall.useQuery({ callId }, { retry: false });
   // Einarbeitung (v410): wie weit angehört (gemeldet wird von selbst), das nächste wartende Gespräch, die Erfolgsmeldung
   const training = Boolean(call.data?.training);
-  const listen = useListenTracker(callId, call.data?.listen, training);
+  const listen = useListenTracker(callId, call.data?.listen, training, !agentView); // v438: Agenten hören nur nach – nichts wird gemeldet
   const trainingNext = trpc.leadops.callTraining.useQuery({ exclude: callId }, { retry: false, enabled: training });
   const [note, setNote] = useState(""); const [linkId, setLinkId] = useState("");
   const remove = trpc.leadops.deleteCall.useMutation({ onSuccess: () => { toast.success("Gespräch gelöscht."); utils.leadops.listCalls.invalidate(); utils.leadops.callStatistics.invalidate(); onBack(); }, onError: (error) => toast.error(error.message) });
@@ -588,14 +591,14 @@ function CallDetail({ callId, onBack, onOpenCall }: { callId: number; onBack: ()
   // Zeitmarken fehlen noch (älteres Gespräch): einmal je Aufruf der Seite von selbst nachholen
   const timeline = trpc.leadops.fetchCallTimeline.useMutation({ onSuccess: () => utils.leadops.getCall.invalidate({ callId }), onError: (error) => toast.error(error.message) });
   const timelineAsked = useRef(false); const timelineMissing = call.data?.timelineState === "fehlt"; const fetchTimeline = timeline.mutate;
-  useEffect(() => { if (timelineMissing && !timelineAsked.current) { timelineAsked.current = true; fetchTimeline({ callId }); } }, [timelineMissing, callId, fetchTimeline]);
+  useEffect(() => { if (timelineMissing && !timelineAsked.current && !agentView) { timelineAsked.current = true; fetchTimeline({ callId }); } }, [timelineMissing, callId, fetchTimeline, agentView]);
   if (call.error) return <section className="surface-panel p-6 text-sm text-red-200">{call.error.message} <Button variant="ghost" size="sm" onClick={onBack}>Zurück</Button></section>;
   if (!call.data) return <section className="surface-panel p-6 text-sm text-slate-400">Gespräch wird geladen…</section>;
   const data = call.data;
   const shown = shownDecision(data); const mood = moodOf(shown); const started = data.startedAt ? new Date(data.startedAt) : null;
   // Anhören (v410, seit v413 immer – auch ohne Einarbeitung): Wer nicht Inhaber oder Admin ist (vor allem die Qualitätskontrolle), entscheidet erst, wenn
   // die ganze Aufnahme gelaufen ist (100 %) – Freigeben, Zur Prüfung, Zurückweisen und die Prüffragen. Ohne Aufnahme gibt es nichts anzuhören, dann ist nichts gesperrt.
-  const locked = Boolean(data.recordingUrl) && !data.mayDecideUnheard && !listen.heard;
+  const locked = !agentView && Boolean(data.recordingUrl) && !data.mayDecideUnheard && !listen.heard;
   const nextCall = training ? trainingNext.data?.next ?? null : null; const contactName = data.leadName ?? data.rawContact?.name ?? null;
   const recordingSource = (data as { recordingSource?: string | null }).recordingSource ?? null;
   // Stellen im Gespräch: je Prüffrage und Kriterium die Zeit (Sekunden); Abschnitte der Abschrift mit Zeit
@@ -604,13 +607,13 @@ function CallDetail({ callId, onBack, onOpenCall }: { callId: number; onBack: ()
   const playerMarks: PlayerMark[] = []; const usedSeconds = new Set<number>();
   for (const question of data.questions ?? []) { const at = marks[questionMark(question.key)]; if (typeof at !== "number" || usedSeconds.has(Math.round(at))) continue; usedSeconds.add(Math.round(at)); const given = data.qualificationAnswers?.[question.key]?.answer; playerMarks.push({ at, tone: answerTone(given), label: `${question.label} – ${given === "ja" ? "Ja" : given === "nein" ? "Nein" : "Unklar"}` }); }
   for (const criterion of data.criteria) { const at = marks[criterionMark(criterion.key)]; if (typeof at !== "number" || usedSeconds.has(Math.round(at))) continue; usedSeconds.add(Math.round(at)); playerMarks.push({ at, tone: criterion.score === null ? "offen" : criterion.score >= 7 ? "gruen" : criterion.score >= 4 ? "gelb" : "rot", label: criterion.label }); }
-  const timelineBusy = timeline.isPending || (timelineMissing && !timeline.isError);
+  const timelineBusy = !agentView && (timeline.isPending || (timelineMissing && !timeline.isError));
   // Woran es liegt: die entscheidenden Prüffragen (K.-o. und Pflicht), die nicht mit Ja beantwortet sind – „Nein“ zuerst
   const reasons = (data.questions ?? []).flatMap((question) => { const rule = ((question as { rule?: Rule }).rule ?? "info") as Rule; const given = data.qualificationAnswers?.[question.key]; if (rule === "info" || !given || given.answer === "ja" || /^Entfällt/i.test(given.note ?? "")) return []; return [{ key: question.key, label: question.label, answer: given.answer === "nein" ? "nein" as const : "unklar" as const }]; }).sort((a, b) => Number(a.answer === "unklar") - Number(b.answer === "unklar"));
   const dialer = data.dialer ?? null; // was der Dialer zum Kontakt mitgeschickt hat (Name, Anschrift, weitere Felder, Notiz)
   const dialerFacts: Array<[string, string]> = dialer ? ([["Leadsparte", dialer.category], ["Name", dialer.name], ["Firma", dialer.company], ["Straße", dialer.street], ["PLZ und Ort", dialer.place], ["E-Mail", dialer.email], ["Kontakt-Nummer im Dialer", dialer.contactId], ["Rückruf oder Termin", dialer.callbackAt && !Number.isNaN(new Date(dialer.callbackAt).getTime()) ? `${new Date(dialer.callbackAt).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })} Uhr` : dialer.callbackAt]] as Array<[string, string | null]>).filter((item): item is [string, string] => Boolean(item[1])) : [];
   return <div className="grid gap-4 gq-detail">
-    <div className="gq-detail-bar"><button type="button" className="gq-back" onClick={onBack}><ChevronLeft aria-hidden="true" />Alle Gespräche</button>{!quality && <Button variant="outline" size="sm" className="gq-danger" disabled={remove.isPending} onClick={async () => { if (!(await confirmAction("Dieses Gespräch samt Transkript, Bewertung und hochgeladener Aufnahme endgültig löschen? Der Kontakt/Lead bleibt erhalten.", { confirmLabel: "Löschen", danger: true }))) return; remove.mutate({ callId }); }}>Gespräch löschen</Button>}</div>
+    <div className="gq-detail-bar"><button type="button" className="gq-back" onClick={onBack}><ChevronLeft aria-hidden="true" />{agentView ? "Meine Gespräche" : "Alle Gespräche"}</button>{!quality && <Button variant="outline" size="sm" className="gq-danger" disabled={remove.isPending} onClick={async () => { if (!(await confirmAction("Dieses Gespräch samt Transkript, Bewertung und hochgeladener Aufnahme endgültig löschen? Der Kontakt/Lead bleibt erhalten.", { confirmLabel: "Löschen", danger: true }))) return; remove.mutate({ callId }); }}>Gespräch löschen</Button>}</div>
     <section className="gq-stage gq-call-stage" aria-label="Ergebnis des Gesprächs">
       <div className="gq-call-top">
         <div className="gq-call-main">
@@ -624,10 +627,10 @@ function CallDetail({ callId, onBack, onOpenCall }: { callId: number; onBack: ()
         <div className="gq-player">
           <b>Aufnahme anhören</b>
           {data.recordingUrl ? <>
-            <CallPlayer ref={player} src={data.recordingUrl} duration={data.durationSeconds || (segments.length ? segments[segments.length - 1].e : null)} marks={playerMarks} hint="Die Punkte auf dem Balken zeigen, wo die Prüffragen und Kriterien besprochen werden." onTime={onTime} onHeard={listen.tracker.onHeard} onPlay={() => { if (!listenedOnce.current) { listenedOnce.current = true; listened.mutate({ callId }); } }} />
-            {(training || !data.mayDecideUnheard) && <ListenMeter tracker={listen.tracker} locked={locked} training={training} />}
+            <CallPlayer ref={player} src={data.recordingUrl} duration={data.durationSeconds || (segments.length ? segments[segments.length - 1].e : null)} marks={playerMarks} hint="Die Punkte auf dem Balken zeigen, wo die Prüffragen und Kriterien besprochen werden." onTime={onTime} onHeard={listen.tracker.onHeard} onPlay={() => { if (!listenedOnce.current && !agentView) { listenedOnce.current = true; listened.mutate({ callId }); } }} />
+            {(training || !data.mayDecideUnheard) && !agentView && <ListenMeter tracker={listen.tracker} locked={locked} training={training} />}
             <small>{recordingSource === "vorschau" ? "Vorschau ohne Ton: Hier läuft nur die Uhr. Spulen, Tempo und die Zeiten arbeiten wie im echten Betrieb mit der Aufnahme." : recordingSource === "datei" ? "Hochgeladene Aufnahme – liegt bei uns, nur angemeldet abrufbar." : "Die Aufnahme liegt beim Dialer. Zum Anhören holen wir sie kurz zu uns – so kannst du vor- und zurückspulen."}</small>
-            {timelineBusy ? <small className="gq-player-note is-busy">Die Zeiten zu den Prüffragen werden gerade geholt …</small> : data.timelineState === "ohne" && data.timelineNote ? <small className="gq-player-note">Keine Zeiten zu diesem Gespräch: {data.timelineNote} <button type="button" className="gq-link" disabled={timeline.isPending} onClick={() => timeline.mutate({ callId, force: true })}>Noch einmal versuchen</button></small> : null}
+            {timelineBusy ? <small className="gq-player-note is-busy">Die Zeiten zu den Prüffragen werden gerade geholt …</small> : data.timelineState === "ohne" && data.timelineNote ? <small className="gq-player-note">Keine Zeiten zu diesem Gespräch: {data.timelineNote} {!agentView && <button type="button" className="gq-link" disabled={timeline.isPending} onClick={() => timeline.mutate({ callId, force: true })}>Noch einmal versuchen</button>}</small> : null}
           </> : <small>{data.status === "ohne_einwilligung" ? "Ohne dokumentierte Einwilligung gibt es keine Aufnahme." : "Zu diesem Gespräch liegt keine Aufnahme vor."}</small>}
         </div>
       </div>
@@ -646,6 +649,7 @@ function CallDetail({ callId, onBack, onOpenCall }: { callId: number; onBack: ()
         {data.redFlags.length > 0 && <p className="gq-call-flags">{data.redFlags.map((flag) => <span key={flag} className="gq-flag">⚠ {flag}</span>)}</p>}
       </div>}
     </section>
+    {agentView ? (data.reviewNote ? <section className="surface-panel operations-panel gq-panel gq-decide" aria-label="Notiz zur Entscheidung"><div className="gq-panel-head"><div><h2>Notiz zur Entscheidung</h2><p>Das hat die Qualitätskontrolle zu diesem Gespräch notiert.</p></div></div><p className="gq-decide-note">{data.reviewNote}</p></section> : null) : <>
     <section className="surface-panel operations-panel gq-panel gq-decide" aria-label="Entscheidung">
       <div className="gq-panel-head"><div><h2>Entscheidung</h2><p>{data.autoDeliver ? "Freigeben setzt den Lead auf „Freigegeben“, gibt ihn gleich an die passende Auslieferung und legt den Opt-in-Nachweis aus der Einwilligungsstelle der Abschrift an. Klappt die Übergabe gerade nicht, versucht es die Software von selbst wieder." : "Freigeben setzt den Lead auf „Freigegeben“ und legt den Opt-in-Nachweis aus der Einwilligungsstelle der Abschrift an. Weitergeleitet wird nichts – Leads werden gerade nur empfangen."} Zurückweisen markiert ihn als fehlerhaft.</p></div>
         <p className="gq-lead-line">{data.rawContact && !data.leadPublicId && <span className="gq-raw">{data.decision === "zurueckgewiesen" ? "Kein Lead" : "Noch kein Lead"}: {data.rawContact.name} liegt als Kontakt in den Rohdaten (Liste „Kontakte vom Dialer“{data.rawContact.status === "verworfen" ? ", verworfen" : ""}) – mit der Freigabe wird daraus ein Lead.</span>}{data.leadPublicId ? <><span>Lead</span><span className="gq-lead-id">{data.leadPublicId}</span><b>{data.leadName}</b><span className="gq-chip">{data.leadStatus}</span><button type="button" className="gq-link" title={`Lead ${data.leadPublicId} auf der Lead-Seite öffnen`} onClick={() => openInApp(leadUrl(data.leadPublicId!))}>Lead öffnen</button></> : <span>Noch keinem Lead zugeordnet</span>}</p></div>
@@ -660,12 +664,13 @@ function CallDetail({ callId, onBack, onOpenCall }: { callId: number; onBack: ()
       {!quality && <div className="gq-decide-foot"><div className="gq-tools"><button type="button" className="cq-tool" disabled={reevaluate.isPending || data.status === "ohne_einwilligung"} title="Das Gespräch nach den aktuellen Regeln der Kampagne neu bewerten" onClick={() => reevaluate.mutate({ callId })}><RefreshCw aria-hidden="true" /><span>Neu bewerten</span></button>{data.leadId && <button type="button" className="cq-tool" title="Einwilligungsstelle aus der Abschrift als Opt-in-Nachweis anlegen (ohne Freigabe)" disabled={optInFromCall.isPending} onClick={() => optInFromCall.mutate({ callId })}><FileCheck2 aria-hidden="true" /><span>Opt-in aus Gespräch</span></button>}</div>
         <div className="gq-assign"><Input value={linkId} placeholder="Lead-ID zuordnen" aria-label="Lead-ID zuordnen" onChange={(event) => setLinkId(event.target.value)} /><Button size="sm" variant="outline" onClick={() => link.mutate({ callId, publicId: linkId.trim() })} disabled={!linkId.trim()}>Zuordnen</Button></div></div>}
     </section>
+    </>}
     <div className="gq-detail-grid">
       <section className="surface-panel operations-panel gq-panel" aria-label="Prüffragen">
-        <div className="gq-panel-head"><div><h2>Prüffragen{data.campaign ? <span> {data.campaign}</span> : null}</h2><p>Diese Fragen entscheiden über Freigabe, Prüfung oder Zurückweisung. Jede Antwort lässt sich von Hand ändern – die Entscheidung folgt sofort.{data.nextStep ? <> <b>Aktuell:</b> {data.nextStep}</> : null}</p></div></div>
+        <div className="gq-panel-head"><div><h2>Prüffragen{data.campaign ? <span> {data.campaign}</span> : null}</h2><p>Diese Fragen entscheiden über Freigabe, Prüfung oder Zurückweisung.{agentView ? "" : " Jede Antwort lässt sich von Hand ändern – die Entscheidung folgt sofort."}{data.nextStep ? <> <b>Aktuell:</b> {data.nextStep}</> : null}</p></div></div>
         <ul className="gq-qlist">{(data.questions ?? []).map((question) => { const answer = data.qualificationAnswers?.[question.key]; const rule = ((question as { rule?: Rule }).rule ?? "info") as Rule; const given = answer?.answer ?? "unklar"; return <li key={question.key} className={`gq-q is-${given}`}>
           <div className="gq-q-text"><strong>{question.label}</strong><span className="gq-q-tags"><span className={`gq-rule is-${rule}`}>{RULE_SHORT[rule]}</span>{question.onlyFor && <span className="gq-rule">nur {SCOPE_LABEL[question.onlyFor]}</span>}<AtChip at={marks[questionMark(question.key)]} label={question.label} onJump={canPlay ? jump : null} /></span>{answer?.note && <Expandable text={answer.note} className="gq-q-note" />}</div>
-          <div className="gq-answers" role="group" aria-label={`Antwort: ${question.label}`}>{(["ja", "nein", "unklar"] as const).map((option) => <button key={option} type="button" className={`gq-answer is-${option} ${given === option ? "is-on" : ""} ${locked ? "is-waiting" : ""}`} aria-pressed={given === option} disabled={locked} title={locked ? "Erst ganz anhören – bei 100 % der Aufnahme kannst du die Prüffragen beantworten" : undefined} onClick={() => setAnswer.mutate({ callId, key: question.key, answer: option })}>{option === "ja" ? "Ja" : option === "nein" ? "Nein" : "Unklar"}</button>)}</div>
+          <div className="gq-answers" role="group" aria-label={`Antwort: ${question.label}`}>{(["ja", "nein", "unklar"] as const).map((option) => <button key={option} type="button" className={`gq-answer is-${option} ${given === option ? "is-on" : ""} ${locked ? "is-waiting" : ""}`} aria-pressed={given === option} disabled={locked || agentView} title={locked ? "Erst ganz anhören – bei 100 % der Aufnahme kannst du die Prüffragen beantworten" : undefined} onClick={() => setAnswer.mutate({ callId, key: question.key, answer: option })}>{option === "ja" ? "Ja" : option === "nein" ? "Nein" : "Unklar"}</button>)}</div>
         </li>; })}</ul>
         {!(data.questions ?? []).length && <p className="gq-panel-empty">Für diese Kampagne sind keine Fragen hinterlegt.</p>}
       </section>

@@ -94,7 +94,7 @@ export async function buyerOverview(db: Db, tenantId: number, membershipId: numb
   return { endpoints: endpoints.length, ...summarizeBuyer(rows, orderRows) };
 }
 
-export type CreateMemberInput = { firstName: string; lastName: string; company?: string; phone?: string; email: string; password: string; kind: "benutzer" | "admin" | "vertriebler" | /* v411 */ "qualitaet"; status: "aktiv" | "inaktiv"; billingStreet?: string; billingPostalCode?: string; billingCity?: string; billingCountry?: string };
+export type CreateMemberInput = { firstName: string; lastName: string; company?: string; phone?: string; email: string; password: string; kind: "benutzer" | "admin" | "vertriebler" | /* v411 */ "qualitaet" | /* v438 */ "agent"; /** v438: Agent – sein Name im Dialer */ agentName?: string | null; status: "aktiv" | "inaktiv"; billingStreet?: string; billingPostalCode?: string; billingCity?: string; billingCountry?: string };
 
 /** „Neuen Benutzer anlegen“: Konto mit Passwort + aktive Mitgliedschaft; Benutzer = Käufer/Lieferant, Admin = Verwaltung, Vertriebler = Vertrieb,
  * Qualitätskontrolle (v411) = nur Gespräche anhören und entscheiden, Leads ansehen. */
@@ -112,23 +112,33 @@ export async function createMember(db: Db, tenantId: number, input: CreateMember
     await db.update(users).set({ passwordHash: await hashPassword(input.password), loginMethod: "password", firstName: input.firstName, lastName: input.lastName, company: input.company, phone: input.phone }).where(eq(users.id, userId));
   }
   if (!userId) throw new Error("Das Konto konnte nicht angelegt werden.");
-  const role = input.kind === "admin" ? "admin" : input.kind === "vertriebler" ? "vertrieb" : input.kind === "qualitaet" ? "qualitaet" : "manager";
+  const role = input.kind === "admin" ? "admin" : input.kind === "vertriebler" ? "vertrieb" : input.kind === "qualitaet" ? "qualitaet" : input.kind === "agent" ? "agent" : "manager";
   const partnerType = input.kind === "benutzer" ? "käufer" : "intern";
   const inserted = await db.insert(memberships).values({ tenantId, userId, role, partnerType, status: input.status === "aktiv" ? "aktiv" : "deaktiviert" });
   const membershipId = Number(inserted[0]?.insertId) || 0;
   await ensureMemberSettings(db, tenantId, membershipId);
+  // v438: Agent – sein Name im Dialer verbindet den Zugang mit seinen Gesprächen (ohne Angabe: Vor- und Nachname)
+  if (input.kind === "agent") await db.update(memberOperationalSettings).set({ agentName: (input.agentName ?? "").replace(/\s+/g, " ").trim().slice(0, 160) || `${input.firstName} ${input.lastName}`.trim() }).where(eq(memberOperationalSettings.membershipId, membershipId));
   return { membershipId, userId };
 }
 
-export async function updateMemberProfile(db: Db, tenantId: number, membershipId: number, input: { salutation?: string | null; firstName?: string; lastName?: string; company?: string | null; phone?: string | null; billingStreet?: string | null; billingPostalCode?: string | null; billingCity?: string | null; billingCountry?: string | null; billingVatId?: string | null; kind?: "benutzer" | "admin" | "vertriebler" | "qualitaet"; active?: boolean; duplicateProtection?: boolean; inboundPrePing?: boolean; /** v434: Art des Kunden – null = automatisch */ customerKind?: "firma" | "plattform" | null }) {
+export async function updateMemberProfile(db: Db, tenantId: number, membershipId: number, input: { salutation?: string | null; firstName?: string; lastName?: string; company?: string | null; phone?: string | null; billingStreet?: string | null; billingPostalCode?: string | null; billingCity?: string | null; billingCountry?: string | null; billingVatId?: string | null; kind?: "benutzer" | "admin" | "vertriebler" | "qualitaet" | /* v438 */ "agent"; active?: boolean; duplicateProtection?: boolean; inboundPrePing?: boolean; /** v434: Art des Kunden – null = automatisch */ customerKind?: "firma" | "plattform" | null; /** v438: Name im Dialer (nur Agenten) */ agentName?: string | null }) {
   const { membership, user } = await requireMembership(db, tenantId, membershipId);
   const name = [input.firstName ?? user.firstName ?? "", input.lastName ?? user.lastName ?? ""].join(" ").trim() || user.name;
   await db.update(users).set({ salutation: input.salutation ?? user.salutation, firstName: input.firstName ?? user.firstName, lastName: input.lastName ?? user.lastName, name, company: input.company ?? user.company, phone: input.phone ?? user.phone, billingStreet: input.billingStreet ?? user.billingStreet, billingPostalCode: input.billingPostalCode ?? user.billingPostalCode, billingCity: input.billingCity ?? user.billingCity, billingCountry: input.billingCountry ?? user.billingCountry, billingVatId: input.billingVatId !== undefined ? (input.billingVatId?.replace(/\s+/g, "").toUpperCase() || null) : user.billingVatId }).where(eq(users.id, user.id));
   if (input.kind && membership.role !== "inhaber") {
-    await db.update(memberships).set({ role: input.kind === "admin" ? "admin" : input.kind === "vertriebler" ? "vertrieb" : input.kind === "qualitaet" ? "qualitaet" : membership.partnerType === "intern" ? "manager" : membership.role, partnerType: input.kind === "benutzer" ? (membership.partnerType === "intern" ? "käufer" : membership.partnerType) : "intern" }).where(eq(memberships.id, membershipId));
+    await db.update(memberships).set({ role: input.kind === "admin" ? "admin" : input.kind === "vertriebler" ? "vertrieb" : input.kind === "qualitaet" ? "qualitaet" : input.kind === "agent" ? "agent" : membership.partnerType === "intern" ? "manager" : membership.role, partnerType: input.kind === "benutzer" ? (membership.partnerType === "intern" ? "käufer" : membership.partnerType) : "intern" }).where(eq(memberships.id, membershipId));
   }
   if (typeof input.active === "boolean" && membership.role !== "inhaber") await db.update(memberships).set({ status: input.active ? "aktiv" : "deaktiviert" }).where(eq(memberships.id, membershipId));
   if (membership.partnerType !== "käufer") delete input.customerKind; // die Art gibt es nur bei Käufern
+  // v438: Name im Dialer – nur bei Agenten (auch, wenn der Zugang gerade zum Agenten wird: ohne Angabe Vor- und Nachname)
+  const becomesAgent = input.kind === "agent" || (input.kind === undefined && membership.role === "agent");
+  if (becomesAgent && (input.agentName !== undefined || input.kind === "agent")) {
+    await ensureMemberSettings(db, tenantId, membershipId);
+    const current = (await db.select({ agentName: memberOperationalSettings.agentName }).from(memberOperationalSettings).where(eq(memberOperationalSettings.membershipId, membershipId)).limit(1))[0]?.agentName ?? null;
+    const wanted = input.agentName !== undefined ? (input.agentName ?? "").replace(/\s+/g, " ").trim().slice(0, 160) : current || name;
+    await db.update(memberOperationalSettings).set({ agentName: wanted || name }).where(eq(memberOperationalSettings.membershipId, membershipId));
+  }
   if (typeof input.duplicateProtection === "boolean" || typeof input.inboundPrePing === "boolean" || input.customerKind !== undefined) {
     await ensureMemberSettings(db, tenantId, membershipId);
     await db.update(memberOperationalSettings).set({ ...(typeof input.duplicateProtection === "boolean" ? { duplicateProtection: input.duplicateProtection } : {}), ...(typeof input.inboundPrePing === "boolean" ? { inboundPrePing: input.inboundPrePing } : {}), ...(input.customerKind !== undefined ? { customerKind: input.customerKind } : {}) }).where(eq(memberOperationalSettings.membershipId, membershipId));

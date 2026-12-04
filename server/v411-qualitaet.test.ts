@@ -43,11 +43,11 @@ describe("Version 411 – Qualitätskontrolle", () => {
     const partners = routers.indexOf("if (partnerType === \"käufer\" || partnerType === \"lieferant\") {\n    if (ADMIN_ONLY_QUERIES.has(name))");
     expect(check).toBeGreaterThan(partners); expect(free).toBeGreaterThan(check);
     // Anlegen und Ändern kennen die Rolle; die Datenbank auch
-    expect(routers).toContain('kind: z.enum(["benutzer", "admin", "vertriebler", /* v411 */ "qualitaet"]), status:');
-    expect(routers).toContain('kind: z.enum(["benutzer", "admin", "vertriebler", /* v411 */ "qualitaet"]).optional()');
-    expect(read("./member-admin.ts")).toContain('input.kind === "qualitaet" ? "qualitaet" : "manager"');
+    expect(routers).toContain('kind: z.enum(["benutzer", "admin", "vertriebler", /* v411 */ "qualitaet", /* v438 */ "agent"]), /** v438: Agent'); // seit v438 auch „Agent“
+    expect(routers).toContain('kind: z.enum(["benutzer", "admin", "vertriebler", /* v411 */ "qualitaet", /* v438 */ "agent"]).optional()');
+    expect(read("./member-admin.ts")).toContain('input.kind === "qualitaet" ? "qualitaet" : input.kind === "agent" ? "agent" : "manager"'); // v438: dazu „Agent“
     expect(read("../drizzle/0134_qualitaetskontrolle.sql")).toContain("enum('inhaber','admin','manager','vertrieb','support','viewer','qualitaet') NOT NULL DEFAULT 'viewer'");
-    expect(read("../drizzle/schema.ts")).toContain('"viewer", /* v411: Qualitätskontrolle */ "qualitaet"]');
+    expect(read("../drizzle/schema.ts")).toContain('"viewer", /* v411: Qualitätskontrolle */ "qualitaet", /* v438: Agent'); // seit v438 dazu „agent“
   });
 
   it("Leads ohne Geld: Liste ohne Preis und ohne das, was eine Plattform zahlt; Lead-Seite ohne Einkauf, Verkauf, Marge und Erstattungen", () => {

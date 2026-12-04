@@ -65,7 +65,7 @@ describe("Version 412 – Wünsche vom 01.12.", () => {
 
   it("Team: die Texte nennen die Qualitätskontrolle", async () => {
     const root = await open("page=Team");
-    expect(clean(root.querySelector(".page-intro p")!.textContent)).toBe("Owner, Admins, Vertriebler und Qualitätskontrolle – wer bei dir mitarbeitet und Zugang zur Plattform hat.");
-    expect(clean(root.querySelector(".bn-section-head p")!.textContent)).toBe("Owner, Admins, Vertriebler und Qualitätskontrolle mit Zugang zur Plattform.");
+    expect(clean(root.querySelector(".page-intro p")!.textContent)).toBe("Owner, Admins, Vertriebler, Qualitätskontrolle und Agenten – wer bei dir mitarbeitet und Zugang zur Plattform hat."); // v438: Agenten
+    expect(clean(root.querySelector(".bn-section-head p")!.textContent)).toBe("Owner, Admins, Vertriebler, Qualitätskontrolle und Agenten mit Zugang zur Plattform.");
   }, 30_000);
 });

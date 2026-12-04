@@ -19,6 +19,7 @@ import * as outreach from "./sales-outreach";
 import * as pipelineExtras from "./pipeline-extras";
 import * as mailEvents from "./mail-events";
 import { emailCampaignRecipients } from "../drizzle/schema";
+import { isAgentRole, isOwnCall } from "../shared/agent-role";
 import { normalizePostcode } from "../shared/postcode";
 
 async function verifyBearer(req: Request, scope: string) {
@@ -215,7 +216,8 @@ export function registerPublicApiRoutes(app: Express) {
   // über eine Kopie bei uns (höchstens einen Tag): Nur so lässt sich in der Aufnahme vor- und zurückspulen (sendFile beantwortet Teil-Abrufe).
   app.get("/api/aufnahmen/:callId", async (req: Request, res: Response) => {
     let tenantId = 0; let db: Awaited<ReturnType<typeof getDb>> = null;
-    try { const user = await authenticateRequest(req); const context = await ensureTenantForUser(user.id); db = await getDb(); if (!context || !db) return res.status(403).send("Kein Zugriff."); /* v398: Aufnahmen nur für interne Zugänge – nie für Käufer oder Lieferanten */ if (context.membership.partnerType === "käufer" || context.membership.partnerType === "lieferant") return res.status(403).send("Kein Zugriff."); tenantId = context.tenant.id; }
+    try { const user = await authenticateRequest(req); const context = await ensureTenantForUser(user.id); db = await getDb(); if (!context || !db) return res.status(403).send("Kein Zugriff."); /* v398: Aufnahmen nur für interne Zugänge – nie für Käufer oder Lieferanten */ if (context.membership.partnerType === "käufer" || context.membership.partnerType === "lieferant") return res.status(403).send("Kein Zugriff."); tenantId = context.tenant.id;
+      /* v438: Agenten nur die Aufnahmen ihrer eigenen Gespräche (Name im Dialer) */ if (isAgentRole(context.membership)) { const { callRecords, memberOperationalSettings } = await import("../drizzle/schema"); const own = (await db.select({ agentName: memberOperationalSettings.agentName }).from(memberOperationalSettings).where(eq(memberOperationalSettings.membershipId, context.membership.id)).limit(1))[0]?.agentName ?? null; const call = (await db.select({ agentName: callRecords.agentName }).from(callRecords).where(and(eq(callRecords.id, Number(req.params.callId)), eq(callRecords.tenantId, tenantId))).limit(1))[0]; if (!call || !isOwnCall(own, call.agentName)) return res.status(403).send("Kein Zugriff."); } }
     catch { return res.status(403).send("Bitte anmelden."); }
     try {
       const found = await recordingForPlayback(db!, tenantId, Number(req.params.callId)); if (!found) return res.status(404).send("Zu diesem Gespräch liegt keine Aufnahme vor.");

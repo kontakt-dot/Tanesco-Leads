@@ -16,12 +16,13 @@ type Template = Overview["templates"][number];
 type EmailEvent = Overview["events"][number];
 type Tab = "versand" | "vorlagen" | "ablauf";
 /** v437: Für wen die Vorlagen gelten – Kunden (Sie) oder eine Rolle im Team (du). Die Erinnerungen gelten fürs ganze Team. */
-type Audience = "kunden" | "vertrieb" | "admin" | "qualitaet";
+type Audience = "kunden" | "vertrieb" | "admin" | "qualitaet" | /* v438 */ "agent";
 const AUDIENCES: Array<{ key: Audience; hint: string }> = [
   { key: "kunden", hint: "Käufer und Lieferanten – im Sie." },
   { key: "vertrieb", hint: "Eigene Willkommensmail im Du. Die Erinnerungen gelten für das ganze Team." },
   { key: "admin", hint: "Eigene Willkommensmail im Du. Die Erinnerungen gelten für das ganze Team." },
   { key: "qualitaet", hint: "Eigene Willkommensmail im Du. Die Erinnerungen gelten für das ganze Team." },
+  { key: "agent", hint: "Eigene Willkommensmail im Du – Meine Gespräche und Bestenliste. Die Erinnerungen gelten für das ganze Team." },
 ];
 const audienceOf = (template: { audience?: string | null }) => template.audience ?? null;
 /** Welche Vorlagen gehören zur gewählten Gruppe? Kunden: die ohne Zielgruppe. Team-Rolle: ihre Willkommensmail und die Erinnerungen fürs Team. */
@@ -100,7 +101,7 @@ export default function EmailWorkspace() {
 
     {tab === "ablauf" && <div className="em-flow">
       <section className="surface-panel em-card"><h2>So läuft es</h2><p>Von der Anlage bis zur Anmeldung – nichts geht ungefragt raus.</p><ol className="em-steps">
-        <li><span className="em-step-num" aria-hidden="true">1</span><div><b>Kunde oder Teammitglied anlegen</b><p>Unter Kunden → „Neuer Kunde“ oder Team → „Neues Teammitglied“. Nur wenn du „Willkommensmail mit Zugangsdaten schicken“ anhakst (standardmäßig aus), geht sie sofort raus – mit Anmeldeadresse, Benutzername und Passwort. Sie passt zur Rolle: Kunden bekommen die Kunden-Mail im Sie, Vertriebler, Admins und die Qualitätskontrolle ihre eigene im Du (Vorlagen → „Für wen“).</p></div></li>
+        <li><span className="em-step-num" aria-hidden="true">1</span><div><b>Kunde oder Teammitglied anlegen</b><p>Unter Kunden → „Neuer Kunde“ oder Team → „Neues Teammitglied“. Nur wenn du „Willkommensmail mit Zugangsdaten schicken“ anhakst (standardmäßig aus), geht sie sofort raus – mit Anmeldeadresse, Benutzername und Passwort. Sie passt zur Rolle: Kunden bekommen die Kunden-Mail im Sie, Vertriebler, Admins, die Qualitätskontrolle und Agenten ihre eigene im Du (Vorlagen → „Für wen“).</p></div></li>
         <li><span className="em-step-num" aria-hidden="true">2</span><div><b>Erinnerungen</b><p>Werden mit der Willkommensmail gleich mitgeplant (Standard: nach 3 und 7 Tagen). Der Zeitplaner prüft alle 15 Minuten, was fällig ist.</p></div></li>
         <li><span className="em-step-num" aria-hidden="true">3</span><div><b>Meldet sich jemand an</b><p>Dann werden offene Erinnerungen automatisch übersprungen – niemand bekommt eine unnötige Mail.</p></div></li>
         <li><span className="em-step-num" aria-hidden="true">4</span><div><b>Alles nachvollziehbar</b><p>Im Versandprotokoll: geplant, gesendet, übersprungen, fehlgeschlagen – jede Mail lässt sich ansehen, sofort senden oder abbrechen.</p></div></li></ol>

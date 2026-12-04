@@ -1,3 +1,4 @@
+import { isOwnCall } from "../../../shared/agent-role";
 import { AgentFace, Split } from "@/components/AgentFace";
 import { useAvatarOf } from "@/components/AvatarUpload";
 import { trpc } from "@/lib/trpc";
@@ -170,7 +171,7 @@ const Awards = ({ awards, pictureOf }: { awards: Award[]; pictureOf: (award: Awa
  * mit Auf- und Abstieg, Serie, Stufe und dem Abstand nach vorn. Kommt ein Lead dazu, wird er gefeiert. „Großansicht“ zeigt die Liste
  * bildschirmfüllend – für den Fernseher im Callcenter.
  */
-export default function AgentLeaderboard({ onShowCalls }: { onShowCalls: (agentName: string, filter: LeaderboardFilter) => void }) {
+export default function AgentLeaderboard({ onShowCalls, readOnly = false, me = null }: { onShowCalls: (agentName: string, filter: LeaderboardFilter) => void; /** v438: Ansicht eines Agenten – nichts löschen, „Gespräche“ nur in der eigenen Zeile */ readOnly?: boolean; /** v438: Name im Dialer des Agenten, der zusieht – seine Zeile ist markiert */ me?: string | null }) {
   // v429: Zeitraum und Sparten wie im Dashboard (dieselbe Leiste wie die Gesprächsliste, lib/callBar.ts)
   const [bar, setBar] = useState<CallBar>(() => callBarStart(START_PERIOD)); const range = useMemo(() => callRangeOfBar(bar), [bar]); const [campaign, setCampaign] = useState("");
   const [categoryIds, setCategoryIds] = useState<number[]>([]); const categories = trpc.leadops.listCategories.useQuery(undefined, { retry: false, staleTime: 60_000 });
@@ -254,9 +255,9 @@ export default function AgentLeaderboard({ onShowCalls }: { onShowCalls: (agentN
         </div>
         <div className="bl-row is-head" aria-hidden="true"><span>Platz</span><span>Agent</span><span>Leads</span><span>Quote</span><span>Gespräche</span><span>Serie</span><span>Ergebnis der Gespräche</span><span /></div>
         <ol className="bl-rows">{rows.map((agent) => { const gap = gapText(agent, second); const share = Math.round((agent.approved / most) * 100);
-          return <li key={keyOf(agent)} className={`bl-row ${agent.rank && agent.rank <= 3 && agent.approved > 0 ? `is-top is-p${agent.rank}` : ""} ${fresh.has(keyOf(agent)) ? "is-fresh" : ""}`}>
+          const mine = isOwnCall(me, agent.name); return <li key={keyOf(agent)} className={`bl-row ${agent.rank && agent.rank <= 3 && agent.approved > 0 ? `is-top is-p${agent.rank}` : ""} ${fresh.has(keyOf(agent)) ? "is-fresh" : ""} ${mine ? "is-me" : ""}`}>
             <span className="bl-place"><b aria-label={`Platz ${agent.rank}`}>{agent.rank}</b><Move agent={agent} before={texts.before} /></span>
-            <span className="bl-agent"><AgentFace name={agent.name} avatarUrl={pictureOf(agent)} /><span className="bl-agent-lines"><span className="bl-name"><b title={agent.name}>{agent.name}</b>{aliasesOfAgent(agent).length > 0 && <em className="bl-alias" title={`So nennt sich ${agent.name} am Telefon: ${aliasesOfAgent(agent).join(", ")}`}>({aliasesOfAgent(agent)[0]})</em>}</span><small><Level agent={agent} />{agent.level.next ? <span>noch {agent.level.next.missing} bis {agent.level.next.name}</span> : <span>höchste Stufe</span>}</small></span></span>
+            <span className="bl-agent"><AgentFace name={agent.name} avatarUrl={pictureOf(agent)} /><span className="bl-agent-lines"><span className="bl-name"><b title={agent.name}>{agent.name}</b>{mine && <em className="bl-me">Du</em>}{aliasesOfAgent(agent).length > 0 && <em className="bl-alias" title={`So nennt sich ${agent.name} am Telefon: ${aliasesOfAgent(agent).join(", ")}`}>({aliasesOfAgent(agent)[0]})</em>}</span><small><Level agent={agent} />{agent.level.next ? <span>noch {agent.level.next.missing} bis {agent.level.next.name}</span> : <span>höchste Stufe</span>}</small></span></span>
             <span className="bl-leads" data-label="Leads"><span className="bl-leads-top"><b>{agent.approved}</b>{hasToday && agent.approvedToday > 0 && <em title="Leads heute">+{agent.approvedToday} heute</em>}</span><i className="bl-bar" aria-hidden="true"><i style={{ width: `${Math.max(agent.approved > 0 ? 4 : 0, share)}%` }} /></i>{gap && <small>{gap}</small>}</span>
             <span className="bl-stats">
             <span className="bl-num" data-label="Quote">{agent.greenRate !== null ? <><b>{agent.greenRate} %</b><small>{agent.approved} von {agent.evaluated}</small></> : <small>noch nichts bewertet</small>}</span>
@@ -264,7 +265,7 @@ export default function AgentLeaderboard({ onShowCalls }: { onShowCalls: (agentN
             <span className="bl-streak" data-label="Serie">{agent.streak >= 1 ? <b className={agent.streak >= 2 ? "is-on" : ""} title={`${agent.streak} ${agent.streak === 1 ? "Arbeitstag" : "Arbeitstage in Folge"} mit mindestens einem Lead`}><Flame aria-hidden="true" />{agent.streak} {dayWord(agent.streak)}</b> : <small>–</small>}</span>
             <span className="bl-outcome" data-label="Ergebnis der Gespräche">{agent.evaluated ? <><Split approved={agent.approved} review={agent.review} rejected={agent.rejected} open={0} /><small title={`${agent.approved} freigegeben, ${agent.review} zur Prüfung, ${agent.rejected} zurückgewiesen von ${agent.evaluated} bewerteten`}>{agent.review} zur Prüfung, {agent.rejected} zurückgewiesen{agent.appointments ? ` · ${agent.appointments} ${agent.appointments === 1 ? "Termin" : "Termine"}` : ""}</small></> : <small>noch nichts bewertet</small>}</span>
             </span>
-            <span className="bl-actions"><button type="button" className="gq-open-calls bl-open" onClick={() => onShowCalls(agent.name, { range: rangeOfSpan(data.span), campaign: data.campaign, categoryIds })}>Gespräche<ChevronRight aria-hidden="true" /></button><button type="button" className="bl-remove" aria-label={`${agent.name} aus der Bestenliste löschen`} title="Agent aus der Bestenliste löschen – die Gespräche bleiben erhalten" disabled={hide.isPending} onClick={() => { void removeAgent(agent); }}><Trash2 aria-hidden="true" /></button></span>
+            <span className="bl-actions">{(!readOnly || mine) && <button type="button" className="gq-open-calls bl-open" onClick={() => onShowCalls(agent.name, { range: rangeOfSpan(data.span), campaign: data.campaign, categoryIds })}>{readOnly ? "Meine Gespräche" : "Gespräche"}<ChevronRight aria-hidden="true" /></button>}{!readOnly && <button type="button" className="bl-remove" aria-label={`${agent.name} aus der Bestenliste löschen`} title="Agent aus der Bestenliste löschen – die Gespräche bleiben erhalten" disabled={hide.isPending} onClick={() => { void removeAgent(agent); }}><Trash2 aria-hidden="true" /></button>}</span>
           </li>; })}</ol>
         {needle && !found.length && <p className="bl-none">Kein Agent mit „{query.trim()}“.</p>}
         {(hidden > 0 || (showAll && !needle && ranked.length > TOP_ROWS)) && <button type="button" className="bl-more" aria-expanded={showAll} onClick={() => setShowAll((current) => !current)}>{showAll ? `Nur die ersten ${TOP_ROWS} zeigen` : `Alle ${ranked.length} Agenten anzeigen`}</button>}
@@ -273,7 +274,7 @@ export default function AgentLeaderboard({ onShowCalls }: { onShowCalls: (agentN
       </div>
     </>}
 
-    {gone.length > 0 && <details className="bl-gone">
+    {gone.length > 0 && !readOnly && <details className="bl-gone">
       <summary><ChevronDown aria-hidden="true" /><b>{gone.length === 1 ? "1 gelöschter Agent" : `${gone.length} gelöschte Agenten`}</b><span>{goneCalls > 0 ? `${goneCalls === 1 ? "1 Gespräch" : `${goneCalls} Gespräche`} ${texts.inText} – sie zählen in der Bestenliste nicht mit` : "zählen in der Bestenliste nicht mit"}</span></summary>
       <ul>{gone.map((item) => <li key={item.name}>
         <AgentFace name={item.name} avatarUrl={pictureOfName(item.name)} />

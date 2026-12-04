@@ -48,9 +48,9 @@ describe("Version 411 – Qualitätskontrolle", () => {
     const root = await open("page=Team");
     await click(buttonWith(root, "Neues Teammitglied"), 600);
     const form = root.querySelector("form")!; expect(form).toBeTruthy();
-    expect(clean(form.closest("section")!.querySelector("p")!.textContent)).toContain("Admin, Vertriebler oder Qualitätskontrolle direkt anlegen.");
+    expect(clean(form.closest("section")!.querySelector("p")!.textContent)).toContain("Admin, Vertriebler, Qualitätskontrolle oder Agent direkt anlegen."); // v438: Agent
     const role = fieldIn(root, "Rolle") as HTMLSelectElement;
-    expect(Array.from(role.options).map((option) => clean(option.textContent))).toEqual(["Vertriebler (Pipeline & Haustür)", "Qualitätskontrolle (Gespräche & Leads)", "Admin"]);
+    expect(Array.from(role.options).map((option) => clean(option.textContent))).toEqual(["Vertriebler (Pipeline & Haustür)", "Qualitätskontrolle (Gespräche & Leads)", "Agent (eigene Gespräche & Bestenliste)", "Admin"]);
     expect(root.querySelector(".bn-role-hint")).toBeNull();
     await type(role, "qualitaet"); await settle(150);
     expect(clean(root.querySelector(".bn-role-hint")!.textContent)).toBe("Sieht nur „Gespräche“ und „Leads“: Gespräche ganz anhören, dann Prüffragen beantworten, freigeben, zur Prüfung legen oder zurückweisen. Leads nur ansehen, ohne Preise.");

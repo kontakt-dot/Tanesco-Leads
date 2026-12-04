@@ -30,7 +30,8 @@ export type ListenTracker = { onHeard: (from: number, to: number, length: number
  * 100 % (die ganze Aufnahme) und beim Verlassen des Gesprächs. Die Seite wird dafür nicht neu gezeichnet – nur die kleine Anzeige darunter.
  * `loud`: in der Einarbeitung gibt es nach jedem angehörten Gespräch einen Haken und bei den Marken eine Erfolgsmeldung.
  */
-export function useListenTracker(callId: number, start: ListenStart, loud: boolean) {
+export function useListenTracker(callId: number, start: ListenStart, loud: boolean, /** v438: false = nichts melden (Agenten hören nur nach) */ report = true) {
+  const reportRef = useRef(report); reportRef.current = report;
   const utils = trpc.useUtils(); const utilsRef = useRef(utils); utilsRef.current = utils;
   const ranges = useRef<HeardRange[]>([]); const length = useRef(0); const sent = useRef(0); const percent = useRef(0); const heardRef = useRef(false); const askedHeard = useRef(false);
   const busy = useRef(false); const again = useRef(false); const loudRef = useRef(loud); loudRef.current = loud;
@@ -47,6 +48,7 @@ export function useListenTracker(callId: number, start: ListenStart, loud: boole
     notify();
   }, [start, notify]);
   const flush = useCallback((force = false) => {
+    if (!reportRef.current) return; // v438: Agent – nichts melden
     const covered = heardSeconds(ranges.current); const reached = !heardRef.current && !askedHeard.current && isHeard(ranges.current, length.current); // ganz gehört: sofort melden (einmal)
     if (covered - sent.current < (force ? 1 : Math.max(5, length.current * 0.1)) && !reached) return;
     if (busy.current) { again.current = true; return; }

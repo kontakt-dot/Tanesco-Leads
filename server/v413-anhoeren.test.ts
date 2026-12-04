@@ -52,10 +52,10 @@ describe("Version 413 – erst ganz anhören, dann entscheiden", () => {
 
   it("Oberfläche: gesperrt ohne Einarbeitung, alle drei Knöpfe und die Antworten; Anzeige bis 100 % und Hinweis auch ohne Einarbeitung", () => {
     const page = read("../client/src/components/CallQaWorkspace.tsx");
-    expect(page).toContain("const locked = Boolean(data.recordingUrl) && !data.mayDecideUnheard && !listen.heard;");
+    expect(page).toContain("const locked = !agentView && Boolean(data.recordingUrl) && !data.mayDecideUnheard && !listen.heard;"); // v438: Agenten entscheiden ohnehin nicht
     expect(page).toContain('disabled={review.isPending || locked} title={locked ? "Erst ganz anhören – bei 100 % der Aufnahme kannst du entscheiden" : undefined}');
-    expect(page).toContain('disabled={locked} title={locked ? "Erst ganz anhören – bei 100 % der Aufnahme kannst du die Prüffragen beantworten" : undefined}');
-    expect(page).toContain("{(training || !data.mayDecideUnheard) && <ListenMeter tracker={listen.tracker} locked={locked} training={training} />}");
+    expect(page).toContain('disabled={locked || agentView} title={locked ? "Erst ganz anhören – bei 100 % der Aufnahme kannst du die Prüffragen beantworten" : undefined}'); // v438: Agenten lesen die Antworten nur
+    expect(page).toContain("{(training || !data.mayDecideUnheard) && !agentView && <ListenMeter tracker={listen.tracker} locked={locked} training={training} />}"); // v438: Agenten ohne Anzeige
     expect(page).toContain("{(training || locked) && <div className={`tr-advice ${locked ? \"is-locked\" : \"\"}`}>");
     expect(page).toContain("Erst ganz anhören, dann entscheiden: Freigeben, Zur Prüfung und Zurückweisen gehen erst, wenn die ganze Aufnahme gelaufen ist (100 %) – die Prüffragen auch. Lädt die Aufnahme nicht, sag einem Admin Bescheid.");
     expect(page).not.toContain('const waits = locked && key !== "pruefen"'); expect(page).not.toContain("80 %");

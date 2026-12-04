@@ -51,7 +51,7 @@ describe("Version 437", () => {
     const root = await open("page=E-Mails", 2600);
     await click(Array.from(root.querySelectorAll<HTMLButtonElement>(".em-tabs[role=tablist] button")).find((node) => clean(node.textContent).startsWith("Vorlagen")), 900);
     const group = root.querySelector('.em-aud [role="group"][aria-label="Für wen"]')!; expect(group).toBeTruthy();
-    expect(texts(group, "button")).toEqual(["Kunden", "Vertriebler", "Admin", "Qualitätskontrolle"]);
+    expect(texts(group, "button")).toEqual(["Kunden", "Vertriebler", "Admin", "Qualitätskontrolle", "Agenten"]); // v438: Agenten
     const heads = () => texts(root, ".em-tpl .em-tpl-title small");
     expect(heads()).toEqual(["Willkommensmail für Kunden", "1. Erinnerung für Kunden · nach 3 Tagen", "2. Erinnerung für Kunden · nach 7 Tagen"]);
     expect(clean(root.querySelector(".em-aud p")?.textContent)).toBe("Käufer und Lieferanten – im Sie.");

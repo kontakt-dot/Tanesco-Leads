@@ -9248,7 +9248,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const customer = await subjects(await make("benutzer", "Kurt")); expect(customer[0]).toBe(`Hallo Kurt – V437 ${stamp}`); expect(customer[1]).toBe(`Ihr Zugang zu ${tenantName} wartet auf Sie`);
     // je Art und Rolle genau eine Vorlage; die bearbeitete Kunden-Vorlage ist unverändert
     const after = await owner.leadops.emailOverview({});
-    expect(after.templates.filter((template) => template.kind === "willkommen").map((template) => template.audience ?? "kunden").sort()).toEqual(["admin", "kunden", "qualitaet", "vertrieb"]);
+    expect(after.templates.filter((template) => template.kind === "willkommen").map((template) => template.audience ?? "kunden").sort()).toEqual(["admin", "agent", "kunden", "qualitaet", "vertrieb"]); // v438: Agenten
     expect(after.templates.filter((template) => template.kind !== "willkommen" && template.kind !== "frei").map((template) => `${template.kind}/${template.audience ?? "kunden"}`).sort()).toEqual(["erinnerung_1/kunden", "erinnerung_1/team", "erinnerung_2/kunden", "erinnerung_2/team"]);
     expect(after.templates.find((template) => template.id === general.id)!.subject).toBe(`Hallo {{vorname}} – V437 ${stamp}`);
     // Standardtext wiederherstellen: derselben Rolle
@@ -9256,5 +9256,44 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     await owner.leadops.updateEmailTemplate({ id: sales.id, subject: `Geändert ${stamp}` }); await owner.leadops.resetEmailTemplate({ id: sales.id });
     expect((await owner.leadops.emailOverview({})).templates.find((template) => template.id === sales.id)!.subject).toBe("Willkommen im Vertrieb, {{vorname}}!");
     await owner.leadops.resetEmailTemplate({ id: general.id }); // aufräumen: Kunden-Vorlage wieder im Standard
+  }, 60000);
+
+  it("v438. Rolle „Agent“ (Wunsch vom 04.12.): neues Teammitglied mit Namen im Dialer sieht nur seine eigenen Gespräche (Liste, Zahlen, Gespräch, Aufnahme) und die Bestenliste – fremde Gespräche, Leads, Kunden und jede Aktion sind gesperrt, auch über die Schnittstelle; die Willkommensmail ist die für Agenten", async () => {
+    const { callRecords: callsTable, memberships: membershipsTable, memberOperationalSettings: settingsTable, emailEvents: eventsTable } = await import("../drizzle/schema");
+    const { AGENT_FORBIDDEN, AGENT_NOT_OWN } = await import("../shared/agent-role");
+    const tenantId = S.tenantId as number; const stamp = Date.now().toString(36);
+    const mine = `V438 Agentin ${stamp}`; const other = `V438 Kollege ${stamp}`;
+    const call = async (agentName: string, suffix: string) => Number((await db.insert(callsTable).values({ tenantId, provider: "ondialer", externalCallId: `v438-${suffix}-${stamp}`, phone: "+49 30 5554380", agentName, agentSource: "dialer", startedAt: new Date(), durationSeconds: 120, consent: true, status: "bewertet", decision: "freigegeben", decidedBy: "automatisch", aiDecision: "freigegeben", transcript: "Mitarbeiter: Guten Tag. Kunde: Ja, gerne.", recordingUrl: `https://player.e2e.example/v438/${suffix}-${stamp}.mp3` } as never))[0].insertId);
+    const ownCall = await call(mine, "a"); const foreignCall = await call(other, "b");
+    // Anlegen wie unter Team → „Neues Teammitglied“ → Rolle „Agent“, mit Namen im Dialer (mit doppeltem Leerzeichen – wird bereinigt)
+    const created = await owner.leadops.createMember({ firstName: "Ada", lastName: "Agentin", email: `agent-${stamp}@example.de`, password: "Agentin-Gespraeche-2026!", kind: "agent", agentName: mine.replace(" ", "  "), status: "aktiv", welcomeMail: true });
+    expect((await db.select().from(membershipsTable).where(eq(membershipsTable.id, created.membershipId)))[0]).toMatchObject({ role: "agent", partnerType: "intern", status: "aktiv" });
+    expect((await db.select({ agentName: settingsTable.agentName }).from(settingsTable).where(eq(settingsTable.membershipId, created.membershipId)))[0].agentName).toBe(mine);
+    expect((await db.select({ subject: eventsTable.subject }).from(eventsTable).where(eq(eventsTable.membershipId, created.membershipId)).orderBy(eventsTable.id))[0].subject).toBe("Dein Zugang zu deinen Gesprächen, Ada");
+    const agent = appRouter.createCaller({ user: { id: created.userId } } as never);
+    expect(await agent.leadops.customerAccess()).toMatchObject({ role: "agent", partnerType: "intern", agentName: mine });
+    // eigene Gespräche: Liste und Zahlen nur seine – auch wenn er nach einem anderen Agenten fragt
+    const listed = await agent.leadops.listCalls({}); expect(listed.map((item) => item.id)).toContain(ownCall); expect(listed.every((item) => item.agentName === mine)).toBe(true);
+    expect((await agent.leadops.listCalls({ agentName: other })).map((item) => item.id)).not.toContain(foreignCall);
+    expect((await agent.leadops.getCall({ callId: ownCall })).id).toBe(ownCall);
+    await expect(agent.leadops.getCall({ callId: foreignCall })).rejects.toThrow(AGENT_NOT_OWN);
+    await agent.leadops.callStatistics({ agentName: other }); await agent.leadops.callCategoryOptions(); await agent.leadops.listCategories(); await agent.leadops.avatarDirectory();
+    expect((await agent.leadops.listCallQaCampaigns()).every((row) => row.instructions === null)).toBe(true); // die Anweisungen an die KI bleiben intern
+    // Bestenliste: ja – ohne die Liste, wer wen gelöscht hat
+    const board = await agent.leadops.dialerAgentReport({ period: "alle" }); expect(board.hiddenAgents).toEqual([]); expect(board.agents.some((item) => item.name === mine)).toBe(true);
+    await agent.leadops.callAgentNames();
+    // alles andere gesperrt – Abfragen und Aktionen
+    for (const blocked of [() => agent.leadops.listLeadsPaged({ page: 1, pageSize: 10 }), () => agent.leadops.listMembers(), () => agent.leadops.dashboard({}), () => agent.leadops.callTraining(), () => agent.leadops.partnerReport({})]) await expect(blocked()).rejects.toThrow(AGENT_FORBIDDEN);
+    for (const blocked of [() => agent.leadops.reviewCall({ callId: ownCall, decision: "zurueckgewiesen" }), () => agent.leadops.reportCallListening({ callId: ownCall, ranges: [[0, 10]], duration: 120 }), () => agent.leadops.markCallListened({ callId: ownCall }), () => agent.leadops.hideAgent({ name: other }), () => agent.leadops.deleteCall({ callId: foreignCall })]) await expect(blocked()).rejects.toThrow(AGENT_FORBIDDEN);
+    expect((await db.select({ decision: callsTable.decision }).from(callsTable).where(eq(callsTable.id, ownCall)))[0].decision).toBe("freigegeben");
+    // Name im Dialer ändern (Stammdaten) – danach sieht er die Gespräche unter dem neuen Namen
+    await owner.leadops.updateMemberProfile({ membershipId: created.membershipId, agentName: other });
+    expect((await agent.leadops.getCall({ callId: foreignCall })).id).toBe(foreignCall); await expect(agent.leadops.getCall({ callId: ownCall })).rejects.toThrow(AGENT_NOT_OWN);
+    // ohne Namen im Dialer: keine Gespräche
+    await db.update(settingsTable).set({ agentName: null }).where(eq(settingsTable.membershipId, created.membershipId));
+    expect(await agent.leadops.listCalls({})).toEqual([]);
+    // zurück zur Rolle Vertriebler: wieder der normale Zugang
+    await owner.leadops.updateMemberProfile({ membershipId: created.membershipId, kind: "vertriebler" });
+    expect((await db.select().from(membershipsTable).where(eq(membershipsTable.id, created.membershipId)))[0].role).toBe("vertrieb");
   }, 60000);
 });
