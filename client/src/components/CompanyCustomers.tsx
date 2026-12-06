@@ -18,7 +18,7 @@ import type { CustomerScope } from "../../../shared/customer-scope";
  */
 type Look = (id: number | null | undefined) => { emoji: string; color: string | undefined };
 type Category = { id: number; name: string };
-type Props = { range: { from: Date; until: Date; valid: boolean }; categoryIds?: number[]; /** v432: Kunden-Filter des Dashboards */ customers?: CustomerScope | null; /** v432: false, solange gemerkte Kunden noch geladen werden */ ready?: boolean; days: number; categories: Category[]; look: Look; onOpenLead: (publicId: string) => void };
+type Props = { range: { from: Date; until: Date; valid: boolean }; categoryIds?: number[]; /** v432: Kunden-Filter des Dashboards */ customers?: CustomerScope | null; /** v432: false, solange gemerkte Kunden noch geladen werden */ ready?: boolean; /** v445: Lieferanten-Filter des Dashboards */ suppliers?: string[] | null; days: number; categories: Category[]; look: Look; onOpenLead: (publicId: string) => void };
 
 export const COMPANY_HINTS = {
   customers: "Firmenkunden, die im Zeitraum mindestens einen Lead bekommen haben – von allen Firmenkunden (Käufer mit Konto, ohne Plattformen wie WattFox oder Aroundhome). „neu“: Die erste Lieferung überhaupt fiel in diesen Zeitraum.",
@@ -57,8 +57,8 @@ function Kpi({ icon, label, hint, value, note, trend, tone }: { icon: ReactNode;
   return <article className={`fk-kpi${tone ? ` is-${tone}` : ""}`}><span className="fk-kpi-label">{icon}{label}<InfoTip label={label} text={hint} className="fk-kpi-info" /></span><span className="fk-kpi-value"><strong>{value}</strong>{trend}</span><small>{note}</small></article>;
 }
 
-export default function CompanyCustomers({ range, categoryIds, customers, ready = true, days, categories, look, onOpenLead }: Props) {
-  const report = trpc.leadops.companyReport.useQuery({ from: range.from, until: range.until, categoryIds, customers: customers ?? undefined }, { retry: false, enabled: range.valid && ready, placeholderData: (previous) => previous });
+export default function CompanyCustomers({ range, categoryIds, customers, ready = true, suppliers, days, categories, look, onOpenLead }: Props) {
+  const report = trpc.leadops.companyReport.useQuery({ from: range.from, until: range.until, categoryIds, customers: customers ?? undefined, suppliers: suppliers ?? undefined }, { retry: false, enabled: range.valid && ready, placeholderData: (previous) => previous });
   if (!range.valid) return <p className="dashboard-range-note">Wähle oben einen vollständigen Zeitraum.</p>;
   if (report.error) return <p className="dashboard-range-note">Die Firmenkunden konnten nicht geladen werden: {report.error.message}</p>;
   const data = report.data;

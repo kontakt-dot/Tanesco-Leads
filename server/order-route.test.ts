@@ -89,7 +89,7 @@ describe("Bestellübersicht – wohin die Leads einer Bestellung gehen", () => {
   it("je Sparte ein Weg – Sparten mit demselben Weg stehen zusammen, in der Reihenfolge der Bestellung", () => {
     const routes = orderRoutes([chain(1, 10, [station(), stop("B", 2)]), chain(2, 20, [station(), stop("C", 2)]), chain(3, 30, [stop("B", 2), station()])], [30, 20, 10]);
     expect(routes.map((route) => [route.categoryIds, route.chainIds, route.stops.map((item) => item.buyerName)])).toEqual([[[30, 10], [3, 1], ["Aurora Home", "B"]], [[20], [2], ["Aurora Home", "C"]]]);
-    expect(routes[0].stops[0]).toEqual({ position: 1, buyerName: "Aurora Home", unitPrice: 44, active: true, orderStop: true, maxLeads: null });
+    expect(routes[0].stops[0]).toEqual({ position: 1, buyerName: "Aurora Home", unitPrice: 44, active: true, orderStop: true, maxLeads: null, passOn: [] }); // v445: wann die Station weitergibt (hier ohne Angabe)
   });
   it("es zählen nur die Sparten der Bestellung; hat eine Sparte zwei Ketten, zählt die eingeschaltete; ohne Kette gibt es keinen Weg", () => {
     const routes = orderRoutes([chain(1, 10, [station()], "inaktiv"), chain(2, 10, [station(), stop("B", 2)]), chain(3, 99, [station()])], [10, 20]);

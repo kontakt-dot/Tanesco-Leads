@@ -1081,6 +1081,20 @@ body.has-pipeline-dialer .content-area{padding-bottom:360px}
 }
 .lead-map-list-all{max-height:520px;overflow-y:auto;padding-right:4px}
 .lead-map-state.is-selected{stroke:#fbbf24;stroke-width:2}
+/* v445: Leads im gewählten PLZ-Gebiet – Name, PLZ und Ort, Nummer, an wen; Sparte und Tag rechts. Aussehen der Liste wie die Gebiete darüber (.lead-map-list). */
+.lead-map-leads{margin-top:16px;padding-top:14px;border-top:1px solid rgba(255,255,255,.08)}
+.lead-map-leads-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.lead-map-leads-head h3{margin:0;font-size:13px;font-weight:700;color:#f1effe}
+.lead-map-leads-head b{font-size:15px;font-variant-numeric:tabular-nums}
+.lead-map-leads-note{margin:8px 0 0;font-size:11.5px;line-height:1.45;color:#8f93af}
+.lead-map-lead-list{max-height:380px;overflow-y:auto;padding-right:4px}
+.lead-map-lead-list button{align-items:flex-start}
+.lead-map-lead-list button:disabled{cursor:default}
+.lead-map-lead-text{min-width:0;flex:1}
+.lead-map-lead-text small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lead-map-lead-side{display:flex;flex-direction:column;align-items:flex-end;gap:5px;flex:none;max-width:42%}
+.lead-map-lead-side .dash-pill{height:20px;max-width:100%;padding:0 7px;overflow:hidden;font-size:10px;text-overflow:ellipsis;white-space:nowrap}
+.lead-map-lead-side time{font-size:11px;color:#8f93af;font-variant-numeric:tabular-nums}
 /* Notizen an Pipeline-Karten */
 .pipeline-notes{margin-top:10px;padding-top:8px;border-top:1px solid rgba(255,255,255,.07)}
 .pipeline-note-input{margin-top:6px;border:1px solid rgba(255,255,255,.12);border-radius:10px;background:#0f1117;padding:6px}

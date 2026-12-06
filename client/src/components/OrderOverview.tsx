@@ -2,14 +2,14 @@ import { Button } from "@/components/ui/button";
 import { trpc } from "@/lib/trpc";
 import { ArrowRight, CalendarClock, LayoutGrid, Pencil, Route, Rows3, Trash2 } from "lucide-react";
 import type React from "react";
-import { useId, useState } from "react";
+import { Fragment, useId, useState } from "react";
 import { toast } from "sonner";
 import { confirmAction } from "@/lib/confirm";
 import { categoryColor } from "@/lib/colors";
 import { orderStatusChoice } from "../../../shared/order-status";
 import { nameInitials } from "../../../shared/lead-age";
 import { AvatarContent, useBuyerAvatar } from "@/components/AvatarUpload";
-import { orderRoutes, routeEnd, routeSentence, routeShort, type OrderRoute } from "../../../shared/order-route";
+import { orderRoutes, passOnSentence, routeEnd, routeSentence, routeShort, type OrderRoute, type OrderRouteStop } from "../../../shared/order-route";
 import { pulseShape, pulseTitle } from "../../../shared/order-pulse";
 import { orderProgress } from "../../../shared/order-quantity";
 
@@ -38,6 +38,18 @@ function formatMoney(value: number) { return value.toLocaleString("de-DE", { sty
 const price = (value: number) => value.toLocaleString("de-DE", { style: "currency", currency: "EUR", minimumFractionDigits: Number.isInteger(value) ? 0 : 2, maximumFractionDigits: 2 });
 
 /**
+ * v445 (Wunsch vom 06.12.: „Schreib hier dazu, welche Bedingung weitergegeben wird, als z. B. Dublette“): der Pfeil nach einer Station – daneben,
+ * wann sie den Lead weitergibt („weiter bei Dublette · Gebiet · Reklamation“), beim Drüberfahren der ganze Satz. Nach einer ausgeschalteten
+ * Station und in einer ausgeschalteten Kette nur der Pfeil.
+ */
+function PassArrow({ from, last = false, show }: { from: OrderRouteStop | undefined; last?: boolean; show: boolean }) {
+  const items = show && from?.active ? from.passOn : [];
+  if (!items.length) return <ArrowRight className="order-route-arrow" aria-hidden="true" />;
+  const sentence = passOnSentence(items, last);
+  return <span className="order-route-pass" title={sentence}><ArrowRight className="order-route-arrow" aria-hidden="true" /><span className="order-route-why" role="note" aria-label={sentence}><small aria-hidden="true">weiter bei</small>{items.map((item) => <i key={item.key} aria-hidden="true">{item.label}</i>)}</span></span>;
+}
+
+/**
  * Wohin die Leads einer Bestellung gehen (seit v379): die Lieferkette als Zeile unter der Bestellung – Station 1 ist die Bestellung, danach
  * die weiteren Stationen der Reihe nach, am Ende, was mit einem Lead passiert, den niemand nimmt. Haben die Leadsparten verschiedene Ketten,
  * steht je Weg eine Zeile; Sparten mit demselben Weg stehen zusammen.
@@ -45,13 +57,14 @@ const price = (value: number) => value.toLocaleString("de-DE", { style: "currenc
 function OrderRouteStrip({ orderId, routes, categoryLabel, several }: { orderId: number; routes: OrderRoute[]; categoryLabel: (id: number) => string; several: boolean }) {
   if (!routes.length) return <div className="order-route is-missing"><span className="order-route-label"><Route aria-hidden="true" />Lieferkette</span><span className="order-route-none">Für diese Auslieferung gibt es noch keine Lieferkette. Sie entsteht, sobald du die Auslieferung speicherst.</span><a className="order-route-edit" href={orderChainLink(orderId)}>Kette anlegen</a></div>;
   return <div className="order-route" aria-label="Lieferkette: wohin die Leads gehen">
-    <span className="order-route-label" title="Station 1 bekommt jeden passenden Lead zuerst. Nimmt sie ihn nicht (Gebiet passt nicht, Dublette, Höchstmenge erreicht, abgelehnt oder reklamiert), geht er zur nächsten Station."><Route aria-hidden="true" />Lieferkette</span>
+    <span className="order-route-label" title="Station 1 bekommt jeden passenden Lead zuerst. Nimmt sie ihn nicht (Gebiet passt nicht, Dublette, Höchstmenge erreicht, abgelehnt oder reklamiert), geht er zur nächsten Station – an jedem Pfeil steht, wann."><Route aria-hidden="true" />Lieferkette</span>
     <div className="order-route-lines">{routes.map((route) => { const names = route.categoryIds.map(categoryLabel).join(", "); const sentence = routeSentence(route);
       return <div key={route.chainIds.join("-")} className={`order-route-line ${route.active ? "" : "is-off"}`} title={sentence}>
         {(several || routes.length > 1) && <span className="order-route-cats">{routes.length === 1 ? "Alle Sparten" : names}</span>}
         <ol className="order-route-stops" aria-label={`${routes.length === 1 && several ? "Alle Sparten" : names}: ${sentence}`}>
-          {route.stops.map((stop, index) => <li key={`${stop.position}-${stop.buyerName}`} className={`order-route-stop ${stop.active ? "" : "is-off"} ${stop.orderStop ? "is-order" : ""}`}>{index > 0 && <ArrowRight className="order-route-arrow" aria-hidden="true" />}<span className="order-route-chip" title={`Station ${index + 1}${stop.orderStop ? " – die Auslieferung" : ""}${stop.active ? "" : " – ausgeschaltet, wird übersprungen"}${stop.maxLeads ? ` – höchstens ${stop.maxLeads.toLocaleString("de-DE")} Leads` : ""}`}><em>{index + 1}</em><b>{stop.buyerName}</b><small>{price(stop.unitPrice)}{stop.active ? "" : " · aus"}</small></span></li>)}
-          <li className="order-route-end"><ArrowRight className="order-route-arrow" aria-hidden="true" /><span>{!route.active ? "Kette ausgeschaltet" : !route.stops.some((stop) => stop.active) ? "keine eingeschaltete Station" : `sonst ${routeEnd(route).replace(/^geht er |^ist er /, "")}`}</span></li>
+          {route.stops.map((stop, index) => <Fragment key={`${stop.position}-${stop.buyerName}`}>{index > 0 && <li className="order-route-gap"><PassArrow from={route.stops[index - 1]} show={route.active} /></li>}<li className={`order-route-stop ${stop.active ? "" : "is-off"} ${stop.orderStop ? "is-order" : ""}`}><span className="order-route-chip" title={`Station ${index + 1}${stop.orderStop ? " – die Auslieferung" : ""}${stop.active ? "" : " – ausgeschaltet, wird übersprungen"}${stop.maxLeads ? ` – höchstens ${stop.maxLeads.toLocaleString("de-DE")} Leads` : ""}`}><em>{index + 1}</em><b>{stop.buyerName}</b><small>{price(stop.unitPrice)}{stop.active ? "" : " · aus"}</small></span></li></Fragment>)}
+          <li className="order-route-gap"><PassArrow from={route.stops[route.stops.length - 1]} show={route.active} last /></li>
+          <li className="order-route-end"><span>{!route.active ? "Kette ausgeschaltet" : !route.stops.some((stop) => stop.active) ? "keine eingeschaltete Station" : `sonst ${routeEnd(route).replace(/^geht er |^ist er /, "")}`}</span></li>
         </ol>
       </div>; })}</div>
     <a className="order-route-edit" href={orderChainLink(orderId)} aria-label="Lieferkette dieser Auslieferung bearbeiten">Kette bearbeiten</a>

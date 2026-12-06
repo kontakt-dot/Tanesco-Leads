@@ -3,27 +3,41 @@ export const PLZ2_STATE: Record<string, string> = { "01": "SN", "02": "SN", "03"
 export const STATE_NAMES: Record<string, string> = { BW: "Baden-Württemberg", BY: "Bayern", BE: "Berlin", BB: "Brandenburg", HB: "Bremen", HH: "Hamburg", HE: "Hessen", MV: "Mecklenburg-Vorpommern", NI: "Niedersachsen", NW: "Nordrhein-Westfalen", RP: "Rheinland-Pfalz", SL: "Saarland", SN: "Sachsen", ST: "Sachsen-Anhalt", SH: "Schleswig-Holstein", TH: "Thüringen" };
 export const PLZ2_LABEL: Record<string, string> = { "01": "Dresden", "02": "Görlitz", "03": "Cottbus", "04": "Leipzig", "06": "Halle", "07": "Jena", "08": "Zwickau", "09": "Chemnitz", "10": "Berlin-Mitte", "12": "Berlin-Süd", "13": "Berlin-Nord", "14": "Potsdam", "15": "Frankfurt (Oder)", "16": "Oranienburg", "17": "Neubrandenburg", "18": "Rostock", "19": "Schwerin", "20": "Hamburg", "21": "Hamburg-Süd", "22": "Hamburg-Nord", "23": "Lübeck", "24": "Kiel", "25": "Itzehoe", "26": "Oldenburg", "27": "Bremerhaven", "28": "Bremen", "29": "Celle", "30": "Hannover", "31": "Hildesheim", "32": "Herford", "33": "Bielefeld", "34": "Kassel", "35": "Gießen", "36": "Fulda", "37": "Göttingen", "38": "Braunschweig", "39": "Magdeburg", "40": "Düsseldorf", "41": "Mönchengladbach", "42": "Wuppertal", "44": "Dortmund", "45": "Essen", "46": "Oberhausen", "47": "Duisburg", "48": "Münster", "49": "Osnabrück", "50": "Köln", "51": "Köln-Ost", "52": "Aachen", "53": "Bonn", "54": "Trier", "55": "Mainz", "56": "Koblenz", "57": "Siegen", "58": "Hagen", "59": "Hamm", "60": "Frankfurt", "61": "Bad Homburg", "63": "Offenbach", "64": "Darmstadt", "65": "Wiesbaden", "66": "Saarbrücken", "67": "Ludwigshafen", "68": "Mannheim", "69": "Heidelberg", "70": "Stuttgart", "71": "Böblingen", "72": "Tübingen", "73": "Göppingen", "74": "Heilbronn", "75": "Pforzheim", "76": "Karlsruhe", "77": "Offenburg", "78": "Villingen", "79": "Freiburg", "80": "München", "81": "München-Süd", "82": "Weilheim", "83": "Rosenheim", "84": "Landshut", "85": "Ingolstadt", "86": "Augsburg", "87": "Kempten", "88": "Ravensburg", "89": "Ulm", "90": "Nürnberg", "91": "Erlangen", "92": "Amberg", "93": "Regensburg", "94": "Passau", "95": "Hof", "96": "Bamberg", "97": "Würzburg", "98": "Suhl", "99": "Erfurt" };
 
-export type GeoFlowEvent = { postcode: string | null; country?: string | null; result: string; unitPrice: string | number | null; categoryId: number | null; categoryName: string | null; categoryColor?: string | null; supplierName: string | null; buyerName: string; occurredAt: Date };
+export type GeoFlowEvent = { postcode: string | null; country?: string | null; result: string; unitPrice: string | number | null; categoryId: number | null; categoryName: string | null; categoryColor?: string | null; supplierName: string | null; buyerName: string; occurredAt: Date; /** v445: der Lead – für die Namen im gewählten Gebiet */ leadId?: number | null; leadPublicId?: string | null; leadName?: string | null; city?: string | null };
 export type GeoFlowRow = { supplierName: string; buyerName: string; categoryId: number | null; categoryName: string; categoryColor: string | null; delivered: number; offered: number; revenue: number };
-export type GeoArea = { plz2: string; label: string; state: string; stateName: string; delivered: number; offered: number; revenue: number; rows: GeoFlowRow[] };
+/** v445 (Wunsch vom 06.12.: „Ich will hier noch die Namen der Leads sehen“): ein Lead im Gebiet – an wen er ging, neueste zuerst */
+export type GeoLead = { leadId: number; publicId: string; name: string; postcode: string; city: string; categoryId: number | null; categoryName: string; categoryColor: string | null; supplierName: string; buyers: string[]; accepted: boolean; at: Date };
+/** `leadCount`: so viele verschiedene Leads gingen im Gebiet raus (eine Auslieferung an zwei Kunden ist ein Lead); `leads` nur für das Gebiet aus `leadsFor` */
+export type GeoArea = { plz2: string; label: string; state: string; stateName: string; delivered: number; offered: number; revenue: number; rows: GeoFlowRow[]; leadCount: number; leads: GeoLead[] };
+/** So viele Leads stehen je Gebiet in der Liste (die neuesten) */
+export const GEO_LEADS_MAX = 200;
 
 /** Lead-Ströme nach Postleitzone: je Gebiet Lieferant → Kunde je Kategorie. Leads ohne (deutsche) PLZ landen unter „ohne PLZ“. */
-export function computeGeoFlows(events: GeoFlowEvent[], options: { from?: Date; until?: Date; categoryId?: number; /** v396: mehrere Sparten */ categoryIds?: number[] } = {}) {
-  const areas = new Map<string, GeoArea>();
+export function computeGeoFlows(events: GeoFlowEvent[], options: { from?: Date; until?: Date; categoryId?: number; /** v396: mehrere Sparten */ categoryIds?: number[]; /** v445: für dieses Gebiet die Leads mit Namen sammeln */ leadsFor?: string } = {}) {
+  const areas = new Map<string, GeoArea>(); const leadIds = new Map<string, Set<number>>(); const leadsById = new Map<number, GeoLead>();
   for (const event of events) {
     if (options.from && event.occurredAt < options.from) continue; if (options.until && event.occurredAt > options.until) continue; if (options.categoryIds?.length ? event.categoryId === null || !options.categoryIds.includes(event.categoryId) : options.categoryId && event.categoryId !== options.categoryId) continue;
     if (event.result !== "angenommen" && event.result !== "angeboten") continue;
     const digits = (event.postcode ?? "").replace(/\D/g, ""); const isGerman = !event.country || event.country.toUpperCase() === "DE";
     const plz2 = isGerman && digits.length === 5 && PLZ2_STATE[digits.slice(0, 2)] ? digits.slice(0, 2) : "--";
     const state = plz2 === "--" ? "--" : PLZ2_STATE[plz2];
-    const area = areas.get(plz2) ?? { plz2, label: plz2 === "--" ? "Ohne PLZ / Ausland" : `${plz2} · ${PLZ2_LABEL[plz2] ?? ""}`, state, stateName: STATE_NAMES[state] ?? "–", delivered: 0, offered: 0, revenue: 0, rows: [] };
+    const area = areas.get(plz2) ?? { plz2, label: plz2 === "--" ? "Ohne PLZ / Ausland" : `${plz2} · ${PLZ2_LABEL[plz2] ?? ""}`, state, stateName: STATE_NAMES[state] ?? "–", delivered: 0, offered: 0, revenue: 0, rows: [], leadCount: 0, leads: [] };
     const supplierName = event.supplierName ?? "Ohne Lieferant"; const categoryName = event.categoryName ?? "Ohne Kategorie";
     let row = area.rows.find((item) => item.supplierName === supplierName && item.buyerName === event.buyerName && item.categoryId === event.categoryId);
     if (!row) { row = { supplierName, buyerName: event.buyerName, categoryId: event.categoryId, categoryName, categoryColor: event.categoryColor ?? null, delivered: 0, offered: 0, revenue: 0 }; area.rows.push(row); }
     if (event.result === "angenommen") { row.delivered += 1; area.delivered += 1; const price = Number(event.unitPrice ?? 0); row.revenue += price; area.revenue += price; } else { row.offered += 1; area.offered += 1; }
+    // v445: die Leads des Gebiets – gezählt immer (je Lead einmal), mit Namen nur für das gewählte Gebiet (`leadsFor`), mit allen Kunden, an die er ging
+    if (event.leadId) {
+      const ids = leadIds.get(plz2) ?? new Set<number>(); ids.add(event.leadId); leadIds.set(plz2, ids);
+      if (options.leadsFor === plz2) {
+        const known = leadsById.get(event.leadId);
+        if (known) { if (!known.buyers.includes(event.buyerName)) known.buyers.push(event.buyerName); known.accepted ||= event.result === "angenommen"; if (event.occurredAt > known.at) known.at = event.occurredAt; }
+        else { const publicId = (event.leadPublicId ?? "").trim(); const lead: GeoLead = { leadId: event.leadId, publicId, name: (event.leadName ?? "").trim() || publicId || `Lead ${event.leadId}`, postcode: (event.postcode ?? "").trim(), city: (event.city ?? "").trim(), categoryId: event.categoryId, categoryName, categoryColor: event.categoryColor ?? null, supplierName, buyers: [event.buyerName], accepted: event.result === "angenommen", at: event.occurredAt }; leadsById.set(event.leadId, lead); area.leads.push(lead); }
+      }
+    }
     areas.set(plz2, area);
   }
-  const list = Array.from(areas.values()).map((area) => ({ ...area, rows: area.rows.sort((a, b) => b.delivered - a.delivered || b.offered - a.offered) })).sort((a, b) => b.delivered - a.delivered || b.offered - a.offered);
+  const list = Array.from(areas.values()).map((area) => ({ ...area, rows: area.rows.sort((a, b) => b.delivered - a.delivered || b.offered - a.offered), leadCount: leadIds.get(area.plz2)?.size ?? 0, leads: area.leads.sort((a, b) => b.at.getTime() - a.at.getTime() || a.name.localeCompare(b.name, "de")).slice(0, GEO_LEADS_MAX).map((lead) => ({ ...lead, buyers: [...lead.buyers].sort((a, b) => a.localeCompare(b, "de")) })) })).sort((a, b) => b.delivered - a.delivered || b.offered - a.offered);
   const byState = new Map<string, { state: string; stateName: string; delivered: number; offered: number; revenue: number }>();
   for (const area of list) { if (area.state === "--") continue; const entry = byState.get(area.state) ?? { state: area.state, stateName: area.stateName, delivered: 0, offered: 0, revenue: 0 }; entry.delivered += area.delivered; entry.offered += area.offered; entry.revenue += area.revenue; byState.set(area.state, entry); }
   return { areas: list, byState: Array.from(byState.values()).sort((a, b) => b.delivered - a.delivered), totals: { delivered: list.reduce((sum, area) => sum + area.delivered, 0), offered: list.reduce((sum, area) => sum + area.offered, 0), areas: list.filter((area) => area.plz2 !== "--").length } };

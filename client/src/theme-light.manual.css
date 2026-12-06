@@ -420,6 +420,10 @@ html:not(.dark) .lead-map-detail { background: #f9fafb !important; border-color:
 html:not(.dark) .lead-map-list button { background: #ffffff !important; border-color: #f3f4f6 !important; color: #101828 !important; }
 html:not(.dark) .lead-map-list button:hover { border-color: #bc001d !important; }
 html:not(.dark) .lead-map-list small { color: #6a7282 !important; }
+/* v445: Leads im gewählten PLZ-Gebiet */
+html:not(.dark) .lead-map-leads-note, html:not(.dark) .lead-map-lead-side time { color: #6a7282 !important; }
+html:not(.dark) .lead-map-leads-head b, html:not(.dark) .lead-map-leads-head h3 { color: #101828 !important; }
+html:not(.dark) .lead-map-leads { border-top-color: #e5e7eb !important; }
 html:not(.dark) .qa-question { background: #ffffff !important; border-color: #e5e7eb !important; }
 html:not(.dark) .qa-question strong { color: #101828 !important; }
 html:not(.dark) .qa-question small { color: #6a7282 !important; }

@@ -10,6 +10,7 @@ import { leadDisplayName } from "../shared/lead-fields";
 import { HEALTH_CHECK } from "../shared/api-errors";
 import { assembleReport, berlinBound, berlinDay, buildPartnerReport, cleanQuotaRules, computePlatformMoney, endpointAccount, isDay, listPartnerContacts, quickRange, type ContactStatus, customerKindChoice, type CustomerKindChoice, type RawAccount, type RawEndpoint, type ReportBasis, type ReportFilter, type ReportLead, type ReportTransaction, type QuotaPeriod } from "../shared/partner-report";
 import type { Db } from "./lead-pipeline";
+import { onlyLeads } from "../shared/supplier-scope";
 
 export type ReportQuery = { from?: string | null; to?: string | null; basis?: ReportBasis | null; categoryId?: number | null; /** v400: mehrere Sparten (Leiste des Dashboards) */ categoryIds?: number[] | null };
 /** Zeitraum und Zeitbasis aus der Anfrage – ohne Angabe die letzten 30 Tage nach Zustelldatum; vertauschte Tage werden gedreht. */
@@ -49,15 +50,16 @@ export async function loadReportRows(db: Db, tenantId: number) {
   return { accounts, deliveries, transactions, kinds };
 }
 
-export async function partnerReport(db: Db, tenantId: number, query: ReportQuery) {
+/** `leadIds` (v445, Lieferanten-Filter des Dashboards): nur Übergaben und Rückmeldungen dieser Leads – ohne Filter alle */
+export async function partnerReport(db: Db, tenantId: number, query: ReportQuery, leadIds: ReadonlySet<number> | null = null) {
   const range = reportFilter(query); const rows = await loadReportRows(db, tenantId);
-  return { from: range.from, to: range.to, today: range.today, basis: range.filter.basis, categoryId: range.filter.categoryId ?? null, cards: buildPartnerReport({ ...rows, filter: range.filter, today: range.today }) };
+  return { from: range.from, to: range.to, today: range.today, basis: range.filter.basis, categoryId: range.filter.categoryId ?? null, cards: buildPartnerReport({ ...rows, deliveries: onlyLeads(rows.deliveries, leadIds), transactions: onlyLeads(rows.transactions, leadIds), filter: range.filter, today: range.today }) };
 }
 
 /** v400: Geld der Plattformen im Zeitraum des Dashboards (Kachel „Umsatz aus Plattformen“) – aus denselben Zeilen wie die Plattformen-Seite. */
-export async function platformMoney(db: Db, tenantId: number, range: { from?: Date; until?: Date; categoryIds?: number[] | null; /** v432: nur diese Plattform-Konten (Kunden-Filter) */ onlyAccountIds?: number[] | null }) {
+export async function platformMoney(db: Db, tenantId: number, range: { from?: Date; until?: Date; categoryIds?: number[] | null; /** v432: nur diese Plattform-Konten (Kunden-Filter) */ onlyAccountIds?: number[] | null; /** v445: nur Geld für diese Leads (Lieferanten-Filter) */ onlyLeadIds?: ReadonlySet<number> | null }) {
   const rows = await loadReportRows(db, tenantId);
-  return computePlatformMoney({ ...rows, from: range.from ?? new Date(0), until: range.until ?? new Date(), categoryIds: range.categoryIds ?? null, onlyAccountIds: range.onlyAccountIds ?? null });
+  return computePlatformMoney({ ...rows, from: range.from ?? new Date(0), until: range.until ?? new Date(), categoryIds: range.categoryIds ?? null, onlyAccountIds: range.onlyAccountIds ?? null, onlyLeadIds: range.onlyLeadIds ?? null });
 }
 
 /**
@@ -95,8 +97,8 @@ export async function setPartnerQuota(db: Db, tenantId: number, input: { account
   return result;
 }
 
-export async function partnerContacts(db: Db, tenantId: number, query: ReportQuery & { accountId: number; status?: "all" | ContactStatus; search?: string; offset?: number; limit?: number }) {
-  const range = reportFilter(query); const rows = await loadReportRows(db, tenantId);
+export async function partnerContacts(db: Db, tenantId: number, query: ReportQuery & { accountId: number; status?: "all" | ContactStatus; search?: string; offset?: number; limit?: number }, /** v445: Lieferanten-Filter */ supplierLeadIds: ReadonlySet<number> | null = null) {
+  const range = reportFilter(query); const loaded = await loadReportRows(db, tenantId); const rows = { ...loaded, deliveries: onlyLeads(loaded.deliveries, supplierLeadIds), transactions: onlyLeads(loaded.transactions, supplierLeadIds) };
   const leadIds = Array.from(new Set(rows.deliveries.filter((row) => row.accountId === query.accountId).map((row) => row.leadId)));
   const leadRows: ReportLead[] = [];
   for (let index = 0; index < leadIds.length; index += 800) {

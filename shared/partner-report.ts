@@ -381,7 +381,7 @@ export const isPaidPlatform = (account: Pick<ReportAccount, "provider">): boolea
  * Leads – stornierte nicht, offene stehen extra. Mit gewählten Sparten zählen nur Leads dieser Sparten (Transaktionen ohne Zustellung haben
  * keine Sparte und fallen dann weg – wie bei den Plattformen).
  */
-export function computePlatformMoney(input: { accounts: ReportAccount[]; deliveries: ReportDelivery[]; transactions: ReportTransaction[]; from: Date; until: Date; categoryIds?: number[] | null; /** v432: Geld nur dieser Konten (Kunden-Filter) – erkannt werden weiter alle Plattformen */ onlyAccountIds?: number[] | null; /** v434: eigene Wahl unter Kunden („Art des Kunden“) */ kinds?: CustomerKindChoice[] | null }): PlatformMoney {
+export function computePlatformMoney(input: { accounts: ReportAccount[]; deliveries: ReportDelivery[]; transactions: ReportTransaction[]; from: Date; until: Date; categoryIds?: number[] | null; /** v432: Geld nur dieser Konten (Kunden-Filter) – erkannt werden weiter alle Plattformen */ onlyAccountIds?: number[] | null; /** v445: Geld nur für diese Leads (Lieferanten-Filter) – erkannt werden weiter alle Plattformen */ onlyLeadIds?: ReadonlySet<number> | null; /** v434: eigene Wahl unter Kunden („Art des Kunden“) */ kinds?: CustomerKindChoice[] | null }): PlatformMoney {
   const identity = platformIdentityOf(input); const only = input.onlyAccountIds ? new Set(input.onlyAccountIds) : null;
   const counted = new Set(identity.accounts.map((account) => account.id)); // v434: Konten eines Käufers, der als Firmenkunde eingestellt ist, bringen kein Plattform-Geld
   const platforms = new Map(input.accounts.filter((account) => counted.has(account.id) && (!only || only.has(account.id))).map((account) => [account.id, account]));
@@ -393,11 +393,12 @@ export function computePlatformMoney(input: { accounts: ReportAccount[]; deliver
     if (tx.status === "confirmed") { total.confirmed += tx.commission; total.confirmedLeads += 1; group.confirmed += tx.commission; group.confirmedLeads += 1; } else { total.open += tx.commission; total.openLeads += 1; group.openLeads += 1; }
     groups.set(name, group);
   };
+  const leadsOnly = input.onlyLeadIds ?? null; // v445: Lieferanten-Filter
   for (const delivery of deliveries) {
-    if (delivery.result !== "accepted" || !inRange(delivery.deliveredAt, filter) || (picked && (delivery.categoryId === null || !picked.has(delivery.categoryId)))) continue;
+    if (delivery.result !== "accepted" || !inRange(delivery.deliveredAt, filter) || (picked && (delivery.categoryId === null || !picked.has(delivery.categoryId))) || (leadsOnly && !leadsOnly.has(delivery.leadId))) continue;
     const tx = txOf(delivery); if (tx) book(delivery.accountId, tx);
   }
-  if (!picked) for (const tx of loose) if (inRange(tx.transactionAt, filter)) book(tx.accountId, tx);
+  if (!picked) for (const tx of loose) if (inRange(tx.transactionAt, filter) && (!leadsOnly || (tx.leadId !== null && leadsOnly.has(tx.leadId)))) book(tx.accountId, tx);
   return {
     confirmed: cents(total.confirmed), confirmedLeads: total.confirmedLeads, open: cents(total.open), openLeads: total.openLeads,
     byPlatform: Array.from(groups.values()).map((row) => ({ ...row, confirmed: cents(row.confirmed) })).sort((a, b) => b.confirmed - a.confirmed || b.confirmedLeads - a.confirmedLeads || a.name.localeCompare(b.name, "de")),

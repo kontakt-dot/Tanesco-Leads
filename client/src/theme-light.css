@@ -614,6 +614,10 @@ html:not(.dark) .stage-editor-index { background: #f8fafb !important; color: #4b
 html:not(.dark) .stage-editor-tag { color: #8a94a6 !important; }
 html:not(.dark) .stage-editor-row button { border: 1px solid #e8ecf1 !important; color: #4b5568 !important; }
 html:not(.dark) .lead-map-state.is-selected { stroke: #8a6913 !important; }
+html:not(.dark) .lead-map-leads { border-top: 1px solid #e8ecf1 !important; }
+html:not(.dark) .lead-map-leads-head h3 { color: #0f172a !important; }
+html:not(.dark) .lead-map-leads-note { color: #8a94a6 !important; }
+html:not(.dark) .lead-map-lead-side time { color: #8a94a6 !important; }
 html:not(.dark) .note-mic.active { color: #0f172a !important; }
 html:not(.dark) .pipeline-note-list li { background: #f8fafb !important; }
 html:not(.dark) .pipeline-note-list small { color: #8a94a6 !important; }
@@ -2871,6 +2875,10 @@ html:not(.dark) .lead-map-detail { background: #f9fafb !important; border-color:
 html:not(.dark) .lead-map-list button { background: #ffffff !important; border-color: #f3f4f6 !important; color: #101828 !important; }
 html:not(.dark) .lead-map-list button:hover { border-color: #bc001d !important; }
 html:not(.dark) .lead-map-list small { color: #6a7282 !important; }
+/* v445: Leads im gewählten PLZ-Gebiet */
+html:not(.dark) .lead-map-leads-note, html:not(.dark) .lead-map-lead-side time { color: #6a7282 !important; }
+html:not(.dark) .lead-map-leads-head b, html:not(.dark) .lead-map-leads-head h3 { color: #101828 !important; }
+html:not(.dark) .lead-map-leads { border-top-color: #e5e7eb !important; }
 html:not(.dark) .qa-question { background: #ffffff !important; border-color: #e5e7eb !important; }
 html:not(.dark) .qa-question strong { color: #101828 !important; }
 html:not(.dark) .qa-question small { color: #6a7282 !important; }

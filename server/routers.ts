@@ -77,13 +77,15 @@ import { createHash } from "node:crypto";
 import { TRPCError } from "@trpc/server";
 import { decryptIntegrationSecret, encryptIntegrationSecret } from "./integration-secrets";
 import { helpAnswer } from "../shared/help-knowledge";
-import { computeGeoFlows } from "../shared/plz-regions";
+import { computeGeoFlows, type GeoFlowEvent, type GeoLead } from "../shared/plz-regions";
+import { leadDisplayName } from "../shared/lead-fields";
 import { DEFAULT_TEMPLATES, defaultTemplateFor, emailOverview, mailContextFor, processDueEmails, renderTemplate, scheduleOnboardingEmails, sendEvent } from "./email-onboarding";
 import { customerAccess, customerClaims, customerDashboard, customerEndpoints, customerLeads, customerOrders, customerTickets } from "./customer-area";
 import { customerContext, customerFilterFor, forgetCustomerContext, NO_BUYER_YET } from "./customer-scope";
 import { accountBuyer, isPlatformCustomer, matchesAny, type CustomerKind, type CustomerMatcher } from "../shared/customer-scope";
+import { parseSupplierPick, supplierChoices, supplierMatcher, type SupplierChoice } from "../shared/supplier-scope";
 import { providerName } from "../shared/partner-report";
-import { ORDER_STATION_LOCKED, ensureDefaultReasons, addStop, chainDetail, chainOverview, chainPickers, copyOrderChain, createFixedChains, deleteChain, deleteStop, reorderChains, reorderStops, saveChainScope, saveStopRules, stopDeliveries } from "./chain-admin";
+import { ORDER_STATION_LOCKED, stopPassOnMap, ensureDefaultReasons, addStop, chainDetail, chainOverview, chainPickers, copyOrderChain, createFixedChains, deleteChain, deleteStop, reorderChains, reorderStops, saveChainScope, saveStopRules, stopDeliveries } from "./chain-admin";
 import { deliverLeadNow, exportLeadToIntegration, markDeliveryReclaimed, passOnAfterClaim, restoreDeliveryAfterRejectedClaim, restoreLeadAfterRejectedClaim, runAutomationsForLead, syncOrderChains, triggerLeadAutomations, type TriggerType } from "./lead-pipeline";
 import { ORDER_WITHOUT_BUYER, orderCategoryIds, orderSupplierFilter } from "../shared/order-chain";
 import { BUILDER_RULES_TEXT, builderContextText, finishBuilderDraft } from "../shared/automation-builder";
@@ -122,6 +124,33 @@ function ownCallFilter<T extends { agentName?: string | null } | undefined>(tena
 /** Daten der Auslieferungsverteilung: Auslieferungen mit Lead, Sparte, Kette und Reklamation, die Auslieferungen, Stornos der Käufer und Reklamationen je Lead (v399, v430 gemeinsam für Zahlen und Leads dahinter). */
 /** v432: Kunden-Filter des Dashboards – fehlt er oder ist er null, zählen alle Kunden; sonst je Seite „alle“ oder die Schlüssel der gewählten Kunden */
 const customerScopeInput = z.object({ firms: z.union([z.literal("alle"), z.array(z.string().max(200)).max(500)]), platforms: z.union([z.literal("alle"), z.array(z.string().max(200)).max(500)]) }).nullable().optional();
+/** v445: Lieferanten-Filter des Dashboards – fehlt er oder ist er leer, zählen alle Lieferanten; sonst die Schlüssel der gewählten (shared/supplier-scope.ts) */
+const supplierScopeInput = z.array(z.string().max(220)).max(500).nullable().optional();
+/**
+ * v445: nur Leads der gewählten Lieferanten – mit Profil über die Nummer, ohne Profil über den Namen der Quelle am Lead (z. B. „Haustür: …“),
+ * „Ohne Lieferant“ = weder Profil noch Name. `undefined` ohne Filter. Dieselbe Regel wie `supplierMatcher` (Vorschau und Zeilen im Speicher).
+ */
+function supplierCondition(picked: readonly string[] | null | undefined) {
+  const scope = parseSupplierPick(picked); if (!scope) return undefined;
+  const parts = [...(scope.ids.length ? [inArray(leads.supplierId, scope.ids)] : []), ...(scope.names.length ? [and(isNull(leads.supplierId), inArray(sql`LOWER(TRIM(COALESCE(${leads.supplierName}, '')))`, scope.names))!] : [])];
+  return parts.length ? or(...parts)! : sql`1 = 0`;
+}
+/** v445: die Leads der gewählten Lieferanten (für das Geld der Plattformen) – `null` ohne Filter */
+async function supplierLeadIds(db: NonNullable<Awaited<ReturnType<typeof getDb>>>, tenantId: number, picked: readonly string[] | null | undefined): Promise<Set<number> | null> {
+  const condition = supplierCondition(picked); if (!condition) return null;
+  return new Set((await db.select({ id: leads.id }).from(leads).where(and(eq(leads.tenantId, tenantId), condition))).map((row) => row.id));
+}
+/** Filter der Lead-Karte: Zeitraum, Sparten, Kunden (v432) und Lieferanten (v445) */
+const geoInput = z.object({ from: z.coerce.date().optional(), until: z.coerce.date().optional(), categoryId: z.number().int().positive().optional(), /** v396: mehrere Sparten */ categoryIds: z.array(z.number().int().positive()).max(200).optional(), /** v432 */ customers: customerScopeInput, /** v445 */ suppliers: supplierScopeInput });
+/** Auslieferungen für die Lead-Karte (Lieferant → Kunde je PLZ-Gebiet) – seit v445 mit dem Lead (Nummer, Name, Ort) für die Namen im gewählten Gebiet */
+async function geoEvents(db: NonNullable<Awaited<ReturnType<typeof getDb>>>, tenantId: number, input: z.infer<typeof geoInput>): Promise<GeoFlowEvent[]> {
+  const rows = await db.select({ occurredAt: leadDeliveries.occurredAt, result: leadDeliveries.result, unitPrice: leadDeliveries.unitPrice, postcode: leads.postcode, country: leads.country, categoryId: leads.categoryId, categoryName: leadCategories.name, categoryColor: leadCategories.color, supplierName: leads.supplierName, supplierId: leads.supplierId, buyerName: leadDeliveries.buyerName, stopBuyerUserId: deliveryStops.buyerUserId, orderBuyerUserId: orderOperationalConfigs.buyerUserId, leadId: leads.id, leadPublicId: leads.publicId, firstName: leads.firstName, lastName: leads.lastName, company: leads.company, city: leads.city })
+    .from(leadDeliveries).leftJoin(leads, eq(leadDeliveries.leadId, leads.id)).leftJoin(leadCategories, eq(leadCategories.id, leads.categoryId)).leftJoin(deliveryStops, eq(deliveryStops.id, leadDeliveries.stopId)).leftJoin(orderOperationalConfigs, eq(orderOperationalConfigs.orderId, leadDeliveries.orderId))
+    .where(and(eq(leadDeliveries.tenantId, tenantId), supplierCondition(input.suppliers))); // v445: Lieferanten-Filter
+  const supplierNames = new Map((await db.select({ id: suppliers.id, name: suppliers.name }).from(suppliers).where(eq(suppliers.tenantId, tenantId))).map((row) => [row.id, row.name]));
+  const { match } = await customerFilterFor(db, tenantId, input.customers); // v432
+  return byCustomers(rows, match).map((row) => ({ occurredAt: row.occurredAt, result: row.result, unitPrice: row.unitPrice, postcode: row.postcode, country: row.country, categoryId: row.categoryId, categoryName: row.categoryName, categoryColor: row.categoryColor, supplierName: (row.supplierId ? supplierNames.get(row.supplierId) : null) ?? row.supplierName, buyerName: row.buyerName, leadId: row.leadId, leadPublicId: row.leadPublicId, leadName: leadDisplayName(row) || row.company?.trim() || null, city: row.city }));
+}
 /**
  * v432: nur Auslieferungen an die gewählten Kunden – Käufer der Auslieferung (Name, Konto der Station, sonst der Bestellung).
  * `orderRows`: Zeilen der Auslieferungsverteilung – sie nennen seit v424 den Käufer laut Auslieferung (Bestellung); genau der zählt dann.
@@ -136,7 +165,7 @@ function byCustomers<T extends { buyerName: string | null; stopBuyerUserId?: num
 
 async function orderDistributionData(db: NonNullable<Awaited<ReturnType<typeof getDb>>>, tenantId: number) {
   const [deliveryRows, orderRows, cancelledRows, claimRows] = await Promise.all([
-    db.select({ leadId: leadDeliveries.leadId, orderId: leadDeliveries.orderId, orderNumber: orders.orderNumber, orderName: orders.name, /** v424 */ orderBuyerName: orders.buyerName, buyerName: leadDeliveries.buyerName, supplierName: leads.supplierName, categoryId: leads.categoryId, categoryName: leadCategories.name, categoryColor: leadCategories.color, chainName: deliveryChains.name, result: leadDeliveries.result, unitPrice: leadDeliveries.unitPrice, occurredAt: leadDeliveries.occurredAt, claimId: leadDeliveries.claimId, claimStatus: claims.status, claimCreatedAt: claims.createdAt, /** v422: Dublette oder anderer Grund */ skipReason: leadDeliveries.skipReason, duplicateBuyer: sql<string | null>`JSON_UNQUOTE(JSON_EXTRACT(${leads.metadata}, '$.partnerDuplicate.buyerName'))`, /** v432: Käufer-Konto (Kunden-Filter) */ stopBuyerUserId: deliveryStops.buyerUserId, orderBuyerUserId: orderOperationalConfigs.buyerUserId }).from(leadDeliveries).leftJoin(leads, eq(leadDeliveries.leadId, leads.id)).leftJoin(leadCategories, eq(leadCategories.id, leads.categoryId)).leftJoin(orders, eq(leadDeliveries.orderId, orders.id)).leftJoin(deliveryChains, eq(leadDeliveries.chainId, deliveryChains.id)).leftJoin(claims, eq(claims.id, leadDeliveries.claimId)).leftJoin(deliveryStops, eq(deliveryStops.id, leadDeliveries.stopId)).leftJoin(orderOperationalConfigs, eq(orderOperationalConfigs.orderId, leadDeliveries.orderId)).where(eq(leadDeliveries.tenantId, tenantId)),
+    db.select({ leadId: leadDeliveries.leadId, orderId: leadDeliveries.orderId, orderNumber: orders.orderNumber, orderName: orders.name, /** v424 */ orderBuyerName: orders.buyerName, buyerName: leadDeliveries.buyerName, supplierName: leads.supplierName, /** v445: Lieferanten-Filter */ supplierId: leads.supplierId, categoryId: leads.categoryId, categoryName: leadCategories.name, categoryColor: leadCategories.color, chainName: deliveryChains.name, result: leadDeliveries.result, unitPrice: leadDeliveries.unitPrice, occurredAt: leadDeliveries.occurredAt, claimId: leadDeliveries.claimId, claimStatus: claims.status, claimCreatedAt: claims.createdAt, /** v422: Dublette oder anderer Grund */ skipReason: leadDeliveries.skipReason, duplicateBuyer: sql<string | null>`JSON_UNQUOTE(JSON_EXTRACT(${leads.metadata}, '$.partnerDuplicate.buyerName'))`, /** v432: Käufer-Konto (Kunden-Filter) */ stopBuyerUserId: deliveryStops.buyerUserId, orderBuyerUserId: orderOperationalConfigs.buyerUserId }).from(leadDeliveries).leftJoin(leads, eq(leadDeliveries.leadId, leads.id)).leftJoin(leadCategories, eq(leadCategories.id, leads.categoryId)).leftJoin(orders, eq(leadDeliveries.orderId, orders.id)).leftJoin(deliveryChains, eq(leadDeliveries.chainId, deliveryChains.id)).leftJoin(claims, eq(claims.id, leadDeliveries.claimId)).leftJoin(deliveryStops, eq(deliveryStops.id, leadDeliveries.stopId)).leftJoin(orderOperationalConfigs, eq(orderOperationalConfigs.orderId, leadDeliveries.orderId)).where(eq(leadDeliveries.tenantId, tenantId)),
     db.select({ id: orders.id, orderNumber: orders.orderNumber, name: orders.name, buyerName: orders.buyerName, status: orders.status }).from(orders).where(eq(orders.tenantId, tenantId)).orderBy(desc(orders.createdAt)),
     db.select({ leadId: partnerTransactions.leadId }).from(partnerTransactions).where(and(eq(partnerTransactions.tenantId, tenantId), eq(partnerTransactions.status, "cancelled"))),
     db.select({ id: claims.id, leadId: claims.leadId, status: claims.status, createdAt: claims.createdAt }).from(claims).where(eq(claims.tenantId, tenantId)).orderBy(asc(claims.createdAt)),
@@ -447,12 +476,13 @@ export const appRouter = router({
   }),
   leadops: router({
     tenantContext: leadopsProcedure.query(async ({ ctx }) => getTenantForUser(ctx.user.id)),
-    dashboard: leadopsProcedure.input(z.object({ categoryId: z.number().int().positive().nullable().optional(), /** v396: mehrere Sparten */ categoryIds: z.array(z.number().int().positive()).max(200).optional(), from: z.coerce.date().nullable().optional(), until: z.coerce.date().nullable().optional(), /** v432 */ customers: customerScopeInput }).optional()).query(async ({ ctx, input }) => {
+    dashboard: leadopsProcedure.input(z.object({ categoryId: z.number().int().positive().nullable().optional(), /** v396: mehrere Sparten */ categoryIds: z.array(z.number().int().positive()).max(200).optional(), from: z.coerce.date().nullable().optional(), until: z.coerce.date().nullable().optional(), /** v432 */ customers: customerScopeInput, /** v445 */ suppliers: supplierScopeInput }).optional()).query(async ({ ctx, input }) => {
       const tenant = await requireTenant(ctx.user.id);
       const db = await getDb();
       // Lead-Puls folgt dem Dashboard-Filter (Kategorie, Zeitraum)
       const filter = { categoryId: input?.categoryId ?? null, categoryIds: input?.categoryIds?.length ? input.categoryIds : null, from: input?.from ?? null, until: input?.until ?? null };
       const scoped = [leadScope(tenant)]; if (filter.categoryIds) scoped.push(inArray(leads.categoryId, filter.categoryIds)); else if (filter.categoryId) scoped.push(eq(leads.categoryId, filter.categoryId)); if (filter.from) scoped.push(gte(leads.createdAt, filter.from)); if (filter.until) scoped.push(lte(leads.createdAt, filter.until));
+      const bySupplier = partnerScopeOf(tenant) ? undefined : supplierCondition(input?.suppliers); if (bySupplier) scoped.push(bySupplier); // v445: nur Leads der gewählten Lieferanten
       // Lead-Puls: alle Leads des Zeitraums (höchstens PULSE_LIMIT auf einmal – das Fenster rollt) und die echten Zahlen dazu:
       // Früher kamen nur 10 Leads zurück, gezeigt wurden 5 – die Zeile „10 neue Leads“ zählte also nur, was geladen war.
       // v432: mit Kunden-Filter nur Leads, die an einen gewählten Kunden gingen (angeboten, angenommen oder reklamiert)
@@ -462,7 +492,7 @@ export const appRouter = router({
         const ids = Array.from(new Set(byCustomers(shipped, customers.match).map((row) => row.leadId)));
         scoped.push(ids.length ? inArray(leads.id, ids) : sql`1 = 0`);
       }
-      const recentLeads = (partnerScopeOf(tenant) || customers.match) && db ? await db.select().from(leads).where(and(...scoped)).orderBy(desc(leads.createdAt)).limit(PULSE_LIMIT) : await listRecentLeads(tenant.id, PULSE_LIMIT, filter);
+      const recentLeads = (partnerScopeOf(tenant) || customers.match || bySupplier) && db ? await db.select().from(leads).where(and(...scoped)).orderBy(desc(leads.createdAt)).limit(PULSE_LIMIT) : await listRecentLeads(tenant.id, PULSE_LIMIT, filter);
       const dayAgo = new Date(Date.now() - 24 * 3_600_000);
       const count = async (extra: ReturnType<typeof gte>[] = []) => Number((await db!.select({ n: sql<number>`count(*)` }).from(leads).where(and(...scoped, ...extra)))[0]?.n ?? 0);
       const leadTotal = db ? await count() : recentLeads.length;
@@ -542,13 +572,14 @@ export const appRouter = router({
       ]);
       return { leads: leadRows, orders: orderRows, members: memberRows, prospects: prospectRows };
     }),
-    statistics: leadopsProcedure.input(z.object({ from: z.coerce.date().optional(), until: z.coerce.date().optional(), categoryId: z.number().int().positive().optional(), /** v396: mehrere Sparten */ categoryIds: z.array(z.number().int().positive()).max(200).optional(), supplierId: z.number().int().positive().optional(), /** v432 */ customers: customerScopeInput })).query(async ({ ctx, input }) => {
+    statistics: leadopsProcedure.input(z.object({ from: z.coerce.date().optional(), until: z.coerce.date().optional(), categoryId: z.number().int().positive().optional(), /** v396: mehrere Sparten */ categoryIds: z.array(z.number().int().positive()).max(200).optional(), supplierId: z.number().int().positive().optional(), /** v432 */ customers: customerScopeInput, /** v445 */ suppliers: supplierScopeInput })).query(async ({ ctx, input }) => {
       const tenant = await requireTenant(ctx.user.id); const db = await getDb(); if (!db) return { ...computeStatistics([]), ...computeDeliveryFigures([], []), deliveredByCategory: computeDeliveredByCategory([]) };
       const customers = await customerFilterFor(db, tenant.id, input.customers);
       const conditions = [leadScope(tenant)];
       if (input.categoryIds?.length) conditions.push(inArray(leads.categoryId, input.categoryIds));
       else if (input.categoryId) conditions.push(eq(leads.categoryId, input.categoryId));
       if (input.supplierId) conditions.push(eq(leads.supplierId, input.supplierId));
+      const bySupplier = supplierCondition(input.suppliers); if (bySupplier) conditions.push(bySupplier); // v445: Lieferanten-Filter – Leads, Auslieferungen und Reklamationen
       const timeOf = (column: typeof leadDeliveries.occurredAt | typeof claims.createdAt) => [...(input.from ? [gte(column, input.from)] : []), ...(input.until ? [lte(column, input.until)] : [])];
       // „Ausgeliefert“, Umsatz und Reklamationen zählen nach dem Zeitpunkt der Auslieferung bzw. Reklamation – nicht nach dem Eingang des Leads (sonst stünden neue Leads als ausgeliefert da)
       const [rows, deliveryRows, claimRows, shippedAll] = await Promise.all([
@@ -568,17 +599,18 @@ export const appRouter = router({
      * (das Geld, das Aroundhome, WattFox & Co. für die Leads zahlen: anerkannte Leads mit ihrer Provision, nach dem Tag der Zustellung).
      * Der Käufer einer Auslieferung: die Station mit eigenem Käufer-Konto, sonst der Käufer der Bestellung, sonst sein Name.
      */
-    revenueSplit: leadopsProcedure.input(z.object({ from: z.coerce.date().optional(), until: z.coerce.date().optional(), categoryIds: z.array(z.number().int().positive()).max(200).optional(), /** v432 */ customers: customerScopeInput })).query(async ({ ctx, input }) => {
+    revenueSplit: leadopsProcedure.input(z.object({ from: z.coerce.date().optional(), until: z.coerce.date().optional(), categoryIds: z.array(z.number().int().positive()).max(200).optional(), /** v432 */ customers: customerScopeInput, /** v445 */ suppliers: supplierScopeInput })).query(async ({ ctx, input }) => {
       const tenant = await requireTenant(ctx.user.id); const db = await getDb(); const none = { confirmed: 0, confirmedLeads: 0, open: 0, openLeads: 0, byPlatform: [], buyerUserIds: [], buyerNames: [] };
       if (!db) return computeRevenueSplit([], none);
       const customers = await customerFilterFor(db, tenant.id, input.customers); // v432: nur Auslieferungen an die gewählten Kunden, Geld nur der gewählten Plattformen
-      const conditions = [leadScope(tenant), ...(input.categoryIds?.length ? [inArray(leads.categoryId, input.categoryIds)] : [])];
+      const bySupplier = supplierCondition(input.suppliers); const supplierLeads = await supplierLeadIds(db, tenant.id, input.suppliers); // v445: Lieferanten-Filter – auch das Geld der Plattformen nur für ihre Leads
+      const conditions = [leadScope(tenant), ...(input.categoryIds?.length ? [inArray(leads.categoryId, input.categoryIds)] : []), ...(bySupplier ? [bySupplier] : [])];
       const { platformMoney } = await import("./partner-report");
       const [deliveryRows, platform] = await Promise.all([
         db.select({ leadId: leadDeliveries.leadId, result: leadDeliveries.result, unitPrice: leadDeliveries.unitPrice, occurredAt: leadDeliveries.occurredAt, categoryId: leads.categoryId, supplierId: leads.supplierId, buyerName: leadDeliveries.buyerName, stopBuyerUserId: deliveryStops.buyerUserId, orderBuyerUserId: orderOperationalConfigs.buyerUserId })
           .from(leadDeliveries).innerJoin(leads, eq(leads.id, leadDeliveries.leadId)).leftJoin(deliveryStops, eq(deliveryStops.id, leadDeliveries.stopId)).leftJoin(orderOperationalConfigs, eq(orderOperationalConfigs.orderId, leadDeliveries.orderId))
           .where(and(eq(leadDeliveries.tenantId, tenant.id), inArray(leadDeliveries.result, ["angeboten", "angenommen", "reklamiert"]), ...(input.from ? [gte(leadDeliveries.occurredAt, input.from)] : []), ...(input.until ? [lte(leadDeliveries.occurredAt, input.until)] : []), ...conditions)),
-        platformMoney(db, tenant.id, { from: input.from, until: input.until, categoryIds: input.categoryIds ?? null, onlyAccountIds: customers.accountIds }).catch(() => none), // ohne Plattform-Daten bleibt der Umsatz der Firmenkunden sichtbar
+        platformMoney(db, tenant.id, { from: input.from, until: input.until, categoryIds: input.categoryIds ?? null, onlyAccountIds: customers.accountIds, onlyLeadIds: supplierLeads }).catch(() => none), // ohne Plattform-Daten bleibt der Umsatz der Firmenkunden sichtbar
       ]);
       return computeRevenueSplit(byCustomers(deliveryRows, customers.match).map(({ stopBuyerUserId, orderBuyerUserId, ...row }) => ({ ...row, buyerUserId: stopBuyerUserId ?? orderBuyerUserId ?? null })), platform, { from: input.from, until: input.until, categoryIds: input.categoryIds });
     }),
@@ -587,11 +619,12 @@ export const appRouter = router({
      * mit offener Bestellung auf Leads wartet. Zählt wie „Umsatz aus Firmenkunden“ in der Übersicht (Plattformen außen vor). Nur für interne Zugänge.
      * Auslieferungen bis zum Ende des Zeitraums (auch davor): für „Kunde seit“, „letzte Lieferung“ und den Vergleich mit dem Zeitraum davor.
      */
-    companyReport: leadopsProcedure.input(z.object({ from: z.coerce.date().optional(), until: z.coerce.date().optional(), categoryIds: z.array(z.number().int().positive()).max(200).optional(), /** v432 */ customers: customerScopeInput })).query(async ({ ctx, input }) => {
+    companyReport: leadopsProcedure.input(z.object({ from: z.coerce.date().optional(), until: z.coerce.date().optional(), categoryIds: z.array(z.number().int().positive()).max(200).optional(), /** v432 */ customers: customerScopeInput, /** v445 */ suppliers: supplierScopeInput })).query(async ({ ctx, input }) => {
       const tenant = await requireTenant(ctx.user.id); const db = await getDb(); const none = { confirmed: 0, confirmedLeads: 0, open: 0, openLeads: 0, byPlatform: [], buyerUserIds: [], buyerNames: [] };
       const filter = { from: input.from, until: input.until, categoryIds: input.categoryIds };
       if (!db) return computeCompanyReport({ deliveries: [], buyers: [], orders: [], platforms: none }, filter);
-      const conditions = [leadScope(tenant), ...(input.categoryIds?.length ? [inArray(leads.categoryId, input.categoryIds)] : [])];
+      const bySupplier = supplierCondition(input.suppliers); // v445: nur Auslieferungen von Leads der gewählten Lieferanten
+      const conditions = [leadScope(tenant), ...(input.categoryIds?.length ? [inArray(leads.categoryId, input.categoryIds)] : []), ...(bySupplier ? [bySupplier] : [])];
       const { platformMoney } = await import("./partner-report");
       const [deliveryRows, buyerRows, orderRows, platform] = await Promise.all([
         db.select({ leadId: leadDeliveries.leadId, result: leadDeliveries.result, unitPrice: leadDeliveries.unitPrice, occurredAt: leadDeliveries.occurredAt, claimId: leadDeliveries.claimId, claimStatus: claims.status, buyerName: leadDeliveries.buyerName, stopBuyerUserId: deliveryStops.buyerUserId, orderBuyerUserId: orderOperationalConfigs.buyerUserId, categoryId: leads.categoryId, publicId: leads.publicId, firstName: leads.firstName, lastName: leads.lastName, company: leads.company, postcode: leads.postcode, city: leads.city })
@@ -605,10 +638,10 @@ export const appRouter = router({
       const { match } = await customerFilterFor(db, tenant.id, input.customers);
       return computeCompanyReport({ deliveries: byCustomers(deliveryRows, match).map(({ stopBuyerUserId, orderBuyerUserId, ...row }) => ({ ...row, buyerUserId: stopBuyerUserId ?? orderBuyerUserId ?? null })), buyers: buyerRows.filter((row) => !match || matchesAny(match, row.userId, row.name, row.email)).map((row) => ({ userId: row.userId, membershipId: row.membershipId, name: row.name || row.email, status: row.status })), orders: match ? orderRows.filter((row) => matchesAny(match, row.buyerUserId, row.buyerName)) : orderRows, platforms: platform }, filter);
     }),
-    hourlyDeliverySeries: leadopsProcedure.input(z.object({ from: z.coerce.date(), until: z.coerce.date().optional(), categoryId: z.number().int().positive().optional(), /** v396: mehrere Sparten */ categoryIds: z.array(z.number().int().positive()).max(200).optional(), /** v432 */ customers: customerScopeInput })).query(async ({ ctx, input }) => {
+    hourlyDeliverySeries: leadopsProcedure.input(z.object({ from: z.coerce.date(), until: z.coerce.date().optional(), categoryId: z.number().int().positive().optional(), /** v396: mehrere Sparten */ categoryIds: z.array(z.number().int().positive()).max(200).optional(), /** v432 */ customers: customerScopeInput, /** v445 */ suppliers: supplierScopeInput })).query(async ({ ctx, input }) => {
       const tenant = await requireTenant(ctx.user.id); const db = await getDb();
       if (!db) return computeHourlyDeliverySeries([], input.from, input.categoryId, input.until);
-      const [rows, customers] = await Promise.all([db.select({ occurredAt: leadDeliveries.occurredAt, result: leadDeliveries.result, categoryId: leads.categoryId, categoryName: leadCategories.name, buyerName: leadDeliveries.buyerName, stopBuyerUserId: deliveryStops.buyerUserId, orderBuyerUserId: orderOperationalConfigs.buyerUserId }).from(leadDeliveries).leftJoin(leads, eq(leadDeliveries.leadId, leads.id)).leftJoin(leadCategories, eq(leadCategories.id, leads.categoryId)).leftJoin(deliveryStops, eq(deliveryStops.id, leadDeliveries.stopId)).leftJoin(orderOperationalConfigs, eq(orderOperationalConfigs.orderId, leadDeliveries.orderId)).where(eq(leadDeliveries.tenantId, tenant.id)), customerFilterFor(db, tenant.id, input.customers)]);
+      const [rows, customers] = await Promise.all([db.select({ occurredAt: leadDeliveries.occurredAt, result: leadDeliveries.result, categoryId: leads.categoryId, categoryName: leadCategories.name, buyerName: leadDeliveries.buyerName, stopBuyerUserId: deliveryStops.buyerUserId, orderBuyerUserId: orderOperationalConfigs.buyerUserId }).from(leadDeliveries).leftJoin(leads, eq(leadDeliveries.leadId, leads.id)).leftJoin(leadCategories, eq(leadCategories.id, leads.categoryId)).leftJoin(deliveryStops, eq(deliveryStops.id, leadDeliveries.stopId)).leftJoin(orderOperationalConfigs, eq(orderOperationalConfigs.orderId, leadDeliveries.orderId)).where(and(eq(leadDeliveries.tenantId, tenant.id), supplierCondition(input.suppliers))), customerFilterFor(db, tenant.id, input.customers)]); // v445: Lieferanten-Filter
       const ids = input.categoryIds?.length ? new Set(input.categoryIds) : null;
       return computeHourlyDeliverySeries(byCustomers(rows, customers.match).filter((row) => !ids || (row.categoryId !== null && ids.has(row.categoryId))).map((row) => ({ occurredAt: row.occurredAt, result: row.result, categoryId: row.categoryId, categoryName: row.categoryName, buyerName: row.buyerName })), input.from, ids ? undefined : input.categoryId, input.until);
     }),
@@ -863,12 +896,18 @@ export const appRouter = router({
     runPipelineAutomations: leadopsProcedure.mutation(async ({ ctx }) => { const tenant = await requireTenant(ctx.user.id); const db = await getDb(); if (!db) throw new Error("Die Datenbank ist nicht verfügbar."); return pipelineExtras.processAutomations(db, tenant.id, { appUrl: process.env.APP_URL ?? "" }); }),
     metaCreateTestLead: leadopsProcedure.input(z.object({ campaignName: z.string().trim().min(1).max(240), adsetName: z.string().max(240).nullable().optional(), adName: z.string().max(240).nullable().optional(), formName: z.string().max(240).nullable().optional(), categoryId: z.number().int().positive().nullable().optional(), firstName: z.string().trim().min(1).max(120), lastName: z.string().trim().min(1).max(120), email: z.string().max(320).nullable().optional(), phone: z.string().max(48).nullable().optional(), postcode: z.string().max(24).nullable().optional(), city: z.string().max(120).nullable().optional() })).mutation(async ({ ctx, input }) => { const tenant = await requireTenant(ctx.user.id); const db = await getDb(); if (!db) throw new Error("Die Datenbank ist nicht verfügbar."); return metaAds.createTestLead(db, tenant.id, input); }),
     /** Dashboard: Lead-Karte – Ströme je Postleitzone (Lieferant → Kunde je Sparte). */
-    deliveryGeo: leadopsProcedure.input(z.object({ from: z.coerce.date().optional(), until: z.coerce.date().optional(), categoryId: z.number().int().positive().optional(), /** v396: mehrere Sparten */ categoryIds: z.array(z.number().int().positive()).max(200).optional(), /** v432 */ customers: customerScopeInput })).query(async ({ ctx, input }) => {
+    deliveryGeo: leadopsProcedure.input(geoInput).query(async ({ ctx, input }) => {
       const tenant = await requireTenant(ctx.user.id); const db = await getDb(); if (!db) return computeGeoFlows([], input);
-      const rows = await db.select({ occurredAt: leadDeliveries.occurredAt, result: leadDeliveries.result, unitPrice: leadDeliveries.unitPrice, postcode: leads.postcode, country: leads.country, categoryId: leads.categoryId, categoryName: leadCategories.name, categoryColor: leadCategories.color, supplierName: leads.supplierName, supplierId: leads.supplierId, buyerName: leadDeliveries.buyerName, stopBuyerUserId: deliveryStops.buyerUserId, orderBuyerUserId: orderOperationalConfigs.buyerUserId }).from(leadDeliveries).leftJoin(leads, eq(leadDeliveries.leadId, leads.id)).leftJoin(leadCategories, eq(leadCategories.id, leads.categoryId)).leftJoin(deliveryStops, eq(deliveryStops.id, leadDeliveries.stopId)).leftJoin(orderOperationalConfigs, eq(orderOperationalConfigs.orderId, leadDeliveries.orderId)).where(eq(leadDeliveries.tenantId, tenant.id));
-      const supplierNames = new Map((await db.select({ id: suppliers.id, name: suppliers.name }).from(suppliers).where(eq(suppliers.tenantId, tenant.id))).map((row) => [row.id, row.name]));
-      const { match } = await customerFilterFor(db, tenant.id, input.customers); // v432
-      return computeGeoFlows(byCustomers(rows, match).map((row) => ({ occurredAt: row.occurredAt, result: row.result, unitPrice: row.unitPrice, postcode: row.postcode, country: row.country, categoryId: row.categoryId, categoryName: row.categoryName, categoryColor: row.categoryColor, supplierName: (row.supplierId ? supplierNames.get(row.supplierId) : null) ?? row.supplierName, buyerName: row.buyerName })), input);
+      return computeGeoFlows(await geoEvents(db, tenant.id, input), input);
+    }),
+    /**
+     * v445 (Wunsch vom 06.12.: „Ich will hier noch die Namen der Leads sehen“): die Leads eines PLZ-Gebiets der Lead-Karte – dieselben Filter wie die
+     * Karte (Zeitraum, Sparten, Kunden, Lieferanten), neueste zuerst. Erst beim Klick auf ein Gebiet geladen, damit die Karte schlank bleibt.
+     */
+    deliveryGeoLeads: leadopsProcedure.input(geoInput.extend({ plz2: z.string().regex(/^(\d{2}|--)$/) })).query(async ({ ctx, input }) => {
+      const tenant = await requireTenant(ctx.user.id); const db = await getDb(); if (!db) return { plz2: input.plz2, total: 0, leads: [] as GeoLead[] };
+      const area = computeGeoFlows(await geoEvents(db, tenant.id, input), { ...input, leadsFor: input.plz2 }).areas.find((row) => row.plz2 === input.plz2);
+      return { plz2: input.plz2, total: area?.leadCount ?? 0, leads: area?.leads ?? [] };
     }),
     /** Dashboard: Verteilung Lieferant → Käufer je Sparte im gewählten Zeitraum. */
     deliveryDistribution: leadopsProcedure.input(z.object({ from: z.coerce.date().optional(), until: z.coerce.date().optional(), categoryId: z.number().int().positive().optional() })).query(async ({ ctx, input }) => {
@@ -890,18 +929,20 @@ export const appRouter = router({
       const integrationStats = computeIntegrationStatistics(eventRows.filter((event) => (!input.from || event.occurredAt >= input.from) && (!input.until || event.occurredAt <= input.until) && (!input.categoryId || event.categoryId === input.categoryId)).map((event) => ({ integrationId: event.integrationId, eventType: event.eventType })).filter((event): event is { integrationId: number; eventType: typeof event.eventType } => typeof event.integrationId === "number"));
       return { ...operations, integrations: integrations.map((integration) => ({ ...integration, ...(integrationStats.find((row) => row.integrationId === integration.id) ?? { delivered: 0, rejected: 0, accepted: 0, open: 0, approved: 0, cancelled: 0 }) })) };
     }),
-    orderDeliveryStatistics: leadopsProcedure.input(z.object({ from: z.coerce.date().optional(), until: z.coerce.date().optional(), categoryId: z.number().int().positive().optional(), /** v396: mehrere Sparten */ categoryIds: z.array(z.number().int().positive()).max(200).optional(), orderId: z.number().int().positive().optional(), /** v432 */ customers: customerScopeInput })).query(async ({ ctx, input }) => {
+    orderDeliveryStatistics: leadopsProcedure.input(z.object({ from: z.coerce.date().optional(), until: z.coerce.date().optional(), categoryId: z.number().int().positive().optional(), /** v396: mehrere Sparten */ categoryIds: z.array(z.number().int().positive()).max(200).optional(), orderId: z.number().int().positive().optional(), /** v432 */ customers: customerScopeInput, /** v445 */ suppliers: supplierScopeInput })).query(async ({ ctx, input }) => {
       const tenant = await requireTenant(ctx.user.id); const db = await getDb();
       if (!db) return { rows: [], totals: computeOrderDistribution([]).totals, orders: [] };
       const [{ deliveryRows, orderRows, cancelledLeadIds, claimsByLead }, customers] = await Promise.all([orderDistributionData(db, tenant.id), customerFilterFor(db, tenant.id, input.customers)]);
-      const { picked: _picked, ...distribution } = computeOrderDistribution(byCustomers(deliveryRows, customers.match, { orderRows: true }), { from: input.from, until: input.until, categoryId: input.categoryId, categoryIds: input.categoryIds, orderId: input.orderId, cancelledLeadIds, claimsByLead });
+      const fromSupplier = supplierMatcher(input.suppliers); // v445: Lieferanten-Filter (Lieferant des Leads)
+      const { picked: _picked, ...distribution } = computeOrderDistribution(byCustomers(fromSupplier ? deliveryRows.filter(fromSupplier) : deliveryRows, customers.match, { orderRows: true }), { from: input.from, until: input.until, categoryId: input.categoryId, categoryIds: input.categoryIds, orderId: input.orderId, cancelledLeadIds, claimsByLead });
       return { ...distribution, orders: orderRows };
     }),
     /** v430: die Leads hinter einer Zahl der Auslieferungsverteilung (Zeile oder „Gesamt“) – dieselbe Zählung wie in der Tabelle, neueste zuerst */
-    orderDistributionLeads: leadopsProcedure.input(z.object({ from: z.coerce.date().optional(), until: z.coerce.date().optional(), categoryIds: z.array(z.number().int().positive()).max(200).optional(), orderId: z.number().int().positive().optional(), rowKey: z.string().max(800).nullable(), figure: z.enum(ORDER_PICK_FIGURES), /** v432 */ customers: customerScopeInput })).query(async ({ ctx, input }) => {
+    orderDistributionLeads: leadopsProcedure.input(z.object({ from: z.coerce.date().optional(), until: z.coerce.date().optional(), categoryIds: z.array(z.number().int().positive()).max(200).optional(), orderId: z.number().int().positive().optional(), rowKey: z.string().max(800).nullable(), figure: z.enum(ORDER_PICK_FIGURES), /** v432 */ customers: customerScopeInput, /** v445 */ suppliers: supplierScopeInput })).query(async ({ ctx, input }) => {
       const tenant = await requireTenant(ctx.user.id); const db = await getDb(); if (!db) return { total: 0, items: [] };
       const [{ deliveryRows, cancelledLeadIds, claimsByLead }, customers] = await Promise.all([orderDistributionData(db, tenant.id), customerFilterFor(db, tenant.id, input.customers)]);
-      const { picked } = computeOrderDistribution(byCustomers(deliveryRows, customers.match, { orderRows: true }), { from: input.from, until: input.until, categoryIds: input.categoryIds, orderId: input.orderId, cancelledLeadIds, claimsByLead, pick: { key: input.rowKey, figure: input.figure } });
+      const fromSupplier = supplierMatcher(input.suppliers); // v445
+      const { picked } = computeOrderDistribution(byCustomers(fromSupplier ? deliveryRows.filter(fromSupplier) : deliveryRows, customers.match, { orderRows: true }), { from: input.from, until: input.until, categoryIds: input.categoryIds, orderId: input.orderId, cancelledLeadIds, claimsByLead, pick: { key: input.rowKey, figure: input.figure } });
       const shown = picked.slice(0, 500); const leadIds = Array.from(new Set(shown.map((item) => item.leadId)));
       const leadRows = leadIds.length ? await db.select({ id: leads.id, publicId: leads.publicId, firstName: leads.firstName, lastName: leads.lastName, company: leads.company, postcode: leads.postcode, city: leads.city, status: leads.status, categoryId: leads.categoryId, categoryName: leadCategories.name }).from(leads).leftJoin(leadCategories, eq(leadCategories.id, leads.categoryId)).where(and(eq(leads.tenantId, tenant.id), inArray(leads.id, leadIds))) : [];
       const byId = new Map(leadRows.map((row) => [row.id, row]));
@@ -1288,7 +1329,10 @@ export const appRouter = router({
     listDeliveryChains: leadopsProcedure.query(async ({ ctx }) => {
       const tenant = await requireTenant(ctx.user.id); const db = await getDb(); if (!db) return [];
       const chains = await db.select().from(deliveryChains).where(eq(deliveryChains.tenantId, tenant.id)).orderBy(deliveryChains.priority);
-      return Promise.all(chains.map(async (chain) => ({ ...chain, stops: await db.select().from(deliveryStops).where(eq(deliveryStops.chainId, chain.id)).orderBy(deliveryStops.position) })));
+      const stops = chains.length ? await db.select().from(deliveryStops).where(inArray(deliveryStops.chainId, chains.map((chain) => chain.id))).orderBy(deliveryStops.position) : [];
+      // v445: je Station, wann sie den Lead an die nächste weitergibt (Zeile „Lieferkette“ der Auslieferungen)
+      const passOn = await stopPassOnMap(db, tenant.id, chains, stops);
+      return chains.map((chain) => ({ ...chain, stops: stops.filter((stop) => stop.chainId === chain.id).map((stop) => ({ ...stop, passOn: passOn.get(stop.id) ?? [] })) }));
     }),
     getDeliveryChainMetrics: leadopsProcedure.query(async ({ ctx }) => { const tenant = await requireTenant(ctx.user.id); const db = await getDb(); if (!db) return []; const rows = await db.select().from(leadDeliveries).where(eq(leadDeliveries.tenantId, tenant.id)); const metrics = new Map<number, { offered: number; accepted: number; rejected: number; skipped: number; revenue: number }>(); for (const row of rows) { if (!row.chainId) continue; const current = metrics.get(row.chainId) ?? { offered: 0, accepted: 0, rejected: 0, skipped: 0, revenue: 0 }; current.offered += 1; if (row.result === "angenommen") { current.accepted += 1; current.revenue += Number(row.unitPrice); } else if (row.result === "abgelehnt") current.rejected += 1; else if (row.result === "übersprungen") current.skipped += 1; metrics.set(row.chainId, current); } return Array.from(metrics.entries()).map(([chainId, values]) => ({ chainId, ...values })); }),
     createDeliveryChain: leadopsProcedure.input(z.object({ orderId: z.number().int().positive().optional(), categoryId: z.number().int().positive(), name: z.string().trim().min(2).max(160), priority: z.number().int().min(1).max(999).default(1), sellTarget: z.number().int().min(1).max(20).default(1), status: z.enum(["aktiv", "inaktiv"]).default("inaktiv") })).mutation(async ({ ctx, input }) => {
@@ -1456,9 +1500,10 @@ export const appRouter = router({
     removeBuyerFeedback: leadopsProcedure.input(z.object({ id: z.number().int().positive() })).mutation(async ({ ctx, input }) => { const tenant = await requireTenant(ctx.user.id); const db = await getDb(); if (!db) throw new Error("Die Datenbank ist nicht verfügbar."); return partnerAccountsAdmin.removeBuyerFeedback(db, tenant.id, input.id); }),
     savePlatformAccount: leadopsProcedure.input(z.object({ id: z.number().int().positive().optional(), provider: z.enum(["leadnodes", "enpal", "gohighlevel"]), label: z.string().trim().max(120), token: z.string().max(2000), buyerUserId: z.number().int().positive().nullable() })).mutation(async ({ ctx, input }) => { const tenant = await requireTenant(ctx.user.id); const db = await getDb(); if (!db) throw new Error("Die Datenbank ist nicht verfügbar."); return partnerAccountsAdmin.savePlatformAccount(db, tenant.id, input); }),
     // ---- Statistik „Integrationen“: je Partnerkonto, was aus den gelieferten Leads wurde
-    partnerReport: leadopsProcedure.input(z.object({ from: z.string().max(10).nullable().optional(), to: z.string().max(10).nullable().optional(), basis: z.enum(["delivery", "transaction", "processed", "paid"]).nullable().optional(), categoryId: z.number().int().positive().nullable().optional(), /** v400: mehrere Sparten */ categoryIds: z.array(z.number().int().positive()).max(200).nullable().optional(), /** v432: Kunden-Filter des Dashboards */ customers: customerScopeInput }).optional()).query(async ({ ctx, input }) => {
+    partnerReport: leadopsProcedure.input(z.object({ from: z.string().max(10).nullable().optional(), to: z.string().max(10).nullable().optional(), basis: z.enum(["delivery", "transaction", "processed", "paid"]).nullable().optional(), categoryId: z.number().int().positive().nullable().optional(), /** v400: mehrere Sparten */ categoryIds: z.array(z.number().int().positive()).max(200).nullable().optional(), /** v432: Kunden-Filter des Dashboards */ customers: customerScopeInput, /** v445: Lieferanten-Filter des Dashboards */ suppliers: supplierScopeInput }).optional()).query(async ({ ctx, input }) => {
       const tenant = await requireTenant(ctx.user.id); const db = await getDb(); if (!db) throw new Error("Die Datenbank ist nicht verfügbar."); const { partnerReport } = await import("./partner-report");
-      const [report, customers, platforms] = await Promise.all([partnerReport(db, tenant.id, input ?? {}), customerFilterFor(db, tenant.id, input?.customers), customerFilterFor(db, tenant.id, { firms: [], platforms: "alle" })]);
+      const supplierLeads = await supplierLeadIds(db, tenant.id, input?.suppliers); // v445: nur Leads der gewählten Lieferanten
+      const [report, customers, platforms] = await Promise.all([partnerReport(db, tenant.id, input ?? {}, supplierLeads), customerFilterFor(db, tenant.id, input?.customers), customerFilterFor(db, tenant.id, { firms: [], platforms: "alle" })]);
       const buyerOf = (card: (typeof report.cards)[number]) => accountBuyer({ buyerUserId: card.account.buyerUserId, buyerName: card.account.buyerName, providerName: providerName(card.account.provider) });
       // v437: jede Karte sagt, ob ihr Käufer eine Plattform oder ein Firmenkunde ist – unter „Alle Plattformen“ zählen oben nur Plattformen,
       // Firmenkunden mit Schnittstelle stehen in einem eigenen Abschnitt darunter (dieselbe Erkennung wie das Feld „Kunden“)
@@ -1473,9 +1518,23 @@ export const appRouter = router({
       const context = await customerContext(db, tenant.id);
       return { customers: context.options.map(({ key, kind, name }) => ({ key, kind, name })) };
     }),
+    /**
+     * v445: Lieferanten für den Filter des Dashboards – die Profile (Lieferanten mit Zugang, auch inaktive) und die Quellen der Leads ohne Profil
+     * (z. B. „Haustür: …“ oder eine Rohdaten-Liste ohne Lieferant), „Ohne Lieferant“ zuletzt. Nur interne Zugänge.
+     */
+    dashboardSuppliers: leadopsProcedure.query(async ({ ctx }) => {
+      const tenant = await requireTenant(ctx.user.id); const db = await getDb();
+      if (!db || partnerScopeOf(tenant)) return { suppliers: [] as SupplierChoice[] };
+      const sourceName = sql<string>`TRIM(COALESCE(${leads.supplierName}, ''))`;
+      const [profiles, sources] = await Promise.all([
+        db.select({ id: suppliers.id, name: suppliers.name, status: suppliers.status }).from(suppliers).where(eq(suppliers.tenantId, tenant.id)),
+        db.select({ name: sourceName, leads: sql<number>`count(*)` }).from(leads).where(and(eq(leads.tenantId, tenant.id), eq(leads.kind, "verkauf"), isNull(leads.supplierId))).groupBy(sourceName),
+      ]);
+      return { suppliers: supplierChoices({ profiles, sources: sources.map((row) => ({ name: row.name, leads: Number(row.leads) })) }) };
+    }),
     /* v407: `quotas` = alle Kontingente der Karte, jedes mit Sparten (leer = alle Sparten); ohne `quotas` wie bisher ein Kontingent aus amount + period */
     setPartnerQuota: leadopsProcedure.input(z.object({ accountId: z.number().int().refine((value) => value !== 0), amount: z.number().int().min(0).max(1_000_000).nullable().optional(), period: z.enum(["day", "week", "month"]).optional(), quotas: z.array(z.object({ amount: z.number().int().min(1).max(1_000_000), period: z.enum(["day", "week", "month"]), categoryIds: z.array(z.number().int().positive()).max(50).nullable().optional() })).max(10).optional() }).refine((value) => value.quotas !== undefined || value.amount !== undefined, { message: "Bitte die Menge des Kontingents angeben." })).mutation(async ({ ctx, input }) => { const tenant = await requireTenant(ctx.user.id); const db = await getDb(); if (!db) throw new Error("Die Datenbank ist nicht verfügbar."); const { setPartnerQuota } = await import("./partner-report"); return setPartnerQuota(db, tenant.id, input); }),
-    partnerContacts: leadopsProcedure.input(z.object({ accountId: z.number().int().refine((value) => value !== 0), from: z.string().max(10).nullable().optional(), to: z.string().max(10).nullable().optional(), basis: z.enum(["delivery", "transaction", "processed", "paid"]).nullable().optional(), categoryId: z.number().int().positive().nullable().optional(), categoryIds: z.array(z.number().int().positive()).max(200).nullable().optional(), status: z.enum(["all", "rejected", "none", "open", "confirmed", "paid", "cancelled", "pending"]).optional(), search: z.string().trim().max(120).optional(), offset: z.number().int().min(0).max(100000).optional(), limit: z.number().int().min(1).max(5000).optional() })).query(async ({ ctx, input }) => { const tenant = await requireTenant(ctx.user.id); const db = await getDb(); if (!db) throw new Error("Die Datenbank ist nicht verfügbar."); const { partnerContacts } = await import("./partner-report"); return partnerContacts(db, tenant.id, input); }),
+    partnerContacts: leadopsProcedure.input(z.object({ accountId: z.number().int().refine((value) => value !== 0), from: z.string().max(10).nullable().optional(), to: z.string().max(10).nullable().optional(), basis: z.enum(["delivery", "transaction", "processed", "paid"]).nullable().optional(), categoryId: z.number().int().positive().nullable().optional(), categoryIds: z.array(z.number().int().positive()).max(200).nullable().optional(), status: z.enum(["all", "rejected", "none", "open", "confirmed", "paid", "cancelled", "pending"]).optional(), search: z.string().trim().max(120).optional(), offset: z.number().int().min(0).max(100000).optional(), limit: z.number().int().min(1).max(5000).optional(), /** v445 */ suppliers: supplierScopeInput })).query(async ({ ctx, input }) => { const tenant = await requireTenant(ctx.user.id); const db = await getDb(); if (!db) throw new Error("Die Datenbank ist nicht verfügbar."); const { partnerContacts } = await import("./partner-report"); return partnerContacts(db, tenant.id, input, await supplierLeadIds(db, tenant.id, input.suppliers)); }),
     saveCancelRules: leadopsProcedure.input(z.object({ provider: z.enum(["aroundhome", "wattfox"]), rules: z.array(z.object({ matchOp: z.enum(["enthaelt", "gleich", "beginnt"]), matchValue: z.string().max(255), reasonId: z.number().int().min(0) })).max(200) })).mutation(async ({ ctx, input }) => { const tenant = await requireTenant(ctx.user.id); const db = await getDb(); if (!db) throw new Error("Die Datenbank ist nicht verfügbar."); return partnerAccountsAdmin.saveCancelRules(db, tenant.id, input.provider, input.rules); }),
     saveHlrLookup: leadopsProcedure.input(z.object({ apiKey: z.string().max(500), apiSecret: z.string().max(500), enabled: z.boolean() })).mutation(async ({ ctx, input }) => { const tenant = await requireTenant(ctx.user.id); const db = await getDb(); if (!db) throw new Error("Die Datenbank ist nicht verfügbar."); return partnerAccountsAdmin.saveHlrLookup(db, tenant.id, input); }),
     testHlrLookup: leadopsProcedure.mutation(async ({ ctx }) => { const tenant = await requireTenant(ctx.user.id); const db = await getDb(); if (!db) throw new Error("Die Datenbank ist nicht verfügbar."); return partnerAccountsAdmin.testHlrLookup(db, tenant.id); }),

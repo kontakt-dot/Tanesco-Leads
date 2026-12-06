@@ -14,8 +14,8 @@ describe("v436 – Kunden-Filter je Reiter", () => {
     expect(dashboard).toContain('{tab === "firmenkunden" ? <CustomerSideSelect kind="firma" customers={customerChoices} value={firmPick} onChange={setFirmPick}');
     expect(dashboard).toContain(': tab === "statistik" ? <CustomerSideSelect kind="plattform" customers={customerChoices} value={platformPick} onChange={setPlatformPick}');
     expect(dashboard).toContain('const FIRM_PICK_KEY = "tanesco.dashboard-customers.firmenkunden"; const PLATFORM_PICK_KEY = "tanesco.dashboard-customers.plattformen";');
-    expect(dashboard).toContain("<CompanyCustomers range={range} categoryIds={scopeIds} customers={firmScope} ready={firmsReady}");
-    expect(dashboard).toContain("customers: platformScope }), [range, basis, scopeIds, platformScope]);");
+    expect(dashboard).toContain("<CompanyCustomers range={range} categoryIds={scopeIds} customers={firmScope} ready={firmsReady"); // seit v445: „&& suppliersReady“ und die Lieferanten dahinter
+    expect(dashboard).toContain("customers: platformScope, suppliers }), [range, basis, scopeIds, platformScope, suppliers]);"); // seit v445 mit den Lieferanten
     expect(dashboard).not.toContain("Im Filter „Kunden“ ist kein Firmenkunde gewählt"); // den Hinweis braucht es nicht mehr
     expect(picker).toContain("export function CustomerSideSelect({ kind, customers, value, onChange, className, loading = false }");
     expect(dashboard).toContain('if (tab === "firmenkunden") setFirmPick([]); else if (tab === "statistik") setPlatformPick([]); else setCustomerPick(null);'); // „Zurücksetzen“ je Reiter

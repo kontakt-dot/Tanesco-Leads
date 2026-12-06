@@ -122,10 +122,44 @@ export function relinkChains(chains: ReadonlyArray<LinkChain>, chainId: number, 
   return canonicalGroups(next);
 }
 
+/* ------------------------------------------------------------------ v445: Wann gibt eine Station den Lead an die nächste weiter? */
+export type PassOnKey = "dublette" | "gebiet" | "liefertag" | "hoechstmenge" | "filter" | "absage" | "reklamation";
+/** `label`: kurz für die Zeile „Lieferkette“ (z. B. „Dublette“); `detail`: der Satz dazu („… wenn der Kunde den Kontakt schon hat“) */
+export type PassOn = { key: PassOnKey; label: string; detail: string };
+export type PassOnStop = { geoCountry?: string | null; geoMode?: string | null; geoValues?: unknown; maxLeads?: number | null; fieldFilters?: unknown; excludedSupplierIds?: unknown; excludedBuyerUserIds?: unknown; excludeAutomationDuplicates?: boolean | null; phoneFilter?: string | null; maxLeadAgeMinutes?: number | null };
+/** Gebiet einer Station in Worten – wie in der Kette („Landesweit“, „Bayern, Hessen“, „PLZ 53, 54 …“, „nur AT“) */
+export function stopAreaText(stop: Pick<PassOnStop, "geoCountry" | "geoMode" | "geoValues">): string {
+  const values = texts(stop.geoValues); const mode = String(stop.geoMode ?? "landesweit");
+  const region = mode === "landesweit" || !values.length ? "" : mode === "bundesland" ? (values.length > 3 ? `${values.length} Bundesländer` : values.join(", ")) : `PLZ ${values.slice(0, 4).join(", ")}${values.length > 4 ? " …" : ""}`;
+  return [stop.geoCountry ? `nur ${stop.geoCountry}` : "", region].filter(Boolean).join(" · ") || "Landesweit";
+}
+/**
+ * v445 (Wunsch vom 06.12.: „Schreib hier dazu, welche Bedingung weitergegeben wird, als z. B. Dublette“): Wann eine Station den Lead an die
+ * nächste weitergibt – kurz für die Zeile „Lieferkette“ der Auslieferungen. Dieselben Fälle wie beim Ausliefern (lead-pipeline: Dublette,
+ * stopSkipReason, orderGate, Absage der Schnittstelle) und bei den Reklamationsgründen („an die nächste Station“) – und wie in der Kette
+ * („Der Lead geht zur nächsten Station, wenn …“). Dublette immer; alles andere nur, wenn es bei der Station eingestellt ist.
+ * Station 1 (die Auslieferung): das Gebiet und die Liefertage der Auslieferung (`order`).
+ */
+export function stopPassOn(input: { stop: PassOnStop; orderStop?: boolean; api: boolean; reclaim: { forwarding: string[]; total: number }; order?: { area: string | null; days: string | null } | null }): PassOn[] {
+  const { stop } = input; const out: PassOn[] = [{ key: "dublette", label: "Dublette", detail: "der Kunde den Kontakt schon hat" }];
+  const ownArea = stopAreaText(stop); const orderArea = input.orderStop && input.order?.area && input.order.area !== "Landesweit" ? input.order.area : "";
+  if (orderArea || ownArea !== "Landesweit") out.push({ key: "gebiet", label: "Gebiet", detail: `das Gebiet nicht passt (${[orderArea, ownArea !== "Landesweit" ? ownArea : ""].filter(Boolean).join(" · ")})` });
+  if (input.orderStop && input.order?.days && input.order.days !== "jeden Tag") out.push({ key: "liefertag", label: "Liefertag", detail: `kein Liefertag ist oder eine Lieferpause läuft (geliefert wird ${input.order.days})` });
+  if (stop.maxLeads) out.push({ key: "hoechstmenge", label: "Höchstmenge", detail: `seine Höchstmenge erreicht ist (max. ${stop.maxLeads.toLocaleString("de-DE")})` });
+  const fields = filtersOf(stop.fieldFilters).map((item) => `Feld „${item.field}“`);
+  const filters = [...fields, ...(stop.phoneFilter && stop.phoneFilter !== "all" ? ["Telefonnummer"] : []), ...(stop.maxLeadAgeMinutes ? ["Alter des Leads"] : []), ...(numbers(stop.excludedSupplierIds).length ? ["ausgeschlossener Lieferant"] : []), ...(numbers(stop.excludedBuyerUserIds).length ? ["Kontakt bei einem ausgeschlossenen Käufer"] : []), ...(stop.excludeAutomationDuplicates ? ["Kopie aus einer Automation"] : [])];
+  if (filters.length) out.push({ key: "filter", label: "Filter", detail: `ein Filter der Station nicht passt (${filters.join(", ")})` });
+  if (input.api) out.push({ key: "absage", label: "Absage", detail: "seine Schnittstelle den Lead ablehnt" });
+  if (input.reclaim.forwarding.length) out.push({ key: "reklamation", label: "Reklamation", detail: `er reklamiert – bei ${input.reclaim.forwarding.length === input.reclaim.total ? (input.reclaim.total === 1 ? "dem einen Grund" : `allen ${input.reclaim.total} Gründen`) : `${input.reclaim.forwarding.length} von ${input.reclaim.total} Gründen`} (${input.reclaim.forwarding.join(", ")})` });
+  return out;
+}
+/** Die Gründe einer Station in einem Satz: „Weiter zur nächsten Station, wenn der Kunde den Kontakt schon hat (Dublette), …“ */
+export const passOnSentence = (items: PassOn[], last = false): string => `${last ? "Der Lead verlässt die Kette" : "Weiter zur nächsten Station"}, wenn ${items.map((item) => `${item.detail} (${item.label})`).join(", ")}.`;
+
 /* ------------------------------------------------------------------ Bestellübersicht: wohin die Leads einer Bestellung gehen */
-export type OrderRouteStop = { position: number; buyerName: string; unitPrice: number; active: boolean; orderStop: boolean; maxLeads: number | null };
+export type OrderRouteStop = { position: number; buyerName: string; unitPrice: number; active: boolean; orderStop: boolean; maxLeads: number | null; /** v445: wann sie den Lead weitergibt */ passOn: PassOn[] };
 export type OrderRoute = { /** Sparten mit diesem Weg – in der Reihenfolge der Bestellung */ categoryIds: number[]; chainIds: number[]; /** die Kette ist eingeschaltet */ active: boolean; /** nimmt keine Station den Lead: frei für andere Ketten – oder zurück an die Quelle */ returns: boolean; stops: OrderRouteStop[] };
-type RouteChain = { id: number; categoryId: number; status: string; exhaustedAction?: string | null; stops: Array<Pick<RouteStop, "buyerName" | "buyerUserId" | "position" | "unitPrice" | "active" | "orderStop" | "maxLeads">> };
+type RouteChain = { id: number; categoryId: number; status: string; exhaustedAction?: string | null; stops: Array<Pick<RouteStop, "buyerName" | "buyerUserId" | "position" | "unitPrice" | "active" | "orderStop" | "maxLeads"> & { /** v445 */ passOn?: PassOn[] | null }> };
 /**
  * Die Wege einer Bestellung: je Leadsparte die Stationen der Reihe nach. Sparten, deren Leads denselben Weg nehmen (dieselben Käufer in
  * derselben Reihenfolge, gleicher Preis, gleich ein- oder ausgeschaltet), stehen zusammen. Es zählen nur die Sparten der Bestellung.
@@ -134,8 +168,9 @@ export function orderRoutes(chains: RouteChain[], categoryIds: number[]): OrderR
   const routes: Array<OrderRoute & { key: string }> = [];
   for (const categoryId of categoryIds) {
     const chain = chains.filter((item) => item.categoryId === categoryId).sort((a, b) => Number(b.status === "aktiv") - Number(a.status === "aktiv") || a.id - b.id)[0]; if (!chain) continue;
-    const stops = [...chain.stops].sort((a, b) => a.position - b.position).map((stop) => ({ position: stop.position, buyerName: String(stop.buyerName), unitPrice: Number(stop.unitPrice) || 0, active: stop.active !== false, orderStop: Boolean(stop.orderStop), maxLeads: stop.maxLeads ?? null, key: stopBuyerKey(stop) }));
-    const active = chain.status === "aktiv"; const returns = chain.exhaustedAction === "return"; const key = JSON.stringify([active, returns, stops.map((stop) => [stop.key, stop.unitPrice, stop.active, stop.orderStop, stop.maxLeads])]);
+    const stops = [...chain.stops].sort((a, b) => a.position - b.position).map((stop) => ({ position: stop.position, buyerName: String(stop.buyerName), unitPrice: Number(stop.unitPrice) || 0, active: stop.active !== false, orderStop: Boolean(stop.orderStop), maxLeads: stop.maxLeads ?? null, passOn: stop.passOn ?? [], key: stopBuyerKey(stop) }));
+    // v445: auch die Gründe, wann eine Station weitergibt – Sparten mit anderen Gründen (z. B. anderen Reklamationsgründen) stehen getrennt
+    const active = chain.status === "aktiv"; const returns = chain.exhaustedAction === "return"; const key = JSON.stringify([active, returns, stops.map((stop) => [stop.key, stop.unitPrice, stop.active, stop.orderStop, stop.maxLeads, stop.passOn.map((item) => item.detail)])]);
     const same = routes.find((route) => route.key === key);
     if (same) { same.categoryIds.push(categoryId); same.chainIds.push(chain.id); } else routes.push({ key, categoryIds: [categoryId], chainIds: [chain.id], active, returns, stops: stops.map(({ key: _key, ...stop }) => stop) });
   }

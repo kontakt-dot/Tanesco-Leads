@@ -100,7 +100,7 @@ export default function MemberDetail({ membershipId, onBack }: { membershipId: n
       </dl>
     </section>
     <nav className="md-tabs" role="tablist" aria-label="Bereiche des Benutzers">{TABS.map((item) => { const Icon = item.icon; const on = tab === item.key; return <button key={item.key} type="button" role="tab" aria-selected={on} title={item.hint} className={on ? "is-on" : ""} onClick={() => selectTab(item.key)}><Icon aria-hidden="true" /><span>{item.label}</span>{item.key === "bestellungen" && data.orders.length > 0 && <em>{data.orders.length}</em>}</button>; })}</nav>
-    <p className="md-tab-hint">{active.hint}</p>
+    <p className="md-tab-hint">{active.key === "ansicht" && membership.partnerType === "intern" ? "Welche Menüpunkte dieses Teammitglied sieht" /* v445: bei Teammitgliedern (z. B. Qualitätskontrolle) nicht „dieser Kunde“ */ : active.hint}</p>
     {tab === "stammdaten" && <ProfileTab data={data} onDone={refresh} />}
     {tab === "passwort" && <PasswordTab membershipId={membershipId} />}
     {tab === "bestellungen" && <OrdersTab orders={data.orders} categories={data.categories} />}

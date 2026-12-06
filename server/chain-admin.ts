@@ -4,9 +4,9 @@
  */
 import { and, desc, eq, gte, inArray, lte } from "drizzle-orm";
 import { categoryFields, deliveryChains, deliveryEndpoints, deliveryStopReasons, deliveryStops, leadCategories, leadDeliveries, leads, memberships, orderOperationalConfigs, orders, reclamationReasons, suppliers, users } from "../drizzle/schema";
-import { chainLinkGroups, chainLinksSaved, chainSignature, extraStops, planChainCopy, relinkChains, stopBuyerKey, type RouteRule, type RouteStop } from "../shared/order-route";
+import { chainLinkGroups, chainLinksSaved, chainSignature, extraStops, planChainCopy, relinkChains, stopBuyerKey, stopPassOn, type PassOn, type RouteRule, type RouteStop } from "../shared/order-route";
 import { byChainOrder, chainPlaces, reorderedPriorities, suggestChainName, supplierText, type SupplierFilterMode } from "../shared/chain-rules";
-import { describeOrderStation, orderCategoryIds } from "../shared/order-chain";
+import { daysInShort, describeOrderStation, orderAreaText, orderCategoryIds } from "../shared/order-chain";
 import { DEFAULT_REASONS, missingDefaultReasons } from "../shared/default-reasons";
 import { tenants } from "../drizzle/schema";
 import type { Db } from "./lead-pipeline";
@@ -130,6 +130,31 @@ export async function reorderChains(db: Db, tenantId: number, categoryId: number
   const next = reorderedPriorities(ordered);
   for (const item of next) if (rows.find((row) => row.id === item.id)?.priority !== item.priority) await db.update(deliveryChains).set({ priority: item.priority }).where(and(eq(deliveryChains.id, item.id), eq(deliveryChains.tenantId, tenantId)));
   return { success: true, order: next };
+}
+
+/**
+ * v445 (Wunsch vom 06.12.: „Schreib hier dazu, welche Bedingung weitergegeben wird, als z. B. Dublette“): je Station, wann sie den Lead an die
+ * nächste weitergibt – für die Zeile „Lieferkette“ der Auslieferungen (shared/order-route.ts, stopPassOn). Dafür: Schnittstelle des Käufers,
+ * Reklamationsgründe der Station (ohne eigene Zeile gilt die Vorgabe des Grundes) und bei Station 1 Gebiet und Liefertage der Auslieferung.
+ */
+export async function stopPassOnMap(db: Db, tenantId: number, chains: Array<{ id: number; orderId: number | null }>, stops: Array<typeof deliveryStops.$inferSelect>): Promise<Map<number, PassOn[]>> {
+  const out = new Map<number, PassOn[]>(); if (!stops.length) return out;
+  const orderIds = Array.from(new Set(chains.map((chain) => chain.orderId).filter((id): id is number => typeof id === "number")));
+  const [reasons, rules, buyers, endpoints, configs] = await Promise.all([
+    db.select({ id: reclamationReasons.id, name: reclamationReasons.name, forwardToNextStop: reclamationReasons.forwardToNextStop }).from(reclamationReasons).where(and(eq(reclamationReasons.tenantId, tenantId), eq(reclamationReasons.active, true))).orderBy(reclamationReasons.id),
+    db.select({ stopId: deliveryStopReasons.stopId, reasonId: deliveryStopReasons.reasonId, allowed: deliveryStopReasons.allowed, passOn: deliveryStopReasons.passOn }).from(deliveryStopReasons).where(inArray(deliveryStopReasons.stopId, stops.map((stop) => stop.id))),
+    db.select({ userId: memberships.userId, membershipId: memberships.id, integrationId: memberships.integrationId }).from(memberships).where(and(eq(memberships.tenantId, tenantId), eq(memberships.partnerType, "käufer"))),
+    db.select({ membershipId: deliveryEndpoints.membershipId, enabled: deliveryEndpoints.enabled }).from(deliveryEndpoints).where(eq(deliveryEndpoints.tenantId, tenantId)),
+    orderIds.length ? db.select({ orderId: orderOperationalConfigs.orderId, buyerUserId: orderOperationalConfigs.buyerUserId, advancedFilters: orderOperationalConfigs.advancedFilters, deliveryDays: orderOperationalConfigs.deliveryDays }).from(orderOperationalConfigs).where(inArray(orderOperationalConfigs.orderId, orderIds)) : Promise.resolve([]),
+  ]);
+  const apiUsers = new Set(buyers.filter((buyer) => Boolean(buyer.integrationId) || endpoints.some((endpoint) => endpoint.membershipId === buyer.membershipId && endpoint.enabled)).map((buyer) => buyer.userId));
+  for (const stop of stops) {
+    const chain = chains.find((item) => item.id === stop.chainId); const isOrder = Boolean(stop.orderStop) && Boolean(chain?.orderId);
+    const config = isOrder ? configs.find((row) => row.orderId === chain!.orderId) : undefined; const buyerUserId = stop.buyerUserId ?? (isOrder ? config?.buyerUserId ?? null : null);
+    const forwarding = reasons.filter((reason) => { const rule = rules.find((item) => item.stopId === stop.id && item.reasonId === reason.id); return (rule ? Boolean(rule.allowed) : true) && (rule ? Boolean(rule.passOn) : Boolean(reason.forwardToNextStop)); }).map((reason) => reason.name);
+    out.set(stop.id, stopPassOn({ stop, orderStop: isOrder, api: Boolean(buyerUserId && apiUsers.has(buyerUserId)), reclaim: { forwarding, total: reasons.length }, order: isOrder ? { area: orderAreaText(config).text, days: daysInShort(config?.deliveryDays) } : null }));
+  }
+  return out;
 }
 
 /** Käufer-Konten (Mitglieder vom Typ Käufer) und Lieferanten für die Auswahlfelder. */

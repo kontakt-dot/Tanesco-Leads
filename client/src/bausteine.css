@@ -2645,11 +2645,18 @@ html:not(.dark) .pipeline-head-quote .pipeline-head-quote-mark{color:#bc001d!imp
 .order-route-edit:hover{color:var(--ov-accent-strong)}
 .order-route-edit:focus-visible{outline:2px solid var(--ov-ink-2);outline-offset:2px;border-radius:4px}
 html.dark .order-route-stop.is-order .order-route-chip em{color:#06281b}
+/* v445: am Pfeil nach einer Station, wann sie den Lead weitergibt („weiter bei Dublette · Gebiet · Reklamation“) – Farben nur über die Werte der Übersicht */
+.order-route-gap{display:inline-flex;align-items:center;min-width:0}
+.order-route-pass{display:inline-flex;align-items:center;gap:5px;min-width:0;cursor:help}
+.order-route-why{display:inline-flex;flex-wrap:nowrap;align-items:center;gap:3px;min-width:0}
+.order-route-why small{font-size:10.5px;font-weight:600;color:var(--ov-faint);white-space:nowrap}
+.order-route-why i{display:inline-flex;align-items:center;height:18px;padding:0 7px;border:1px dashed var(--ov-line-2);border-radius:999px;font-style:normal;font-size:10.5px;font-weight:650;line-height:1;color:var(--ov-ink-2);white-space:nowrap}
 @media (max-width:1320px){.order-stream-row{grid-template-areas:"id buyer cats status" "progress progress money actions" "route route route route"}}
 @media (max-width:720px){
   .order-stream-row{grid-template-areas:"id status" "buyer buyer" "cats cats" "progress progress" "money actions" "route route"}
   .order-route{flex-wrap:wrap}.order-route-label{height:auto}.order-route-lines{flex:1 1 100%}
   .order-route-chip b{max-width:150px}
+  .order-route-why{flex-wrap:wrap} /* v445: auf dem Handy dürfen die Bedingungen umbrechen */
 }
 
 .lk-sparten{display:grid;gap:10px;padding:14px 18px;border:1px solid var(--lt-line-2);border-radius:16px;background:var(--lt-tile);font-size:13px;color:var(--lt-ink-2)}
@@ -5252,6 +5259,10 @@ html.dark .category-builder-head [data-slot="button"] svg,html.dark .automation-
 .cms-kind{flex:none;min-width:20px;font-size:12px;font-weight:600;line-height:18px;text-align:right;color:var(--lt-muted)} /* Zahl der Kunden je Seite – ohne Hintergrund */
 .cms-empty{margin:4px 6px;padding:8px 6px;font-size:12.5px;line-height:1.4;color:var(--lt-muted)}
 @media (max-width:760px){.db-filterbar.is-hero .cms.db-seg-customers{max-width:none}.db-filterbar.is-hero .db-seg-line:has(+.db-seg-customers){display:none} /* v433: „Kunden“ steht mobil in eigener Zeile – ohne Strich am Zeilenende davor */}
+/* Version 445: Lieferanten-Filter – ein Feld wie „Kunden“; aufgeklappt „Alle Lieferanten“, die Lieferanten mit Profil und die Quellen ohne Profil (z. B. „OnDialer“) */
+.db-filterbar.is-hero .cms.db-seg-suppliers{flex:0 1 auto;max-width:300px}
+.cms-pop.cms-suppliers{min-width:min(280px,calc(100vw - 32px));max-height:min(440px,70vh);overflow-y:auto}
+@media (max-width:760px){.db-filterbar.is-hero .cms.db-seg-suppliers{max-width:none}.db-filterbar.is-hero .db-seg-line:has(+.db-seg-suppliers){display:none}}
 
 /* ───────── Version 435: „bleibt intern“ an Fachfeldern, die nie an Kunden gehen ─────────
  * Am Namen oder am Inhalt erkannt (z. B. eine Notiz des Agenten in „Info“). Nur Schrift, keine Fläche: hell Rot, dunkel Lila. */

@@ -39,7 +39,7 @@ describe("Version 400 – Dashboard: eine Leiste für beide Reiter, Umsatz in zw
     const defaultName = (window as { __demoSearch?: unknown }).__demoSearch ? "Gesamt" : "Heute"; // so startet das Dashboard ohne gemerkte Wahl
     expect(root.querySelector(".page-intro")!.nextElementSibling).toBe(bar()); // gleich unter dem Kopf
     expect(clean(bar().querySelector(".db-seg-period .db-seg-text small")?.textContent)).toBe("Zeitraum"); expect(value()).toBe("Heute");
-    expect(Array.from(bar().children).map((node) => node.classList[0]).filter((name) => name !== "db-reset")).toEqual(["db-seg", "db-seg-line", "cms", "db-seg-line", "cms"]); // Felder mit Linie dazwischen – seit v432 dazu „Kunden“
+    expect(Array.from(bar().children).map((node) => node.classList[0]).filter((name) => name !== "db-reset")).toEqual(["db-seg", "db-seg-line", "cms", "db-seg-line", "cms", "db-seg-line", "cms"]); // Felder mit Linie dazwischen – seit v432 dazu „Kunden“, seit v445 „Lieferanten“
     // bis v399 stand „Heute“ rechts noch einmal – jetzt nur im Feld (die Auswahlliste selbst nicht mitgezählt)
     expect(bar().querySelector(".db-range")).toBeNull(); expect(Array.from(bar().querySelectorAll("*")).filter((node) => !node.closest("select") && !node.children.length && clean(node.textContent) === "Heute")).toHaveLength(1);
     expect(clean(bar().querySelector(".db-seg-cats .cms-text small")?.textContent)).toBe("Sparten"); expect(clean(bar().querySelector(".db-seg-cats .cms-sum")?.textContent)).toBe("Alle Sparten");

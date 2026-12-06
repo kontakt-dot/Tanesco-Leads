@@ -186,13 +186,22 @@ const euro = (value: string | number) => `${(Number(value) || 0).toLocaleString(
 export const ORDER_TAKT = "in Echtzeit";
 
 /** Alles, was aus der Bestellung in die Kette kommt – als lesbare Zeilen (Lieferant, Sparten, Preis, Menge, Start, Ende, Gebiet, Liefertage, Takt). */
+/**
+ * Gebiet der Bestellung in Worten: „Landesweit“, die Bundesländer, „PLZ 53, 54“ – oder das Gebiet aus dem Lead-Shop (v396, z. B. „Umkreis 50 km um 60311“).
+ * Seit v445 eigene Funktion – auch die Zeile „Lieferkette“ der Auslieferungen nennt es („Gebiet“ als Grund, warum ein Lead weitergeht).
+ */
+export function orderAreaText(config: { advancedFilters?: unknown } | null | undefined): { text: string; label: string; limited: boolean } {
+  const area = readDeliveryArea(typeof (config?.advancedFilters as { postcodes?: unknown } | undefined)?.postcodes === "string" ? String((config!.advancedFilters as { postcodes: string }).postcodes) : null);
+  const areaLabel = typeof (config?.advancedFilters as { areaLabel?: unknown } | undefined)?.areaLabel === "string" ? String((config!.advancedFilters as { areaLabel: string }).areaLabel).trim() : "";
+  const text = areaLabel && (area.prefixes.length || area.states.length) ? areaLabel : area.states.length ? area.states.join(", ") : area.postcodes.length ? `PLZ ${area.postcodes.join(", ")}` : "Landesweit";
+  return { text, label: area.states.length ? (area.states.length === 1 ? "Bundesland" : "Bundesländer") : "Gebiet", limited: area.prefixes.length > 0 || area.states.length > 0 || area.postcodes.length > 0 };
+}
+
 export function describeOrderStation(input: OrderStationInput): OrderStation {
   const { order, config } = input; const supplier = orderSupplierFilter(config as PlanConfig);
   const categories = orderCategoryIds({ categoryId: input.mainCategoryId }, config as PlanConfig).map(input.categoryName).filter(Boolean);
-  const area = readDeliveryArea(typeof (config?.advancedFilters as { postcodes?: unknown } | undefined)?.postcodes === "string" ? String((config!.advancedFilters as { postcodes: string }).postcodes) : null);
   // Gebiet aus dem Lead-Shop (v396): steht in Worten dabei („Umkreis 50 km um 60311“) – sonst die PLZ bzw. Bundesländer
-  const areaLabel = typeof (config?.advancedFilters as { areaLabel?: unknown } | undefined)?.areaLabel === "string" ? String((config!.advancedFilters as { areaLabel: string }).areaLabel).trim() : "";
-  const areaText = areaLabel && (area.prefixes.length || area.states.length) ? areaLabel : area.states.length ? area.states.join(", ") : area.postcodes.length ? `PLZ ${area.postcodes.join(", ")}` : "Landesweit";
+  const { text: areaText, label: areaFactLabel } = orderAreaText(config);
   const start = day(config?.startsAt); const end = config?.ongoing === false ? day(config?.endsAt) : "";
   const quantity = order.quantity && order.quantity > 0 ? order.quantity : null; const delivered = Math.max(0, Number(order.deliveredCount) || 0);
   const facts: OrderStation["facts"] = [
@@ -203,7 +212,7 @@ export function describeOrderStation(input: OrderStationInput): OrderStation {
     { key: "menge", label: "Menge", value: readCategoryQuantities(config?.categoryQuantities).length ? quantityText(quantity, config?.quantityPeriod, config?.categoryQuantities, input.categoryName) : quantity ? (readQuantityPeriod(config?.quantityPeriod) === "einmalig" ? `${delivered} von ${quantity} geliefert` : quantityText(quantity, config?.quantityPeriod)) : "unbegrenzt" },
     { key: "start", label: "Start", value: start || "sofort" },
     { key: "ende", label: "Ende", value: end || "fortlaufend" },
-    { key: "gebiet", label: area.states.length ? (area.states.length === 1 ? "Bundesland" : "Bundesländer") : "Gebiet", value: areaText },
+    { key: "gebiet", label: areaFactLabel, value: areaText },
     { key: "tage", label: "Liefertage", value: daysInShort(config?.deliveryDays) },
     { key: "takt", label: "Takt", value: ORDER_TAKT },
   ];

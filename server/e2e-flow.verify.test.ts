@@ -9483,4 +9483,63 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await db.update(configsTable).set({ trainingMode: configBefore?.trainingMode ?? false, trainingSince: configBefore?.trainingSince ?? null }).where(eq(configsTable.tenantId, tenantId));
     }
   }, 60000);
+
+  it("v445. Lieferanten-Filter im Dashboard (Wunsch vom 06.12.: „Bau hier noch einen Lieferanten-Filter ein“), die Namen der Leads in der Lead-Karte („Ich will hier noch die Namen der Leads sehen“) und an der Lieferkette, wann ein Lead weitergeht („z. B. Dublette“)", async () => {
+    const { leadDeliveries: deliveriesTable, suppliers: suppliersTable } = await import("../drizzle/schema");
+    const tenantId = S.tenantId as number; const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase();
+    // zwei Lieferanten mit Profil (einer inaktiv) und eine Quelle ohne Profil – wie „OnDialer“ bei Leads aus Gesprächen
+    await owner.leadops.createSupplier({ name: `V445 Quelle Nord ${stamp}`, status: "aktiv" }); await owner.leadops.createSupplier({ name: `V445 Quelle Süd ${stamp}`, status: "inaktiv" });
+    const profiles = await db.select().from(suppliersTable).where(eq(suppliersTable.tenantId, tenantId));
+    const nord = profiles.find((row) => row.name === `V445 Quelle Nord ${stamp}`)!; const sued = profiles.find((row) => row.name === `V445 Quelle Süd ${stamp}`)!;
+    await owner.leadops.createCategory({ shortcode: `LF${tag}`, name: `V445 Lieferanten ${stamp}`, defaultLeadPrice: "40.00" }); const cat = (await owner.leadops.listCategories()).find((row) => row.shortcode === `LF${tag}`)!;
+    const dialerName = `V445 Dialer ${stamp}`;
+    const lead = async (index: number, supplierId: number | null, supplierName: string, postcode: string, firstName: string, lastName: string) => Number((await db.insert(leads).values({ tenantId, publicId: `V445${index}${tag}`.slice(0, 12), categoryId: cat.id, kind: "verkauf", firstName, lastName, email: `v445-${index}-${stamp}@example.de`, phone: `+49 228 44500${index}`, postcode, city: postcode.startsWith("53") ? "Bonn" : "München", country: "DE", status: "zugewiesen", cost: "0.00", supplierId, supplierName, metadata: {} } as never))[0].insertId);
+    const l1 = await lead(1, nord.id, nord.name, "53111", "Nora", "Nordmann"); const l2 = await lead(2, sued.id, sued.name, "53113", "Svea", "Südmann"); const l3 = await lead(3, null, dialerName, "80331", "Dina", "Dialer");
+    const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+    const deliver = (leadId: number, buyerName: string, result: string, price: string, at: Date) => db.insert(deliveriesTable).values({ tenantId, leadId, chainId: null, orderId: null, buyerName, unitPrice: price, result, skipReason: null, occurredAt: at } as never);
+    await deliver(l1, `V445 Käufer A ${stamp}`, "angenommen", "50.00", minutesAgo(30)); await deliver(l1, `V445 Käufer B ${stamp}`, "abgelehnt", "40.00", minutesAgo(29));
+    await deliver(l2, `V445 Käufer A ${stamp}`, "angenommen", "45.00", minutesAgo(20)); await deliver(l3, `V445 Käufer B ${stamp}`, "angenommen", "30.00", minutesAgo(10));
+    // die Auswahl: Profile (auch inaktive) und die Quelle ohne Profil
+    const choices = (await owner.leadops.dashboardSuppliers()).suppliers;
+    expect(choices.find((row) => row.key === `id:${nord.id}`)).toMatchObject({ kind: "profil", name: nord.name }); expect(choices.find((row) => row.key === `id:${sued.id}`)).toMatchObject({ kind: "profil", inactive: true });
+    expect(choices.find((row) => row.name === dialerName)).toMatchObject({ kind: "quelle", key: `name:${dialerName.toLowerCase()}` });
+    expect(choices.findIndex((row) => row.key === `id:${nord.id}`)).toBeLessThan(choices.findIndex((row) => row.name === dialerName)); // Profile zuerst
+    const N = `id:${nord.id}`; const SU = `id:${sued.id}`; const D = `name:${dialerName.toLowerCase()}`;
+    const from = new Date(Date.now() - 3_600_000); const until = new Date(Date.now() + 3_600_000); const scope = { from, until, categoryIds: [cat.id] };
+    // jede Zahl folgt der Wahl: Kacheln, Lead-Puls, Umsatz, Verteilung (und die Leads dahinter), Stundenverlauf, Karte, Firmenkunden
+    const delivered = async (suppliers?: string[]) => (await owner.leadops.statistics({ ...scope, suppliers })).delivered;
+    expect(await delivered()).toBe(3); expect(await delivered([N])).toBe(1); expect(await delivered([D])).toBe(1); expect(await delivered([N, D])).toBe(2); expect(await delivered([SU, D])).toBe(2);
+    expect(await delivered([`name:${dialerName.toUpperCase()}`])).toBe(1); // ohne Groß-/Kleinschreibung
+    expect((await owner.leadops.dashboard(scope)).leadTotal).toBe(3); const pulse = await owner.leadops.dashboard({ ...scope, suppliers: [N] }); expect(pulse.leadTotal).toBe(1); expect(pulse.leads.map((row) => row.lastName)).toEqual(["Nordmann"]);
+    expect(await owner.leadops.revenueSplit({ ...scope, suppliers: [N] })).toMatchObject({ companies: 50, companyLeads: 1 }); expect(await owner.leadops.revenueSplit({ ...scope, suppliers: [D] })).toMatchObject({ companies: 30, companyLeads: 1 });
+    const rows = (await owner.leadops.orderDeliveryStatistics({ ...scope, suppliers: [D] })).rows; expect(rows.length).toBe(1); expect(rows[0]).toMatchObject({ buyerName: `V445 Käufer B ${stamp}`, accepted: 1 });
+    expect((await owner.leadops.orderDistributionLeads({ ...scope, rowKey: null, figure: "pushed", suppliers: [N] })).total).toBe(2);
+    const hourly = await owner.leadops.hourlyDeliverySeries({ from, until, categoryIds: [cat.id], suppliers: [SU] }); expect(hourly.reduce((sum, bucket) => sum + bucket.accepted, 0)).toBe(1);
+    expect((await owner.leadops.deliveryGeo({ ...scope, suppliers: [N] })).totals.delivered).toBe(1);
+    const firms = await owner.leadops.companyReport({ ...scope, suppliers: [D] }); expect(firms.customers.filter((row) => row.leads > 0).map((row) => row.name)).toEqual([`V445 Käufer B ${stamp}`]);
+    // Lead-Karte: die Namen der Leads im Gebiet – je Lead einmal, mit allen Käufern, neueste zuerst; dieselben Filter wie die Karte
+    const geo = await owner.leadops.deliveryGeo(scope); expect(geo.areas.find((area) => area.plz2 === "53")).toMatchObject({ leadCount: 2, leads: [] }); // die Karte selbst bleibt schlank
+    const area = await owner.leadops.deliveryGeoLeads({ ...scope, plz2: "53" }); expect(area.total).toBe(2);
+    expect(area.leads.map((row) => [row.name, row.postcode, row.city, row.publicId])).toEqual([["Svea Südmann", "53113", "Bonn", `V4452${tag}`.slice(0, 12)], ["Nora Nordmann", "53111", "Bonn", `V4451${tag}`.slice(0, 12)]]);
+    expect(area.leads[1]).toMatchObject({ buyers: [`V445 Käufer A ${stamp}`], accepted: true, supplierName: nord.name, categoryName: cat.name }); // die Absage von Käufer B zählt auf der Karte nicht
+    expect((await owner.leadops.deliveryGeoLeads({ ...scope, plz2: "53", suppliers: [N] })).leads.map((row) => row.name)).toEqual(["Nora Nordmann"]);
+    expect((await owner.leadops.deliveryGeoLeads({ ...scope, plz2: "80" })).leads.map((row) => row.name)).toEqual(["Dina Dialer"]);
+    // Lieferkette: an jedem Pfeil, wann eine Station den Lead weitergibt – Dublette immer, der Rest nur, wenn eingestellt
+    await owner.leadops.addDefaultReasons();
+    const { chainId } = await owner.leadops.createDeliveryChain({ categoryId: cat.id, name: `V445 Kette ${stamp}`, status: "inaktiv" });
+    const first = await owner.leadops.addChainStop({ chainId, buyerName: `V445 Käufer A ${stamp}`, unitPrice: 45, maxLeads: 50 }); const second = await owner.leadops.addChainStop({ chainId, buyerName: `V445 Käufer B ${stamp}`, unitPrice: 40 });
+    await owner.leadops.updateChainStop({ id: first.stopId, geoMode: "plz", geoValues: ["53", "54"], phoneFilter: "exclude_invalid" });
+    const stopsOf = async () => (await owner.leadops.listDeliveryChains()).find((chain) => chain.id === chainId)!.stops;
+    const [a, b] = await stopsOf();
+    expect(a.passOn.map((item) => item.label)).toEqual(expect.arrayContaining(["Dublette", "Gebiet", "Höchstmenge", "Filter"])); expect(a.passOn[0]).toMatchObject({ key: "dublette", detail: "der Kunde den Kontakt schon hat" });
+    expect(a.passOn.find((item) => item.key === "gebiet")!.detail).toBe("das Gebiet nicht passt (PLZ 53, 54)"); expect(a.passOn.find((item) => item.key === "filter")!.detail).toContain("Telefonnummer");
+    expect(b.passOn.map((item) => item.key)).not.toContain("gebiet"); expect(b.passOn.map((item) => item.key)).not.toContain("absage"); // ohne Schnittstelle keine Absage
+    // Reklamationsgründe: „an die nächste Station“ an oder aus – der Pfeil zählt mit
+    const reasons = (await owner.leadops.chainDetail({ chainId, range: "maximal" })).reasons; expect(reasons.length).toBeGreaterThan(1);
+    await owner.leadops.saveStopRules({ stopId: second.stopId, rules: reasons.map((reason, index) => ({ reasonId: reason.id, allowed: true, passOn: index === 0 })) });
+    const reclaim = (await stopsOf())[1].passOn.find((item) => item.key === "reklamation")!; expect(reclaim.detail).toBe(`er reklamiert – bei 1 von ${reasons.length} Gründen (${reasons[0].name})`);
+    await owner.leadops.saveStopRules({ stopId: second.stopId, rules: reasons.map((reason) => ({ reasonId: reason.id, allowed: true, passOn: false })) });
+    expect((await stopsOf())[1].passOn.map((item) => item.key)).not.toContain("reklamation"); // bei keinem Grund: der Lead endet dort
+    await owner.leadops.deleteDeliveryChain({ chainId });
+  }, 90000);
 });
