@@ -31,12 +31,12 @@ type Row = Record<string, any>;
 const table = (name: string) => (getStore().tables as unknown as Record<string, Row[]>)[name];
 const owner = () => table("users")[0];
 const config = () => table("callQaConfigs")[0];
-/** v444: anders als die KI – in der Einarbeitung erst Grund und ein Satz, dann die Entscheidung im Kasten bestätigen */
+/** v444: anders als die KI – in der Einarbeitung erst Grund und ein Satz, dann die Entscheidung im Kasten bestätigen (seit v446 „Mit Notiz bestätigen“; die Wahl steht oben im Kasten) */
 async function explain(root: ParentNode, decisionLabel: string, reason = "Aufnahme schlecht verständlich", note = "Rauschen am Anfang – lieber noch einmal prüfen.") {
-  const box = root.querySelector(".ka-box")!; expect(box).toBeTruthy();
+  const box = root.querySelector(".ka-box")!; expect(box).toBeTruthy(); expect(clean(box.querySelector(".ka-versus")?.textContent)).toContain(`Du: ${decisionLabel}`);
   await click(Array.from(box.querySelectorAll("button")).find((node) => clean(node.textContent) === reason), 150);
   await act(async () => { fireEvent.change(box.querySelector("textarea")!, { target: { value: note } }); });
-  await click(Array.from(box.querySelectorAll("button")).find((node) => clean(node.textContent) === decisionLabel), 1200);
+  await click(Array.from(box.querySelectorAll("button")).find((node) => clean(node.textContent) === "Mit Notiz bestätigen"), 1200);
 }
 const membership = () => table("memberships").find((row) => row.userId === owner().id)!;
 const toasts = () => Array.from(document.querySelectorAll("[data-sonner-toast]")).map((node) => clean(node.textContent));

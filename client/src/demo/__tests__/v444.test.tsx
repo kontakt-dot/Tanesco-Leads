@@ -44,14 +44,14 @@ describe("Version 444 – KI-Abweichungen", () => {
     let box = root.querySelector(".ka-box")!; expect(box).toBeTruthy();
     expect(clean(box.querySelector(".ka-box-head")?.textContent)).toBe("Du entscheidest anders als die KIKI: Freigeben, anders: Du: Zurückweisen");
     expect(table("callRecords").find((row) => row.id === target.id)!.decision).toBe("freigegeben"); // noch nichts gespeichert
-    const save = buttonWith(box, "Zurückweisen")!; expect(save.disabled).toBe(true);
+    const save = buttonWith(box, "Mit Notiz bestätigen")!; expect(save.disabled).toBe(true); expect(buttonWith(box, "Zurückweisen")).toBeUndefined(); // v446: der Knopf im Kasten heißt nicht mehr wie die Wahl darüber
     expect(clean(box.querySelector("small")?.textContent)).toContain("Noch offen: Grund wählen und kurz schreiben, warum.");
     await click(buttonWith(box, "Abbrechen"), 300); expect(root.querySelector(".ka-box")).toBeNull();
     await click(choice(root, "Zurückweisen"), 500); box = root.querySelector(".ka-box")!;
     await click(buttonWith(box, "Interesse falsch eingeschätzt"), 200);
     await write(box.querySelector("textarea"), "Kunde wollte nur Infos zum Preis, keinen Termin.");
-    expect(buttonWith(box, "Zurückweisen")!.disabled).toBe(false);
-    await click(buttonWith(box, "Zurückweisen"), 1200);
+    expect(buttonWith(box, "Mit Notiz bestätigen")!.disabled).toBe(false);
+    await click(buttonWith(box, "Mit Notiz bestätigen"), 1200);
     expect(table("callRecords").find((row) => row.id === target.id)).toMatchObject({ decision: "zurueckgewiesen", decidedBy: "manuell", aiFirstDecision: "freigegeben" });
     expect(feedback(target.id)).toMatchObject([{ kind: "entscheidung", aiValue: "freigegeben", humanValue: "zurueckgewiesen", reason: "interesse", note: "Kunde wollte nur Infos zum Preis, keinen Termin.", status: "offen" }]);
     await until(() => Boolean(root.querySelector(".ka-notes")));
@@ -169,9 +169,10 @@ describe("Version 444 – untereinander, verkaufen auch gegen die KI, Leads für
     const before = table("leadDeliveries").length;
     await click(choice(root, "Freigeben & verkaufen"), 600);
     const box = decide.querySelector(".ka-box")!; expect(row.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy(); expect(box.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(clean(box.querySelector(".ka-box-head")?.textContent)).toBe("Du entscheidest anders als die KIKI: Zurückweisen, anders: Du: Freigeben");
+    expect(clean(box.querySelector(".ka-box-head")?.textContent)).toBe("Du entscheidest anders als die KIKI: Zurückweisen, anders: Du: Freigeben & verkaufen"); // v446: die Wahl mit ihrem Namen am Knopf
+    expect(Array.from(decide.querySelectorAll("button")).filter((node) => clean(node.textContent) === "Freigeben & verkaufen")).toHaveLength(1); // v446: nur einmal da – in der Reihe
     await click(buttonWith(box, "Interesse falsch eingeschätzt"), 150); await write(box.querySelector("textarea"), "Klares Ja zum Termin bei Minute 2.");
-    await click(buttonWith(box, "Freigeben & verkaufen"), 1800);
+    await click(buttonWith(box, "Mit Notiz bestätigen"), 1800);
     expect(table("callRecords").find((item) => item.id === target.id)).toMatchObject({ decision: "freigegeben", decidedBy: "manuell" });
     expect(table("leadDeliveries").length).toBeGreaterThan(before); expect(table("leadDeliveries").slice(before).every((item) => item.leadId === target.leadId)).toBe(true); // nur dieser Lead
     expect(feedback(target.id)).toMatchObject([{ aiValue: "zurueckgewiesen", humanValue: "freigegeben", reason: "interesse" }]);

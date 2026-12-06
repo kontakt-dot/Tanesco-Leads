@@ -31,11 +31,11 @@ export const shortMoment = (value: Date | string | null | undefined) => (value ?
 const tone = (value: string | null | undefined) => (value === "freigegeben" || value === "ja" ? "gruen" : value === "zurueckgewiesen" || value === "nein" ? "rot" : value === "pruefen" || value === "unklar" ? "gelb" : "leer");
 
 /** „KI: Freigeben → Du: Zurückweisen“ */
-export function Versus({ ai, human, who = "Mensch", small = false }: { ai: string | null | undefined; human: string | null | undefined; who?: string; small?: boolean }) {
+export function Versus({ ai, human, who = "Mensch", small = false, humanLabel }: { ai: string | null | undefined; human: string | null | undefined; who?: string; small?: boolean; /** v446: so heißt die Wahl am Knopf (z. B. „Freigeben & verkaufen“) */ humanLabel?: string }) {
   return <span className={`ka-versus ${small ? "is-small" : ""}`}>
     <span className={`ka-val is-${tone(ai)}`}>KI: {valueText(ai)}</span>
     <ArrowRight aria-hidden="true" /><span className="sr-only">, anders: </span>
-    <span className={`ka-val is-${tone(human)}`}>{who}: {valueText(human)}</span>
+    <span className={`ka-val is-${tone(human)}`}>{who}: {humanLabel ?? valueText(human)}</span>
   </span>;
 }
 
@@ -63,7 +63,11 @@ export function DisagreementFields({ value, onChange, reasonRequired, noteRequir
  *  - Einarbeitung: vorher – Grund und ein Satz sind Pflicht, erst „Zurückweisen“ (usw.) hier speichert die Entscheidung.
  *  - sonst: danach („after“) – die Entscheidung ist schon gespeichert, die Notiz ist freiwillig („Nein danke“ schließt den Kasten).
  */
-export function DisagreementBox({ ai, decision, label, training, after = false, busy, initialNote = "", onSubmit, onCancel }: { ai: CallChoice; decision: CallChoice; label: string; training: boolean; /** schon gespeichert – nur noch die freiwillige Notiz */ after?: boolean; busy: boolean; initialNote?: string; onSubmit: (value: Disagreement | null) => void; onCancel: () => void }) {
+/**
+ * v446 (Frage vom 06.12.: „Wieso ist „Freigeben & verkaufen“ zweimal da?“): Der Knopf im Kasten hieß wie die Wahl in der Reihe darüber – deshalb
+ * stand sie zweimal da. Jetzt heißt er „Mit Notiz bestätigen“ (`label`), und oben im Kasten steht die Wahl mit ihrem Namen am Knopf (`humanLabel`).
+ */
+export function DisagreementBox({ ai, decision, label, humanLabel, training, after = false, busy, initialNote = "", onSubmit, onCancel }: { ai: CallChoice; decision: CallChoice; label: string; /** v446: die Wahl, wie sie am Knopf heißt */ humanLabel?: string; training: boolean; /** schon gespeichert – nur noch die freiwillige Notiz */ after?: boolean; busy: boolean; initialNote?: string; onSubmit: (value: Disagreement | null) => void; onCancel: () => void }) {
   const [value, setValue] = useState<Disagreement>(() => ({ reason: null, note: initialNote }));
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => { box.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" }); }, []);
@@ -71,7 +75,7 @@ export function DisagreementBox({ ai, decision, label, training, after = false, 
   const filled = Boolean(value.reason || value.note.trim());
   const title = after ? "Gespeichert – du hast anders entschieden als die KI" : "Du entscheidest anders als die KI";
   return <div ref={box} className={`ka-box ${after ? "is-after" : ""}`} role="group" aria-label={title} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); onCancel(); } }}>
-    <div className="ka-box-head"><MessageSquareWarning aria-hidden="true" /><div><b>{title}</b><Versus ai={ai} human={decision} who="Du" /></div></div>
+    <div className="ka-box-head"><MessageSquareWarning aria-hidden="true" /><div><b>{title}</b><Versus ai={ai} human={decision} who="Du" humanLabel={humanLabel} /></div></div>
     <DisagreementFields value={value} onChange={setValue} reasonRequired={training} noteRequired={training || after} />
     <div className="ka-box-actions">
       <Button size="sm" className="flux-button" disabled={busy || missing.length > 0} onClick={() => onSubmit(filled ? { reason: value.reason, note: value.note.trim() } : null)}>{label}</Button>
