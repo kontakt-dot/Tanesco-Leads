@@ -1,7 +1,8 @@
 /**
  * Arbeitsbereich der Rolle „Qualitätskontrolle“ (v411): genau zwei Seiten.
  * „Gespräche“ – anhören, Prüffragen beantworten, freigeben, zur Prüfung, zurückweisen (mit Einarbeitung wie alle, die keine Admins sind).
- * „Leads“ – nur ansehen, ohne Preise. Alles andere zeigt die Seite nicht – und der Server sperrt es auch über die Schnittstelle.
+ * „Leads“ – nur ansehen, ohne Preise; seit v444 nur, wenn ein Inhaber oder Admin es für dieses Teammitglied eingeschaltet hat (Team → „Ansicht“).
+ * Alles andere zeigt die Seite nicht – und der Server sperrt es auch über die Schnittstelle.
  * Ein Admin, der sich per „Als Benutzer einloggen“ als dieses Teammitglied anmeldet, sieht genau diese Ansicht (Banner mit „Zurück zum Admin“).
  */
 import { useAuth } from "@/_core/hooks/useAuth";
@@ -30,12 +31,14 @@ const PAGES: Array<{ page: QualityPage; icon: typeof PhoneCall; hint: string }> 
   { page: "Leads", icon: ClipboardList, hint: "Alle Leads ansehen – ohne Preise" },
 ];
 /** Welche Seite die Adresse meint – alles andere (alte Lesezeichen wie „Dashboard“) führt zu „Gespräche“. */
-export const qualityPageOf = (search: string): QualityPage => new URLSearchParams(search).get("page") === "Leads" ? "Leads" : "Gespräche";
+export const qualityPageOf = (search: string, leads = true): QualityPage => new URLSearchParams(search).get("page") === "Leads" && leads ? "Leads" : "Gespräche";
 
 export default function QualityWorkspace({ access }: { access: Access }) {
   const { user, logout } = useAuth();
   const utils = trpc.useUtils();
-  const [page, setPage] = useState<QualityPage>(() => qualityPageOf(window.location.search));
+  // v444: „Leads“ nur, wenn ein Inhaber oder Admin es für dieses Teammitglied eingeschaltet hat (Standard: aus)
+  const leadsOn = Boolean(access.qualityLeads); const pages = PAGES.filter((item) => item.page !== "Leads" || leadsOn);
+  const [page, setPage] = useState<QualityPage>(() => qualityPageOf(window.location.search, leadsOn));
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [passwordDialogOpen, setPasswordDialogOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false); const profileMenuRef = useRef<HTMLDivElement>(null);
@@ -47,9 +50,9 @@ export default function QualityWorkspace({ access }: { access: Access }) {
   useMobileTables(); // Tabellen auf dem Handy als Karten
   useEyebrowIcons(); // passendes Symbol an jeder Überschrift
   // Eine fremde Seite in der Adresse (z. B. ein altes Lesezeichen) wird zu „Gespräche“ – so stimmt die Adresse mit der Seite überein
-  useEffect(() => { const requested = new URLSearchParams(window.location.search).get("page"); if (requested !== "Leads" && requested !== "Gespräche") { try { window.history.replaceState(null, "", `/?${new URLSearchParams({ page: "Gespräche" }).toString()}`); } catch { /* ohne Verlauf weiter */ } } }, []);
+  useEffect(() => { const requested = new URLSearchParams(window.location.search).get("page"); if ((requested !== "Leads" || !leadsOn) && requested !== "Gespräche") { try { window.history.replaceState(null, "", `/?${new URLSearchParams({ page: "Gespräche" }).toString()}`); } catch { /* ohne Verlauf weiter */ } } }, []);
   // Browser-Zurück und Links innerhalb der Seiten („Lead öffnen“ im Gespräch): Seite aus der Adresse übernehmen
-  useEffect(() => { const onPop = () => setPage(qualityPageOf(window.location.search)); window.addEventListener("popstate", onPop); return () => window.removeEventListener("popstate", onPop); }, []);
+  useEffect(() => { const onPop = () => setPage(qualityPageOf(window.location.search, leadsOn)); window.addEventListener("popstate", onPop); return () => window.removeEventListener("popstate", onPop); }, [leadsOn]);
   useEffect(() => { if (!profileMenuOpen) return; const onDown = (event: PointerEvent) => { if (!profileMenuRef.current?.contains(event.target as Node)) setProfileMenuOpen(false); }; const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setProfileMenuOpen(false); }; window.addEventListener("pointerdown", onDown); window.addEventListener("keydown", onKey); return () => { window.removeEventListener("pointerdown", onDown); window.removeEventListener("keydown", onKey); }; }, [profileMenuOpen]);
   const navigate = (next: QualityPage) => { setPage(next); setSidebarOpen(false); const url = `/?${new URLSearchParams({ page: next }).toString()}`; try { if (next !== page) window.history.pushState(null, "", url); else window.history.replaceState(null, "", url); } catch { /* ohne Verlauf weiter */ } };
   return <div className="flux-shell quality-shell"><LeadOperationsTerminologyGuard />
@@ -57,7 +60,7 @@ export default function QualityWorkspace({ access }: { access: Access }) {
     <aside className={`flux-sidebar ${sidebarOpen ? "mobile-open" : ""}`}>
       <div className="brand"><span className="brand-logo-full"><TanescoLogo logoUrl={access.logoUrl ?? null} /></span><span className="brand-logo-compact"><TanescoLogo variant="mark" logoUrl={access.logoUrl ?? null} /></span><button className="mobile-close" aria-label="Menü schließen" onClick={() => setSidebarOpen(false)}><X /></button></div>
       <div className="tenant-chip"><span className="tenant-avatar">QK</span><div className="tenant-copy"><strong>{access.tenantName}</strong><small>{QUALITY_LABEL}</small></div></div>
-      <nav><section className="nav-group"><span className="nav-group-label">{QUALITY_LABEL.toUpperCase()}</span>{PAGES.map(({ page: item, icon: Icon, hint }) => <button key={item} type="button" title={hint} className={page === item ? "nav-item active" : "nav-item"} aria-current={page === item ? "page" : undefined} onClick={() => navigate(item)}><Icon /><span>{item}</span></button>)}</section></nav>
+      <nav><section className="nav-group"><span className="nav-group-label">{QUALITY_LABEL.toUpperCase()}</span>{pages.map(({ page: item, icon: Icon, hint }) => <button key={item} type="button" title={hint} className={page === item ? "nav-item active" : "nav-item"} aria-current={page === item ? "page" : undefined} onClick={() => navigate(item)}><Icon /><span>{item}</span></button>)}</section></nav>
       <div className="sidebar-bottom"><button type="button" className="nav-item" onClick={() => setPasswordDialogOpen(true)}><UserRoundCog /><span>Passwort ändern</span></button><button type="button" className="nav-item" onClick={() => logout()}><LogOut /><span>Abmelden</span></button></div>
     </aside>
     <main className="workspace">
@@ -74,8 +77,8 @@ export default function QualityWorkspace({ access }: { access: Access }) {
           </div>}
         </div>
       </div></header>
-      <div className="content-area ph-heads" data-page={page}>{page === "Gespräche" ? <CallQaWorkspace quality /> : <LiveLeads readOnly />}</div>
-      <MobileTabBar items={PAGES.map(({ page: item, icon }) => ({ page: item, label: item, icon }))} active={page} onSelect={(next) => navigate(next)} onMenu={() => setSidebarOpen(true)} />
+      <div className="content-area ph-heads" data-page={page}>{page === "Leads" && leadsOn ? <LiveLeads readOnly /> : <CallQaWorkspace quality leads={leadsOn} />}</div>
+      <MobileTabBar items={pages.map(({ page: item, icon }) => ({ page: item, label: item, icon }))} active={page} onSelect={(next) => navigate(next)} onMenu={() => setSidebarOpen(true)} />
     </main>
   </div>;
 }

@@ -7,6 +7,8 @@
 export const QUALITY_ROLE = "qualitaet" as const;
 export const QUALITY_LABEL = "Qualitätskontrolle";
 export const QUALITY_FORBIDDEN = "Die Qualitätskontrolle sieht nur Gespräche und Leads.";
+/** v444: „Leads“ ist für dieses Teammitglied nicht eingeschaltet (Team → Teammitglied → „Ansicht“ – nur Inhaber und Admins) */
+export const QUALITY_LEADS_OFF = "Die Leads sind für dich nicht freigeschaltet – ein Admin kann sie unter Team einschalten.";
 
 /** Abfragen, die die Qualitätskontrolle braucht: ihr Zugang, Profilbilder, die Gespräche und die Leads (nur lesen). */
 export const QUALITY_QUERIES: ReadonlySet<string> = new Set([
@@ -18,16 +20,24 @@ export const QUALITY_QUERIES: ReadonlySet<string> = new Set([
   "listLeadsPaged", "leadsOverview", "leadsPeriod", "getLeadDetail", "getLeadAuditLog", "listCategories", "listSuppliers", "listLeadTags",
 ]);
 
+/**
+ * v444 (Wunsch vom 06.12.: „Entferne hier den Punkt Leads bzw. mach ihn anklickbar in der Ansicht bei den Einstellungen, damit ich es selbst an- und
+ * ausschalten kann – aber nicht die Mitarbeiterin, nur ich als Admin und/oder Owner“): Die Abfragen der Seite „Leads“. Standard: aus – erst wenn ein
+ * Inhaber oder Admin „Leads“ für dieses Teammitglied einschaltet (memberOperationalSettings.qualityLeads), lässt der Server sie durch.
+ */
+export const QUALITY_LEAD_QUERIES: ReadonlySet<string> = new Set(["listLeadsPaged", "leadsOverview", "leadsPeriod", "getLeadDetail", "getLeadAuditLog", "listSuppliers", "listLeadTags"]);
+
 /** Aktionen der Qualitätskontrolle: entscheiden, Prüffragen beantworten, Anhören melden, Zeitmarken einer Aufnahme nachholen. */
-export const QUALITY_MUTATIONS: ReadonlySet<string> = new Set(["reviewCall", "planCallRelease", "cancelCallRelease" /* v441: Freigabe planen */, "setCallQualificationAnswer", "reportCallListening", "markCallListened", "fetchCallTimeline"]);
+export const QUALITY_MUTATIONS: ReadonlySet<string> = new Set(["reviewCall", "planCallRelease", "cancelCallRelease" /* v441: Freigabe planen */, "addCallAiFeedback", "noteCallAiFeedback" /* v444: Notiz zur KI (ohne Entscheidung, zu einer geänderten Prüffrage) */, "setCallQualificationAnswer", "reportCallListening", "markCallListened", "fetchCallTimeline"]);
 
 /** Ist dieser Zugang die Qualitätskontrolle? (immer ein interner Zugang – nie Käufer oder Lieferant) */
 export function isQualityRole(member: { role?: string | null; partnerType?: string | null } | null | undefined): boolean {
   return Boolean(member) && member!.role === QUALITY_ROLE && (member!.partnerType ?? "intern") === "intern";
 }
 
-/** Darf die Qualitätskontrolle diese Abfrage oder Aktion aufrufen? */
-export function qualityMay(name: string, mutation: boolean): boolean {
+/** Darf die Qualitätskontrolle diese Abfrage oder Aktion aufrufen? `leads: false` – „Leads“ ist für sie nicht eingeschaltet (v444). */
+export function qualityMay(name: string, mutation: boolean, options: { leads?: boolean } = {}): boolean {
+  if (!mutation && options.leads === false && QUALITY_LEAD_QUERIES.has(name)) return false;
   return (mutation ? QUALITY_MUTATIONS : QUALITY_QUERIES).has(name);
 }
 

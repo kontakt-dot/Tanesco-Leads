@@ -20,8 +20,9 @@ export const AGENT_QUERIES: ReadonlySet<string> = new Set([
   // Bestenliste
   "dialerAgentReport", "callAgentNames",
 ]);
-/** Aktionen: keine – ein Agent hört nur nach. (Passwort und Profilbild laufen über die Selbstbedienung, die jeder Zugang hat.) */
-export const AGENT_MUTATIONS: ReadonlySet<string> = new Set([]);
+/** Aktionen (seit v444): „Ich sehe das anders“ – Notiz zur Bewertung des eigenen Gesprächs (der Server prüft, dass es seins ist) und die eigene Notiz ändern.
+ *  Sonst hört ein Agent nur nach. (Passwort und Profilbild laufen über die Selbstbedienung, die jeder Zugang hat.) */
+export const AGENT_MUTATIONS: ReadonlySet<string> = new Set(["addCallAiFeedback", "noteCallAiFeedback"]);
 
 /** Ist dieser Zugang ein Agent? (immer ein interner Zugang – nie Käufer oder Lieferant) */
 export function isAgentRole(member: { role?: string | null; partnerType?: string | null } | null | undefined): boolean {

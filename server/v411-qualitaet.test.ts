@@ -38,7 +38,7 @@ describe("Version 411 – Qualitätskontrolle", () => {
   });
 
   it("der Server prüft die Rolle vor allen freien Abfragen – auch Abfragen ohne Sperre gehen sonst nicht durch", () => {
-    const check = routers.indexOf("if (isQualityRole(context.membership)) { if (qualityMay(name, type === \"mutation\")) return next(); throw new TRPCError({ code: \"FORBIDDEN\", message: QUALITY_FORBIDDEN }); }");
+    const check = routers.indexOf("if (isQualityRole(context.membership)) {\n    // v444: „Leads“ nur, wenn ein Inhaber oder Admin es für dieses Teammitglied eingeschaltet hat (Standard: aus)"); // v444: mit dem Schalter „Leads“
     const free = routers.indexOf("if (type !== \"mutation\" && !RESTRICTED_QUERIES.has(name)) return next();\n  if (type === \"mutation\" && LISTEN_MUTATIONS.has(name)) return next();");
     const partners = routers.indexOf("if (partnerType === \"käufer\" || partnerType === \"lieferant\") {\n    if (ADMIN_ONLY_QUERIES.has(name))");
     expect(check).toBeGreaterThan(partners); expect(free).toBeGreaterThan(check);
@@ -73,7 +73,7 @@ describe("Version 411 – Qualitätskontrolle", () => {
     expect(home).toContain("if (access.data && isQualityRole(access.data)) return <QualityWorkspace access={access.data} />;");
     expect(home.indexOf("<CustomerWorkspace access={access.data} />")).toBeLessThan(home.indexOf("<QualityWorkspace access={access.data} />"));
     const shell = read("../client/src/components/QualityWorkspace.tsx");
-    expect(shell).toContain('{page === "Gespräche" ? <CallQaWorkspace quality /> : <LiveLeads readOnly />}');
+    expect(shell).toContain('{page === "Leads" && leadsOn ? <LiveLeads readOnly /> : <CallQaWorkspace quality leads={leadsOn} />}'); // v444: „Leads“ nur, wenn eingeschaltet
     expect(shell).not.toContain("AssistantLauncher"); expect(shell).not.toContain("GlobalSearch"); expect(shell).not.toContain("ActivityBell"); // nichts, was über alle Daten sucht
   });
 
@@ -84,7 +84,7 @@ describe("Version 411 – Qualitätskontrolle", () => {
 
   it("Hilfe: findet die Qualitätskontrolle – und die Einarbeitung nennt die Rolle", () => {
     expect(helpAnswer("Wie lege ich eine Qualitätskontrolle an?")).toContain("Rolle „Qualitätskontrolle (Gespräche & Leads)“");
-    expect(helpAnswer("Meine Mitarbeiterin soll nur die Gespräche sehen und freigeben können")).toContain("nur zwei Menüpunkte – „Gespräche“ und „Leads“");
-    expect(helpAnswer("Wer darf in der Einarbeitung entscheiden?")).toContain("die Rolle „Qualitätskontrolle“ (sieht nur Gespräche und Leads)");
+    expect(helpAnswer("Meine Mitarbeiterin soll nur die Gespräche sehen und freigeben können")).toContain("„Gespräche“ – und „Leads“ nur, wenn du es einschaltest (seit Version 444)"); // v444
+    expect(helpAnswer("Wer darf in der Einarbeitung entscheiden?")).toContain("die Rolle „Qualitätskontrolle“ (sieht nur Gespräche – die Leads nur, wenn du sie einschaltest)"); // v444
   });
 });

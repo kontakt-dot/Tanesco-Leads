@@ -36,6 +36,7 @@ const forbidden = () => [...queryClient.getQueryCache().getAll().filter((query) 
 /** Teammitglied mit der Rolle anlegen und – wie „Als Benutzer einloggen“ – als dieses Teammitglied ansehen. */
 async function asQuality() {
   const created = await call("leadops.createMember", { firstName: "Sophie", lastName: "Brandner", email: "sophie.brandner@tanesco-demo.de", password: "Pruefen-2026!x", kind: "qualitaet", status: "aktiv" });
+  await call("leadops.setMemberQualityLeads", { membershipId: created.membershipId, on: true }); // v444: „Leads“ ist standardmäßig aus – hier eingeschaltet
   await call("auth.impersonate", { membershipId: created.membershipId });
   return created as { membershipId: number; userId: number };
 }

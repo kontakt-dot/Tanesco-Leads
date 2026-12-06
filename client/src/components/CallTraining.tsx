@@ -1,5 +1,5 @@
 import { trpc } from "@/lib/trpc";
-import { Award, Check, Crown, Gem, Headphones, Medal, Play, Trophy } from "lucide-react";
+import { Award, Check, Crown, Gem, Headphones, Medal, MessageSquareWarning, Play, Trophy } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
@@ -143,8 +143,8 @@ function Ring({ total, progress }: { total: number; progress: number }) {
     <span className="tr-ring-num"><b>{de(total)}</b><small>angehört</small></span>
   </div>;
 }
-/** Die Karte zeigt sich nur, solange die Einarbeitung läuft. */
-export function TrainingCard({ onOpen }: { onOpen: (callId: number) => void }) {
+/** Die Karte zeigt sich nur, solange die Einarbeitung läuft. v444: für Admins mit dem Weg zu den „KI-Abweichungen“. */
+export function TrainingCard({ onOpen, onDeviations }: { onOpen: (callId: number) => void; /** v444: Übersicht „KI-Abweichungen“ (nur Admins) */ onDeviations?: () => void }) {
   const overview = trpc.leadops.callTraining.useQuery(undefined, { retry: false, refetchInterval: 30_000 });
   const data = overview.data; if (!data?.on) return null;
   const { me } = data; const span = Math.max(1, me.next - me.previous); const progress = Math.max(0, Math.min(1, (me.total - me.previous) / span));
@@ -155,7 +155,7 @@ export function TrainingCard({ onOpen }: { onOpen: (callId: number) => void }) {
       <div className="tr-main">
         <h2 id="tr-card-title"><Headphones aria-hidden="true" />Einarbeitung{since ? <span className="tr-since">läuft seit {DAY.format(since)}</span> : null}</h2>
         <p className="tr-lead">{data.waiting ? <>Die KI schlägt vor, ein Mensch entscheidet. <b>{data.waiting === 1 ? "1 Gespräch wartet" : `${de(data.waiting)} Gespräche warten`}</b> aufs Anhören{data.next ? <> – das älteste {waitedText(data.next.at)}</> : null}.</> : <>Alles angehört – gerade wartet kein Gespräch. Neue Gespräche erscheinen hier von selbst.</>}</p>
-        <div className="tr-actions">{data.next && <button type="button" className="tr-go" onClick={() => onOpen(data.next!.callId)}><Play aria-hidden="true" />Nächstes Gespräch anhören</button>}<span className="tr-goal">{toNextMilestone(me.total)}</span></div>
+        <div className="tr-actions">{data.next && <button type="button" className="tr-go" onClick={() => onOpen(data.next!.callId)}><Play aria-hidden="true" />Nächstes Gespräch anhören</button>}<span className="tr-goal">{toNextMilestone(me.total)}</span>{onDeviations && <button type="button" className="tr-deviations" onClick={onDeviations} title="Wo Mensch und KI nicht einig sind – mit Grund und Notiz"><MessageSquareWarning aria-hidden="true" />KI-Abweichungen{data.deviationsOpen ? <b>{de(data.deviationsOpen)} offen</b> : null}</button>}</div>
       </div>
       <dl className="tr-stats">
         <div><dt>Heute angehört</dt><dd>{de(me.today)}</dd></div>

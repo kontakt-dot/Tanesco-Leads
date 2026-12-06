@@ -26,6 +26,8 @@ import { berlinBound } from "../shared/partner-report";
 import { checkResult, type OptInChecks } from "../shared/opt-in";
 import { noteAfterEvaluation } from "./call-notes";
 import { hasHeard, listenState, trainingConfig } from "./call-training";
+import * as feedback from "./call-ai-feedback"; // v444: KI-Abweichungen
+import { aiViewOf, differsFromAi, disagreementProblem } from "../shared/call-ai-feedback";
 import { decryptIntegrationSecret, encryptIntegrationSecret } from "./integration-secrets";
 import { deliverLeadNow, triggerLeadAutomations, type Db } from "./lead-pipeline";
 import { readPath } from "./outbound-templates";
@@ -160,12 +162,20 @@ export async function setQualificationAnswer(db: Db, tenantId: number, callId: n
   const record = (await db.select().from(callRecords).where(and(eq(callRecords.id, callId), eq(callRecords.tenantId, tenantId))).limit(1))[0]; if (!record) throw new Error("Gespräch nicht gefunden.");
   // v413 (Wunsch 01.12.): Ohne Anhören ginge die Freigabe sonst über die Prüffragen (ohne Einarbeitung entscheidet die Antwort sofort)
   if (listener && record.recordingUrl && !listener.mayDecideUnheard && !(await hasHeard(db, tenantId, record.id, listener.userId))) throw new Error("Bitte das Gespräch erst anhören – die ganze Aufnahme (100 %). Danach kannst du die Prüffragen beantworten.");
-  const current = (record.qualificationAnswers && typeof record.qualificationAnswers === "object" ? record.qualificationAnswers : {}) as Record<string, QualificationAnswer>;
-  const next = { ...current, [key]: { answer, ...(note ? { note } : {}) } };
+  const current = (record.qualificationAnswers && typeof record.qualificationAnswers === "object" ? record.qualificationAnswers : {}) as Record<string, QualificationAnswer & { by?: "hand" }>;
+  const next = { ...current, [key]: { answer, ...(note ? { note } : {}), by: "hand" as const } }; // v444: von Hand gesetzt – so bleibt erkennbar, was die KI geantwortet hat
+  // v444: Antwort der KI von Hand geändert → in die Sammlung „KI-Abweichungen“ (die Antwort der KI bleibt dort erhalten); wieder wie die KI → raus
+  try {
+    const previous = current[key]; const stored = await feedback.aiAnswerOf(db, tenantId, record.id, key);
+    // Die Antwort der KI: aus der Sammlung (schon einmal geändert) – sonst die bisherige (ohne Zeile in der Sammlung war sie die der KI oder gleich ihr)
+    const aiAnswer = stored !== undefined ? stored : previous ? previous.answer : null;
+    const question = withDataOriginCheck(await questionsForCampaign(db, tenantId, record.campaign), next).find((item) => item.key === key); // auch die eingebaute K.-o.-Frage (v433)
+    await feedback.recordAnswerFeedback(db, tenantId, record, listener?.userId ?? null, { key, label: question?.label ?? key }, aiAnswer, answer, note);
+  } catch (error) { console.error("[Gespräche] KI-Abweichung (Prüffrage):", error instanceof Error ? error.message : error); }
   const byQuestions = record.decidedBy === "manuell" ? null : decideByQuestions(withDataOriginCheck(await questionsForCampaign(db, tenantId, record.campaign), next), next); // v433: mit der eingebauten K.-o.-Frage, wenn das Gespräch sie hat
   // Einarbeitung (v410): Eine geänderte Antwort ändert nur den Vorschlag der KI – entschieden wird weiter von Hand
   const training = byQuestions ? (await ensureCallQaConfig(db, tenantId)).trainingMode : false;
-  await db.update(callRecords).set({ qualificationAnswers: next, ...(byQuestions ? (training ? { aiDecision: byQuestions.decision, nextStep: byQuestions.reason.slice(0, 320) } : { decision: byQuestions.decision, aiDecision: byQuestions.decision, decidedBy: "automatisch" as const, decidedAt: new Date(), ...(byQuestions.decision === "freigegeben" ? { plannedReleaseAt: null, plannedReleaseBy: null, plannedReleaseNote: null } : {}), nextStep: byQuestions.reason.slice(0, 320) }) : {}) }).where(eq(callRecords.id, callId));
+  await db.update(callRecords).set({ qualificationAnswers: next, /* v444: den eigenen Vorschlag der KI festhalten, bevor eine Antwort von Hand ihn verschiebt */ ...(byQuestions && !record.aiFirstDecision && aiViewOf(record) ? { aiFirstDecision: aiViewOf(record) } : {}), ...(byQuestions ? (training ? { aiDecision: byQuestions.decision, nextStep: byQuestions.reason.slice(0, 320) } : { decision: byQuestions.decision, aiDecision: byQuestions.decision, decidedBy: "automatisch" as const, decidedAt: new Date(), ...(byQuestions.decision === "freigegeben" ? { plannedReleaseAt: null, plannedReleaseBy: null, plannedReleaseNote: null, plannedReleaseSell: false } : {}), nextStep: byQuestions.reason.slice(0, 320) }) : {}) }).where(eq(callRecords.id, callId));
   return { success: true as const, answers: next, decision: byQuestions && !training ? byQuestions.decision : record.decision, aiDecision: byQuestions?.decision ?? record.aiDecision ?? null, training, reason: byQuestions?.reason ?? null };
 }
 
@@ -1028,7 +1038,7 @@ export async function processCall(db: Db, callId: number, options: { fetchImpl?:
     const aiDecision = decision; if (config.trainingMode) decision = "pruefen";
     // Stelle im Gespräch je Prüffrage und Kriterium („bei 1:31“) – nur, wenn es Abschnitte mit Zeit gibt; ein Fehler dabei hält die Bewertung nicht auf
     const marks = segments.length ? await locateMarks(segments, markItems(questions, qualificationAnswers, own.criteria, evaluation.unscored ? [] : evaluation.criteria)).catch(() => ({} as Record<string, number>)) : {};
-    await db.update(callRecords).set({ status: "bewertet", score: evaluation.unscored ? null : evaluation.score, verdict: evaluation.verdict, criteriaScores: evaluation.unscored ? (evaluation.note ? [{ key: CRITERIA_NOTE_KEY, score: 0, evidence: evaluation.note }] : []) : evaluation.criteria, qualificationAnswers, summary: evaluation.summary, redFlags: evaluation.redFlags, nextStep, decision, aiDecision, decidedBy: "automatisch", decidedAt: new Date() /* v441: wann entschieden; eine Freigabe ersetzt eine geplante */, ...(decision === "freigegeben" ? { plannedReleaseAt: null, plannedReleaseBy: null, plannedReleaseNote: null } : {}), recheckFrom: null, error: null, ...(segments.length ? { timeline: { segments, marks } satisfies CallTimeline } : {}) }).where(eq(callRecords.id, callId));
+    await db.update(callRecords).set({ status: "bewertet", score: evaluation.unscored ? null : evaluation.score, verdict: evaluation.verdict, criteriaScores: evaluation.unscored ? (evaluation.note ? [{ key: CRITERIA_NOTE_KEY, score: 0, evidence: evaluation.note }] : []) : evaluation.criteria, qualificationAnswers, summary: evaluation.summary, redFlags: evaluation.redFlags, nextStep, decision, aiDecision, aiFirstDecision: aiDecision /* v444: der eigene Vorschlag der KI */, decidedBy: "automatisch", decidedAt: new Date() /* v441: wann entschieden; eine Freigabe ersetzt eine geplante */, ...(decision === "freigegeben" ? { plannedReleaseAt: null, plannedReleaseBy: null, plannedReleaseNote: null, plannedReleaseSell: false } : {}), recheckFrom: null, error: null, ...(segments.length ? { timeline: { segments, marks } satisfies CallTimeline } : {}) }).where(eq(callRecords.id, callId));
     let target = lead; const fresh = { created: false }; // neu angelegter Lead: Die Regeln laufen erst, wenn die Felder aus dem Gespräch drin sind
     if (!target && call.rawContactId) {
       // Rohdaten-Kontakt: die Freigabe macht ihn zum Lead, Ablehnung verwirft ihn. Über die Regeln ausgeliefert wird nur, wenn die Auslieferung eingeschaltet ist – sonst bleibt der Lead liegen („nur empfangen“)
@@ -1235,14 +1245,19 @@ export async function dialerIntake(db: Db, tenantId: number, now: Date = new Dat
   return { enabled: config.enabled, today: day, week, lastAt: last?.createdAt ?? null, fields: last ? payloadFieldNames(last.payload) : [], contact: last ? contactParts(last.payload, mapping) : null, approvedWithoutLead: openEver, verdict: intakeVerdict({ enabled: config.enabled, today: day, week, lastAt: last?.createdAt ?? null }) };
 }
 
-export async function reviewCall(db: Db, tenantId: number, userId: number, input: { callId: number; decision: "freigegeben" | "pruefen" | "zurueckgewiesen"; note?: string }, options: { /** Inhaber und Admins: entscheiden auch ohne Anhören */ mayDecideUnheard?: boolean } = {}) {
+export async function reviewCall(db: Db, tenantId: number, userId: number, input: { callId: number; decision: "freigegeben" | "pruefen" | "zurueckgewiesen"; note?: string; /** v444: anders als die KI – warum */ disagreement?: { reason?: string | null; note?: string | null } | null; /** v444: „Freigeben & verkaufen“ – gleich an die passende Auslieferung, auch wenn „Nur empfangen“ eingestellt ist */ sell?: boolean }, options: { /** Inhaber und Admins: entscheiden auch ohne Anhören */ mayDecideUnheard?: boolean; /** v444: geplante Freigabe – die Notiz kam schon beim Planen */ planned?: boolean } = {}) {
   const call = (await db.select().from(callRecords).where(and(eq(callRecords.id, input.callId), eq(callRecords.tenantId, tenantId))).limit(1))[0];
   if (!call) throw new Error("Gespräch wurde nicht gefunden.");
-  const config = await ensureCallQaConfig(db, tenantId);
+  const stored = await ensureCallQaConfig(db, tenantId);
+  // v444 (Wunsch vom 06.12.: „… soll aber auch die Funktion gegeben sein, dass man das Gespräch verkaufen kann“): „Freigeben & verkaufen“ liefert dieses
+  // eine Gespräch gleich aus – wie „Sofort ausliefern“, auch wenn „Nur empfangen“ eingestellt ist. Die Einstellung selbst bleibt.
+  const config = input.sell && input.decision === "freigegeben" && !stored.autoDeliver ? { ...stored, autoDeliver: true } : stored;
   // Anhören (v410, seit v413 immer – auch ohne Einarbeitung – und für alle drei Entscheidungen, auch „Zur Prüfung“): Wer nicht Inhaber oder Admin ist
   // (vor allem die Qualitätskontrolle), entscheidet erst, wenn er die ganze Aufnahme gehört hat (seit v413 100 %). Inhaber und Admins entscheiden immer.
   if (call.recordingUrl && !options.mayDecideUnheard && !(await hasHeard(db, tenantId, call.id, userId))) throw new Error("Bitte das Gespräch erst anhören – die ganze Aufnahme (100 %). Danach kannst du entscheiden.");
-  await db.update(callRecords).set({ decision: input.decision, decidedBy: "manuell", reviewedByUserId: userId, reviewedAt: new Date(), decidedAt: new Date(), /* v441: eine Entscheidung von Hand hebt eine geplante Freigabe auf */ plannedReleaseAt: null, plannedReleaseBy: null, plannedReleaseNote: null, plannedReleaseError: null, reviewNote: input.note?.slice(0, 500) ?? null, recheckFrom: null }).where(eq(callRecords.id, call.id));
+  // v444 (Wunsch 06.12.): Wer anders entscheidet als die KI, schreibt in der Einarbeitung dazu, warum – gesammelt unter „KI-Abweichungen“
+  if (!options.planned) { const problem = disagreementProblem(input.disagreement, config.trainingMode && differsFromAi(call, input.decision)); if (problem) throw new Error(problem); }
+  await db.update(callRecords).set({ decision: input.decision, decidedBy: "manuell", reviewedByUserId: userId, reviewedAt: new Date(), decidedAt: new Date(), /* v441: eine Entscheidung von Hand hebt eine geplante Freigabe auf */ plannedReleaseAt: null, plannedReleaseBy: null, plannedReleaseNote: null, plannedReleaseSell: false, plannedReleaseError: null, reviewNote: input.note?.slice(0, 500) ?? null, recheckFrom: null, /* v444: den Vorschlag der KI festhalten (ältere Gespräche: ihre Entscheidung) – sonst wüsste eine spätere Entscheidung ihn nicht mehr */ ...(!call.aiFirstDecision && aiViewOf(call) ? { aiFirstDecision: aiViewOf(call) } : {}) }).where(eq(callRecords.id, call.id));
   let lead = call.leadId ? (await db.select().from(leads).where(eq(leads.id, call.leadId)).limit(1))[0] : undefined; const fresh = { created: false };
   if (!lead && call.rawContactId) {
     if (input.decision === "freigegeben") { const categoryId = await dialerContactCategory(db, tenantId, call.rawContactId, call.id); const converted = await convertRawContact(db, tenantId, call.rawContactId, { actorUserId: userId, initialStatus: "genehmigt", note: `Manuelle Freigabe${input.note ? `: ${input.note}` : ""}`, skipAutomations: true, ...(categoryId ? { categoryId } : {}) }); fresh.created = !converted.alreadyConverted; await db.update(callRecords).set({ leadId: converted.leadId }).where(eq(callRecords.id, call.id)); lead = (await db.select().from(leads).where(eq(leads.id, converted.leadId)).limit(1))[0]; }
@@ -1267,9 +1282,12 @@ export async function reviewCall(db: Db, tenantId: number, userId: number, input
       void fill!.work.then(forward).catch((error) => console.error("[Gespräche] Weiterleiten nach der Freigabe:", error instanceof Error ? error.message : error));
     } else await forward();
   }
-  // Vorschlag der KI und ob die Entscheidung von Hand dazu passt (für die Rückmeldung in der Einarbeitung)
-  const aiDecision = (call.aiDecision ?? null) as typeof input.decision | null;
-  return { success: true as const, aiDecision, agreed: aiDecision ? aiDecision === input.decision : null };
+  // v444: in die Sammlung „KI-Abweichungen“ (anders als die KI) – oder wieder heraus (einig)
+  let noted = false; let feedbackId: number | null = null;
+  if (!options.planned) { try { feedbackId = await feedback.recordDecisionFeedback(db, tenantId, call, userId, input.decision, input.disagreement); noted = Boolean(feedbackId) && Boolean(input.disagreement?.note?.trim()); } catch (error) { console.error("[Gespräche] KI-Abweichung (Entscheidung):", error instanceof Error ? error.message : error); } }
+  // Vorschlag der KI und ob die Entscheidung von Hand dazu passt (für die Rückmeldung in der Einarbeitung) – seit v444 ihr eigener (erster) Vorschlag
+  const aiDecision = aiViewOf(call);
+  return { success: true as const, aiDecision, agreed: aiDecision ? aiDecision === input.decision : null, noted, /** v444: Zeile in der Sammlung – für die Notiz danach (ohne Einarbeitung freiwillig) */ feedbackId };
 }
 
 export async function linkCallToLead(db: Db, tenantId: number, callId: number, publicId: string) {
@@ -1526,12 +1544,14 @@ async function recheckCall(db: Db, candidate: RecheckCandidate, strict: boolean)
   // Einarbeitung (v410): Ein Gespräch, das auf eine Entscheidung von Hand wartet, bleibt „Zur Prüfung“ – die Nachprüfung ändert nur den Vorschlag der KI
   if (by && fresh.decision === "pruefen" && fresh.decidedBy === "automatisch" && (await trainingConfig(db, fresh.tenantId)).on) {
     const stricterAi = (DECISION_RANK[by.decision] ?? 0) > (DECISION_RANK[fresh.aiDecision ?? fresh.decision] ?? 0);
-    await db.update(callRecords).set({ qualificationAnswers: next, recheckedAt: new Date(), ...(stricterAi ? { aiDecision: by.decision, nextStep: `Nachprüfung: ${by.reason}`.slice(0, 320) } : {}) }).where(eq(callRecords.id, fresh.id));
+    // v444: Die neue Antwort ist die eigene der KI – wird ihr eigener Vorschlag dadurch strenger, gilt der (für „KI-Abweichungen“ und „Einig mit der KI“)
+    const stricterOwn = (DECISION_RANK[by.decision] ?? 0) > (DECISION_RANK[fresh.aiFirstDecision ?? fresh.aiDecision ?? fresh.decision] ?? 0);
+    await db.update(callRecords).set({ qualificationAnswers: next, recheckedAt: new Date(), ...(stricterAi ? { aiDecision: by.decision, nextStep: `Nachprüfung: ${by.reason}`.slice(0, 320) } : {}), ...(stricterOwn ? { aiFirstDecision: by.decision } : {}) }).where(eq(callRecords.id, fresh.id));
     return { changed: false };
   }
   const stricter = Boolean(by && (DECISION_RANK[by.decision] ?? 0) > (DECISION_RANK[fresh.decision] ?? 0));
   const decision = stricter ? by!.decision : fresh.decision;
-  await db.update(callRecords).set({ qualificationAnswers: next, recheckedAt: new Date(), ...(stricter ? { decision, aiDecision: by!.decision, decidedBy: "automatisch" as const, decidedAt: new Date(), recheckFrom: fresh.decision, nextStep: `Nachprüfung: ${by!.reason}`.slice(0, 320) } : {}) }).where(eq(callRecords.id, fresh.id));
+  await db.update(callRecords).set({ qualificationAnswers: next, recheckedAt: new Date(), ...(stricter ? { decision, aiDecision: by!.decision, aiFirstDecision: by!.decision, decidedBy: "automatisch" as const, decidedAt: new Date(), recheckFrom: fresh.decision, nextStep: `Nachprüfung: ${by!.reason}`.slice(0, 320) } : {}) }).where(eq(callRecords.id, fresh.id));
   if (!stricter) return { changed: false };
   if (fresh.leadId) {
     const lead = (await db.select().from(leads).where(eq(leads.id, fresh.leadId)).limit(1))[0];

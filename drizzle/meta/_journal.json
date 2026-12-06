@@ -1002,6 +1002,13 @@
       "when": 1798600000000,
       "tag": "0142_freigabe_geplant",
       "breakpoints": true
+    },
+    {
+      "idx": 143,
+      "version": "5",
+      "when": 1798700000000,
+      "tag": "0143_ki_abweichungen",
+      "breakpoints": true
     }
   ]
 }

@@ -5,14 +5,14 @@
  */
 
 /* ─────────────────────────── Farben für Liste und Kopf ─────────────────────────── */
-.gq-stage,.cq-list-panel,.gq-detail,.cq-dialog,.gq-settings{
+.gq-stage,.cq-list-panel,.gq-detail,.cq-dialog,.gq-settings,.ka-page{
   --gq-ink:#f6f4ff;--gq-dim:#aba7d2;--gq-line:rgba(255,255,255,.17);--gq-soft:rgba(255,255,255,.055);--gq-soft-2:rgba(255,255,255,.1);
   --gp-green:#6ee7b7;--gp-green-bg:rgba(16,185,129,.15);--gp-orange:#fdba74;--gp-orange-bg:rgba(249,115,22,.17);--gp-red:#fca5a5;--gp-red-bg:rgba(239,68,68,.17);--gp-open:#c9c6e4;--gp-open-bg:rgba(255,255,255,.075);--gp-call:#a5e0fc;--gp-call-bg:rgba(125,211,252,.15);
   --gq-on-bg:#f6f4ff;--gq-on-ink:#17142c;--gq-on-shadow:none;--gq-focus:#f6f4ff;
   --gq-green:#3ddc97;--gq-orange:#ffa341;--gq-red:#ff6767;--gq-open:#6e6a93;--gq-open-edge:#a9a5c8;
   --gq-tip-bg:#ffffff;--gq-tip-ink:#17142c;--gq-tip-dim:#4a4763;--gq-tip-shadow:0 14px 34px rgba(0,0,0,.5);
 }
-html:not(.dark) .gq-stage,html:not(.dark) .cq-list-panel,html:not(.dark) .gq-detail,html:not(.dark) .cq-dialog,html:not(.dark) .gq-settings{
+html:not(.dark) .gq-stage,html:not(.dark) .cq-list-panel,html:not(.dark) .gq-detail,html:not(.dark) .cq-dialog,html:not(.dark) .gq-settings,html:not(.dark) .ka-page{
   --gq-ink:#17130f;--gq-dim:#5b6472;--gq-line:#dde1e7;--gq-soft:#ffffff;--gq-soft-2:#e9ecf0;
   --gp-green:#0b6b39;--gp-green-bg:#e2f5e9;--gp-orange:#a64208;--gp-orange-bg:#ffefdf;--gp-red:#ab1f15;--gp-red-bg:#fde8e6;--gp-open:#475467;--gp-open-bg:#ffffff;--gp-call:#075985;--gp-call-bg:#e0f2fe;
   --gq-on-bg:linear-gradient(90deg,#bc001d,#fb2c36);--gq-on-ink:#ffffff;--gq-on-shadow:0 6px 16px rgba(220,38,38,.25);--gq-focus:#bc001d;
@@ -40,14 +40,14 @@ html:not(.dark) .gq-stage .gq-count{color:var(--gq-ink)!important;font-weight:80
 
 
 /* ─────────────────────────── Gesprächsliste ─────────────────────────── */
-.cq-list-panel,.gq-detail,.cq-dialog,.gq-settings{
+.cq-list-panel,.gq-detail,.cq-dialog,.gq-settings,.ka-page{
   --gl-ink:#f1effe;--gl-dim:#a19dc8;--gl-faint:#8480ab;--gl-line:rgba(255,255,255,.09);--gl-edge:rgba(255,255,255,.24);--gl-soft:rgba(255,255,255,.06);--gl-softer:rgba(255,255,255,.022);--gl-accent:#9d95ff;
   --gl-card:rgba(255,255,255,.04);--gl-tray:rgba(0,0,0,.16);--gl-lift:0 14px 28px -16px rgba(0,0,0,.8);--gl-ring:rgba(255,255,255,.12);
   --gl-row:rgba(255,255,255,.035);--gl-row-on:rgba(157,149,255,.11);--gl-pop:#1d1a3a;--gl-pop-shadow:0 22px 48px -14px rgba(0,0,0,.7);
   --gl-orange:#fdba74;--gl-red:#fca5a5;--gl-warn:#fcd34d;
   --gt-green:#3ddc97;--gt-orange:#ffa341;--gt-red:#ff6767;--gt-open:#a9a5c8;--gt-ink:#17142c;
 }
-html:not(.dark) .cq-list-panel,html:not(.dark) .gq-detail,html:not(.dark) .cq-dialog,html:not(.dark) .gq-settings{
+html:not(.dark) .cq-list-panel,html:not(.dark) .gq-detail,html:not(.dark) .cq-dialog,html:not(.dark) .gq-settings,html:not(.dark) .ka-page{
   --gl-ink:#17130f;--gl-dim:#5b6472;--gl-faint:#7c8594;--gl-line:#e4e7ec;--gl-edge:#cfd4dc;--gl-soft:#f2f4f7;--gl-softer:#ffffff;--gl-accent:#bc001d;
   --gl-card:#ffffff;--gl-tray:#ffffff;--gl-lift:0 12px 26px -16px rgba(16,24,40,.34);--gl-ring:#e6e9ee;
   --gl-row:#f7f8fa;--gl-row-on:#eff1f4; /* v386: beim Überfahren dezent grau statt rosa */--gl-pop:#ffffff;--gl-pop-shadow:0 22px 48px -16px rgba(16,24,40,.28),0 2px 6px rgba(16,24,40,.06);
@@ -406,7 +406,16 @@ html.dark .gq-stage .cq-agent button{color:var(--gq-ink)!important}
 .gq-lead-line b{font-weight:600;color:var(--gl-ink)}
 .gq-lead-line .gq-raw{flex-basis:100%}
 /* die drei Entscheidungen: klar benannt, farbiger Punkt – die gewählte ist gefüllt */
-.gq-decide-row{display:grid;grid-template-columns:minmax(200px,1fr) auto;gap:10px 14px;align-items:center}
+/* v444 (Wunsch vom 06.12.): untereinander – die Knöpfe und „Freigabe planen“ direkt unter der Memo, darunter die KI-Notiz und die Notiz zur Entscheidung */
+.gq-decide-row{display:flex;flex-wrap:wrap;gap:10px 12px;align-items:center}
+.gq-decide-row .gq-plan{margin:0}
+.gq-decide-row .gq-plan.is-open,.gq-decide-row .gq-plan.is-set,.gq-decide-row>.gq-plan-error{flex-basis:100%}
+.gq-decide-row>.gq-plan-error{margin:0}
+.gq-decide-input{max-width:760px}
+.gq-choice.is-sell svg{width:15px;height:15px;color:var(--c)}
+.gq-choice.is-sell:hover:not(:disabled){border-color:var(--c)}
+.gq-plan-sell{display:inline-flex!important;align-items:center;gap:7px;height:34px;font-size:12.5px!important;font-weight:600;color:var(--gl-ink)!important}
+.gq-plan-form .gq-plan-sell input{width:16px;height:16px;padding:0;border:0;background:none;accent-color:var(--gl-accent)}
 .gq-choices{display:flex;flex-wrap:wrap;gap:8px}
 .gq-choice{--c:var(--gt-open);display:inline-flex;align-items:center;gap:8px;height:38px;padding:0 15px 0 12px;border-radius:11px;border:1px solid var(--gl-edge);background:var(--gl-card);color:var(--gl-ink);font-family:inherit;font-size:13px;font-weight:600;white-space:nowrap;cursor:pointer;transition:border-color .15s,background-color .15s,color .15s}
 .gq-choice.is-gruen{--c:var(--gt-green)}.gq-choice.is-gelb{--c:var(--gt-orange)}.gq-choice.is-rot{--c:var(--gt-red)}
@@ -472,8 +481,9 @@ html.dark .gq-stage .cq-agent button{color:var(--gq-ink)!important}
 }
 @media(max-width:760px){
   .gq-panel{padding:16px 14px}
-  .gq-decide-row{grid-template-columns:minmax(0,1fr)}
+  .gq-decide-row{flex-direction:column;align-items:stretch}
   .gq-choices{display:grid;grid-template-columns:minmax(0,1fr)}
+  .gq-decide-row .gq-plan-open{width:100%;justify-content:center}
   .gq-choice{justify-content:flex-start}
   .gq-q{flex-direction:column}
   .gq-answers{width:100%}.gq-answer{flex:1}
@@ -1291,3 +1301,169 @@ html:not(.dark) .gq-plan-form small.is-problem{color:#b42318}
 html:not(.dark) .gq-plan-error{color:#b42318}
 .gq-planned{display:inline-flex;align-items:center;gap:4px;margin-left:6px;padding:1px 8px;border:1px solid color-mix(in srgb,var(--gl-accent) 55%,transparent);border-radius:999px;font-size:11px;font-weight:600;color:var(--gl-accent);white-space:nowrap;vertical-align:middle}
 .gq-planned svg{width:12px;height:12px}
+
+
+/* ─────────────────────────── Version 444 – KI-Abweichungen ───────────────────────────
+ * Wer anders entscheidet als die KI, sagt woran sie falsch lag (Grund) und warum (Notiz) – Kasten unter den Knöpfen der Entscheidung, in der
+ * Einarbeitung Pflicht. Notizen am Gespräch, „Siehst du das anders?“ für Agenten, die Übersicht „KI-Abweichungen“ und der Weg dorthin auf der
+ * Karte „Einarbeitung“. Farben nur über die Werte des Schemas (dunkel: Lila, hell: Weiß mit dem Rot der Seite) – keine eigenen Rot- oder Lilatöne. */
+.ka-versus{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 6px;margin-top:4px;font-size:12.5px}
+.ka-versus>svg{width:14px;height:14px;color:var(--gl-dim)}
+.ka-versus.is-small{margin-top:0;font-size:11.5px}
+.ka-val{--v-ink:var(--gp-open);--v-bg:var(--gp-open-bg);display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:999px;background:var(--v-bg);color:var(--v-ink);font-weight:600;white-space:nowrap}
+.ka-val::before{content:"";width:6px;height:6px;border-radius:999px;background:currentColor}
+.ka-val.is-gruen{--v-ink:var(--gp-green);--v-bg:var(--gp-green-bg)}
+.ka-val.is-gelb{--v-ink:var(--gp-orange);--v-bg:var(--gp-orange-bg)}
+.ka-val.is-rot{--v-ink:var(--gp-red);--v-bg:var(--gp-red-bg)}
+.ka-val.is-leer{border:1px dashed var(--gl-edge);background:none;color:var(--gl-dim)}
+.ka-label{font-size:12px;font-weight:600;color:var(--gl-dim)}
+.ka-label i{font-style:normal;font-weight:500;color:var(--gl-faint)}
+.ka-label b{font-weight:700;color:var(--gl-ink)}
+.ka-fields{display:grid;gap:12px}
+.ka-reasons{display:grid;gap:7px}
+.ka-chips{display:flex;flex-wrap:wrap;gap:6px}
+.ka-chip{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:4px 12px;border:1px solid var(--gl-edge);border-radius:999px;background:transparent;color:var(--gl-ink);font-family:inherit;font-size:12.5px;font-weight:600;line-height:1.25;text-align:left;cursor:pointer;transition:border-color .15s,background-color .15s,color .15s}
+.ka-chip svg{width:13px;height:13px;flex:none}
+.ka-chip:hover{border-color:var(--gl-accent)}
+.ka-chip.is-on{border-color:transparent;background:var(--gq-on-bg);color:var(--gq-on-ink);box-shadow:var(--gq-on-shadow)}
+.ka-chip.is-choice i{width:9px;height:9px;border-radius:999px;background:var(--gt-open)}
+.ka-chip.is-choice.is-gruen i{background:var(--gt-green)}.ka-chip.is-choice.is-gelb i{background:var(--gt-orange)}.ka-chip.is-choice.is-rot i{background:var(--gt-red)}
+.ka-chip.is-choice.is-on i{background:currentColor}
+.ka-chip:focus-visible,.ka-open:focus-visible,.ka-mark:focus-visible,.ka-periods button:focus-visible,.ka-bars button:focus-visible,.ka-questions button:focus-visible{outline:2px solid var(--gq-focus);outline-offset:2px}
+.ka-why{display:grid;gap:6px}
+.ka-why textarea{width:100%;min-height:62px;padding:9px 11px;border:1px solid var(--gl-edge);border-radius:10px;background:var(--gl-card);color:var(--gl-ink);font:inherit;font-size:13.5px;line-height:1.45;resize:vertical}
+.ka-why textarea::placeholder{color:var(--gl-faint)}
+.ka-why textarea:focus{outline:2px solid var(--gq-focus);outline-offset:1px;border-color:transparent}
+/* Kasten unter den Knöpfen: anders als die KI */
+.ka-box{display:grid;gap:14px;margin:12px 0 0;padding:14px 16px;border:1px solid var(--gl-line);border-left:3px solid var(--gl-accent);border-radius:12px;background:var(--gl-softer)}
+.ka-box-head{display:flex;gap:10px;align-items:flex-start}
+.ka-box-head>svg{flex:none;width:18px;height:18px;margin-top:1px;color:var(--gl-accent)}
+.ka-box-head b{display:block;font-size:14px;font-weight:700;color:var(--gl-ink)}
+.ka-box-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}
+.ka-box-actions small{flex-basis:100%;font-size:12px;line-height:1.45;color:var(--gl-dim)}
+.ka-box-actions small.is-missing,.ka-box-actions small.is-missing~small{color:var(--gl-warn)}
+.ka-box.is-agent{margin:0}
+.gq-choice.is-pending{border-color:var(--c);box-shadow:0 0 0 3px color-mix(in srgb,var(--c) 30%,transparent)}
+/* beim Planen: die KI schlägt etwas anderes vor */
+.ka-plan-why{display:grid;gap:10px;flex-basis:100%;padding:12px 14px;border:1px solid var(--gl-line);border-left:3px solid var(--gl-accent);border-radius:12px;background:var(--gl-softer)}
+.ka-plan-why-head{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;margin:0;font-size:12.5px;line-height:1.45;color:var(--gl-dim)}
+.ka-plan-why-head svg{width:16px;height:16px;color:var(--gl-accent)}
+.ka-plan-why-head b{font-weight:700;color:var(--gl-ink)}
+/* Notizen am Gespräch */
+.ka-notes{display:grid;gap:8px;margin-top:12px;padding-top:12px;border-top:1px solid var(--gl-line)}
+.ka-notes-title{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;font-weight:700;color:var(--gl-dim)}
+.ka-notes-title svg{width:15px;height:15px;color:var(--gl-accent)}
+.ka-notes ul{display:grid;gap:8px;margin:0;padding:0;list-style:none}
+.ka-note{display:grid;gap:5px;padding:10px 12px;border:1px solid var(--gl-line);border-radius:11px}
+.ka-note.is-done{opacity:.72}
+.ka-note-line{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.ka-note-kind{font-size:12.5px;font-weight:700;color:var(--gl-ink)}
+.ka-note-text{display:flex;flex-wrap:wrap;gap:2px 8px;margin:0;font-size:13px;line-height:1.5;color:var(--gl-ink)}
+.ka-note-text b{font-weight:700}
+.ka-note-meta{font-size:11.5px;color:var(--gl-dim)}
+.ka-note-meta .gq-link{font-size:11.5px}
+.ka-note-edit{display:grid;gap:10px;margin-top:4px;padding-top:10px;border-top:1px dashed var(--gl-line)}
+.ka-done{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:700;color:var(--gp-green)}
+.ka-done svg{width:13px;height:13px}
+.ka-waiting{font-size:11.5px;font-weight:600;color:var(--gl-dim)}
+.gq-rule.ka-changed{--dot:var(--gl-accent);height:20px;background:none;border:1px dashed var(--gl-edge);color:var(--gl-ink)}
+/* Agent: „Siehst du das anders?“ */
+.ka-open{display:inline-flex;align-items:center;gap:8px;justify-self:start;height:36px;padding:0 14px;border:1px dashed var(--gl-edge);border-radius:10px;background:none;color:var(--gl-ink);font:inherit;font-size:13.5px;font-weight:600;cursor:pointer}
+.ka-open svg{width:16px;height:16px;color:var(--gl-accent)}
+.ka-open:hover{border-color:var(--gl-accent)}
+.ka-opinion{display:grid;gap:7px}
+.ka-own{display:grid;gap:6px;padding:12px 14px;border:1px solid var(--gl-line);border-left:3px solid var(--gl-accent);border-radius:12px}
+.ka-own p{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:0;font-size:13px;color:var(--gl-dim)}
+.ka-own p>b{font-weight:700;color:var(--gl-ink)}
+.ka-own-foot{justify-content:space-between}
+/* Karte „Einarbeitung“: Weg zu den KI-Abweichungen */
+.tr-deviations{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 14px;border:1px solid var(--tr-edge);border-radius:12px;background:transparent;color:var(--tr-ink);font-size:13.5px;font-weight:700;cursor:pointer}
+.tr-deviations svg{width:16px;height:16px;color:var(--tr-accent)}
+.tr-deviations:hover{border-color:var(--tr-accent)}
+.tr-deviations b{padding:1px 8px;border-radius:999px;background:var(--tr-badge-bg);color:var(--tr-badge-ink);font-size:11.5px;font-weight:700;font-variant-numeric:tabular-nums}
+/* Übersicht „KI-Abweichungen“ */
+.ka-page{display:grid;gap:18px;margin-top:0;padding:22px 24px}
+.ka-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px 24px}
+.ka-head h2{margin:0;font-size:20px;line-height:1.2;font-weight:800;letter-spacing:-.015em;color:var(--gl-ink)}
+.ka-head p{max-width:78ch;margin:6px 0 0;font-size:13.5px;line-height:1.55;color:var(--gl-dim)}
+.ka-head-actions{display:flex;flex-wrap:wrap;gap:8px}
+.ka-periods{display:inline-flex;flex-wrap:wrap;justify-self:start;gap:2px;padding:3px;border:1px solid var(--gl-line);border-radius:12px}
+.ka-periods button{height:30px;padding:0 13px;border:0;border-radius:9px;background:none;color:var(--gl-dim);font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.ka-periods button:hover{color:var(--gl-ink)}
+.ka-periods button.is-on{background:var(--gq-on-bg);color:var(--gq-on-ink);box-shadow:var(--gq-on-shadow)}
+.ka-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0}
+.ka-stats>div{display:grid;align-content:start;gap:4px;padding:14px 16px;border:1px solid var(--gl-line);border-radius:14px;background:var(--gl-card)}
+.ka-stats dt{font-size:12px;font-weight:600;color:var(--gl-dim)}
+.ka-stats dd{margin:0;font-size:28px;line-height:1.1;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:var(--gl-ink)}
+.ka-stats>div.is-lead dd{color:var(--gl-accent)}
+.ka-stats small{font-size:12px;line-height:1.4;color:var(--gl-dim)}
+.ka-stats dd.ka-direction{display:grid;gap:2px;font-size:13px;font-weight:600;letter-spacing:0;color:var(--gl-dim)}
+.ka-direction b{margin-right:5px;font-size:20px;font-weight:800;color:var(--gl-ink)}
+.ka-insights{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.ka-insight{display:grid;align-content:start;gap:10px;padding:14px 16px;border:1px solid var(--gl-line);border-radius:14px}
+.ka-insight h3{margin:0;font-size:13px;font-weight:700;color:var(--gl-dim)}
+.ka-bars,.ka-questions{display:grid;gap:4px;margin:0;padding:0;list-style:none}
+.ka-bars button{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(70px,1fr) 34px;align-items:center;gap:12px;width:100%;padding:5px 6px;border:0;border-radius:8px;background:none;color:var(--gl-ink);font:inherit;font-size:13px;text-align:left;cursor:pointer}
+.ka-bars button:hover{background:var(--gl-row)}
+.ka-bars button.is-on{font-weight:700}
+.ka-bar-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ka-bar{height:8px;border-radius:999px;background:var(--gl-soft);overflow:hidden}
+.ka-bar i{display:block;height:100%;border-radius:999px;background:var(--gl-accent)}
+.ka-bars b,.ka-questions b{text-align:right;font-weight:700;font-variant-numeric:tabular-nums;color:var(--gl-ink)}
+.ka-questions li{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:5px 6px;border-radius:8px}
+.ka-questions li:hover{background:var(--gl-row)}
+.ka-questions button{display:grid;gap:2px;min-width:0;padding:0;border:0;background:none;color:var(--gl-ink);font:inherit;text-align:left;cursor:pointer}
+.ka-questions button span{font-size:13px;font-weight:600}
+.ka-questions button small{font-size:12px;color:var(--gl-dim)}
+.ka-quiet{margin:0;font-size:13px;color:var(--gl-dim)}
+.ka-filters{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 12px}
+.ka-filters label{display:grid;gap:4px;font-size:11.5px;font-weight:600;color:var(--gl-dim)}
+.ka-filters select,.ka-search input{height:36px;padding:0 10px;border:1px solid var(--gl-edge);border-radius:10px;background:var(--gl-card);color:var(--gl-ink);font:inherit;font-size:13px}
+.ka-filters select:focus-visible,.ka-search input:focus-visible{outline:2px solid var(--gq-focus);outline-offset:1px}
+.ka-search{flex:1 1 240px}
+.ka-search>span{position:relative;display:block}
+.ka-search svg{position:absolute;left:10px;top:50%;width:15px;height:15px;transform:translateY(-50%);color:var(--gl-dim);pointer-events:none}
+.ka-search input{width:100%;padding:0 34px}
+.ka-search button{position:absolute;right:6px;top:50%;display:grid;place-items:center;width:24px;height:24px;padding:0;border:0;border-radius:6px;background:none;color:var(--gl-dim);transform:translateY(-50%);cursor:pointer}
+.ka-search button svg{position:static;transform:none}
+.ka-all-done{align-self:flex-end}
+.ka-table-wrap{overflow-x:auto}
+.ka-table{width:100%;border-collapse:collapse;font-size:13px}
+.ka-table th{padding:8px 10px;border-bottom:1px solid var(--gl-line);font-size:11.5px;font-weight:600;color:var(--gl-dim);text-align:left;white-space:nowrap}
+.ka-table td{padding:12px 10px;border-bottom:1px solid var(--gl-line);vertical-align:top;color:var(--gl-ink)}
+.ka-table tbody tr:hover td{background:var(--gl-row)}
+.ka-table tr.is-done td:not(:last-child){opacity:.6}
+.ka-when{font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--gl-dim)}
+.ka-call,.ka-what,.ka-reason,.ka-cell-versus{display:grid;gap:3px;min-width:0}
+.ka-call b{font-weight:700}
+.ka-call small,.ka-what small{font-size:12px;line-height:1.4;color:var(--gl-dim)}
+.ka-call .gq-link{justify-self:start;font-size:12px}
+.ka-what span{font-weight:600}
+.ka-dir{font-size:11.5px;font-weight:600;color:var(--gl-dim)}
+.ka-reason{max-width:42ch}
+.ka-reason b{font-size:12.5px;font-weight:700}
+.ka-reason span{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;line-height:1.5}
+.ka-reason i{font-style:normal;color:var(--gl-faint)}
+.ka-author{white-space:nowrap}
+.ka-status{display:grid;justify-items:end;gap:4px}
+.ka-status .gq-link{display:inline-flex;align-items:center;gap:4px;font-size:12px}
+.ka-status .gq-link svg{width:12px;height:12px}
+.ka-mark{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 11px;border:1px solid var(--gl-edge);border-radius:9px;background:none;color:var(--gl-ink);font:inherit;font-size:12.5px;font-weight:600;white-space:nowrap;cursor:pointer}
+.ka-mark svg{width:14px;height:14px}
+.ka-mark:hover:not(:disabled){border-color:var(--gl-accent)}
+.ka-mark:disabled{opacity:.55;cursor:default}
+.ka-empty{margin:0;padding:22px;border:1px dashed var(--gl-edge);border-radius:14px;font-size:13.5px;line-height:1.55;color:var(--gl-dim)}
+.ka-empty b{color:var(--gl-ink)}
+.ka-empty.is-error{color:var(--gl-warn)}
+.ka-more{margin:0;font-size:12px;color:var(--gl-dim)}
+@media(max-width:1100px){.ka-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.ka-insights{grid-template-columns:1fr}}
+@media(max-width:760px){
+  .ka-page{padding:16px 14px}
+  .ka-stats{gap:8px}.ka-stats>div{padding:12px}.ka-stats dd{font-size:22px}
+  .ka-table td .ka-call,.ka-table td .ka-what,.ka-table td .ka-reason,.ka-table td .ka-cell-versus{justify-items:end;text-align:right}
+  .ka-table td .ka-status{justify-items:end}
+  .ka-table tr.is-done td:not(:last-child){opacity:1}
+  .ka-filters label{flex:1 1 140px}.ka-filters select{width:100%}
+  .ka-bars button{grid-template-columns:minmax(0,1fr) 30px;gap:4px 10px}.ka-bar-label{white-space:normal}.ka-bar{grid-column:1 / -1;grid-row:2}
+}
+@media(prefers-reduced-motion:reduce){.ka-chip,.ka-box{transition:none}}

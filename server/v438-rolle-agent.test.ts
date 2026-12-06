@@ -60,7 +60,7 @@ describe("Version 438 – Rolle Agent", () => {
     expect(workspace).not.toContain("LiveLeads");
     const calls = read("client/src/components/CallQaWorkspace.tsx");
     expect(calls).toContain("useListenTracker(callId, call.data?.listen, training, !agentView)");
-    expect(calls).toContain("{agentView ? (data.reviewNote ?");
+    expect(calls).toContain("{agentView ? <>{data.reviewNote ?"); // v444: dazu „Siehst du das anders?“
     expect(calls).toContain("disabled={locked || agentView}");
     expect(read("client/src/components/CallTraining.tsx")).toContain("if (!reportRef.current) return; // v438: Agent – nichts melden");
     const board = read("client/src/components/AgentLeaderboard.tsx");

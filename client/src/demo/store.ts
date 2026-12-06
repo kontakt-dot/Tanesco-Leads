@@ -18,6 +18,7 @@ export const TABLES = [
   "invoices", "teamProductAssignments", "productOperationalConfigs", "termsAcceptances", "impersonationSessions",
   "invoiceItems", "invoicePayments", "invoiceEvents", "productBuyers", "shopOrders",
   "callListens", /* v410: Einarbeitung – wer welches Gespräch angehört hat */
+  "callAiFeedback", /* v444: wo Mensch und KI nicht übereinstimmen – mit Notiz */
 ] as const;
 
 export type TableName = (typeof TABLES)[number];

@@ -885,7 +885,7 @@ describe("Gespräche – Dialer & Bewertung: Abschnitte mit Stand, ein Abschnitt
 
   it("links stehen die Abschnitte mit ihrem Stand, rechts genau einer – der Weg eines Gesprächs zeigt, was fehlt", async () => {
     const root = await open();
-    expect(Array.from(root.querySelectorAll(".gs-rail .gs-nav b")).map((node) => node.textContent)).toEqual(["Anbindung", "Alias-Namen", "Vorlagen", "Kriterien und Ampel", "Eigene Regeln", "Daten auslesen", "Beispiele für die KI", "Ausprobieren"]);
+    expect(Array.from(root.querySelectorAll(".gs-rail .gs-nav b")).map((node) => node.textContent)).toEqual(["Anbindung", "Alias-Namen", "Vorlagen", "Kriterien und Ampel", "Eigene Regeln", "Daten auslesen", "Beispiele für die KI", "KI-Abweichungen", "Ausprobieren"]); // v444: „KI-Abweichungen“ als eigener Menüpunkt
     expect(root.querySelectorAll(".gs-main .gs-card").length).toBe(1); expect(heading(root)).toBe("Anbindung an den Dialer");
     expect(root.querySelector(".gq-settings .eyebrow")).toBeNull(); // keine Schilder mehr als Überschrift
     const steps = Array.from(root.querySelectorAll<HTMLElement>(".gs-flow li")); expect(steps.length).toBe(4);
@@ -979,10 +979,10 @@ describe("Gespräche – Dialer & Bewertung: Abschnitte mit Stand, ein Abschnitt
     await click(nav(root, "Kriterien und Ampel")); expect(root.querySelector(".gs-after .gs-switch")).toBeNull(); // der Schalter steht nur noch an einer Stelle
     expect(Array.from(root.querySelectorAll(".gs-field small")).some((node) => (node.textContent ?? "").includes("bleibt bei dir liegen"))).toBe(true);
     await click(saveButton(root), 700); expect(config().autoDeliver).toBe(false);
-    // im Gespräch: „Freigeben“ ohne „& verkaufen“ – und der Hinweis sagt, dass nichts weitergeleitet wird
+    // im Gespräch: „Freigeben“ liefert nichts aus – und der Hinweis sagt es; seit v444 steht daneben „Freigeben & verkaufen“ für dieses eine Gespräch
     const call = getStore().tables.callRecords.find((item: any) => item.status === "bewertet")!; cleanup();
     window.history.replaceState(null, "", `/?page=Gespräche&callId=${call.id}`); const detail = mount().view.container; await settle(600);
-    expect(Array.from(detail.querySelectorAll(".gq-choices .gq-choice")).map((node) => node.textContent)).toEqual(["Freigeben", "Zur Prüfung", "Zurückweisen"]);
+    expect(Array.from(detail.querySelectorAll(".gq-choices .gq-choice")).map((node) => node.textContent)).toEqual(["Freigeben", "Freigeben & verkaufen", "Zur Prüfung", "Zurückweisen"]);
     expect(detail.querySelector(".gq-decide .gq-panel-head p")!.textContent).toContain("Leads werden gerade nur empfangen");
   });
 

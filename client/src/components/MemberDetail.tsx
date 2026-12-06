@@ -16,6 +16,7 @@ import { orderStatusLabel } from "../../../shared/order-status";
 import { orderProgress } from "../../../shared/order-quantity";
 import { CHOOSABLE_AREAS, CUSTOMER_AREAS } from "../../../shared/customer-areas";
 import { activityTone, lastDeliveryText, shortMoney } from "../../../shared/buyer-stats";
+import { isQualityRole } from "../../../shared/quality-role";
 
 type Tab = "stammdaten" | "passwort" | "bestellungen" | "lieferant" | "reklamation" | "zahlung" | "benachrichtigungen" | "aktivitaet" | "ansicht" | "tools";
 const TABS: Array<{ key: Tab; label: string; hint: string; icon: LucideIcon }> = [
@@ -318,7 +319,26 @@ function ActivityTab({ membershipId }: { membershipId: number }) {
  * Reiter „Ansicht“ (v388): welche Seiten der Kunde in seinem Bereich sieht – genau die Seiten, die es im Kundenbereich gibt
  * (shared/customer-areas.ts). Bis v387 standen hier 14 Bereiche aus der alten Vorlage, von denen nur fünf wirkten.
  */
+/**
+ * v444 (Wunsch vom 06.12.: „Entferne hier den Punkt Leads bzw. mach ihn anklickbar in der Ansicht bei den Einstellungen, damit ich es selbst an- und
+ * ausschalten kann – aber nicht die Mitarbeiterin, nur ich als Admin und/oder Owner“): Qualitätskontrolle – „Gespräche“ immer, „Leads“ zum Anhaken.
+ * Standard: aus. Ändern dürfen nur Inhaber und Admins (der Server prüft es) – das Teammitglied selbst kommt an diese Seite nicht heran.
+ */
+function QualityVisibility({ data, onDone }: { data: Detail; onDone: () => void }) {
+  const on = Boolean((data.settings as { qualityLeads?: boolean | null }).qualityLeads);
+  const save = trpc.leadops.setMemberQualityLeads.useMutation({ onSuccess: (result) => { toast.success(result.on ? "„Leads“ eingeschaltet – das Teammitglied sieht die Leads ab dem nächsten Öffnen der Seite (ohne Preise)." : "„Leads“ ausgeschaltet – der Menüpunkt ist weg."); onDone(); }, onError: (error) => toast.error(error.message) });
+  return <div className="md-stack fx-scope va">
+    <section className="surface-panel operations-panel md-card" aria-label="Sichtbare Bereiche"><SectionHead icon={LayoutPanelLeft} title="Sichtbare Bereiche" text="Was dieses Teammitglied der Qualitätskontrolle im Menü sieht. Ändern können das nur Inhaber und Admins – nicht das Teammitglied selbst." />
+      <ul className="va-areas">
+        <li className="is-always"><label><input type="checkbox" checked disabled /><span><b>Gespräche</b><small>Anhören, Prüffragen beantworten, freigeben, zur Prüfung, zurückweisen</small></span><em>immer sichtbar</em></label></li>
+        <li className={on ? "is-on" : "is-off"}><label><input type="checkbox" checked={on} disabled={save.isPending} onChange={(event) => save.mutate({ membershipId: data.membership.id, on: event.target.checked })} /><span><b>Leads</b><small>Alle Leads ansehen – ohne Preise. Aus: Der Menüpunkt fehlt, und auch über die Schnittstelle kommt sie nicht an die Leads.</small></span></label></li>
+      </ul>
+    </section>
+  </div>;
+}
+
 function VisibilityTab({ data, onDone }: { data: Detail; onDone: () => void }) {
+  if (isQualityRole(data.membership)) return <QualityVisibility data={data} onDone={onDone} />;
   const { settings, membership } = data;
   const supplier = membership.partnerType === "lieferant";
   const [areas, setAreas] = useState<string[] | null>(Array.isArray(settings.visibleAreas) ? (settings.visibleAreas as string[]).filter((area) => CHOOSABLE_AREAS.includes(area)) : null);

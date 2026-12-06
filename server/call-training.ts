@@ -6,7 +6,7 @@
  * „Einarbeitung“ über der Gesprächsliste und die Erfolgsmeldungen (10, 25, 50, 100 … angehörte Gespräche).
  */
 import { and, asc, eq, gte, inArray, isNotNull, ne, notInArray, sql } from "drizzle-orm";
-import { callListens, callQaConfigs, callRecords, users } from "../drizzle/schema";
+import { callAiFeedback, callListens, callQaConfigs, callRecords, users } from "../drizzle/schema";
 import { berlinDay } from "../shared/agent-ranking";
 import { agreementPercent, HEARD_PERCENT, heardPercent, heardSeconds, isHeard, isListenMilestone, mergeRanges, nextListenMilestone, previousListenMilestone, readRanges, TRIAL_CALL_PROVIDERS, type HeardRange } from "../shared/call-training";
 import type { Db } from "./lead-pipeline";
@@ -92,7 +92,7 @@ export async function trainingOverview(db: Db, tenantId: number, userId: number,
   const today = recent.filter((row) => row.heardAt && berlinDay(row.heardAt) === berlinDay(now)).length;
   // Team seit Beginn der Einarbeitung: angehört, von Hand entschieden, wie oft wie die KI
   const heardRows = await db.select({ userId: callListens.userId, n: sql<number>`count(*)` }).from(callListens).where(and(eq(callListens.tenantId, tenantId), isNotNull(callListens.heardAt), ...(since ? [gte(callListens.heardAt, since)] : []))).groupBy(callListens.userId);
-  const decidedRows = await db.select({ userId: callRecords.reviewedByUserId, n: sql<number>`count(*)`, compared: sql<number>`sum(case when ${callRecords.aiDecision} is not null then 1 else 0 end)`, agreed: sql<number>`sum(case when ${callRecords.aiDecision} = ${callRecords.decision} then 1 else 0 end)` }).from(callRecords).where(and(eq(callRecords.tenantId, tenantId), eq(callRecords.decidedBy, "manuell"), isNotNull(callRecords.reviewedByUserId), ...(since ? [gte(callRecords.reviewedAt, since)] : []))).groupBy(callRecords.reviewedByUserId);
+  const decidedRows = await db.select({ userId: callRecords.reviewedByUserId, n: sql<number>`count(*)`, /* v444: der eigene Vorschlag der KI (eine von Hand geänderte Prüffrage verschiebt ihn nicht) */ compared: sql<number>`sum(case when coalesce(${callRecords.aiFirstDecision}, ${callRecords.aiDecision}) is not null then 1 else 0 end)`, agreed: sql<number>`sum(case when coalesce(${callRecords.aiFirstDecision}, ${callRecords.aiDecision}) = ${callRecords.decision} then 1 else 0 end)` }).from(callRecords).where(and(eq(callRecords.tenantId, tenantId), eq(callRecords.decidedBy, "manuell"), isNotNull(callRecords.reviewedByUserId), ...(since ? [gte(callRecords.reviewedAt, since)] : []))).groupBy(callRecords.reviewedByUserId);
   const ids = Array.from(new Set([...heardRows.map((row) => row.userId), ...decidedRows.map((row) => row.userId!).filter(Boolean)]));
   const names = new Map((ids.length ? await db.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, ids)) : []).map((row) => [row.id, row.name?.trim() || "Ohne Namen"] as const));
   const team = ids.map((id) => {
@@ -101,8 +101,10 @@ export async function trainingOverview(db: Db, tenantId: number, userId: number,
     return { userId: id, name: names.get(id) ?? "Ohne Namen", me: id === userId, heard, decided: Number(decided?.n ?? 0), agreed, compared, agreement: agreementPercent(agreed, compared) };
   }).sort((a, b) => b.heard - a.heard || b.decided - a.decided || a.name.localeCompare(b.name, "de"));
   const mine = team.find((row) => row.me);
+  // v444: offene Notizen in „KI-Abweichungen“ (Verweis auf der Karte)
+  const deviationsOpen = Number((await db.select({ n: sql<number>`count(*)` }).from(callAiFeedback).where(and(eq(callAiFeedback.tenantId, tenantId), eq(callAiFeedback.status, "offen"))))[0]?.n ?? 0);
   return {
-    on, since, waiting,
+    on, since, waiting, deviationsOpen,
     next: next ? { callId: next.id, at: next.startedAt ?? next.createdAt } : null,
     me: { total, today, heard: mine?.heard ?? 0, decided: mine?.decided ?? 0, agreed: mine?.agreed ?? 0, compared: mine?.compared ?? 0, agreement: mine?.agreement ?? null, next: nextListenMilestone(total), previous: previousListenMilestone(total) },
     team,

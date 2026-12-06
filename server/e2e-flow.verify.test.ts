@@ -8145,14 +8145,15 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       expect((await agent.leadops.getCall({ callId: first.id })).listen).toMatchObject({ heard: true, percent: 100, ranges: [[0, 200]] });
       expect((await owner.leadops.getCall({ callId: first.id })).listen).toMatchObject({ heard: false, percent: 0 }); // jede Person hört für sich
       // … jetzt darf sie freigeben – und erfährt, ob sie und die KI sich einig sind; erst jetzt entsteht der Lead
-      expect(await agent.leadops.reviewCall({ callId: first.id, decision: "freigegeben" })).toEqual({ success: true, aiDecision: "freigegeben", agreed: true });
+      expect(await agent.leadops.reviewCall({ callId: first.id, decision: "freigegeben" })).toEqual({ success: true, aiDecision: "freigegeben", agreed: true, noted: false, feedbackId: null }); // v444: Notiz zur KI und Zeile der Sammlung
       const released = await row(first.id); expect(released).toMatchObject({ decision: "freigegeben", decidedBy: "manuell", reviewedByUserId: agentUserId, aiDecision: "freigegeben" }); expect(released.leadId).toBeTruthy();
       expect((await db.select().from(leads).where(eq(leads.id, released.leadId!)))[0].status).toBe("genehmigt");
       // Inhaber und Admins entscheiden auch ohne Anhören; die Mitarbeiterin legt seit v413 auch „Zur Prüfung“ erst nach dem Anhören
-      expect(await owner.leadops.reviewCall({ callId: second.id, decision: "zurueckgewiesen", note: "Kunde ist Mieter" })).toEqual({ success: true, aiDecision: "freigegeben", agreed: false });
+      await expect(owner.leadops.reviewCall({ callId: second.id, decision: "zurueckgewiesen", note: "Kunde ist Mieter" })).rejects.toThrow("Du entscheidest anders als die KI"); // v444: in der Einarbeitung mit Grund und Notiz
+      expect(await owner.leadops.reviewCall({ callId: second.id, decision: "zurueckgewiesen", note: "Kunde ist Mieter", disagreement: { reason: "entscheider", note: "Kunde ist Mieter – entscheiden kann er nicht." } })).toMatchObject({ success: true, aiDecision: "freigegeben", agreed: false, noted: true });
       await expect(agent.leadops.reviewCall({ callId: third.id, decision: "pruefen", note: "Kunde ruft zurück" })).rejects.toThrow("erst anhören");
       expect(await agent.leadops.reportCallListening({ callId: third.id, ranges: [[0, 200]], duration: 200 })).toMatchObject({ heard: true, justHeard: true, total: 2 });
-      expect(await agent.leadops.reviewCall({ callId: third.id, decision: "pruefen", note: "Kunde ruft zurück" })).toEqual({ success: true, aiDecision: "freigegeben", agreed: false });
+      expect(await agent.leadops.reviewCall({ callId: third.id, decision: "pruefen", note: "Kunde ruft zurück", disagreement: { reason: "sonstiges", note: "Kunde ruft zurück – erst dann sicher." } })).toMatchObject({ success: true, aiDecision: "freigegeben", agreed: false, noted: true });
       expect(await row(third.id)).toMatchObject({ decision: "pruefen", decidedBy: "manuell" });
       expect((await agent.leadops.callTraining()).waiting).toBe(0);
 
@@ -8205,6 +8206,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect(await membershipRow()).toMatchObject({ role: "qualitaet", partnerType: "intern", status: "aktiv", tenantId });
     expect((await owner.leadops.listMembers()).find((member) => member.membershipId === created.membershipId)).toMatchObject({ role: "qualitaet", partnerType: "intern" });
     const qk = appRouter.createCaller({ user: { id: created.userId } } as never);
+    await owner.leadops.setMemberQualityLeads({ membershipId: created.membershipId, on: true }); // v444: „Leads“ ist für die Qualitätskontrolle standardmäßig aus – hier eingeschaltet
     expect(await qk.leadops.customerAccess()).toMatchObject({ role: "qualitaet", partnerType: "intern", membershipId: created.membershipId });
     expect(await qk.leadops.customerAccess()).toHaveProperty("logoUrl");
 
@@ -9353,5 +9355,132 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     detail = await owner.leadops.getCall({ callId: second }); expect(detail).toMatchObject({ decision: "zurueckgewiesen", plannedReleaseAt: null }); expect(detail.decidedAt).toBeTruthy();
     const { QUALITY_MUTATIONS } = await import("../shared/quality-role"); const { agentMay } = await import("../shared/agent-role");
     expect(QUALITY_MUTATIONS.has("planCallRelease") && QUALITY_MUTATIONS.has("cancelCallRelease")).toBe(true); expect(agentMay("planCallRelease", true)).toBe(false);
+  }, 60000);
+  it("v444. KI-Abweichungen (Wunsch vom 06.12.: „… wenn der Agent nicht einig mit der KI ist, dass er dazu schreibt, damit wir die Fehler sammeln … im Einarbeitungsmodus eine Übersicht, eine Datenbank“): anders entscheiden als die KI → in der Einarbeitung Pflicht-Notiz, gesammelt, wieder einig → weg; ältere Gespräche ohne Vorschlag; geänderte Prüffrage von selbst gesammelt; Einspruch des Agenten nur zu eigenen Gesprächen; Übersicht mit Zahlen, Filtern, erledigt; Freigabe planen mit Notiz", async () => {
+    const { callRecords: callsTable, callQaConfigs: configsTable, callAiFeedback: feedbackTable } = await import("../drizzle/schema");
+    const { AGENT_FORBIDDEN, AGENT_NOT_OWN } = await import("../shared/agent-role");
+    const tenantId = S.tenantId as number; const stamp = Date.now().toString(36); const agentName = `V444 Agentin ${stamp}`; const campaign = `V444 ${stamp}`;
+    const configBefore = (await db.select({ trainingMode: configsTable.trainingMode, trainingSince: configsTable.trainingSince }).from(configsTable).where(eq(configsTable.tenantId, tenantId)))[0];
+    let phoneNo = 0;
+    const call = async (suffix: string, over: Record<string, unknown> = {}) => { phoneNo += 1; return Number((await db.insert(callsTable).values({ tenantId, provider: "ondialer", externalCallId: `v444-${suffix}-${stamp}`, phone: `+49 30 55544${String(phoneNo).padStart(2, "0")}`, agentName, agentSource: "dialer", campaign, startedAt: new Date(), durationSeconds: 120, consent: true, status: "bewertet", decision: "pruefen", decidedBy: "automatisch", aiDecision: "freigegeben", aiFirstDecision: "freigegeben", transcript: "Mitarbeiter: Guten Tag. Kunde: Ja, gerne.", ...over } as never))[0].insertId); };
+    const rows = async (callId: number) => db.select().from(feedbackTable).where(eq(feedbackTable.callId, callId));
+    const record = async (callId: number) => (await db.select().from(callsTable).where(eq(callsTable.id, callId)))[0];
+    const training = (on: boolean) => db.update(configsTable).set({ trainingMode: on, trainingSince: on ? new Date(Date.now() - 3_600_000) : null }).where(eq(configsTable.tenantId, tenantId));
+    await training(true);
+    try {
+      // (a) Einarbeitung: anders als die KI nur mit Grund und Notiz – vorher wird nichts gespeichert
+      const first = await call("a");
+      await expect(owner.leadops.reviewCall({ callId: first, decision: "zurueckgewiesen" })).rejects.toThrow("Du entscheidest anders als die KI – bitte wähle, woran die KI falsch lag.");
+      await expect(owner.leadops.reviewCall({ callId: first, decision: "zurueckgewiesen", disagreement: { reason: "interesse", note: "ok" } })).rejects.toThrow("bitte schreib kurz dazu, warum");
+      await expect(owner.leadops.reviewCall({ callId: first, decision: "zurueckgewiesen", disagreement: { reason: "erfunden", note: "Ein ganzer Satz dazu." } })).rejects.toThrow("woran die KI falsch lag");
+      expect((await record(first)).decision).toBe("pruefen"); expect(await rows(first)).toHaveLength(0);
+      const done = await owner.leadops.reviewCall({ callId: first, decision: "zurueckgewiesen", note: "Kein Interesse", disagreement: { reason: "interesse", note: "Kunde wollte nur Infos zum Preis." } });
+      expect(done).toMatchObject({ aiDecision: "freigegeben", agreed: false, noted: true });
+      let saved = await rows(first); expect(saved).toHaveLength(1);
+      expect(saved[0]).toMatchObject({ kind: "entscheidung", aiValue: "freigegeben", humanValue: "zurueckgewiesen", reason: "interesse", note: "Kunde wollte nur Infos zum Preis.", agentName, campaign, status: "offen" });
+      expect((await owner.leadops.getCall({ callId: first })).aiFeedback).toMatchObject([{ kind: "entscheidung", reason: "interesse", note: "Kunde wollte nur Infos zum Preis." }]);
+      // noch einmal anders: dieselbe Zeile wird angepasst (auch wenn sie schon erledigt war)
+      await owner.leadops.setCallAiFeedbackStatus({ ids: [saved[0].id], status: "erledigt" });
+      expect((await rows(first))[0]).toMatchObject({ status: "erledigt" });
+      await owner.leadops.reviewCall({ callId: first, decision: "pruefen", disagreement: { reason: "aufnahme", note: "Rauschen – lieber noch einmal prüfen." } });
+      saved = await rows(first); expect(saved).toHaveLength(1); expect(saved[0]).toMatchObject({ humanValue: "pruefen", reason: "aufnahme", status: "offen", handledAt: null });
+      // (b) wieder einig mit der KI: keine Notiz nötig, die Abweichung verschwindet
+      const second = await call("b", { aiDecision: "zurueckgewiesen", aiFirstDecision: "zurueckgewiesen" });
+      await owner.leadops.reviewCall({ callId: second, decision: "pruefen", disagreement: { reason: "daten", note: "Telefonnummer stimmt, nur die Anschrift fehlt." } }); expect(await rows(second)).toHaveLength(1);
+      expect(await owner.leadops.reviewCall({ callId: second, decision: "zurueckgewiesen" })).toMatchObject({ agreed: true, noted: false }); expect(await rows(second)).toHaveLength(0);
+      // (c) älteres Gespräch ohne Vorschlag: die Entscheidung der KI zählt – und die erste Entscheidung von Hand hält sie fest
+      const older = await call("c", { decision: "zurueckgewiesen", aiDecision: null, aiFirstDecision: null });
+      await expect(owner.leadops.reviewCall({ callId: older, decision: "pruefen" })).rejects.toThrow("Du entscheidest anders als die KI");
+      await owner.leadops.reviewCall({ callId: older, decision: "pruefen", disagreement: { reason: "entscheider", note: "Die Ehefrau entscheidet mit, Termin ist trotzdem möglich." } });
+      expect(await record(older)).toMatchObject({ aiFirstDecision: "zurueckgewiesen", decidedBy: "manuell" }); expect((await rows(older))[0]).toMatchObject({ aiValue: "zurueckgewiesen", humanValue: "pruefen" });
+      await owner.leadops.reviewCall({ callId: older, decision: "zurueckgewiesen" }); expect(await rows(older)).toHaveLength(0);
+      // (d) ohne Einarbeitung: die Notiz ist freiwillig – gesammelt wird trotzdem
+      await training(false);
+      const free = await call("d", { aiDecision: "pruefen", aiFirstDecision: "pruefen" });
+      expect(await owner.leadops.reviewCall({ callId: free, decision: "zurueckgewiesen" })).toMatchObject({ noted: false });
+      expect((await rows(free))[0]).toMatchObject({ aiValue: "pruefen", humanValue: "zurueckgewiesen", reason: null, note: null });
+      await training(true);
+      // (e) Prüffrage von Hand geändert: von selbst gesammelt, die Antwort der KI bleibt – wieder wie die KI → weg; Notiz ergänzen
+      const asked = await call("e", { qualificationAnswers: { eigentuemer_v444: { answer: "ja", note: "Kunde: Ja, das Haus gehört mir." } } });
+      await owner.leadops.setCallQualificationAnswer({ callId: asked, key: "eigentuemer_v444", answer: "nein" });
+      expect(((await record(asked)).qualificationAnswers as Record<string, { answer: string; by?: string }>).eigentuemer_v444).toMatchObject({ answer: "nein", by: "hand" });
+      await owner.leadops.setCallQualificationAnswer({ callId: asked, key: "eigentuemer_v444", answer: "unklar" });
+      saved = await rows(asked); expect(saved).toHaveLength(1); expect(saved[0]).toMatchObject({ kind: "prueffrage", questionKey: "eigentuemer_v444", aiValue: "ja", humanValue: "unklar", note: null });
+      const detail = await owner.leadops.getCall({ callId: asked }); expect(detail.aiFeedback[0]).toMatchObject({ kind: "prueffrage", questionKey: "eigentuemer_v444", aiValue: "ja" });
+      await expect(owner.leadops.noteCallAiFeedback({ id: saved[0].id, note: "zu" })).rejects.toThrow("Bitte schreib kurz dazu, warum");
+      await owner.leadops.noteCallAiFeedback({ id: saved[0].id, reason: "prueffrage", note: "Der Kunde wohnt zur Miete – die KI hat „Haus“ gehört." });
+      expect((await rows(asked))[0]).toMatchObject({ reason: "prueffrage", note: "Der Kunde wohnt zur Miete – die KI hat „Haus“ gehört." });
+      await owner.leadops.setCallQualificationAnswer({ callId: asked, key: "eigentuemer_v444", answer: "ja" }); expect(await rows(asked)).toHaveLength(0);
+      // (f) Agent: „Ich sehe das anders“ nur zu eigenen Gesprächen, sieht nur seine Notizen, keine Übersicht
+      const created = await owner.leadops.createMember({ firstName: "Ida", lastName: "Agentin", email: `agent-v444-${stamp}@example.de`, password: "Agentin-Notiz-2026!", kind: "agent", agentName, status: "aktiv" });
+      const agent = appRouter.createCaller({ user: { id: created.userId } } as never);
+      const foreign = Number((await db.insert(callsTable).values({ tenantId, provider: "ondialer", externalCallId: `v444-f-${stamp}`, phone: "+49 30 5554499", agentName: `V444 Kollege ${stamp}`, agentSource: "dialer", campaign, startedAt: new Date(), durationSeconds: 90, consent: true, status: "bewertet", decision: "zurueckgewiesen", decidedBy: "automatisch", aiDecision: "zurueckgewiesen", transcript: "Mitarbeiter: Hallo." } as never))[0].insertId);
+      await expect(agent.leadops.addCallAiFeedback({ callId: first, opinion: "freigegeben", reason: "interesse", note: "ok" })).rejects.toThrow("Bitte schreib kurz dazu, warum");
+      await expect(agent.leadops.addCallAiFeedback({ callId: first, opinion: "freigegeben", reason: "", note: "Der Kunde hat klar Ja gesagt." })).rejects.toThrow("Bitte wähle, woran die KI falsch lag.");
+      await agent.leadops.addCallAiFeedback({ callId: first, opinion: "freigegeben", reason: "interesse", note: "Der Kunde hat klar Ja zum Termin gesagt." });
+      await agent.leadops.addCallAiFeedback({ callId: first, opinion: "freigegeben", reason: "interesse", note: "Der Kunde hat klar Ja zum Termin gesagt (Minute 2)." }); // je Person eine Zeile – angepasst
+      const agentRows = (await rows(first)).filter((item) => item.kind === "agent"); expect(agentRows).toHaveLength(1);
+      expect(agentRows[0]).toMatchObject({ userId: created.userId, aiValue: "freigegeben", humanValue: "freigegeben", note: "Der Kunde hat klar Ja zum Termin gesagt (Minute 2)." });
+      await expect(agent.leadops.addCallAiFeedback({ callId: foreign, opinion: "freigegeben", reason: "interesse", note: "Gehört mir gar nicht." })).rejects.toThrow(AGENT_NOT_OWN);
+      expect((await agent.leadops.getCall({ callId: first })).aiFeedback.map((item) => item.kind)).toEqual(["agent"]); // nur die eigene Notiz
+      await expect(agent.leadops.callAiFeedbackOverview({})).rejects.toThrow(AGENT_FORBIDDEN); await expect(agent.leadops.setCallAiFeedbackStatus({ ids: [agentRows[0].id], status: "erledigt" })).rejects.toThrow(AGENT_FORBIDDEN);
+      const ownerRow = (await rows(first)).find((item) => item.kind === "entscheidung")!;
+      await expect(agent.leadops.noteCallAiFeedback({ id: ownerRow.id, note: "Das ist nicht meine Notiz." })).rejects.toThrow("Diese Notiz gibt es nicht (mehr).");
+      await agent.leadops.noteCallAiFeedback({ id: agentRows[0].id, note: "Termin war fest vereinbart." });
+      expect((await owner.leadops.callTraining()).deviationsOpen).toBeGreaterThanOrEqual(2); // Karte „Einarbeitung“: offene Abweichungen
+      // (g) Übersicht: Zahlen für den Zeitraum, Liste nach Filtern, erledigt
+      let overview = await owner.leadops.callAiFeedbackOverview({ days: 30, search: stamp });
+      expect(overview.rows.map((item) => item.kind).sort()).toEqual(["agent", "entscheidung", "entscheidung"]);
+      expect(overview.rows.find((item) => item.kind === "agent")).toMatchObject({ author: "Ida Agentin", agentName, callDecision: "pruefen" });
+      expect(overview.stats.total).toBeGreaterThanOrEqual(3); expect(overview.stats.decided).toBeGreaterThanOrEqual(4); expect(overview.reasons).toHaveLength(7);
+      expect((await owner.leadops.callAiFeedbackOverview({ days: 30, search: stamp, kind: "agent" })).rows).toHaveLength(1);
+      expect((await owner.leadops.callAiFeedbackOverview({ days: 30, search: stamp, reason: "aufnahme" })).rows.map((item) => item.callId)).toEqual([first]);
+      await owner.leadops.setCallAiFeedbackStatus({ ids: overview.rows.map((item) => item.id), status: "erledigt" });
+      overview = await owner.leadops.callAiFeedbackOverview({ days: 30, search: stamp, status: "offen" }); expect(overview.rows).toHaveLength(0);
+      expect((await rows(first)).every((item) => item.status === "erledigt" && item.handledByUserId)).toBe(true);
+      // (h) Freigabe planen gegen den Vorschlag der KI: in der Einarbeitung mit Notiz – „Planung aufheben“ nimmt die Abweichung wieder heraus
+      const planned = await call("h", { aiDecision: "zurueckgewiesen", aiFirstDecision: "zurueckgewiesen" }); const at = new Date(Date.now() + 3 * 3_600_000).toISOString();
+      await expect(owner.leadops.planCallRelease({ callId: planned, at })).rejects.toThrow("Du entscheidest anders als die KI");
+      await owner.leadops.planCallRelease({ callId: planned, at, disagreement: { reason: "einwilligung", note: "Einwilligung kommt bei Minute 3 – die KI hat sie überhört." } });
+      expect((await rows(planned))[0]).toMatchObject({ kind: "entscheidung", aiValue: "zurueckgewiesen", humanValue: "freigegeben", reason: "einwilligung" });
+      await owner.leadops.cancelCallRelease({ callId: planned }); expect(await rows(planned)).toHaveLength(0);
+      // (i) „Freigeben & verkaufen“ bei „Nur empfangen“ (Wunsch vom 06.12.: „… soll aber auch die Funktion gegeben sein, dass man das Gespräch verkaufen kann“):
+      // nur dieses eine Gespräch geht gleich an die Auslieferung – hier ohne passende Kette, also steht der Versuch im Lead-Log; ohne „verkaufen“ wird nichts versucht
+      const { leadCategories: categoriesTable, leadStatusEvents: eventsTable } = await import("../drizzle/schema");
+      const autoBefore = (await db.select({ autoDeliver: configsTable.autoDeliver }).from(configsTable).where(eq(configsTable.tenantId, tenantId)))[0]?.autoDeliver ?? false;
+      await db.update(configsTable).set({ autoDeliver: false }).where(eq(configsTable.tenantId, tenantId));
+      try {
+        const category = Number((await db.insert(categoriesTable).values({ tenantId, shortcode: `VK${stamp}`.slice(0, 12).toUpperCase(), name: `V444 Verkaufen ${stamp}`, defaultLeadPrice: "20.00" } as never))[0].insertId);
+        const sellLead = async (suffix: string) => Number((await db.insert(leads).values({ tenantId, publicId: `V444${suffix}${stamp}`.slice(0, 12).toUpperCase(), categoryId: category, kind: "verkauf", firstName: "Vera", lastName: `Verkauf${suffix}`, email: `v444-${suffix}-${stamp}@example.de`, phone: `+49 30 4440${suffix === "A" ? 1 : 2}`, postcode: "10115", city: "Berlin", country: "DE", status: "hängend", cost: "0.00", supplierId: null } as never))[0].insertId);
+        const notes = async (leadId: number) => (await db.select({ note: eventsTable.note }).from(eventsTable).where(eq(eventsTable.leadId, leadId))).map((item) => item.note ?? "").join(" | ");
+        const plainLead = await sellLead("A"); const plainCall = await call("i1", { leadId: plainLead });
+        await owner.leadops.reviewCall({ callId: plainCall, decision: "freigegeben" });
+        expect(await notes(plainLead)).not.toContain("Auslieferung nach der Freigabe");
+        const soldLead = await sellLead("B"); const soldCall = await call("i2", { leadId: soldLead, aiDecision: "zurueckgewiesen", aiFirstDecision: "zurueckgewiesen" });
+        await expect(owner.leadops.reviewCall({ callId: soldCall, decision: "freigegeben", sell: true })).rejects.toThrow("Du entscheidest anders als die KI"); // gegen die KI: in der Einarbeitung mit Notiz …
+        await owner.leadops.reviewCall({ callId: soldCall, decision: "freigegeben", sell: true, disagreement: { reason: "interesse", note: "Klares Ja zum Termin bei Minute 2." } }); // … verkauft wird trotzdem
+        expect(await notes(soldLead)).toContain("Auslieferung nach der Freigabe nicht möglich: Keine aktive Lieferkette mit Stop für diese Lead-Kategorie verfügbar");
+        expect((await rows(soldCall))[0]).toMatchObject({ aiValue: "zurueckgewiesen", humanValue: "freigegeben", reason: "interesse" });
+        // geplant: „dann gleich verkaufen“ merkt sich das Gespräch
+        const plannedSell = await call("i3", { leadId: await sellLead("C") });
+        await owner.leadops.planCallRelease({ callId: plannedSell, at: new Date(Date.now() + 3_600_000).toISOString(), sell: true });
+        expect(await record(plannedSell)).toMatchObject({ plannedReleaseSell: true });
+        await owner.leadops.cancelCallRelease({ callId: plannedSell }); expect(await record(plannedSell)).toMatchObject({ plannedReleaseSell: false, plannedReleaseAt: null });
+      } finally { await db.update(configsTable).set({ autoDeliver: autoBefore }).where(eq(configsTable.tenantId, tenantId)); }
+      // (j) Qualitätskontrolle: „Leads“ erst, wenn ein Inhaber oder Admin es einschaltet (Wunsch vom 06.12.) – das Teammitglied selbst kann es nicht
+      const { QUALITY_FORBIDDEN, QUALITY_LEADS_OFF } = await import("../shared/quality-role");
+      const checker = await owner.leadops.createMember({ firstName: "Quinn", lastName: "Prüferin", email: `qk-v444-${stamp}@example.de`, password: "Pruefen-Leads-2026!", kind: "qualitaet", status: "aktiv" });
+      const qk = appRouter.createCaller({ user: { id: checker.userId } } as never);
+      expect(await qk.leadops.customerAccess()).toMatchObject({ role: "qualitaet", qualityLeads: false });
+      await expect(qk.leadops.listLeadsPaged({ page: 1, pageSize: 10 })).rejects.toThrow(QUALITY_LEADS_OFF);
+      await qk.leadops.listCalls({}); // Gespräche weiter
+      await expect(qk.leadops.setMemberQualityLeads({ membershipId: checker.membershipId, on: true })).rejects.toThrow(QUALITY_FORBIDDEN);
+      expect(await owner.leadops.setMemberQualityLeads({ membershipId: checker.membershipId, on: true })).toEqual({ success: true, on: true });
+      expect(await qk.leadops.customerAccess()).toMatchObject({ qualityLeads: true }); await qk.leadops.listLeadsPaged({ page: 1, pageSize: 10 });
+      await owner.leadops.setMemberQualityLeads({ membershipId: checker.membershipId, on: false }); await expect(qk.leadops.leadsOverview()).rejects.toThrow(QUALITY_LEADS_OFF);
+      await expect(owner.leadops.setMemberQualityLeads({ membershipId: created.membershipId, on: true })).rejects.toThrow("nur für die Qualitätskontrolle"); // die Agentin aus (f)
+    } finally {
+      await db.update(configsTable).set({ trainingMode: configBefore?.trainingMode ?? false, trainingSince: configBefore?.trainingSince ?? null }).where(eq(configsTable.tenantId, tenantId));
+    }
   }, 60000);
 });

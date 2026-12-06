@@ -87,7 +87,7 @@ describe("Version 410 – Einarbeitung", () => {
 
   it("Oberfläche: Karte über der Liste, Anzeige unter dem Abspieler, gesperrte Knöpfe, Erfolgsmeldung – der Abspieler meldet nur, was wirklich lief", () => {
     const page = read("../client/src/components/CallQaWorkspace.tsx");
-    expect(page).toContain("<TrainingCard onOpen={(id) => go(\"liste\", id)} />"); expect(page).toContain("<CallDetail key={selected}"); // jedes Gespräch frisch – Anhören gilt je Gespräch
+    expect(page).toContain("<TrainingCard onOpen={(id) => go(\"liste\", id)} onDeviations="); // v444: mit dem Weg zu den KI-Abweichungen (nur Admins) expect(page).toContain("<CallDetail key={selected}"); // jedes Gespräch frisch – Anhören gilt je Gespräch
     expect(page).toContain("const locked = !agentView && Boolean(data.recordingUrl) && !data.mayDecideUnheard && !listen.heard;"); // seit v413 auch ohne Einarbeitung; v438: Agenten entscheiden ohnehin nicht
     expect(page).toContain('disabled={review.isPending || locked}'); expect(page).toContain("<MilestoneParty value={listen.party} onClose={listen.closeParty} />");
     expect(page).toContain("Einarbeitung: nur von Hand freigeben");

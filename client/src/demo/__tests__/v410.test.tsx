@@ -31,6 +31,13 @@ type Row = Record<string, any>;
 const table = (name: string) => (getStore().tables as unknown as Record<string, Row[]>)[name];
 const owner = () => table("users")[0];
 const config = () => table("callQaConfigs")[0];
+/** v444: anders als die KI – in der Einarbeitung erst Grund und ein Satz, dann die Entscheidung im Kasten bestätigen */
+async function explain(root: ParentNode, decisionLabel: string, reason = "Aufnahme schlecht verständlich", note = "Rauschen am Anfang – lieber noch einmal prüfen.") {
+  const box = root.querySelector(".ka-box")!; expect(box).toBeTruthy();
+  await click(Array.from(box.querySelectorAll("button")).find((node) => clean(node.textContent) === reason), 150);
+  await act(async () => { fireEvent.change(box.querySelector("textarea")!, { target: { value: note } }); });
+  await click(Array.from(box.querySelectorAll("button")).find((node) => clean(node.textContent) === decisionLabel), 1200);
+}
 const membership = () => table("memberships").find((row) => row.userId === owner().id)!;
 const toasts = () => Array.from(document.querySelectorAll("[data-sonner-toast]")).map((node) => clean(node.textContent));
 const choice = (root: ParentNode, label: string) => Array.from(root.querySelectorAll<HTMLButtonElement>(".gq-choices .gq-choice")).find((node) => clean(node.textContent) === label)!;
@@ -141,7 +148,8 @@ describe("Version 410 – Einarbeitung", () => {
     const rateAgain = root.querySelector<HTMLButtonElement>(".gq-player .gq-rate")!; for (let index = 0; index < 3; index += 1) await click(rateAgain, 50); expect(rateAgain.textContent).toBe("2×");
     await click(root.querySelector(".gq-player .gq-play"), 100);
     await until(() => !choice(root, "Zur Prüfung").disabled, 60); expect(clean(root.querySelector(".tr-meter-text")!.textContent)).toBe("Angehört – zählt für deine Erfolge");
-    await click(choice(root, "Zur Prüfung"), 1200); expect(newer).toMatchObject({ decision: "pruefen", decidedBy: "manuell" });
+    await click(choice(root, "Zur Prüfung"), 600); expect(newer.decision).toBe("pruefen"); expect(newer.decidedBy).toBe("automatisch"); // v444: die KI schlug „Zurückweisen“ vor – erst Grund und Notiz
+    await explain(root, "Zur Prüfung"); expect(newer).toMatchObject({ decision: "pruefen", decidedBy: "manuell" });
     expect((await call("leadops.callTraining")).waiting).toBe(0);
     const mine = (await call("leadops.callTraining")).me; expect(mine).toMatchObject({ total: 11, today: 11, decided: 2, agreed: 1, compared: 2, agreement: 50, next: 25 });
   }, 40_000);
@@ -152,10 +160,11 @@ describe("Version 410 – Einarbeitung", () => {
     expect(clean(root.querySelector(".tr-advice-text")!.textContent)).toBe("Einarbeitung: Du hast das Gespräch noch nicht angehört. Als Inhaber oder Admin kannst du trotzdem entscheiden. Vorschlag der KI: Freigeben");
     expect(root.querySelector(".tr-advice")!.classList.contains("is-locked")).toBe(false); expect(Array.from(root.querySelectorAll<HTMLButtonElement>(".gq-choices .gq-choice")).every((node) => !node.disabled)).toBe(true);
     expect(root.querySelector(".tr-next")).toBeNull(); // kein weiteres Gespräch wartet
-    await click(choice(root, "Zurückweisen"), 1200);
+    await click(choice(root, "Zurückweisen"), 600); expect(held.decision).toBe("pruefen"); // v444: anders als die KI – erst Grund und Notiz
+    await explain(root, "Zurückweisen", "Interesse falsch eingeschätzt", "Kunde wollte nur Infos, keinen Termin.");
     expect(held).toMatchObject({ decision: "zurueckgewiesen", decidedBy: "manuell" });
     await until(() => toasts().some((text) => text.includes("vorgeschlagen")));
-    expect(toasts()).toContain("Zurückgewiesen. Die KI hätte „Freigeben“ vorgeschlagen.");
+    expect(toasts()).toContain("Zurückgewiesen. Die KI hätte „Freigeben“ vorgeschlagen – deine Notiz ist gespeichert.");
     expect(clean(root.querySelector(".tr-advice-text")!.textContent)).toBe("Einarbeitung: Entschieden von Tanesco Digital. Du kannst die Entscheidung noch ändern. Vorschlag der KI: Freigeben");
   });
 
