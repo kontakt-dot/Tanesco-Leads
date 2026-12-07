@@ -859,7 +859,8 @@ describe("Gespräche – Agenten und der untere Teil eines Gesprächs", () => {
     const call = getStore().tables.callRecords.find((item: any) => item.status === "bewertet" && typeof item.score === "number" && Array.isArray(item.criteriaScores) && item.criteriaScores.length > 0)!; expect(call).toBeTruthy();
     window.history.replaceState(null, "", `/?page=Gespräche&callId=${call.id}`); const { view } = mount(); await settle(600); const root = view.container;
     const choices = () => Array.from(root.querySelectorAll<HTMLButtonElement>(".gq-choices .gq-choice")); expect(choices().map((node) => node.textContent)).toEqual(["Freigeben & verkaufen", "Zur Prüfung", "Zurückweisen"]);
-    expect(Array.from(root.querySelectorAll(".gq-panel-head h2")).map((node) => (node.textContent ?? "").split(" ")[0])).toEqual(expect.arrayContaining(["Entscheidung", "Prüffragen", "Kriterien", "Transkript"]));
+    expect(Array.from(root.querySelectorAll(".gq-panel-head h2")).map((node) => (node.textContent ?? "").split(" ")[0])).toEqual(expect.arrayContaining(["Lead", "Prüffragen", "Kriterien", "Transkript"]));
+    expect(root.querySelector(".gq-call-side .gq-decide-title")?.textContent).toBe("Entscheidung"); // seit v448 im Kasten bei der Aufnahme
     const questions = () => Array.from(root.querySelectorAll<HTMLElement>(".gq-qlist .gq-q")); expect(questions().length).toBeGreaterThan(0);
     for (const question of questions()) { expect(question.querySelectorAll(".gq-answer").length).toBe(3); expect(question.querySelectorAll(".gq-answer.is-on").length).toBe(1); expect(question.querySelector(".gq-rule")).toBeTruthy(); }
     // Antwort umschalten → genau diese ist danach gewählt
@@ -983,7 +984,7 @@ describe("Gespräche – Dialer & Bewertung: Abschnitte mit Stand, ein Abschnitt
     const call = getStore().tables.callRecords.find((item: any) => item.status === "bewertet")!; cleanup();
     window.history.replaceState(null, "", `/?page=Gespräche&callId=${call.id}`); const detail = mount().view.container; await settle(600);
     expect(Array.from(detail.querySelectorAll(".gq-choices .gq-choice")).map((node) => node.textContent)).toEqual(["Freigeben", "Freigeben & verkaufen", "Zur Prüfung", "Zurückweisen"]);
-    expect(detail.querySelector(".gq-decide .gq-panel-head p")!.textContent).toContain("Leads werden gerade nur empfangen");
+    expect(detail.querySelector(".gq-lead-panel .gq-panel-head p")!.textContent).toContain("Leads werden gerade nur empfangen"); // seit v448 unter „Lead zu diesem Gespräch“ – die Knöpfe stehen oben bei der Aufnahme
   });
 
   it("nur empfangen: Die Freigabe macht den Kontakt aus den Rohdaten zum Lead – keine Regel läuft, nichts wird zugeteilt", async () => {

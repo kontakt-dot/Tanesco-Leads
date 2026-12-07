@@ -9560,4 +9560,22 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect(lines[0].items[1].title).toContain("„Wenn der Kunde reklamiert“"); expect(lines[1].items[0].title).toBe("Weiter zur nächsten Station, wenn die Höchstmenge der Station erreicht ist (max. 50).");
     await owner.leadops.deleteDeliveryChain({ chainId });
   }, 90000);
+
+  it("v448. Lieferkette ohne zweite Station (07.12.: „Ich hab die Kette ausgemacht, aber unten erscheinen noch Dinge“): nichts weiterzugeben – keine Übersicht; mit zweiter Station wieder da", async () => {
+    const { passOnOverview } = await import("../shared/order-route");
+    const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase();
+    await owner.leadops.createCategory({ shortcode: `KE${tag}`, name: `V448 Kette ${stamp}`, defaultLeadPrice: "40.00" }); const cat = (await owner.leadops.listCategories()).find((row) => row.shortcode === `KE${tag}`)!;
+    await owner.leadops.addDefaultReasons();
+    const { chainId } = await owner.leadops.createDeliveryChain({ categoryId: cat.id, name: `V448 Kette ${stamp}`, status: "aktiv" });
+    const first = await owner.leadops.addChainStop({ chainId, buyerName: `V448 Käufer A ${stamp}`, unitPrice: 45 });
+    const reasons = (await owner.leadops.chainDetail({ chainId, range: "maximal" })).reasons; const dublette = reasons.find((reason) => reason.name === "Dublette")!;
+    await owner.leadops.saveStopRules({ stopId: first.stopId, rules: reasons.map((reason) => ({ reasonId: reason.id, allowed: true, passOn: reason.id === dublette.id })) }); // geht nach einer Reklamation weiter
+    const routeOf = async () => { const stops = (await owner.leadops.listDeliveryChains()).find((chain) => chain.id === chainId)!.stops; return [{ active: true, stops: [...stops].sort((a, b) => a.position - b.position).map((stop) => ({ ...stop, unitPrice: Number(stop.unitPrice), active: stop.active !== false, orderStop: Boolean(stop.orderStop), maxLeads: stop.maxLeads ?? null, buyerName: String(stop.buyerName) })) }]; };
+    expect((await routeOf())[0].stops[0].passOn.map((item) => item.short)).toEqual(["Käufer hat den Kontakt schon", "Reklamation wegen „Dublette“"]); // die Station kennt ihre Gründe weiter
+    expect(passOnOverview(await routeOf())).toEqual([]); // nur eine Station: keine Übersicht
+    const second = await owner.leadops.addChainStop({ chainId, buyerName: `V448 Käufer B ${stamp}`, unitPrice: 40 });
+    await owner.leadops.saveStopRules({ stopId: second.stopId, rules: reasons.map((reason) => ({ reasonId: reason.id, allowed: true, passOn: false })) }); // hier endet der Lead nach jeder Reklamation
+    expect(passOnOverview(await routeOf()).map((line) => [line.where, line.items.map((item) => item.text)])).toEqual([["Jede Station", ["Käufer hat den Kontakt schon"]], ["Station 1 zusätzlich", ["Reklamation wegen „Dublette“"]]]);
+    await owner.leadops.deleteDeliveryChain({ chainId });
+  }, 90000);
 });

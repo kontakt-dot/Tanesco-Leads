@@ -164,7 +164,7 @@ describe("Version 444 – untereinander, verkaufen auch gegen die KI, Leads für
     expect(Array.from(row.querySelectorAll(".gq-choice")).map((node) => clean(node.textContent))).toEqual(["Freigeben", "Freigeben & verkaufen", "Zur Prüfung", "Zurückweisen"]);
     const input = decide.querySelector('input[aria-label="Notiz zur Entscheidung"]')!; expect(row.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy(); // die Notiz darunter
     if (decide.querySelector(".gq-memo")) expect(decide.querySelector(".gq-memo")!.nextElementSibling).toBe(row);
-    expect(clean(decide.querySelector(".gq-panel-head p")?.textContent)).toContain("„Freigeben & verkaufen“ gibt diesen einen Lead trotzdem gleich an die passende Auslieferung.");
+    expect(clean(root.querySelector(".gq-lead-panel .gq-panel-head p")?.textContent)).toContain("„Freigeben & verkaufen“ gibt diesen einen Lead trotzdem gleich an die passende Auslieferung."); // seit v448 unter „Lead zu diesem Gespräch“
     // gegen die KI („Zurückweisen“): erst Grund und Notiz – der Kasten steht unter den Knöpfen, verkauft wird trotzdem
     const before = table("leadDeliveries").length;
     await click(choice(root, "Freigeben & verkaufen"), 600);

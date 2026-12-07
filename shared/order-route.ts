@@ -186,8 +186,11 @@ const stationList = (numbers: number[]): string => (numbers.length === 1 ? `Stat
  * eingeschalteten Station gilt, steht in der Zeile „Jede Station“, der Rest darunter („Station 1 zusätzlich“). Haben die Sparten verschiedene
  * Wege und gilt etwas nicht überall gleich, steht die Sparte dabei („Station 2 bei Photovoltaik“). Ausgeschaltete Ketten und Stationen zählen
  * nicht – über sie geht kein Lead. `names`: je Weg seine Sparten in Worten (wie in der Zeile der Kette).
+ * v448 (07.12.: „Ich hab die Kette ausgemacht, aber unten erscheinen noch Dinge“): Hat keine eingeschaltete Kette eine zweite eingeschaltete
+ * Station, gibt es nichts weiterzugeben – dann keine Übersicht (am Pfeil vor „sonst frei für …“ steht beim Drüberfahren weiter der Satz).
  */
 export function passOnOverview(routes: ReadonlyArray<Pick<OrderRoute, "active" | "stops">>, names: ReadonlyArray<string> = []): PassOnRuleLine[] {
+  if (!routes.some((route) => route.active && route.stops.filter((stop) => stop.active).length >= 2)) return [];
   type Spot = { route: number; station: number };
   const all: Spot[] = []; const found = new Map<string, { key: PassOnKey; text: string; spots: Spot[]; details: string[] }>();
   routes.forEach((route, routeIndex) => {

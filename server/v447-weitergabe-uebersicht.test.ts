@@ -70,7 +70,8 @@ describe("v447 – die Übersicht unter der Kette", () => {
 
   it("ausgeschaltete Ketten und Stationen zählen nicht – über sie geht kein Lead; ohne Gründe keine Übersicht", () => {
     expect(passOnOverview([{ active: false, stops: chain() }])).toEqual([]);
-    expect(view(passOnOverview([{ active: true, stops: [stop(1, first), stop(2, later, { active: false })] }]))).toEqual([["Station 1", ["Käufer hat den Kontakt schon", "kein Liefertag (geliefert wird Mo–Fr)", "Schnittstelle lehnt ab", "Reklamation wegen „Dublette“"]]]);
+    expect(passOnOverview([{ active: true, stops: [stop(1, first), stop(2, later, { active: false })] }])).toEqual([]); // v448: ohne zweite eingeschaltete Station keine Übersicht
+    expect(view(passOnOverview([{ active: true, stops: [stop(1, first), stop(2, later, { active: false }), stop(3, later)] }]))).toEqual([["Jede Station", ["Käufer hat den Kontakt schon", "Reklamation wegen „Dublette“"]], ["Station 1 zusätzlich", ["kein Liefertag (geliefert wird Mo–Fr)", "Schnittstelle lehnt ab"]]]);
     expect(passOnOverview([{ active: true, stops: [stop(1, []), stop(2, [])] }])).toEqual([]);
     expect(passOnOverview([])).toEqual([]);
   });
