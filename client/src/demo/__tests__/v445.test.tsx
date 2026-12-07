@@ -63,7 +63,7 @@ describe("Version 445 – Lieferanten-Filter, Namen in der Lead-Karte, Bedingung
     expect(clean(root.querySelector(".pulse-head h2")?.textContent)).toContain("· von Signal Ads"); expect(clean(root.querySelector(".pulse-live")?.textContent)).toContain("von Signal Ads");
     expect(root.querySelector(".db-reset")).toBeTruthy(); expect(root.querySelector(".db-reset")!.getAttribute("title")).toBe("Zeitraum, Sparten, Kunden, Lieferanten und „Zeitraum nach“ wie am Anfang");
     // „Ausgelieferte Leads“ zeigt die Zahl nur dieses Lieferanten
-    const stats = await call("leadops.statistics", { from: new Date(0), until: new Date(Date.now() + 86_400_000), suppliers: [key] });
+    const stats = await call("leadops.statistics", { from: new Date(0), until: new Date(), suppliers: [key] }); // v447: bis jetzt – wie „Gesamte Zeitspanne“ im Dashboard (Lieferungen der Vorschau, die heute erst später kommen, zählen dort noch nicht)
     await until(() => clean(root.querySelector(".db-rail .db-stat strong")?.textContent) === stats.delivered.toLocaleString("de-DE"));
     expect(clean(root.querySelector(".db-rail .db-stat strong")?.textContent)).toBe(stats.delivered.toLocaleString("de-DE"));
     // neu öffnen: die Wahl ist noch da
@@ -95,13 +95,13 @@ describe("Version 445 – Lieferanten-Filter, Namen in der Lead-Karte, Bedingung
     expect(new URLSearchParams(window.location.search).get("page")).toBe("Leads"); expect(new URLSearchParams(window.location.search).get("lead")).toBe(firstId);
   }, 60_000);
 
-  it("Auslieferungen: am Pfeil nach jeder Station steht, wann der Lead weitergeht – Dublette immer, der ganze Satz beim Drüberfahren", async () => {
+  it("Auslieferungen: am Pfeil nach jeder Station beim Drüberfahren der ganze Satz, wann der Lead weitergeht – Dublette immer (die Stichwörter stehen seit v447 einmal unter der Kette)", async () => {
     const chains = await call("leadops.listDeliveryChains") as Array<{ id: number; orderId: number | null; status: string; stops: Array<{ id: number; position: number; active: boolean; passOn: PassOn[] }> }>;
     expect(chains.some((chain) => chain.stops.length > 0)).toBe(true);
-    for (const chain of chains) for (const stop of chain.stops) expect(stop.passOn[0]).toEqual({ key: "dublette", label: "Dublette", detail: "der Kunde den Kontakt schon hat" });
+    for (const chain of chains) for (const stop of chain.stops) expect(stop.passOn[0]).toEqual({ key: "dublette", label: "Dublette", detail: "der Kunde den Kontakt schon hat", short: "Käufer hat den Kontakt schon" });
     const root = await open("page=Bestellungen&overview=1"); await until(() => root.querySelectorAll(".order-route").length > 0);
     const notes = Array.from(root.querySelectorAll<HTMLElement>(".order-route-pass")); expect(notes.length).toBeGreaterThan(0);
-    for (const note of notes) { expect(clean(note.querySelector(".order-route-why small")?.textContent)).toBe("weiter bei"); expect(clean(note.querySelector(".order-route-why i")?.textContent)).toBe("Dublette"); expect(note.getAttribute("title")).toMatch(/^(Weiter zur nächsten Station|Der Lead verlässt die Kette), wenn der Kunde den Kontakt schon hat \(Dublette\)/); }
+    for (const note of notes) { expect(clean(note.textContent)).toBe(""); expect(note.getAttribute("title")).toMatch(/^(Weiter zur nächsten Station|Der Lead verlässt die Kette), wenn der Kunde den Kontakt schon hat \(Dublette\)/); } // v447: am Pfeil kein Text mehr
     // eine Auslieferung genau: der Satz am letzten Pfeil kommt aus den Gründen ihrer letzten Station
     // eine Auslieferung mit genau einer Kette (eine Sparte), eingeschaltet, alle Stationen an
     const chain = chains.find((row) => row.orderId && row.status === "aktiv" && row.stops.length > 0 && row.stops.every((stop) => stop.active) && chains.filter((other) => other.orderId === row.orderId).length === 1)!; expect(chain).toBeTruthy();
@@ -110,7 +110,6 @@ describe("Version 445 – Lieferanten-Filter, Namen in der Lead-Karte, Bedingung
     const line = row.querySelector<HTMLElement>(".order-route-line")!; expect(line.querySelectorAll(".order-route-chip").length).toBe(chain.stops.length);
     const last = [...chain.stops].sort((a, b) => a.position - b.position).at(-1)!;
     const lastNote = Array.from(line.querySelectorAll<HTMLElement>(".order-route-pass")).at(-1)!; expect(lastNote.getAttribute("title")).toBe(passOnSentence(last.passOn, true));
-    expect(Array.from(lastNote.querySelectorAll(".order-route-why i")).map((node) => clean(node.textContent))).toEqual(last.passOn.map((item) => item.label));
     expect(clean(line.querySelector(".order-route-end span")?.textContent)).toMatch(/^(sonst |Kette ausgeschaltet|keine eingeschaltete Station)/); // das Ende steht weiter für sich
   }, 60_000);
 });

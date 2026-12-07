@@ -39,7 +39,7 @@ describe("Version 387", () => {
     expect(tile.querySelector(".order-card-title b")!.textContent).toBe(first.name || first.orderNumber); expect(tile.querySelector(".order-card-title small")!.textContent).toBe(first.buyerName);
     expect(Array.from(tile.querySelectorAll(".order-card-facts dt")).map((node) => node.textContent)).toEqual(["Preis", "Wert", "Lieferkette"]);
     expect(tile.querySelector(".order-card-main")!.getAttribute("href")).toContain(`orderId=${first.id}`); expect(tile.querySelector(".order-card-route")!.getAttribute("href")).toContain("kette=1");
-    expect(tile.querySelector(".order-bar")).toBeTruthy(); expect(tile.className).toMatch(/^order-card is-(aktiv|pausiert|erfüllt|storniert)$/); expect(tile.className).toBe(`order-card is-${tile.querySelector<HTMLSelectElement>(".order-card-foot select")!.value}`);
+    expect(tile.querySelector(".order-bar, .order-pulse")).toBeTruthy(); /* v447: ohne Mengengrenze seit v422 der Verlauf statt des Balkens – welche Kachel vorn steht, hängt in der Vorschau vom Wochentag ab */ expect(tile.className).toMatch(/^order-card is-(aktiv|pausiert|erfüllt|storniert)$/); expect(tile.className).toBe(`order-card is-${tile.querySelector<HTMLSelectElement>(".order-card-foot select")!.value}`);
 
     // Status direkt in der Kachel umstellen
     const select = tile.querySelector<HTMLSelectElement>(".order-card-foot select")!; const next = select.value === "aktiv" ? "pausiert" : "aktiv";

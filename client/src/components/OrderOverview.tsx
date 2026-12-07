@@ -9,7 +9,7 @@ import { categoryColor } from "@/lib/colors";
 import { orderStatusChoice } from "../../../shared/order-status";
 import { nameInitials } from "../../../shared/lead-age";
 import { AvatarContent, useBuyerAvatar } from "@/components/AvatarUpload";
-import { orderRoutes, passOnSentence, routeEnd, routeSentence, routeShort, type OrderRoute, type OrderRouteStop } from "../../../shared/order-route";
+import { orderRoutes, passOnOverview, passOnSentence, routeEnd, routeSentence, routeShort, type OrderRoute, type OrderRouteStop } from "../../../shared/order-route";
 import { pulseShape, pulseTitle } from "../../../shared/order-pulse";
 import { orderProgress } from "../../../shared/order-quantity";
 
@@ -38,15 +38,26 @@ function formatMoney(value: number) { return value.toLocaleString("de-DE", { sty
 const price = (value: number) => value.toLocaleString("de-DE", { style: "currency", currency: "EUR", minimumFractionDigits: Number.isInteger(value) ? 0 : 2, maximumFractionDigits: 2 });
 
 /**
- * v445 (Wunsch vom 06.12.: „Schreib hier dazu, welche Bedingung weitergegeben wird, als z. B. Dublette“): der Pfeil nach einer Station – daneben,
- * wann sie den Lead weitergibt („weiter bei Dublette · Gebiet · Reklamation“), beim Drüberfahren der ganze Satz. Nach einer ausgeschalteten
- * Station und in einer ausgeschalteten Kette nur der Pfeil.
+ * Der Pfeil nach einer Station. v445 schrieb daneben, wann sie den Lead weitergibt („weiter bei Dublette · Liefertag · …“); seit v447 (Wunsch vom
+ * 07.12.: „Schreib es einfacher und übersichtlicher“) steht das einmal unter der Kette (PassOnRules) – am Pfeil nur noch beim Drüberfahren.
  */
 function PassArrow({ from, last = false, show }: { from: OrderRouteStop | undefined; last?: boolean; show: boolean }) {
   const items = show && from?.active ? from.passOn : [];
   if (!items.length) return <ArrowRight className="order-route-arrow" aria-hidden="true" />;
-  const sentence = passOnSentence(items, last);
-  return <span className="order-route-pass" title={sentence}><ArrowRight className="order-route-arrow" aria-hidden="true" /><span className="order-route-why" role="note" aria-label={sentence}><small aria-hidden="true">weiter bei</small>{items.map((item) => <i key={item.key} aria-hidden="true">{item.label}</i>)}</span></span>;
+  return <span className="order-route-pass" title={passOnSentence(items, last)}><ArrowRight className="order-route-arrow" aria-hidden="true" /></span>;
+}
+
+/**
+ * v447: Wann ein Lead zur nächsten Station geht – einmal unter der Kette, in einfachen Worten: „Jede Station: Käufer hat den Kontakt schon,
+ * Reklamation wegen „Dublette““ und darunter, was nur einzelne Stationen haben („Station 1 zusätzlich: kein Liefertag …, Schnittstelle lehnt ab“).
+ * Beim Drüberfahren über einen Grund steht der ganze Satz.
+ */
+function PassOnRules({ routes, names }: { routes: OrderRoute[]; names: string[] }) {
+  const lines = passOnOverview(routes, names); if (!lines.length) return null;
+  return <div className="order-route-rules" role="note" aria-label="Wann ein Lead weitergeht">
+    <p className="order-route-rules-head">Wann ein Lead weitergeht</p>
+    <ul>{lines.map((line) => <li key={line.where} className="order-route-rule"><b>{line.where}:</b><span>{line.items.map((item, index) => <Fragment key={`${item.key}-${item.text}`}>{index > 0 && ", "}<span className="order-route-reason" title={item.title}>{item.text}</span></Fragment>)}</span></li>)}</ul>
+  </div>;
 }
 
 /**
@@ -57,7 +68,7 @@ function PassArrow({ from, last = false, show }: { from: OrderRouteStop | undefi
 function OrderRouteStrip({ orderId, routes, categoryLabel, several }: { orderId: number; routes: OrderRoute[]; categoryLabel: (id: number) => string; several: boolean }) {
   if (!routes.length) return <div className="order-route is-missing"><span className="order-route-label"><Route aria-hidden="true" />Lieferkette</span><span className="order-route-none">Für diese Auslieferung gibt es noch keine Lieferkette. Sie entsteht, sobald du die Auslieferung speicherst.</span><a className="order-route-edit" href={orderChainLink(orderId)}>Kette anlegen</a></div>;
   return <div className="order-route" aria-label="Lieferkette: wohin die Leads gehen">
-    <span className="order-route-label" title="Station 1 bekommt jeden passenden Lead zuerst. Nimmt sie ihn nicht (Gebiet passt nicht, Dublette, Höchstmenge erreicht, abgelehnt oder reklamiert), geht er zur nächsten Station – an jedem Pfeil steht, wann."><Route aria-hidden="true" />Lieferkette</span>
+    <span className="order-route-label" title="Station 1 bekommt jeden passenden Lead zuerst. Nimmt sie ihn nicht (Gebiet passt nicht, Dublette, Höchstmenge erreicht, abgelehnt oder reklamiert), geht er zur nächsten Station – unter der Kette steht, wann."><Route aria-hidden="true" />Lieferkette</span>
     <div className="order-route-lines">{routes.map((route) => { const names = route.categoryIds.map(categoryLabel).join(", "); const sentence = routeSentence(route);
       return <div key={route.chainIds.join("-")} className={`order-route-line ${route.active ? "" : "is-off"}`} title={sentence}>
         {(several || routes.length > 1) && <span className="order-route-cats">{routes.length === 1 ? "Alle Sparten" : names}</span>}
@@ -66,7 +77,8 @@ function OrderRouteStrip({ orderId, routes, categoryLabel, several }: { orderId:
           <li className="order-route-gap"><PassArrow from={route.stops[route.stops.length - 1]} show={route.active} last /></li>
           <li className="order-route-end"><span>{!route.active ? "Kette ausgeschaltet" : !route.stops.some((stop) => stop.active) ? "keine eingeschaltete Station" : `sonst ${routeEnd(route).replace(/^geht er |^ist er /, "")}`}</span></li>
         </ol>
-      </div>; })}</div>
+      </div>; })}
+      <PassOnRules routes={routes} names={routes.map((route) => route.categoryIds.map(categoryLabel).join(", "))} /></div>
     <a className="order-route-edit" href={orderChainLink(orderId)} aria-label="Lieferkette dieser Auslieferung bearbeiten">Kette bearbeiten</a>
   </div>;
 }

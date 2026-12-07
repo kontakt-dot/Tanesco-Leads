@@ -2645,18 +2645,24 @@ html:not(.dark) .pipeline-head-quote .pipeline-head-quote-mark{color:#bc001d!imp
 .order-route-edit:hover{color:var(--ov-accent-strong)}
 .order-route-edit:focus-visible{outline:2px solid var(--ov-ink-2);outline-offset:2px;border-radius:4px}
 html.dark .order-route-stop.is-order .order-route-chip em{color:#06281b}
-/* v445: am Pfeil nach einer Station, wann sie den Lead weitergibt („weiter bei Dublette · Gebiet · Reklamation“) – Farben nur über die Werte der Übersicht */
+/* v445/v447: der Pfeil nach einer Station (beim Drüberfahren, wann sie weitergibt) – und seit v447 einmal unter der Kette, wann ein Lead zur
+   nächsten Station geht („Jede Station: …“, „Station 1 zusätzlich: …“). Farben nur über die Werte der Übersicht. */
 .order-route-gap{display:inline-flex;align-items:center;min-width:0}
-.order-route-pass{display:inline-flex;align-items:center;gap:5px;min-width:0;cursor:help}
-.order-route-why{display:inline-flex;flex-wrap:nowrap;align-items:center;gap:3px;min-width:0}
-.order-route-why small{font-size:10.5px;font-weight:600;color:var(--ov-faint);white-space:nowrap}
-.order-route-why i{display:inline-flex;align-items:center;height:18px;padding:0 7px;border:1px dashed var(--ov-line-2);border-radius:999px;font-style:normal;font-size:10.5px;font-weight:650;line-height:1;color:var(--ov-ink-2);white-space:nowrap}
+.order-route-pass{display:inline-flex;align-items:center;min-width:0;cursor:help}
+.order-route-rules{display:grid;gap:5px;min-width:0;margin-top:3px;padding-top:9px;border-top:1px solid var(--ov-line)}
+.order-route-rules-head{margin:0;font-size:11.5px;font-weight:650;color:var(--ov-muted)}
+.order-route-rules ul{display:grid;gap:4px;margin:0;padding:0;list-style:none}
+.order-route-rule{display:flex;flex-wrap:wrap;align-items:baseline;gap:1px 10px;min-width:0;font-size:12.5px;line-height:1.45;color:var(--ov-ink-2)}
+.order-route-rule b{flex:none;min-width:136px;font-weight:650;color:var(--ov-ink)}
+.order-route-rule > span{flex:1 1 260px;min-width:0}
+.order-route-reason{cursor:help}
+.order-route-reason:hover{color:var(--ov-ink);text-decoration:underline dotted;text-underline-offset:3px}
 @media (max-width:1320px){.order-stream-row{grid-template-areas:"id buyer cats status" "progress progress money actions" "route route route route"}}
 @media (max-width:720px){
   .order-stream-row{grid-template-areas:"id status" "buyer buyer" "cats cats" "progress progress" "money actions" "route route"}
   .order-route{flex-wrap:wrap}.order-route-label{height:auto}.order-route-lines{flex:1 1 100%}
   .order-route-chip b{max-width:150px}
-  .order-route-why{flex-wrap:wrap} /* v445: auf dem Handy dürfen die Bedingungen umbrechen */
+  .order-route-rule b{min-width:0} /* v447: auf dem Handy stehen die Gründe unter „Jede Station“ */
 }
 
 .lk-sparten{display:grid;gap:10px;padding:14px 18px;border:1px solid var(--lt-line-2);border-radius:16px;background:var(--lt-tile);font-size:13px;color:var(--lt-ink-2)}

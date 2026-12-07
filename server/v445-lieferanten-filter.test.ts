@@ -139,7 +139,7 @@ describe("v445 – Lieferkette der Auslieferungen: wann ein Lead zur nächsten S
   const none = { forwarding: [] as string[], total: 0 };
 
   it("Dublette immer – sonst nur, was eingestellt ist", () => {
-    expect(stopPassOn({ stop: base, api: false, reclaim: none })).toEqual([{ key: "dublette", label: "Dublette", detail: "der Kunde den Kontakt schon hat" }]);
+    expect(stopPassOn({ stop: base, api: false, reclaim: none })).toEqual([{ key: "dublette", label: "Dublette", detail: "der Kunde den Kontakt schon hat", short: "Käufer hat den Kontakt schon" }]); // v447: dazu der kurze Text
     const all = stopPassOn({ stop: { ...base, geoMode: "plz", geoValues: ["53", "54"], maxLeads: 50, fieldFilters: [{ field: "dach", op: "gleich", value: "ja" }], phoneFilter: "only_valid", maxLeadAgeMinutes: 60, excludedSupplierIds: [3] }, api: true, reclaim: { forwarding: ["Falsche Nummer", "Kein Interesse"], total: 5 } });
     expect(all.map((item) => item.label)).toEqual(["Dublette", "Gebiet", "Höchstmenge", "Filter", "Absage", "Reklamation"]);
     expect(all.find((item) => item.key === "gebiet")!.detail).toBe("das Gebiet nicht passt (PLZ 53, 54)");
@@ -169,10 +169,10 @@ describe("v445 – Lieferkette der Auslieferungen: wann ein Lead zur nächsten S
     expect(routes.map((route) => route.categoryIds)).toEqual([[10, 11], [12]]); expect(routes[1].stops[0].passOn.map((item) => item.label)).toEqual(["Dublette", "Höchstmenge"]);
   });
 
-  it("die Zeile „Lieferkette“ zeigt am Pfeil nach jeder Station „weiter bei …“ – Server und Vorschau rechnen gleich", () => {
+  it("die Zeile „Lieferkette“: am Pfeil beim Drüberfahren der ganze Satz – seit v447 die Gründe einmal unter der Kette – Server und Vorschau rechnen gleich", () => {
     const overview = read("../client/src/components/OrderOverview.tsx");
     expect(overview).toContain("<PassArrow from={route.stops[index - 1]} show={route.active} />"); expect(overview).toContain("<PassArrow from={route.stops[route.stops.length - 1]} show={route.active} last />");
-    expect(overview).toContain("<small aria-hidden=\"true\">weiter bei</small>");
+    expect(overview).not.toContain("weiter bei</small>"); expect(overview).toContain("<PassOnRules routes={routes}"); // v447
     expect(read("./routers.ts")).toContain("const passOn = await stopPassOnMap(db, tenant.id, chains, stops);");
     expect(read("../client/src/demo/" + "back" + "end.ts")).toContain("const passOn = demoStopPassOn();");
   });
@@ -182,7 +182,7 @@ describe("v445 – Hilfe", () => {
   it("findet den Lieferanten-Filter, die Namen in der Lead-Karte und die Bedingungen an der Lieferkette", () => {
     for (const question of ["Wie filtere ich im Dashboard nach Lieferanten?", "bau hier noch ein lieferanten filter ein", "Ich will nur die Leads von einem Lieferanten sehen"]) expect(helpAnswer(question), question).toContain("Lieferanten-Filter im Dashboard (seit Version 445)");
     for (const question of ["ich will hier noch die namen der leads sehen auf der karte", "Welche Leads sind in dem PLZ-Gebiet?"]) expect(helpAnswer(question), question).toContain("Leads in diesem Gebiet");
-    for (const question of ["Wann geht ein Lead zur nächsten Station?", "was bedeutet weiter bei Dublette an der Lieferkette?"]) expect(helpAnswer(question), question).toContain("Am Pfeil nach jeder Station steht, wann der Lead weitergeht");
+    for (const question of ["Wann geht ein Lead zur nächsten Station?", "was bedeutet weiter bei Dublette an der Lieferkette?"]) expect(helpAnswer(question), question).toContain("Unter der Kette steht einmal „Wann ein Lead weitergeht“"); // seit v447
     expect(helpAnswer("Wie filtere ich im Dashboard nur Firmenkunden?")).toContain("Kunden-Filter im Dashboard (seit Version 432)"); // der Kunden-Filter bleibt
     expect(helpAnswer("Wie filtere ich im Dashboard nach Lieferanten?")).toContain("Der Dialer hat seit Version 365 ein eigenes Profil „OnDialer“.");
   });

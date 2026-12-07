@@ -9542,4 +9542,22 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect((await stopsOf())[1].passOn.map((item) => item.key)).not.toContain("reklamation"); // bei keinem Grund: der Lead endet dort
     await owner.leadops.deleteDeliveryChain({ chainId });
   }, 90000);
+
+  it("v447. Lieferkette einfacher (Wunsch vom 07.12.: „Schreib es einfacher und übersichtlicher“): je Grund ein kurzer Text – die Übersicht unter der Kette fasst gleiche Gründe zusammen („Jede Station“, „Station 1 zusätzlich“)", async () => {
+    const { passOnOverview } = await import("../shared/order-route");
+    const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase();
+    await owner.leadops.createCategory({ shortcode: `WE${tag}`, name: `V447 Weitergabe ${stamp}`, defaultLeadPrice: "40.00" }); const cat = (await owner.leadops.listCategories()).find((row) => row.shortcode === `WE${tag}`)!;
+    await owner.leadops.addDefaultReasons();
+    const { chainId } = await owner.leadops.createDeliveryChain({ categoryId: cat.id, name: `V447 Kette ${stamp}`, status: "inaktiv" });
+    const first = await owner.leadops.addChainStop({ chainId, buyerName: `V447 Käufer A ${stamp}`, unitPrice: 45, maxLeads: 50 }); const second = await owner.leadops.addChainStop({ chainId, buyerName: `V447 Käufer B ${stamp}`, unitPrice: 40 });
+    const reasons = (await owner.leadops.chainDetail({ chainId, range: "maximal" })).reasons; const dublette = reasons.find((reason) => reason.name === "Dublette")!; expect(dublette).toBeTruthy();
+    for (const stop of [first, second]) await owner.leadops.saveStopRules({ stopId: stop.stopId, rules: reasons.map((reason) => ({ reasonId: reason.id, allowed: true, passOn: reason.id === dublette.id })) }); // nur „Dublette“ geht weiter
+    const stops = (await owner.leadops.listDeliveryChains()).find((chain) => chain.id === chainId)!.stops;
+    expect(stops[0].passOn.map((item) => item.short)).toEqual(["Käufer hat den Kontakt schon", "Höchstmenge erreicht", "Reklamation wegen „Dublette“"]);
+    expect(stops[1].passOn.map((item) => item.short)).toEqual(["Käufer hat den Kontakt schon", "Reklamation wegen „Dublette“"]);
+    const lines = passOnOverview([{ active: true, stops: stops.map((stop) => ({ ...stop, unitPrice: Number(stop.unitPrice), active: stop.active !== false, orderStop: Boolean(stop.orderStop), maxLeads: stop.maxLeads ?? null, buyerName: String(stop.buyerName) })) }]);
+    expect(lines.map((line) => [line.where, line.items.map((item) => item.text)])).toEqual([["Jede Station", ["Käufer hat den Kontakt schon", "Reklamation wegen „Dublette“"]], ["Station 1 zusätzlich", ["Höchstmenge erreicht"]]]);
+    expect(lines[0].items[1].title).toContain("„Wenn der Kunde reklamiert“"); expect(lines[1].items[0].title).toBe("Weiter zur nächsten Station, wenn die Höchstmenge der Station erreicht ist (max. 50).");
+    await owner.leadops.deleteDeliveryChain({ chainId });
+  }, 90000);
 });
