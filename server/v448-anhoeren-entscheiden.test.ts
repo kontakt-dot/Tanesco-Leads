@@ -22,18 +22,16 @@ describe("v448 – Aufnahme und Entscheidung in einem Kasten", () => {
       at('{!agentView && <div className="gq-decide" role="group" aria-label="Entscheidung">'), at('<b className="gq-decide-title">Entscheidung</b>'),
       at("{(training || locked) && <div className={`tr-advice ${locked ? \"is-locked\" : \"\"}`}>"), at('{dialer?.note && <div className="gq-memo"'), at('<div className="gq-decide-row">'),
       at("{pending && aiView && <DisagreementBox"), at('<Input className="gq-decide-input"'), at('<p className="gq-decided-at">'), at("<CallAiNotes items={aiNotes} canEdit onChanged={refresh} />"),
-      at('<dl className="gq-call-facts">'), at('<div className="gq-call-notes">'), at('<section className="surface-panel operations-panel gq-panel gq-lead-panel" aria-label="Lead zu diesem Gespräch">'),
+      at('<dl className="gq-call-facts">'), at('<div className="gq-call-notes">'), at('<section className="surface-panel operations-panel gq-panel" aria-label="Prüffragen">'),
     ];
     expect([...order].sort((a, b) => a - b)).toEqual(order);
-    // das Feld oben endet erst nach der Zusammenfassung – Kasten und Entscheidung stehen darin
-    const stageEnd = page.indexOf("</section>", at('<div className="gq-call-notes">')); expect(stageEnd).toBeLessThan(at("gq-lead-panel"));
+    // das Feld oben endet erst nach der Zusammenfassung – Kasten und Entscheidung stehen darin (seit v449 folgen gleich Prüffragen und Kriterien)
+    const stageEnd = page.indexOf("</section>", at('<div className="gq-call-notes">')); expect(stageEnd).toBeLessThan(at('aria-label="Prüffragen"'));
     expect(page.indexOf('className="gq-choices"')).toBeLessThan(stageEnd); expect(page.split('className="gq-choices"').length).toBe(2); // die Knöpfe gibt es nur einmal
   });
 
-  it("darunter „Lead zu diesem Gespräch“: was die Entscheidung bewirkt, der Lead und die Werkzeuge", () => {
-    const lead = page.slice(at("gq-lead-panel"), page.indexOf("</section>", at("gq-lead-panel")));
-    expect(lead).toContain("<h2>Lead zu diesem Gespräch</h2>"); expect(lead).toContain("Freigeben setzt den Lead auf „Freigegeben“"); expect(lead).toContain('<p className="gq-lead-line">');
-    expect(lead).toContain('<div className="gq-decide-foot">'); expect(lead).not.toContain("gq-choices");
+  it("„Lead zu diesem Gespräch“ gab es von v448 bis v449 – seitdem stehen Lead und Opt-in bei den Angaben, die Werkzeuge oben (siehe v449-Test)", () => {
+    expect(page).not.toContain("gq-lead-panel"); expect(page).not.toContain("<h2>Lead zu diesem Gespräch</h2>");
   });
 
   it("Gestaltung: zwei Spalten, rechts der Kasten – ist das Feld schmal, steht der Kasten direkt unter dem Ergebnis, vor den Angaben", () => {

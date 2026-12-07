@@ -53,11 +53,9 @@ describe("Version 448 – Aufnahme und Entscheidung zusammen", () => {
     expect(clean(advice.textContent)).toContain("Einarbeitung:"); expect(clean(advice.textContent)).toContain("Vorschlag der KI: Freigeben");
     expect(follows(advice, row)).toBe(true); expect(follows(row, note)).toBe(true);
     expect(Array.from(row.querySelectorAll(".gq-choices .gq-choice")).map((node) => clean(node.textContent))).toEqual(["Freigeben", "Freigeben & verkaufen", "Zur Prüfung", "Zurückweisen"]);
-    // darunter „Lead zu diesem Gespräch“: was die Entscheidung bewirkt, der Lead, die Werkzeuge – vor Prüffragen und Kriterien
-    const lead = root.querySelector<HTMLElement>("section.gq-lead-panel")!; expect(lead).toBeTruthy();
-    expect(clean(lead.querySelector("h2")?.textContent)).toBe("Lead zu diesem Gespräch"); expect(clean(lead.querySelector(".gq-panel-head p")?.textContent)).toContain("Leads werden gerade nur empfangen");
-    expect(lead.querySelector(".gq-lead-line")).toBeTruthy(); expect(lead.querySelector(".gq-decide-foot")).toBeTruthy(); expect(lead.querySelector(".gq-choices")).toBeNull();
-    expect(follows(stage, lead)).toBe(true); expect(follows(lead, root.querySelector('section[aria-label="Prüffragen"]')!)).toBe(true);
+    // seit v449 kein Abschnitt „Lead zu diesem Gespräch“ mehr – nach dem Feld oben kommen gleich Prüffragen und Kriterien; die Erklärung steht am Knopf
+    expect(root.querySelector(".gq-lead-panel")).toBeNull(); expect(stage.nextElementSibling?.classList.contains("gq-detail-grid")).toBe(true);
+    expect(choice(root, "Freigeben").getAttribute("title")).toContain("Leads werden gerade nur empfangen");
     // anders als die KI: der Kasten für die Notiz öffnet sich gleich dort – bei der Aufnahme
     await click(choice(root, "Zurückweisen"), 500);
     expect(side.querySelector(".ka-box")).toBeTruthy(); expect(follows(row, side.querySelector(".ka-box")!)).toBe(true);

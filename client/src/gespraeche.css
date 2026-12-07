@@ -325,6 +325,14 @@ html:not(.dark) .gq-detail{--gd-ink:#17130f;--gd-soft:#eef0f3;--gd-red:#ab1f15}
 .gq-back:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 .gq-back svg{width:18px;height:18px}
 .gq-detail-bar .gq-danger{color:var(--gd-red)!important}
+/* v449: „Neu bewerten“ und „Opt-in aus Gespräch“ oben neben „Gespräch löschen“ (der Abschnitt „Lead zu diesem Gespräch“ ist weg) */
+.gq-bar-tools{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:6px 10px}
+.gq-bar-tools .gq-tools{margin-left:0}
+/* v449: „Opt-in“ und „Lead“ bei den Angaben */
+.gq-call-facts .gq-optin-fact dd,.gq-call-facts dd.gq-lead-line{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:0;font-size:13.5px;color:var(--gq-ink)}
+.gq-optin-none{font-weight:500;color:var(--gq-dim)}
+.gq-optin-number,.gq-optin-more{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:11px;font-weight:500;color:var(--gl-faint)}
+.gq-call-facts .gq-link{font-size:12.5px}
 
 .gq-call-stage{margin-bottom:0;padding:26px 28px 24px}
 /* v448 (Wunsch vom 07.12.): rechts oben ein Kasten mit Aufnahme und Entscheidung – links, was im Gespräch war (Ergebnis, Angaben, Zusammenfassung).

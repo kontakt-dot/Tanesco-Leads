@@ -90,7 +90,7 @@ describe("Version 416 – Freigeben & verkaufen geht gleich an die Bestellung", 
     expect(qa).toContain('if (!lead || lead.kind !== "verkauf" || lead.status !== "genehmigt") return "übersprungen";');
     expect(qa).toContain('if (input.decision === "freigegeben" && config.autoDeliver) await deliverAfterApproval(db, tenantId, target.id, userId, decidedAt);'); // v419: nach den Feldern aus dem Gespräch (forward)
     expect(qa).toContain('if (decision === "freigegeben" && config.autoDeliver) await deliverAfterApproval(db, call.tenantId, target.id, null, decidedAt);');
-    expect(read("../client/src/components/CallQaWorkspace.tsx")).toContain("Freigeben setzt den Lead auf „Freigegeben“, gibt ihn gleich an die passende Auslieferung und legt"); // v419: ohne „Lieferkette“
+    expect(read("../client/src/components/CallQaWorkspace.tsx")).toContain("Freigeben: Der Lead wird „Freigegeben“ und geht gleich an die passende Auslieferung."); // v419: ohne „Lieferkette“; seit v449 beim Drüberfahren am Knopf
   });
 });
 
