@@ -649,10 +649,18 @@ function CallDetail({ callId, onBack, onOpenCall }: { callId: number; onBack: ()
             <p className="gq-call-pills"><span className={`gq-pill is-${data.decision}`}>{decisionLabel[data.decision]}{data.decidedBy === "manuell" ? <i> · von Hand{data.reviewer ? ` (${data.reviewer})` : ""}</i> : heldByTraining(data) || (training && data.decision === "pruefen" && data.decidedBy === "automatisch") ? <i> · wartet auf Entscheidung</i> : data.decidedBy === "automatisch" ? <i> · automatisch</i> : null}</span>{data.aiDecision && data.aiDecision !== data.decision && (training || heldByTraining(data)) ? <span className={`gq-pill is-ai is-ai-${data.aiDecision}`} title="Was die KI nach Prüffragen und Kriterien vorschlägt – entschieden hat sie nicht">Vorschlag der KI: {CHOICE_LABEL[data.aiDecision]}</span> : null}{data.recheckFrom && data.decidedBy !== "manuell" ? <span className="gq-pill is-rechecked" title="Die Prüffragen wurden später nachgeholt – dabei wurde die Entscheidung strenger. Der Grund steht unten bei „Nächster Schritt“.">nachgeprüft · vorher „{decisionLabel[data.recheckFrom] ?? data.recheckFrom}“</span> : null}{data.callback && <span className="gq-pill cq-callback" title="Die Software hat erkannt, dass es ein Rückruf ist – der Firmenname muss dann nicht noch einmal genannt werden">Rückruf</span>}</p>
           </div>
         </div>
-        {/* v448 (Wunsch vom 07.12.: „Die Felder der Einarbeitung und die Aufnahme zusammen – sonst muss der Agent immer runterscrollen“):
-            rechts oben ein Kasten mit Aufnahme und Entscheidung – anhören, Vorschlag der KI sehen und entscheiden, ohne zu scrollen.
-            Seit v449 stehen Lead und Opt-in bei den Angaben links, die Werkzeuge oben neben „Gespräch löschen“. */}
-        <div className="gq-call-side">
+      {(data.summary || data.nextStep || data.error || data.redFlags.length > 0 || reasons.length > 0) && <div className="gq-call-notes">
+        {data.summary && <p className="gq-call-summary">{data.summary}</p>}
+        {data.nextStep && <p className="gq-call-next">Nächster Schritt: {data.nextStep}</p>}
+        {reasons.length > 0 && <div className="gq-why"><b>Woran es liegt</b><ul>{reasons.map((reason) => <li key={reason.key} className={`is-${reason.answer}`}><span className="gq-why-answer">{reason.answer === "nein" ? "Nein" : "Unklar"}</span><span className="gq-why-text">{reason.label}</span><AtChip at={marks[questionMark(reason.key)]} label={reason.label} onJump={canPlay ? jump : null} /></li>)}</ul></div>}
+        {data.error && <p className="gq-call-error">{data.error}</p>}
+        {data.redFlags.length > 0 && <p className="gq-call-flags">{data.redFlags.map((flag) => <span key={flag} className="gq-flag">⚠ {flag}</span>)}</p>}
+      </div>}
+        {/* v448 (Wunsch vom 07.12.: „Die Felder der Einarbeitung und die Aufnahme zusammen – sonst muss der Agent immer runterscrollen“) und
+            v450 (Wunsch vom 07.12.: „Das Menü rechts ist zu sehr gedrückt mit der Aufnahme – design das Interface um, damit alles breit ist und man
+            direkt das Gespräch bearbeiten kann“): oben Ergebnis und Zusammenfassung nebeneinander, darunter über die ganze Breite ein Kasten mit
+            Aufnahme und Entscheidung, danach die Angaben. Lead und Opt-in stehen seit v449 bei den Angaben, die Werkzeuge oben neben „Gespräch löschen“. */}
+        <div className="gq-call-side gq-call-work">
           <div className="gq-player">
             <b>Aufnahme anhören</b>
             {data.recordingUrl ? <>
@@ -694,13 +702,6 @@ function CallDetail({ callId, onBack, onOpenCall }: { callId: number; onBack: ()
         {data.leadPublicId ? <div className="gq-lead-fact"><dt>Lead</dt><dd className="gq-lead-line"><span className="gq-lead-id">{data.leadPublicId}</span>{data.leadStatus ? <span className="gq-chip">{data.leadStatus}</span> : null}{leadsAllowed && <button type="button" className="gq-link" title={`Lead ${data.leadPublicId} auf der Lead-Seite öffnen`} onClick={() => openInApp(leadUrl(data.leadPublicId!))}>Lead öffnen</button>}</dd></div> : null}
         {dialer?.result ? <div><dt>Ergebnis im Dialer</dt><dd>{dialer.result}</dd></div> : null}
       </dl>
-      {(data.summary || data.nextStep || data.error || data.redFlags.length > 0 || reasons.length > 0) && <div className="gq-call-notes">
-        {data.summary && <p className="gq-call-summary">{data.summary}</p>}
-        {data.nextStep && <p className="gq-call-next">Nächster Schritt: {data.nextStep}</p>}
-        {reasons.length > 0 && <div className="gq-why"><b>Woran es liegt</b><ul>{reasons.map((reason) => <li key={reason.key} className={`is-${reason.answer}`}><span className="gq-why-answer">{reason.answer === "nein" ? "Nein" : "Unklar"}</span><span className="gq-why-text">{reason.label}</span><AtChip at={marks[questionMark(reason.key)]} label={reason.label} onJump={canPlay ? jump : null} /></li>)}</ul></div>}
-        {data.error && <p className="gq-call-error">{data.error}</p>}
-        {data.redFlags.length > 0 && <p className="gq-call-flags">{data.redFlags.map((flag) => <span key={flag} className="gq-flag">⚠ {flag}</span>)}</p>}
-      </div>}
       </div>
     </section>
     {agentView ? <>{data.reviewNote ? <section className="surface-panel operations-panel gq-panel gq-decide" aria-label="Notiz zur Entscheidung"><div className="gq-panel-head"><div><h2>Notiz zur Entscheidung</h2><p>Das hat die Qualitätskontrolle zu diesem Gespräch notiert.</p></div></div><p className="gq-decide-note">{data.reviewNote}</p></section> : null}{data.status === "bewertet" ? <AgentObjection callId={callId} decision={data.decision} items={aiNotes} onChanged={refresh} /> : null /* v444 */}</> : null}

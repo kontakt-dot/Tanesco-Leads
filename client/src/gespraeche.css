@@ -335,36 +335,42 @@ html:not(.dark) .gq-detail{--gd-ink:#17130f;--gd-soft:#eef0f3;--gd-red:#ab1f15}
 .gq-call-facts .gq-link{font-size:12.5px}
 
 .gq-call-stage{margin-bottom:0;padding:26px 28px 24px}
-/* v448 (Wunsch vom 07.12.): rechts oben ein Kasten mit Aufnahme und Entscheidung – links, was im Gespräch war (Ergebnis, Angaben, Zusammenfassung).
-   Ist das Feld schmal, steht der Kasten direkt unter dem Ergebnis – vor den Angaben. */
+/* v448/v450 (Wünsche vom 07.12.: „Aufnahme und Felder der Einarbeitung zusammen“ – „das Menü rechts ist zu sehr gedrückt, alles breit, direkt das
+   Gespräch bearbeiten“): oben Ergebnis und Zusammenfassung nebeneinander, darunter über die ganze Breite ein Kasten mit Aufnahme und Entscheidung,
+   danach die Angaben. Ist das Feld schmal, steht alles untereinander – der Kasten direkt unter dem Ergebnis. */
 .gq-call-stage{container-type:inline-size}
 .gq-detail{scroll-margin-top:12px} /* beim Öffnen oben im Fenster – mit etwas Luft */
-.gq-call-top{display:grid;grid-template-columns:minmax(0,1fr) minmax(340px,430px);grid-template-areas:"main side" "facts side" "notes side";grid-template-rows:auto auto 1fr;column-gap:30px;align-items:start}
+.gq-call-top{display:grid;grid-template-columns:minmax(300px,2fr) minmax(0,3fr);grid-template-areas:"main notes" "work work" "facts facts";column-gap:34px;row-gap:22px;align-items:start}
 .gq-call-top>.gq-call-main{grid-area:main}
-.gq-call-top>.gq-call-facts{grid-area:facts}
-.gq-call-top>.gq-call-notes{grid-area:notes}
-.gq-call-side{grid-area:side;display:grid;min-width:0;border-radius:16px;border:1px solid var(--gq-line);background:var(--gq-soft)}
-.gq-call-side>.gq-player{gap:6px;padding:13px 16px 12px;border:0;border-radius:0;background:none}
-.gq-call-side .tr-meter{margin-top:4px;padding-top:9px}
-.gq-call-side>.gq-decide{display:grid;gap:9px;min-width:0;padding:12px 16px 16px;border-top:1px solid var(--gq-line)}
+.gq-call-top>.gq-call-notes{grid-area:notes;margin-top:0;max-width:none}
+.gq-call-top>.gq-call-facts{grid-area:facts;margin-top:0}
+.gq-call-work{grid-area:work;display:grid;min-width:0;border-radius:16px;border:1px solid var(--gq-line);background:var(--gq-soft)}
+/* Aufnahme: Knöpfe und Balken in einer Zeile – der Balken über die ganze Breite */
+.gq-call-work>.gq-player{gap:8px;padding:14px 20px 13px;border:0;border-radius:0;background:none}
+.gq-call-work .gq-player-ui{grid-template-columns:auto minmax(0,1fr);column-gap:18px;align-items:center}
+.gq-call-work .gq-player-row{grid-column:1}
+.gq-call-work .gq-scrub{grid-column:2}
+.gq-call-work .gq-scrub-hint,.gq-call-work .gq-player-error{grid-column:1 / -1;min-height:1.4em}
+.gq-call-work .tr-meter{margin-top:2px;padding-top:9px;max-width:640px}
+/* Entscheidung: die Knöpfe in einer Reihe, darunter die Notiz */
+.gq-call-work>.gq-decide{display:grid;gap:10px;min-width:0;padding:14px 20px 18px;border-top:1px solid var(--gq-line)}
 .gq-decide-title{font-size:12.5px;font-weight:600;color:var(--gq-ink)}
-/* kompakt, damit die Knöpfe beim Öffnen zu sehen sind: ohne Symbol, schmaler Rand */
-.gq-call-side .tr-advice{margin:0;padding:8px 11px;gap:6px 10px;border-color:var(--gq-line);border-radius:11px}
-.gq-call-side .tr-advice-icon{display:none}
-.gq-call-side .tr-advice-text{flex-basis:220px;font-size:13px;line-height:1.5}
-.gq-call-side .tr-next{margin-left:auto}
-.gq-call-side .gq-memo{margin:0;padding:8px 12px}
-.gq-call-side .gq-memo p{font-size:13px;line-height:1.45}
-.gq-call-side .gq-decide-row{display:grid;gap:8px}
-.gq-call-side .gq-decide-row .gq-plan{justify-self:start}
-.gq-call-side .gq-decide-row .gq-plan.is-open,.gq-call-side .gq-decide-row .gq-plan.is-set{justify-self:stretch}
-.gq-call-side .gq-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
-.gq-call-side .gq-choice{justify-content:center;min-width:0;height:auto;min-height:38px;padding:6px 10px;line-height:1.25;text-align:center;white-space:normal}
-.gq-call-side .gq-decide-input{max-width:none}
-.gq-call-side .gq-decided-at,.gq-call-side .ka-box{margin:0}
+.gq-call-work .tr-advice{margin:0;padding:9px 12px;gap:6px 12px;border-color:var(--gq-line);border-radius:11px}
+.gq-call-work .tr-advice-icon{width:28px;height:28px}
+.gq-call-work .tr-advice-text{flex-basis:320px;font-size:13.5px;line-height:1.5}
+.gq-call-work .tr-next{margin-left:auto}
+.gq-call-work .gq-memo{margin:0;padding:9px 13px}
+.gq-call-work .gq-decide-input{max-width:760px}
+.gq-call-work .gq-decided-at,.gq-call-work .ka-box{margin:0}
+.gq-call-work .ka-box{max-width:760px}
 @container (max-width:900px){
-  .gq-call-top{grid-template-columns:minmax(0,1fr);grid-template-areas:"main" "side" "facts" "notes";grid-template-rows:none;row-gap:18px}
-  .gq-call-top>.gq-call-facts{margin-top:6px}
+  .gq-call-top{grid-template-columns:minmax(0,1fr);grid-template-areas:"main" "work" "notes" "facts";row-gap:18px}
+  .gq-call-work>.gq-player,.gq-call-work>.gq-decide{padding-inline:16px}
+  .gq-call-work .gq-player-ui{grid-template-columns:minmax(0,1fr)}
+  .gq-call-work .gq-player-row,.gq-call-work .gq-scrub{grid-column:1}
+  .gq-call-work .gq-scrub-hint{min-height:2.8em}
+  .gq-call-work .gq-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .gq-call-work .gq-choice{justify-content:center;min-width:0;height:auto;min-height:38px;padding:6px 10px;line-height:1.25;text-align:center;white-space:normal}
 }
 .gq-call-main{display:flex;align-items:center;gap:22px;min-width:0}
 .gq-call-text{min-width:0}

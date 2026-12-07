@@ -43,8 +43,9 @@ describe("Version 448 – Aufnahme und Entscheidung zusammen", () => {
     const target = autoCall("freigegeben"); expect(target).toBeTruthy();
     const root = await open(`page=Gespräche&callId=${target.id}`, 3000); await until(() => Boolean(root.querySelector(".gq-call-side .gq-decide")));
     const stage = root.querySelector(".gq-call-stage")!; const top = stage.querySelector(":scope > .gq-call-top")!;
-    // im Raster: Ergebnis, Kasten, Angaben, Zusammenfassung – auf schmalen Bildschirmen steht der Kasten so direkt unter dem Ergebnis
-    expect(Array.from(top.children).map((node) => node.className).slice(0, 3)).toEqual(["gq-call-main", "gq-call-side", "gq-call-facts"]);
+    // im Raster (seit v450): Ergebnis, Zusammenfassung, Kasten über die ganze Breite, Angaben
+    const kids = Array.from(top.children).map((node) => node.classList[0]); expect(kids.filter((name) => name !== "gq-call-notes")).toEqual(["gq-call-main", "gq-call-side", "gq-call-facts"]);
+    if (kids.includes("gq-call-notes")) expect(kids.indexOf("gq-call-notes")).toBe(1);
     const side = top.querySelector(":scope > .gq-call-side")!; const player = side.querySelector(":scope > .gq-player")!; const decide = side.querySelector(":scope > .gq-decide")!;
     expect(player.nextElementSibling).toBe(decide); expect(clean(player.querySelector(":scope > b")?.textContent)).toBe("Aufnahme anhören");
     expect(decide.getAttribute("aria-label")).toBe("Entscheidung"); expect(clean(decide.querySelector(":scope > .gq-decide-title")?.textContent)).toBe("Entscheidung");

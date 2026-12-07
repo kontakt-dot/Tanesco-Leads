@@ -18,15 +18,15 @@ describe("v448 – Aufnahme und Entscheidung in einem Kasten", () => {
 
   it("im Feld oben: erst die Aufnahme, darunter die Entscheidung – Einarbeitung, Memo, Knöpfe, KI-Notiz, Notiz zur Entscheidung", () => {
     const order = [
-      at('<section className="gq-stage gq-call-stage" aria-label="Ergebnis des Gesprächs">'), at('<div className="gq-call-side">'), at('<div className="gq-player">'),
+      at('<section className="gq-stage gq-call-stage" aria-label="Ergebnis des Gesprächs">'), at('<div className="gq-call-notes">'), at('<div className="gq-call-side gq-call-work">'), at('<div className="gq-player">'),
       at('{!agentView && <div className="gq-decide" role="group" aria-label="Entscheidung">'), at('<b className="gq-decide-title">Entscheidung</b>'),
       at("{(training || locked) && <div className={`tr-advice ${locked ? \"is-locked\" : \"\"}`}>"), at('{dialer?.note && <div className="gq-memo"'), at('<div className="gq-decide-row">'),
       at("{pending && aiView && <DisagreementBox"), at('<Input className="gq-decide-input"'), at('<p className="gq-decided-at">'), at("<CallAiNotes items={aiNotes} canEdit onChanged={refresh} />"),
-      at('<dl className="gq-call-facts">'), at('<div className="gq-call-notes">'), at('<section className="surface-panel operations-panel gq-panel" aria-label="Prüffragen">'),
+      at('<dl className="gq-call-facts">'), at('<section className="surface-panel operations-panel gq-panel" aria-label="Prüffragen">'), // v450: Zusammenfassung vor dem Kasten, Angaben danach
     ];
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     // das Feld oben endet erst nach der Zusammenfassung – Kasten und Entscheidung stehen darin (seit v449 folgen gleich Prüffragen und Kriterien)
-    const stageEnd = page.indexOf("</section>", at('<div className="gq-call-notes">')); expect(stageEnd).toBeLessThan(at('aria-label="Prüffragen"'));
+    const stageEnd = page.indexOf("</section>", at('<dl className="gq-call-facts">')); expect(stageEnd).toBeLessThan(at('aria-label="Prüffragen"'));
     expect(page.indexOf('className="gq-choices"')).toBeLessThan(stageEnd); expect(page.split('className="gq-choices"').length).toBe(2); // die Knöpfe gibt es nur einmal
   });
 
@@ -34,12 +34,12 @@ describe("v448 – Aufnahme und Entscheidung in einem Kasten", () => {
     expect(page).not.toContain("gq-lead-panel"); expect(page).not.toContain("<h2>Lead zu diesem Gespräch</h2>");
   });
 
-  it("Gestaltung: zwei Spalten, rechts der Kasten – ist das Feld schmal, steht der Kasten direkt unter dem Ergebnis, vor den Angaben", () => {
+  it("Gestaltung (seit v450 breit): Ergebnis und Zusammenfassung nebeneinander, der Kasten über die ganze Breite – schmal alles untereinander", () => {
     const css = read("../client/src/gespraeche.css");
     expect(css).toContain(".gq-call-stage{container-type:inline-size}");
-    expect(css).toContain('grid-template-areas:"main side" "facts side" "notes side"');
-    expect(css).toContain('@container (max-width:900px){\n  .gq-call-top{grid-template-columns:minmax(0,1fr);grid-template-areas:"main" "side" "facts" "notes"');
-    expect(css).toContain(".gq-call-side .gq-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}");
+    expect(css).toContain('grid-template-areas:"main notes" "work work" "facts facts"');
+    expect(css).toContain('@container (max-width:900px){\n  .gq-call-top{grid-template-columns:minmax(0,1fr);grid-template-areas:"main" "work" "notes" "facts"');
+    expect(css).toContain("  .gq-call-work .gq-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}"); // nur schmal zwei je Reihe
     expect(css).not.toContain("@media(max-width:1100px){\n  .gq-call-top");
   });
 
@@ -54,7 +54,7 @@ describe("v448 – Aufnahme und Entscheidung in einem Kasten", () => {
 
   it("die Hilfe sagt, wo man entscheidet", () => {
     for (const question of ["Wo entscheide ich bei einem Gespräch?", "Muss ich zum Freigeben runter scrollen?"]) {
-      const answer = helpAnswer(question); expect(answer, question).toContain("Rechts oben steht ein Kasten mit „Aufnahme anhören“ und direkt darunter „Entscheidung“");
+      const answer = helpAnswer(question); expect(answer, question).toContain("Darunter über die ganze Breite ein Kasten mit „Aufnahme anhören“ und „Entscheidung“"); // seit v450
     }
   });
 });
