@@ -18,6 +18,26 @@ export function OptInBadge({ status, kind, buyerName, missing, compact }: { stat
 }
 
 /**
+ * v455 – Vorschau vor der Freigabe (Wunsch vom 08.12.: „dieselbe Ansicht bei den Opt-ins wie vorher – unten als eigener Kasten“): Solange das Gespräch
+ * keinen Lead hat, gibt es keinen Nachweis. Derselbe Kasten zeigt dann, was beim Freigeben entsteht – für wen, was fehlt, die Stelle aus dem Gespräch.
+ */
+export function OptInPreview({ callId }: { callId: number }) {
+  const preview = trpc.leadops.callOptInPreview.useQuery({ callId }, { retry: false });
+  const data = preview.data && !preview.data.hasLead ? preview.data : null;
+  const result = data ? checkResult({ kind: "sprache", checks: data.checks as OptInChecks, missing: data.missing, hasTranscript: data.hasTranscript, source: { via: "gespraech" } }) : null;
+  return <div className="opt-in-panel opt-in-preview">
+    <div className="opt-in-head"><div><h2 className="opt-in-title">Opt-in-Nachweise</h2><p>Noch kein Nachweis: Er entsteht beim Freigeben aus der Stelle im Gespräch, an der der Kunde einwilligt. Das hier ist die Vorschau.</p></div></div>
+    {preview.isLoading ? <p className="opt-in-empty">Wird geladen …</p> : !data || !result ? <p className="opt-in-empty">Die Vorschau ließ sich nicht laden.</p> : <ul className="opt-in-list"><li className={`opt-in-row ${optInTone(data.status)}`}>
+      <div className="opt-in-row-head"><Mic className="h-4 w-4" aria-hidden="true" /><strong>{OPT_IN_KIND_LABEL.sprache}</strong><OptInBadge status={data.status} compact /><span className="opt-in-number">Vorschau</span><span className="opt-in-when">{stamp(data.givenAt)}</span></div>
+      <p className="opt-in-who">{data.buyerName ? <>für <strong>{data.buyerName}</strong></> : <>für den Fachbetrieb <em>(für die Kampagne ist kein Käufer festgelegt)</em></>}{data.collectedBy ? ` · eingeholt von ${data.collectedBy}` : ""}</p>
+      <p className={`opt-in-check is-${result.state}${result.state === "fehlt" ? " opt-in-missing" : ""}`}>{result.text}{result.by && <span className="opt-in-check-by"> · {result.by}</span>}</p>
+      {data.quote && <blockquote className="opt-in-quote">„{data.quote}“</blockquote>}
+      <p className="opt-in-usages">Wird beim Freigeben als Nachweis angelegt – dann wird die Abschrift noch einmal geprüft.</p>
+    </li></ul>}
+  </div>;
+}
+
+/**
  * Opt-in-Nachweise zum Lead (Callcenter: Gespräche → Anruf): alle Einwilligungsnachweise (Formular, Sprachaufnahme, SMS) mit Status, Fehlendem, Ausschnitt der Aufnahme,
  * Nachweis-PDF, SMS-Bestätigung senden und Widerruf erfassen. Gesendet oder angerufen wird hier nichts automatisch.
  * `compact` (v426, Frage vom 02.12.: „Wo sind jetzt die Opt-in-Infos hin? Davor waren die ja beim Lead dabei“): die Karte auf der Lead-Seite –

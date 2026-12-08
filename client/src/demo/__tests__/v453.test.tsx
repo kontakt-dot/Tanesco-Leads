@@ -77,7 +77,8 @@ describe("Version 453 – Testlead an Aroundhome", () => {
     expect(clean(result.querySelector(".ig-ah-ids")?.textContent)).toMatch(/^Sub-ID: TEST-[A-Z0-9]{6} · Nummer bei Aroundhome: [0-9a-f]{32}$/);
     expect(byText(result, "button", "Text für Aroundhome kopieren")).toBeTruthy();
     const sent = JSON.parse(result.querySelector("details pre")!.textContent!);
-    expect(sent.inquiry).toMatchObject({ partner_id: 98765, product: { id: 30 }, note: AROUNDHOME_TEST_NOTE, contact: { first_name: "Erika", last_name: "Beispiel", email: "test@aroundhome.de", mobile: "+491712345678", zip_code: "10115" } });
+    expect(String(sent.inquiry.note).startsWith(`${AROUNDHOME_TEST_NOTE}\nQuelle: Meta\nTelefonische Vorqualifizierung: Ja\nTimestamp des Calls: `)).toBe(true); // seit v455
+    expect(sent.inquiry).toMatchObject({ partner_id: 98765, product: { id: 30 }, tracking: { origin_url: "https://hauskompass.org/" }, contact: { first_name: "Erika", last_name: "Beispiel", email: "test@aroundhome.de", mobile: "+491712345678", zip_code: "10115" } });
     expect(sent.inquiry.tracking.subid).toMatch(/^TEST-[A-Z0-9]{6}$/);
     expect(agree.checked).toBe(false); // nach dem Senden wieder aus – kein zweiter Testlead aus Versehen
     expect(send().disabled).toBe(true);

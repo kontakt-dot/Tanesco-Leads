@@ -292,6 +292,23 @@ export async function optInFromCallRecord(db: Db, tenantId: number, callRecordId
   return { id, number, status, created: true };
 }
 
+/**
+ * v455 – Vorschau vor der Freigabe (Wunsch vom 08.12.: „dieselbe Ansicht bei den Opt-ins wie vorher – unten als eigener Kasten“): was beim Freigeben als
+ * Nachweis aus diesem Gespräch entstünde – für den Käufer der Kampagne, mit der Regelprüfung der Abschrift und der Stelle aus dem Gespräch.
+ * Gespeichert wird nichts; den Nachweis legt wie bisher die Freigabe an (dann prüft die KI die Abschrift noch einmal).
+ */
+export async function callOptInPreview(db: Db, tenantId: number, callRecordId: number) {
+  const call = (await db.select().from(callRecords).where(and(eq(callRecords.id, callRecordId), eq(callRecords.tenantId, tenantId))).limit(1))[0];
+  if (!call) throw new Error("Gespräch wurde nicht gefunden.");
+  if (call.leadId) return { hasLead: true as const };
+  const transcript = (call.transcript ?? "").trim(); const settings = await optInSettingsFor(db, tenantId);
+  const buyer = await campaignBuyerFor(db, tenantId, call.campaign);
+  const raw = call.rawContactId ? (await db.select({ firstName: rawContacts.firstName, lastName: rawContacts.lastName }).from(rawContacts).where(eq(rawContacts.id, call.rawContactId)).limit(1))[0] : undefined;
+  const customerName = raw ? [raw.firstName, raw.lastName].filter(Boolean).join(" ").trim() || null : null;
+  const checks = transcript ? checkConsentText(transcript, { buyerName: buyer?.buyerName ?? null, companyName: settings.companyName, customerName, category: await categoryName(db, call.leadCategoryId) }) : { ...EMPTY_CHECKS };
+  return { hasLead: false as const, status: statusFromChecks(checks), checks, missing: missingOf(checks), quote: transcript ? consentQuote(transcript) : null, hasTranscript: Boolean(transcript), buyerName: buyer?.buyerName ?? null, givenAt: call.startedAt ?? call.createdAt, collectedBy: call.agentName ?? null };
+}
+
 /* ---------------------------------------------------------------- SMS-Bestätigung */
 export async function sendOptInSms(db: Db, tenantId: number, userId: number | null, input: { publicId?: string | null; leadId?: number | null; buyerUserId?: number | null; buyerName: string; appUrl: string; auto?: boolean }) {
   const lead = await leadFor(db, tenantId, { publicId: input.publicId, leadId: input.leadId }); const settings = await optInSettingsFor(db, tenantId);

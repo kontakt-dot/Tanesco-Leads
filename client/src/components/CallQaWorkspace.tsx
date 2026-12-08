@@ -5,7 +5,7 @@ import CallRecheckNotice from "@/components/CallRecheckNotice";
 import DialerIntake from "@/components/DialerIntake";
 import { Badge } from "@/components/ui/badge";
 import { DATA_ORIGIN_QUESTION, SCOPE_LABEL } from "../../../shared/call-qualification";
-import OptInPanel, { OptInBadge } from "@/components/OptInPanel";
+import OptInPanel, { OptInBadge, OptInPreview } from "@/components/OptInPanel";
 import type { OptInKind, OptInStatus } from "../../../shared/opt-in";
 import { dialerGuideText } from "../../../shared/dialer-guide";
 import { CALL_CATEGORY_SOURCE_LABEL, CONTACT_MAPPING, CONTACT_MAPPING_LABELS, type CallCategorySource } from "../../../shared/dialer-contact";
@@ -16,7 +16,7 @@ import { Input } from "@/components/ui/input";
 import { trpc } from "@/lib/trpc";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../server/routers";
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, useRef } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, useRef, type ReactNode } from "react";
 import { AlarmClock, BookOpenText, Cable, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, FileCheck2, FileText, FlaskConical, Gauge, Headphones, Inbox, Info, LayoutTemplate, ListOrdered, MessageSquareWarning, PhoneIncoming, Play, Plus, RefreshCw, Search, Send, Settings2, ShieldCheck, Sparkles, StickyNote, TextSearch, TriangleAlert, Upload, Users, X } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
@@ -739,15 +739,16 @@ function CallDetail({ callId, onBack, onOpenCall }: { callId: number; onBack: ()
     </div>
     {/* Seit v377 unter Prüffragen und Kriterien in dieser Reihenfolge: Opt-in-Nachweise → was der Dialer gemeldet hat → Transkript (das Längste steht am Ende) */}
     {data.leadPublicId && !quality && <section id="gq-optins" className="surface-panel operations-panel gq-panel"><OptInPanel publicId={data.leadPublicId} onChanged={refresh} /></section>}
-    {dialer && (dialerFacts.length > 0 || dialer.fields.length > 0 || (dialer.note && agentView)) && <section className="surface-panel operations-panel gq-panel gq-dialer" aria-label="Vom Dialer gemeldet">
-      <div className="gq-panel-head"><div><h2>Vom Dialer gemeldet</h2><p>Diese Angaben hat der Dialer mit dem Gespräch geschickt. {data.leadPublicId ? "Sie stehen im Lead; vorhandene Angaben wurden nicht überschrieben." : "Bei einer Freigabe wird daraus der Lead."}</p></div></div>
+    {/* v455: noch kein Lead (vor der Freigabe) – derselbe Kasten als Vorschau: für wen, was fehlt, die Stelle aus dem Gespräch */}
+    {!data.leadPublicId && !quality && data.status !== "ohne_einwilligung" && data.decision !== "zurueckgewiesen" && <section id="gq-optins" className="surface-panel operations-panel gq-panel"><OptInPreview callId={data.id} /></section>}
+    {/* v455 (Wunsch 08.12.): „Transkript“ und „Vom Dialer gemeldet“ als Klappfenster – standardmäßig zu; das Transkript steht über „Vom Dialer gemeldet“ */}
+    <FoldSection key={`t-${data.id}`} label="Transkript" className="is-wide" hint={segments.length > 0 ? (canPlay ? "Ein Klick auf eine Zeile spielt die Aufnahme ab dieser Stelle. Die Zeile, die gerade läuft, ist hervorgehoben." : "Links steht, wann im Gespräch der Satz fällt.") : null}>
+      {segments.length > 0 ? <TimedTranscript segments={segments} onJump={canPlay ? jump : null} subscribe={subscribeTime} /> : <Transcript text={data.transcript ?? null} fallback={data.status === "ohne_einwilligung" ? "Ohne dokumentierte Einwilligung wird das Gespräch nicht transkribiert." : "Noch kein Transkript."} />}
+    </FoldSection>
+    {dialer && (dialerFacts.length > 0 || dialer.fields.length > 0 || (dialer.note && agentView)) && <FoldSection key={`d-${data.id}`} label="Vom Dialer gemeldet" className="gq-dialer" hint={`Diese Angaben hat der Dialer mit dem Gespräch geschickt. ${data.leadPublicId ? "Sie stehen im Lead; vorhandene Angaben wurden nicht überschrieben." : "Bei einer Freigabe wird daraus der Lead."}`}>
       {(dialerFacts.length > 0 || dialer.fields.length > 0) && <dl className="gq-dialer-facts">{dialerFacts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}{dialer.fields.map((field) => <div key={field.label} className="is-extra"><dt>{field.label}</dt><dd>{field.value}</dd></div>)}</dl>}
       {dialer.note && agentView && <p className="gq-dialer-note"><b>Memo des Agenten</b>{dialer.note}</p>}
-    </section>}
-    <section className="surface-panel operations-panel gq-panel is-wide" aria-label="Transkript">
-      <div className="gq-panel-head"><div><h2>Transkript</h2>{segments.length > 0 && <p>{canPlay ? "Ein Klick auf eine Zeile spielt die Aufnahme ab dieser Stelle. Die Zeile, die gerade läuft, ist hervorgehoben." : "Links steht, wann im Gespräch der Satz fällt."}</p>}</div></div>
-      {segments.length > 0 ? <TimedTranscript segments={segments} onJump={canPlay ? jump : null} subscribe={subscribeTime} /> : <Transcript text={data.transcript ?? null} fallback={data.status === "ohne_einwilligung" ? "Ohne dokumentierte Einwilligung wird das Gespräch nicht transkribiert." : "Noch kein Transkript."} />}
-    </section>
+    </FoldSection>}
     {listen.party !== null && <MilestoneParty value={listen.party} onClose={listen.closeParty} />}
   </div>;
 }
@@ -758,9 +759,17 @@ function CallDetail({ callId, onBack, onOpenCall }: { callId: number; onBack: ()
  * und Kriterien springt. Ohne Lead gibt es noch keinen: angelegt wird er mit der Freigabe (aus der Einwilligungsstelle des Gesprächs).
  */
 const OPT_IN_RANK: Record<string, number> = { gueltig: 0, offen: 1, unvollstaendig: 2, abgelehnt: 3, widerrufen: 4 };
+/** v455 (Wunsch 08.12.): Klappfenster im Gespräch – standardmäßig zu. Der Inhalt bleibt im Dokument und ist nur ausgeblendet (die Aufnahme läuft weiter, Zeilen bleiben anklickbar). */
+function FoldSection({ label, className = "", hint, children }: { label: string; className?: string; hint?: string | null; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return <section className={`surface-panel operations-panel gq-panel gq-fold ${open ? "is-open" : ""} ${className}`} aria-label={label}>
+    <div className="gq-panel-head"><div><h2><button type="button" className="gq-fold-toggle" aria-expanded={open} onClick={() => setOpen(!open)}><ChevronRight aria-hidden="true" />{label}</button></h2>{hint ? <p hidden={!open}>{hint}</p> : null}</div><button type="button" className="gq-fold-more" tabIndex={-1} aria-hidden="true" onClick={() => setOpen(!open)}>{open ? "Zuklappen" : "Aufklappen"}</button></div>
+    <div className="gq-fold-body" hidden={!open}>{children}</div>
+  </section>;
+}
 function CallOptInFact({ callId, publicId, decision, status }: { callId: number; publicId: string | null; decision: string; status: string }) {
   const list = trpc.leadops.listOptIns.useQuery({ publicId: publicId ?? "" }, { retry: false, enabled: Boolean(publicId) });
-  if (!publicId) return <span className="gq-optin-none">{status === "ohne_einwilligung" ? "keiner – ohne Einwilligung" : decision === "zurueckgewiesen" ? "keiner – zurückgewiesen" : "wird mit der Freigabe angelegt"}</span>;
+  if (!publicId) return <span className="gq-optin-none">{status === "ohne_einwilligung" ? "keiner – ohne Einwilligung" : decision === "zurueckgewiesen" ? "keiner – zurückgewiesen" : "wird mit der Freigabe angelegt"}{status !== "ohne_einwilligung" && decision !== "zurueckgewiesen" ? <button type="button" className="gq-link" onClick={() => document.getElementById("gq-optins")?.scrollIntoView({ behavior: "smooth", block: "start" })}>Vorschau ansehen</button> : null}</span>;
   if (list.isLoading) return <span className="gq-optin-none">wird geladen …</span>;
   const rows = list.data ?? []; const forBuyer = rows.filter((row) => row.grantedTo === "kaeufer"); const pool = forBuyer.length ? forBuyer : rows;
   const best = [...pool].sort((a, b) => Number(b.callRecordId === callId) - Number(a.callRecordId === callId) || (OPT_IN_RANK[a.status] ?? 9) - (OPT_IN_RANK[b.status] ?? 9))[0];

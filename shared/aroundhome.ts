@@ -19,6 +19,7 @@
  */
 import { categoryProducts } from "./dialer-contact";
 import { internationalPhone } from "./phone";
+import { aroundhomeAnswers } from "./aroundhome-questions";
 
 export const AROUNDHOME = {
   inquiriesUrl: "https://coop-partners.aroundhome.de/api/v2/inquiries",
@@ -35,9 +36,16 @@ export const AROUNDHOME_PRODUCTS: ReadonlyArray<{ id: number; name: string }> = 
 export const aroundhomeProductName = (id: unknown): string => AROUNDHOME_PRODUCTS.find((item) => item.id === Number(id))?.name ?? `Produkt ${String(id)}`;
 
 /** Inhalt des Feldes „Body“ für die Aroundhome-Vorlage: Die Felder baut die Software selbst; hier stehen Projekt-ID, Produkt (leer = aus der Kategorie) und Sub-ID. */
-export const AROUNDHOME_TEMPLATE = JSON.stringify({ vorlage: "aroundhome", partner_id: "", product_id: "", subid: "{{lead_id}}" }, null, 2);
+/**
+ * v455 – was Aroundhome zusätzlich verlangt (weitergeleitete Mail von Aroundhome, Nutzer am 08.12.2026): die Ursprungs-URL, über die der Kunde angefragt hat
+ * („die URL ist https://hauskompass.org/“ – nicht unsere Firmenseite), und im Notizfeld „Quelle“ (z. B. Meta), „Telefonische Vorqualifizierung: ja/nein“ und
+ * bei Vorqualifizierung das Datum (TT.MM.JJJJ) – „das Datum, wann wir ausliefern“. Vorbelegt; im Endpoint änderbar. Fehlen die Angaben in einer älteren
+ * Vorlage, gelten diese Werte.
+ */
+export const AROUNDHOME_DEFAULTS = { originUrl: "https://hauskompass.org/", source: "Meta", prequalified: true } as const;
+export const AROUNDHOME_TEMPLATE = JSON.stringify({ vorlage: "aroundhome", partner_id: "", product_id: "", subid: "{{lead_id}}", origin_url: AROUNDHOME_DEFAULTS.originUrl, quelle: AROUNDHOME_DEFAULTS.source, vorqualifiziert: "ja" }, null, 2);
 
-export type AroundhomeOptions = { partner_id: string; product_id: string; subid: string; note: string; partner_name: string; origin_url: string; questions: Record<string, unknown> | null; texts: Record<string, unknown> | null };
+export type AroundhomeOptions = { partner_id: string; product_id: string; subid: string; note: string; partner_name: string; origin_url: string; /** v455: Quelle fürs Notizfeld (leer = keine Zeile) */ source: string; /** v455: telefonisch vorqualifiziert */ prequalified: boolean; questions: Record<string, unknown> | null; texts: Record<string, unknown> | null };
 
 /** Ist der Body eine Aroundhome-Vorlage? Dann ihre Angaben (Projekt-ID, Produkt, Sub-ID, Zusätze). */
 export function aroundhomeTemplateOptions(template: string | null | undefined): AroundhomeOptions | null {
@@ -49,13 +57,13 @@ export function aroundhomeTemplateOptions(template: string | null | undefined): 
     if (String(record.vorlage ?? "").trim().toLowerCase() !== "aroundhome") return null;
     const text = (value: unknown) => (value === null || value === undefined ? "" : typeof value === "object" ? "" : String(value).trim());
     const object = (value: unknown) => (value && typeof value === "object" && !Array.isArray(value) && Object.keys(value as object).length ? value as Record<string, unknown> : null);
-    return { partner_id: text(record.partner_id), product_id: text(record.product_id), subid: record.subid === undefined ? "{{lead_id}}" : text(record.subid), note: text(record.note), partner_name: text(record.partner_name), origin_url: text(record.origin_url).slice(0, 1000), questions: object(record.questions), texts: object(record.texts) };
+    return { partner_id: text(record.partner_id), product_id: text(record.product_id), subid: record.subid === undefined ? "{{lead_id}}" : text(record.subid), note: text(record.note), partner_name: text(record.partner_name), origin_url: (record.origin_url === undefined ? AROUNDHOME_DEFAULTS.originUrl : text(record.origin_url)).slice(0, 1000), source: (record.quelle === undefined ? AROUNDHOME_DEFAULTS.source : text(record.quelle)).slice(0, 60), prequalified: record.vorqualifiziert === undefined ? AROUNDHOME_DEFAULTS.prequalified : !/^(nein|no|false|0)$/i.test(text(record.vorqualifiziert)), questions: object(record.questions), texts: object(record.texts) };
   } catch { return null; }
 }
 export const isAroundhomeTemplate = (template: string | null | undefined) => aroundhomeTemplateOptions(template) !== null;
 
 /** Body mit geänderter Projekt-ID bzw. geändertem Produkt – alles andere in der Vorlage bleibt (für die Felder im Endpoint). */
-export function aroundhomeTemplateWith(template: string | null | undefined, change: Partial<Pick<AroundhomeOptions, "partner_id" | "product_id" | "subid">>): string {
+export function aroundhomeTemplateWith(template: string | null | undefined, change: Partial<Pick<AroundhomeOptions, "partner_id" | "product_id" | "subid" | "origin_url">> & { quelle?: string; vorqualifiziert?: "ja" | "nein" }): string {
   let record: Record<string, unknown> = {};
   try { const parsed: unknown = JSON.parse(template ?? ""); if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) record = parsed as Record<string, unknown>; } catch { /* neu anfangen */ }
   return JSON.stringify({ ...JSON.parse(AROUNDHOME_TEMPLATE), ...record, vorlage: "aroundhome", ...change }, null, 2);
@@ -81,7 +89,13 @@ export type AroundhomePayload = { inquiry: Record<string, unknown> };
  * Anfrage für Aroundhome aus den Werten eines Leads (leadTemplateValues). `missing`: was Aroundhome zwingend braucht und fehlt –
  * dann geht der Lead gar nicht erst raus und steht unter „API-Fehler“ (sonst lehnt Aroundhome ihn ab).
  */
-export function aroundhomePayload(values: Values, options: AroundhomeOptions): { payload: AroundhomePayload; product: number | null; missing: string[] } {
+/** Datum fürs Notizfeld: TT.MM.JJJJ nach deutscher Zeit */
+export const aroundhomeDate = (now: Date) => new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/Berlin", day: "2-digit", month: "2-digit", year: "numeric" }).format(now);
+/** Notizfeld (v455): eigener Text der Vorlage (bzw. der Testvermerk), dann Quelle, telefonische Vorqualifizierung und – wenn ja – das Datum der Auslieferung. */
+export function aroundhomeNote(options: Pick<AroundhomeOptions, "note" | "source" | "prequalified">, now: Date): string {
+  return [options.note, options.source ? `Quelle: ${options.source}` : "", `Telefonische Vorqualifizierung: ${options.prequalified ? "Ja" : "Nein"}`, options.prequalified ? `Timestamp des Calls: ${aroundhomeDate(now)}` : ""].filter(Boolean).join("\n").slice(0, 2000);
+}
+export function aroundhomePayload(values: Values, options: AroundhomeOptions, now: Date = new Date()): { payload: AroundhomePayload; product: number | null; missing: string[] } {
   const missing: string[] = [];
   const partnerDigits = options.partner_id.replace(/\D/g, "");
   if (!partnerDigits) missing.push("Projekt-ID (partner_id) in der Vorlage");
@@ -100,15 +114,19 @@ export function aroundhomePayload(values: Values, options: AroundhomeOptions): {
   if (/^(herr|mr)\b/.test(salutation)) contact.gender = true; else if (/^(frau|mrs|ms)\b/.test(salutation)) contact.gender = false;
   contact.country_code = country;
   const subid = (options.subid || "").replace(/\{\{\s*lead_id\s*\}\}/g, text(values.lead_id)).replace(/\{\{\s*lead_number\s*\}\}/g, text(values.lead_number)).trim().slice(0, 100);
+  // v455: Angaben des Leads in den Fragebogen von Aroundhome (Solaranlagen 30, Heizung 586) – was fest in der Vorlage steht, geht vor
+  const answers = aroundhomeAnswers(values, product);
+  const questions = { ...answers.questions, ...(options.questions ?? {}) }; const texts = { ...answers.texts, ...(options.texts ?? {}) };
+  const note = aroundhomeNote(options, now);
   const inquiry: Record<string, unknown> = {
     partner_id: partnerDigits ? Number(partnerDigits) : null,
     ...(options.partner_name ? { partner_name: options.partner_name } : {}),
     product: { id: product },
     contact,
-    ...(options.questions ? { questions: options.questions } : {}),
-    ...(options.texts ? { texts: options.texts } : {}),
+    ...(Object.keys(questions).length ? { questions } : {}),
+    ...(Object.keys(texts).length ? { texts } : {}),
     tracking: { ...(subid ? { subid } : {}), ...(options.origin_url ? { origin_url: options.origin_url } : {}), cross_selling: false, door_to_door: false },
-    ...(options.note ? { note: options.note.slice(0, 2000) } : {}),
+    ...(note ? { note } : {}),
     language_code: language ?? "de",
   };
   return { payload: { inquiry }, product, missing };

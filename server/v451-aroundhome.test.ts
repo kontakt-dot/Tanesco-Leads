@@ -122,12 +122,14 @@ describe("v451: Schnittstelle zu Aroundhome (Inquiry API v2)", () => {
     expect(aroundhomeTemplateOptions(withNote)).toMatchObject({ partner_id: "2", note: "Hinweis" });
   });
   it("baut die Anfrage wie beschrieben – Photovoltaik geht als Solaranlagen (30)", () => {
-    const built = aroundhomePayload(leadTemplateValues(lead(), pv), aroundhomeTemplateOptions(template())!);
+    const built = aroundhomePayload(leadTemplateValues(lead(), pv), aroundhomeTemplateOptions(template())!, new Date("2026-12-08T10:00:00Z"));
     expect(built.missing).toEqual([]);
+    const { questions: _questions, texts: _texts, ...inquiry } = built.payload.inquiry as Record<string, unknown>; built.payload = { inquiry }; // seit v455 gehen Angaben des Leads als Fragen mit (Test v455)
     expect(built.payload).toEqual({ inquiry: {
       partner_id: 98765, product: { id: 30 },
       contact: { first_name: "Jonas", last_name: "Beispiel", email: "jonas.beispiel@example.com", mobile: "+491701234567", zip_code: "65185", address: "Lindenweg 4", city: "Musterstadt", gender: true, country_code: "DE" },
-      tracking: { subid: "API-AB12CD34", cross_selling: false, door_to_door: false },
+      tracking: { subid: "API-AB12CD34", origin_url: "https://hauskompass.org/", cross_selling: false, door_to_door: false }, // seit v455: Ursprungs-URL und Notiz
+      note: "Quelle: Meta\nTelefonische Vorqualifizierung: Ja\nTimestamp des Calls: 08.12.2026",
       language_code: "de",
     } });
   });

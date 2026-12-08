@@ -60,7 +60,8 @@ describe("v453: Testlead geht denselben Weg wie ein echter Lead", () => {
     const sent = await sendToEndpoint(endpoint(aroundhomeTestTemplate(saved, "55555")), values(), { fetchImpl });
     expect(sent.ok).toBe(true); expect(sent.partnerReference).toBe("8e1f0c3a9b7d4e2f8a6c5b4d3e2f1a0b");
     expect(calls).toHaveLength(1); expect(calls[0].url).toBe("https://coop-partners.aroundhome.de/api/v2/inquiries");
-    expect(JSON.parse(calls[0].body)).toEqual({ inquiry: { partner_id: 55555, product: { id: 586 }, contact: { first_name: "Erika", last_name: "Beispiel", email: "test@aroundhome.de", mobile: "+491712345678", zip_code: "10115", address: "Musterweg 4", city: "Berlin", gender: false, country_code: "DE" }, tracking: { subid: "TEST-AB12CD", cross_selling: false, door_to_door: false }, note: AROUNDHOME_TEST_NOTE, language_code: "de" } });
+    const sentBody = JSON.parse(calls[0].body) as { inquiry: { note: string } }; expect(sentBody.inquiry.note).toMatch(/^TESTLEAD – bitte nicht an Fachbetriebe weitergeben \(mit Aroundhome abgesprochen\)\.\nQuelle: Meta\nTelefonische Vorqualifizierung: Ja\nTimestamp des Calls: \d{2}\.\d{2}\.\d{4}$/); // seit v455 mit Quelle und Datum
+    expect({ inquiry: { ...sentBody.inquiry, note: AROUNDHOME_TEST_NOTE } }).toEqual({ inquiry: { partner_id: 55555, product: { id: 586 }, contact: { first_name: "Erika", last_name: "Beispiel", email: "test@aroundhome.de", mobile: "+491712345678", zip_code: "10115", address: "Musterweg 4", city: "Berlin", gender: false, country_code: "DE" }, tracking: { subid: "TEST-AB12CD", origin_url: "https://hauskompass.org/", cross_selling: false, door_to_door: false }, note: AROUNDHOME_TEST_NOTE, language_code: "de", questions: { "b700de9006f9013567cb3ca82a146178": ["e6cf7950b32c013598023ca82a146178"] } /* seit v455: künftige Heizung „Wärmepumpe“ aus der Lead-Kategorie */ } });
   });
   it("fehlt die Projekt-ID, geht nichts raus", async () => {
     let called = 0;

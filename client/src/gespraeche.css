@@ -438,6 +438,15 @@ html.dark .gq-stage .cq-agent button{color:var(--gq-ink)!important}
 .gq-panel-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:8px 20px}
 .gq-panel-head h2{margin:0;font-size:15.5px;line-height:1.3;font-weight:700;letter-spacing:-.01em;color:var(--gl-ink)}
 .gq-panel-head h2 span{font-weight:500;color:var(--gl-dim)}
+/* v455: Klappfenster im Gespräch („Transkript“, „Vom Dialer gemeldet“) – standardmäßig zu */
+.gq-fold-toggle{display:inline-flex;align-items:center;gap:6px;padding:0;border:0;background:none;font:inherit;color:inherit;letter-spacing:inherit;cursor:pointer;text-align:left}
+.gq-fold-toggle svg{width:16px;height:16px;flex:none;color:var(--gl-dim);transition:transform .15s ease}
+.gq-fold.is-open .gq-fold-toggle svg{transform:rotate(90deg)}
+.gq-fold-more{padding:0;border:0;background:none;font-size:12.5px;font-weight:600;color:var(--gl-dim);cursor:pointer}
+.gq-fold-more:hover{color:var(--gl-ink)}
+.gq-fold-toggle:focus-visible{outline:2px solid currentColor;outline-offset:3px;border-radius:4px}
+.gq-fold-body{margin-top:12px}
+@media (prefers-reduced-motion:reduce){.gq-fold-toggle svg{transition:none}}
 .gq-panel-head p{margin:5px 0 0;max-width:86ch;font-size:12.5px;line-height:1.5;color:var(--gl-dim)}
 .gq-panel-head p b{font-weight:600;color:var(--gl-ink)}
 .gq-panel-empty{margin:0;padding:14px;border:1px dashed var(--gl-edge);border-radius:12px;font-size:13px;color:var(--gl-dim)}

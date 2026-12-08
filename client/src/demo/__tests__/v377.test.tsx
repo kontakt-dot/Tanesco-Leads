@@ -196,7 +196,7 @@ describe("Version 377", () => {
     const call = table("callRecords").find((item) => item.payload?.contact && item.leadId) ?? table("callRecords").find((item) => item.payload?.contact)!; expect(call).toBeTruthy();
     const root = await open(`page=Gespräche&callId=${call.id}`, 1800); await until(() => Boolean(root.querySelector(".gq-dialer")));
     const order = Array.from(root.querySelector(".gq-detail")!.children).map((node) => node.getAttribute("aria-label") ?? (node.querySelector(".opt-in-title") ? "Opt-in" : node.className.split(" ")[0]));
-    const at = (label: string) => order.indexOf(label); expect(at("Vom Dialer gemeldet")).toBeGreaterThan(-1); expect(at("Transkript")).toBe(order.length - 1); expect(at("Vom Dialer gemeldet")).toBe(order.length - 2);
+    const at = (label: string) => order.indexOf(label); expect(at("Vom Dialer gemeldet")).toBeGreaterThan(-1); expect(at("Vom Dialer gemeldet")).toBe(order.length - 1); expect(at("Transkript")).toBe(order.length - 2); // seit v455: Transkript über „Vom Dialer gemeldet“, beide als Klappfenster
     if (call.leadId) { expect(at("Opt-in")).toBe(order.length - 3); }
   }, 40_000);
 

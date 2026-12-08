@@ -58,11 +58,11 @@ describe("Version 375", () => {
     const root = await open(`page=Gespräche&callId=${call.id}`, 1500); await until(() => Boolean(root.querySelector(".gq-dialer")));
     const transcript = root.querySelector('section[aria-label="Transkript"]')!; const dialer = root.querySelector(".gq-dialer")!; const decide = root.querySelector(".gq-decide")!;
     expect(transcript).toBeTruthy(); expect(dialer.querySelector("h2")!.textContent).toBe("Vom Dialer gemeldet");
-    expect(follows(decide, dialer)).toBe(true); expect(follows(dialer, transcript)).toBe(true); // Entscheidung → Dialer → Transkript
+    expect(follows(decide, dialer)).toBe(true); expect(follows(transcript, dialer)).toBe(true); // Entscheidung → Transkript → Dialer (seit v455 steht das Transkript über „Vom Dialer gemeldet“)
     expect(follows(root.querySelector('section[aria-label="Prüffragen"]')!, dialer)).toBe(true); expect(follows(root.querySelector('section[aria-label="Kriterien"]')!, dialer)).toBe(true);
     const optIn = root.querySelector(".gq-detail .opt-in-title");
-    if (call.leadId) { expect(optIn).toBeTruthy(); expect(follows(root.querySelector('section[aria-label="Kriterien"]')!, optIn!)).toBe(true); expect(follows(optIn!, dialer)).toBe(true); expect(follows(optIn!, transcript)).toBe(true); } // Opt-in → Dialer → Transkript
-    expect(root.querySelector(".gq-detail")!.lastElementChild).toBe(transcript); // das Transkript steht am Ende der Seite
+    if (call.leadId) { expect(optIn).toBeTruthy(); expect(follows(root.querySelector('section[aria-label="Kriterien"]')!, optIn!)).toBe(true); expect(follows(optIn!, dialer)).toBe(true); expect(follows(optIn!, transcript)).toBe(true); } // Opt-in → Transkript → Dialer
+    expect(root.querySelector(".gq-detail")!.lastElementChild).toBe(dialer); // seit v455 steht „Vom Dialer gemeldet“ am Ende
   }, 30000);
 
   it("Telefonie → Kampagne: Listen-Marker stehen nicht bei den Tags; die Kampagne einer Liste behält sie und nennt die Liste", async () => {

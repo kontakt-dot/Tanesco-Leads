@@ -133,9 +133,26 @@ export function consentQuote(transcript: string | null | undefined, maxLength = 
   const hit = Math.max(0, lower.search(/damit der fachbetrieb|aufzeichn|aufnehm|einverstanden, dass|sind sie damit einverstanden/));
   const boundary = Math.max(lower.lastIndexOf(". ", hit), lower.lastIndexOf("? ", hit), lower.lastIndexOf("! ", hit)); const start = boundary >= 0 ? boundary + 2 : 0; // ab Satzanfang (mit Anrede/Name)
   const tail = lower.slice(start); const lastYes = Math.max(tail.lastIndexOf("einverstanden"), tail.lastIndexOf(" ja"), tail.lastIndexOf("vielen dank"));
-  const end = lastYes > 0 ? Math.min(raw.length, start + lastYes + 40) : Math.min(raw.length, start + maxLength);
+  const rough = lastYes > 0 ? Math.min(raw.length, start + lastYes + 40) : Math.min(raw.length, start + maxLength);
+  // v455: nicht mitten im Wort enden – bis zum Ende des Satzes mit dem letzten Ja; findet sich keins, am letzten ganzen Wort mit „…“
+  let end = rough; let open = false;
+  if (lastYes > 0 && rough < raw.length) {
+    const from = start + lastYes; const stop = sentenceEnd(raw.slice(from, from + 160));
+    if (stop >= 0) end = from + stop + 1;
+    else { const space = raw.lastIndexOf(" ", rough); if (space > from) { end = space; open = true; } }
+  }
   const quote = raw.slice(start, end).trim();
-  return quote.length > maxLength ? `${quote.slice(0, maxLength).trimEnd()} …` : quote || null;
+  if (quote.length > maxLength) return `${quote.slice(0, maxLength).trimEnd()} …`;
+  return quote ? (open ? `${quote} …` : quote) : null;
+}
+/** Position des ersten Satzendes (. ! ?) – Abkürzungen („z. B.“) und Zahlen („am 3. Mai“) zählen nicht. -1, wenn keins da ist. */
+function sentenceEnd(text: string): number {
+  const mark = /[.!?](\s|$)/g; let hit: RegExpExecArray | null;
+  while ((hit = mark.exec(text))) {
+    const at = hit.index; const single = /^(^|[\s.])[a-zäöü]$/i.test(text.slice(Math.max(0, at - 2), at)); const number = text[at] === "." && /\d/.test(text[at - 1] ?? "");
+    if (!single && !number) return at;
+  }
+  return -1;
 }
 
 /* ---------------------------------------------------------------- Aufbewahrung, Status */

@@ -47,7 +47,7 @@ describe("Version 449 – Lead und Opt-in oben, kein Abschnitt „Lead zu diesem
     expect(Array.from(tools.querySelectorAll("button")).map((node) => clean(node.textContent))).toEqual(["Neu bewerten", "Gespräch löschen"]); // ohne Lead kein „Opt-in aus Gespräch“
     // bei den Angaben: Opt-in – noch keiner, kommt mit der Freigabe; kein Lead
     const optIn = root.querySelector(".gq-call-facts .gq-optin-fact")!; expect(clean(optIn.querySelector("dt")?.textContent)).toBe("Opt-in");
-    expect(clean(optIn.querySelector("dd")?.textContent)).toBe("wird mit der Freigabe angelegt"); expect(root.querySelector(".gq-call-facts .gq-lead-fact")).toBeNull();
+    expect(clean(optIn.querySelector("dd")?.textContent)).toBe("wird mit der Freigabe angelegtVorschau ansehen"); // seit v455 mit der Vorschau unten expect(root.querySelector(".gq-call-facts .gq-lead-fact")).toBeNull();
     // was „Freigeben“ macht: beim Drüberfahren am Knopf
     expect(choice(root, "Freigeben").getAttribute("title")).toBe("Freigeben: Der Lead wird „Freigegeben“, und der Opt-in-Nachweis wird aus dem Gespräch angelegt. Weitergeleitet wird nichts – Leads werden gerade nur empfangen.");
     expect(choice(root, "Zurückweisen").getAttribute("title")).toBe("Zurückweisen: Der Lead wird als fehlerhaft markiert.");
