@@ -154,6 +154,50 @@ function heatingAnswers(fields: ReturnType<typeof leadFields>, values: Values, p
   const pump = fields.get("bevorzugte_waermepumpe", "wp_bevorzugte_waermepumpe", "art_waermepumpe"); if (pump) { const value = plain(pump); pick(Q.pump, /beide/.test(value) ? "Beides interessant" : /luft/.test(value) ? "Luftwärmepumpe" : /erd|sole/.test(value) ? "Erdwärmepumpe" : null); }
 }
 
+/**
+ * v458 – welches Feld des Leads zu welcher Frage von Aroundhome gehört (Frage vom 08.12.: „Was ist mit den benutzerdefinierten Feldern?“).
+ * Für die Übersicht im Endpoint: „geht in den Fragebogen“ / „geht nicht mit“. Dieselben Schlüssel, die solarAnswers und heatingAnswers lesen –
+ * der Test v458 vergleicht die Liste mit dem Quelltext, damit sie nicht auseinanderläuft. Frage = ihr Text ohne „[EIGNUNG …]“ davor.
+ */
+export const AROUNDHOME_FIELD_QUESTIONS: Record<number, Array<{ question: string; keys: string[] }>> = {
+  30: [
+    { question: "Wie groß ist Ihre nutzbare Dachfläche?", keys: ["dachflaeche", "pv_dachflaeche", "dachflaeche_m2", "nutzbare_dachflaeche", "sonnige_flaeche"] },
+    { question: "Leistung in kWp", keys: ["anlagenleistung", "pv_anlagenleistung", "kwp", "leistung_kwp"] },
+    { question: "Wo möchten Sie die Photovoltaik installieren? (und der Gebäudetyp)", keys: ["hausart", "pv_hausart", "pv_gebaeudetyp", "gebaeudetyp", "wp_gebaeudetyp", "haustyp"] },
+    { question: "Wie alt ist Ihr Dach?", keys: ["dachalter", "pv_dachalter", "alter_dach", "dach_aelter_als_30_jahre", "pv_dach_aelter_als_30_jahre"] },
+    { question: "Welche Dachform hat Ihr Haus?", keys: ["dachart", "pv_dachart", "dachform"] },
+    { question: "Womit ist ihr Dach gedeckt?", keys: ["dachmaterial", "pv_dachmaterial", "dachdeckung", "dacheindeckung"] },
+    { question: "Haben Sie bereits eine Bestandsanlage?", keys: ["bestandsanlage", "pv_bestandsanlage", "vorhandene_anlage"] },
+    { question: "Handelt es sich bei dem Interessenten um den Eigentümer/Entscheider?", keys: ["entscheider", "pv_entscheider", "ist_eigentuemer", "wp_ist_eigentuemer", "eigentuemer"] },
+    { question: "Sind Sie alleiniger Eigentümer der Immobilie?", keys: ["alleiniger_eigentuemer", "pv_alleiniger_eigentuemer"] },
+    { question: "Bewohnt der Interessent die Immobilie selbst?", keys: ["selbst_bewohnt", "bewohnt_selbst", "eigennutzung", "pv_selbst_bewohnt"] },
+    { question: "Wann soll die Photovoltaik installiert werden?", keys: ["umsetzung", "pv_umsetzung", "umsetzungszeitraum", "installationszeitraum", "pv_installationszeitraum", "zeitpunkt"] },
+    { question: "Welche Finanzierung kommt für Sie in Frage? (Kaufen oder Mieten)", keys: ["erwerb", "pv_erwerb", "kauf_oder_miete", "miete_oder_kauf", "art_des_erwerbs"] },
+    { question: "Wie hoch ist Ihr jährlicher Stromverbrauch?", keys: ["stromverbrauch", "pv_stromverbrauch", "jahresverbrauch", "monatliche_stromkosten", "pv_monatliche_stromkosten", "stromkosten", "abschlag"] },
+    { question: "Möchten Sie Ihre Photovoltaik Anlage durch einen Stromspeicher ergänzen?", keys: ["stromspeicher", "pv_stromspeicher", "speicher"] },
+  ],
+  586: [
+    { question: "Womit möchten Sie in Zukunft heizen?", keys: ["geplantes_heizsystem", "wp_geplantes_heizsystem", "zukuenftige_heizung"] },
+    { question: "Womit heizen Sie aktuell?", keys: ["aktuelles_heizsystem", "wp_aktuelles_heizsystem", "bisherige_heizung", "heizungsart", "ist_neubau", "wp_ist_neubau"] },
+    { question: "Wie groß ist die zu beheizende Fläche?", keys: ["beheizte_flaeche", "wp_beheizte_flaeche", "wohnflaeche"] },
+    { question: "Wie werden die Räume derzeit beheizt?", keys: ["aktuelle_waermeverteilung", "wp_aktuelle_waermeverteilung", "waermeverteilung"] },
+    { question: "Wie wird aktuell bei Ihnen Warmwasser erzeugt?", keys: ["warmwasser_system", "wp_warmwasser_system", "warmwasser"] },
+    { question: "Wann wären Sie bereit die neue Heizung einbauen zu lassen?", keys: ["installationszeitraum", "wp_installationszeitraum", "umsetzung", "umsetzungszeitraum", "zeitpunkt"] },
+    { question: "Handelt es sich bei dem Interessenten um den Eigentümer/Entscheider?", keys: ["ist_eigentuemer", "wp_ist_eigentuemer", "entscheider", "wp_entscheider", "eigentuemer"] },
+    { question: "Welches Baujahr hat das Gebäude?", keys: ["baujahr", "wp_baujahr", "baujahr_gebaeude", "baujahr_haus"] },
+    { question: "Um welchen Gebäudetyp handelt es sich?", keys: ["gebaeudetyp", "wp_gebaeudetyp", "hausart", "pv_hausart"] },
+    { question: "Für welche Art von Wärmepumpe interessieren Sie sich?", keys: ["bevorzugte_waermepumpe", "wp_bevorzugte_waermepumpe", "art_waermepumpe"] },
+  ],
+};
+/** Hat das Produkt bei Aroundhome einen Fragebogen? (Solaranlagen und Heizung) */
+export const aroundhomeHasQuestionnaire = (product: number | null | undefined): boolean => Boolean(product && AROUNDHOME_FIELD_QUESTIONS[product]);
+/** Zu welcher Frage von Aroundhome ein Feld des Leads gehört – null, wenn Aroundhome dazu keine Frage hat (das Feld geht dann nicht mit). Schreibweise des Schlüssels egal („Dach-Art“, „pv_dachart“). */
+export function aroundhomeFieldQuestion(product: number | null | undefined, fieldKey: string): string | null {
+  const list = product ? AROUNDHOME_FIELD_QUESTIONS[product] : undefined; if (!list) return null;
+  const key = norm(fieldKey); if (!key) return null;
+  return list.find((item) => item.keys.some((name) => norm(name) === key))?.question ?? null;
+}
+
 /** Antworten auf den Fragebogen des Produkts aus den Angaben des Leads (leadTemplateValues). Ohne passenden Fragebogen oder ohne Angaben: leer. */
 export function aroundhomeAnswers(values: Values, product: number | null): AroundhomeAnswers {
   const out: AroundhomeAnswers = { questions: {}, texts: {}, picked: [] };

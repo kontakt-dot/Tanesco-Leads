@@ -8,7 +8,7 @@ import { decryptIntegrationSecret } from "./integration-secrets";
 import type { Db } from "./lead-pipeline";
 import { ensureMemberSettings, requireMembership } from "./member-admin";
 import { verifyPassword } from "./_core/auth";
-import { SAVED_SECRET, isPlainCredential, keepSavedHeaders, presentHeaders } from "../shared/credentials";
+import { SAVED_SECRET, headerSecretValue, isPlainCredential, keepSavedHeaders, presentHeaders } from "../shared/credentials";
 import { isTestAddress, isWattfoxTemplate, wattfoxTestLeads } from "../shared/wattfox";
 import { AROUNDHOME_TEST_EMAIL, aroundhomeAccessCheckBody, aroundhomeAccessResult, aroundhomeProduct, aroundhomeSentAnswers, aroundhomeTemplateOptions, aroundhomeTestFields, aroundhomeTestMessage, aroundhomeTestMissing, aroundhomeTestResult, aroundhomeTestTemplate, type AroundhomeTestContact } from "../shared/aroundhome";
 import { gluedAddressError, hasGluedAddress } from "../shared/endpoint-url";
@@ -52,6 +52,26 @@ async function actorPasswordHashes(db: Db, actorUserIds: number[] | undefined) {
 }
 
 /**
+ * v458 – auch in einer Kopfzeile darf nie das eigene Passwort für diese Software stehen. Das Feld „Schlüssel“ der Aroundhome-Vorlage (= Kopfzeile
+ * „Authorization“) war bis v457 ein Passwortfeld, in das der Browser sein gespeichertes Passwort einsetzen konnte – es wäre bei jedem Lead an den Partner
+ * gegangen. Geprüft wird der Wert ohne „Bearer “ davor. Der Name fürs Fenster: bei der Aroundhome-Vorlage „Schlüssel“, sonst „Kopfzeile <Name>“.
+ */
+function headerSecrets(headers: Array<{ name: string; value: string }>, bodyTemplate: string | null | undefined) {
+  const aroundhome = Boolean(aroundhomeTemplateOptions(bodyTemplate));
+  return headers.filter((pair) => pair.name && pair.value && pair.value !== SAVED_SECRET).map((pair) => ({ name: aroundhome && /^authorization$/i.test(pair.name.trim()) ? "Schlüssel" : `Kopfzeile ${pair.name.trim()}`, value: headerSecretValue(pair.value) })).filter((pair) => pair.value);
+}
+/** Kopfzeilen für den Browser: Schlüssel verdeckt (v451) – steht das eigene Passwort drin, immer verdeckt und mit `ownPassword` markiert (v458). */
+async function presentEndpointHeaders(headers: Array<{ name: string; value: string }>, ownHashes: string[]) {
+  const shown = presentHeaders(headers);
+  if (!ownHashes.length) return shown;
+  return Promise.all(headers.map(async (pair, index) => {
+    const secret = pair.name && pair.value ? headerSecretValue(pair.value) : "";
+    if (secret) for (const hash of ownHashes) if (await verifyPassword(secret, hash)) return { name: pair.name, value: SAVED_SECRET, ownPassword: true as const };
+    return shown[index];
+  }));
+}
+
+/**
  * Zugangsdaten für den Browser: Benutzername lesbar, Geheimnisse als SAVED_SECRET. Steht das eigene Passwort für diese Software drin
  * (vom Browser eingesetzt), bleibt auch der Benutzername verdeckt und die Zeile bekommt `ownPassword` – der Editor sagt, was zu tun ist.
  */
@@ -67,7 +87,7 @@ async function presentCredentials(credentials: Array<{ name: string; value: stri
 async function presentEndpoint(endpoint: DeliveryEndpoint, ownHashes: string[] = []) {
   const decrypted = decryptAuth(endpoint.authConfigEncrypted);
   const auth = decrypted ? { ...decrypted, credentials: await presentCredentials(decrypted.credentials, ownHashes) } : null;
-  return { id: endpoint.id, categoryId: endpoint.categoryId, enabled: endpoint.enabled, method: endpoint.method, url: endpoint.url, sourceFilterMode: endpoint.sourceFilterMode, sourceSupplierIds: Array.isArray(endpoint.sourceSupplierIds) ? (endpoint.sourceSupplierIds as number[]) : [], fieldFilters: Array.isArray(endpoint.fieldFilters) ? (endpoint.fieldFilters as FieldFilter[]) : [], headers: presentHeaders(decryptHeaders(endpoint.headersEncrypted)) /* v451: Schlüssel verdeckt */, authEnabled: endpoint.authEnabled, auth, bodyTemplate: endpoint.bodyTemplate ?? "", omitAutoFields: endpoint.omitAutoFields, rotate: endpoint.rotate, valueMappings: Array.isArray(endpoint.valueMappings) ? (endpoint.valueMappings as ValueMapping[]) : [], sentCount: endpoint.sentCount, position: endpoint.position };
+  return { id: endpoint.id, categoryId: endpoint.categoryId, enabled: endpoint.enabled, method: endpoint.method, url: endpoint.url, sourceFilterMode: endpoint.sourceFilterMode, sourceSupplierIds: Array.isArray(endpoint.sourceSupplierIds) ? (endpoint.sourceSupplierIds as number[]) : [], fieldFilters: Array.isArray(endpoint.fieldFilters) ? (endpoint.fieldFilters as FieldFilter[]) : [], headers: await presentEndpointHeaders(decryptHeaders(endpoint.headersEncrypted), ownHashes) /* v451: Schlüssel verdeckt; v458: eigenes Passwort markiert */, authEnabled: endpoint.authEnabled, auth, bodyTemplate: endpoint.bodyTemplate ?? "", omitAutoFields: endpoint.omitAutoFields, rotate: endpoint.rotate, valueMappings: Array.isArray(endpoint.valueMappings) ? (endpoint.valueMappings as ValueMapping[]) : [], sentCount: endpoint.sentCount, position: endpoint.position };
 }
 
 export async function getMemberIntegration(db: Db, tenantId: number, membershipId: number, options: { /** wer schaut – sein Passwort in Zugangsdaten wird erkannt */ actorUserIds?: number[] } = {}) {
@@ -83,9 +103,9 @@ export async function getMemberIntegration(db: Db, tenantId: number, membershipI
     db.select({ id: reclamationReasons.id, name: reclamationReasons.name, active: reclamationReasons.active, forwardToNextStop: reclamationReasons.forwardToNextStop }).from(reclamationReasons).where(eq(reclamationReasons.tenantId, tenantId)).orderBy(asc(reclamationReasons.sortOrder)),
   ]);
   const categoryIds = new Set(categories.map((category) => category.id));
-  const ownHashes = endpoints.some((endpoint) => endpoint.authConfigEncrypted) ? await actorPasswordHashes(db, options.actorUserIds) : [];
+  const ownHashes = endpoints.some((endpoint) => endpoint.authConfigEncrypted || endpoint.headersEncrypted) ? await actorPasswordHashes(db, options.actorUserIds) : [];
   return {
-    endpoints: await Promise.all(endpoints.map(async (endpoint) => presentEndpoint(endpoint, endpoint.authConfigEncrypted ? ownHashes : []))),
+    endpoints: await Promise.all(endpoints.map(async (endpoint) => presentEndpoint(endpoint, endpoint.authConfigEncrypted || endpoint.headersEncrypted ? ownHashes : []))),
     responseMappingEnabled: settings.responseMappingEnabled,
     rules: rules.map((rule) => ({ id: rule.id, source: rule.source, field: rule.field ?? "", op: rule.op, value: rule.value, label: rule.label ?? "", reasonId: rule.reasonId, active: rule.active })),
     returnWebhooks: hooks.map((hook) => ({ id: hook.id, categoryId: hook.categoryId, enabled: hook.enabled, method: hook.method, url: hook.url ?? "", headers: decryptHeaders(hook.headersEncrypted), bodyTemplate: hook.bodyTemplate ?? "", omitAutoFields: hook.omitAutoFields })),
@@ -113,6 +133,7 @@ export async function saveDeliveryEndpoint(db: Db, tenantId: number, membershipI
   if (auth && existing) { const previous = decryptAuth(existing.authConfigEncrypted); auth = { ...auth, credentials: auth.credentials.map((pair) => ({ name: pair.name, value: pair.value === SECRET_MASK ? previous?.credentials.find((item) => item.name === pair.name)?.value ?? "" : pair.value })) }; }
   if (auth) await assertNoOwnPassword(db, options.actorUserIds, auth.credentials);
   const headers = keepSavedHeaders(input.headers, existing ? decryptHeaders(existing.headersEncrypted) : []); // v451: verdeckte Schlüssel bleiben
+  await assertNoOwnPassword(db, options.actorUserIds, headerSecrets(headers, input.bodyTemplate)); // v458: auch nicht als Schlüssel in einer Kopfzeile
   const values = { tenantId, membershipId, categoryId: input.categoryId, enabled: input.enabled, method: input.method, url: input.url.trim(), sourceFilterMode: input.sourceFilterMode, sourceSupplierIds: input.sourceSupplierIds, fieldFilters: input.fieldFilters.filter((filter) => filter.field && filter.value !== undefined), headersEncrypted: headers.length ? encryptJson(headers) : null, authEnabled: input.authEnabled, authConfigEncrypted: auth ? encryptJson(auth) : null, bodyTemplate: input.bodyTemplate, omitAutoFields: input.omitAutoFields, rotate: input.rotate, valueMappings: input.valueMappings.filter((mapping) => mapping.field && mapping.ourValue) };
   if (existing) { await db.update(deliveryEndpoints).set(values).where(eq(deliveryEndpoints.id, existing.id)); forgetEndpointToken(existing.id); return { id: existing.id }; } // geänderte Zugangsdaten: neu anmelden
   const siblings = await db.select({ position: deliveryEndpoints.position }).from(deliveryEndpoints).where(and(eq(deliveryEndpoints.membershipId, membershipId), eq(deliveryEndpoints.categoryId, input.categoryId)));
@@ -141,6 +162,7 @@ export async function testDeliveryEndpoint(db: Db, tenantId: number, membershipI
   const endpoint = (await db.select().from(deliveryEndpoints).where(and(eq(deliveryEndpoints.id, id), eq(deliveryEndpoints.tenantId, tenantId), eq(deliveryEndpoints.membershipId, membershipId))).limit(1))[0];
   if (!endpoint) throw new Error("Endpoint wurde nicht gefunden.");
   if (endpoint.authEnabled) await assertNoOwnPassword(db, actorUserIds, decryptAuth(endpoint.authConfigEncrypted)?.credentials ?? [], "senden");
+  await assertNoOwnPassword(db, actorUserIds, headerSecrets(decryptHeaders(endpoint.headersEncrypted), endpoint.bodyTemplate), "senden"); // v458
   if (isWattfoxTemplate(endpoint.bodyTemplate) && !isTestAddress(endpoint.url)) {
     // Live-System von Wattfox: nur die Anmeldung prüfen – ein erfundener Lead hätte dort nichts zu suchen (die Callagents würden ihn anrufen)
     const login = await checkEndpointLogin(endpoint, { fetchImpl });
@@ -179,12 +201,13 @@ export async function testDeliveryEndpoint(db: Db, tenantId: number, membershipI
  * AROUNDHOME_TEST_NOTE. Derselbe Weg wie ein echter Lead (sendToEndpoint mit der gespeicherten Vorlage); bei uns entsteht kein Lead, es zählt nicht als Zustellung.
  * Optional eine Test-Projekt-ID (falls Aroundhome eine gibt) – sonst die Projekt-ID des Endpoints.
  */
-export async function sendAroundhomeTestLead(db: Db, tenantId: number, membershipId: number, id: number, input: { agreed: boolean; contact: AroundhomeTestContact; testPartnerId?: string | null; /** v457: Beispiel-Angaben für den Fragebogen mitsenden (Solaranlagen, Heizung) */ withAnswers?: boolean }, options: { fetchImpl?: typeof fetch } = {}) {
+export async function sendAroundhomeTestLead(db: Db, tenantId: number, membershipId: number, id: number, input: { agreed: boolean; contact: AroundhomeTestContact; testPartnerId?: string | null; /** v457: Beispiel-Angaben für den Fragebogen mitsenden (Solaranlagen, Heizung) */ withAnswers?: boolean }, options: { fetchImpl?: typeof fetch; /** wer sendet – sein Passwort darf nicht als Schlüssel in einer Kopfzeile stehen (v458) */ actorUserIds?: number[] } = {}) {
   await requireMembership(db, tenantId, membershipId);
   if (input.agreed !== true) throw new Error("Erst mit Aroundhome absprechen und den Haken setzen – Aroundhome hat keine Testumgebung, der Testlead landet dort echt.");
   const endpoint = (await db.select().from(deliveryEndpoints).where(and(eq(deliveryEndpoints.id, id), eq(deliveryEndpoints.tenantId, tenantId), eq(deliveryEndpoints.membershipId, membershipId))).limit(1))[0];
   if (!endpoint) throw new Error("Endpoint wurde nicht gefunden.");
   if (!aroundhomeTemplateOptions(endpoint.bodyTemplate)) throw new Error("Das ist keine Aroundhome-Vorlage – erst „Vorlage Aroundhome“ einsetzen und speichern.");
+  await assertNoOwnPassword(db, options.actorUserIds, headerSecrets(decryptHeaders(endpoint.headersEncrypted), endpoint.bodyTemplate), "senden"); // v458
   const missing = aroundhomeTestMissing(input.contact);
   if (missing.length) throw new Error(`Für den Testlead fehlt: ${missing.join(", ")}.`);
   const category = (await db.select({ name: leadCategories.name, shortcode: leadCategories.shortcode }).from(leadCategories).where(eq(leadCategories.id, endpoint.categoryId)).limit(1))[0];
@@ -232,6 +255,7 @@ export async function sendWattfoxTestLeads(db: Db, tenantId: number, membershipI
   if (!isWattfoxTemplate(endpoint.bodyTemplate)) throw new Error("Das ist keine Wattfox-Vorlage – erst „Vorlage Wattfox“ einsetzen und speichern.");
   if (!isTestAddress(endpoint.url) && !options.allowLive) throw new Error("Die Adresse sieht nach dem Live-System aus. Testleads gehen nur an die Testumgebung von Wattfox.");
   if (endpoint.authEnabled) await assertNoOwnPassword(db, options.actorUserIds, decryptAuth(endpoint.authConfigEncrypted)?.credentials ?? [], "senden");
+  await assertNoOwnPassword(db, options.actorUserIds, headerSecrets(decryptHeaders(endpoint.headersEncrypted), endpoint.bodyTemplate), "senden"); // v458
   const results: Array<{ label: string; ok: boolean; status: number; reference: string | null; response: string; requestBody: string }> = [];
   for (const test of tests) {
     const result = await sendToEndpoint(endpoint, test.values, { fetchImpl: options.fetchImpl });

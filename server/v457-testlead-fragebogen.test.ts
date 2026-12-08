@@ -107,7 +107,7 @@ describe("v457 – Einbau", () => {
     expect(server).toContain("const sampleCount = Object.keys(sample).length ? answers.length : 0;");
     expect(server).toContain("aroundhomeTestMessage(readable.reference, publicId, sampleCount)"); expect(server).toContain("answers: held ? [] : answers };");
     expect(server).toContain("metadata: { ...fields, salutation: contact.salutation?.trim() || \"\", street: contact.street?.trim() || \"\", test: true }"); // Kontakt geht vor
-    expect(router).toContain("withAnswers: z.boolean().optional() })).mutation("); expect(router).toContain("testPartnerId: input.testPartnerId, withAnswers: input.withAnswers });");
+    expect(router).toContain("withAnswers: z.boolean().optional() })).mutation("); expect(router).toContain("testPartnerId: input.testPartnerId, withAnswers: input.withAnswers }, { actorUserIds: await actingUserIds(ctx) });"); // seit v458 mit dem Handelnden (eigenes Passwort in einer Kopfzeile?)
     // sonst nirgends: echte Leads schicken nie Beispiel-Angaben
     for (const file of ["server/outbound-endpoints.ts", "server/lead-pipeline.ts", "server/direct-delivery.ts"]) expect(readFileSync(file, "utf8")).not.toContain("aroundhomeTestFields");
   });

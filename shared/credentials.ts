@@ -12,5 +12,7 @@ export const isPlainCredential = (name: string) => /^(user|username|user_name|be
 /** v451: Kopfzeilen mit Schlüsseln (Authorization, Token, Key …) kommen wie Passwörter nie zurück in den Browser – an ihrer Stelle steht SAVED_SECRET. */
 export const isSecretHeader = (name: string) => /authori[sz]ation|token|secret|passw|api[-_ ]?key|(^|[-_ ])key$/i.test(name.trim());
 export const presentHeaders = <T extends { name: string; value: string }>(pairs: T[]): T[] => pairs.map((pair) => (pair.value && isSecretHeader(pair.name) ? { ...pair, value: SAVED_SECRET } : pair));
+/** v458: Wert einer Kopfzeile ohne das Wort davor („Bearer abc“ → „abc“) – für die Prüfung, ob dort das eigene Passwort steht. */
+export const headerSecretValue = (value: string | null | undefined): string => String(value ?? "").trim().replace(/^(bearer|basic|token|apikey|api-key)\s+/i, "").trim();
 /** Beim Speichern: Steht noch SAVED_SECRET da (nicht neu eingetippt), bleibt der gespeicherte Wert derselben Kopfzeile. */
 export const keepSavedHeaders = <T extends { name: string; value: string }>(incoming: T[], previous: Array<{ name: string; value: string }>): T[] => incoming.filter((pair) => pair.name).map((pair) => (pair.value === SAVED_SECRET ? { ...pair, value: previous.find((item) => item.name.trim().toLowerCase() === pair.name.trim().toLowerCase())?.value ?? "" } : pair));

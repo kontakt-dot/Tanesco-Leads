@@ -9846,4 +9846,58 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     await expect(owner.leadops.sendAroundhomeTestLead({ membershipId: created.membershipId, id: solar, agreed: false, contact, withAnswers: true } as never)).rejects.toThrow();
     expect(outbound.length).toBe(count);
   }, 120000);
+
+  it("v458. Schlüssel in einer Kopfzeile: Das eigene Passwort für diese Software wird nie gespeichert oder gesendet (der Browser konnte es bis v457 ins Feld „Schlüssel“ der Aroundhome-Vorlage setzen) – und beim Anzeigen markiert; Übersicht der Felder nutzt die Felder der Kategorie (Namen und Nummern erfunden)", async () => {
+    const { AROUNDHOME_TEMPLATE, aroundhomeTemplateWith } = await import("../shared/aroundhome"); const { aroundhomeFieldQuestion } = await import("../shared/aroundhome-questions"); const { hashPassword } = await import("./_core/auth");
+    const { deliveryEndpoints: endpointsTable } = await import("../drizzle/schema"); const { decryptHeaders, encryptJson } = await import("./outbound-endpoints");
+    const own = "Eigenes!Passwort2026"; const stamp = Date.now().toString(36).slice(-6);
+    const created = await owner.leadops.createMember({ firstName: "Ari", lastName: "Partner", company: `V458 Beispielkäufer ${stamp}`, email: `v458-test-${stamp}@beispiel.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
+    const membershipId = created.membershipId;
+    const config = { membershipId, categoryId: S.pv.id, enabled: false, method: "POST" as const, url: "https://coop-partners.aroundhome.de/api/v2/inquiries", sourceFilterMode: "alle" as const, sourceSupplierIds: [], fieldFilters: [], headers: [] as Array<{ name: string; value: string }>, authEnabled: false, auth: null, bodyTemplate: aroundhomeTemplateWith(AROUNDHOME_TEMPLATE, { partner_id: "98765", product_id: "30" }), omitAutoFields: true, rotate: false, valueMappings: [] };
+    const count = async () => (await db.select().from(endpointsTable).where(eq(endpointsTable.membershipId, membershipId))).length;
+    const contact = { firstName: "Erika", lastName: "Beispiel", phone: "0171 2345678", postcode: "10115" };
+    await db.update(users).set({ passwordHash: await hashPassword(own) }).where(eq(users.id, ownerUserId));
+    try {
+      // (a) Speichern mit dem eigenen Passwort im Feld „Schlüssel“ (= Kopfzeile „Authorization“) → abgelehnt, nichts gespeichert; mit und ohne „Bearer“
+      await expect(owner.leadops.saveDeliveryEndpoint({ ...config, headers: [{ name: "Authorization", value: `Bearer ${own}` }] })).rejects.toThrow("Im Feld „Schlüssel“ steht dein Passwort für diese Software – das hat vermutlich der Browser eingesetzt. Bitte das Feld leeren und die Zugangsdaten vom Partner selbst eintippen. Gespeichert wurde nichts.");
+      await expect(owner.leadops.saveDeliveryEndpoint({ ...config, headers: [{ name: "Authorization", value: own }] })).rejects.toThrow("Im Feld „Schlüssel“ steht dein Passwort");
+      expect(await count()).toBe(0);
+      // … bei einer anderen Vorlage heißt das Feld wie die Kopfzeile
+      await expect(owner.leadops.saveDeliveryEndpoint({ ...config, bodyTemplate: "{}", headers: [{ name: "X-Api-Key", value: own }] })).rejects.toThrow("Im Feld „Kopfzeile X-Api-Key“ steht dein Passwort");
+      expect(await count()).toBe(0);
+      // (b) mit dem Schlüssel des Partners: gespeichert, kommt verdeckt zurück – ohne Markierung; unverändert wieder speichern geht
+      const endpoint = await owner.leadops.saveDeliveryEndpoint({ ...config, headers: [{ name: "Authorization", value: "Bearer partner-schluessel-123" }] });
+      const listed = async () => (await owner.leadops.getMemberIntegration({ membershipId })).endpoints.find((row) => row.id === endpoint.id)!;
+      expect((await listed()).headers).toEqual([{ name: "Authorization", value: "••••••••" }]);
+      await owner.leadops.saveDeliveryEndpoint({ ...config, id: endpoint.id, headers: [{ name: "Authorization", value: "••••••••" }] });
+      const stored = async () => decryptHeaders((await db.select().from(endpointsTable).where(eq(endpointsTable.id, endpoint.id)))[0].headersEncrypted);
+      expect(await stored()).toEqual([{ name: "Authorization", value: "Bearer partner-schluessel-123" }]);
+      // (c) schon vorher so gespeichert (bis Version 457): beim Anzeigen markiert; „Zugang prüfen“ und der Testlead brechen ab – nichts geht raus
+      await db.update(endpointsTable).set({ headersEncrypted: encryptJson([{ name: "Authorization", value: `Bearer ${own}` }]) }).where(eq(endpointsTable.id, endpoint.id));
+      expect((await listed()).headers).toEqual([{ name: "Authorization", value: "••••••••", ownPassword: true }]);
+      const start = outbound.length;
+      await expect(owner.leadops.testDeliveryEndpoint({ membershipId, id: endpoint.id })).rejects.toThrow("Im Feld „Schlüssel“ steht dein Passwort für diese Software – das hat vermutlich der Browser eingesetzt. Bitte im Endpoint das Feld leeren, die Zugangsdaten vom Partner eintippen und speichern. Gesendet wurde nichts.");
+      await expect(owner.leadops.sendAroundhomeTestLead({ membershipId, id: endpoint.id, agreed: true, contact, withAnswers: true })).rejects.toThrow("Gesendet wurde nichts.");
+      expect(outbound.slice(start)).toHaveLength(0);
+      // … und unverändert (Punkte = der gespeicherte Wert) wieder speichern ebenfalls nicht
+      await expect(owner.leadops.saveDeliveryEndpoint({ ...config, id: endpoint.id, headers: [{ name: "Authorization", value: "••••••••" }] })).rejects.toThrow("Im Feld „Schlüssel“");
+      // (d) korrigiert (Zeile gelöscht): speichern und senden gehen wieder – ohne die Kopfzeile
+      await owner.leadops.saveDeliveryEndpoint({ ...config, id: endpoint.id, headers: [] });
+      expect(await stored()).toEqual([]); expect((await listed()).headers).toEqual([]);
+      const sent = await owner.leadops.sendAroundhomeTestLead({ membershipId, id: endpoint.id, agreed: true, contact, withAnswers: true });
+      expect(sent).toMatchObject({ ok: true, sent: true, status: 200 }); expect(sent.answers).toHaveLength(15);
+      // (e) ein anderer Wert als das eigene Passwort wird nie beanstandet – auch nicht bei nicht geheimen Kopfzeilen
+      await owner.leadops.saveDeliveryEndpoint({ ...config, id: endpoint.id, headers: [{ name: "X-Quelle", value: "tanesco" }, { name: "Authorization", value: "Bearer partner-schluessel-456" }] });
+      expect((await listed()).headers).toEqual([{ name: "X-Quelle", value: "tanesco" }, { name: "Authorization", value: "••••••••" }]);
+    } finally { await db.update(users).set({ passwordHash: null }).where(eq(users.id, ownerUserId)); }
+    // (f) ohne eigenes Passwort im Spiel (der Inhaber meldet sich hier ohne Passwort an): nichts wird markiert
+    const calm = (await owner.leadops.getMemberIntegration({ membershipId })).endpoints[0];
+    expect(calm.headers.some((pair) => (pair as { ownPassword?: boolean }).ownPassword)).toBe(false);
+    // (g) die Übersicht im Endpoint rechnet mit den Feldern der Kategorie: Photovoltaik hat Felder, die in den Fragebogen „Solaranlagen“ gehen, und welche, die nicht mitgehen
+    const integration = await owner.leadops.getMemberIntegration({ membershipId });
+    const fields = integration.customFields.filter((field) => field.categoryId === S.pv.id);
+    for (const field of fields) { expect(typeof field.fieldKey).toBe("string"); const question = aroundhomeFieldQuestion(30, field.fieldKey); expect(question === null || question.length > 5).toBe(true); }
+    expect(aroundhomeFieldQuestion(30, "dachart")).toBe("Welche Dachform hat Ihr Haus?"); expect(aroundhomeFieldQuestion(30, "wallbox")).toBeNull();
+    expect(integration.categories.find((category) => category.id === S.pv.id)).toMatchObject({ id: S.pv.id });
+  }, 90000);
 });
