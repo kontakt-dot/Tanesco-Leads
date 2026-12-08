@@ -189,8 +189,8 @@ html:not(.dark) .gq-who.is-tone-3{--tone-bg:#fbe3f2;--tone-ink:#8f1d68}html:not(
 /* Die Gespräche: jede Zeile eine eigene Karte auf einer ruhigen Fläche. Alle Karten teilen dieselben Spalten (--gq-cols). */
 /* Die Liste ist ein ruhiges Protokoll: ein Blatt, Zeilen mit feinen Linien – keine einzelnen Karten, kein Schatten, nichts hüpft */
 .gq-table-wrap{padding:0 12px 10px;border:0;border-radius:0;background:none}
-.gq-table{--gq-cols:22px 168px 92px minmax(0,1fr) 208px 188px 22px;display:block;width:100%;border-collapse:separate;border-spacing:0}
-.gq-table.is-view{--gq-cols:168px 92px minmax(0,1fr) 208px 188px 22px} /* v411: Qualitätskontrolle – ohne Auswahl-Spalte */
+.gq-table{--gq-cols:22px 208px 92px minmax(0,1fr) 208px 188px 22px;display:block;width:100%;border-collapse:separate;border-spacing:0}
+.gq-table.is-view{--gq-cols:208px 92px minmax(0,1fr) 208px 188px 22px} /* v411: Qualitätskontrolle – ohne Auswahl-Spalte */
 .gq-table thead,.gq-table tbody,.gq-day{display:block}
 .gq-table thead tr{display:grid;grid-template-columns:var(--gq-cols);column-gap:16px;align-items:center;padding:10px 12px;border-top:1px solid var(--gl-line);border-bottom:1px solid var(--gl-line)}
 .gq-table thead th{display:block;padding:0;text-align:left;font-size:11.5px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--gl-faint);white-space:nowrap;background:none;border:0}
@@ -227,6 +227,10 @@ html:not(.dark) .gq-table .gq-call td{color:var(--gl-ink)!important}
 .cq-ring{display:block;flex:none}
 .cq-mood-text{display:grid;gap:3px;min-width:0;text-align:left}
 .cq-mood.is-row.has-percent .cq-percent{font-size:15px;font-weight:700;line-height:1;letter-spacing:-.015em;font-variant-numeric:tabular-nums}
+/* v459: neben dem Smiley steht in Worten, woran es liegt („Eigentümer: Nein“, „Vor-Ort-Termin unklar“, „Alles erfüllt“) – in der Schriftfarbe der Ergebnis-Schilder rechts, darunter klein „86 % · 6 von 7 erfüllt“ */
+.gq-table .cq-mood.is-row .cq-reason{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;margin:0;font-size:13px;font-weight:700;line-height:1.22;letter-spacing:-.005em;white-space:normal;overflow-wrap:anywhere;color:var(--gl-ink)}
+.gq-table .cq-mood.is-row .cq-fraction .cq-percent.is-small{font-size:inherit;font-weight:700;line-height:inherit;letter-spacing:0;color:var(--gl-ink);font-variant-numeric:tabular-nums}
+.gq-table .cq-mood.is-gruen .cq-reason{color:var(--gp-green)!important}.gq-table .cq-mood.is-gelb .cq-reason{color:var(--gp-orange)!important}.gq-table .cq-mood.is-rot .cq-reason{color:var(--gp-red)!important}
 .gq-table .cq-mood.is-row .cq-fraction,.gq-table .cq-mood.is-row.has-percent .cq-fraction{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;margin:0;font-size:11.5px;line-height:1.25;color:var(--gl-dim)!important;white-space:normal;overflow:hidden}
 
 /* Uhrzeit („15:02 Uhr“), darunter die Dauer als Zahl */
@@ -279,11 +283,11 @@ html:not(.dark) .gq-pill:not(.is-freigegeben):not(.is-pruefen):not(.is-zurueckge
 @media(max-width:1100px){
   .gq-table thead{display:none}
   .gq-table-wrap{padding:0 10px 12px}
-  .gq-call{grid-template-columns:22px 158px 84px minmax(0,1fr) auto;grid-template-areas:"check ampel time talk result" "check ampel time agent result";row-gap:7px;padding:12px}
+  .gq-call{grid-template-columns:22px 196px 84px minmax(0,1fr) auto;grid-template-areas:"check ampel time talk result" "check ampel time agent result";row-gap:7px;padding:12px}
   .gq-call td.gq-col-go{display:none}
   .gq-call td.gq-col-check{grid-area:check}.gq-ampel{grid-area:ampel}.gq-time{grid-area:time}.gq-call td.gq-talkcell{grid-area:talk}.gq-agent{grid-area:agent}
   .gq-call td.gq-result{grid-area:result;align-items:flex-end}
-  .gq-table.is-view .gq-call{grid-template-columns:158px 84px minmax(0,1fr) auto;grid-template-areas:"ampel time talk result" "ampel time agent result"}
+  .gq-table.is-view .gq-call{grid-template-columns:196px 84px minmax(0,1fr) auto;grid-template-areas:"ampel time talk result" "ampel time agent result"}
 }
 /* Handy: Zeile dreizeilig – Ampel und Ergebnis, Uhrzeit und Gespräch, Agent */
 @media(max-width:760px){

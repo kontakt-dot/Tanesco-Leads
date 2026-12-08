@@ -1,5 +1,6 @@
 import { useId } from "react";
 import { moodOf, type Mood } from "../../../shared/call-overview";
+import { ampelText } from "../../../shared/call-qualification";
 
 export { moodOf, type Mood };
 /** Ampel statt Punkte: grün 🙂 = passt (freigegeben / verkaufbar), gelb 😐 = reinhören (zur Prüfung / nachfassen / unklar), rot 🙁 = passt nicht (zurückgewiesen / nicht verkaufbar), grau = noch nicht bewertet. */
@@ -79,13 +80,17 @@ export const fulfilmentHint = (info: FulfilmentInfo) => info ? `${info.yes} von 
 /** Kurz in Worten, warum die Ampel so steht: „1× Nein“, „2× unklar“ oder „3/3 erfüllt“. */
 export const fulfilmentShort = (info: NonNullable<FulfilmentInfo>) => `${info.no ? `${info.no}× Nein` : info.unclear ? `${info.unclear}× unklar` : `${info.yes}/${info.total} erfüllt`}${info.no && info.unclear ? ` · ${info.unclear}× unklar` : ""}`;
 /**
- * Ampel eines Gesprächs. `layout="row"` (Gesprächsliste) stellt Prozent und Begründung rechts neben den Smiley,
- * sonst stehen sie darunter. In der Liste steht die Kugel für sich; groß im Gespräch sitzt sie im Ring der erfüllten Prüffragen.
+ * Ampel eines Gesprächs. `layout="row"` (Gesprächsliste) stellt die Begründung rechts neben den Smiley, sonst stehen Prozent und Begründung darunter.
+ * In der Liste steht die Kugel für sich; groß im Gespräch sitzt sie im Ring der erfüllten Prüffragen.
+ * v459 (Frage 08.12.: „Wieso sind manche so rot und manche orange? Mach es direkt einfach verständlich“): In der Liste steht statt „86 % · 1× unklar“
+ * in Worten, woran es liegt – „Vor-Ort-Termin unklar“ (orange), „Eigentümer: Nein“ (rot), „Alles erfüllt“ (grün). Die Prozentzahl bleibt
+ * („Ja, lass die behalten“) – klein darunter, vor „6 von 7 erfüllt“.
  */
-export function MoodFace({ call, size = "md", percent = false, layout = "stack" }: { call: Parameters<typeof moodOf>[0] & { fulfilment?: FulfilmentInfo }; size?: "md" | "lg"; percent?: boolean; layout?: "stack" | "row" }) {
+export function MoodFace({ call, size = "md", percent = false, layout = "stack" }: { call: Parameters<typeof moodOf>[0] & { fulfilment?: FulfilmentInfo; decidedBy?: string | null; nextStep?: string | null }; size?: "md" | "lg"; percent?: boolean; layout?: "stack" | "row" }) {
   const key = moodOf(call); const mood = MOOD[key]; const info = call.status === "bewertet" ? call.fulfilment : null;
   const face = layout === "row" ? <Face mood={key} size={40} /> : size === "lg" ? <MoodRing mood={key} percent={info ? info.percent : null} size={84} /> : <Face mood={key} size={44} />;
-  const text = percent && info ? <><b className="cq-percent" style={{ color: FACE_COLOR[key] }}>{info.percent} %</b><small className="cq-fraction">{fulfilmentShort(info)}</small></> : null;
+  const reason = layout === "row" && percent && info ? ampelText({ mood: key, fulfilment: info, decidedBy: call.decidedBy, nextStep: call.nextStep }) : null;
+  const text = reason ? <><b className="cq-reason">{reason.head}</b><small className="cq-fraction"><span className="cq-percent is-small">{info!.percent} %</span> · {reason.sub}</small></> : percent && info ? <><b className="cq-percent" style={{ color: FACE_COLOR[key] }}>{info.percent} %</b><small className="cq-fraction">{fulfilmentShort(info)}</small></> : null;
   return <span className={`cq-mood ${mood.cls} ${size === "lg" ? "is-lg" : ""} ${percent ? "has-percent" : ""} ${layout === "row" ? "is-row" : ""}`} title={`${mood.hint}${info ? ` ${fulfilmentHint(info)}.` : ""}`} aria-label={`${mood.label}${info ? `, ${fulfilmentHint(info)}` : ""}`} role="img">
     {face}{layout === "row" ? <span className="cq-mood-text">{text ?? <small className="cq-fraction">{mood.label}</small>}</span> : text}
   </span>;

@@ -160,8 +160,17 @@ export function aroundhomeAccessCheckBody(options: Pick<AroundhomeOptions, "part
   const digits = options.partner_id.replace(/\D/g, "");
   return JSON.stringify({ inquiry: { partner_id: digits ? Number(digits) : null } });
 }
-export function aroundhomeAccessResult(status: number | undefined, body: string): { ok: boolean; text: string } {
-  if (status === 401 || status === 403) return { ok: false, text: "Aroundhome hat die Projekt-ID nicht angenommen (bzw. den Schlüssel). Bitte die Projekt-ID aus dem Partnerbereich prüfen. Es wurde kein Lead gesendet." };
+/**
+ * v459 (08.12.: Der Testlead kam mit „nicht angenommen“ zurück – die Meldung sagte nicht, was zu tun ist): was bei 401/403 als Nächstes zu prüfen ist.
+ * Mit eingetragenem Schlüssel zuerst ohne ihn prüfen (die Beschreibung von Aroundhome verlangt nur die Projekt-ID) – sonst die Projekt-ID selbst.
+ */
+export function aroundhomeDeniedText(options: { withKey?: boolean } = {}): string {
+  return `Aroundhome hat die Projekt-ID nicht angenommen (bzw. den Schlüssel). ${options.withKey
+    ? "Im Endpoint ist ein Schlüssel eingetragen – bitte zuerst ohne ihn prüfen: oben bei „HEADER“ die Zeile „Authorization“ löschen, speichern und „Zugang prüfen“. Ein Schlüssel gehört nur hinein, wenn Aroundhome ihn für genau diese Schnittstelle vergeben hat. Wird es danach weiter abgelehnt: die Projekt-ID aus dem Partnerbereich vergleichen (die Nummer des Projekts, nicht die Publisher-ID)."
+    : "Bitte die Projekt-ID aus dem Partnerbereich Ziffer für Ziffer vergleichen – gemeint ist die Nummer des Projekts, nicht die Publisher-ID. Stimmt sie, muss Aroundhome das Projekt für die Schnittstelle freischalten."}`;
+}
+export function aroundhomeAccessResult(status: number | undefined, body: string, options: { /** im Endpoint steht ein Schlüssel (Kopfzeile „Authorization“) */ withKey?: boolean } = {}): { ok: boolean; text: string } {
+  if (status === 401 || status === 403) return { ok: false, text: `${aroundhomeDeniedText(options)} Es wurde kein Lead gesendet.` };
   if (status === 400 || status === 422) return { ok: true, text: "Aroundhome hat die Anfrage gelesen und nur die fehlenden Kundendaten bemängelt – die Projekt-ID wurde nicht abgelehnt. Es wurde kein Lead gesendet." };
   if (status === 415) return { ok: false, text: "Aroundhome sagt: falsches Format (415). Bitte melden – das sollte nicht passieren. Es wurde kein Lead gesendet." };
   if (!status) return { ok: false, text: `Aroundhome war nicht erreichbar${body ? `: ${body.slice(0, 200)}` : ""}. Es wurde kein Lead gesendet.` };
@@ -204,11 +213,11 @@ export function aroundhomeTestMissing(contact: AroundhomeTestContact): string[] 
  * Antwort auf den Testlead lesbar. `connected`: Aroundhome hat die Anfrage gelesen und die Projekt-ID angenommen – auch wenn der Testlead selbst
  * abgelehnt wurde (z. B. Code 5: Kunde schon bekannt). `reference`: Nummer der Anfrage bei Aroundhome (uuid).
  */
-export function aroundhomeTestResult(status: number | undefined, body: string): { ok: boolean; connected: boolean; reference: string | null; text: string } {
+export function aroundhomeTestResult(status: number | undefined, body: string, options: { /** im Endpoint steht ein Schlüssel (Kopfzeile „Authorization“) */ withKey?: boolean } = {}): { ok: boolean; connected: boolean; reference: string | null; text: string } {
   let reference: string | null = null;
   try { const parsed: unknown = JSON.parse(body); const uuid = parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>).uuid : null; if (typeof uuid === "string" && uuid.trim()) reference = uuid.trim().slice(0, 80); } catch { /* keine JSON-Antwort */ }
   if (status && status >= 200 && status < 300) return { ok: true, connected: true, reference, text: reference ? `Angekommen: Aroundhome hat die Anfrage angelegt – Nummer ${reference}.` : "Angekommen: Aroundhome hat den Testlead angenommen." };
-  if (status === 401 || status === 403) return { ok: false, connected: false, reference: null, text: "Aroundhome hat die Projekt-ID nicht angenommen (bzw. den Schlüssel). Bitte die Projekt-ID aus dem Partnerbereich prüfen." };
+  if (status === 401 || status === 403) return { ok: false, connected: false, reference: null, text: `${aroundhomeDeniedText(options)} Es ist kein Lead bei Aroundhome entstanden.` };
   const rejection = aroundhomeRejection(body);
   if (rejection) return { ok: false, connected: true, reference: null, text: `Aroundhome hat den Testlead abgelehnt: ${rejection}. Die Verbindung klappt – Aroundhome hat die Anfrage gelesen.` };
   if (status === 400 || status === 422) return { ok: false, connected: true, reference: null, text: `Aroundhome hat die Anfrage gelesen, aber nicht angenommen (HTTP ${status})${body ? `: ${body.slice(0, 200)}` : ""}.` };

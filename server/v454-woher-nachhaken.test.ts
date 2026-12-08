@@ -80,7 +80,7 @@ describe("v454: Server, Speicher, Oberfläche, Hilfe", () => {
     expect(read("../drizzle/schema.ts")).toContain('dataOriginFollowUp: boolean("dataOriginFollowUp")');
     const server = read("./call-qa.ts");
     expect(server).toContain("const followUp = await dataOriginFollowUpFor(db, call.tenantId, call.campaign);");
-    expect(server).toContain("withDataOriginCheck(await questionsForCampaign(db, call.tenantId, call.campaign), storedAnswers(call.qualificationAnswers), { followUp })");
+    expect(server).toContain("withDataOriginCheck(await questionsForCampaign(db, call.tenantId, call.campaign), storedAnswers(call.qualificationAnswers), { followUp, createdAt: call.createdAt })"); // v459: mit dem Alter des Gesprächs
     expect(server).toContain("applyDataOriginRule(answered, transcript, { followUp })");
     expect(server).toContain("presetKey: preset.key, dataOriginFollowUp: null /* v454: wieder wie die Vorlage */");
     expect(server).toContain("const followUp = input.dataOriginFollowUp === undefined ? {} : { dataOriginFollowUp: input.dataOriginFollowUp };");

@@ -20,11 +20,11 @@ const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf
 
 describe("v451: Vorlage „Aroundhome“ für die Gespräche", () => {
   it("hat genau die gewünschten Punkte – mit den passenden Regeln", () => {
-    // seit v452 neun Punkte (Test v452-pruefen) – die fünf aus v451 sind weiter dabei, mit denselben Regeln
+    // seit v452 neun, seit v459 elf Punkte (Tests v452-pruefen, v459-aroundhome-regeln) – die fünf aus v451 sind weiter dabei, mit denselben Regeln
     const rules = Object.fromEntries(AROUNDHOME_PRESET.questions.map((question) => [question.key, question.rule]));
     expect(rules).toMatchObject({ umsetzung_6_monate: "ko", anruf_aroundhome: "required", vor_ort_termin: "required", eigentuemer: "ko", hauskompass_genannt: "required" });
     const byKey = (key: string) => AROUNDHOME_PRESET.questions.find((question) => question.key === key)!;
-    expect(byKey("anruf_aroundhome").label).toMatch(/Aroundhome bei ihm meldet – und ist er einverstanden/);
+    expect(byKey("anruf_aroundhome").label).toMatch(/Aroundhome telefonisch meldet – und ist der Kunde einverstanden/); // v459: mit dem Pflichtwort „telefonisch“
     expect(byKey("vor_ort_termin").label).toMatch(/Vor-Ort-Termin/);
     expect(byKey("eigentuemer").label).toMatch(/Eigentümer/);
     expect(byKey("hauskompass_genannt").hint).toMatch(/Haus Campus/); // ähnlich klingende Schreibweisen zählen wie bei HausKompass

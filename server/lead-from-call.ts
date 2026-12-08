@@ -307,6 +307,6 @@ export async function leadCallSummary(db: Db, tenantId: number, leadId: number) 
   const call = rows.find((row) => row.status === "bewertet") ?? rows[0];
   const { questionsForCampaign } = await import("./call-qa");
   const { withDataOriginCheck } = await import("../shared/call-qualification");
-  const questions = withDataOriginCheck(await questionsForCampaign(db, tenantId, call.campaign), (call.answers ?? null) as Parameters<typeof withDataOriginCheck>[1]); // v433
+  const questions = withDataOriginCheck(await questionsForCampaign(db, tenantId, call.campaign), (call.answers ?? null) as Parameters<typeof withDataOriginCheck>[1], { createdAt: call.createdAt /* v459 */ }); // v433
   return { id: call.id, count: rows.length, at: call.startedAt ?? call.createdAt, durationSeconds: call.durationSeconds, agentName: call.agentName?.trim() || null, agentAlias: call.agentAlias?.trim() || null, campaign: call.campaign, score: call.score, verdict: call.verdict, decision: call.decision, summary: call.summary ?? "", answers: callAnswerList(questions, call.answers) };
 }

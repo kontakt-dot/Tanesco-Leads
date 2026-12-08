@@ -239,6 +239,9 @@ describe("Gespräche – Prozent neben dem Smiley, Datums- und Kategorie-Filter,
     const panels = Array.from(view.container.querySelectorAll<HTMLElement>("section.operations-panel")); expect(panels[0]?.className).toContain("cq-list-panel"); // Gesprächsliste zuerst
     const percents = Array.from(view.container.querySelectorAll(".flux-table tbody .cq-percent")).map((node) => node.textContent ?? "");
     expect(percents.length).toBeGreaterThan(0); expect(percents.some((text) => /\d+ %/.test(text))).toBe(true);
+    // seit v459 steht neben dem Smiley zuerst in Worten, woran es liegt („Alles erfüllt“, „… unklar“, „…: Nein“) – die Prozentzahl klein darunter
+    const reasons = Array.from(view.container.querySelectorAll(".flux-table tbody .cq-reason")).map((node) => node.textContent ?? "");
+    expect(reasons.length).toBe(percents.length); expect(reasons.every((text) => text.trim().length > 3)).toBe(true);
     const all = view.container.querySelectorAll(".flux-table tbody tr.gq-call").length;
     // seit v429 die Leiste wie im Dashboard: Zeitraum zum Aufklappen, Sparten, „Zurücksetzen“
     const bar = view.container.querySelector<HTMLElement>(".db-bar-host .db-filterbar")!; expect(bar).toBeTruthy(); const period = bar.querySelector<HTMLSelectElement>("select[aria-label='Gespräche-Zeitraum']")!;
@@ -601,6 +604,8 @@ describe("Gespräche – Liste: Zähler als Filter, Zeilen als ruhiges Protokoll
     // der Ring zeigt die erfüllten Prüffragen – steht eine Prozentzahl daneben, passt sie zur Ampel
     const scored = rows.filter((row) => row.querySelector(".cq-percent")); expect(scored.length).toBeGreaterThan(0);
     expect(scored.every((row) => /^\d+ %$/.test(row.querySelector(".cq-percent")!.textContent ?? ""))).toBe(true);
+    // seit v459: darüber steht in Worten, woran es liegt – darunter neben der Prozentzahl, wie viele Prüffragen erfüllt sind (oder was noch dazukommt)
+    expect(scored.every((row) => (row.querySelector(".cq-reason")?.textContent ?? "").trim().length > 3 && /erfüllt|weitere|reinhören|Nein|unklar/.test(row.querySelector(".cq-mood-text .cq-fraction")?.textContent ?? ""))).toBe(true);
   });
 
   it("eine Zeile öffnet das Gespräch – oben mit Ergebnis und Aufnahme, zurück geht es zur Liste", async () => {

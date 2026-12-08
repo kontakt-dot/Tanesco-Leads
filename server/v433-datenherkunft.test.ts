@@ -98,7 +98,7 @@ describe("v433 – K.-o.: Kunde fragt, woher wir seine Daten haben", () => {
     const missing = qa.slice(qa.indexOf("export async function callsMissingAnswers"), qa.indexOf("async function recheckCall"));
     expect(missing.length).toBeGreaterThan(200); expect(missing).not.toContain("withDataOriginCheck"); // die Nachprüfung kennt die eingebaute Frage nicht
     // neue Gespräche bekommen die Frage; ein schon bewertetes Gespräch ohne sie bleibt auch beim „Neu bewerten“ ohne
-    expect(qa).toContain("const questions = withDataOriginCheck(await questionsForCampaign(db, call.tenantId, call.campaign), storedAnswers(call.qualificationAnswers), { followUp });"); // seit v454 mit der Einstellung der Kampagne
+    expect(qa).toContain("const questions = withDataOriginCheck(await questionsForCampaign(db, call.tenantId, call.campaign), storedAnswers(call.qualificationAnswers), { followUp, createdAt: call.createdAt });"); // seit v454 mit der Einstellung der Kampagne, seit v459 mit dem Alter des Gesprächs
     expect(qa).toContain("const qualificationAnswers = questions.some((question) => question.key === DATA_ORIGIN_KEY) ? applyDataOriginRule(answered, transcript, { followUp }) : answered;");
     // die Fragen einer Kampagne (zum Bearbeiten) enthalten sie nicht – sonst würde sie gespeichert und für ältere Gespräche nachgeholt
     const summary = qa.slice(qa.indexOf("export async function campaignSummary"), qa.indexOf("export async function setQualificationAnswer")); expect(summary).not.toContain("withDataOriginCheck");

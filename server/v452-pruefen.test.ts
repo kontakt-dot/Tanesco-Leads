@@ -53,11 +53,11 @@ describe("v452: Regel „Prüfen“ – Nein heißt zur Prüfung", () => {
   });
 });
 
-describe("v452: Aroundhome mit den neun Punkten", () => {
+describe("v452: Aroundhome mit den neun Punkten (seit v459 elf)", () => {
   it("Punkte und Regeln wie gewünscht", () => {
     expect(AROUNDHOME_PRESET.questions.map((question) => [question.key, question.rule])).toEqual([
-      ["hauskompass_genannt", "required"], ["eigentuemer", "ko"], ["umsetzung_6_monate", "ko"], ["waermepumpe_gefragt", "required"], ["photovoltaik_gefragt", "info"],
-      ["vor_ort_termin", "required"], ["anruf_aroundhome", "required"], ["herzensfrage", "info"], ["nachhaken", "review"],
+      ["hauskompass_genannt", "required"], ["eigentuemer", "ko"], ["kein_asbest", "ko"], ["umsetzung_6_monate", "ko"], ["satz_bei_unsicherheit", "review"], ["waermepumpe_gefragt", "required"], ["photovoltaik_gefragt", "info"],
+      ["vor_ort_termin", "required"], ["anruf_aroundhome", "required"], ["herzensfrage", "info"], ["nachhaken", "review"], // v459: Asbest-Dach und der Satz bei einem unsicheren Kunden dazu
     ]);
     const byKey = (key: string) => AROUNDHOME_PRESET.questions.find((question) => question.key === key)!;
     expect(byKey("waermepumpe_gefragt").hint).toContain("egal, was der Kunde antwortet");
@@ -69,7 +69,7 @@ describe("v452: Aroundhome mit den neun Punkten", () => {
     expect(AROUNDHOME_MIRROR.map(([question]) => question)).toEqual(AROUNDHOME_PRESET.questions.map((question) => question.key));
     expect(AROUNDHOME_MIRROR.map(([, criterion]) => criterion)).toEqual(AROUNDHOME_PRESET.criteria.map((criterion) => criterion.key));
     expect(AROUNDHOME_PRESET.criteria.reduce((sum, criterion) => sum + criterion.weight, 0)).toBe(100);
-    expect(AROUNDHOME_PRESET.previousWeights).toEqual([{ zeitrahmen: 20, anruf_aroundhome: 25, vor_ort_termin: 25, eigentuemer: 20, hauskompass: 10 }]);
+    expect(AROUNDHOME_PRESET.previousWeights?.[0]).toEqual({ zeitrahmen: 20, anruf_aroundhome: 25, vor_ort_termin: 25, eigentuemer: 20, hauskompass: 10 }); // v459: die Gewichte aus v452 stehen als zweite frühere Fassung dabei
     for (const question of AROUNDHOME_PRESET.questions) { expect(question.label.length).toBeLessThanOrEqual(200); expect((question.hint ?? "").length).toBeLessThanOrEqual(500); }
     for (const criterion of AROUNDHOME_PRESET.criteria) { expect(criterion.key.length).toBeLessThanOrEqual(48); expect(criterion.description.length).toBeLessThanOrEqual(2000); }
     expect(AROUNDHOME_PRESET.instructions.length).toBeLessThanOrEqual(4000);

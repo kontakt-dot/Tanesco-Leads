@@ -2,7 +2,7 @@
  * Benutzer → Reiter „Integration“: ausgehende API-Calls, Partner-Response-Mapping, Lieferanten-Rückgabe-Webhooks.
  */
 import { and, asc, eq, inArray } from "drizzle-orm";
-import { nanoid } from "nanoid";
+import { customAlphabet } from "nanoid";
 import { categoryFields, deliveryEndpoints, integrationPresets, leadCategories, memberOperationalSettings, memberships, partnerResponseRules, reclamationReasons, supplierReturnWebhooks, suppliers, users, type DeliveryEndpoint, type IntegrationPreset } from "../drizzle/schema";
 import { decryptIntegrationSecret } from "./integration-secrets";
 import type { Db } from "./lead-pipeline";
@@ -14,6 +14,8 @@ import { AROUNDHOME_TEST_EMAIL, aroundhomeAccessCheckBody, aroundhomeAccessResul
 import { gluedAddressError, hasGluedAddress } from "../shared/endpoint-url";
 import { endpointTestTargets } from "../shared/endpoint-test";
 import { PLACEHOLDERS, buildEndpointBody, checkEndpointLogin, decryptAuth, decryptHeaders, encryptJson, forgetEndpointToken, leadTemplateValues, sendToEndpoint, type AuthConfig, type FieldFilter, type HeaderPair, type ValueMapping } from "./outbound-endpoints";
+/** v459: Kennung eines Testleads („TEST-7KQ2MX“) – nur Großbuchstaben und Ziffern, ohne leicht verwechselbare (bisher konnten auch Binde- und Unterstriche vorkommen, etwa „TEST--AB_CD“). */
+const testTag = customAlphabet("ABCDEFGHJKLMNPQRSTUVWXYZ23456789", 6);
 
 export const SECRET_MASK = SAVED_SECRET;
 
@@ -178,7 +180,7 @@ export async function testDeliveryEndpoint(db: Db, tenantId: number, membershipI
     try {
       const response = await (fetchImpl ?? fetch)(endpoint.url, { method: endpoint.method, headers, body: requestBody });
       const text = await response.text().catch(() => "");
-      const result = aroundhomeAccessResult(response.status, text);
+      const result = aroundhomeAccessResult(response.status, text, { withKey: Boolean(headers.authorization) /* v459: dann zuerst ohne Schlüssel prüfen */ });
       return { ok: result.ok, status: response.status, loginOnly: true, partner: "aroundhome" as const, requestBody, responseBody: `${result.text}${text ? `\n\nAntwort von Aroundhome: ${text.slice(0, 600)}` : ""}` };
     } catch (error) {
       const result = aroundhomeAccessResult(undefined, error instanceof Error ? error.message : "");
@@ -189,7 +191,7 @@ export async function testDeliveryEndpoint(db: Db, tenantId: number, membershipI
   const fields = await db.select({ fieldKey: categoryFields.fieldKey, options: categoryFields.options }).from(categoryFields).where(eq(categoryFields.categoryId, endpoint.categoryId));
   const metadata: Record<string, unknown> = { salutation: "Herr", street: "Musterstraße 12", test: true };
   for (const field of fields) metadata[field.fieldKey] = Array.isArray(field.options) && (field.options as unknown[]).length ? String((field.options as unknown[])[0]) : `Beispiel ${field.fieldKey}`;
-  const values = leadTemplateValues({ id: 0, publicId: `TEST-${nanoid(6).toUpperCase()}`, firstName: "Test", lastName: "Lead", email: "test@example.com", phone: "+49 30 0000000", postcode: "10115", city: "Berlin", country: "DE", metadata, createdAt: new Date() }, category, { test: true });
+  const values = leadTemplateValues({ id: 0, publicId: `TEST-${testTag()}`, firstName: "Test", lastName: "Lead", email: "test@example.com", phone: "+49 30 0000000", postcode: "10115", city: "Berlin", country: "DE", metadata, createdAt: new Date() }, category, { test: true });
   const preview = buildEndpointBody(endpoint, values);
   const result = await sendToEndpoint(endpoint, values, { fetchImpl });
   return { ok: result.ok, status: result.status ?? 0, loginOnly: false, partner: null, responseBody: result.error ?? result.body.slice(0, 1500), requestBody: preview.body };
@@ -212,7 +214,7 @@ export async function sendAroundhomeTestLead(db: Db, tenantId: number, membershi
   if (missing.length) throw new Error(`Für den Testlead fehlt: ${missing.join(", ")}.`);
   const category = (await db.select({ name: leadCategories.name, shortcode: leadCategories.shortcode }).from(leadCategories).where(eq(leadCategories.id, endpoint.categoryId)).limit(1))[0];
   const contact = input.contact;
-  const publicId = `TEST-${nanoid(6).toUpperCase()}`;
+  const publicId = `TEST-${testTag()}`;
   const template = aroundhomeTestTemplate(endpoint.bodyTemplate, input.testPartnerId);
   const valuesWith = (fields: Record<string, string>) => leadTemplateValues({ id: 0, publicId, firstName: contact.firstName.trim(), lastName: contact.lastName.trim(), email: AROUNDHOME_TEST_EMAIL /* v454: so mit Aroundhome abgesprochen */, phone: contact.phone.trim(), postcode: contact.postcode.replace(/\s/g, ""), city: contact.city?.trim() || null, country: "DE", metadata: { ...fields, salutation: contact.salutation?.trim() || "", street: contact.street?.trim() || "", test: true }, createdAt: new Date() }, category, { test: true });
   // v457: Der Testlead hat nur Kontaktdaten – auf Wunsch gehen Beispiel-Angaben mit, damit Aroundhome auch den Fragebogen prüfen kann (je Produkt: Solaranlagen, Heizung)
@@ -224,7 +226,7 @@ export async function sendAroundhomeTestLead(db: Db, tenantId: number, membershi
   const result = await sendToEndpoint({ ...endpoint, bodyTemplate: template }, values, { fetchImpl: options.fetchImpl });
   // Fehlt etwas in der Vorlage (z. B. die Projekt-ID), geht nichts raus – wie bei einem echten Lead
   const held = result.error?.startsWith("Für Aroundhome fehlt") ? result.error : null;
-  const readable = held ? { ok: false, connected: false, reference: null, text: held } : aroundhomeTestResult(result.status, result.error && !result.status ? result.error : result.body);
+  const readable = held ? { ok: false, connected: false, reference: null, text: held } : aroundhomeTestResult(result.status, result.error && !result.status ? result.error : result.body, { withKey: decryptHeaders(endpoint.headersEncrypted).some((pair) => /^authorization$/i.test(pair.name.trim()) && Boolean(pair.value)) /* v459 */ });
   return { ok: readable.ok, connected: readable.connected, sent: !held, status: result.status ?? 0, reference: readable.reference, subid: publicId, text: readable.text, message: readable.ok ? aroundhomeTestMessage(readable.reference, publicId, sampleCount) : null, requestBody: result.requestBody ?? "", responseBody: (result.error ?? result.body).slice(0, 1500), answers: held ? [] : answers };
 }
 
@@ -304,7 +306,7 @@ export async function testSupplierReturnWebhook(db: Db, tenantId: number, member
   const hook = (await db.select().from(supplierReturnWebhooks).where(and(eq(supplierReturnWebhooks.membershipId, membershipId), eq(supplierReturnWebhooks.categoryId, categoryId))).limit(1))[0];
   if (!hook?.url) throw new Error("Für diese Kategorie ist keine Rückgabe-URL hinterlegt.");
   const category = (await db.select({ name: leadCategories.name, shortcode: leadCategories.shortcode }).from(leadCategories).where(eq(leadCategories.id, categoryId)).limit(1))[0];
-  const values = leadTemplateValues({ id: 0, publicId: `TEST-${nanoid(6).toUpperCase()}`, firstName: "Test", lastName: "Lead", email: "test@example.com", phone: "+49 30 0000000", postcode: "10115", city: "Berlin", country: "DE", metadata: { test: true }, createdAt: new Date() }, category, { returned: true, return_reason: "Test", reclaim_reason: "Test", reclaim_reason_label: "Test", reclaim_reason_labels: "Test", test: true });
+  const values = leadTemplateValues({ id: 0, publicId: `TEST-${testTag()}`, firstName: "Test", lastName: "Lead", email: "test@example.com", phone: "+49 30 0000000", postcode: "10115", city: "Berlin", country: "DE", metadata: { test: true }, createdAt: new Date() }, category, { returned: true, return_reason: "Test", reclaim_reason: "Test", reclaim_reason_label: "Test", reclaim_reason_labels: "Test", test: true });
   const pseudo = { id: hook.id, method: hook.method, url: hook.url, bodyTemplate: hook.bodyTemplate, omitAutoFields: hook.omitAutoFields, valueMappings: null, headersEncrypted: hook.headersEncrypted, authEnabled: false, authConfigEncrypted: null } as DeliveryEndpoint;
   const result = await sendToEndpoint(pseudo, values, { fetchImpl });
   return { ok: result.ok, status: result.status ?? 0, responseBody: result.error ?? result.body.slice(0, 1500), requestBody: result.requestBody ?? "" };

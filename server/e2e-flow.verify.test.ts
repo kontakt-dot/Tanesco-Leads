@@ -9593,16 +9593,16 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
   it("v451. Kampagne „Aroundhome“ aus der Vorlage, Einarbeitung je Kampagne, Schnittstelle zu Aroundhome nur mit Zugang prüfen und verdeckten Schlüsseln (Namen und Nummern erfunden)", async () => {
     const { AROUNDHOME_TEMPLATE, aroundhomeTemplateWith } = await import("../shared/aroundhome");
     const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase(); const name = `Aroundhome ${stamp}`;
-    // 1) Kampagne aus der Vorlage – genau die Punkte (seit v452 neun)
+    // 1) Kampagne aus der Vorlage – genau die Punkte (seit v452 neun, seit v459 elf)
     await owner.leadops.applyPresetToCampaign({ preset: "aroundhome-pv-wp", campaign: name });
     const keysOf = async (campaign: string) => ((await owner.leadops.listCallQaCampaigns()).find((row) => row.name === campaign)?.questions ?? []).map((question) => question.key);
-    expect(await keysOf(name)).toEqual(["hauskompass_genannt", "eigentuemer", "umsetzung_6_monate", "waermepumpe_gefragt", "photovoltaik_gefragt", "vor_ort_termin", "anruf_aroundhome", "herzensfrage", "nachhaken"]);
+    expect(await keysOf(name)).toEqual(["hauskompass_genannt", "eigentuemer", "kein_asbest", "umsetzung_6_monate", "satz_bei_unsicherheit", "waermepumpe_gefragt", "photovoltaik_gefragt", "vor_ort_termin", "anruf_aroundhome", "herzensfrage", "nachhaken"]); // seit v459 elf Punkte
     expect((await owner.leadops.callQaCampaignSummary({ campaign: name })).presetLabel).toBe("Aroundhome – Photovoltaik & Wärmepumpe");
     // „Vorlage für alle übernehmen“ lässt sie in Ruhe – eine andere Kampagne bekommt die Fragen
     const other = `V451 Sonstige ${stamp}`; await owner.leadops.saveCallQaCampaign({ id: null, name: other, questions: [{ label: "Hat der Kunde generell Interesse?", rule: "info" }] } as never);
     const settings = await owner.leadops.getCallQaSettings();
     await owner.leadops.applyCallQaPreset({ preset: "pv-hauskompass", allCampaigns: true });
-    expect(await keysOf(name)).toEqual(["hauskompass_genannt", "eigentuemer", "umsetzung_6_monate", "waermepumpe_gefragt", "photovoltaik_gefragt", "vor_ort_termin", "anruf_aroundhome", "herzensfrage", "nachhaken"]);
+    expect(await keysOf(name)).toEqual(["hauskompass_genannt", "eigentuemer", "kein_asbest", "umsetzung_6_monate", "satz_bei_unsicherheit", "waermepumpe_gefragt", "photovoltaik_gefragt", "vor_ort_termin", "anruf_aroundhome", "herzensfrage", "nachhaken"]); // seit v459 elf Punkte
     expect(await keysOf(other)).toContain("hauskompass_genannt");
     // 2) Einarbeitung nur für diese Kampagne – beim Umbenennen zieht die Auswahl mit, beim Löschen gilt sie wieder für alle
     const fresh = await owner.leadops.getCallQaSettings();
@@ -9690,7 +9690,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     };
     const row = async (id: number) => (await db.select().from(callsTable).where(eq(callsTable.id, id)))[0];
     const origin = async (id: number) => ((await row(id)).qualificationAnswers as Record<string, { answer: string; note?: string }>)[DATA_ORIGIN_KEY];
-    const asked = "Mitarbeiter: Guten Tag, hier ist HausKompass. Kunde: Moment – woher haben Sie meine Daten? Mitarbeiter: Sie hatten sich bei uns über Photovoltaik informiert. Kunde: Ach ja, stimmt. Ja gerne, ich bin Eigentümer und einverstanden.";
+    const asked = "Mitarbeiter: Guten Tag, hier ist HausKompass. Kunde: Moment – woher haben Sie meine Daten? Mitarbeiter: Sie hatten sich bei uns über Photovoltaik informiert. Kunde: Ach ja, stimmt. Ja gerne, ich bin Eigentümer und einverstanden. Mitarbeiter: Wir tragen Ihre Anfrage im System ein und Aroundhome wird sich telefonisch bei Ihnen melden. Kunde: Passt."; // v459: mit dem Satz am Ende – ohne „telefonisch“ ginge das Gespräch bei Aroundhome zur Prüfung
     await owner.leadops.applyPresetToCampaign({ preset: "aroundhome-pv-wp", campaign: ah });
     await owner.leadops.applyPresetToCampaign({ preset: "wattfox-pv-wp", campaign: wf });
     expect((await owner.leadops.callQaCampaignSummary({ campaign: ah })).dataOriginFollowUp).toBe(true);
@@ -9748,7 +9748,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const settings = await owner.leadops.getCallQaSettings();
     const campaignRow = async (name: string) => (await db.select().from(campaignsTable).where(eq(campaignsTable.tenantId, tenantId))).find((row) => row.name === name)!;
     const summary = (campaign: string) => owner.leadops.callQaCampaignSummary({ campaign });
-    const asked = "Mitarbeiter: Guten Tag, hier ist HausKompass. Kunde: Moment – woher haben Sie meine Daten? Mitarbeiter: Sie hatten sich bei uns über Photovoltaik informiert. Kunde: Ach ja, stimmt. Ja gerne, ich bin Eigentümer und einverstanden.";
+    const asked = "Mitarbeiter: Guten Tag, hier ist HausKompass. Kunde: Moment – woher haben Sie meine Daten? Mitarbeiter: Sie hatten sich bei uns über Photovoltaik informiert. Kunde: Ach ja, stimmt. Ja gerne, ich bin Eigentümer und einverstanden. Mitarbeiter: Wir tragen Ihre Anfrage im System ein und Aroundhome wird sich telefonisch bei Ihnen melden. Kunde: Passt."; // v459: mit dem Satz am Ende – ohne „telefonisch“ ginge das Gespräch bei Aroundhome zur Prüfung
     let phoneNo = 0;
     const insertCall = async (campaign: string, name: string, extra: Record<string, unknown> = {}) => { phoneNo += 1; return Number((await db.insert(callsTable).values({ tenantId, provider: "ondialer", externalCallId: `v456-${name}-${stamp}`, campaign, phone: `+49 30 55546${String(phoneNo).padStart(2, "0")}`, startedAt: new Date(), durationSeconds: 180, consent: true, status: "transkribiert", transcript: asked, recordingUrl: `https://player.e2e.example/v456/${name}.mp3`, ...extra } as never))[0].insertId); };
     const origin = async (id: number) => (((await db.select().from(callsTable).where(eq(callsTable.id, id)))[0].qualificationAnswers) as Record<string, { answer: string; note?: string }>)[DATA_ORIGIN_KEY];
@@ -9900,4 +9900,120 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect(aroundhomeFieldQuestion(30, "dachart")).toBe("Welche Dachform hat Ihr Haus?"); expect(aroundhomeFieldQuestion(30, "wallbox")).toBeNull();
     expect(integration.categories.find((category) => category.id === S.pv.id)).toMatchObject({ id: S.pv.id });
   }, 90000);
+  it("v459. Aroundhome nach den Wünschen vom 08.12.: Satz am Ende mit dem Pflichtwort „telefonisch“, Asbest-Dach als K.-o., Satz bei einem unsicheren Kunden (Prüfen), Wochen sind keine Monate – der ganze Weg vom Gespräch bis zur Auslieferung an Aroundhome; ältere Gespräche bleiben, wie sie sind (Namen und Nummern erfunden)", async () => {
+    const { processCall, recheckCallAnswers, callsMissingAnswers, refreshCampaignPresets } = await import("./call-qa");
+    const { AROUNDHOME_PRESET } = await import("../shared/call-qa-presets"); const { QUESTION_SINCE } = await import("../shared/call-qualification");
+    const { AROUNDHOME, AROUNDHOME_TEMPLATE, aroundhomeTemplateWith } = await import("../shared/aroundhome");
+    const { callRecords: callsTable, callQaCampaigns: campaignsTable } = await import("../drizzle/schema");
+    const tenantId = S.tenantId; const stamp = Date.now().toString(36).slice(-6).toLowerCase(); const campaign = `V459 Beispiel-Kampagne ${stamp}`; const older = `V459 Ältere Kampagne ${stamp}`; const company = `V459 Beispielkäufer ${stamp}`;
+    const stub = globalThis as { __answers?: Record<string, string>; __qualSystem?: string }; const keyBefore = process.env.ANTHROPIC_API_KEY;
+    const settings = await owner.leadops.getCallQaSettings(); const save = (changes: Record<string, unknown>) => owner.leadops.saveCallQaSettings({ ...settings, instructions: settings.instructions ?? "", ...changes } as never);
+    const NEW_KEYS = ["kein_asbest", "satz_bei_unsicherheit"]; const ELEVEN = ["hauskompass_genannt", "eigentuemer", "kein_asbest", "umsetzung_6_monate", "satz_bei_unsicherheit", "waermepumpe_gefragt", "photovoltaik_gefragt", "vor_ort_termin", "anruf_aroundhome", "herzensfrage", "nachhaken"];
+    const NINE = ELEVEN.filter((key) => !NEW_KEYS.includes(key));
+    // Käufer mit der Schnittstelle von Aroundhome (erfundene Projekt-ID der Test-Gegenstelle), eine Bestellung für Photovoltaik – die Kampagne liefert nur an ihn
+    const created = await owner.leadops.createMember({ firstName: "Ari", lastName: "Beispiel", company, email: `v459-test-${stamp}@beispiel.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
+    const endpoint = await owner.leadops.saveDeliveryEndpoint({ membershipId: created.membershipId, categoryId: S.pv.id, enabled: true, method: "POST", url: AROUNDHOME.inquiriesUrl, sourceFilterMode: "alle", sourceSupplierIds: [], fieldFilters: [], headers: [], authEnabled: false, auth: null, bodyTemplate: aroundhomeTemplateWith(AROUNDHOME_TEMPLATE, { partner_id: "98765", product_id: "30" }), omitAutoFields: true, rotate: false, valueMappings: [] });
+    const order = await owner.leadops.createOrder({ name: `V459 ${stamp}`, buyerName: company, categoryId: S.pv.id, quantity: 50, unitPrice: 30, status: "aktiv" });
+    await owner.leadops.saveOrderWorkspace({ orderId: order.orderId, name: `V459 ${stamp}`, buyerName: company, buyerUserId: created.userId, categoryId: S.pv.id, categoryIds: [S.pv.id], quantity: 50, unitPrice: 30, supplierId: null, supplierMode: "alle", supplierIds: [], deliveryInterval: "sofort", compensateClaims: true, priority: 1, realtimeDelivery: true, startsAt: null, endsAt: null, ongoing: true, deliveryDays: ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"], deliveryArea: "landesweit", pauses: [], advancedFilters: { minAgeDays: null, maxLeadPrice: null, postcodes: null } });
+    expect(await owner.leadops.applyPresetToCampaign({ preset: "aroundhome-pv-wp", campaign })).toMatchObject({ questions: 11, criteria: 11 });
+    expect((await owner.leadops.callQaCampaignSummary({ campaign })).questions.map((question) => question.key)).toEqual(ELEVEN);
+    await owner.leadops.setCallQaCampaignBuyer({ campaign, buyerUserId: created.userId });
+    const good = "Mitarbeiter: Guten Tag, hier ist HausKompass. Besteht noch Interesse an einer Photovoltaikanlage? Kunde: Ja. Ich bin Eigentümer, das Dach hat Ziegel. Mitarbeiter: Wann möchten Sie umsetzen? Kunde: In zwei Monaten. Mitarbeiter: Haben Sie auch Interesse an einer Wärmepumpe? Kunde: Nein. Mitarbeiter: Passt ein Termin vor Ort? Kunde: Ja, gerne. Mitarbeiter: Wir tragen Ihre Anfrage im System ein und Aroundhome wird sich telefonisch bei Ihnen melden. Kunde: Passt.";
+    const row = async (id: number) => (await db.select().from(callsTable).where(eq(callsTable.id, id)))[0];
+    const answersOf = async (id: number) => ((await row(id)).qualificationAnswers ?? {}) as Record<string, { answer: string; note?: string }>;
+    let seq = 0;
+    const insertCall = async (transcript: string, extra: Record<string, unknown> = {}) => { seq += 1; return Number((await db.insert(callsTable).values({ tenantId, provider: "ondialer", externalCallId: `v459-${stamp}-${seq}`, campaign, phone: `+49 30 55549${String(seq).padStart(2, "0")}`, startedAt: new Date("2026-12-08T18:00:00Z"), durationSeconds: 200, consent: true, status: "transkribiert", transcript, recordingUrl: `https://player.e2e.example/v459/${seq}.mp3`, ...extra } as never))[0].insertId); };
+    const evaluated = async (transcript: string, answers: Record<string, string> = {}) => { stub.__answers = answers; const id = await insertCall(transcript); expect((await processCall(db, id)).status).toBe("bewertet"); stub.__answers = {}; return id; };
+    process.env.ANTHROPIC_API_KEY = "test-key"; stub.__answers = {}; // die KI sagt zu allem Ja, wenn nichts anderes vorgegeben ist
+    try {
+      // 1) Der Weg von morgen: Einarbeitung an → das Gespräch wartet „Zur Prüfung“ (die KI schlägt „Freigeben“ vor) → Freigabe von Hand → gleich an die Bestellung → Aroundhome nimmt an
+      await save({ trainingMode: true, trainingCampaigns: null, autoDeliver: true });
+      const publicId = `AH${stamp}`.toUpperCase().slice(0, 16); const email = `v459-kunde-${stamp}@beispiel.example`;
+      await db.insert(leads).values({ tenantId, publicId, categoryId: S.pv.id, kind: "verkauf", firstName: "Erika", lastName: "Beispiel", email, phone: `+49 30 5554900${String(Date.now()).slice(-3)}`, postcode: "10115", city: "Berlin", country: "DE", status: "neu", cost: "0.00", metadata: { anrede: "Frau", street: "Beispielweg 4", dachart: "Satteldach", dachmaterial: "Befestigte Dachziegel", umsetzung: "1-3 Monate", hausart: "Freistehendes Einfamilienhaus" } });
+      const lead = (await db.select().from(leads).where(eq(leads.publicId, publicId)))[0];
+      const liveCall = await insertCall(good, { leadId: lead.id, phone: lead.phone });
+      const sentBefore = outbound.length;
+      expect((await processCall(db, liveCall)).decision).toBe("pruefen"); expect((await row(liveCall)).aiDecision).toBe("freigegeben");
+      expect(Object.keys(await answersOf(liveCall)).filter((key) => ELEVEN.includes(key)).sort()).toEqual([...ELEVEN].sort()); // ein neues Gespräch bekommt alle elf Fragen
+      expect(stub.__qualSystem).toContain("Wochen sind keine Monate"); expect(stub.__qualSystem).toContain("Das Gespräch fand am 08.12.2026 statt."); expect(stub.__qualSystem).toContain("Pflicht ist das Wort „telefonisch“");
+      expect((await db.select().from(leads).where(eq(leads.id, lead.id)))[0].status).toBe("hängend"); expect(outbound.slice(sentBefore).some((call) => call.url === AROUNDHOME.inquiriesUrl)).toBe(false);
+      expect((await owner.leadops.reviewCall({ callId: liveCall, decision: "freigegeben" })).success).toBe(true);
+      expect((await db.select().from(leads).where(eq(leads.id, lead.id)))[0].status).toBe("zugewiesen");
+      const sent = outbound.slice(sentBefore).filter((call) => call.url === AROUNDHOME.inquiriesUrl);
+      expect(sent).toHaveLength(1);
+      const inquiry = (sent[0].body as { inquiry: { partner_id: number; product: { id: number }; contact: { email: string; first_name: string }; questions?: Record<string, unknown>; tracking?: { subid?: string } } }).inquiry;
+      expect(inquiry).toMatchObject({ partner_id: 98765, product: { id: 30 }, contact: { email, first_name: "Erika" } });
+      expect(Object.keys(inquiry.questions ?? {}).length).toBeGreaterThan(0); expect(inquiry.tracking?.subid).toBe(publicId);
+      expect((await db.select().from(leadDeliveries).where(eq(leadDeliveries.leadId, lead.id))).some((item) => item.orderId === order.orderId && item.result === "angenommen")).toBe(true);
+      // 2) Die neuen Regeln – ohne Einarbeitung entscheidet die KI selbst (nichts geht raus: kein Lead am Gespräch)
+      await save({ trainingMode: false, autoDeliver: false });
+      expect((await row(await evaluated(good))).decision).toBe("freigegeben");
+      // „telefonisch“ fehlt, die KI sagt trotzdem Ja → unklar → zur Prüfung (das Pflichtwort muss im Gesprächstext stehen)
+      const noWord = await evaluated(good.replace("telefonisch ", ""));
+      expect((await answersOf(noWord)).anruf_aroundhome).toMatchObject({ answer: "unklar" }); expect((await answersOf(noWord)).anruf_aroundhome.note).toContain("Das Wort „telefonisch“ steht nicht im Gesprächstext");
+      expect((await row(noWord)).decision).toBe("pruefen");
+      // die KI sagt Nein (Satz fehlt oder der Kunde lehnt ab) → Pflichtfrage → zurückgewiesen
+      const refused = await evaluated(good.replace("telefonisch ", ""), { anruf_aroundhome: "nein" });
+      expect((await row(refused)).decision).toBe("zurueckgewiesen"); expect((await row(refused)).nextStep).toContain("Pflichtfrage „Hat der Mitarbeiter am Ende gesagt, dass sich Aroundhome telefonisch meldet – und ist der Kunde einverstanden?“ = Nein");
+      // Asbest-Dach: K.-o. – aber nur mit einem Anhalt im Gespräch; ohne ein Wort über Asbest gilt ein „Nein“ der KI nicht
+      const asbestos = await evaluated(good.replace("das Dach hat Ziegel.", "das Dach ist aus Asbest."), { kein_asbest: "nein" });
+      expect((await row(asbestos)).decision).toBe("zurueckgewiesen"); expect((await row(asbestos)).nextStep).toContain("K.-o.: „Photovoltaik: Ist das Dach frei von Asbest (kein Asbest-Dach)?“ = Nein");
+      const noAsbestos = await evaluated(good, { kein_asbest: "nein" });
+      expect((await answersOf(noAsbestos)).kein_asbest.answer).toBe("unklar"); expect((await row(noAsbestos)).decision).toBe("pruefen");
+      const quiet = await evaluated(good, { kein_asbest: "unklar" });
+      expect((await answersOf(quiet)).kein_asbest).toEqual({ answer: "ja", note: "Im Gespräch ist von Asbest keine Rede." }); expect((await row(quiet)).decision).toBe("freigegeben");
+      // Wochen sind keine Monate (Bild vom 08.12.): „In sechs Wochen … Mitte Januar“ und die KI sagt Nein → nicht zurückgewiesen, sondern zur Prüfung
+      const weeks = await evaluated(good.replace("In zwei Monaten.", "In sechs Wochen nach der Absprache ist das okay. Wenn dann irgendwie Mitte Januar."), { umsetzung_6_monate: "nein" });
+      expect((await answersOf(weeks)).umsetzung_6_monate.answer).toBe("unklar"); expect((await answersOf(weeks)).umsetzung_6_monate.note).toContain("„In sechs Wochen“ – das liegt innerhalb von 6 Monaten");
+      expect((await row(weeks)).decision).toBe("pruefen");
+      // … ein echtes „später“ bleibt ein K.-o.
+      const later = await evaluated(good.replace("In zwei Monaten.", "Frühestens in zwei Jahren."), { umsetzung_6_monate: "nein" });
+      expect((await row(later)).decision).toBe("zurueckgewiesen");
+      // unsicherer Kunde ohne den Satz „Im Endeffekt entscheiden Sie …“ → Regel „Prüfen“: zur Prüfung, nie zurückgewiesen
+      const unsure = await evaluated(good, { satz_bei_unsicherheit: "nein" });
+      expect((await row(unsure)).decision).toBe("pruefen"); expect((await row(unsure)).nextStep).toContain("Prüffrage „Kunde unsicher: Hat der Mitarbeiter gesagt „Im Endeffekt entscheiden Sie, ob Sie eine PV-Anlage besitzen wollen oder nicht“?“ = Nein – bitte reinhören");
+      // die Liste bekommt, woran es liegt (für „Asbest-Dach“, „… unklar“ neben dem Smiley)
+      const listed = await owner.leadops.listCalls({ campaign } as never);
+      expect(listed.find((item) => item.id === asbestos)?.fulfilment?.failed).toEqual(["Photovoltaik: Ist das Dach frei von Asbest (kein Asbest-Dach)?"]);
+      expect(listed.find((item) => item.id === noWord)?.fulfilment?.open).toEqual(["Hat der Mitarbeiter am Ende gesagt, dass sich Aroundhome telefonisch meldet – und ist der Kunde einverstanden?"]);
+      // 3) Nichts rückwirkend: Ein Gespräch von vor der Umstellung (schon bewertet, neun Antworten) bekommt die zwei neuen Fragen nie – auch wenn der Kunde „Asbest“ sagt
+      const nine = Object.fromEntries(NINE.map((key) => [key, { answer: "ja" }])); const since = Date.parse(QUESTION_SINCE.kein_asbest);
+      const withAsbestos = good.replace("das Dach hat Ziegel.", "das Dach ist aus Asbest.");
+      const before = await insertCall(withAsbestos, { status: "bewertet", decision: "freigegeben", decidedBy: "automatisch", qualificationAnswers: nine, createdAt: new Date(since - 6 * 3_600_000) });
+      const after = await insertCall(withAsbestos, { status: "bewertet", decision: "freigegeben", decidedBy: "automatisch", qualificationAnswers: nine, createdAt: new Date(since + 3_600_000) });
+      const missing = async () => (await callsMissingAnswers(db, { tenantId })).filter((item) => item.id === before || item.id === after).map((item) => [item.id, item.missing.map((question) => question.key)]);
+      expect(await missing()).toEqual([[after, NEW_KEYS]]); // nur das Gespräch nach der Umstellung
+      stub.__answers = { kein_asbest: "nein" };
+      for (let round = 0; round < 30 && (await missing()).length; round += 1) await recheckCallAnswers(db, { tenantId, max: 100 });
+      stub.__answers = {};
+      expect((await row(before)).decision).toBe("freigegeben"); expect(Object.keys(await answersOf(before)).sort()).toEqual([...NINE].sort()); expect((await row(before)).recheckFrom).toBeNull();
+      expect((await row(after)).decision).toBe("zurueckgewiesen"); expect((await row(after)).recheckFrom).toBe("freigegeben");
+      // im Gespräch von davor stehen die zwei Fragen nicht – und eine Antwort von Hand macht daraus kein „unklar“
+      expect((await owner.leadops.getCall({ callId: before })).questions.map((question) => question.key).filter((key) => NEW_KEYS.includes(key))).toEqual([]);
+      expect((await owner.leadops.getCall({ callId: after })).questions.map((question) => question.key).filter((key) => NEW_KEYS.includes(key))).toEqual(NEW_KEYS);
+      expect((await owner.leadops.setCallQualificationAnswer({ callId: before, key: "herzensfrage", answer: "nein" })).decision).toBe("freigegeben");
+      expect(listed.length).toBeGreaterThan(0); expect((await owner.leadops.listCalls({ campaign } as never)).find((item) => item.id === before)?.fulfilment).toMatchObject({ no: 0, unclear: 0 });
+      // 4) Eine Kampagne auf dem Stand von Version 452 (neun Punkte, alte Gewichte, nie selbst geändert) bekommt beim Start die elf Punkte und die neuen Gewichte
+      await owner.leadops.applyPresetToCampaign({ preset: "aroundhome-pv-wp", campaign: older });
+      const oldWeights = AROUNDHOME_PRESET.previousWeights![1];
+      await db.update(campaignsTable).set({ questions: AROUNDHOME_PRESET.questions.filter((question) => NINE.includes(question.key)).map((question) => (question.key === "anruf_aroundhome" ? { ...question, label: "Weiß der Kunde, dass sich Aroundhome bei ihm meldet – und ist er einverstanden?" } : question)), criteria: AROUNDHOME_PRESET.criteria.filter((criterion) => criterion.key in oldWeights).map((criterion) => ({ ...criterion, weight: oldWeights[criterion.key] })) }).where(and(eq(campaignsTable.tenantId, tenantId), eq(campaignsTable.name, older)));
+      expect(await refreshCampaignPresets(db)).toBeGreaterThanOrEqual(1);
+      const refreshed = await owner.leadops.callQaCampaignSummary({ campaign: older });
+      expect(refreshed.questions.map((question) => question.key)).toEqual(ELEVEN); expect(refreshed.presetLabel).toBe(AROUNDHOME_PRESET.label);
+      expect((refreshed.criteria as Array<{ key: string; weight: number }>).map((criterion) => [criterion.key, criterion.weight])).toEqual(AROUNDHOME_PRESET.criteria.map((criterion) => [criterion.key, criterion.weight]));
+      // 5) Zugang abgelehnt: Die Meldung sagt, was zu tun ist – mit eingetragenem Schlüssel zuerst ohne ihn prüfen
+      const template = aroundhomeTemplateWith(AROUNDHOME_TEMPLATE, { partner_id: "11111", product_id: "30" });
+      const base = { membershipId: created.membershipId, id: endpoint.id, categoryId: S.pv.id, enabled: false, method: "POST" as const, url: AROUNDHOME.inquiriesUrl, sourceFilterMode: "alle" as const, sourceSupplierIds: [], fieldFilters: [], authEnabled: false, auth: null, bodyTemplate: template, omitAutoFields: true, rotate: false, valueMappings: [] };
+      await owner.leadops.saveDeliveryEndpoint({ ...base, headers: [{ name: "Authorization", value: "Bearer v459-beispiel-schluessel" }] });
+      const denied = await owner.leadops.testDeliveryEndpoint({ membershipId: created.membershipId, id: endpoint.id });
+      expect(denied).toMatchObject({ ok: false, status: 401 }); expect(denied.responseBody).toContain("Im Endpoint ist ein Schlüssel eingetragen – bitte zuerst ohne ihn prüfen");
+      await owner.leadops.saveDeliveryEndpoint({ ...base, headers: [] });
+      expect((await owner.leadops.testDeliveryEndpoint({ membershipId: created.membershipId, id: endpoint.id })).responseBody).toContain("Ziffer für Ziffer vergleichen – gemeint ist die Nummer des Projekts, nicht die Publisher-ID");
+    } finally {
+      stub.__answers = undefined; if (keyBefore === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = keyBefore;
+      await owner.leadops.saveCallQaSettings({ ...settings, instructions: settings.instructions ?? "" } as never).catch(() => undefined);
+      await owner.leadops.deleteDeliveryEndpoint({ membershipId: created.membershipId, id: endpoint.id }).catch(() => undefined);
+      for (const name of [campaign, older]) await owner.leadops.deleteCallCampaign({ name }).catch(() => undefined);
+    }
+  }, 240000);
 });

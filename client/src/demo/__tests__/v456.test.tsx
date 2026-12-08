@@ -25,7 +25,7 @@ type Row = Record<string, any>;
 const table = (name: string) => (getStore().tables as unknown as Record<string, Row[]>)[name];
 const campaignRow = (name: string) => table("callQaCampaigns").find((row) => row.name === name);
 const keysOf = (name: string) => (campaignRow(name)?.questions ?? []).map((question: Row) => question.key);
-const NINE = ["hauskompass_genannt", "eigentuemer", "umsetzung_6_monate", "waermepumpe_gefragt", "photovoltaik_gefragt", "vor_ort_termin", "anruf_aroundhome", "herzensfrage", "nachhaken"];
+const ELEVEN = ["hauskompass_genannt", "eigentuemer", "kein_asbest", "umsetzung_6_monate", "satz_bei_unsicherheit", "waermepumpe_gefragt", "photovoltaik_gefragt", "vor_ort_termin", "anruf_aroundhome", "herzensfrage", "nachhaken"]; // seit v459 elf Punkte
 const AROUNDHOME = "Aroundhome – Photovoltaik & Wärmepumpe";
 const ASKED = "Agent: Guten Tag, hier ist HausKompass. Kunde: Moment, woher haben Sie meine Daten? Agent: Sie hatten sich bei uns über Photovoltaik informiert. Kunde: Ach ja, stimmt. Ich bin Eigentümer und habe Interesse.";
 const OWN = [{ label: "Hat der Kunde generell Interesse?", rule: "ko" }];
@@ -64,9 +64,9 @@ describe("Version 456 – Vorlage je Kampagne wählen", () => {
     const question = document.querySelector<HTMLElement>(".app-confirm")!; expect(question).toBeTruthy();
     expect(clean(question.querySelector(".app-confirm-text")?.textContent)).toBe(`Prüffragen und Kriterien der Vorlage „${AROUNDHOME}“ für „Golden Leads“ übernehmen? Die jetzigen Fragen und Kriterien dieser Kampagne werden ersetzt. Bei „Woher haben Sie meine Daten?“ darf der Mitarbeiter dann einmal nachhaken.`);
     await click(byText(question, "button", "Übernehmen"), 1500);
-    expect(keysOf("Golden Leads")).toEqual(NINE);
+    expect(keysOf("Golden Leads")).toEqual(ELEVEN);
     expect(campaignRow("Golden Leads")!.presetKey).toBe("aroundhome-pv-wp"); expect(campaignRow("Golden Leads")!.dataOriginFollowUp ?? null).toBeNull();
-    expect((campaignRow("Golden Leads")!.criteria as Row[]).length).toBe(9);
+    expect((campaignRow("Golden Leads")!.criteria as Row[]).length).toBe(11); // seit v459 elf Kriterien
     expect(clean(dialog.querySelector(".cq-preset-now")?.textContent)).toBe(`Diese Kampagne nutzt die Vorlage „${AROUNDHOME}“.`);
     expect(pick().value).toBe("aroundhome-pv-wp");
     expect((dialog.querySelector(".cq-builtin-followup input") as HTMLInputElement).checked).toBe(true);

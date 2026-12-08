@@ -274,7 +274,7 @@ function CallList({ onOpen, agent, onAgent, campaign, onCampaign, range, bar, on
       {rows.length > 0 && <div className="gq-table-wrap"><table className={`flux-table no-stack gq-table${quality ? " is-view" : ""}`}>
         <thead><tr>
           {!quality && <th className="gq-col-check"><input type="checkbox" aria-label="Alle auswählen" checked={allSelected} onChange={(event) => setSelected(event.target.checked ? new Set(rows.map((row) => row.id)) : new Set())} /></th>}
-          <th className="cq-th-ampel" title="Grün: alle entscheidenden Prüffragen sind mit Ja beantwortet. Orange: mindestens eine ist unklar – bitte reinhören. Rot: mindestens eine wurde mit Nein beantwortet. Der Ring und die Zahl zeigen, wie viele dieser Fragen erfüllt sind.">Ampel <span className="cq-th-info" aria-hidden="true">ⓘ</span></th>
+          <th className="cq-th-ampel" title="Grün: alle entscheidenden Prüffragen sind mit Ja beantwortet – freigegeben. Orange: mindestens eine ist unklar – bitte reinhören. Rot: mindestens eine wurde mit Nein beantwortet – zurückgewiesen. Neben dem Smiley steht, um welche Frage es geht.">Ampel <span className="cq-th-info" aria-hidden="true">ⓘ</span></th>
           <th>Uhrzeit</th><th>Gespräch</th><th>Agent, Kampagne</th><th>Ergebnis</th><th className="gq-col-go"><span className="sr-only">Öffnen</span></th>
         </tr></thead>
         {days.map((day, dayIndex) => <tbody key={`${day.key}-${dayIndex}`}>

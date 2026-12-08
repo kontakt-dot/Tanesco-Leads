@@ -22,7 +22,7 @@ const clean = (value: string | null | undefined) => (value ?? "").replace(/[  ]/
 const byText = (root: ParentNode, selector: string, text: string | RegExp) => Array.from(root.querySelectorAll(selector)).find((node) => (typeof text === "string" ? clean(node.textContent) === text : text.test(clean(node.textContent))));
 type Row = Record<string, any>;
 const table = (name: string) => (getStore().tables as unknown as Record<string, Row[]>)[name];
-const NINE = ["hauskompass_genannt", "eigentuemer", "umsetzung_6_monate", "waermepumpe_gefragt", "photovoltaik_gefragt", "vor_ort_termin", "anruf_aroundhome", "herzensfrage", "nachhaken"];
+const NINE = ["hauskompass_genannt", "eigentuemer", "kein_asbest", "umsetzung_6_monate", "satz_bei_unsicherheit", "waermepumpe_gefragt", "photovoltaik_gefragt", "vor_ort_termin", "anruf_aroundhome", "herzensfrage", "nachhaken"]; // seit v459 elf Punkte (Asbest-Dach, Satz bei unsicherem Kunden)
 
 describe("Version 452 – Aroundhome mit neun Punkten und der Regel „Prüfen“", () => {
   beforeEach(() => { cleanup(); resetStore(); vi.spyOn(console, "error").mockImplementation(() => {}); });
@@ -39,13 +39,13 @@ describe("Version 452 – Aroundhome mit neun Punkten und der Regel „Prüfen�
     await click(byText(dialog, "[role=tab]", /^Prüffragen/), 800);
     expect(clean(dialog.querySelector(".cq-questions-box p")?.textContent)).toContain("Prüfen Nein = zur Prüfung");
     const rows = Array.from(dialog.querySelectorAll(".cq-question-row:not(.cq-builtin)"));
-    expect(rows).toHaveLength(9);
-    const last = rows[8]; expect(last.classList.contains("is-review")).toBe(true);
+    expect(rows).toHaveLength(11);
+    const last = rows[10]; expect(last.classList.contains("is-review")).toBe(true);
     const rule = last.querySelector('select[aria-label="Regel"]') as HTMLSelectElement;
     expect(rule.value).toBe("review");
     expect(Array.from(rule.options).map((option) => option.textContent)).toEqual(["K.-o. (Nein = zurückgewiesen)", "Pflicht (Ja für Freigabe)", "Prüfen (Nein = zur Prüfung)", "Nur Auswertung"]);
     expect(clean(dialog.querySelector(".cq-fact.is-active small, .cq-fact small:not(:empty)")?.textContent ?? "")).toBeTruthy();
-    expect(Array.from(dialog.querySelectorAll(".cq-fact small")).map((node) => clean(node.textContent)).join(" | ")).toContain("2 K.-o. · 4 Pflicht · 1 Prüfen · 2 Info");
+    expect(Array.from(dialog.querySelectorAll(".cq-fact small")).map((node) => clean(node.textContent)).join(" | ")).toContain("3 K.-o. · 4 Pflicht · 2 Prüfen · 2 Info"); // v459: Asbest-Dach (K.-o.) und der Satz bei einem unsicheren Kunden (Prüfen) dazu
   }, 60_000);
 
   it("Nachhaken = Nein → zur Prüfung (nicht zurückgewiesen); ein Nein bei einer K.-o.-Frage geht vor", async () => {
