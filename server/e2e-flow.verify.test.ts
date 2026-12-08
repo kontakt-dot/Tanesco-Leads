@@ -61,6 +61,7 @@ vi.mock("./_core/llm", () => ({
       return reply(Object.fromEntries(fields.map((field) => { const label = new RegExp(`^- ${field}: (?:Frage|Kriterium) „([^“]*)“`, "m").exec(system)?.[1] ?? ""; return [field, plan?.[label] ?? ""]; })));
     }
     if (params.outputSchema?.name === "qualifizierung" && stubState.__answers) { // Prüffragen als einzelne Felder (antwort_<schlüssel> / notiz_<schlüssel>) – so antwortet die echte KI
+      (globalThis as { __qualSystem?: string }).__qualSystem = String(params.messages.find((message) => message.role === "system")?.content ?? ""); // v454: welcher Hinweis bei der KI ankam
       const fields = Object.keys(params.outputSchema.schema?.properties ?? {});
       return reply(Object.fromEntries(fields.map((field) => [field, field.startsWith("antwort_") ? stubState.__answers![field.slice(8)] ?? "ja" : `Beleg laut KI zu ${field.slice(6)}.`])));
     }
@@ -9642,7 +9643,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const created = await owner.leadops.createMember({ firstName: "Ari", lastName: "Partner", company: `V453 Aroundhome ${stamp}`, email: `v453-ah-${stamp}@kunde.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
     const template = aroundhomeTemplateWith(AROUNDHOME_TEMPLATE, { partner_id: "98765", product_id: "586" });
     const { id } = await owner.leadops.saveDeliveryEndpoint({ membershipId: created.membershipId, categoryId: cat, enabled: false, method: "POST", url: "https://coop-partners.aroundhome.de/api/v2/inquiries", sourceFilterMode: "alle", sourceSupplierIds: [], fieldFilters: [], headers: [], authEnabled: false, auth: null, bodyTemplate: template, omitAutoFields: true, rotate: false, valueMappings: [] });
-    const contact = { salutation: "Herr" as const, firstName: "Max", lastName: "Beispiel", email: `v453-${stamp}@beispiel.test`, phone: "030 1234567", postcode: "10115" };
+    const contact = { salutation: "Herr" as const, firstName: "Max", lastName: "Beispiel", phone: "030 1234567", postcode: "10115" }; // E-Mail seit v454 immer test@aroundhome.de
     const leadCount = async () => (await db.select({ id: leads.id }).from(leads)).length;
     const leadsBefore = await leadCount();
     const before = outbound.length;
@@ -9652,17 +9653,17 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const sent = await owner.leadops.sendAroundhomeTestLead({ membershipId: created.membershipId, id, agreed: true, contact });
     expect(sent).toMatchObject({ ok: true, connected: true, sent: true, status: 200, reference: "ah-uuid-451" });
     expect(sent.subid).toMatch(/^TEST-.{6}$/);
-    expect(sent.message).toBe(`Unser Testlead ist raus – Nummer bei euch: ah-uuid-451, Sub-ID ${sent.subid}. Bitte herausnehmen, damit er nicht an Fachbetriebe geht. Danke!`);
+    expect(sent.message).toBe(`Unser Testlead ist raus – Nummer bei euch: ah-uuid-451, Sub-ID ${sent.subid}, E-Mail test@aroundhome.de. Bitte herausnehmen, damit er nicht an Fachbetriebe geht. Danke!`);
     const calls = outbound.slice(before).filter((item) => item.url.includes("coop-partners.aroundhome.de"));
     expect(calls).toHaveLength(1);
-    expect(calls[0].body).toEqual({ inquiry: { partner_id: 98765, product: { id: 586 }, contact: { first_name: "Max", last_name: "Beispiel", email: contact.email, phone: "+49301234567", zip_code: "10115", gender: true, country_code: "DE" }, tracking: { subid: sent.subid, cross_selling: false, door_to_door: false }, note: AROUNDHOME_TEST_NOTE, language_code: "de" } });
+    expect(calls[0].body).toEqual({ inquiry: { partner_id: 98765, product: { id: 586 }, contact: { first_name: "Max", last_name: "Beispiel", email: "test@aroundhome.de", phone: "+49301234567", zip_code: "10115", gender: true, country_code: "DE" }, tracking: { subid: sent.subid, cross_selling: false, door_to_door: false }, note: AROUNDHOME_TEST_NOTE, language_code: "de" } });
     // Test-Projekt-ID geht vor – kennt Aroundhome sie nicht: nicht angenommen (401)
     const wrong = await owner.leadops.sendAroundhomeTestLead({ membershipId: created.membershipId, id, agreed: true, contact, testPartnerId: "55555" });
     expect(wrong).toMatchObject({ ok: false, connected: false, sent: true, status: 401, message: null });
     expect((outbound[outbound.length - 1].body as { inquiry: { partner_id: number } }).inquiry.partner_id).toBe(55555);
     // Pflichtangaben fehlen → es geht nichts raus
     const count = outbound.length;
-    await expect(owner.leadops.sendAroundhomeTestLead({ membershipId: created.membershipId, id, agreed: true, contact: { ...contact, email: "kein-at" } })).rejects.toThrow("Für den Testlead fehlt: E-Mail.");
+    await expect(owner.leadops.sendAroundhomeTestLead({ membershipId: created.membershipId, id, agreed: true, contact: { ...contact, phone: "12" } })).rejects.toThrow();
     expect(outbound.length).toBe(count);
     // bei uns entsteht kein Lead; die gespeicherte Vorlage bleibt, wie sie ist
     expect(await leadCount()).toBe(leadsBefore);
@@ -9672,4 +9673,67 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     await expect(invitee.leadops.sendAroundhomeTestLead({ membershipId: created.membershipId, id, agreed: true, contact })).rejects.toThrow();
     await owner.leadops.deleteDeliveryEndpoint({ membershipId: created.membershipId, id });
   }, 90000);
+
+  it("v454. „Woher haben Sie meine Daten?“ je Kampagne (Wunsch vom 08.12.): Aroundhome – einmal nachhaken erlaubt, es zählt das Urteil der KI danach; Wattfox – sofort K.-o.; eigene Einstellung je Kampagne, „Vorlage übernehmen“ setzt sie zurück; nichts rückwirkend (Namen erfunden)", async () => {
+    const { processCall } = await import("./call-qa"); const { callRecords: callsTable } = await import("../drizzle/schema");
+    const { DATA_ORIGIN_KEY } = await import("../shared/call-qualification");
+    const tenantId = S.tenantId; const stamp = Date.now().toString(36); const ah = `Aroundhome ${stamp}`; const wf = `Wattfox ${stamp}`;
+    const stub = globalThis as { __answers?: Record<string, string>; __qualSystem?: string }; const keyBefore = process.env.ANTHROPIC_API_KEY;
+    const settings = await owner.leadops.getCallQaSettings();
+    let phoneNo = 0;
+    const evaluated = async (campaign: string, name: string, transcript: string) => {
+      phoneNo += 1;
+      const id = Number((await db.insert(callsTable).values({ tenantId, provider: "ondialer", externalCallId: `v454-${name}-${stamp}`, campaign, phone: `+49 30 55545${String(phoneNo).padStart(2, "0")}`, startedAt: new Date(), durationSeconds: 180, consent: true, status: "transkribiert", transcript, recordingUrl: `https://player.e2e.example/v454/${name}.mp3` } as never))[0].insertId);
+      expect((await processCall(db, id)).status).toBe("bewertet"); return id;
+    };
+    const row = async (id: number) => (await db.select().from(callsTable).where(eq(callsTable.id, id)))[0];
+    const origin = async (id: number) => ((await row(id)).qualificationAnswers as Record<string, { answer: string; note?: string }>)[DATA_ORIGIN_KEY];
+    const asked = "Mitarbeiter: Guten Tag, hier ist HausKompass. Kunde: Moment – woher haben Sie meine Daten? Mitarbeiter: Sie hatten sich bei uns über Photovoltaik informiert. Kunde: Ach ja, stimmt. Ja gerne, ich bin Eigentümer und einverstanden.";
+    await owner.leadops.applyPresetToCampaign({ preset: "aroundhome-pv-wp", campaign: ah });
+    await owner.leadops.applyPresetToCampaign({ preset: "wattfox-pv-wp", campaign: wf });
+    expect((await owner.leadops.callQaCampaignSummary({ campaign: ah })).dataOriginFollowUp).toBe(true);
+    expect((await owner.leadops.callQaCampaignSummary({ campaign: wf })).dataOriginFollowUp).toBe(false);
+    expect((await owner.leadops.callQaCampaignSummary({ campaign: null })).dataOriginFollowUp).toBe(false); // Standard-Prüffragen: wie bisher
+    process.env.ANTHROPIC_API_KEY = "test-key"; stub.__answers = {}; // die KI sagt Ja – auch zur Herkunft der Daten (nach dem Nachhaken geklärt)
+    try {
+      await owner.leadops.saveCallQaSettings({ ...settings, instructions: settings.instructions ?? "", trainingMode: false, autoDeliver: false } as never); // nichts weiterleiten
+      // 1) Aroundhome: Kunde fragt, Mitarbeiter hakt einmal nach, Kunde erinnert sich → Ja, kein K.-o.; die KI bekam den Hinweis mit dem einen Nachhaken
+      const ahOk = await evaluated(ah, "ah-ok", asked);
+      expect(await origin(ahOk)).toMatchObject({ answer: "ja" }); expect((await origin(ahOk)).note).toContain("Nach einem Nachhaken geklärt");
+      expect((await row(ahOk)).decision).toBe("freigegeben");
+      expect(stub.__qualSystem).toContain("EINMAL nachhaken");
+      expect((await owner.leadops.getCall({ callId: ahOk })).questions.at(-1)).toMatchObject({ key: DATA_ORIGIN_KEY, rule: "ko", label: "Weiß der Kunde, woher wir seine Daten haben?" });
+      // 2) Aroundhome: die KI sagt Nein (auch nach dem Nachhaken nicht geklärt) → K.-o.
+      stub.__answers = { datenherkunft: "nein" }; // Feld der KI: antwort_datenherkunft (ohne den Unterstrich vorn)
+      const ahNo = await evaluated(ah, "ah-nein", asked);
+      expect((await row(ahNo)).decision).toBe("zurueckgewiesen"); expect((await origin(ahNo)).note).toContain("Auch nach dem Nachhaken nicht geklärt");
+      // 3) Aroundhome: die KI ist unsicher → zur Prüfung
+      stub.__answers = { datenherkunft: "unklar" };
+      const ahOpen = await evaluated(ah, "ah-unklar", asked);
+      expect((await row(ahOpen)).decision).toBe("pruefen"); expect((await origin(ahOpen)).note).toContain("bitte reinhören");
+      // 4) Wattfox: derselbe Satz → sofort K.-o., auch wenn die KI Ja sagt; die KI bekommt den bisherigen Hinweis
+      stub.__answers = {};
+      const wfAsked = await evaluated(wf, "wf", asked);
+      expect((await row(wfAsked)).decision).toBe("zurueckgewiesen"); expect(await origin(wfAsked)).toEqual({ answer: "nein", note: "Der Kunde fragt, woher wir seine Daten haben: „woher haben Sie meine Daten“." });
+      expect(stub.__qualSystem).not.toContain("EINMAL nachhaken");
+      // 5) eigene Einstellung je Kampagne: bei Aroundhome aus → sofort K.-o.; bei Wattfox an → einmal nachhaken; „Vorlage übernehmen“ → wieder wie die Vorlage
+      const ahQuestions = (await owner.leadops.callQaCampaignSummary({ campaign: ah })).questions;
+      await owner.leadops.saveCallQaCampaign({ id: null, name: ah, questions: ahQuestions, dataOriginFollowUp: false } as never);
+      expect((await owner.leadops.callQaCampaignSummary({ campaign: ah })).dataOriginFollowUp).toBe(false);
+      expect((await row(await evaluated(ah, "ah-aus", asked))).decision).toBe("zurueckgewiesen");
+      const wfQuestions = (await owner.leadops.callQaCampaignSummary({ campaign: wf })).questions;
+      await owner.leadops.saveCallQaCampaign({ id: null, name: wf, questions: wfQuestions, dataOriginFollowUp: true } as never);
+      expect(await origin(await evaluated(wf, "wf-an", asked))).toMatchObject({ answer: "ja" });
+      await owner.leadops.saveCallQaCampaign({ id: null, name: wf, questions: wfQuestions } as never); // ohne Angabe: bleibt, wie es ist
+      expect((await owner.leadops.callQaCampaignSummary({ campaign: wf })).dataOriginFollowUp).toBe(true);
+      await owner.leadops.applyPresetToCampaign({ preset: "aroundhome-pv-wp", campaign: ah });
+      expect((await owner.leadops.callQaCampaignSummary({ campaign: ah })).dataOriginFollowUp).toBe(true);
+      // 6) nichts rückwirkend: die schon bewerteten Gespräche bleiben, wie sie waren
+      expect((await row(wfAsked)).decision).toBe("zurueckgewiesen"); expect((await row(ahNo)).decision).toBe("zurueckgewiesen");
+    } finally {
+      stub.__answers = undefined; if (keyBefore === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = keyBefore;
+      await owner.leadops.saveCallQaSettings({ ...settings, instructions: settings.instructions ?? "" } as never).catch(() => undefined);
+      await owner.leadops.deleteCallCampaign({ name: ah }).catch(() => undefined); await owner.leadops.deleteCallCampaign({ name: wf }).catch(() => undefined);
+    }
+  }, 120000);
 });

@@ -153,10 +153,22 @@ export const DATA_ORIGIN_QUESTION: QualificationQuestion = {
   key: DATA_ORIGIN_KEY, rule: "ko", label: "Weiß der Kunde, woher wir seine Daten haben?",
   hint: "Nein, wenn der Kunde fragt, woher wir seine Daten, seine Nummer oder seine Adresse haben – z. B. „Woher haben Sie meine Daten?“ – oder sagt, er wisse nicht, woher wir sie haben. Fragt er nicht danach, ist die Antwort Ja.",
 };
-/** Für ein neues Gespräch immer; für ein bewertetes nur, wenn es die Antwort schon hat (ältere Gespräche bleiben, wie sie waren). */
-export function withDataOriginCheck(questions: QualificationQuestion[], answers?: Record<string, QualificationAnswer> | null): QualificationQuestion[] {
+/**
+ * v454 – Wunsch 08.12.: „Bei Aroundhome darf der Agent einmal nachhaken, wenn er fragt, woher die Daten sind – bei Wattfox nicht.“ Dieselbe Frage (gleicher
+ * Schlüssel, gleiche Regel, gleicher Text), nur der Hinweis für die KI ist anders: Es zählt, was der Kunde nach dem einen Nachhaken sagt.
+ * Welche Kampagne das darf: dataOriginFollowUpOf (shared/call-qa-presets.ts).
+ */
+export const DATA_ORIGIN_FOLLOW_UP_QUESTION: QualificationQuestion = {
+  ...DATA_ORIGIN_QUESTION,
+  hint: "Fragt der Kunde, woher wir seine Daten, seine Nummer oder seine Adresse haben (z. B. „Woher haben Sie meine Daten?“), oder sagt er, er wisse es nicht, darf der Mitarbeiter in dieser Kampagne EINMAL nachhaken – z. B. erklären, wo der Kunde sich für ein Angebot interessiert hat, und fragen, ob er sich erinnert. Ja, wenn der Kunde nach diesem einen Nachhaken Bescheid weiß oder einverstanden ist (z. B. „Ach ja, stimmt“). Nein, wenn er es danach immer noch nicht weiß, es abstreitet oder nicht einverstanden ist – oder wenn der Mitarbeiter mehr als einmal nachhaken muss. Fragt der Kunde gar nicht danach, ist die Antwort Ja.",
+};
+/**
+ * Für ein neues Gespräch immer; für ein bewertetes nur, wenn es die Antwort schon hat (ältere Gespräche bleiben, wie sie waren).
+ * v454: `followUp` – in dieser Kampagne darf der Mitarbeiter einmal nachhaken (anderer Hinweis für die KI, gleiche Frage).
+ */
+export function withDataOriginCheck(questions: QualificationQuestion[], answers?: Record<string, QualificationAnswer> | null, options: { followUp?: boolean } = {}): QualificationQuestion[] {
   const own = questions.filter((question) => question.key !== DATA_ORIGIN_KEY);
-  return answers === undefined || (answers && answers[DATA_ORIGIN_KEY]) ? [...own, DATA_ORIGIN_QUESTION] : own;
+  return answers === undefined || (answers && answers[DATA_ORIGIN_KEY]) ? [...own, options.followUp ? DATA_ORIGIN_FOLLOW_UP_QUESTION : DATA_ORIGIN_QUESTION] : own;
 }
 const DATA_NOUN = "(?:daten|kontaktdaten|telefonnummer|handynummer|handy-?nummer|rufnummer|nummer|adresse|anschrift|e-?mail(?:-?adresse)?)";
 const FILLER = "(?:\\s+(?:denn|eigentlich|überhaupt|ueberhaupt|bitte|jetzt|nochmal|noch mal|genau|bloß|bloss|nur|so))*";
@@ -203,9 +215,17 @@ const DATA_ORIGIN_SOFT = new RegExp(`\\bwoher\\b[^.?!]{0,40}\\b(?:${DATA_NOUN}|m
 /**
  * Antwort auf die eingebaute Frage festlegen: Sagt der Kunde einen der Sätze, gilt Nein (mit der Stelle als Beleg). Sonst bleibt die Antwort der KI –
  * ein „unklar“ nur, wenn das Gespräch Hinweise darauf enthält; ohne Hinweis gilt Ja (sonst ginge jedes Gespräch zur Prüfung).
+ * v454 – `followUp` (z. B. Aroundhome): Der Mitarbeiter darf einmal nachhaken. Sagt der Kunde einen der Sätze, zählt das Urteil der KI über das, was danach kam:
+ * Ja (nach einem Nachhaken geklärt) bleibt Ja, Nein bleibt Nein – ohne klares Urteil (unklar, keine Antwort der KI) geht das Gespräch zur Prüfung.
  */
-export function applyDataOriginRule(answers: Record<string, QualificationAnswer>, transcript: string): Record<string, QualificationAnswer> {
+export function applyDataOriginRule(answers: Record<string, QualificationAnswer>, transcript: string, options: { followUp?: boolean } = {}): Record<string, QualificationAnswer> {
   const quote = dataOriginQuote(transcript);
+  if (quote && options.followUp) {
+    const judged = answers[DATA_ORIGIN_KEY]; const asked = `Der Kunde fragt, woher wir seine Daten haben: „${quote.slice(0, 160)}“.`;
+    if (judged?.answer === "ja") return { ...answers, [DATA_ORIGIN_KEY]: { answer: "ja", note: `${asked} Nach einem Nachhaken geklärt${judged.note ? `: ${judged.note.slice(0, 240)}` : "."}` } };
+    if (judged?.answer === "nein") return { ...answers, [DATA_ORIGIN_KEY]: { answer: "nein", note: `${asked} Auch nach dem Nachhaken nicht geklärt${judged.note ? `: ${judged.note.slice(0, 240)}` : "."}` } };
+    return { ...answers, [DATA_ORIGIN_KEY]: { answer: "unklar", note: `${asked} Ob das eine Nachhaken gereicht hat, bitte reinhören.` } };
+  }
   if (quote) return { ...answers, [DATA_ORIGIN_KEY]: { answer: "nein", note: `Der Kunde fragt, woher wir seine Daten haben: „${quote.slice(0, 160)}“.` } };
   const current = answers[DATA_ORIGIN_KEY]; const hinted = DATA_ORIGIN_SOFT.test(withoutAgent(transcript));
   if (current?.answer === "nein") return hinted ? answers /* die KI hat es sinngemäß erkannt */ : { ...answers, [DATA_ORIGIN_KEY]: { answer: "unklar", note: `Die KI meint Nein${current.note ? ` („${current.note.slice(0, 140)}“)` : ""}, ein passender Satz des Kunden fehlt aber – bitte reinhören.` } };

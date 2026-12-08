@@ -19,6 +19,8 @@ export type CallQaPreset = {
   campaignName?: string;
   /** v452: Gewichte früherer Fassungen – hat eine Kampagne noch genau diese (nie selbst geändert), bekommt sie beim Nachziehen die neuen Gewichte. */
   previousWeights?: Array<Record<string, number>>;
+  /** v454: „Woher haben Sie meine Daten?“ – darf der Mitarbeiter einmal nachhaken (Aroundhome ja, Wattfox nein)? Gilt, solange die Kampagne keine eigene Einstellung hat. */
+  dataOriginFollowUp?: boolean;
 };
 
 export const PV_HAUSKOMPASS_PRESET: CallQaPreset = {
@@ -102,6 +104,7 @@ export const AROUNDHOME_PRESET: CallQaPreset = {
   label: "Aroundhome – Photovoltaik & Wärmepumpe",
   matchWords: ["aroundhome"],
   campaignName: "Aroundhome",
+  dataOriginFollowUp: true, // v454 (Wunsch 08.12.): „bei Aroundhome darf der Agent einmal nachhaken, wenn er fragt, woher die Daten sind – bei Wattfox nicht“
   description: "Für die Kampagne „Aroundhome“ – die Leads gehen an Aroundhome. HausKompass genannt · Eigentümer · Umsetzung in höchstens 6 Monaten · Nach der Wärmepumpe gefragt (Pflicht) · Photovoltaik vorhanden oder gewünscht · Einverstanden mit einem Vor-Ort-Termin · Aroundhome meldet sich · „Liegt Ihnen noch etwas am Herzen?“ · Nach einem Nein höchstens zweimal nachgehakt",
   criteria: [
     { key: "hauskompass", label: "HausKompass genannt", weight: 10, description: "Der Mitarbeiter nennt HausKompass als Firma (er ruft im Namen von HausKompass an). Der Name reicht – volle Punktzahl, sobald er fällt. Auch ein nur ähnlich klingender Name zählt voll (z. B. „Haus Campus“, „Hauskompas“, „Haus Kompaß“): Die Spracherkennung verhört sich oft. Bei einem Rückruf (Kunde und Mitarbeiter hatten schon Kontakt) muss der Name nicht noch einmal fallen – dann volle Punktzahl." },
@@ -161,3 +164,11 @@ export function presetMatchingName(name: string): CallQaPreset | null {
 }
 /** Vorlage für „Vorlage übernehmen“ in einer Kampagne: die zum Namen passende, sonst die allgemeine (HausKompass) – wie bis v450. */
 export const presetForCampaign = (name: string): CallQaPreset => presetMatchingName(name) ?? PV_HAUSKOMPASS_PRESET;
+/**
+ * v454 – „Woher haben Sie meine Daten?“: Darf der Mitarbeiter in dieser Kampagne einmal nachhaken? Die eigene Einstellung der Kampagne (Häkchen unter
+ * Prüffragen) geht vor; sonst entscheidet die Vorlage – über den Vorlagen-Bezug oder den Namen (Aroundhome ja; Wattfox, HausKompass und alle anderen nein).
+ */
+export function dataOriginFollowUpOf(row: { dataOriginFollowUp?: boolean | null; presetKey?: string | null } | null | undefined, campaign: string | null | undefined): boolean {
+  if (typeof row?.dataOriginFollowUp === "boolean") return row.dataOriginFollowUp;
+  return Boolean((row?.presetKey ? presetByKey(row.presetKey)?.dataOriginFollowUp : false) || presetMatchingName(campaign ?? "")?.dataOriginFollowUp);
+}

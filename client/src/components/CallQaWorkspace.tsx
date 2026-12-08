@@ -434,9 +434,13 @@ function CampaignPanel({ campaigns, campaign, onSelect, onChanged, onDirty }: { 
   // Prüffragen
   const questionsSource = JSON.stringify(questions.map((question): QuestionDraft => ({ key: question.key, label: question.label, rule: question.rule ?? "info", hint: question.hint ?? "", onlyFor: question.onlyFor ?? null })));
   const [questionsDraft, setQuestionsDraft] = useState<QuestionDraft[]>([]);
-  const resetQuestions = () => setQuestionsDraft(JSON.parse(questionsSource) as QuestionDraft[]);
-  useEffect(resetQuestions, [campaign, questionsSource]); // eslint-disable-line react-hooks/exhaustive-deps
-  const questionsDirty = JSON.stringify(questionsDraft) !== questionsSource;
+  // v454: „Woher haben Sie meine Daten?“ – darf der Mitarbeiter in dieser Kampagne einmal nachhaken? (Vorlage Aroundhome: ja, Wattfox: nein) – wird mit den Prüffragen gespeichert
+  const followUpSource = Boolean(summary.data?.dataOriginFollowUp);
+  const [followUpDraft, setFollowUpDraft] = useState(false);
+  const resetQuestions = () => { setQuestionsDraft(JSON.parse(questionsSource) as QuestionDraft[]); setFollowUpDraft(followUpSource); };
+  useEffect(resetQuestions, [campaign, questionsSource, followUpSource]); // eslint-disable-line react-hooks/exhaustive-deps
+  const followUpDirty = Boolean(campaign) && followUpDraft !== followUpSource;
+  const questionsDirty = JSON.stringify(questionsDraft) !== questionsSource || followUpDirty;
   const patchQuestion = (index: number, change: Partial<QuestionDraft>) => setQuestionsDraft(questionsDraft.map((row, i) => (i === index ? { ...row, ...change } : row)));
   const save = trpc.leadops.saveCallQaCampaign.useMutation({ onSuccess: () => { toast.success("Prüffragen gespeichert – neue Gespräche werden damit geprüft."); refreshLists(); }, onError: (error) => toast.error(error.message) });
   const saveDefault = trpc.leadops.saveCallQaDefaultQuestions.useMutation({ onSuccess: () => { toast.success("Standard-Prüffragen gespeichert."); refreshLists(); }, onError: (error) => toast.error(error.message) });
@@ -446,7 +450,7 @@ function CampaignPanel({ campaigns, campaign, onSelect, onChanged, onDirty }: { 
     if (!rows.length) return void toast.error("Bitte mindestens eine Frage eintragen.");
     if (rows.some((item) => item.label.trim().length < 2)) return void toast.error("Jede Frage braucht mindestens 2 Zeichen.");
     const payload = rows.map((item) => ({ key: item.key, label: item.label.trim(), rule: item.rule, hint: item.hint.trim().slice(0, 500) || undefined, onlyFor: item.onlyFor }));
-    if (campaign) save.mutate({ id: current?.id ?? null, name: campaign, questions: payload }); else saveDefault.mutate({ questions: payload });
+    if (campaign) save.mutate({ id: current?.id ?? null, name: campaign, questions: payload, ...(followUpDirty ? { dataOriginFollowUp: followUpDraft } : {}) }); else saveDefault.mutate({ questions: payload });
   };
   const applyToCampaign = trpc.leadops.applyPresetToCampaign.useMutation({ onSuccess: (result, variables) => { toast.success(`${result.questions} Prüffragen und ${result.criteria} Kriterien der Vorlage für „${variables.campaign}“ übernommen.`); refreshLists(); }, onError: (error) => toast.error(error.message) });
   // v451: Heißt die neue Kampagne wie ein Kunde mit eigener Vorlage („Aroundhome …“, „Wattfox …“), startet sie gleich mit dieser Vorlage
@@ -562,7 +566,8 @@ function CampaignPanel({ campaigns, campaign, onSelect, onChanged, onDirty }: { 
           {/* v433: eingebaute K.-o.-Frage – gilt in jeder Kampagne für neue Gespräche, lässt sich hier nicht ändern */}
           <div className="cq-question-row is-ko cq-builtin" aria-label="Immer geprüft: Herkunft der Daten">
             <div className="flex flex-wrap items-center gap-2"><span className="cq-qnum" aria-hidden="true">K.-o.</span><span className="cq-builtin-label">{DATA_ORIGIN_QUESTION.label}</span><span className="cq-builtin-tag">immer dabei</span></div>
-            <p className="cq-builtin-hint">Fragt der Kunde „Woher haben Sie meine Daten?“ oder sagt er, er wisse nicht, woher wir seine Daten haben, wird das Gespräch zurückgewiesen. Gilt in jeder Kampagne – für Gespräche ab Version 433.</p>
+            <p className="cq-builtin-hint">{campaign && followUpDraft ? "In dieser Kampagne darf der Mitarbeiter einmal nachhaken: Fragt der Kunde „Woher haben Sie meine Daten?“, erklärt er einmal, woher die Anfrage kommt. Weiß der Kunde dann Bescheid und ist einverstanden, geht es normal weiter. Sonst – oder wenn er öfter als einmal nachhaken muss – wird das Gespräch zurückgewiesen. Gilt für Gespräche, die ab Version 454 bewertet werden." : "Fragt der Kunde „Woher haben Sie meine Daten?“ oder sagt er, er wisse nicht, woher wir seine Daten haben, wird das Gespräch zurückgewiesen. Gilt in jeder Kampagne – für Gespräche ab Version 433."}</p>
+            {campaign && <label className="cq-builtin-followup"><input type="checkbox" checked={followUpDraft} onChange={(event) => setFollowUpDraft(event.target.checked)} /><span>Mitarbeiter darf einmal nachhaken</span></label>}
           </div>
         </div>
         <Button size="sm" variant="outline" className="mt-2" onClick={() => setQuestionsDraft([...questionsDraft, { label: "", rule: "info", hint: "", onlyFor: null }])}>Frage hinzufügen</Button>

@@ -37,7 +37,7 @@ import { describeShape, fieldNames, looseItems, looseStrings, readAnswers, readC
 export type Criterion = { key: string; label: string; weight: number; description: string };
 import { callQaCampaigns, categoryFieldMappings, categoryFields, leadDeliveries, orderOperationalConfigs, orders, suppliers } from "../drizzle/schema";
 import { dialerFieldMatches, type LeadFieldDef } from "../shared/lead-fields";
-import { CALL_QA_PRESETS, presetByKey, presetMatchingName } from "../shared/call-qa-presets";
+import { CALL_QA_PRESETS, dataOriginFollowUpOf, presetByKey, presetMatchingName } from "../shared/call-qa-presets";
 import { callPeriodRange, type CallPeriod } from "../shared/call-period";
 import { detectTopic } from "../shared/call-topic";
 import { summarizeCalls } from "../shared/call-overview";
@@ -66,13 +66,14 @@ const questionsEqual = (own: unknown, preset: unknown) => JSON.stringify(normali
 /** Bleibt der Vorlagen-Bezug nach dem Speichern von Fragen bestehen? Nur, wenn sie noch genau der Vorlage entsprechen. */
 const keptPresetKey = (presetKey: string | null | undefined, questions: QualificationQuestion[]) => { const preset = presetKey ? presetByKey(presetKey) : undefined; return preset && questionsEqual(questions, preset.questions) ? preset.key : null; };
 
-export async function saveCampaign(db: Db, tenantId: number, input: { id?: number | null; name: string; questions: Array<Partial<QualificationQuestion>> }) {
+export async function saveCampaign(db: Db, tenantId: number, input: { id?: number | null; name: string; questions: Array<Partial<QualificationQuestion>>; /** v454: „Woher haben Sie meine Daten?“ – einmal nachhaken erlaubt (undefined = unverändert) */ dataOriginFollowUp?: boolean | null }) {
   const name = input.name.trim(); if (!name) throw new Error("Bitte einen Kampagnennamen angeben.");
   const questions = normalizeQuestions(input.questions); if (!questions.length) throw new Error("Bitte mindestens eine Frage angeben.");
-  if (input.id) { const own = (await db.select({ presetKey: callQaCampaigns.presetKey }).from(callQaCampaigns).where(and(eq(callQaCampaigns.id, input.id), eq(callQaCampaigns.tenantId, tenantId))).limit(1))[0]; await db.update(callQaCampaigns).set({ name, questions, presetKey: keptPresetKey(own?.presetKey, questions) }).where(and(eq(callQaCampaigns.id, input.id), eq(callQaCampaigns.tenantId, tenantId))); return { id: input.id, questions }; }
+  const followUp = input.dataOriginFollowUp === undefined ? {} : { dataOriginFollowUp: input.dataOriginFollowUp };
+  if (input.id) { const own = (await db.select({ presetKey: callQaCampaigns.presetKey }).from(callQaCampaigns).where(and(eq(callQaCampaigns.id, input.id), eq(callQaCampaigns.tenantId, tenantId))).limit(1))[0]; await db.update(callQaCampaigns).set({ name, questions, presetKey: keptPresetKey(own?.presetKey, questions), ...followUp }).where(and(eq(callQaCampaigns.id, input.id), eq(callQaCampaigns.tenantId, tenantId))); return { id: input.id, questions }; }
   const existing = (await db.select({ id: callQaCampaigns.id, presetKey: callQaCampaigns.presetKey }).from(callQaCampaigns).where(and(eq(callQaCampaigns.tenantId, tenantId), eq(callQaCampaigns.name, name))).limit(1))[0];
-  if (existing) { await db.update(callQaCampaigns).set({ questions, presetKey: keptPresetKey(existing.presetKey, questions) }).where(eq(callQaCampaigns.id, existing.id)); return { id: existing.id, questions }; }
-  const inserted = await db.insert(callQaCampaigns).values({ tenantId, name, questions }); return { id: Number(inserted[0]?.insertId) || 0, questions };
+  if (existing) { await db.update(callQaCampaigns).set({ questions, presetKey: keptPresetKey(existing.presetKey, questions), ...followUp }).where(eq(callQaCampaigns.id, existing.id)); return { id: existing.id, questions }; }
+  const inserted = await db.insert(callQaCampaigns).values({ tenantId, name, questions, ...followUp }); return { id: Number(inserted[0]?.insertId) || 0, questions };
 }
 /** Standard-Prüffragen (für Kampagnen ohne eigene Fragen) speichern. */
 export async function saveDefaultQuestions(db: Db, tenantId: number, input: Array<Partial<QualificationQuestion>>) {
@@ -86,6 +87,12 @@ export async function deleteCampaign(db: Db, tenantId: number, id: number) { awa
 export async function defaultQuestionsFor(db: Db, tenantId: number): Promise<QualificationQuestion[]> {
   const row = (await db.select({ defaultQuestions: callQaConfigs.defaultQuestions }).from(callQaConfigs).where(eq(callQaConfigs.tenantId, tenantId)).limit(1))[0];
   const questions = normalizeQuestions((row?.defaultQuestions as QualificationQuestion[] | null) ?? null); return questions.length ? questions : DEFAULT_QUALIFICATION_QUESTIONS;
+}
+/** v454: Darf der Mitarbeiter in dieser Kampagne einmal nachhaken, wenn der Kunde fragt, woher wir seine Daten haben? (eigene Einstellung, sonst die Vorlage) */
+export async function dataOriginFollowUpFor(db: Db, tenantId: number, campaign: string | null | undefined): Promise<boolean> {
+  if (!campaign) return false;
+  const row = (await db.select({ dataOriginFollowUp: callQaCampaigns.dataOriginFollowUp, presetKey: callQaCampaigns.presetKey }).from(callQaCampaigns).where(and(eq(callQaCampaigns.tenantId, tenantId), eq(callQaCampaigns.name, campaign))).limit(1))[0];
+  return dataOriginFollowUpOf(row ?? null, campaign);
 }
 export async function questionsForCampaign(db: Db, tenantId: number, campaign: string | null | undefined): Promise<QualificationQuestion[]> {
   if (!campaign) return defaultQuestionsFor(db, tenantId);
@@ -162,8 +169,8 @@ export async function campaignSummary(db: Db, tenantId: number, campaign: string
   const rows = await db.select({ answers: callRecords.qualificationAnswers }).from(callRecords).where(and(...conditions));
   const own = await criteriaForCampaign(db, tenantId, campaign);
   const summaryConfig = await ensureCallQaConfig(db, tenantId);
-  const ownRow = campaign ? (await db.select({ instructions: callQaCampaigns.instructions, presetKey: callQaCampaigns.presetKey, dialerNames: callQaCampaigns.dialerNames, buyerUserId: callQaCampaigns.buyerUserId }).from(callQaCampaigns).where(and(eq(callQaCampaigns.tenantId, tenantId), eq(callQaCampaigns.name, campaign))).limit(1))[0] : undefined;
-  return { questions, calls: rows.length, summary: summarizeAnswers(rows.map((row) => row.answers as Record<string, QualificationAnswer> | null), questions), criteria: own.criteria, criteriaCustom: own.custom, instructions: ownRow?.instructions ?? null, defaultCampaign: summaryConfig.defaultCampaign ?? null, presetLabel: presetByKey((campaign ? ownRow?.presetKey : summaryConfig.presetKey) ?? "")?.label ?? null, buyerUserId: ownRow?.buyerUserId ?? null, dialerNames: dialerNamesOf(ownRow?.dialerNames) };
+  const ownRow = campaign ? (await db.select({ instructions: callQaCampaigns.instructions, presetKey: callQaCampaigns.presetKey, dialerNames: callQaCampaigns.dialerNames, buyerUserId: callQaCampaigns.buyerUserId, dataOriginFollowUp: callQaCampaigns.dataOriginFollowUp }).from(callQaCampaigns).where(and(eq(callQaCampaigns.tenantId, tenantId), eq(callQaCampaigns.name, campaign))).limit(1))[0] : undefined;
+  return { questions, calls: rows.length, summary: summarizeAnswers(rows.map((row) => row.answers as Record<string, QualificationAnswer> | null), questions), criteria: own.criteria, criteriaCustom: own.custom, instructions: ownRow?.instructions ?? null, defaultCampaign: summaryConfig.defaultCampaign ?? null, presetLabel: presetByKey((campaign ? ownRow?.presetKey : summaryConfig.presetKey) ?? "")?.label ?? null, buyerUserId: ownRow?.buyerUserId ?? null, dialerNames: dialerNamesOf(ownRow?.dialerNames), /** v454: „Woher haben Sie meine Daten?“ – einmal nachhaken erlaubt (eigene Einstellung oder Vorlage) */ dataOriginFollowUp: campaign ? dataOriginFollowUpOf(ownRow ?? null, campaign) : false };
 }
 export async function setQualificationAnswer(db: Db, tenantId: number, callId: number, key: string, answer: QualificationAnswer["answer"], note?: string | null, /** v413: wer die Antwort setzt – wer nicht Inhaber oder Admin ist, erst nach dem Anhören */ listener?: { userId: number; mayDecideUnheard: boolean }) {
   const record = (await db.select().from(callRecords).where(and(eq(callRecords.id, callId), eq(callRecords.tenantId, tenantId))).limit(1))[0]; if (!record) throw new Error("Gespräch nicht gefunden.");
@@ -1034,9 +1041,11 @@ export async function processCall(db: Db, callId: number, options: { fetchImpl?:
     const decided = decideCall(config, evaluation, transcript, { dialerResult: dialer.result }); let decision = decided.decision; const rule = decided.rule;
     // v433: Jedes neue Gespräch prüft zusätzlich die eingebaute K.-o.-Frage „Weiß der Kunde, woher wir seine Daten haben?“ – sagt der Kunde „Woher haben Sie meine Daten?“, gilt Nein.
     // Nie rückwirkend: Ein Gespräch, das schon vor v433 bewertet wurde (Antworten ohne diese Frage), bekommt sie auch beim „Neu bewerten“ nicht
-    const questions = withDataOriginCheck(await questionsForCampaign(db, call.tenantId, call.campaign), storedAnswers(call.qualificationAnswers));
+    // v454: In manchen Kampagnen (Aroundhome) darf der Mitarbeiter einmal nachhaken – dann zählt, was der Kunde danach sagt
+    const followUp = await dataOriginFollowUpFor(db, call.tenantId, call.campaign);
+    const questions = withDataOriginCheck(await questionsForCampaign(db, call.tenantId, call.campaign), storedAnswers(call.qualificationAnswers), { followUp });
     const answered = await answerQualification(questions, transcript);
-    const qualificationAnswers = questions.some((question) => question.key === DATA_ORIGIN_KEY) ? applyDataOriginRule(answered, transcript) : answered;
+    const qualificationAnswers = questions.some((question) => question.key === DATA_ORIGIN_KEY) ? applyDataOriginRule(answered, transcript, { followUp }) : answered;
     const byQuestions = decideByQuestions(questions, qualificationAnswers);
     const strictness = { freigegeben: 0, pruefen: 1, zurueckgewiesen: 2 } as const;
     if (byQuestions) { decision = byQuestions.decision; if (rule && strictness[decided.decision] > strictness[decision]) decision = decided.decision; } // Kampagnenfragen entscheiden; eine ausdrücklich angelegte Entscheidungsregel darf nur strenger machen
@@ -1708,7 +1717,7 @@ export async function ensureWattfoxCampaign(db: Db): Promise<number> {
 export async function applyPresetToCampaign(db: Db, tenantId: number, input: { preset: string; campaign: string }) {
   const preset = presetByKey(input.preset); if (!preset) throw new Error("Diese Vorlage gibt es nicht."); const name = input.campaign.trim(); if (!name) throw new Error("Bitte eine Kampagne wählen.");
   const own = (await db.select({ id: callQaCampaigns.id }).from(callQaCampaigns).where(and(eq(callQaCampaigns.tenantId, tenantId), eq(callQaCampaigns.name, name))).limit(1))[0];
-  if (own) await db.update(callQaCampaigns).set({ questions: preset.questions, criteria: preset.criteria, instructions: preset.instructions, presetKey: preset.key }).where(eq(callQaCampaigns.id, own.id)); else await db.insert(callQaCampaigns).values({ tenantId, name, questions: preset.questions, criteria: preset.criteria, instructions: preset.instructions, presetKey: preset.key });
+  if (own) await db.update(callQaCampaigns).set({ questions: preset.questions, criteria: preset.criteria, instructions: preset.instructions, presetKey: preset.key, dataOriginFollowUp: null /* v454: wieder wie die Vorlage */ }).where(eq(callQaCampaigns.id, own.id)); else await db.insert(callQaCampaigns).values({ tenantId, name, questions: preset.questions, criteria: preset.criteria, instructions: preset.instructions, presetKey: preset.key });
   return { success: true as const, questions: preset.questions.length, criteria: preset.criteria.length };
 }
 
@@ -1766,7 +1775,7 @@ export async function getCall(db: Db, tenantId: number, callId: number, viewer?:
   const config = await ensureCallQaConfig(db, tenantId);
   const own = await criteriaForCampaign(db, tenantId, row.call.campaign, config); const criteria = own.criteria;
   const scores = Array.isArray(row.call.criteriaScores) ? (row.call.criteriaScores as Evaluation["criteria"]) : [];
-  const questions = withDataOriginCheck(await questionsForCampaign(db, tenantId, row.call.campaign), (row.call.qualificationAnswers ?? null) as Record<string, QualificationAnswer> | null); // v433: die eingebaute K.-o.-Frage, wenn das Gespräch sie hat
+  const questions = withDataOriginCheck(await questionsForCampaign(db, tenantId, row.call.campaign), (row.call.qualificationAnswers ?? null) as Record<string, QualificationAnswer> | null, { followUp: await dataOriginFollowUpFor(db, tenantId, row.call.campaign) /* v454: Hinweis wie bei der Bewertung */ }); // v433: die eingebaute K.-o.-Frage, wenn das Gespräch sie hat
   const unscored = row.call.status === "bewertet" && criteriaUnscored(row.call); // Kriterien-Punkte fehlen (werden automatisch nachgeholt) – nicht als 0 % zeigen
   const timeline = readTimeline(row.call.timeline); const timelineState = timelineStateOf(row.call);
   // Einarbeitung (v410): wie weit die angemeldete Person das Gespräch angehört hat – und ob sie auch ohne Anhören entscheiden darf

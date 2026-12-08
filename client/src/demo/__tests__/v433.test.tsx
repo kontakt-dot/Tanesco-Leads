@@ -54,7 +54,7 @@ describe("Version 433 – K.-o. „Woher haben Sie meine Daten?“", () => {
     expect(builtIn.classList.contains("cq-builtin")).toBe(true); expect(builtIn.classList.contains("is-ko")).toBe(true);
     expect(clean(builtIn.querySelector(".cq-builtin-label")?.textContent)).toBe(LABEL); expect(clean(builtIn.querySelector(".cq-builtin-tag")?.textContent)).toBe("immer dabei");
     expect(clean(builtIn.querySelector(".cq-builtin-hint")?.textContent)).toContain("für Gespräche ab Version 433");
-    expect(builtIn.querySelector("input, select, textarea, button")).toBeNull(); // nichts zum Ändern oder Entfernen
+    expect(builtIn.querySelector("input:not(.cq-builtin-followup input), select, textarea, button")).toBeNull(); // nichts zum Ändern oder Entfernen – seit v454 nur das Häkchen „Mitarbeiter darf einmal nachhaken“ (je Kampagne)
     expect(rows.filter((row) => row.classList.contains("cq-builtin"))).toHaveLength(1);
   }, 45_000);
 });

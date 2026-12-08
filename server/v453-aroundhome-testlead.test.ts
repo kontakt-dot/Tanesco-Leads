@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { AROUNDHOME, AROUNDHOME_TEMPLATE, AROUNDHOME_TEST_NOTE, aroundhomeTemplateOptions, aroundhomeTemplateWith, aroundhomeTestMessage, aroundhomeTestMissing, aroundhomeTestResult, aroundhomeTestTemplate } from "../shared/aroundhome";
+import { AROUNDHOME, AROUNDHOME_TEMPLATE, AROUNDHOME_TEST_EMAIL, AROUNDHOME_TEST_NOTE, aroundhomeTemplateOptions, aroundhomeTemplateWith, aroundhomeTestMessage, aroundhomeTestMissing, aroundhomeTestResult, aroundhomeTestTemplate } from "../shared/aroundhome";
 import { endpointTestNote } from "../shared/endpoint-test";
 import { helpAnswer } from "../shared/help-knowledge";
 import { leadTemplateValues } from "./outbound-templates";
@@ -12,7 +12,7 @@ import { sendToEndpoint } from "./outbound-endpoints";
  * Alle Namen, Nummern und IDs sind erfunden.
  */
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
-const contact = (change: Record<string, string> = {}) => ({ salutation: "Frau", firstName: "Erika", lastName: "Beispiel", email: "erika@beispiel.test", phone: "0171 2345678", postcode: "10115", city: "Berlin", street: "Musterweg 4", ...change });
+const contact = (change: Record<string, string> = {}) => ({ salutation: "Frau", firstName: "Erika", lastName: "Beispiel", phone: "0171 2345678", postcode: "10115", city: "Berlin", street: "Musterweg 4", ...change }); // seit v454 ohne E-Mail – die ist immer test@aroundhome.de
 
 describe("v453: Testlead an Aroundhome – Vorlage, Pflichtangaben, Antwort", () => {
   it("nimmt die gespeicherte Vorlage und markiert den Testlead: Sub-ID = Nummer des Testleads, Notiz", () => {
@@ -26,9 +26,10 @@ describe("v453: Testlead an Aroundhome – Vorlage, Pflichtangaben, Antwort", ()
     // die gespeicherte Vorlage selbst bleibt, wie sie ist
     expect(aroundhomeTemplateOptions(saved)).toMatchObject({ subid: "eigene-{{lead_id}}", note: "" });
   });
-  it("Pflichtangaben wie bei Aroundhome: Vor- und Nachname, E-Mail, Telefon, PLZ", () => {
+  it("Pflichtangaben wie bei Aroundhome: Vor- und Nachname, Telefon, PLZ – die E-Mail ist seit v454 immer test@aroundhome.de", () => {
+    expect(AROUNDHOME_TEST_EMAIL).toBe("test@aroundhome.de");
     expect(aroundhomeTestMissing(contact())).toEqual([]);
-    expect(aroundhomeTestMissing(contact({ firstName: " ", lastName: "", email: "erika@", phone: "0171", postcode: "651" }))).toEqual(["Vorname", "Nachname", "E-Mail", "Telefon", "PLZ"]);
+    expect(aroundhomeTestMissing(contact({ firstName: " ", lastName: "", phone: "0171", postcode: "651" }))).toEqual(["Vorname", "Nachname", "Telefon", "PLZ"]);
     expect(aroundhomeTestMissing(contact({ postcode: "1010", city: "", street: "" }))).toEqual([]); // Österreich/Schweiz: 4 Ziffern; Ort und Straße freiwillig
   });
   it("Antwort lesbar: Nummer bei Aroundhome – Ablehnung mit Code heißt trotzdem: Verbindung klappt", () => {
@@ -44,14 +45,14 @@ describe("v453: Testlead an Aroundhome – Vorlage, Pflichtangaben, Antwort", ()
     expect(aroundhomeTestResult(500, "")).toMatchObject({ ok: false, connected: false, text: "Unerwartete Antwort von Aroundhome (HTTP 500)." });
   });
   it("Text für Slack: Nummer und Sub-ID, damit Aroundhome den Testlead herausnimmt", () => {
-    expect(aroundhomeTestMessage("8e1f0c3a", "TEST-AB12CD")).toBe("Unser Testlead ist raus – Nummer bei euch: 8e1f0c3a, Sub-ID TEST-AB12CD. Bitte herausnehmen, damit er nicht an Fachbetriebe geht. Danke!");
-    expect(aroundhomeTestMessage(null, "TEST-AB12CD")).toBe("Unser Testlead ist raus, Sub-ID TEST-AB12CD. Bitte herausnehmen, damit er nicht an Fachbetriebe geht. Danke!");
+    expect(aroundhomeTestMessage("8e1f0c3a", "TEST-AB12CD")).toBe("Unser Testlead ist raus – Nummer bei euch: 8e1f0c3a, Sub-ID TEST-AB12CD, E-Mail test@aroundhome.de. Bitte herausnehmen, damit er nicht an Fachbetriebe geht. Danke!");
+    expect(aroundhomeTestMessage(null, "TEST-AB12CD")).toBe("Unser Testlead ist raus, Sub-ID TEST-AB12CD, E-Mail test@aroundhome.de. Bitte herausnehmen, damit er nicht an Fachbetriebe geht. Danke!");
   });
 });
 
 describe("v453: Testlead geht denselben Weg wie ein echter Lead", () => {
   const endpoint = (template: string) => ({ id: 99453, url: AROUNDHOME.inquiriesUrl, method: "POST", headersEncrypted: null, authEnabled: false, authConfigEncrypted: null, bodyTemplate: template, omitAutoFields: true, valueMappings: [] }) as unknown as Parameters<typeof sendToEndpoint>[0];
-  const values = (change: Record<string, string> = {}) => { const c = contact(change); return leadTemplateValues({ id: 0, publicId: "TEST-AB12CD", firstName: c.firstName, lastName: c.lastName, email: c.email, phone: c.phone, postcode: c.postcode, city: c.city, country: "DE", metadata: { salutation: c.salutation, street: c.street, test: true }, createdAt: new Date() }, { name: "Wärmepumpe", shortcode: "WP" }, { test: true }); };
+  const values = (change: Record<string, string> = {}) => { const c = contact(change); return leadTemplateValues({ id: 0, publicId: "TEST-AB12CD", firstName: c.firstName, lastName: c.lastName, email: AROUNDHOME_TEST_EMAIL /* wie am Server */, phone: c.phone, postcode: c.postcode, city: c.city, country: "DE", metadata: { salutation: c.salutation, street: c.street, test: true }, createdAt: new Date() }, { name: "Wärmepumpe", shortcode: "WP" }, { test: true }); };
   it("sendet markiert: Sub-ID TEST-…, Notiz, eigene Kontaktdaten, Produkt aus der Kategorie, Test-Projekt-ID", async () => {
     const calls: Array<{ url: string; body: string }> = [];
     const fetchImpl = (async (url: string, init: { body: string }) => { calls.push({ url, body: init.body }); return new Response(JSON.stringify({ uuid: "8e1f0c3a9b7d4e2f8a6c5b4d3e2f1a0b" }), { status: 200 }); }) as unknown as typeof fetch;
@@ -59,7 +60,7 @@ describe("v453: Testlead geht denselben Weg wie ein echter Lead", () => {
     const sent = await sendToEndpoint(endpoint(aroundhomeTestTemplate(saved, "55555")), values(), { fetchImpl });
     expect(sent.ok).toBe(true); expect(sent.partnerReference).toBe("8e1f0c3a9b7d4e2f8a6c5b4d3e2f1a0b");
     expect(calls).toHaveLength(1); expect(calls[0].url).toBe("https://coop-partners.aroundhome.de/api/v2/inquiries");
-    expect(JSON.parse(calls[0].body)).toEqual({ inquiry: { partner_id: 55555, product: { id: 586 }, contact: { first_name: "Erika", last_name: "Beispiel", email: "erika@beispiel.test", mobile: "+491712345678", zip_code: "10115", address: "Musterweg 4", city: "Berlin", gender: false, country_code: "DE" }, tracking: { subid: "TEST-AB12CD", cross_selling: false, door_to_door: false }, note: AROUNDHOME_TEST_NOTE, language_code: "de" } });
+    expect(JSON.parse(calls[0].body)).toEqual({ inquiry: { partner_id: 55555, product: { id: 586 }, contact: { first_name: "Erika", last_name: "Beispiel", email: "test@aroundhome.de", mobile: "+491712345678", zip_code: "10115", address: "Musterweg 4", city: "Berlin", gender: false, country_code: "DE" }, tracking: { subid: "TEST-AB12CD", cross_selling: false, door_to_door: false }, note: AROUNDHOME_TEST_NOTE, language_code: "de" } });
   });
   it("fehlt die Projekt-ID, geht nichts raus", async () => {
     let called = 0;
@@ -78,6 +79,7 @@ describe("v453: nur nach Absprache – Server, Zugriff, Oberfläche, Hilfe", () 
     expect(body.indexOf("aroundhomeTestMissing(input.contact)")).toBeLessThan(body.indexOf("sendToEndpoint("));
     expect(body).toContain("if (!aroundhomeTemplateOptions(endpoint.bodyTemplate)) throw new Error");
     expect(body).toContain("bodyTemplate: aroundhomeTestTemplate(endpoint.bodyTemplate, input.testPartnerId)");
+    expect(body).toContain("email: AROUNDHOME_TEST_EMAIL"); // v454: so mit Aroundhome abgesprochen
     expect(body).not.toMatch(/insert\(leads\)|integrationEvents|deliveries/); // bei uns entsteht kein Lead, keine Zustellung
   });
   it("Router: Haken muss wahr sein, nur Inhaber und Admins", () => {

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import IntegrationTab from "@/components/IntegrationTab";
 import { localDemoLink } from "../link";
 import { callProcedure, getStore, resetStore } from "../backend";
-import { AROUNDHOME_TEST_NOTE } from "../../../../shared/aroundhome";
+import { AROUNDHOME_TEST_EMAIL, AROUNDHOME_TEST_NOTE } from "../../../../shared/aroundhome";
 
 /**
  * Version 453 – Frage vom 08.12.: „Wie können wir Aroundhome einen Testlead senden?“ Aroundhome hat keine Testumgebung – deshalb im Endpoint
@@ -51,15 +51,16 @@ describe("Version 453 – Testlead an Aroundhome", () => {
     await click(opener);
     const panel = again.querySelector(".ig-ah-test")!; expect(panel).toBeTruthy();
     expect(clean(panel.textContent)).toContain("Aroundhome hat keine Testumgebung: Der Testlead landet echt bei Aroundhome");
-    expect(clean(panel.querySelector(".ig-ah-marker")?.textContent)).toBe(`Bei uns entsteht dabei kein Lead. Markiert mit der Sub-ID „TEST-…“ und der Notiz „${AROUNDHOME_TEST_NOTE}“`);
+    expect(clean(panel.querySelector(".ig-ah-marker")?.textContent)).toBe(`Bei uns entsteht dabei kein Lead. Markiert mit der E-Mail ${AROUNDHOME_TEST_EMAIL}, der Sub-ID „TEST-…“ und der Notiz „${AROUNDHOME_TEST_NOTE}“`);
+    // seit v454: E-Mail fest test@aroundhome.de (so mit Aroundhome abgesprochen)
+    const email = panel.querySelector(".ig-ah-email") as HTMLInputElement; expect(email.value).toBe("test@aroundhome.de"); expect(email.readOnly).toBe(true);
     const send = () => panel.querySelector(".ig-ah-send") as HTMLButtonElement;
     expect(send().disabled).toBe(true);
-    expect(clean(panel.querySelector(".ig-ah-missing")?.textContent)).toBe("Fehlt noch: Vorname, Nachname, E-Mail, Telefon, PLZ");
+    expect(clean(panel.querySelector(".ig-ah-missing")?.textContent)).toBe("Fehlt noch: Vorname, Nachname, Telefon, PLZ");
     expect((panel.querySelector(".ig-ah-partner") as HTMLInputElement).placeholder).toBe("leer lassen = 98765 wie oben");
 
     await type(panel.querySelector(".ig-ah-firstName"), "Erika");
     await type(panel.querySelector(".ig-ah-lastName"), "Beispiel");
-    await type(panel.querySelector(".ig-ah-email"), "erika@beispiel.test");
     await type(panel.querySelector(".ig-ah-phone"), "0171 2345678");
     await type(panel.querySelector(".ig-ah-postcode"), "10115");
     expect(panel.querySelector(".ig-ah-missing")).toBeNull();
@@ -76,7 +77,7 @@ describe("Version 453 – Testlead an Aroundhome", () => {
     expect(clean(result.querySelector(".ig-ah-ids")?.textContent)).toMatch(/^Sub-ID: TEST-[A-Z0-9]{6} · Nummer bei Aroundhome: [0-9a-f]{32}$/);
     expect(byText(result, "button", "Text für Aroundhome kopieren")).toBeTruthy();
     const sent = JSON.parse(result.querySelector("details pre")!.textContent!);
-    expect(sent.inquiry).toMatchObject({ partner_id: 98765, product: { id: 30 }, note: AROUNDHOME_TEST_NOTE, contact: { first_name: "Erika", last_name: "Beispiel", email: "erika@beispiel.test", mobile: "+491712345678", zip_code: "10115" } });
+    expect(sent.inquiry).toMatchObject({ partner_id: 98765, product: { id: 30 }, note: AROUNDHOME_TEST_NOTE, contact: { first_name: "Erika", last_name: "Beispiel", email: "test@aroundhome.de", mobile: "+491712345678", zip_code: "10115" } });
     expect(sent.inquiry.tracking.subid).toMatch(/^TEST-[A-Z0-9]{6}$/);
     expect(agree.checked).toBe(false); // nach dem Senden wieder aus – kein zweiter Testlead aus Versehen
     expect(send().disabled).toBe(true);
@@ -99,9 +100,9 @@ describe("Version 453 – Testlead an Aroundhome", () => {
     const buyer = members.find((member) => member.status === "aktiv" && member.userId !== table("users")[0].id) ?? members[1];
     const category = table("leadCategories")[0];
     const saved = await callProcedure("leadops.saveDeliveryEndpoint", { membershipId: buyer.membershipId, categoryId: category.id, enabled: false, method: "POST", url: "https://coop-partners.aroundhome.de/api/v2/inquiries", sourceFilterMode: "alle", sourceSupplierIds: [], fieldFilters: [], headers: [], authEnabled: false, auth: null, bodyTemplate: JSON.stringify({ vorlage: "aroundhome", partner_id: "98765", product_id: "", subid: "{{lead_id}}" }), omitAutoFields: true, rotate: false, valueMappings: [] }) as { id: number };
-    const contact = { firstName: "Erika", lastName: "Beispiel", email: "erika@beispiel.test", phone: "0171 2345678", postcode: "10115" };
+    const contact = { firstName: "Erika", lastName: "Beispiel", phone: "0171 2345678", postcode: "10115" };
     await expect(callProcedure("leadops.sendAroundhomeTestLead", { membershipId: buyer.membershipId, id: saved.id, agreed: false, contact })).rejects.toThrow("Erst mit Aroundhome absprechen und den Haken setzen");
-    await expect(callProcedure("leadops.sendAroundhomeTestLead", { membershipId: buyer.membershipId, id: saved.id, agreed: true, contact: { ...contact, email: "" } })).rejects.toThrow("Für den Testlead fehlt: E-Mail.");
+    await expect(callProcedure("leadops.sendAroundhomeTestLead", { membershipId: buyer.membershipId, id: saved.id, agreed: true, contact: { ...contact, phone: "12" } })).rejects.toThrow("Für den Testlead fehlt: Telefon.");
     const other = await callProcedure("leadops.saveDeliveryEndpoint", { membershipId: buyer.membershipId, categoryId: category.id, enabled: false, method: "POST", url: "https://api.beispiel.test/leads", sourceFilterMode: "alle", sourceSupplierIds: [], fieldFilters: [], headers: [], authEnabled: false, auth: null, bodyTemplate: "{}", omitAutoFields: false, rotate: false, valueMappings: [] }) as { id: number };
     await expect(callProcedure("leadops.sendAroundhomeTestLead", { membershipId: buyer.membershipId, id: other.id, agreed: true, contact })).rejects.toThrow("Das ist keine Aroundhome-Vorlage");
   }, 30_000);

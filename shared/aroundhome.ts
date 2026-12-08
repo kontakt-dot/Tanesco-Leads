@@ -2,7 +2,8 @@
  * Aroundhome – Leads einliefern (v451). Grundlage: „Inquiry API Documentation“ von Aroundhome (Stand September 2026, bekommen am 08.12.2026).
  *  - POST https://coop-partners.aroundhome.de/api/v2/inquiries mit „Content-Type: application/json“. Eine Testumgebung nennt die Beschreibung nicht –
  *    deshalb geht von hier aus nie ein erfundener Lead an Aroundhome; „Zugang prüfen“ schickt eine Anfrage OHNE Kunde (es entsteht keine Anfrage).
- *    Seit v453 gibt es einen echten Testlead – nur von Hand, nach Absprache mit Aroundhome (Haken), mit Kontaktdaten von Hand und markiert (unten).
+ *    Seit v453 gibt es einen echten Testlead – nur von Hand, nach Absprache mit Aroundhome (Haken), mit Kontaktdaten von Hand und markiert (unten);
+ *    seit v454 immer mit der E-Mail test@aroundhome.de (so mit Aroundhome abgesprochen).
  *  - Pflicht: partner_id (Projekt-ID aus dem Partnerbereich, „TRIPLE_A_PROJEKT_ID“), product.id und ein Kontakt mit Telefon oder Handy,
  *    E-Mail, Vor- und Nachname und PLZ (4–5 Ziffern).
  *  - Produkte laut Partnerbereich (Bild vom 08.12.2026): Solaranlagen 30, Heizung 586 – „Heizung ist Wärmepumpe“ (Nutzer, 08.12.2026).
@@ -158,7 +159,10 @@ export function aroundhomeAccessResult(status: number | undefined, body: string)
  * falls Aroundhome eine gibt. Bei uns entsteht dabei kein Lead.
  */
 export const AROUNDHOME_TEST_NOTE = "TESTLEAD – bitte nicht an Fachbetriebe weitergeben (mit Aroundhome abgesprochen).";
-export type AroundhomeTestContact = { salutation?: string | null; firstName: string; lastName: string; email: string; phone: string; postcode: string; city?: string | null; street?: string | null };
+/** v454 – mit Aroundhome abgesprochen (08.12.2026: „für den Testlead nutze einfach test@aroundhome.de als E-Mail, er sagt das“): Jeder Testlead geht mit dieser Adresse raus – daran erkennt Aroundhome ihn. */
+export const AROUNDHOME_TEST_EMAIL = "test@aroundhome.de";
+/** Kontakt für den Testlead – die E-Mail setzt die Software selbst (AROUNDHOME_TEST_EMAIL). */
+export type AroundhomeTestContact = { salutation?: string | null; firstName: string; lastName: string; phone: string; postcode: string; city?: string | null; street?: string | null };
 
 /** Body für den Testlead: die gespeicherte Vorlage des Endpoints – dazu die Markierung (Sub-ID = Nummer des Testleads, Notiz) und ggf. die Test-Projekt-ID. */
 export function aroundhomeTestTemplate(template: string | null | undefined, testPartnerId?: string | null): string {
@@ -168,12 +172,11 @@ export function aroundhomeTestTemplate(template: string | null | undefined, test
   return JSON.stringify({ ...record, vorlage: "aroundhome", ...(digits ? { partner_id: digits } : {}), subid: "{{lead_id}}", note: AROUNDHOME_TEST_NOTE });
 }
 
-/** Was am Testkontakt fehlt – dieselben Pflichtangaben wie bei Aroundhome: Vor- und Nachname, E-Mail, Telefon, PLZ (4–5 Ziffern). */
+/** Was am Testkontakt fehlt – dieselben Pflichtangaben wie bei Aroundhome: Vor- und Nachname, Telefon, PLZ (4–5 Ziffern). Die E-Mail ist seit v454 immer AROUNDHOME_TEST_EMAIL. */
 export function aroundhomeTestMissing(contact: AroundhomeTestContact): string[] {
   const missing: string[] = [];
   if (!text(contact.firstName)) missing.push("Vorname");
   if (!text(contact.lastName)) missing.push("Nachname");
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(text(contact.email))) missing.push("E-Mail");
   if (text(contact.phone).replace(/\D/g, "").length < 6) missing.push("Telefon");
   if (!/^\d{4,5}$/.test(text(contact.postcode).replace(/\s/g, ""))) missing.push("PLZ");
   return missing;
@@ -197,5 +200,5 @@ export function aroundhomeTestResult(status: number | undefined, body: string): 
 
 /** Text für eure Slack-Gruppe, wenn der Testlead raus ist – damit Aroundhome ihn findet und herausnimmt. */
 export function aroundhomeTestMessage(reference: string | null, subid: string): string {
-  return `Unser Testlead ist raus${reference ? ` – Nummer bei euch: ${reference}` : ""}, Sub-ID ${subid}. Bitte herausnehmen, damit er nicht an Fachbetriebe geht. Danke!`;
+  return `Unser Testlead ist raus${reference ? ` – Nummer bei euch: ${reference}` : ""}, Sub-ID ${subid}, E-Mail ${AROUNDHOME_TEST_EMAIL}. Bitte herausnehmen, damit er nicht an Fachbetriebe geht. Danke!`;
 }

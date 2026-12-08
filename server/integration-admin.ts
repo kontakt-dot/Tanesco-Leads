@@ -10,7 +10,7 @@ import { ensureMemberSettings, requireMembership } from "./member-admin";
 import { verifyPassword } from "./_core/auth";
 import { SAVED_SECRET, isPlainCredential, keepSavedHeaders, presentHeaders } from "../shared/credentials";
 import { isTestAddress, isWattfoxTemplate, wattfoxTestLeads } from "../shared/wattfox";
-import { aroundhomeAccessCheckBody, aroundhomeAccessResult, aroundhomeTemplateOptions, aroundhomeTestMessage, aroundhomeTestMissing, aroundhomeTestResult, aroundhomeTestTemplate, type AroundhomeTestContact } from "../shared/aroundhome";
+import { AROUNDHOME_TEST_EMAIL, aroundhomeAccessCheckBody, aroundhomeAccessResult, aroundhomeTemplateOptions, aroundhomeTestMessage, aroundhomeTestMissing, aroundhomeTestResult, aroundhomeTestTemplate, type AroundhomeTestContact } from "../shared/aroundhome";
 import { gluedAddressError, hasGluedAddress } from "../shared/endpoint-url";
 import { endpointTestTargets } from "../shared/endpoint-test";
 import { PLACEHOLDERS, buildEndpointBody, checkEndpointLogin, decryptAuth, decryptHeaders, encryptJson, forgetEndpointToken, leadTemplateValues, sendToEndpoint, type AuthConfig, type FieldFilter, type HeaderPair, type ValueMapping } from "./outbound-endpoints";
@@ -190,7 +190,7 @@ export async function sendAroundhomeTestLead(db: Db, tenantId: number, membershi
   const category = (await db.select({ name: leadCategories.name, shortcode: leadCategories.shortcode }).from(leadCategories).where(eq(leadCategories.id, endpoint.categoryId)).limit(1))[0];
   const contact = input.contact;
   const publicId = `TEST-${nanoid(6).toUpperCase()}`;
-  const values = leadTemplateValues({ id: 0, publicId, firstName: contact.firstName.trim(), lastName: contact.lastName.trim(), email: contact.email.trim(), phone: contact.phone.trim(), postcode: contact.postcode.replace(/\s/g, ""), city: contact.city?.trim() || null, country: "DE", metadata: { salutation: contact.salutation?.trim() || "", street: contact.street?.trim() || "", test: true }, createdAt: new Date() }, category, { test: true });
+  const values = leadTemplateValues({ id: 0, publicId, firstName: contact.firstName.trim(), lastName: contact.lastName.trim(), email: AROUNDHOME_TEST_EMAIL /* v454: so mit Aroundhome abgesprochen */, phone: contact.phone.trim(), postcode: contact.postcode.replace(/\s/g, ""), city: contact.city?.trim() || null, country: "DE", metadata: { salutation: contact.salutation?.trim() || "", street: contact.street?.trim() || "", test: true }, createdAt: new Date() }, category, { test: true });
   const result = await sendToEndpoint({ ...endpoint, bodyTemplate: aroundhomeTestTemplate(endpoint.bodyTemplate, input.testPartnerId) }, values, { fetchImpl: options.fetchImpl });
   // Fehlt etwas in der Vorlage (z. B. die Projekt-ID), geht nichts raus – wie bei einem echten Lead
   const held = result.error?.startsWith("Für Aroundhome fehlt") ? result.error : null;
