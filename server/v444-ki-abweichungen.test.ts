@@ -85,7 +85,7 @@ describe("Version 444 – Rechte, Schnittstelle und Oberfläche", () => {
 
   it("Server: Pflicht in der Einarbeitung, Sammlung bei Entscheidung, Prüffrage und Planen – und der eigene Vorschlag der KI bleibt", () => {
     const qa = read("server/call-qa.ts"); const plan = read("server/call-release-plan.ts"); const routers = read("server/routers.ts"); const store = read("server/call-ai-feedback.ts");
-    expect(qa).toContain("disagreementProblem(input.disagreement, config.trainingMode && differsFromAi(call, input.decision))");
+    expect(qa).toContain("disagreementProblem(input.disagreement, trainingCovers(config, call.campaign) && differsFromAi(call, input.decision))"); // v451: Einarbeitung je Kampagne
     expect(qa).toContain("feedback.recordDecisionFeedback(db, tenantId, call, userId, input.decision, input.disagreement)");
     expect(qa).toContain("feedback.recordAnswerFeedback(db, tenantId, record, listener?.userId ?? null");
     expect(qa).toContain("aiFirstDecision: aiDecision /* v444"); // bei der Bewertung

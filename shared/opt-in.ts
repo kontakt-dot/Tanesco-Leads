@@ -106,7 +106,9 @@ export function checkConsentText(transcript: string | null | undefined, expect: 
   const raw = (transcript ?? "").trim(); if (!raw) return { ...EMPTY_CHECKS };
   const text = normalize(raw).replace(/fotovolt/g, "photovolt"); const compact = text.replace(/[^a-z0-9]/g, "");
   const buyerWords = (expect.buyerName ?? "").split(/[\s,–-]+/).map((word) => normalize(word)).filter((word) => word.length >= 3 && !/^(gmbh|ag|kg|ug|ohg|und|aus|der|die|das|e\.v\.)$/.test(word));
-  const firma = expect.buyerName ? buyerWords.some((word) => text.includes(word)) : /fachbetrieb|betrieb|firma|partner/.test(text);
+  // v451: Ein langer Name, den die Spracherkennung in zwei Wörter teilt („Around Home“ statt „Aroundhome“), zählt auch – zwei Wörter direkt hintereinander
+  const tokens = text.split(/[^a-z0-9]+/).filter(Boolean); const split = (word: string) => word.length >= 8 && tokens.some((token, index) => index + 1 < tokens.length && token + tokens[index + 1] === word);
+  const firma = expect.buyerName ? buyerWords.some((word) => text.includes(word) || split(word)) : /fachbetrieb|betrieb|firma|partner/.test(text);
   // v430 – Beteiligte „genannt bzw. abgefragt“: der Kunde mit Namen, wir als Firma; dazu Datum, Uhrzeit und die Leistung (Reichweite der Einwilligung)
   const customer = nameWords(expect.customerName); const company = nameWords(expect.companyName);
   const category = nameWords(expect.category?.replace(/fotovolt/gi, "photovolt")).filter((word) => word.length >= 4 && !/^(ihre|anfrage|sonstige?s?|allgemein)$/.test(word));

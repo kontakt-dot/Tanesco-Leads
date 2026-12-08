@@ -70,7 +70,7 @@ describe("Version 410 – Einarbeitung", () => {
 
   it("Server: In der Einarbeitung wird nichts von selbst entschieden – weder bei der Bewertung noch bei geänderten Antworten oder der Nachprüfung; Freigeben erst nach dem Anhören", () => {
     const qa = read("./call-qa.ts");
-    expect(qa).toContain('const aiDecision = decision; if (config.trainingMode) decision = "pruefen";');
+    expect(qa).toContain('const aiDecision = decision; if (trainingCovers(config, call.campaign)) decision = "pruefen";'); // v451: nur in den Kampagnen der Einarbeitung (ohne Auswahl: alle)
     expect(qa).toContain("training ? { aiDecision: byQuestions.decision, nextStep: byQuestions.reason.slice(0, 320) }");
     expect(qa).toContain("die Nachprüfung ändert nur den Vorschlag der KI");
     // seit v413 immer (auch ohne Einarbeitung) und für alle drei Entscheidungen – Inhaber und Admins ausgenommen (Test v413)
@@ -82,7 +82,7 @@ describe("Version 410 – Einarbeitung", () => {
     expect(routers).toMatch(/const INTERNAL_QUERIES = new Set\(\[[^\]]*"callTraining"/); // Käufer und Lieferanten sehen davon nichts
     // die Vorschau rechnet genauso
     const demo = read("../client/src/demo/" + "back" + "end.ts");
-    expect(demo).toContain('const aiDecision = decision; if ((config as Row).trainingMode) decision = "pruefen";'); expect(demo).toContain('"leadops.callTraining"'); expect(demo).toContain('"leadops.reportCallListening"');
+    expect(demo).toContain('const aiDecision = decision; if (trainingCovers(config, (row.campaign ?? null) as string | null)) decision = "pruefen";'); // v451 expect(demo).toContain('"leadops.callTraining"'); expect(demo).toContain('"leadops.reportCallListening"');
   });
 
   it("Oberfläche: Karte über der Liste, Anzeige unter dem Abspieler, gesperrte Knöpfe, Erfolgsmeldung – der Abspieler meldet nur, was wirklich lief", () => {

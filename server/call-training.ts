@@ -8,13 +8,14 @@
 import { and, asc, eq, gte, inArray, isNotNull, ne, notInArray, sql } from "drizzle-orm";
 import { callAiFeedback, callListens, callQaConfigs, callRecords, users } from "../drizzle/schema";
 import { berlinDay } from "../shared/agent-ranking";
-import { agreementPercent, HEARD_PERCENT, heardPercent, heardSeconds, isHeard, isListenMilestone, mergeRanges, nextListenMilestone, previousListenMilestone, readRanges, TRIAL_CALL_PROVIDERS, type HeardRange } from "../shared/call-training";
+import { agreementPercent, HEARD_PERCENT, heardPercent, heardSeconds, isHeard, isListenMilestone, mergeRanges, nextListenMilestone, previousListenMilestone, readRanges, trainingCampaignList, trainingCovers, TRIAL_CALL_PROVIDERS, type HeardRange } from "../shared/call-training";
 import type { Db } from "./lead-pipeline";
 
-/** Läuft die Einarbeitung – und seit wann? */
-export async function trainingConfig(db: Db, tenantId: number): Promise<{ on: boolean; since: Date | null }> {
-  const row = (await db.select({ on: callQaConfigs.trainingMode, since: callQaConfigs.trainingSince }).from(callQaConfigs).where(eq(callQaConfigs.tenantId, tenantId)).limit(1))[0];
-  return { on: Boolean(row?.on), since: row?.since ?? null };
+/** Läuft die Einarbeitung – seit wann und (v451) für welche Kampagnen (null = alle)? `covers` sagt es für ein einzelnes Gespräch. */
+export async function trainingConfig(db: Db, tenantId: number): Promise<{ on: boolean; since: Date | null; campaigns: string[] | null; covers: (campaign: string | null | undefined) => boolean }> {
+  const row = (await db.select({ on: callQaConfigs.trainingMode, since: callQaConfigs.trainingSince, campaigns: callQaConfigs.trainingCampaigns }).from(callQaConfigs).where(eq(callQaConfigs.tenantId, tenantId)).limit(1))[0];
+  const on = Boolean(row?.on); const campaigns = trainingCampaignList(row?.campaigns);
+  return { on, since: row?.since ?? null, campaigns, covers: (campaign) => trainingCovers({ trainingMode: on, trainingCampaigns: campaigns }, campaign) };
 }
 
 /**
@@ -72,18 +73,22 @@ export async function recordListening(db: Db, tenantId: number, userId: number, 
  * Warteschlange der Einarbeitung: fertig bewertet, „Zur Prüfung“, noch von niemandem entschieden, keine Probe – und erst seit Beginn der
  * Einarbeitung (ältere Gespräche „Zur Prüfung“ stehen weiter in der Liste, gehören aber nicht dazu).
  */
-function queueWhere(tenantId: number, since: Date | null) {
-  return and(eq(callRecords.tenantId, tenantId), eq(callRecords.status, "bewertet"), eq(callRecords.decision, "pruefen"), eq(callRecords.decidedBy, "automatisch"), notInArray(callRecords.provider, [...TRIAL_CALL_PROVIDERS]), ...(since ? [gte(callRecords.createdAt, since)] : []));
+function queueWhere(tenantId: number, since: Date | null, campaigns: string[] | null = null) {
+  return and(eq(callRecords.tenantId, tenantId), eq(callRecords.status, "bewertet"), eq(callRecords.decision, "pruefen"), eq(callRecords.decidedBy, "automatisch"), notInArray(callRecords.provider, [...TRIAL_CALL_PROVIDERS]), ...(since ? [gte(callRecords.createdAt, since)] : []), /* v451: nur die Kampagnen der Einarbeitung */ ...(campaigns ? [inArray(callRecords.campaign, campaigns)] : []));
 }
 
 /**
  * Karte „Einarbeitung“: läuft sie, wie viele Gespräche warten (und welches als Nächstes dran ist – das älteste zuerst), die eigenen Zahlen
  * (angehört insgesamt und heute, entschieden, wie oft einig mit der KI) und das Team seit Beginn der Einarbeitung.
  */
-export async function trainingOverview(db: Db, tenantId: number, userId: number, options: { exclude?: number | null; now?: Date } = {}) {
+export async function trainingOverview(db: Db, tenantId: number, userId: number, options: { exclude?: number | null; now?: Date; /** v451: nur Gespräche dieser Kampagne („Welche Kampagne anhören?“ auf der Karte) */ campaign?: string | null } = {}) {
   const now = options.now ?? new Date();
-  const { on, since } = await trainingConfig(db, tenantId);
-  const where = queueWhere(tenantId, since);
+  const { on, since, campaigns } = await trainingConfig(db, tenantId);
+  const all = queueWhere(tenantId, since, campaigns);
+  // v451: Wie viele warten je Kampagne – auf der Karte wählt man „beide“ oder nur eine
+  const queueCampaigns = (await db.select({ campaign: callRecords.campaign, n: sql<number>`count(*)` }).from(callRecords).where(all).groupBy(callRecords.campaign)).map((row) => ({ name: row.campaign?.trim() || "", waiting: Number(row.n ?? 0) })).filter((row) => row.name && row.waiting > 0).sort((a, b) => a.name.localeCompare(b.name, "de"));
+  const chosen = options.campaign?.trim() || null;
+  const where = chosen ? and(all, eq(callRecords.campaign, chosen)) : all;
   const waiting = Number((await db.select({ n: sql<number>`count(*)` }).from(callRecords).where(where))[0]?.n ?? 0);
   const next = (await db.select({ id: callRecords.id, startedAt: callRecords.startedAt, createdAt: callRecords.createdAt }).from(callRecords).where(options.exclude ? and(where, ne(callRecords.id, options.exclude)) : where).orderBy(asc(callRecords.createdAt), asc(callRecords.id)).limit(1))[0];
   // eigene Zahlen
@@ -104,7 +109,7 @@ export async function trainingOverview(db: Db, tenantId: number, userId: number,
   // v444: offene Notizen in „KI-Abweichungen“ (Verweis auf der Karte)
   const deviationsOpen = Number((await db.select({ n: sql<number>`count(*)` }).from(callAiFeedback).where(and(eq(callAiFeedback.tenantId, tenantId), eq(callAiFeedback.status, "offen"))))[0]?.n ?? 0);
   return {
-    on, since, waiting, deviationsOpen,
+    on, since, campaigns, queueCampaigns, campaign: chosen, waiting, deviationsOpen,
     next: next ? { callId: next.id, at: next.startedAt ?? next.createdAt } : null,
     me: { total, today, heard: mine?.heard ?? 0, decided: mine?.decided ?? 0, agreed: mine?.agreed ?? 0, compared: mine?.compared ?? 0, agreement: mine?.agreement ?? null, next: nextListenMilestone(total), previous: previousListenMilestone(total) },
     team,

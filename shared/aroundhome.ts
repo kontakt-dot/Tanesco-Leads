@@ -1,0 +1,149 @@
+/**
+ * Aroundhome – Leads einliefern (v451). Grundlage: „Inquiry API Documentation“ von Aroundhome (Stand September 2026, bekommen am 08.12.2026).
+ *  - POST https://coop-partners.aroundhome.de/api/v2/inquiries mit „Content-Type: application/json“. Eine Testumgebung nennt die Beschreibung nicht –
+ *    deshalb geht von hier aus nie ein erfundener Lead an Aroundhome; „Zugang prüfen“ schickt eine Anfrage OHNE Kunde (es entsteht keine Anfrage).
+ *  - Pflicht: partner_id (Projekt-ID aus dem Partnerbereich, „TRIPLE_A_PROJEKT_ID“), product.id und ein Kontakt mit Telefon oder Handy,
+ *    E-Mail, Vor- und Nachname und PLZ (4–5 Ziffern).
+ *  - Produkte laut Partnerbereich (Bild vom 08.12.2026): Solaranlagen 30, Heizung 586 – „Heizung ist Wärmepumpe“ (Nutzer, 08.12.2026).
+ *    Ohne eigene Produkt-ID in der Vorlage nimmt die Software das Produkt aus der Lead-Kategorie (Photovoltaik → 30, Wärmepumpe → 586, beides → 30).
+ *  - Anrede: gender true = Herr, false = Frau (sonst weg). Land DE, AT, CH; Sprache passend de, de-AT, de-CH.
+ *  - Sub-ID: unsere Lead-Nummer – so lässt sich die Rückmeldung von Aroundhome später jedem Lead zuordnen.
+ *  - Antwort: 200 mit { uuid } = Nummer der Anfrage bei Aroundhome. Abgelehnt mit 422 und { code, error }: 1 ungültig, 2 Spam oder Telefonnummer,
+ *    3 Kontaktdaten fehlen oder Land, 4 kein Partner, 5 Kunde schon bekannt, 6 E-Mail gesperrt. 401: Projekt-ID nicht angenommen.
+ *  - Nie dabei (wie bei allen Käufern): Aufnahme, Abschrift, Bewertung, Agent, Einwilligung, Notizen aus dem Dialer. Ein Hinweistext geht nur mit,
+ *    wenn er in der Vorlage steht.
+ *
+ * Bewusst ohne Datenbank: Server, Vorschau und Tests nutzen dieselbe Logik.
+ */
+import { categoryProducts } from "./dialer-contact";
+import { internationalPhone } from "./phone";
+
+export const AROUNDHOME = {
+  inquiriesUrl: "https://coop-partners.aroundhome.de/api/v2/inquiries",
+  products: { solar: 30, heating: 586 },
+  /** Land → Sprache für die Kontaktaufnahme (laut Beschreibung nur diese drei) */
+  languages: { DE: "de", AT: "de-AT", CH: "de-CH" } as Record<string, string>,
+} as const;
+
+/** Produkte von Aroundhome mit ihrer ID (Partnerbereich, 08.12.2026) – für die Auswahl beim Endpoint. */
+export const AROUNDHOME_PRODUCTS: ReadonlyArray<{ id: number; name: string }> = [
+  { id: 30, name: "Solaranlagen" }, { id: 586, name: "Heizung (Wärmepumpe)" }, { id: 450, name: "Alarmanlagen" }, { id: 511, name: "Dachdecker" }, { id: 817, name: "Energieberatung" },
+  { id: 566, name: "Immobilienverkauf" }, { id: 498, name: "Klimaanlage" }, { id: 441, name: "Treppenlift" }, { id: 538, name: "Wintergarten" },
+];
+export const aroundhomeProductName = (id: unknown): string => AROUNDHOME_PRODUCTS.find((item) => item.id === Number(id))?.name ?? `Produkt ${String(id)}`;
+
+/** Inhalt des Feldes „Body“ für die Aroundhome-Vorlage: Die Felder baut die Software selbst; hier stehen Projekt-ID, Produkt (leer = aus der Kategorie) und Sub-ID. */
+export const AROUNDHOME_TEMPLATE = JSON.stringify({ vorlage: "aroundhome", partner_id: "", product_id: "", subid: "{{lead_id}}" }, null, 2);
+
+export type AroundhomeOptions = { partner_id: string; product_id: string; subid: string; note: string; partner_name: string; origin_url: string; questions: Record<string, unknown> | null; texts: Record<string, unknown> | null };
+
+/** Ist der Body eine Aroundhome-Vorlage? Dann ihre Angaben (Projekt-ID, Produkt, Sub-ID, Zusätze). */
+export function aroundhomeTemplateOptions(template: string | null | undefined): AroundhomeOptions | null {
+  if (!template || !/aroundhome/i.test(template)) return null;
+  try {
+    const parsed: unknown = JSON.parse(template);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const record = parsed as Record<string, unknown>;
+    if (String(record.vorlage ?? "").trim().toLowerCase() !== "aroundhome") return null;
+    const text = (value: unknown) => (value === null || value === undefined ? "" : typeof value === "object" ? "" : String(value).trim());
+    const object = (value: unknown) => (value && typeof value === "object" && !Array.isArray(value) && Object.keys(value as object).length ? value as Record<string, unknown> : null);
+    return { partner_id: text(record.partner_id), product_id: text(record.product_id), subid: record.subid === undefined ? "{{lead_id}}" : text(record.subid), note: text(record.note), partner_name: text(record.partner_name), origin_url: text(record.origin_url).slice(0, 1000), questions: object(record.questions), texts: object(record.texts) };
+  } catch { return null; }
+}
+export const isAroundhomeTemplate = (template: string | null | undefined) => aroundhomeTemplateOptions(template) !== null;
+
+/** Body mit geänderter Projekt-ID bzw. geändertem Produkt – alles andere in der Vorlage bleibt (für die Felder im Endpoint). */
+export function aroundhomeTemplateWith(template: string | null | undefined, change: Partial<Pick<AroundhomeOptions, "partner_id" | "product_id" | "subid">>): string {
+  let record: Record<string, unknown> = {};
+  try { const parsed: unknown = JSON.parse(template ?? ""); if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) record = parsed as Record<string, unknown>; } catch { /* neu anfangen */ }
+  return JSON.stringify({ ...JSON.parse(AROUNDHOME_TEMPLATE), ...record, vorlage: "aroundhome", ...change }, null, 2);
+}
+
+type Values = Record<string, unknown>;
+const text = (value: unknown) => (value === null || value === undefined ? "" : String(value).trim());
+
+/** Produkt bei Aroundhome: die Zahl aus der Vorlage – sonst aus der Lead-Kategorie (Photovoltaik → Solaranlagen, Wärmepumpe → Heizung, beides → Solaranlagen). */
+export function aroundhomeProduct(values: Values, options: Pick<AroundhomeOptions, "product_id">): number | null {
+  const own = options.product_id.replace(/\D/g, ""); if (own) return Number(own);
+  const category = categoryProducts(`${text(values.lead_type)} ${text(values.lead_type_shortcode)}`);
+  if (category.pv) return AROUNDHOME.products.solar;
+  if (category.wp) return AROUNDHOME.products.heating;
+  return null;
+}
+
+/** Handynummer (international)? Deutschland 015x/016x/017x, Österreich 065x–069x, Schweiz 075–079 – dann geht sie als „mobile“, sonst als „phone“. */
+const isMobile = (number: string) => /^\+49(15|16|17)\d/.test(number) || /^\+436[5-9]\d/.test(number) || /^\+417[5-9]\d/.test(number);
+
+export type AroundhomePayload = { inquiry: Record<string, unknown> };
+/**
+ * Anfrage für Aroundhome aus den Werten eines Leads (leadTemplateValues). `missing`: was Aroundhome zwingend braucht und fehlt –
+ * dann geht der Lead gar nicht erst raus und steht unter „API-Fehler“ (sonst lehnt Aroundhome ihn ab).
+ */
+export function aroundhomePayload(values: Values, options: AroundhomeOptions): { payload: AroundhomePayload; product: number | null; missing: string[] } {
+  const missing: string[] = [];
+  const partnerDigits = options.partner_id.replace(/\D/g, "");
+  if (!partnerDigits) missing.push("Projekt-ID (partner_id) in der Vorlage");
+  const product = aroundhomeProduct(values, options); if (!product) missing.push("Produkt (in der Vorlage eintragen)");
+  const country = (text(values.country_code) || "DE").toUpperCase().slice(0, 2);
+  const language = AROUNDHOME.languages[country]; if (!language) missing.push("Land (nur Deutschland, Österreich, Schweiz)");
+  const number = text(values.phone_e164) || internationalPhone(text(values.phone), country) || "";
+  const zip = text(values.postal_code).replace(/\s/g, "");
+  const contact: Record<string, unknown> = {};
+  const put = (key: string, value: string, label?: string) => { if (value) contact[key] = value; else if (label) missing.push(label); };
+  put("first_name", text(values.first_name), "Vorname"); put("last_name", text(values.last_name), "Nachname"); put("email", text(values.email), "E-Mail");
+  if (number) contact[isMobile(number) ? "mobile" : "phone"] = number; else missing.push("Telefon");
+  if (/^\d{4,5}$/.test(zip)) contact.zip_code = zip; else missing.push("PLZ");
+  put("address", text(values.street)); put("city", text(values.city));
+  const salutation = text(values.salutation).toLowerCase();
+  if (/^(herr|mr)\b/.test(salutation)) contact.gender = true; else if (/^(frau|mrs|ms)\b/.test(salutation)) contact.gender = false;
+  contact.country_code = country;
+  const subid = (options.subid || "").replace(/\{\{\s*lead_id\s*\}\}/g, text(values.lead_id)).replace(/\{\{\s*lead_number\s*\}\}/g, text(values.lead_number)).trim().slice(0, 100);
+  const inquiry: Record<string, unknown> = {
+    partner_id: partnerDigits ? Number(partnerDigits) : null,
+    ...(options.partner_name ? { partner_name: options.partner_name } : {}),
+    product: { id: product },
+    contact,
+    ...(options.questions ? { questions: options.questions } : {}),
+    ...(options.texts ? { texts: options.texts } : {}),
+    tracking: { ...(subid ? { subid } : {}), ...(options.origin_url ? { origin_url: options.origin_url } : {}), cross_selling: false, door_to_door: false },
+    ...(options.note ? { note: options.note.slice(0, 2000) } : {}),
+    language_code: language ?? "de",
+  };
+  return { payload: { inquiry }, product, missing };
+}
+
+/** Gründe der Ablehnung laut Beschreibung (Antwort mit „code“). */
+export const AROUNDHOME_CODES: Record<string, string> = {
+  "1": "Anfrage ungültig (Felder fehlen oder sind falsch)",
+  "2": "Spam erkannt oder Telefonnummer ungültig",
+  "3": "Kontaktdaten fehlen oder Land nicht unterstützt",
+  "4": "Kein Partner verfügbar",
+  "5": "Kunde schon bei Aroundhome (Dublette)",
+  "6": "E-Mail auf der Sperrliste",
+};
+/** Antwort von Aroundhome lesbar: „Kein Partner verfügbar (Code 4)“ – oder null, wenn kein Code drinsteht. */
+export function aroundhomeRejection(body: string | null | undefined): string | null {
+  try {
+    const parsed: unknown = JSON.parse(body ?? "");
+    if (!parsed || typeof parsed !== "object") return null;
+    const code = (parsed as Record<string, unknown>).code; if (code === undefined || code === null) return null;
+    const known = AROUNDHOME_CODES[String(code)];
+    return known ? `${known} (Code ${String(code)})` : `Abgelehnt mit Code ${String(code)}${(parsed as Record<string, unknown>).error ? `: ${String((parsed as Record<string, unknown>).error)}` : ""}`;
+  } catch { return null; }
+}
+
+/**
+ * „Zugang prüfen“ ohne Lead: Anfrage nur mit der Projekt-ID, ohne Produkt und ohne Kunde – daraus kann bei Aroundhome keine Anfrage entstehen.
+ * 401/403 = Projekt-ID (bzw. Schlüssel) nicht angenommen. 400/422 = Aroundhome hat die Anfrage gelesen und nur die fehlenden Angaben bemängelt.
+ */
+export function aroundhomeAccessCheckBody(options: Pick<AroundhomeOptions, "partner_id">): string {
+  const digits = options.partner_id.replace(/\D/g, "");
+  return JSON.stringify({ inquiry: { partner_id: digits ? Number(digits) : null } });
+}
+export function aroundhomeAccessResult(status: number | undefined, body: string): { ok: boolean; text: string } {
+  if (status === 401 || status === 403) return { ok: false, text: "Aroundhome hat die Projekt-ID nicht angenommen (bzw. den Schlüssel). Bitte die Projekt-ID aus dem Partnerbereich prüfen. Es wurde kein Lead gesendet." };
+  if (status === 400 || status === 422) return { ok: true, text: "Aroundhome hat die Anfrage gelesen und nur die fehlenden Kundendaten bemängelt – die Projekt-ID wurde nicht abgelehnt. Es wurde kein Lead gesendet." };
+  if (status === 415) return { ok: false, text: "Aroundhome sagt: falsches Format (415). Bitte melden – das sollte nicht passieren. Es wurde kein Lead gesendet." };
+  if (!status) return { ok: false, text: `Aroundhome war nicht erreichbar${body ? `: ${body.slice(0, 200)}` : ""}. Es wurde kein Lead gesendet.` };
+  return { ok: false, text: `Unerwartete Antwort von Aroundhome (HTTP ${status})${body ? `: ${body.slice(0, 300)}` : ""}. Es wurde kein Lead gesendet.` };
+}

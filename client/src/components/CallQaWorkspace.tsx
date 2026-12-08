@@ -9,7 +9,7 @@ import OptInPanel, { OptInBadge } from "@/components/OptInPanel";
 import type { OptInKind, OptInStatus } from "../../../shared/opt-in";
 import { dialerGuideText } from "../../../shared/dialer-guide";
 import { CALL_CATEGORY_SOURCE_LABEL, CONTACT_MAPPING, CONTACT_MAPPING_LABELS, type CallCategorySource } from "../../../shared/dialer-contact";
-import { CALL_QA_PRESETS } from "../../../shared/call-qa-presets";
+import { CALL_QA_PRESETS, presetByKey, presetForCampaign, presetMatchingName } from "../../../shared/call-qa-presets";
 import { campaignKey, type DialerCampaignVia } from "../../../shared/dialer-campaign";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -31,8 +31,8 @@ import AgentLeaderboard from "@/components/AgentLeaderboard";
 import { PeriodCategoryBar } from "@/components/PeriodCategoryBar";
 import { CALL_BAR_LABELS, callBarOfRange, callBarRange, callBarStart, callRangeOfBar, type CallBar } from "@/lib/callBar";
 import { clockText } from "../../../shared/call-overview";
-import { ListenMeter, MilestoneParty, TrainingCard, useListenTracker } from "@/components/CallTraining";
-import { CHOICE_DONE, CHOICE_LABEL, heldByTraining, shownDecision } from "../../../shared/call-training";
+import { chosenTrainingCampaign, ListenMeter, MilestoneParty, TrainingCard, useListenTracker } from "@/components/CallTraining";
+import { CHOICE_DONE, CHOICE_LABEL, heldByTraining, shownDecision, trainingCampaignList, trainingScopeText } from "../../../shared/call-training";
 import { berlinMoment, berlinWallToDate, decisionMoment, defaultPlanInputs, planWindowError, untilText } from "../../../shared/call-release";
 import { AgentObjection, CallAiDeviations, CallAiNotes, DisagreementBox, DisagreementFields, disagreementMissing, type Disagreement } from "@/components/CallAiFeedback";
 import { aiViewOf, type CallChoice } from "../../../shared/call-ai-feedback";
@@ -329,7 +329,8 @@ function CallList({ onOpen, agent, onAgent, campaign, onCampaign, range, bar, on
 /** Kampagne wählen, ihre Qualifizierungsfragen pflegen und die Auswertung (Ja-Anteil je Frage) sehen. */
 type Rule = "ko" | "required" | "info";
 type Scope = "photovoltaik" | "waermepumpe";
-const presetFor = (campaign: string) => /wattfox/i.test(campaign) ? { key: "wattfox-pv-wp", label: "Wattfox – Photovoltaik & Wärmepumpe" } : { key: "pv-hauskompass", label: "Photovoltaik & Wärmepumpe – HausKompass" };
+/** Vorlage einer Kampagne: die zum Namen passende (Wattfox, seit v451 Aroundhome), sonst die allgemeine (HausKompass). */
+const presetFor = (campaign: string) => { const preset = presetForCampaign(campaign); return { key: preset.key, label: preset.label }; };
 const RULE_SHORT: Record<Rule, string> = { ko: "K.-o.", required: "Pflicht", info: "Info" };
 type CriterionDraft = { key?: string; label: string; description: string; weight: number };
 type QuestionDraft = { key?: string; label: string; rule: Rule; hint: string; onlyFor: Scope | null };
@@ -447,7 +448,10 @@ function CampaignPanel({ campaigns, campaign, onSelect, onChanged, onDirty }: { 
     const payload = rows.map((item) => ({ key: item.key, label: item.label.trim(), rule: item.rule, hint: item.hint.trim().slice(0, 500) || undefined, onlyFor: item.onlyFor }));
     if (campaign) save.mutate({ id: current?.id ?? null, name: campaign, questions: payload }); else saveDefault.mutate({ questions: payload });
   };
-  const applyToCampaign = trpc.leadops.applyPresetToCampaign.useMutation({ onSuccess: (result) => { toast.success(`${result.questions} Prüffragen und ${result.criteria} Kriterien der Vorlage für „${campaign}“ übernommen.`); refreshLists(); }, onError: (error) => toast.error(error.message) });
+  const applyToCampaign = trpc.leadops.applyPresetToCampaign.useMutation({ onSuccess: (result, variables) => { toast.success(`${result.questions} Prüffragen und ${result.criteria} Kriterien der Vorlage für „${variables.campaign}“ übernommen.`); refreshLists(); }, onError: (error) => toast.error(error.message) });
+  // v451: Heißt die neue Kampagne wie ein Kunde mit eigener Vorlage („Aroundhome …“, „Wattfox …“), startet sie gleich mit dieser Vorlage
+  const createFromPreset = trpc.leadops.applyPresetToCampaign.useMutation({ onSuccess: (result, variables) => { toast.success(`Kampagne „${variables.campaign}“ angelegt – mit der Vorlage „${presetByKey(variables.preset)?.label ?? variables.preset}“ (${result.questions} Prüffragen, ${result.criteria} Kriterien).`); setNewName(""); onSelect(variables.campaign); refreshLists(); }, onError: (error) => toast.error(error.message) });
+  const newPreset = newName.trim() ? presetMatchingName(newName) : null;
 
   // Ungespeicherte Änderungen: dem Fenster melden (Rückfrage beim Schließen) und beim Wechsel der Kampagne nachfragen
   draftsDirty.current = criteriaDirty || questionsDirty;
@@ -472,9 +476,12 @@ function CampaignPanel({ campaigns, campaign, onSelect, onChanged, onDirty }: { 
           {campaigns.map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}
         </select>
       </label>
-      <div className="flex items-center gap-1">
+      <div className="cq-newcamp flex flex-wrap items-center justify-end gap-1">
         <Input className="h-9 w-48" placeholder="Neue Kampagne …" aria-label="Name der neuen Kampagne" maxLength={160} value={newName} onChange={(event) => setNewName(event.target.value)} />
-        <Button size="sm" variant="outline" disabled={!newName.trim() || save.isPending} onClick={async () => { const name = newName.trim(); if (anyDirty && !(await confirmAction("Du hast Änderungen, die noch nicht gespeichert sind. Trotzdem eine neue Kampagne anlegen und dorthin wechseln?", { confirmLabel: "Ohne Speichern anlegen", danger: true }))) return; save.mutate({ name, questions: questions.length ? questions.map((question) => ({ key: question.key, label: question.label, rule: question.rule ?? "info", hint: question.hint, onlyFor: question.onlyFor ?? null })) : [{ label: "Hat der Kunde generell Interesse?" }] }, { onSuccess: () => { setNewName(""); onSelect(name); } }); }}>Anlegen</Button>
+        <Button size="sm" variant="outline" disabled={!newName.trim() || save.isPending || createFromPreset.isPending} onClick={async () => { const name = newName.trim(); if (anyDirty && !(await confirmAction("Du hast Änderungen, die noch nicht gespeichert sind. Trotzdem eine neue Kampagne anlegen und dorthin wechseln?", { confirmLabel: "Ohne Speichern anlegen", danger: true }))) return;
+          if (newPreset) { if (campaigns.some((item) => item.name.trim().toLowerCase() === name.toLowerCase())) { toast.success(`Die Kampagne „${name}“ gibt es schon – sie ist jetzt ausgewählt.`); setNewName(""); onSelect(campaigns.find((item) => item.name.trim().toLowerCase() === name.toLowerCase())!.name); return; } createFromPreset.mutate({ preset: newPreset.key, campaign: name }); return; }
+          save.mutate({ name, questions: questions.length ? questions.map((question) => ({ key: question.key, label: question.label, rule: question.rule ?? "info", hint: question.hint, onlyFor: question.onlyFor ?? null })) : [{ label: "Hat der Kunde generell Interesse?" }] }, { onSuccess: () => { setNewName(""); onSelect(name); } }); }}>Anlegen</Button>
+        {newPreset && <small className="cq-new-preset w-full text-right text-xs text-slate-400">Startet mit der Vorlage „{newPreset.label}“</small>}
       </div>
     </div>
 
@@ -583,7 +590,7 @@ function CallDetail({ callId, onBack, onOpenCall }: { callId: number; onBack: ()
   // Einarbeitung (v410): wie weit angehört (gemeldet wird von selbst), das nächste wartende Gespräch, die Erfolgsmeldung
   const training = Boolean(call.data?.training);
   const listen = useListenTracker(callId, call.data?.listen, training, !agentView); // v438: Agenten hören nur nach – nichts wird gemeldet
-  const trainingNext = trpc.leadops.callTraining.useQuery({ exclude: callId }, { retry: false, enabled: training });
+  const trainingNext = trpc.leadops.callTraining.useQuery({ exclude: callId, campaign: chosenTrainingCampaign() || null /* v451: die auf der Karte gewählte Kampagne */ }, { retry: false, enabled: training });
   const [note, setNote] = useState(""); // v449: „Lead-ID zuordnen“ ist weg (Wunsch vom 07.12.: „das brauchen wir nicht“)
   const remove = trpc.leadops.deleteCall.useMutation({ onSuccess: () => { toast.success("Gespräch gelöscht."); utils.leadops.listCalls.invalidate(); utils.leadops.callStatistics.invalidate(); onBack(); }, onError: (error) => toast.error(error.message) });
   const refresh = () => { utils.leadops.getCall.invalidate({ callId }); utils.leadops.listCalls.invalidate(); utils.leadops.callStatistics.invalidate(); utils.leadops.listLeadsPaged.invalidate(); };
@@ -790,7 +797,7 @@ const SETTINGS_TABS: Array<[SettingsTab, typeof Cable, string]> = [["anbindung",
 /** Abschnitt aus der Adresse (nur „KI-Abweichungen“ steht dort – so führt „Zurück“ aus einem Gespräch wieder dorthin) */
 const settingsTabFromUrl = (): SettingsTab | null => (new URLSearchParams(window.location.search).get("bereich") === DEVIATIONS_AREA ? "abweichungen" : null);
 /** Welche Felder zu welchem Abschnitt gehören – daraus entsteht der Punkt „ungespeichert“ in der Leiste. */
-const SETTINGS_FIELDS: Partial<Record<SettingsTab, string[]>> = { anbindung: ["enabled", "autoDeliver", "trainingMode", "consentRequired", "fieldMapping", "recordingAuthHeader", "transcriptionProvider", "transcriptionLanguage"], bewertung: ["criteria", "instructions", "autoApproveThreshold", "autoRejectThreshold", "retentionDays"], regeln: ["decisionRules"], daten: ["extractFields"], beispiele: ["examples"] };
+const SETTINGS_FIELDS: Partial<Record<SettingsTab, string[]>> = { anbindung: ["enabled", "autoDeliver", "trainingMode", "trainingCampaigns", "consentRequired", "fieldMapping", "recordingAuthHeader", "transcriptionProvider", "transcriptionLanguage"], bewertung: ["criteria", "instructions", "autoApproveThreshold", "autoRejectThreshold", "retentionDays"], regeln: ["decisionRules"], daten: ["extractFields"], beispiele: ["examples"] };
 const RULE_IDEAS = [{ label: "Warnsignal vorhanden", field: "redFlags", op: "any", value: "", decision: "zurueckgewiesen", then: "zurückweisen" }, { label: "Transkript enthält „Mieter“", field: "transcript", op: "contains", value: "Mieter", decision: "pruefen", then: "zur Prüfung" }, { label: "Gesamtpunkte höchstens 30", field: "score", op: "lte", value: "30", decision: "zurueckgewiesen", then: "zurückweisen" }] as const;
 const FIELD_IDEAS = [{ key: "dachflaeche", label: "Dachfläche", question: "Wie groß ist die Dachfläche?" }, { key: "baujahr", label: "Baujahr", question: "In welchem Jahr wurde das Haus gebaut?" }, { key: "wunschtermin", label: "Wunschtermin", question: "Wann soll sich ein Fachbetrieb melden?" }];
 const VERDICT_CHOICES = [["verkaufbar", "gruen", "Verkaufbar"], ["nachfassen", "gelb", "Nachfassen"], ["nicht_verkaufbar", "rot", "Nicht verkaufbar"]] as const;
@@ -812,7 +819,7 @@ function CallQaSettings({ onOpenCall }: { onOpenCall: (callId: number) => void }
 }
 
 function SettingsForm({ data, onDone, tab, onTab, onOpenCall }: { data: Settings; onDone: () => void; tab: SettingsTab; onTab: (tab: SettingsTab) => void; onOpenCall: (callId: number) => void }) {
-  const initial = () => ({ enabled: data.enabled, consentRequired: data.consentRequired, autoApproveThreshold: data.autoApproveThreshold, autoRejectThreshold: data.autoRejectThreshold, autoDeliver: data.autoDeliver, criteria: data.criteria, instructions: data.instructions ?? "", fieldMapping: data.fieldMapping, recordingAuthHeader: data.recordingAuthHeader, transcriptionProvider: data.transcriptionProvider, transcriptionLanguage: data.transcriptionLanguage, retentionDays: data.retentionDays, decisionRules: data.decisionRules, examples: data.examples, extractFields: data.extractFields, trainingMode: Boolean(data.trainingMode) });
+  const initial = () => ({ enabled: data.enabled, consentRequired: data.consentRequired, autoApproveThreshold: data.autoApproveThreshold, autoRejectThreshold: data.autoRejectThreshold, autoDeliver: data.autoDeliver, criteria: data.criteria, instructions: data.instructions ?? "", fieldMapping: data.fieldMapping, recordingAuthHeader: data.recordingAuthHeader, transcriptionProvider: data.transcriptionProvider, transcriptionLanguage: data.transcriptionLanguage, retentionDays: data.retentionDays, decisionRules: data.decisionRules, examples: data.examples, extractFields: data.extractFields, trainingMode: Boolean(data.trainingMode), /* v451: null = alle Kampagnen */ trainingCampaigns: trainingCampaignList(data.trainingCampaigns) });
   type Form = ReturnType<typeof initial>;
   const saved = useMemo(() => JSON.stringify(initial()), [data]);
   const base = useMemo(() => JSON.parse(saved) as Record<string, unknown>, [saved]);
@@ -822,6 +829,13 @@ function SettingsForm({ data, onDone, tab, onTab, onOpenCall }: { data: Settings
   const dirtyTabs = SETTINGS_TABS.map(([key]) => key).filter((key) => (SETTINGS_FIELDS[key] ?? []).some((name) => JSON.stringify((form as Record<string, unknown>)[name]) !== JSON.stringify(base[name])));
   const dirty = dirtyTabs.length > 0;
   const save = trpc.leadops.saveCallQaSettings.useMutation({ onSuccess: () => { toast.success("Einstellungen gespeichert."); onDone(); }, onError: (error) => toast.error(error.message) });
+  // v451: Kampagnen für „Einarbeitung gilt für“ und „Als Kampagne anlegen“ (Vorlagen)
+  const settingsUtils = trpc.useUtils();
+  const campaignList = trpc.leadops.listCallQaCampaigns.useQuery(undefined, { retry: false });
+  const campaignNames = Array.from(new Set([...(campaignList.data ?? []).map((item) => item.name), ...(form.trainingCampaigns ?? [])].filter(Boolean))).sort((a, b) => a.localeCompare(b, "de"));
+  const inTraining = (name: string) => Boolean(form.trainingCampaigns?.some((item) => item.toLowerCase() === name.toLowerCase()));
+  const toggleTraining = (name: string) => { const list = form.trainingCampaigns ?? []; const next = inTraining(name) ? list.filter((item) => item.toLowerCase() !== name.toLowerCase()) : [...list, name]; patch({ trainingCampaigns: next.length ? next : null }); };
+  const createCampaign = trpc.leadops.applyPresetToCampaign.useMutation({ onSuccess: (result, variables) => { toast.success(`Kampagne „${variables.campaign}“ angelegt – ${result.questions} Prüffragen und ${result.criteria} Kriterien. Unter „Gespräche → Einstellen“ wählst du, an welchen Käufer ihre Leads gehen.`); void settingsUtils.leadops.listCallQaCampaigns.invalidate(); }, onError: (error) => toast.error(error.message) });
   const submit = () => {
     if (!form.criteria.length) { onTab("bewertung"); toast.error("Mindestens ein Kriterium ist nötig."); return; }
     if (form.criteria.some((criterion) => !criterion.key.trim() || !criterion.label.trim())) { onTab("bewertung"); toast.error("Bitte jedem Kriterium eine Bezeichnung geben."); return; }
@@ -909,8 +923,14 @@ function SettingsForm({ data, onDone, tab, onTab, onOpenCall }: { data: Settings
           </div></div>
         <div className={`gs-box gs-training ${form.trainingMode ? "is-on" : ""}`}>
           <div className="gs-training-head"><span className="gs-training-icon" aria-hidden="true"><Headphones /></span><div><h3>Einarbeitung</h3><p>Für neue Leute im Team: Die KI bewertet jedes Gespräch weiter und macht einen Vorschlag. Freigegeben oder zurückgewiesen wird aber nichts von selbst – jemand hört das Gespräch an und entscheidet. Für jedes angehörte Gespräch gibt es einen Haken, bei 10, 25, 50, 100 und mehr eine Erfolgsmeldung.</p></div></div>
-          <Switch checked={form.trainingMode} onChange={(value) => patch({ trainingMode: value })} label="Einarbeitung: nur von Hand freigeben" hint={form.trainingMode === Boolean(data.trainingMode) ? (form.trainingMode ? `An${data.trainingSince ? ` seit ${new Date(data.trainingSince).toLocaleString("de-DE", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })} Uhr` : ""}: Neue Gespräche warten „Zur Prüfung“, bis jemand sie angehört hat.` : "Aus: Die KI entscheidet selbst.") : form.trainingMode ? "Wird nach dem Speichern eingeschaltet." : "Wird nach dem Speichern ausgeschaltet."} />
-          <ul className="gs-training-rules"><li>Gilt für neue Gespräche. Was schon entschieden ist, bleibt so.</li><li>Anhören gilt immer, auch ohne Einarbeitung: Wer nicht Inhaber oder Admin ist (z. B. die Qualitätskontrolle), entscheidet erst, wenn die ganze Aufnahme gelaufen ist (100 %) – auch „Zur Prüfung“ und die Prüffragen. Inhaber und Admins können immer entscheiden.</li><li>Ausschalten: Die KI entscheidet wieder selbst, bei neuen Gesprächen. Was dann noch wartet, bleibt „Zur Prüfung“.</li></ul>
+          <Switch checked={form.trainingMode} onChange={(value) => patch({ trainingMode: value })} label="Einarbeitung: nur von Hand freigeben" hint={form.trainingMode === Boolean(data.trainingMode) ? (form.trainingMode ? `An${data.trainingSince ? ` seit ${new Date(data.trainingSince).toLocaleString("de-DE", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })} Uhr` : ""} ${trainingScopeText(trainingCampaignList(data.trainingCampaigns))}: Neue Gespräche warten „Zur Prüfung“, bis jemand sie angehört hat.` : "Aus: Die KI entscheidet selbst.") : form.trainingMode ? "Wird nach dem Speichern eingeschaltet." : "Wird nach dem Speichern ausgeschaltet."} />
+          {/* v451 (Wunsch vom 08.12.: „bei der Einarbeitung will ich beide Kampagnen auswählen können oder nur eine“) */}
+          <div className="gs-training-scope" role="group" aria-label="Für welche Kampagnen gilt die Einarbeitung?">
+            <span className="gs-scope-label">Gilt für</span>
+            <label className={`gs-scope ${!form.trainingCampaigns ? "is-on" : ""}`}><input type="checkbox" checked={!form.trainingCampaigns} onChange={() => patch({ trainingCampaigns: null })} />Alle Kampagnen</label>
+            {campaignNames.map((name) => <label key={name} className={`gs-scope ${inTraining(name) ? "is-on" : ""}`}><input type="checkbox" checked={inTraining(name)} onChange={() => toggleTraining(name)} />{name}</label>)}
+          </div>
+          <ul className="gs-training-rules"><li>Gilt für neue Gespräche. Was schon entschieden ist, bleibt so.</li><li>Gilt für alle Kampagnen – oder nur für die angeklickten. Gespräche der anderen Kampagnen entscheidet die KI wie gewohnt selbst.</li><li>Anhören gilt immer, auch ohne Einarbeitung: Wer nicht Inhaber oder Admin ist (z. B. die Qualitätskontrolle), entscheidet erst, wenn die ganze Aufnahme gelaufen ist (100 %) – auch „Zur Prüfung“ und die Prüffragen. Inhaber und Admins können immer entscheiden.</li><li>Ausschalten: Die KI entscheidet wieder selbst, bei neuen Gesprächen. Was dann noch wartet, bleibt „Zur Prüfung“.</li></ul>
         </div>
         <div className="gs-grid-2">
           <div className="gs-box"><h3>Aufnahmen</h3><Switch checked={form.consentRequired} onChange={(value) => patch({ consentRequired: value })} label="Einwilligung erforderlich" hint="Nur Gespräche mit dokumentierter Einwilligung zur Aufzeichnung (Feld „Einwilligung“ = ja) werden in Text umgewandelt und bewertet." />
@@ -937,9 +957,9 @@ function SettingsForm({ data, onDone, tab, onTab, onOpenCall }: { data: Settings
         <header className="gs-head"><div><h2 id="gs-h">Mit einer Vorlage starten</h2><p>Eine Vorlage setzt Kriterien, die Anweisung an die KI und die Prüffragen in einem Schritt. Danach kannst du alles noch anpassen.</p></div></header>
         <ul className="gs-presets">{CALL_QA_PRESETS.map((preset) => { const parts = preset.description.split(" · "); const cut = parts.length > 1 ? parts[0].indexOf(". ") : -1; const lead = cut >= 0 ? parts[0].slice(0, cut + 1) : parts[0]; const points = (cut >= 0 ? [parts[0].slice(cut + 2), ...parts.slice(1)] : parts.slice(1)).map((point) => point.replace(/\.$/, "")); const inUse = data.presetKey === preset.key; return <li key={preset.key} className={`gs-preset ${inUse ? "is-used" : ""}`}><span className="gs-preset-icon"><LayoutTemplate aria-hidden="true" /></span>
           <div className="gs-preset-text"><b>{preset.label}{inUse && <span className="gs-used" title="Kriterien und KI-Anweisung stammen unverändert aus dieser Vorlage – Verbesserungen an ihr kommen von selbst an.">im Einsatz</span>}</b><p>{lead}</p>{points.length > 0 && <ul>{points.map((point) => <li key={point}><Check aria-hidden="true" />{point}</li>)}</ul>}<small>{preset.criteria.length} Kriterien, {preset.questions.length} Prüffragen</small></div>
-          <button type="button" className="gs-btn is-strong" disabled={applyPreset.isPending} onClick={async () => { if (!(await confirmAction(`Vorlage „${preset.label}“ übernehmen? Kriterien, KI-Anweisung und Prüffragen werden ersetzt – deine jetzigen Einstellungen in diesen drei Bereichen gehen verloren.${dirty ? " Ungespeicherte Änderungen auf dieser Seite gehen ebenfalls verloren." : ""}`, { confirmLabel: "Übernehmen" }))) return; applyPreset.mutate({ preset: preset.key, allCampaigns: presetAll }); }}>{applyPreset.isPending ? "Übernehme …" : inUse ? "Neu übernehmen" : "Vorlage übernehmen"}</button>
+          {preset.campaignName ? (() => { const name = preset.campaignName; const exists = (campaignList.data ?? []).some((item) => item.name.trim().toLowerCase() === name.toLowerCase()); return <button type="button" className="gs-btn is-strong gs-preset-campaign" disabled={exists || createCampaign.isPending} title={exists ? `Die Kampagne „${name}“ gibt es schon – unter „Gespräche → Einstellen“ kannst du ihre Prüffragen und Kriterien ändern.` : `Legt die Kampagne „${name}“ mit diesen Prüffragen und Kriterien an – die anderen Kampagnen bleiben, wie sie sind.`} onClick={async () => { if (!(await confirmAction(`Kampagne „${name}“ mit der Vorlage „${preset.label}“ anlegen? Die anderen Kampagnen und der Standard bleiben, wie sie sind.`, { confirmLabel: "Anlegen" }))) return; createCampaign.mutate({ preset: preset.key, campaign: name }); }}>{exists ? `Kampagne „${name}“ gibt es schon` : createCampaign.isPending ? "Lege an …" : "Als Kampagne anlegen"}</button>; })() : <button type="button" className="gs-btn is-strong" disabled={applyPreset.isPending} onClick={async () => { if (!(await confirmAction(`Vorlage „${preset.label}“ übernehmen? Kriterien, KI-Anweisung und Prüffragen werden ersetzt – deine jetzigen Einstellungen in diesen drei Bereichen gehen verloren.${dirty ? " Ungespeicherte Änderungen auf dieser Seite gehen ebenfalls verloren." : ""}`, { confirmLabel: "Übernehmen" }))) return; applyPreset.mutate({ preset: preset.key, allCampaigns: presetAll }); }}>{applyPreset.isPending ? "Übernehme …" : inUse ? "Neu übernehmen" : "Vorlage übernehmen"}</button>}
         </li>; })}</ul>
-        <Switch checked={presetAll} onChange={setPresetAll} label="Auch für vorhandene Kampagnen-Fragensätze" hint="An: Die Prüffragen aller Kampagnen, die schon eigene Fragen haben, werden mit ersetzt. Aus: Nur der Standard ändert sich." />
+        <Switch checked={presetAll} onChange={setPresetAll} label="Auch für vorhandene Kampagnen-Fragensätze" hint="An: Die Prüffragen aller Kampagnen, die schon eigene Fragen haben, werden mit ersetzt – außer bei Kampagnen mit eigener Kunden-Vorlage (z. B. Aroundhome). Aus: Nur der Standard ändert sich." />
       </section>}
 
       {tab === "bewertung" && <section className="surface-panel operations-panel gs-card" aria-labelledby="gs-h">

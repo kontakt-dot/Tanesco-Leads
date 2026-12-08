@@ -1009,6 +1009,13 @@
       "when": 1798700000000,
       "tag": "0143_ki_abweichungen",
       "breakpoints": true
+    },
+    {
+      "idx": 144,
+      "version": "5",
+      "when": 1798800000000,
+      "tag": "0144_einarbeitung_je_kampagne",
+      "breakpoints": true
     }
   ]
 }

@@ -126,6 +126,12 @@ beforeAll(async () => {
     outbound.push({ url, method: init?.method ?? "GET", headers, body: parsedBody });
     if (url.endsWith("/login") && (parsedBody as { user?: string } | null)?.user === "falsch-v362") return new Response(JSON.stringify({ error: "invalid credentials" }), { status: 401, headers: { "content-type": "application/json" } }); // falscher Zugang
     if (url.endsWith("/login")) return new Response(JSON.stringify({ auth_token: "tok-12345" }), { status: 200, headers: { "content-type": "application/json" } });
+    if (url === "https://coop-partners.aroundhome.de/api/v2/inquiries") { // v451: Inquiry API von Aroundhome (erfundene Projekt-ID 98765)
+      const inquiry = (parsedBody as { inquiry?: { partner_id?: number; contact?: Record<string, unknown> } } | null)?.inquiry;
+      if (inquiry?.partner_id !== 98765) return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401, headers: { "content-type": "application/json" } });
+      if (!inquiry.contact) return new Response(JSON.stringify({ code: 1, error: "invalid request" }), { status: 422, headers: { "content-type": "application/json" } });
+      return new Response(JSON.stringify({ uuid: "ah-uuid-451" }), { status: 200, headers: { "content-type": "application/json" } });
+    }
     if (url.startsWith("https://aaa.aroundhome.de/api/")) return url.includes("/api/falsch-v408/") ? new Response("<!DOCTYPE html><html><head><title>Anmelden</title></head><body>Bitte anmelden</body></html>", { status: 200, headers: { "content-type": "text/html; charset=utf-8" } }) : new Response(S.easyCsv ?? "", { status: 200, headers: { "content-type": "text/csv; charset=utf-8" } }); // v408: Daten-API von easy Marketing (Aroundhome) – ein falscher Token liefert die Anmeldeseite
     if (url.includes("aroundhome-d2d")) return new Response(JSON.stringify({ data: [{ uuid: "d2d-1", status: "qualified", sub_id: "D2D-TEST1", created_at: new Date().toISOString() }, { uuid: "d2d-2", status: "open", sub_id: "D2D-TEST1", created_at: new Date().toISOString() }, { uuid: "d2d-3", status: "cancelled", cancellation_reason: "Kunde nicht erreichbar", sub_id: "D2D-TEST2", created_at: new Date(Date.now() - 24 * 3_600_000).toISOString() }, { uuid: "d2d-4", status: "qualified", sub_id: "D2D-FREMD", created_at: new Date().toISOString() }] }), { status: 200, headers: { "content-type": "application/json" } });
     if (url.includes("aroundhome-export")) return new Response(JSON.stringify({ data: [{ uuid: S.aroundhomeRef ?? "none", status: "cancelled", cancellation_reason: "Kunde nicht erreichbar" }, { uuid: "ah-unbekannt", status: "cancelled", cancellation_reason: "Dublette" }, { uuid: "ah-ok", status: "confirmed" }] }), { status: 200, headers: { "content-type": "application/json" } });
@@ -1290,13 +1296,17 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     await expect(owner.leadops.applyIntegrationPreset({ presetId: preset.id, membershipId: karla.id })).rejects.toThrow("fehlenden Schlüssel");
     const applied = await owner.leadops.applyIntegrationPreset({ presetId: preset.id, membershipId: karla.id, categoryId: S.wp.id, url: "https://karla-crm.example/leads", headers: [{ name: "Authorization", value: "Bearer karla-key" }] });
     const karlaIntegration = await owner.leadops.getMemberIntegration({ membershipId: karla.id });
-    expect(karlaIntegration.endpoints.find((row) => row.id === applied.id)).toMatchObject({ categoryId: S.wp.id, url: "https://karla-crm.example/leads", headers: [{ name: "Authorization", value: "Bearer karla-key" }], bodyTemplate: expect.stringContaining("custom_data.heizungsart") });
+    // v451: Schlüssel in Kopfzeilen kommen verdeckt zurück (wie Passwörter) – gespeichert ist der eingetragene
+    expect(karlaIntegration.endpoints.find((row) => row.id === applied.id)).toMatchObject({ categoryId: S.wp.id, url: "https://karla-crm.example/leads", headers: [{ name: "Authorization", value: "••••••••" }], bodyTemplate: expect.stringContaining("custom_data.heizungsart") });
+    const storedHeaders = async (id: number) => { const { decryptHeaders } = await import("./outbound-endpoints"); const { deliveryEndpoints } = await import("../drizzle/schema"); return decryptHeaders((await db.select({ headersEncrypted: deliveryEndpoints.headersEncrypted }).from(deliveryEndpoints).where(eq(deliveryEndpoints.id, id)))[0]?.headersEncrypted ?? null); };
+    expect(await storedHeaders(applied.id)).toEqual([{ name: "Authorization", value: "Bearer karla-key" }]);
     expect((await owner.leadops.listIntegrationPresets()).find((row) => row.id === preset.id)?.usageCount).toBe(1);
     // Preset mit Schlüsseln → direkt übernehmbar
     const withSecrets = await owner.leadops.saveEndpointPreset({ membershipId: buyer.id, endpointId: endpoint.id, name: "Kundin-CRM inkl. Schlüssel", includeSecrets: true });
     expect((await owner.leadops.listIntegrationPresets()).find((row) => row.id === withSecrets.id)?.hasSecrets).toBe(true);
     const direct = await owner.leadops.applyIntegrationPreset({ presetId: withSecrets.id, membershipId: karla.id, categoryId: S.pv.id });
-    expect((await owner.leadops.getMemberIntegration({ membershipId: karla.id })).endpoints.find((row) => row.id === direct.id)?.headers).toEqual([{ name: "Authorization", value: "Bearer kundin-key" }]);
+    expect((await owner.leadops.getMemberIntegration({ membershipId: karla.id })).endpoints.find((row) => row.id === direct.id)?.headers).toEqual([{ name: "Authorization", value: "••••••••" }]);
+    expect(await storedHeaders(direct.id)).toEqual([{ name: "Authorization", value: "Bearer kundin-key" }]);
     // Response-Mapping und Rückgabe-Webhook als Preset
     const inviteeMembership = (await db.select({ id: memberships.id }).from(memberships).where(and(eq(memberships.tenantId, S.tenantId), eq(memberships.userId, inviteeUserId))))[0];
     const mappingPreset = await owner.leadops.saveResponseMappingPreset({ membershipId: inviteeMembership.id, name: "Aroundhome Fehlercodes" });
@@ -9577,5 +9587,51 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     await owner.leadops.saveStopRules({ stopId: second.stopId, rules: reasons.map((reason) => ({ reasonId: reason.id, allowed: true, passOn: false })) }); // hier endet der Lead nach jeder Reklamation
     expect(passOnOverview(await routeOf()).map((line) => [line.where, line.items.map((item) => item.text)])).toEqual([["Jede Station", ["Käufer hat den Kontakt schon"]], ["Station 1 zusätzlich", ["Reklamation wegen „Dublette“"]]]);
     await owner.leadops.deleteDeliveryChain({ chainId });
+  }, 90000);
+
+  it("v451. Kampagne „Aroundhome“ aus der Vorlage, Einarbeitung je Kampagne, Schnittstelle zu Aroundhome nur mit Zugang prüfen und verdeckten Schlüsseln (Namen und Nummern erfunden)", async () => {
+    const { AROUNDHOME_TEMPLATE, aroundhomeTemplateWith } = await import("../shared/aroundhome");
+    const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase(); const name = `Aroundhome ${stamp}`;
+    // 1) Kampagne aus der Vorlage – genau die fünf Punkte
+    await owner.leadops.applyPresetToCampaign({ preset: "aroundhome-pv-wp", campaign: name });
+    const keysOf = async (campaign: string) => ((await owner.leadops.listCallQaCampaigns()).find((row) => row.name === campaign)?.questions ?? []).map((question) => question.key);
+    expect(await keysOf(name)).toEqual(["umsetzung_6_monate", "anruf_aroundhome", "vor_ort_termin", "eigentuemer", "hauskompass_genannt"]);
+    expect((await owner.leadops.callQaCampaignSummary({ campaign: name })).presetLabel).toBe("Aroundhome – Photovoltaik & Wärmepumpe");
+    // „Vorlage für alle übernehmen“ lässt sie in Ruhe – eine andere Kampagne bekommt die Fragen
+    const other = `V451 Sonstige ${stamp}`; await owner.leadops.saveCallQaCampaign({ id: null, name: other, questions: [{ label: "Hat der Kunde generell Interesse?", rule: "info" }] } as never);
+    const settings = await owner.leadops.getCallQaSettings();
+    await owner.leadops.applyCallQaPreset({ preset: "pv-hauskompass", allCampaigns: true });
+    expect(await keysOf(name)).toEqual(["umsetzung_6_monate", "anruf_aroundhome", "vor_ort_termin", "eigentuemer", "hauskompass_genannt"]);
+    expect(await keysOf(other)).toContain("hauskompass_genannt");
+    // 2) Einarbeitung nur für diese Kampagne – beim Umbenennen zieht die Auswahl mit, beim Löschen gilt sie wieder für alle
+    const fresh = await owner.leadops.getCallQaSettings();
+    await owner.leadops.saveCallQaSettings({ ...fresh, instructions: fresh.instructions ?? "", trainingMode: true, trainingCampaigns: [name] } as never);
+    expect((await owner.leadops.getCallQaSettings()).trainingCampaigns).toEqual([name]);
+    expect((await owner.leadops.callTraining()).campaigns).toEqual([name]);
+    await owner.leadops.renameCallCampaign({ from: name, to: `${name} Süd` });
+    expect((await owner.leadops.getCallQaSettings()).trainingCampaigns).toEqual([`${name} Süd`]);
+    await owner.leadops.deleteCallCampaign({ name: `${name} Süd` });
+    expect((await owner.leadops.getCallQaSettings()).trainingCampaigns).toBeNull();
+    const back = await owner.leadops.getCallQaSettings();
+    await owner.leadops.saveCallQaSettings({ ...back, instructions: settings.instructions ?? "", criteria: settings.criteria, trainingMode: Boolean(settings.trainingMode), trainingCampaigns: null } as never);
+    await owner.leadops.deleteCallCampaign({ name: other });
+    // 3) Schnittstelle: Zugang prüfen schickt nur die Projekt-ID – ohne Kunde; der Schlüssel kommt verdeckt zurück und bleibt beim Speichern
+    const cat = (await owner.leadops.createCategory({ shortcode: `AH${tag}`, name: `V451 Photovoltaik ${stamp}`, defaultLeadPrice: "0.00" })).id!;
+    const created = await owner.leadops.createMember({ firstName: "Ari", lastName: "Partner", company: `V451 Aroundhome ${stamp}`, email: `v451-ah-${stamp}@kunde.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
+    const save = (id: number | undefined, partner: string, key: string) => owner.leadops.saveDeliveryEndpoint({ membershipId: created.membershipId, id, categoryId: cat, enabled: true, method: "POST", url: "https://coop-partners.aroundhome.de/api/v2/inquiries", sourceFilterMode: "alle", sourceSupplierIds: [], fieldFilters: [], headers: [{ name: "Authorization", value: key }], authEnabled: false, auth: null, bodyTemplate: aroundhomeTemplateWith(AROUNDHOME_TEMPLATE, { partner_id: partner }), omitAutoFields: true, rotate: false, valueMappings: [] });
+    const { id } = await save(undefined, "98765", "Bearer ah-geheim-451");
+    const before = outbound.length;
+    const check = await owner.leadops.testDeliveryEndpoint({ membershipId: created.membershipId, id });
+    expect(check).toMatchObject({ ok: true, status: 422, loginOnly: true, partner: "aroundhome" });
+    const sent = outbound.slice(before).filter((call) => call.url.includes("coop-partners.aroundhome.de"));
+    expect(sent).toHaveLength(1); expect(sent[0].body).toEqual({ inquiry: { partner_id: 98765 } }); expect(sent[0].headers.authorization).toBe("Bearer ah-geheim-451");
+    const shown = (await owner.leadops.getMemberIntegration({ membershipId: created.membershipId })).endpoints.find((row) => row.id === id)!;
+    expect(shown.headers).toEqual([{ name: "Authorization", value: "••••••••" }]);
+    await save(id, "11111", "••••••••"); // falsche Projekt-ID, Schlüssel nicht neu eingetippt
+    const wrong = await owner.leadops.testDeliveryEndpoint({ membershipId: created.membershipId, id });
+    expect(wrong).toMatchObject({ ok: false, status: 401, partner: "aroundhome" });
+    expect(outbound[outbound.length - 1].headers.authorization).toBe("Bearer ah-geheim-451");
+    expect((await owner.leadops.listEndpointTestTargets()).find((row) => row.id === id)?.kind).toBe("aroundhome");
+    await owner.leadops.deleteDeliveryEndpoint({ membershipId: created.membershipId, id });
   }, 90000);
 });

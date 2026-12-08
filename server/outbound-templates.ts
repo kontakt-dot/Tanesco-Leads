@@ -4,6 +4,7 @@
  */
 import { isConversationKey, isOptInKey, isOptInValue, leadSalutation, outboundMeta, realText } from "../shared/lead-fields";
 import { isWattfoxTemplate, wattfoxLeadId, wattfoxOrigin, wattfoxPayload, wattfoxTemplateOptions } from "../shared/wattfox";
+import { aroundhomePayload, aroundhomeTemplateOptions, isAroundhomeTemplate } from "../shared/aroundhome";
 import { internationalPhone, nationalPhone, repairedPhone } from "../shared/phone";
 import { normalizePostcode } from "../shared/postcode";
 import { campaignDeliverySkip, type LeadCampaignRules } from "../shared/dialer-campaign";
@@ -75,6 +76,9 @@ export function buildEndpointBody(endpoint: Pick<EndpointLike, "bodyTemplate" | 
   // Wattfox-Vorlage: Die Felder baut die Software selbst (Produkt, Zusatzinteresse, Werte von Wattfox) – aus dem Body kommen Herkunft (utm_…) und eigene Zusätze
   const wattfox = wattfoxTemplateOptions(endpoint.bodyTemplate);
   if (wattfox) { const built = wattfoxPayload(applyValueMappings(values, mappings)); const payload = { ...built.payload, ...wattfoxOrigin(wattfox) }; /* v390: Herkunft immer wie vereinbart, kleine Tippfehler am vereinbarten Wert korrigiert */ return { body: JSON.stringify(payload), json: true as const, payload, missing: built.missing }; }
+  // v451: Aroundhome-Vorlage – die Anfrage baut die Software selbst (Projekt-ID, Produkt, Kontakt, Sub-ID); aus dem Body kommen nur diese Angaben
+  const aroundhome = aroundhomeTemplateOptions(endpoint.bodyTemplate);
+  if (aroundhome) { const built = aroundhomePayload(applyValueMappings(values, mappings), aroundhome); return { body: JSON.stringify(built.payload), json: true as const, payload: built.payload, missing: built.missing }; }
   const rendered = endpoint.bodyTemplate?.trim() ? renderTemplate(endpoint.bodyTemplate, values, mappings) : JSON.stringify({ first_name: values.first_name, last_name: values.last_name, email: values.email, phone: values.phone, postal_code: values.postal_code, city: values.city, country_code: values.country_code, custom_data: Object.fromEntries(Object.entries(values).filter(([key]) => key.startsWith("custom_data.")).map(([key, value]) => [key.slice(12), value])) });
   let payload: unknown;
   try { payload = JSON.parse(rendered); } catch { return { body: rendered, json: false as const }; }
@@ -87,14 +91,14 @@ export function buildEndpointBody(endpoint: Pick<EndpointLike, "bodyTemplate" | 
 export type NeedEndpoint = Pick<EndpointLike, "enabled" | "bodyTemplate" | "omitAutoFields" | "valueMappings" | "sourceFilterMode" | "sourceSupplierIds" | "fieldFilters"> & { categoryId: number; buyerName: string; /** Käufer der Schnittstelle – für die Regel „Kampagne → Käufer“ */ buyerUserId?: number | null };
 /**
  * Vor dem Ausliefern: Welche Pflichtangaben fehlen einem Lead für die Schnittstellen seiner Kategorie? Gerechnet wird wie beim Senden –
- * heute kennt nur die Wattfox-Vorlage Pflichtangaben (Anrede bei PV, Name, Anschrift, Telefon, E-Mail). Für die Seite „API-Fehler“.
+ * Pflichtangaben kennen die Wattfox-Vorlage (Anrede bei PV, Name, Anschrift, Telefon, E-Mail) und seit v451 die Aroundhome-Vorlage (Name, Telefon, E-Mail, PLZ). Für die Seite „API-Fehler“.
  *
  * `campaignRules` (seit v375): Kommt der Lead aus einem Gespräch, gilt die Regel „Kampagne → Käufer“ wie beim Ausliefern. Ein Käufer, der
  * den Lead danach gar nicht bekommt (die Kampagne liefert nur an einen anderen, oder der Käufer ist an andere Kampagnen gebunden),
  * verlangt von diesem Lead auch nichts – sonst stünden Leads als „Anrede fehlt“ da, die nie an ihn gehen.
  */
 export function endpointNeeds(lead: TemplateLead & { categoryId: number; supplierId?: number | null }, endpoints: NeedEndpoint[], category?: { name: string; shortcode: string } | null, options: { campaignRules?: LeadCampaignRules | null } = {}): Array<{ buyer: string; missing: string[] }> {
-  const relevant = endpoints.filter((endpoint) => endpoint.enabled && endpoint.categoryId === lead.categoryId && isWattfoxTemplate(endpoint.bodyTemplate)); if (!relevant.length) return [];
+  const relevant = endpoints.filter((endpoint) => endpoint.enabled && endpoint.categoryId === lead.categoryId && (isWattfoxTemplate(endpoint.bodyTemplate) || isAroundhomeTemplate(endpoint.bodyTemplate))); if (!relevant.length) return [];
   const values = leadTemplateValues(lead, category); const filterValues = leadFilterValues(lead, category); const out: Array<{ buyer: string; missing: string[] }> = [];
   for (const endpoint of relevant) {
     if (options.campaignRules && campaignDeliverySkip(options.campaignRules, endpoint.buyerUserId ?? null)) continue;

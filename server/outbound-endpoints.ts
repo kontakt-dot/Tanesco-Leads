@@ -11,6 +11,7 @@ import { categoryFields, deliveryEndpoints, integrationEvents, leadCategories, l
 import { decryptIntegrationSecret, encryptIntegrationSecret } from "./integration-secrets";
 import { conversationFieldKeys, leadSalutation } from "../shared/lead-fields";
 import { isWattfoxTemplate, wattfoxProductName, wattfoxRejectedOption, wattfoxSwapMain, wattfoxWithoutField, type WattfoxPayload } from "../shared/wattfox";
+import { isAroundhomeTemplate } from "../shared/aroundhome";
 import { isPartnerDuplicate } from "../shared/partner-duplicate";
 import type { Db, LeadRow } from "./lead-pipeline";
 
@@ -87,7 +88,7 @@ export async function sendToEndpoint(endpoint: DeliveryEndpoint, values: Record<
   const serialize = () => (built.json ? JSON.stringify(options.skipEmptyFields ? stripEmpty(payload) : payload) : built.body);
   let body = serialize();
   // Wattfox-Vorlage: Fehlt eine Pflichtangabe, geht der Lead gar nicht erst raus – sonst lehnt Wattfox ihn ab. 422 = „Angaben falsch“ unter API-Fehler (Lead korrigieren, noch einmal ausliefern)
-  if (built.missing?.length) { const message = `Für Wattfox fehlt: ${built.missing.join(", ")} – nicht gesendet`; return { endpointId: endpoint.id, url: endpoint.url, status: 422, ok: false, body: JSON.stringify({ error: message }), partnerReference: null, error: message, requestBody: body }; }
+  if (built.missing?.length) { const message = `Für ${isAroundhomeTemplate(endpoint.bodyTemplate) ? "Aroundhome" : "Wattfox"} fehlt: ${built.missing.join(", ")} – nicht gesendet`; /* v451: auch die Aroundhome-Vorlage */ return { endpointId: endpoint.id, url: endpoint.url, status: 422, ok: false, body: JSON.stringify({ error: message }), partnerReference: null, error: message, requestBody: body }; }
   const headers: Record<string, string> = { "content-type": "application/json", accept: "application/json" };
   for (const pair of decryptHeaders(endpoint.headersEncrypted)) if (pair.name) headers[pair.name.toLowerCase()] = pair.value;
   const auth = endpoint.authEnabled ? decryptAuth(endpoint.authConfigEncrypted) : null;

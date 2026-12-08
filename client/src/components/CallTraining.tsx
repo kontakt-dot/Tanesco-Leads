@@ -3,7 +3,7 @@ import { Award, Check, Crown, Gem, Headphones, Medal, MessageSquareWarning, Play
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
-import { HEARD_PERCENT, heardPercent, heardSeconds, isHeard, mergeRanges, milestoneBadges, milestoneMessage, milestoneTier, nextListenMilestone, rewardOf, TIER_LABEL, toNextMilestone, type HeardRange, type MilestoneTier } from "../../../shared/call-training";
+import { HEARD_PERCENT, heardPercent, heardSeconds, isHeard, mergeRanges, milestoneBadges, milestoneMessage, milestoneTier, nextListenMilestone, rewardOf, TIER_LABEL, toNextMilestone, trainingScopeText, type HeardRange, type MilestoneTier } from "../../../shared/call-training";
 
 /**
  * Einarbeitung (v410) auf der Seite „Gespräche“:
@@ -12,6 +12,13 @@ import { HEARD_PERCENT, heardPercent, heardSeconds, isHeard, mergeRanges, milest
  */
 const de = (value: number) => value.toLocaleString("de-DE");
 const DAY = new Intl.DateTimeFormat("de-DE", { day: "numeric", month: "long" });
+/**
+ * v451 (Wunsch vom 08.12.: „bei der Einarbeitung will ich beide Kampagnen auswählen können oder nur eine“): Welche Kampagne man gerade anhört –
+ * gemerkt im Browser, damit „Nächstes Gespräch anhören“ auch im Gespräch dieselbe Kampagne nimmt. Leer = alle.
+ */
+const CAMPAIGN_KEY = "tanesco.einarbeitung.kampagne";
+export function chosenTrainingCampaign(): string { try { return window.localStorage.getItem(CAMPAIGN_KEY) ?? ""; } catch { return ""; } }
+function rememberTrainingCampaign(value: string) { try { if (value) window.localStorage.setItem(CAMPAIGN_KEY, value); else window.localStorage.removeItem(CAMPAIGN_KEY); } catch { /* ohne Speicher: gilt bis zum Neuladen */ } }
 /** „seit 2 Stunden“ – wie lange das älteste Gespräch schon wartet (ausgeschrieben: der Satz endet damit). */
 export function waitedText(at: Date | string | null | undefined, now: number = Date.now()): string {
   if (!at) return ""; const minutes = Math.max(0, Math.round((now - new Date(at).getTime()) / 60_000));
@@ -145,15 +152,24 @@ function Ring({ total, progress }: { total: number; progress: number }) {
 }
 /** Die Karte zeigt sich nur, solange die Einarbeitung läuft. v444: für Admins mit dem Weg zu den „KI-Abweichungen“. */
 export function TrainingCard({ onOpen, onDeviations }: { onOpen: (callId: number) => void; /** v444: Übersicht „KI-Abweichungen“ (nur Admins) */ onDeviations?: () => void }) {
-  const overview = trpc.leadops.callTraining.useQuery(undefined, { retry: false, refetchInterval: 30_000 });
+  const [campaign, setCampaign] = useState(chosenTrainingCampaign);
+  const choose = (value: string) => { setCampaign(value); rememberTrainingCampaign(value); };
+  const overview = trpc.leadops.callTraining.useQuery(campaign ? { campaign } : undefined, { retry: false, refetchInterval: 30_000 });
   const data = overview.data; if (!data?.on) return null;
+  // v451: Warten Gespräche aus mehr als einer Kampagne (oder ist eine gewählt), wählt man hier „beide“ bzw. „alle“ oder nur eine
+  const queueCampaigns = data.queueCampaigns ?? []; const chooser = queueCampaigns.length > 1 || Boolean(campaign);
   const { me } = data; const span = Math.max(1, me.next - me.previous); const progress = Math.max(0, Math.min(1, (me.total - me.previous) / span));
   const since = data.since ? new Date(data.since) : null;
   return <section className="tr-card" aria-labelledby="tr-card-title">
     <div className="tr-top">
       <Ring total={me.total} progress={progress} />
       <div className="tr-main">
-        <h2 id="tr-card-title"><Headphones aria-hidden="true" />Einarbeitung{since ? <span className="tr-since">läuft seit {DAY.format(since)}</span> : null}</h2>
+        <h2 id="tr-card-title"><Headphones aria-hidden="true" />Einarbeitung{since ? <span className="tr-since">läuft seit {DAY.format(since)}</span> : null}{data.campaigns?.length ? <span className="tr-scope">{trainingScopeText(data.campaigns)}</span> : null}</h2>
+        {chooser && <div className="tr-campaigns" role="group" aria-label="Welche Kampagne anhören?">
+          <button type="button" className={!campaign ? "is-on" : ""} aria-pressed={!campaign} onClick={() => choose("")}>{queueCampaigns.length === 2 ? "Beide" : "Alle"}</button>
+          {queueCampaigns.map((item) => <button key={item.name} type="button" className={campaign === item.name ? "is-on" : ""} aria-pressed={campaign === item.name} onClick={() => choose(item.name)}>{item.name}<b>{de(item.waiting)}</b></button>)}
+          {campaign && !queueCampaigns.some((item) => item.name === campaign) ? <button type="button" className="is-on" aria-pressed="true" onClick={() => choose("")}>{campaign}<b>0</b></button> : null}
+        </div>}
         <p className="tr-lead">{data.waiting ? <>Die KI schlägt vor, ein Mensch entscheidet. <b>{data.waiting === 1 ? "1 Gespräch wartet" : `${de(data.waiting)} Gespräche warten`}</b> aufs Anhören{data.next ? <> – das älteste {waitedText(data.next.at)}</> : null}.</> : <>Alles angehört – gerade wartet kein Gespräch. Neue Gespräche erscheinen hier von selbst.</>}</p>
         <div className="tr-actions">{data.next && <button type="button" className="tr-go" onClick={() => onOpen(data.next!.callId)}><Play aria-hidden="true" />Nächstes Gespräch anhören</button>}<span className="tr-goal">{toNextMilestone(me.total)}</span>{onDeviations && <button type="button" className="tr-deviations" onClick={onDeviations} title="Wo Mensch und KI nicht einig sind – mit Grund und Notiz"><MessageSquareWarning aria-hidden="true" />KI-Abweichungen{data.deviationsOpen ? <b>{de(data.deviationsOpen)} offen</b> : null}</button>}</div>
       </div>

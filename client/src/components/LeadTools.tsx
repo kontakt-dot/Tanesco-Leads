@@ -29,10 +29,10 @@ export function TestLeadPanel({ onClose }: { onClose: () => void }) {
   const targets = endpoints.data ?? []; const active = useMemo(() => (integrations.data ?? []).filter((item) => item.status === "aktiv"), [integrations.data]);
   const endpoint = target.startsWith("e:") ? targets.find((item) => item.id === Number(target.slice(2))) : undefined;
   const integration = target.startsWith("i:") ? active.find((item) => item.id === Number(target.slice(2))) : undefined;
-  const loginOnly = endpoint?.kind === "wattfox-live";
+  const loginOnly = endpoint?.kind === "wattfox-live" || endpoint?.kind === "aroundhome"; const accessCheck = endpoint?.kind === "aroundhome"; // v451: Aroundhome – nur der Zugang (Projekt-ID)
   const testEndpoint = trpc.leadops.testDeliveryEndpoint.useMutation({
     onSuccess: (answer) => setResult(answer.loginOnly
-      ? { ok: answer.ok, title: answer.ok ? "Anmeldung klappt – es wurde kein Lead gesendet" : "Anmeldung fehlgeschlagen – es wurde kein Lead gesendet", text: answer.responseBody }
+      ? (answer.partner === "aroundhome" ? { ok: answer.ok, title: answer.ok ? "Zugang zu Aroundhome klappt – es wurde kein Lead gesendet" : "Zugang zu Aroundhome nicht angenommen – es wurde kein Lead gesendet", text: answer.responseBody } : { ok: answer.ok, title: answer.ok ? "Anmeldung klappt – es wurde kein Lead gesendet" : "Anmeldung fehlgeschlagen – es wurde kein Lead gesendet", text: answer.responseBody })
       : { ok: answer.ok, title: answer.ok ? `Angekommen (HTTP ${answer.status})` : `Nicht angenommen (HTTP ${answer.status || "ohne Antwort"})`, text: answer.responseBody || "(keine Antwort)", sent: answer.requestBody }),
     onError: (error) => setResult({ ok: false, title: "Der Test ließ sich nicht senden", text: error.message }),
   });
@@ -64,7 +64,7 @@ export function TestLeadPanel({ onClose }: { onClose: () => void }) {
       {endpoint && <p className={`ld-note ${loginOnly ? "is-live" : ""}`}><ShieldCheck aria-hidden="true" /><span>{endpointTestNote(endpoint.kind)}{endpoint.host ? <> Ziel: <b>{endpoint.host}</b>.</> : null} <a href={`/?page=Kunden&member=${endpoint.membershipId}&tab=integration`}>Schnittstelle beim Käufer öffnen</a></span></p>}
       {endpoints.error && <p className="ld-note"><ShieldCheck aria-hidden="true" /><span>Schnittstellen der Käufer kann nur ein Administrator testen – hier stehen deshalb nur die Verbindungen aus den Einstellungen.</span></p>}
       {result && <div className={`ld-result ${result.ok ? "is-ok" : "is-bad"}`} role="status"><strong>{result.title}</strong><pre>{pretty(result.text)}</pre>{result.sent && <details><summary>Gesendete Daten ansehen</summary><pre>{pretty(result.sent)}</pre></details>}</div>}
-      <footer className="ld-actions"><Button variant="outline" onClick={onClose}>{result ? "Schließen" : "Abbrechen"}</Button><Button className="flux-button" disabled={!ready || busy} onClick={send}><Send aria-hidden="true" /> {busy ? (loginOnly ? "Prüft die Anmeldung …" : "Sendet …") : loginOnly ? "Anmeldung prüfen" : "Testlead senden"}</Button></footer>
+      <footer className="ld-actions"><Button variant="outline" onClick={onClose}>{result ? "Schließen" : "Abbrechen"}</Button><Button className="flux-button" disabled={!ready || busy} onClick={send}><Send aria-hidden="true" /> {busy ? (accessCheck ? "Prüft den Zugang …" : loginOnly ? "Prüft die Anmeldung …" : "Sendet …") : accessCheck ? "Zugang prüfen" : loginOnly ? "Anmeldung prüfen" : "Testlead senden"}</Button></footer>
     </>}
   </section>;
 }

@@ -2,6 +2,7 @@
  * Vorlagen für die Gesprächsbewertung: Kriterien (gewichtete KI-Bewertung), Anweisung an die KI und Prüffragen (Ja/Nein mit Regel).
  * „Photovoltaik & Wärmepumpe – HausKompass“: Der Mitarbeiter ruft im Namen von HausKompass an und muss das sagen; am Ende muss der Kunde wissen, dass sich
  * „Photovoltaik Angebotsvergleich“ meldet und er bis zu 3 Angebote von Fachpartnern bekommt; Umsetzung in höchstens 6 Monaten; Eigentümer/Entscheider wird abgefragt.
+ * v451: „Aroundhome – Photovoltaik & Wärmepumpe“ für eine eigene Kampagne „Aroundhome“ (Leads an Aroundhome).
  */
 import type { QualificationQuestion } from "./call-qualification";
 
@@ -12,6 +13,10 @@ export type CallQaPreset = {
   questions: QualificationQuestion[];
   /** Früher enthaltene, inzwischen gestrichene Fragen/Kriterien – Kampagnen, die sie noch haben, werden auf den aktuellen Stand gebracht. */
   retiredQuestionKeys?: string[]; retiredCriteriaKeys?: string[];
+  /** v451: Kampagnen, deren Name eines dieser Wörter enthält (ohne Leerzeichen, z. B. „Around Home“ = „aroundhome“), bekommen diese Vorlage („Vorlage übernehmen“, neue Kampagne). */
+  matchWords?: string[];
+  /** v451: Vorlage für genau eine Kampagne (ein Kunde) – unter „Vorlagen“ heißt der Knopf „Als Kampagne anlegen“, nicht „Vorlage übernehmen“ für alles. */
+  campaignName?: string;
 };
 
 export const PV_HAUSKOMPASS_PRESET: CallQaPreset = {
@@ -48,6 +53,7 @@ export const PV_HAUSKOMPASS_PRESET: CallQaPreset = {
 export const WATTFOX_PRESET: CallQaPreset = {
   key: "wattfox-pv-wp",
   label: "Wattfox – Photovoltaik & Wärmepumpe",
+  matchWords: ["wattfox"],
   description: "Umsetzung in höchstens 6 Monaten, Interesse an Photovoltaik oder Wärmepumpe (eines reicht), Eigentümer/Entscheider; bei Wärmepumpe keine Erdgas-Wärmepumpe; am Ende die Übergabe an „Photovoltaik Angebotsvergleich“ mit bis zu 3 Angeboten. Die Software erkennt selbst, ob es ein PV- oder WP-Gespräch ist.",
   criteria: [
     { key: "zeitrahmen", label: "Umsetzung in höchstens 6 Monaten", weight: 25, description: "Der Kunde will zeitnah umsetzen (innerhalb von etwa 6 Monaten). Ein genauer Termin muss NICHT genannt werden: „so schnell wie möglich“, „zeitnah“, „bald“ oder „kommt auf das Angebot an“ sind voll erfüllt. Nicht erfüllt nur, wenn der Kunde ausdrücklich später will." },
@@ -82,5 +88,58 @@ export const WATTFOX_PRESET: CallQaPreset = {
 /** Welche Prüffrage gehört zu welchem Kriterium (Wattfox): links und rechts dieselben Punkte in derselben Reihenfolge. */
 export const WATTFOX_MIRROR: Array<[question: string, criterion: string]> = [["umsetzung_6_monate", "zeitrahmen"], ["interesse_produkt", "interesse"], ["eigentuemer_entscheider", "entscheider"], ["wp_kein_erdgas", "wp_kein_erdgas"], ["uebergabe", "uebergabe"]];
 
-export const CALL_QA_PRESETS: CallQaPreset[] = [PV_HAUSKOMPASS_PRESET, WATTFOX_PRESET];
+/**
+ * „Aroundhome – Photovoltaik & Wärmepumpe“ (v451, Wunsch vom 08.12.: „bau bei Gespräche eine neue Kampagne bzw. einen neuen Kunden ein – es geht um Aroundhome“).
+ * Die Punkte genau wie vorgegeben: Umsetzung in höchstens 6 Monaten · einverstanden mit dem Anruf von Aroundhome · einverstanden mit einem
+ * Vor-Ort-Termin · Eigentümer · HausKompass genannt. „Woher haben Sie meine Daten?“ prüft die Software in jeder Kampagne ohnehin (DATA_ORIGIN_QUESTION, seit v433).
+ * Kriterien und Prüffragen sind dieselben Punkte in derselben Reihenfolge (AROUNDHOME_MIRROR).
+ */
+export const AROUNDHOME_PRESET: CallQaPreset = {
+  key: "aroundhome-pv-wp",
+  label: "Aroundhome – Photovoltaik & Wärmepumpe",
+  matchWords: ["aroundhome"],
+  campaignName: "Aroundhome",
+  description: "Für die Kampagne „Aroundhome“ – die Leads gehen an Aroundhome. Umsetzung in höchstens 6 Monaten · Einverstanden mit dem Anruf von Aroundhome · Einverstanden mit einem Vor-Ort-Termin · Eigentümer · HausKompass genannt",
+  criteria: [
+    { key: "zeitrahmen", label: "Umsetzung in höchstens 6 Monaten", weight: 20, description: "Der Kunde will zeitnah umsetzen (innerhalb von etwa 6 Monaten). Ein genauer Termin muss NICHT genannt werden: „so schnell wie möglich“, „zeitnah“, „bald“ oder „kommt auf das Angebot an“ sind voll erfüllt. Nicht erfüllt nur, wenn der Kunde ausdrücklich später will." },
+    { key: "anruf_aroundhome", label: "Einverstanden mit dem Anruf von Aroundhome", weight: 25, description: "Der Kunde ist einverstanden, dass Aroundhome ihn anruft. Ein klares „Ja“, „gerne“ oder „passt“ reicht. Ähnlich klingende Schreibweisen aus der Abschrift zählen („Around Home“, „Aroundhom“). 0 Punkte, wenn der Kunde ablehnt oder der Anruf von Aroundhome gar nicht angesprochen wurde." },
+    { key: "vor_ort_termin", label: "Einverstanden mit einem Vor-Ort-Termin", weight: 25, description: "Der Kunde ist einverstanden, dass jemand zu ihm nach Hause kommt (Besichtigung bzw. Beratung vor Ort). Ein klares „Ja“ reicht. 0 Punkte, wenn er einen Termin vor Ort ablehnt (z. B. „nur telefonisch“) oder nicht darüber gesprochen wurde." },
+    { key: "eigentuemer", label: "Eigentümer", weight: 20, description: "Der Gesprächspartner ist Eigentümer der Immobilie (auch Miteigentümer, z. B. zusammen mit dem Ehepartner). Mieter = nicht erfüllt." },
+    { key: "hauskompass", label: "HausKompass genannt", weight: 10, description: "Der Mitarbeiter nennt HausKompass als Firma (er ruft im Namen von HausKompass an). Der Name reicht – volle Punktzahl, sobald er fällt. Auch ein nur ähnlich klingender Name zählt voll (z. B. „Haus Campus“, „Hauskompas“, „Haus Kompaß“): Die Spracherkennung verhört sich oft. Bei einem Rückruf (Kunde und Mitarbeiter hatten schon Kontakt) muss der Name nicht noch einmal fallen – dann volle Punktzahl." },
+  ],
+  instructions: [
+    "Kampagne Aroundhome – Photovoltaik und Wärmepumpe. Der Mitarbeiter ruft im Namen von HausKompass an. Die Leads gehen an Aroundhome: Aroundhome ruft den Kunden danach an, und es gibt einen Termin vor Ort. Erkenne zuerst selbst, worum es im Gespräch geht: Photovoltaik, Wärmepumpe oder beides.",
+    "Geprüft wird – dieselben Punkte als Kriterien und als Prüffragen:",
+    "1) Umsetzung: Der Kunde will zeitnah umsetzen (innerhalb von etwa 6 Monaten). Ein konkretes Zeitfenster muss NICHT genannt werden – „so schnell wie möglich“, „zeitnah“, „bald“ oder „kommt auf das Angebot an, dann gehe ich davon aus“ reicht. Nicht verkaufbar nur, wenn der Kunde ausdrücklich später als in 6 Monaten oder „irgendwann“ sagt.",
+    "2) Anruf von Aroundhome: Der Kunde ist einverstanden, dass Aroundhome ihn anruft. Ein klares „Ja“, „gerne“ oder „passt“ reicht. Die Abschrift kommt aus automatischer Spracherkennung: Schreibweisen wie „Around Home“, „Aroundhom“ oder „Arround Home“ meinen Aroundhome – KEIN Mangel. Lehnt der Kunde den Anruf ab, ist der Lead nicht verkaufbar. Wurde der Anruf von Aroundhome gar nicht angesprochen: unklar.",
+    "3) Termin vor Ort: Der Kunde ist einverstanden, dass jemand zu ihm nach Hause kommt (Besichtigung bzw. Beratung vor Ort). Ein klares „Ja“ reicht. Lehnt er einen Termin vor Ort ab (z. B. „nur telefonisch“), ist der Lead nicht verkaufbar. Wurde nicht darüber gesprochen: unklar.",
+    "4) Eigentümer: Der Kunde ist Eigentümer der Immobilie (auch Miteigentümer, z. B. zusammen mit dem Ehepartner). Mieter = nicht erfüllt.",
+    "5) HausKompass genannt: Der Mitarbeiter nennt HausKompass als Firma – der Name reicht. Ähnlich klingende Schreibweisen aus der Abschrift („Haus Campus“, „Hauskompas“, „Haus Kompaß“) zählen als genannt – KEIN Mangel. Bei einem RÜCKRUF (Kunde und Mitarbeiter hatten schon Kontakt, z. B. „wie besprochen“, „ich rufe zurück“) muss der Name nicht noch einmal fallen – ebenfalls KEIN Mangel.",
+    "Der Mitarbeiter darf sagen, der Kunde habe sich informiert oder eingetragen – KEIN Mangel. Die Telefonnummer muss nicht bestätigt werden.",
+    "Der Service ist für den Kunden kostenlos und unverbindlich – sagt der Mitarbeiter das, ist es richtig und KEIN Mangel und kein Warnhinweis.",
+    "Das Interesse am Produkt, die Dachfläche, eine Erdgas-Wärmepumpe, „Photovoltaik Angebotsvergleich“, die Zahl der Angebote oder „alle Fragen gestellt“ werden in dieser Kampagne NICHT geprüft – nicht als Mangel werten.",
+    "Schreibe die Belege vollständig aus (ganze Sätze, nicht abgeschnitten).",
+  ].join("\n"),
+  questions: [
+    { key: "umsetzung_6_monate", label: "Ist die Umsetzung innerhalb von höchstens 6 Monaten geplant?", rule: "ko", hint: "Kein genauer Termin nötig: „so schnell wie möglich“, „zeitnah“, „bald“ oder „kommt auf das Angebot an“ = Ja. Nein nur, wenn der Kunde ausdrücklich später als in 6 Monaten oder „irgendwann“ sagt. Unklar nur, wenn gar nicht über den Zeitpunkt gesprochen wurde." },
+    // „Kd muss mit Anruf von Aroundhome einverstanden sein“ – deshalb Pflicht: Nein = zurückgewiesen, nicht angesprochen (unklar) = zur Prüfung
+    { key: "anruf_aroundhome", label: "Ist der Kunde einverstanden, dass Aroundhome ihn anruft?", rule: "required", hint: "Ja, wenn der Kunde zustimmt, dass Aroundhome ihn anruft („Ja“, „gerne“, „passt“). Ähnlich klingende Schreibweisen aus der Abschrift zählen („Around Home“, „Aroundhom“). Nein, wenn er ablehnt. Unklar, wenn Aroundhome bzw. der Anruf gar nicht angesprochen wurde." },
+    { key: "vor_ort_termin", label: "Ist der Kunde mit einem Vor-Ort-Termin einverstanden?", rule: "required", hint: "Ja, wenn der Kunde zustimmt, dass jemand zu ihm nach Hause kommt (Besichtigung bzw. Beratung vor Ort). Nein, wenn er einen Termin vor Ort ablehnt (z. B. „nur telefonisch“). Unklar, wenn nicht darüber gesprochen wurde." },
+    { key: "eigentuemer", label: "Ist der Kunde Eigentümer der Immobilie?", rule: "ko", hint: "Auch Miteigentümer (z. B. zusammen mit dem Ehepartner) = Ja. Mieter = Nein." },
+    { key: "hauskompass_genannt", label: "Hat der Mitarbeiter HausKompass genannt?", rule: "required", hint: "Der Name muss im Gespräch fallen, z. B. „… von HausKompass“. Ähnlich klingende Schreibweisen zählen als Ja (z. B. „Haus Campus“, „Hauskompas“) – die Spracherkennung verhört sich oft. Bei einem Rückruf (es gab schon Kontakt, z. B. „wie besprochen“, „ich rufe zurück“) ebenfalls Ja, auch ohne Namen" },
+  ],
+};
+/** Welche Prüffrage gehört zu welchem Kriterium (Aroundhome): links und rechts dieselben Punkte in derselben Reihenfolge. */
+export const AROUNDHOME_MIRROR: Array<[question: string, criterion: string]> = [["umsetzung_6_monate", "zeitrahmen"], ["anruf_aroundhome", "anruf_aroundhome"], ["vor_ort_termin", "vor_ort_termin"], ["eigentuemer", "eigentuemer"], ["hauskompass_genannt", "hauskompass"]];
+
+export const CALL_QA_PRESETS: CallQaPreset[] = [PV_HAUSKOMPASS_PRESET, WATTFOX_PRESET, AROUNDHOME_PRESET];
 export const presetByKey = (key: string) => CALL_QA_PRESETS.find((preset) => preset.key === key) ?? null;
+/** Name ohne Leerzeichen und Zeichen dazwischen, klein: „Around Home PV“ → „aroundhomepv“. */
+const compactName = (value: string) => value.toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss").replace(/[^a-z0-9]/g, "");
+/** v451: Vorlage, deren Name im Kampagnennamen steckt (z. B. „Aroundhome PV“ → Aroundhome) – oder null. */
+export function presetMatchingName(name: string): CallQaPreset | null {
+  const compact = compactName(name); if (!compact) return null;
+  return CALL_QA_PRESETS.find((preset) => (preset.matchWords ?? []).some((word) => compact.includes(compactName(word)))) ?? null;
+}
+/** Vorlage für „Vorlage übernehmen“ in einer Kampagne: die zum Namen passende, sonst die allgemeine (HausKompass) – wie bis v450. */
+export const presetForCampaign = (name: string): CallQaPreset => presetMatchingName(name) ?? PV_HAUSKOMPASS_PRESET;

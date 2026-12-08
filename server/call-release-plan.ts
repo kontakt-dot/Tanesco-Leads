@@ -10,6 +10,7 @@ import { differsFromAi, disagreementProblem } from "../shared/call-ai-feedback";
 import { recordDecisionFeedback } from "./call-ai-feedback";
 import { PLANNED_RELEASE_NOTE, berlinMoment, planWindowError } from "../shared/call-release";
 import { hasHeard } from "./call-training";
+import { trainingCovers } from "../shared/call-training";
 import { ensureCallQaConfig } from "./call-qa";
 import type { Db } from "./lead-pipeline";
 
@@ -23,7 +24,7 @@ export async function planCallRelease(db: Db, tenantId: number, userId: number, 
   const problem = planWindowError(input.at, options.now ?? new Date()); if (problem) throw new Error(problem);
   // v444: Freigeben, obwohl die KI anders vorschlägt – in der Einarbeitung mit Notiz (gesammelt schon beim Planen; die Freigabe später fragt nicht noch einmal)
   const config = await ensureCallQaConfig(db, tenantId);
-  const missing = disagreementProblem(input.disagreement, config.trainingMode && differsFromAi(call, "freigegeben")); if (missing) throw new Error(missing);
+  const missing = disagreementProblem(input.disagreement, trainingCovers(config, call.campaign) && differsFromAi(call, "freigegeben")); if (missing) throw new Error(missing);
   if (differsFromAi(call, "freigegeben")) await recordDecisionFeedback(db, tenantId, call, userId, "freigegeben", input.disagreement);
   await db.update(callRecords).set({ plannedReleaseAt: input.at, plannedReleaseBy: userId, plannedReleaseNote: input.note?.trim().slice(0, 500) || null, plannedReleaseError: null, plannedReleaseSell: Boolean(input.sell) && !config.autoDeliver }).where(eq(callRecords.id, call.id));
   return { success: true as const, at: input.at.toISOString(), label: berlinMoment(input.at), sell: Boolean(input.sell) || config.autoDeliver };

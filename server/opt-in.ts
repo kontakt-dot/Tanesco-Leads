@@ -11,7 +11,7 @@
 import { createHash } from "node:crypto";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
-import { callQaConfigs, callRecords, deliveryChains, deliveryStops, dialerCalls, emailSuppressions, leadCategories, leads, optIns, pipelineEvents, rawBatches, rawContacts, tenants, users, type OptInRow } from "../drizzle/schema";
+import { callQaCampaigns, callQaConfigs, callRecords, deliveryChains, deliveryStops, dialerCalls, emailSuppressions, leadCategories, leads, optIns, pipelineEvents, rawBatches, rawContacts, tenants, users, type OptInRow } from "../drizzle/schema";
 import { allChecked, canonicalOptIn, checkConsentText, checkResult, consentQuote, consentScript, countYes, DEFAULT_OPT_IN_SETTINGS, EMPTY_CHECKS, FULL_CHECKS, missingOf, newOptInNumber, normalizeOptInSettings, retainUntil, smsText, statusFromChecks, type ConsentExpect, type OptInChecks, type OptInGrantee, type OptInKind, type OptInSettings, type OptInStatus, type OptInUsage, type ScriptValues } from "../shared/opt-in";
 import { logActivity } from "./activity";
 import type { Db } from "./lead-pipeline";
@@ -95,6 +95,18 @@ export async function suggestedBuyersFor(db: Db, tenantId: number, lead: typeof 
     out.push({ buyerUserId: stop.buyerUserId ?? null, buyerName: stop.buyerName, chainName: chain.name });
   }
   return out;
+}
+/**
+ * v451: Hat die Kampagne des Gesprächs einen festen Käufer (Gespräche → Einstellen → „Leads aus dieser Kampagne gehen an“, z. B. Aroundhome),
+ * steht er beim Opt-in aus dem Gespräch vorn – nur er bekommt den Lead. Genannt wird er im Nachweis aber nur, wenn er im Gespräch vorkommt.
+ */
+export async function campaignBuyerFor(db: Db, tenantId: number, campaign: string | null | undefined): Promise<{ buyerUserId: number; buyerName: string; chainName: string } | null> {
+  const name = campaign?.trim(); if (!name) return null;
+  const row = (await db.select({ buyerUserId: callQaCampaigns.buyerUserId }).from(callQaCampaigns).where(and(eq(callQaCampaigns.tenantId, tenantId), eq(callQaCampaigns.name, name))).limit(1))[0];
+  if (!row?.buyerUserId) return null;
+  const user = (await db.select({ name: users.name, company: users.company }).from(users).where(eq(users.id, row.buyerUserId)).limit(1))[0];
+  const buyerName = user?.company?.trim() || user?.name?.trim() || ""; if (!buyerName) return null;
+  return { buyerUserId: row.buyerUserId, buyerName, chainName: `Kampagne „${name}“` };
 }
 /** Alle Käufer zur Auswahl: aus allen Lieferketten (Name, ggf. Firma des Nutzers). */
 export async function buyerChoices(db: Db, tenantId: number): Promise<Array<{ buyerUserId: number | null; buyerName: string }>> {
@@ -267,7 +279,8 @@ export async function optInFromCallRecord(db: Db, tenantId: number, callRecordId
   const already = (await db.select({ id: optIns.id, number: optIns.number, status: optIns.status }).from(optIns).where(and(eq(optIns.tenantId, tenantId), eq(optIns.callRecordId, callRecordId))).limit(1))[0]; if (already) return { ...already, status: already.status as OptInStatus, created: false };
   const lead = await leadFor(db, tenantId, { leadId: call.leadId }); const settings = await optInSettingsFor(db, tenantId);
   const transcript = (call.transcript ?? "").trim();
-  const suggestions = await suggestedBuyersFor(db, tenantId, lead); const named = suggestions.find((item) => transcript && checkConsentText(transcript, { buyerName: item.buyerName }).firma) ?? null;
+  const fixed = await campaignBuyerFor(db, tenantId, call.campaign); // v451: Käufer der Kampagne zuerst
+  const suggestions = [...(fixed ? [fixed] : []), ...(await suggestedBuyersFor(db, tenantId, lead)).filter((item) => !fixed || item.buyerUserId !== fixed.buyerUserId)]; const named = suggestions.find((item) => transcript && checkConsentText(transcript, { buyerName: item.buyerName }).firma) ?? null;
   // v430: ohne Abschrift ist nichts prüfbar → Status „offen“, nichts „fehlt“ (bis v429: „unvollständig“ mit allen Punkten als fehlend)
   const { checks, quote } = transcript ? await checkTranscript(transcript, { buyerName: named?.buyerName ?? null, companyName: settings.companyName, customerName: nameOf(lead), category: await categoryName(db, lead.categoryId) }) : { checks: { ...EMPTY_CHECKS }, quote: null };
   const script = consentScript(settings, await scriptValuesFor(db, lead, named?.buyerName ?? null, call.startedAt ?? new Date()));

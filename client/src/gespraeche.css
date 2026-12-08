@@ -614,6 +614,8 @@ html:not(.dark) .gq-settings,html:not(.dark) .cq-dialog{--gs-bar-bg:#ffffff;--gs
 .gs-btn.is-strong{border-color:transparent;background:var(--gq-tip-bg);color:var(--gq-tip-ink)}
 .gs-btn.is-strong:hover:not(:disabled){border-color:transparent;background:var(--gq-tip-bg);opacity:.88}
 .gs-btn:disabled{opacity:.5;cursor:default}
+/* v451: „Kampagne … gibt es schon“ ist ein Stand, kein Knopf – ruhig umrandet statt eines blassen Knopfs */
+.gs-preset .gs-btn.gs-preset-campaign:disabled{opacity:1;border-color:var(--gl-edge);background:transparent;color:var(--gl-dim);box-shadow:none}
 .gs-textbtn{padding:0;border:0;background:none;color:var(--gl-ink);font:inherit;font-size:12.5px;font-weight:600;text-decoration:underline;text-decoration-color:var(--gl-edge);text-underline-offset:3px;cursor:pointer}
 .gs-textbtn:hover{text-decoration-color:var(--gl-ink)}
 .gs-add{display:inline-flex;align-items:center;justify-self:start;gap:7px;height:38px;padding:0 14px 0 11px;border:1px dashed var(--gl-edge);border-radius:11px;background:none;color:var(--gl-ink);font-family:inherit;font-size:13px;font-weight:600;cursor:pointer;transition:border-color .15s,background-color .15s}
@@ -1133,6 +1135,12 @@ html:not(.dark) .tr-card{
 html:not(.dark) .tr-card .tr-main h2{color:var(--tr-ink)!important;font-weight:800}
 .tr-main h2 svg{width:20px;height:20px;color:var(--tr-accent)}
 .tr-since{padding:2px 10px;border:1px solid var(--tr-edge);border-radius:999px;font-size:12px;font-weight:600;letter-spacing:0;color:var(--tr-dim)}
+/* v451: für welche Kampagnen die Einarbeitung gilt – und welche man gerade anhört (beide oder nur eine) */
+.tr-scope{padding:2px 10px;border:1px solid var(--tr-accent);border-radius:999px;font-size:12px;font-weight:600;letter-spacing:0;color:var(--tr-ink)}
+.tr-campaigns{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.tr-campaigns button{display:inline-flex;align-items:center;gap:8px;height:34px;padding:0 13px;border:1px solid var(--tr-edge);border-radius:999px;background:transparent;color:var(--tr-dim);font-size:13px;font-weight:600;cursor:pointer}
+.tr-campaigns button b{font-variant-numeric:tabular-nums;color:var(--tr-ink)}
+.tr-campaigns button.is-on{border-color:var(--tr-accent);color:var(--tr-ink);box-shadow:inset 0 0 0 1px var(--tr-accent)}
 .tr-lead{max-width:64ch;margin:6px 0 0;font-size:14px;line-height:1.5;color:var(--tr-dim)}
 .tr-lead b{color:var(--tr-ink)}
 .tr-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;margin-top:13px}
@@ -1214,6 +1222,13 @@ html:not(.dark) .gq-stage{--trm-track:#eef0f3;--trm-fill:#bc001d;--trm-mark:#171
 .gs-training-icon svg{width:18px;height:18px}
 .gs-training.is-on{border-color:var(--gl-accent)}
 .gs-training-rules{display:grid;gap:4px;margin:0;padding-left:18px;list-style:disc;font-size:12.5px;line-height:1.5;color:var(--gl-dim)}
+/* v451: Einarbeitung – für welche Kampagnen (alle oder nur angeklickte) */
+.gs-training-scope{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.gs-scope-label{margin-right:2px;font-size:12.5px;font-weight:600;color:var(--gl-dim)}
+.gs-scope{display:inline-flex;align-items:center;gap:7px;min-height:34px;padding:0 12px;border:1px solid var(--gl-edge);border-radius:999px;font-size:13px;font-weight:600;color:var(--gl-ink);cursor:pointer}
+.gs-scope input{width:15px;height:15px;margin:0;accent-color:var(--gl-accent);cursor:pointer}
+.gs-scope.is-on{border-color:var(--gl-accent);box-shadow:inset 0 0 0 1px var(--gl-accent)}
+.gs-scope:focus-within{outline:2px solid var(--gl-accent);outline-offset:2px}
 
 /* Erfolgsmeldung: Konfetti, Abzeichen, ein Satz */
 html.dark .tr-party{

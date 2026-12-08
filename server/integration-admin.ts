@@ -8,8 +8,9 @@ import { decryptIntegrationSecret } from "./integration-secrets";
 import type { Db } from "./lead-pipeline";
 import { ensureMemberSettings, requireMembership } from "./member-admin";
 import { verifyPassword } from "./_core/auth";
-import { SAVED_SECRET, isPlainCredential } from "../shared/credentials";
+import { SAVED_SECRET, isPlainCredential, keepSavedHeaders, presentHeaders } from "../shared/credentials";
 import { isTestAddress, isWattfoxTemplate, wattfoxTestLeads } from "../shared/wattfox";
+import { aroundhomeAccessCheckBody, aroundhomeAccessResult, aroundhomeTemplateOptions } from "../shared/aroundhome";
 import { gluedAddressError, hasGluedAddress } from "../shared/endpoint-url";
 import { endpointTestTargets } from "../shared/endpoint-test";
 import { PLACEHOLDERS, buildEndpointBody, checkEndpointLogin, decryptAuth, decryptHeaders, encryptJson, forgetEndpointToken, leadTemplateValues, sendToEndpoint, type AuthConfig, type FieldFilter, type HeaderPair, type ValueMapping } from "./outbound-endpoints";
@@ -66,7 +67,7 @@ async function presentCredentials(credentials: Array<{ name: string; value: stri
 async function presentEndpoint(endpoint: DeliveryEndpoint, ownHashes: string[] = []) {
   const decrypted = decryptAuth(endpoint.authConfigEncrypted);
   const auth = decrypted ? { ...decrypted, credentials: await presentCredentials(decrypted.credentials, ownHashes) } : null;
-  return { id: endpoint.id, categoryId: endpoint.categoryId, enabled: endpoint.enabled, method: endpoint.method, url: endpoint.url, sourceFilterMode: endpoint.sourceFilterMode, sourceSupplierIds: Array.isArray(endpoint.sourceSupplierIds) ? (endpoint.sourceSupplierIds as number[]) : [], fieldFilters: Array.isArray(endpoint.fieldFilters) ? (endpoint.fieldFilters as FieldFilter[]) : [], headers: decryptHeaders(endpoint.headersEncrypted), authEnabled: endpoint.authEnabled, auth, bodyTemplate: endpoint.bodyTemplate ?? "", omitAutoFields: endpoint.omitAutoFields, rotate: endpoint.rotate, valueMappings: Array.isArray(endpoint.valueMappings) ? (endpoint.valueMappings as ValueMapping[]) : [], sentCount: endpoint.sentCount, position: endpoint.position };
+  return { id: endpoint.id, categoryId: endpoint.categoryId, enabled: endpoint.enabled, method: endpoint.method, url: endpoint.url, sourceFilterMode: endpoint.sourceFilterMode, sourceSupplierIds: Array.isArray(endpoint.sourceSupplierIds) ? (endpoint.sourceSupplierIds as number[]) : [], fieldFilters: Array.isArray(endpoint.fieldFilters) ? (endpoint.fieldFilters as FieldFilter[]) : [], headers: presentHeaders(decryptHeaders(endpoint.headersEncrypted)) /* v451: Schlüssel verdeckt */, authEnabled: endpoint.authEnabled, auth, bodyTemplate: endpoint.bodyTemplate ?? "", omitAutoFields: endpoint.omitAutoFields, rotate: endpoint.rotate, valueMappings: Array.isArray(endpoint.valueMappings) ? (endpoint.valueMappings as ValueMapping[]) : [], sentCount: endpoint.sentCount, position: endpoint.position };
 }
 
 export async function getMemberIntegration(db: Db, tenantId: number, membershipId: number, options: { /** wer schaut – sein Passwort in Zugangsdaten wird erkannt */ actorUserIds?: number[] } = {}) {
@@ -111,7 +112,8 @@ export async function saveDeliveryEndpoint(db: Db, tenantId: number, membershipI
   let auth = input.auth;
   if (auth && existing) { const previous = decryptAuth(existing.authConfigEncrypted); auth = { ...auth, credentials: auth.credentials.map((pair) => ({ name: pair.name, value: pair.value === SECRET_MASK ? previous?.credentials.find((item) => item.name === pair.name)?.value ?? "" : pair.value })) }; }
   if (auth) await assertNoOwnPassword(db, options.actorUserIds, auth.credentials);
-  const values = { tenantId, membershipId, categoryId: input.categoryId, enabled: input.enabled, method: input.method, url: input.url.trim(), sourceFilterMode: input.sourceFilterMode, sourceSupplierIds: input.sourceSupplierIds, fieldFilters: input.fieldFilters.filter((filter) => filter.field && filter.value !== undefined), headersEncrypted: input.headers.filter((pair) => pair.name).length ? encryptJson(input.headers.filter((pair) => pair.name)) : null, authEnabled: input.authEnabled, authConfigEncrypted: auth ? encryptJson(auth) : null, bodyTemplate: input.bodyTemplate, omitAutoFields: input.omitAutoFields, rotate: input.rotate, valueMappings: input.valueMappings.filter((mapping) => mapping.field && mapping.ourValue) };
+  const headers = keepSavedHeaders(input.headers, existing ? decryptHeaders(existing.headersEncrypted) : []); // v451: verdeckte Schlüssel bleiben
+  const values = { tenantId, membershipId, categoryId: input.categoryId, enabled: input.enabled, method: input.method, url: input.url.trim(), sourceFilterMode: input.sourceFilterMode, sourceSupplierIds: input.sourceSupplierIds, fieldFilters: input.fieldFilters.filter((filter) => filter.field && filter.value !== undefined), headersEncrypted: headers.length ? encryptJson(headers) : null, authEnabled: input.authEnabled, authConfigEncrypted: auth ? encryptJson(auth) : null, bodyTemplate: input.bodyTemplate, omitAutoFields: input.omitAutoFields, rotate: input.rotate, valueMappings: input.valueMappings.filter((mapping) => mapping.field && mapping.ourValue) };
   if (existing) { await db.update(deliveryEndpoints).set(values).where(eq(deliveryEndpoints.id, existing.id)); forgetEndpointToken(existing.id); return { id: existing.id }; } // geänderte Zugangsdaten: neu anmelden
   const siblings = await db.select({ position: deliveryEndpoints.position }).from(deliveryEndpoints).where(and(eq(deliveryEndpoints.membershipId, membershipId), eq(deliveryEndpoints.categoryId, input.categoryId)));
   const inserted = await db.insert(deliveryEndpoints).values({ ...values, position: siblings.length });
@@ -142,7 +144,24 @@ export async function testDeliveryEndpoint(db: Db, tenantId: number, membershipI
   if (isWattfoxTemplate(endpoint.bodyTemplate) && !isTestAddress(endpoint.url)) {
     // Live-System von Wattfox: nur die Anmeldung prüfen – ein erfundener Lead hätte dort nichts zu suchen (die Callagents würden ihn anrufen)
     const login = await checkEndpointLogin(endpoint, { fetchImpl });
-    return { ok: login.ok, status: login.status, loginOnly: true, requestBody: "", responseBody: login.ok ? "Anmeldung im Live-System von Wattfox klappt – Adresse und Zugang stimmen. Es wurde kein Lead gesendet." : `${login.error ?? "Anmeldung fehlgeschlagen"} – Anmelde-Adresse, Benutzername und Passwort prüfen. Es wurde kein Lead gesendet.` };
+    return { ok: login.ok, status: login.status, loginOnly: true, partner: "wattfox" as const, requestBody: "", responseBody: login.ok ? "Anmeldung im Live-System von Wattfox klappt – Adresse und Zugang stimmen. Es wurde kein Lead gesendet." : `${login.error ?? "Anmeldung fehlgeschlagen"} – Anmelde-Adresse, Benutzername und Passwort prüfen. Es wurde kein Lead gesendet.` };
+  }
+  const aroundhome = aroundhomeTemplateOptions(endpoint.bodyTemplate);
+  if (aroundhome) {
+    // v451: Aroundhome hat keine Testumgebung – dorthin geht nie ein erfundener Lead (er ginge an echte Fachfirmen). Geprüft wird nur die Projekt-ID:
+    // eine Anfrage ohne Produkt und ohne Kunde, aus der bei Aroundhome keine Anfrage entstehen kann.
+    const requestBody = aroundhomeAccessCheckBody(aroundhome);
+    const headers: Record<string, string> = { "content-type": "application/json", accept: "application/json" };
+    for (const pair of decryptHeaders(endpoint.headersEncrypted)) if (pair.name && pair.value) headers[pair.name.toLowerCase()] = pair.value;
+    try {
+      const response = await (fetchImpl ?? fetch)(endpoint.url, { method: endpoint.method, headers, body: requestBody });
+      const text = await response.text().catch(() => "");
+      const result = aroundhomeAccessResult(response.status, text);
+      return { ok: result.ok, status: response.status, loginOnly: true, partner: "aroundhome" as const, requestBody, responseBody: `${result.text}${text ? `\n\nAntwort von Aroundhome: ${text.slice(0, 600)}` : ""}` };
+    } catch (error) {
+      const result = aroundhomeAccessResult(undefined, error instanceof Error ? error.message : "");
+      return { ok: false, status: 0, loginOnly: true, partner: "aroundhome" as const, requestBody, responseBody: result.text };
+    }
   }
   const category = (await db.select({ name: leadCategories.name, shortcode: leadCategories.shortcode }).from(leadCategories).where(eq(leadCategories.id, endpoint.categoryId)).limit(1))[0];
   const fields = await db.select({ fieldKey: categoryFields.fieldKey, options: categoryFields.options }).from(categoryFields).where(eq(categoryFields.categoryId, endpoint.categoryId));
@@ -151,7 +170,7 @@ export async function testDeliveryEndpoint(db: Db, tenantId: number, membershipI
   const values = leadTemplateValues({ id: 0, publicId: `TEST-${nanoid(6).toUpperCase()}`, firstName: "Test", lastName: "Lead", email: "test@example.com", phone: "+49 30 0000000", postcode: "10115", city: "Berlin", country: "DE", metadata, createdAt: new Date() }, category, { test: true });
   const preview = buildEndpointBody(endpoint, values);
   const result = await sendToEndpoint(endpoint, values, { fetchImpl });
-  return { ok: result.ok, status: result.status ?? 0, loginOnly: false, responseBody: result.error ?? result.body.slice(0, 1500), requestBody: preview.body };
+  return { ok: result.ok, status: result.status ?? 0, loginOnly: false, partner: null, responseBody: result.error ?? result.body.slice(0, 1500), requestBody: preview.body };
 }
 
 /**

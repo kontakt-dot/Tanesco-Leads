@@ -386,7 +386,9 @@ describe("Integrations-Presets im Chat-Build", () => {
     await expect(call("leadops.applyIntegrationPreset", { presetId: preset.id, membershipId: b.membershipId })).rejects.toThrow("fehlenden Schlüssel");
     const applied = await call("leadops.applyIntegrationPreset", { presetId: preset.id, membershipId: b.membershipId, headers: [{ name: "Authorization", value: "Bearer key-b" }], url: "https://crm-b.example/leads" });
     const integration = await call("leadops.getMemberIntegration", { membershipId: b.membershipId });
-    expect(integration.endpoints.find((row: any) => row.id === applied.id)).toMatchObject({ url: "https://crm-b.example/leads", headers: [{ name: "Authorization", value: "Bearer key-b" }], bodyTemplate: '{ "name": "{{first_name}}" }' });
+    // v451: Schlüssel in Kopfzeilen kommen verdeckt zurück (wie Passwörter) – gespeichert ist der eingetragene
+    expect(integration.endpoints.find((row: any) => row.id === applied.id)).toMatchObject({ url: "https://crm-b.example/leads", headers: [{ name: "Authorization", value: "••••••••" }], bodyTemplate: '{ "name": "{{first_name}}" }' });
+    expect((getStore().tables.deliveryEndpoints as unknown as Array<{ id: number; headers: unknown }>).find((row) => row.id === applied.id)?.headers).toEqual([{ name: "Authorization", value: "Bearer key-b" }]);
     expect((await call("leadops.listIntegrationPresets")).find((row: any) => row.id === preset.id).usageCount).toBe(1);
     await call("leadops.applyAroundhomePreset", { membershipId: a.membershipId });
     const mappingPreset = await call("leadops.saveResponseMappingPreset", { membershipId: a.membershipId, name: "Aroundhome Codes" });

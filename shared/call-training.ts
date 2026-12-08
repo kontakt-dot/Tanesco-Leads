@@ -129,3 +129,29 @@ export function waitsForDecision(call: CallLike, since?: Date | string | null): 
 export const shownDecision = <T extends CallLike>(call: T): T => (heldByTraining(call) ? { ...call, decision: call.aiDecision } : call);
 /** Einig mit der KI in Prozent (ganze Zahl) – ohne Vergleich null. */
 export const agreementPercent = (agreed: number, compared: number) => (compared > 0 ? Math.round((agreed / compared) * 100) : null);
+
+/**
+ * v451 (Wunsch vom 08.12.: „bei der Einarbeitung will ich entweder beide Kampagnen auswählen können oder nur eine“): Für welche Kampagnen gilt
+ * die Einarbeitung? null = für alle (wie bis v450). Sonst nur für Gespräche dieser Kampagnen – die anderen entscheidet die KI wie gewohnt selbst.
+ */
+export function trainingCampaignList(value: unknown): string[] | null {
+  if (!Array.isArray(value)) return null;
+  const seen = new Set<string>(); const out: string[] = [];
+  for (const item of value) { const name = typeof item === "string" ? item.replace(/\s+/g, " ").trim().slice(0, 160) : ""; const key = name.toLowerCase(); if (name && !seen.has(key)) { seen.add(key); out.push(name); } }
+  return out.length ? out : null;
+}
+/** Gilt die Einarbeitung für ein Gespräch dieser Kampagne? Aus = nie; ohne Auswahl = für jedes Gespräch. */
+export function trainingCovers(config: object | null | undefined, campaign: string | null | undefined): boolean {
+  const own = (config ?? {}) as { trainingMode?: unknown; trainingCampaigns?: unknown };
+  if (!own.trainingMode) return false;
+  const list = trainingCampaignList(own.trainingCampaigns); if (!list) return true;
+  const key = String(campaign ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+  return Boolean(key) && list.some((name) => name.toLowerCase() === key);
+}
+/** Text für Karte und Einstellungen: „für alle Kampagnen“ bzw. „nur für „Aroundhome““ / „für „A“ und „B““. */
+export function trainingScopeText(campaigns: string[] | null | undefined): string {
+  const list = trainingCampaignList(campaigns ?? null);
+  if (!list) return "für alle Kampagnen";
+  const quoted = list.map((name) => `„${name}“`);
+  return list.length === 1 ? `nur für ${quoted[0]}` : `für ${quoted.slice(0, -1).join(", ")} und ${quoted[quoted.length - 1]}`;
+}
