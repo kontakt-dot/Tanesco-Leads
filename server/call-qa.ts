@@ -1406,7 +1406,9 @@ export async function refreshCampaignPresets(db: Db): Promise<number> {
     const presetKeys = new Set(preset.criteria.map((criterion) => criterion.key)); const retired = new Set(preset.retiredCriteriaKeys ?? []);
     if (own.length && own.every((criterion) => presetKeys.has(criterion.key) || retired.has(criterion.key))) {
       const dropped = own.some((criterion) => retired.has(criterion.key));
-      const merged = preset.criteria.map((criterion) => ({ ...criterion, weight: dropped ? criterion.weight : own.find((item) => item.key === criterion.key)?.weight ?? criterion.weight }));
+      // v452: Hat die Kampagne noch genau die Gewichte einer früheren Fassung der Vorlage (nie selbst geändert), gelten die neuen Gewichte
+      const untouched = (preset.previousWeights ?? []).some((set) => Object.keys(set).length === own.length && own.every((criterion) => set[criterion.key] === criterion.weight));
+      const merged = preset.criteria.map((criterion) => ({ ...criterion, weight: dropped || untouched ? criterion.weight : own.find((item) => item.key === criterion.key)?.weight ?? criterion.weight }));
       if (JSON.stringify(merged) !== JSON.stringify(own)) update.criteria = merged;
       if (campaign.instructions && campaign.instructions !== preset.instructions) update.instructions = preset.instructions;
     }
@@ -1469,7 +1471,7 @@ export async function revertForeignRechecks(db: Db, tenantId: number, options: {
   for (const row of rows) {
     const label = recheckReasonLabel(row.nextStep); if (!label || !row.recheckFrom) continue;
     let questions = sets.get(row.campaign ?? ""); if (!questions) { questions = await questionsForCampaign(db, tenantId, row.campaign); sets.set(row.campaign ?? "", questions); }
-    if (questions.some((question) => (question.rule === "ko" || question.rule === "required") && question.label === label)) continue; // die Frage gilt hier – die Nachprüfung bleibt
+    if (questions.some((question) => (question.rule === "ko" || question.rule === "required" || question.rule === "review") && question.label === label)) continue; // die Frage gilt hier – die Nachprüfung bleibt (v452: auch „Prüfen“)
     const previous = row.recheckFrom as CallRecord["decision"]; const note = `Nachprüfung zurückgenommen: „${label}“ gehört nicht zur Kampagne${row.campaign ? ` „${row.campaign}“` : ""}`;
     await db.update(callRecords).set({ decision: previous, recheckFrom: null, nextStep: note.slice(0, 320) }).where(eq(callRecords.id, row.id));
     reverted += 1;

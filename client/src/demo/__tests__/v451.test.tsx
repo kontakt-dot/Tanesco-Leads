@@ -34,7 +34,7 @@ const confirm = async (label: string) => { const dialog = document.querySelector
 type Row = Record<string, any>;
 const table = (name: string) => (getStore().tables as unknown as Record<string, Row[]>)[name];
 const keysOf = (campaign: string) => (table("callQaCampaigns").find((row) => row.name === campaign)?.questions ?? []).map((question: Row) => question.key);
-const FIVE = ["umsetzung_6_monate", "anruf_aroundhome", "vor_ort_termin", "eigentuemer", "hauskompass_genannt"];
+const FIVE = ["hauskompass_genannt", "eigentuemer", "umsetzung_6_monate", "waermepumpe_gefragt", "photovoltaik_gefragt", "vor_ort_termin", "anruf_aroundhome", "herzensfrage", "nachhaken"]; // seit v452 neun Punkte
 
 describe("Version 451 – Kampagne Aroundhome, Einarbeitung je Kampagne, Schnittstelle", () => {
   beforeEach(() => { cleanup(); resetStore(); try { window.localStorage.clear(); } catch { /* ohne Speicher */ } vi.spyOn(console, "error").mockImplementation(() => {}); });
@@ -46,8 +46,8 @@ describe("Version 451 – Kampagne Aroundhome, Einarbeitung je Kampagne, Schnitt
     const card = Array.from(root.querySelectorAll(".gs-preset")).find((node) => clean(node.textContent).includes("Aroundhome – Photovoltaik & Wärmepumpe"))!;
     expect(card).toBeTruthy();
     const text = clean(card.textContent);
-    for (const point of ["Umsetzung in höchstens 6 Monaten", "Einverstanden mit dem Anruf von Aroundhome", "Einverstanden mit einem Vor-Ort-Termin", "Eigentümer", "HausKompass genannt"]) expect(text).toContain(point);
-    expect(text).toContain("5 Kriterien, 5 Prüffragen");
+    for (const point of ["Umsetzung in höchstens 6 Monaten", "Aroundhome meldet sich", "Einverstanden mit einem Vor-Ort-Termin", "Eigentümer", "HausKompass genannt", "Nach der Wärmepumpe gefragt (Pflicht)", "„Liegt Ihnen noch etwas am Herzen?“", "Nach einem Nein höchstens zweimal nachgehakt"]) expect(text).toContain(point);
+    expect(text).toContain("9 Kriterien, 9 Prüffragen"); // seit v452
     expect(byText(card, "button", "Vorlage übernehmen")).toBeUndefined(); // nie für alles – nur als eigene Kampagne
     await click(card.querySelector(".gs-preset-campaign"));
     await confirm("Anlegen");

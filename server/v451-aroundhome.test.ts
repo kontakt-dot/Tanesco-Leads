@@ -20,13 +20,14 @@ const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf
 
 describe("v451: Vorlage „Aroundhome“ für die Gespräche", () => {
   it("hat genau die gewünschten Punkte – mit den passenden Regeln", () => {
-    expect(AROUNDHOME_PRESET.questions.map((question) => [question.key, question.rule])).toEqual([
-      ["umsetzung_6_monate", "ko"], ["anruf_aroundhome", "required"], ["vor_ort_termin", "required"], ["eigentuemer", "ko"], ["hauskompass_genannt", "required"],
-    ]);
-    expect(AROUNDHOME_PRESET.questions[1].label).toMatch(/einverstanden, dass Aroundhome ihn anruft/);
-    expect(AROUNDHOME_PRESET.questions[2].label).toMatch(/Vor-Ort-Termin/);
-    expect(AROUNDHOME_PRESET.questions[3].label).toMatch(/Eigentümer/);
-    expect(AROUNDHOME_PRESET.questions[4].hint).toMatch(/Haus Campus/); // ähnlich klingende Schreibweisen zählen wie bei HausKompass
+    // seit v452 neun Punkte (Test v452-pruefen) – die fünf aus v451 sind weiter dabei, mit denselben Regeln
+    const rules = Object.fromEntries(AROUNDHOME_PRESET.questions.map((question) => [question.key, question.rule]));
+    expect(rules).toMatchObject({ umsetzung_6_monate: "ko", anruf_aroundhome: "required", vor_ort_termin: "required", eigentuemer: "ko", hauskompass_genannt: "required" });
+    const byKey = (key: string) => AROUNDHOME_PRESET.questions.find((question) => question.key === key)!;
+    expect(byKey("anruf_aroundhome").label).toMatch(/Aroundhome bei ihm meldet – und ist er einverstanden/);
+    expect(byKey("vor_ort_termin").label).toMatch(/Vor-Ort-Termin/);
+    expect(byKey("eigentuemer").label).toMatch(/Eigentümer/);
+    expect(byKey("hauskompass_genannt").hint).toMatch(/Haus Campus/); // ähnlich klingende Schreibweisen zählen wie bei HausKompass
     // „Woher haben Sie meine Daten?“ ist die eingebaute K.-o.-Frage (seit v433) – nicht doppelt in der Vorlage
     expect(AROUNDHOME_PRESET.questions.some((question) => /woher/i.test(question.label))).toBe(false);
     expect(AROUNDHOME_PRESET.questions.some((question) => question.key === "wp_kein_erdgas" || question.key === "interesse_produkt")).toBe(false);

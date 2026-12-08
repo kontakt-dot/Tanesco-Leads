@@ -9592,16 +9592,16 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
   it("v451. Kampagne „Aroundhome“ aus der Vorlage, Einarbeitung je Kampagne, Schnittstelle zu Aroundhome nur mit Zugang prüfen und verdeckten Schlüsseln (Namen und Nummern erfunden)", async () => {
     const { AROUNDHOME_TEMPLATE, aroundhomeTemplateWith } = await import("../shared/aroundhome");
     const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase(); const name = `Aroundhome ${stamp}`;
-    // 1) Kampagne aus der Vorlage – genau die fünf Punkte
+    // 1) Kampagne aus der Vorlage – genau die Punkte (seit v452 neun)
     await owner.leadops.applyPresetToCampaign({ preset: "aroundhome-pv-wp", campaign: name });
     const keysOf = async (campaign: string) => ((await owner.leadops.listCallQaCampaigns()).find((row) => row.name === campaign)?.questions ?? []).map((question) => question.key);
-    expect(await keysOf(name)).toEqual(["umsetzung_6_monate", "anruf_aroundhome", "vor_ort_termin", "eigentuemer", "hauskompass_genannt"]);
+    expect(await keysOf(name)).toEqual(["hauskompass_genannt", "eigentuemer", "umsetzung_6_monate", "waermepumpe_gefragt", "photovoltaik_gefragt", "vor_ort_termin", "anruf_aroundhome", "herzensfrage", "nachhaken"]);
     expect((await owner.leadops.callQaCampaignSummary({ campaign: name })).presetLabel).toBe("Aroundhome – Photovoltaik & Wärmepumpe");
     // „Vorlage für alle übernehmen“ lässt sie in Ruhe – eine andere Kampagne bekommt die Fragen
     const other = `V451 Sonstige ${stamp}`; await owner.leadops.saveCallQaCampaign({ id: null, name: other, questions: [{ label: "Hat der Kunde generell Interesse?", rule: "info" }] } as never);
     const settings = await owner.leadops.getCallQaSettings();
     await owner.leadops.applyCallQaPreset({ preset: "pv-hauskompass", allCampaigns: true });
-    expect(await keysOf(name)).toEqual(["umsetzung_6_monate", "anruf_aroundhome", "vor_ort_termin", "eigentuemer", "hauskompass_genannt"]);
+    expect(await keysOf(name)).toEqual(["hauskompass_genannt", "eigentuemer", "umsetzung_6_monate", "waermepumpe_gefragt", "photovoltaik_gefragt", "vor_ort_termin", "anruf_aroundhome", "herzensfrage", "nachhaken"]);
     expect(await keysOf(other)).toContain("hauskompass_genannt");
     // 2) Einarbeitung nur für diese Kampagne – beim Umbenennen zieht die Auswahl mit, beim Löschen gilt sie wieder für alle
     const fresh = await owner.leadops.getCallQaSettings();

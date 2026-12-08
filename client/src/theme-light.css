@@ -2204,6 +2204,7 @@ html:not(.dark) .cq-crit-card .cq-weight-bar i { background: linear-gradient(135
 html:not(.dark) .cq-qrow { border: 1px solid #e8ecf1 !important; background: #f8fafb !important; }
 html:not(.dark) .cq-rule.is-ko { color: #0f172a !important; background: #ffffff !important; }
 html:not(.dark) .cq-rule.is-required { color: #8b7e4b !important; }
+html:not(.dark) .cq-rule.is-review { color: #8b844b !important; }
 html:not(.dark) .cq-rule.is-info { color: #0f172a !important; border-color: #e8ecf1 !important; background: #f8fafb !important; }
 html:not(.dark) .cq-note { background: #f8fafb !important; border: 1px dashed #e8ecf1 !important; }
 html:not(.dark) .cq-tool { color: #4b5568 !important; }

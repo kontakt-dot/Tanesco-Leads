@@ -327,11 +327,11 @@ function CallList({ onOpen, agent, onAgent, campaign, onCampaign, range, bar, on
 }
 
 /** Kampagne wählen, ihre Qualifizierungsfragen pflegen und die Auswertung (Ja-Anteil je Frage) sehen. */
-type Rule = "ko" | "required" | "info";
+type Rule = "ko" | "required" | "review" | "info"; // v452: „Prüfen“ – Nein = zur Prüfung
 type Scope = "photovoltaik" | "waermepumpe";
 /** Vorlage einer Kampagne: die zum Namen passende (Wattfox, seit v451 Aroundhome), sonst die allgemeine (HausKompass). */
 const presetFor = (campaign: string) => { const preset = presetForCampaign(campaign); return { key: preset.key, label: preset.label }; };
-const RULE_SHORT: Record<Rule, string> = { ko: "K.-o.", required: "Pflicht", info: "Info" };
+const RULE_SHORT: Record<Rule, string> = { ko: "K.-o.", required: "Pflicht", review: "Prüfen", info: "Info" };
 type CriterionDraft = { key?: string; label: string; description: string; weight: number };
 type QuestionDraft = { key?: string; label: string; rule: Rule; hint: string; onlyFor: Scope | null };
 /** „Leads aus dieser Kampagne gehen an“: ein Käufer für die Kampagne – dann bekommen nur er ihre Leads. */
@@ -507,11 +507,11 @@ function CampaignPanel({ campaigns, campaign, onSelect, onChanged, onDirty }: { 
       <button type="button" className="cq-help-toggle text-xs" onClick={() => setShowHelp(!showHelp)}>{showHelp ? "Erklärung ausblenden" : "Wie entscheidet die Software?"}</button>
     </div>
     <DialerCampaignMap campaigns={campaigns.map((item) => item.name)} defaultCampaign={summary.data?.defaultCampaign ?? null} onChanged={() => { refreshLists(); }} />
-    {showHelp && <p className="cq-help mt-2 text-xs text-slate-400">Die KI beantwortet je Gespräch jede Prüffrage mit Ja / Nein / Unklar – und <strong className="text-slate-200">diese Fragen entscheiden</strong>: K.-o.-Frage = Nein → zurückgewiesen · Pflichtfrage = Nein → zurückgewiesen, Unklar → zur Prüfung · alle erfüllt → freigegeben. Die Kriterien (0–10 Punkte, gewichtet) ergeben die Qualitätsnote im Gespräch.</p>}
+    {showHelp && <p className="cq-help mt-2 text-xs text-slate-400">Die KI beantwortet je Gespräch jede Prüffrage mit Ja / Nein / Unklar – und <strong className="text-slate-200">diese Fragen entscheiden</strong>: K.-o.-Frage = Nein → zurückgewiesen · Pflichtfrage = Nein → zurückgewiesen, Unklar → zur Prüfung · „Prüfen“ = Nein → zur Prüfung (ein Mensch schaut es sich an) · alle erfüllt → freigegeben. Die Kriterien (0–10 Punkte, gewichtet) ergeben die Qualitätsnote im Gespräch.</p>}
 
     {campaign && <div className="cq-facts mt-4 grid gap-2 sm:grid-cols-3">
       <button type="button" className={`cq-fact ${tab === "kriterien" ? "is-active" : ""}`} onClick={() => setTab("kriterien")}><strong>{criteria.length}</strong><span>Kriterien</span><small>{criteriaCustom ? "eigene dieser Kampagne" : "Standard aus „Dialer & Bewertung“"}</small></button>
-      <button type="button" className={`cq-fact ${tab === "fragen" ? "is-active" : ""}`} onClick={() => setTab("fragen")}><strong>{questions.length}</strong><span>Prüffragen</span><small>{ruleCount("ko")} K.-o. · {ruleCount("required")} Pflicht · {ruleCount("info")} Info</small></button>
+      <button type="button" className={`cq-fact ${tab === "fragen" ? "is-active" : ""}`} onClick={() => setTab("fragen")}><strong>{questions.length}</strong><span>Prüffragen</span><small>{ruleCount("ko")} K.-o. · {ruleCount("required")} Pflicht{ruleCount("review") ? ` · ${ruleCount("review")} Prüfen` : ""} · {ruleCount("info")} Info</small></button>
       <button type="button" className={`cq-fact ${tab === "auswertung" ? "is-active" : ""}`} onClick={() => setTab("auswertung")}><strong>{summary.data?.calls ?? 0}</strong><span>Bewertete Gespräche</span><small>Anteil „Ja“ je Frage</small></button>
     </div>}
     <div className="cq-tabs mt-4" role="tablist">{tabs.map(([key, label]) => <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? "is-active" : ""} onClick={() => setTab(key)}>{label}{(key === "kriterien" && criteriaDirty) || (key === "fragen" && questionsDirty) ? " •" : ""}</button>)}</div>
@@ -544,7 +544,7 @@ function CampaignPanel({ campaigns, campaign, onSelect, onChanged, onDirty }: { 
 
       {tab === "fragen" && <div className="cq-questions-box">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs text-slate-500">{campaign ? `Prüffragen für „${campaign}“` : "Standard-Prüffragen für Kampagnen ohne eigene Fragen"} – <span className="cq-rule is-ko">K.-o.</span> Nein = zurückgewiesen · <span className="cq-rule is-required">Pflicht</span> Ja nötig · <span className="cq-rule is-info">Info</span> nur Auswertung.</p>
+          <p className="text-xs text-slate-500">{campaign ? `Prüffragen für „${campaign}“` : "Standard-Prüffragen für Kampagnen ohne eigene Fragen"} – <span className="cq-rule is-ko">K.-o.</span> Nein = zurückgewiesen · <span className="cq-rule is-required">Pflicht</span> Ja nötig · <span className="cq-rule is-review">Prüfen</span> Nein = zur Prüfung · <span className="cq-rule is-info">Info</span> nur Auswertung.</p>
           {campaign && <Button size="sm" variant="ghost" className="cq-preset-campaign" title={`Die Prüffragen und Kriterien der Vorlage „${presetFor(campaign).label}“ nur für diese Kampagne setzen`} disabled={applyToCampaign.isPending} onClick={async () => { const preset = presetFor(campaign); if (!(await confirmAction(`Prüffragen und Kriterien der Vorlage „${preset.label}“ für „${campaign}“ übernehmen? Die jetzigen Fragen und Kriterien dieser Kampagne werden ersetzt.`, { confirmLabel: "Übernehmen" }))) return; applyToCampaign.mutate({ preset: preset.key, campaign }); }}>Vorlage übernehmen</Button>}
         </div>
         <div className="mt-3 grid gap-2">
@@ -552,7 +552,7 @@ function CampaignPanel({ campaigns, campaign, onSelect, onChanged, onDirty }: { 
             <div className="flex flex-wrap items-center gap-2">
               <span className="cq-qnum">{index + 1}</span>
               <Input className="h-9 min-w-[220px] flex-1" value={question.label} placeholder="Frage, die die KI mit Ja / Nein / Unklar beantwortet" aria-label="Frage" maxLength={200} onChange={(event) => patchQuestion(index, { label: event.target.value })} />
-              <select className={selectClass} value={question.rule} aria-label="Regel" onChange={(event) => patchQuestion(index, { rule: event.target.value as Rule })}><option value="ko">K.-o. (Nein = zurückgewiesen)</option><option value="required">Pflicht (Ja für Freigabe)</option><option value="info">Nur Auswertung</option></select>
+              <select className={selectClass} value={question.rule} aria-label="Regel" onChange={(event) => patchQuestion(index, { rule: event.target.value as Rule })}><option value="ko">K.-o. (Nein = zurückgewiesen)</option><option value="required">Pflicht (Ja für Freigabe)</option><option value="review">Prüfen (Nein = zur Prüfung)</option><option value="info">Nur Auswertung</option></select>
               <select className={selectClass} value={question.onlyFor ?? ""} aria-label="Gilt für" title="Gilt die Frage nur für ein Produkt, entfällt sie bei anderen Gesprächen automatisch" onChange={(event) => patchQuestion(index, { onlyFor: (event.target.value || null) as Scope | null })}><option value="">gilt immer</option><option value="photovoltaik">nur Photovoltaik</option><option value="waermepumpe">nur Wärmepumpe</option></select>
               <Button size="sm" variant="ghost" aria-label="Frage entfernen" title="Frage entfernen" onClick={() => setQuestionsDraft(questionsDraft.filter((_, i) => i !== index))}>✕</Button>
             </div>
@@ -640,7 +640,7 @@ function CallDetail({ callId, onBack, onOpenCall }: { callId: number; onBack: ()
   for (const criterion of data.criteria) { const at = marks[criterionMark(criterion.key)]; if (typeof at !== "number" || usedSeconds.has(Math.round(at))) continue; usedSeconds.add(Math.round(at)); playerMarks.push({ at, tone: criterion.score === null ? "offen" : criterion.score >= 7 ? "gruen" : criterion.score >= 4 ? "gelb" : "rot", label: criterion.label }); }
   const timelineBusy = !agentView && (timeline.isPending || (timelineMissing && !timeline.isError));
   // Woran es liegt: die entscheidenden Prüffragen (K.-o. und Pflicht), die nicht mit Ja beantwortet sind – „Nein“ zuerst
-  const reasons = (data.questions ?? []).flatMap((question) => { const rule = ((question as { rule?: Rule }).rule ?? "info") as Rule; const given = data.qualificationAnswers?.[question.key]; if (rule === "info" || !given || given.answer === "ja" || /^Entfällt/i.test(given.note ?? "")) return []; return [{ key: question.key, label: question.label, answer: given.answer === "nein" ? "nein" as const : "unklar" as const }]; }).sort((a, b) => Number(a.answer === "unklar") - Number(b.answer === "unklar"));
+  const reasons = (data.questions ?? []).flatMap((question) => { const rule = ((question as { rule?: Rule }).rule ?? "info") as Rule; const given = data.qualificationAnswers?.[question.key]; if (rule === "info" || !given || given.answer === "ja" || (rule === "review" && given.answer !== "nein") /* v452: „Prüfen“ zählt nur bei Nein */ || /^Entfällt/i.test(given.note ?? "")) return []; return [{ key: question.key, label: question.label, answer: given.answer === "nein" ? "nein" as const : "unklar" as const }]; }).sort((a, b) => Number(a.answer === "unklar") - Number(b.answer === "unklar"));
   const dialer = data.dialer ?? null; // was der Dialer zum Kontakt mitgeschickt hat (Name, Anschrift, weitere Felder, Notiz)
   const dialerFacts: Array<[string, string]> = dialer ? ([["Leadsparte", dialer.category], ["Name", dialer.name], ["Firma", dialer.company], ["Straße", dialer.street], ["PLZ und Ort", dialer.place], ["E-Mail", dialer.email], ["Kontakt-Nummer im Dialer", dialer.contactId], ["Rückruf oder Termin", dialer.callbackAt && !Number.isNaN(new Date(dialer.callbackAt).getTime()) ? `${new Date(dialer.callbackAt).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })} Uhr` : dialer.callbackAt]] as Array<[string, string | null]>).filter((item): item is [string, string] => Boolean(item[1])) : [];
   return <div ref={detailTop} className="grid gap-4 gq-detail">

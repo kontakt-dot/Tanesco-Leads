@@ -9,14 +9,14 @@
   --gq-ink:#f6f4ff;--gq-dim:#aba7d2;--gq-line:rgba(255,255,255,.17);--gq-soft:rgba(255,255,255,.055);--gq-soft-2:rgba(255,255,255,.1);
   --gp-green:#6ee7b7;--gp-green-bg:rgba(16,185,129,.15);--gp-orange:#fdba74;--gp-orange-bg:rgba(249,115,22,.17);--gp-red:#fca5a5;--gp-red-bg:rgba(239,68,68,.17);--gp-open:#c9c6e4;--gp-open-bg:rgba(255,255,255,.075);--gp-call:#a5e0fc;--gp-call-bg:rgba(125,211,252,.15);
   --gq-on-bg:#f6f4ff;--gq-on-ink:#17142c;--gq-on-shadow:none;--gq-focus:#f6f4ff;
-  --gq-green:#3ddc97;--gq-orange:#ffa341;--gq-red:#ff6767;--gq-open:#6e6a93;--gq-open-edge:#a9a5c8;
+  --gq-green:#3ddc97;--gq-orange:#ffa341;--gq-red:#ff6767;--gq-review:#f5d15a;--gq-open:#6e6a93;--gq-open-edge:#a9a5c8;
   --gq-tip-bg:#ffffff;--gq-tip-ink:#17142c;--gq-tip-dim:#4a4763;--gq-tip-shadow:0 14px 34px rgba(0,0,0,.5);
 }
 html:not(.dark) .gq-stage,html:not(.dark) .cq-list-panel,html:not(.dark) .gq-detail,html:not(.dark) .cq-dialog,html:not(.dark) .gq-settings,html:not(.dark) .ka-page{
   --gq-ink:#17130f;--gq-dim:#5b6472;--gq-line:#dde1e7;--gq-soft:#ffffff;--gq-soft-2:#e9ecf0;
   --gp-green:#0b6b39;--gp-green-bg:#e2f5e9;--gp-orange:#a64208;--gp-orange-bg:#ffefdf;--gp-red:#ab1f15;--gp-red-bg:#fde8e6;--gp-open:#475467;--gp-open-bg:#ffffff;--gp-call:#075985;--gp-call-bg:#e0f2fe;
   --gq-on-bg:linear-gradient(90deg,#bc001d,#fb2c36);--gq-on-ink:#ffffff;--gq-on-shadow:0 6px 16px rgba(220,38,38,.25);--gq-focus:#bc001d;
-  --gq-green:#16a34a;--gq-orange:#f97316;--gq-red:#dc2626;--gq-open:#c3c9d3;--gq-open-edge:#98a2b3;
+  --gq-green:#16a34a;--gq-orange:#f97316;--gq-red:#dc2626;--gq-review:#ca8a04;--gq-open:#c3c9d3;--gq-open-edge:#98a2b3;
   --gq-tip-bg:#17130f;--gq-tip-ink:#ffffff;--gq-tip-dim:#d0d3da;--gq-tip-shadow:0 14px 30px rgba(16,24,40,.22);
 }
 
@@ -486,7 +486,7 @@ html.dark .gq-stage .cq-agent button{color:var(--gq-ink)!important}
 .gq-q-tags{display:flex;flex-wrap:wrap;gap:5px}
 .gq-rule{--dot:var(--gl-faint);display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 8px 0 7px;border-radius:999px;background:var(--gl-soft);color:var(--gl-dim);font-size:11px;font-weight:600;white-space:nowrap}
 .gq-rule::before{content:"";width:6px;height:6px;border-radius:999px;background:var(--dot)}
-.gq-rule.is-ko{--dot:var(--gq-red);color:var(--gl-ink)}.gq-rule.is-required{--dot:var(--gq-orange);color:var(--gl-ink)}
+.gq-rule.is-ko{--dot:var(--gq-red);color:var(--gl-ink)}.gq-rule.is-required{--dot:var(--gq-orange);color:var(--gl-ink)}.gq-rule.is-review{--dot:var(--gq-review);color:var(--gl-ink)} /* v452: „Prüfen“ */
 .gq-detail .gq-q-note,.gq-detail .gq-c-evidence{display:block;font-size:12px;line-height:1.45;color:var(--gl-dim)!important}
 .gq-answers{display:inline-flex;flex:none;gap:2px;padding:3px;border-radius:11px;border:1px solid var(--gl-line);background:var(--gl-softer)}
 .gq-answer{--c:var(--gt-open);height:28px;min-width:48px;padding:0 10px;border:0;border-radius:8px;background:none;color:var(--gl-dim);font-family:inherit;font-size:12px;font-weight:600;cursor:pointer;transition:background-color .15s,color .15s}
@@ -539,12 +539,14 @@ html.dark .gq-stage .cq-agent button{color:var(--gq-ink)!important}
 .cq-dialog .cq-question-row,.cq-dialog .cq-criterion-row{padding:12px}
 .cq-dialog .cq-question-row.is-ko{box-shadow:inset 3px 0 0 var(--gq-red)}
 .cq-dialog .cq-question-row.is-required{box-shadow:inset 3px 0 0 var(--gq-orange)}
+.cq-dialog .cq-question-row.is-review{box-shadow:inset 3px 0 0 var(--gq-review)}
 .cq-dialog .cq-question-row.is-info{box-shadow:inset 3px 0 0 var(--gl-edge)}
 .cq-dialog .cq-qnum{background:var(--gl-soft)!important;color:var(--gl-ink)!important}
 .cq-dialog .cq-rule,.gq-detail .cq-rule{--dot:var(--gl-faint);display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 8px 0 7px;border:0!important;border-radius:999px;background:var(--gl-soft)!important;color:var(--gl-ink)!important;font-size:11px;font-weight:600}
 .cq-dialog .cq-rule::before,.gq-detail .cq-rule::before{content:"";width:6px;height:6px;border-radius:999px;background:var(--dot)}
 .cq-dialog .cq-rule.is-ko,.gq-detail .cq-rule.is-ko{--dot:var(--gq-red)}
 .cq-dialog .cq-rule.is-required,.gq-detail .cq-rule.is-required{--dot:var(--gq-orange)}
+.cq-dialog .cq-rule.is-review,.gq-detail .cq-rule.is-review{--dot:var(--gq-review)}
 .cq-dialog .cq-facts .cq-fact{border:1px solid var(--gl-line)!important;border-radius:14px!important;background:var(--gl-card)!important}
 .cq-dialog .cq-facts .cq-fact.is-active{border-color:var(--gl-ink)!important;box-shadow:inset 0 0 0 1px var(--gl-ink)}
 .cq-dialog .cq-savebar{border-top:1px solid var(--gl-line)!important}

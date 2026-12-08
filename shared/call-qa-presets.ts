@@ -17,6 +17,8 @@ export type CallQaPreset = {
   matchWords?: string[];
   /** v451: Vorlage für genau eine Kampagne (ein Kunde) – unter „Vorlagen“ heißt der Knopf „Als Kampagne anlegen“, nicht „Vorlage übernehmen“ für alles. */
   campaignName?: string;
+  /** v452: Gewichte früherer Fassungen – hat eine Kampagne noch genau diese (nie selbst geändert), bekommt sie beim Nachziehen die neuen Gewichte. */
+  previousWeights?: Array<Record<string, number>>;
 };
 
 export const PV_HAUSKOMPASS_PRESET: CallQaPreset = {
@@ -90,8 +92,9 @@ export const WATTFOX_MIRROR: Array<[question: string, criterion: string]> = [["u
 
 /**
  * „Aroundhome – Photovoltaik & Wärmepumpe“ (v451, Wunsch vom 08.12.: „bau bei Gespräche eine neue Kampagne bzw. einen neuen Kunden ein – es geht um Aroundhome“).
- * Die Punkte genau wie vorgegeben: Umsetzung in höchstens 6 Monaten · einverstanden mit dem Anruf von Aroundhome · einverstanden mit einem
- * Vor-Ort-Termin · Eigentümer · HausKompass genannt. „Woher haben Sie meine Daten?“ prüft die Software in jeder Kampagne ohnehin (DATA_ORIGIN_QUESTION, seit v433).
+ * v452 (08.12., „hier nochmal die Punkte – bei Aroundhome anpassen als Kriterien“): HausKompass · Eigentümer · Umsetzung bis 6 Monate · nach der Wärmepumpe
+ * fragen (Pflicht) · ob er Photovoltaik hat oder möchte · Vor-Ort-Termin · Aroundhome meldet sich · „Liegt Ihnen noch etwas am Herzen?“ · bei einem Nein einmal
+ * nachbohren – mehr als zweimal muss man individuell prüfen (Regel „Prüfen“). „Woher haben Sie meine Daten?“ prüft die Software in jeder Kampagne ohnehin.
  * Kriterien und Prüffragen sind dieselben Punkte in derselben Reihenfolge (AROUNDHOME_MIRROR).
  */
 export const AROUNDHOME_PRESET: CallQaPreset = {
@@ -99,38 +102,53 @@ export const AROUNDHOME_PRESET: CallQaPreset = {
   label: "Aroundhome – Photovoltaik & Wärmepumpe",
   matchWords: ["aroundhome"],
   campaignName: "Aroundhome",
-  description: "Für die Kampagne „Aroundhome“ – die Leads gehen an Aroundhome. Umsetzung in höchstens 6 Monaten · Einverstanden mit dem Anruf von Aroundhome · Einverstanden mit einem Vor-Ort-Termin · Eigentümer · HausKompass genannt",
+  description: "Für die Kampagne „Aroundhome“ – die Leads gehen an Aroundhome. HausKompass genannt · Eigentümer · Umsetzung in höchstens 6 Monaten · Nach der Wärmepumpe gefragt (Pflicht) · Photovoltaik vorhanden oder gewünscht · Einverstanden mit einem Vor-Ort-Termin · Aroundhome meldet sich · „Liegt Ihnen noch etwas am Herzen?“ · Nach einem Nein höchstens zweimal nachgehakt",
   criteria: [
-    { key: "zeitrahmen", label: "Umsetzung in höchstens 6 Monaten", weight: 20, description: "Der Kunde will zeitnah umsetzen (innerhalb von etwa 6 Monaten). Ein genauer Termin muss NICHT genannt werden: „so schnell wie möglich“, „zeitnah“, „bald“ oder „kommt auf das Angebot an“ sind voll erfüllt. Nicht erfüllt nur, wenn der Kunde ausdrücklich später will." },
-    { key: "anruf_aroundhome", label: "Einverstanden mit dem Anruf von Aroundhome", weight: 25, description: "Der Kunde ist einverstanden, dass Aroundhome ihn anruft. Ein klares „Ja“, „gerne“ oder „passt“ reicht. Ähnlich klingende Schreibweisen aus der Abschrift zählen („Around Home“, „Aroundhom“). 0 Punkte, wenn der Kunde ablehnt oder der Anruf von Aroundhome gar nicht angesprochen wurde." },
-    { key: "vor_ort_termin", label: "Einverstanden mit einem Vor-Ort-Termin", weight: 25, description: "Der Kunde ist einverstanden, dass jemand zu ihm nach Hause kommt (Besichtigung bzw. Beratung vor Ort). Ein klares „Ja“ reicht. 0 Punkte, wenn er einen Termin vor Ort ablehnt (z. B. „nur telefonisch“) oder nicht darüber gesprochen wurde." },
-    { key: "eigentuemer", label: "Eigentümer", weight: 20, description: "Der Gesprächspartner ist Eigentümer der Immobilie (auch Miteigentümer, z. B. zusammen mit dem Ehepartner). Mieter = nicht erfüllt." },
     { key: "hauskompass", label: "HausKompass genannt", weight: 10, description: "Der Mitarbeiter nennt HausKompass als Firma (er ruft im Namen von HausKompass an). Der Name reicht – volle Punktzahl, sobald er fällt. Auch ein nur ähnlich klingender Name zählt voll (z. B. „Haus Campus“, „Hauskompas“, „Haus Kompaß“): Die Spracherkennung verhört sich oft. Bei einem Rückruf (Kunde und Mitarbeiter hatten schon Kontakt) muss der Name nicht noch einmal fallen – dann volle Punktzahl." },
+    { key: "eigentuemer", label: "Eigentümer", weight: 15, description: "Der Gesprächspartner ist Eigentümer der Immobilie (auch Miteigentümer, z. B. zusammen mit dem Ehepartner). Mieter = nicht erfüllt." },
+    { key: "zeitrahmen", label: "Umsetzung in höchstens 6 Monaten", weight: 15, description: "Der Kunde will zeitnah umsetzen (innerhalb von etwa 6 Monaten). Ein genauer Termin muss NICHT genannt werden: „so schnell wie möglich“, „zeitnah“, „bald“ oder „kommt auf das Angebot an“ sind voll erfüllt. Nicht erfüllt nur, wenn der Kunde ausdrücklich später will." },
+    { key: "waermepumpe_gefragt", label: "Nach der Wärmepumpe gefragt", weight: 10, description: "Der Mitarbeiter fragt, ob der Kunde Interesse an einer Wärmepumpe hat – egal, was der Kunde antwortet. Hat der Kunde die Wärmepumpe selbst angesprochen und der Mitarbeiter ist darauf eingegangen, ist das ebenfalls voll erfüllt." },
+    { key: "photovoltaik_gefragt", label: "Photovoltaik vorhanden oder gewünscht", weight: 5, description: "Der Mitarbeiter fragt, ob der Kunde schon eine Photovoltaikanlage hat oder eine möchte – egal, wie die Antwort lautet. Hat der Kunde es selbst gesagt, ist das ebenfalls voll erfüllt." },
+    { key: "vor_ort_termin", label: "Einverstanden mit einem Vor-Ort-Termin", weight: 15, description: "Der Kunde ist einverstanden, dass jemand zu ihm nach Hause kommt (Besichtigung bzw. Beratung vor Ort). Ein klares „Ja“ reicht. 0 Punkte, wenn er einen Termin vor Ort ablehnt (z. B. „nur telefonisch“) oder nicht darüber gesprochen wurde." },
+    { key: "anruf_aroundhome", label: "Aroundhome meldet sich – der Kunde ist einverstanden", weight: 15, description: "Der Mitarbeiter sagt, dass sich Aroundhome beim Kunden meldet (bzw. ihn anruft), und der Kunde ist einverstanden. Ein klares „Ja“, „gerne“ oder „passt“ reicht. Ähnlich klingende Schreibweisen aus der Abschrift zählen („Around Home“, „Aroundhom“). 0 Punkte, wenn der Kunde ablehnt oder Aroundhome gar nicht angesprochen wurde." },
+    { key: "herzensfrage", label: "„Liegt Ihnen noch etwas am Herzen?“ gefragt", weight: 5, description: "Der Mitarbeiter fragt am Ende, ob dem Kunden noch etwas am Herzen liegt – andere Worte mit demselben Sinn zählen („Haben Sie noch Fragen?“, „Gibt es sonst noch etwas?“)." },
+    { key: "nachhaken", label: "Nach einem Nein höchstens zweimal nachgehakt", weight: 10, description: "Sagt der Kunde Nein, hakt der Mitarbeiter einmal nach (erwünscht) – höchstens zweimal. Volle Punktzahl, wenn er nach einem Nein einmal nachhakt oder der Kunde nie Nein sagt. Hakt er nach einem Nein gar nicht nach, die Hälfte. Hakt er nach demselben Nein öfter als zweimal nach, 0 Punkte." },
   ],
   instructions: [
-    "Kampagne Aroundhome – Photovoltaik und Wärmepumpe. Der Mitarbeiter ruft im Namen von HausKompass an. Die Leads gehen an Aroundhome: Aroundhome ruft den Kunden danach an, und es gibt einen Termin vor Ort. Erkenne zuerst selbst, worum es im Gespräch geht: Photovoltaik, Wärmepumpe oder beides.",
+    "Kampagne Aroundhome – Photovoltaik und Wärmepumpe. Der Mitarbeiter ruft im Namen von HausKompass an. Die Leads gehen an Aroundhome: Aroundhome meldet sich danach beim Kunden, und es gibt einen Termin vor Ort. Erkenne zuerst selbst, worum es im Gespräch geht: Photovoltaik, Wärmepumpe oder beides.",
     "Geprüft wird – dieselben Punkte als Kriterien und als Prüffragen:",
-    "1) Umsetzung: Der Kunde will zeitnah umsetzen (innerhalb von etwa 6 Monaten). Ein konkretes Zeitfenster muss NICHT genannt werden – „so schnell wie möglich“, „zeitnah“, „bald“ oder „kommt auf das Angebot an, dann gehe ich davon aus“ reicht. Nicht verkaufbar nur, wenn der Kunde ausdrücklich später als in 6 Monaten oder „irgendwann“ sagt.",
-    "2) Anruf von Aroundhome: Der Kunde ist einverstanden, dass Aroundhome ihn anruft. Ein klares „Ja“, „gerne“ oder „passt“ reicht. Die Abschrift kommt aus automatischer Spracherkennung: Schreibweisen wie „Around Home“, „Aroundhom“ oder „Arround Home“ meinen Aroundhome – KEIN Mangel. Lehnt der Kunde den Anruf ab, ist der Lead nicht verkaufbar. Wurde der Anruf von Aroundhome gar nicht angesprochen: unklar.",
-    "3) Termin vor Ort: Der Kunde ist einverstanden, dass jemand zu ihm nach Hause kommt (Besichtigung bzw. Beratung vor Ort). Ein klares „Ja“ reicht. Lehnt er einen Termin vor Ort ab (z. B. „nur telefonisch“), ist der Lead nicht verkaufbar. Wurde nicht darüber gesprochen: unklar.",
-    "4) Eigentümer: Der Kunde ist Eigentümer der Immobilie (auch Miteigentümer, z. B. zusammen mit dem Ehepartner). Mieter = nicht erfüllt.",
-    "5) HausKompass genannt: Der Mitarbeiter nennt HausKompass als Firma – der Name reicht. Ähnlich klingende Schreibweisen aus der Abschrift („Haus Campus“, „Hauskompas“, „Haus Kompaß“) zählen als genannt – KEIN Mangel. Bei einem RÜCKRUF (Kunde und Mitarbeiter hatten schon Kontakt, z. B. „wie besprochen“, „ich rufe zurück“) muss der Name nicht noch einmal fallen – ebenfalls KEIN Mangel.",
+    "1) HausKompass genannt: Der Name reicht. Ähnlich klingende Schreibweisen aus der Abschrift („Haus Campus“, „Hauskompas“, „Haus Kompaß“) zählen als genannt – KEIN Mangel. Bei einem RÜCKRUF (Kunde und Mitarbeiter hatten schon Kontakt, z. B. „wie besprochen“, „ich rufe zurück“) muss der Name nicht noch einmal fallen.",
+    "2) Eigentümer: Der Kunde ist Eigentümer der Immobilie (auch Miteigentümer, z. B. zusammen mit dem Ehepartner). Mieter = nicht erfüllt.",
+    "3) Umsetzung: Der Kunde will zeitnah umsetzen (innerhalb von etwa 6 Monaten). Ein konkretes Zeitfenster muss NICHT genannt werden – „so schnell wie möglich“, „zeitnah“, „bald“ oder „kommt auf das Angebot an“ reicht. Nicht verkaufbar nur, wenn der Kunde ausdrücklich später als in 6 Monaten oder „irgendwann“ sagt.",
+    "4) Nach der Wärmepumpe gefragt (Pflicht): Der Mitarbeiter fragt, ob der Kunde Interesse an einer Wärmepumpe hat – die Antwort des Kunden ist dafür egal.",
+    "5) Photovoltaik: Der Mitarbeiter fragt, ob der Kunde schon eine Photovoltaikanlage hat oder eine möchte – die Antwort ist dafür egal.",
+    "6) Termin vor Ort: Der Kunde ist einverstanden, dass jemand zu ihm nach Hause kommt (Besichtigung bzw. Beratung vor Ort). Lehnt er einen Termin vor Ort ab (z. B. „nur telefonisch“), ist der Lead nicht verkaufbar. Wurde nicht darüber gesprochen: unklar.",
+    "7) Aroundhome meldet sich: Der Mitarbeiter sagt, dass sich Aroundhome beim Kunden meldet, und der Kunde ist einverstanden. Schreibweisen wie „Around Home“, „Aroundhom“ oder „Arround Home“ meinen Aroundhome – KEIN Mangel. Lehnt der Kunde ab, ist der Lead nicht verkaufbar. Wurde Aroundhome gar nicht angesprochen: unklar.",
+    "8) Am Ende fragt der Mitarbeiter, ob dem Kunden noch etwas am Herzen liegt (andere Worte mit demselben Sinn zählen).",
+    "9) Nachhaken: Sagt der Kunde Nein (z. B. zum Termin, zur Wärmepumpe oder zu Aroundhome), soll der Mitarbeiter einmal nachhaken – das ist erwünscht und KEIN Mangel; zweimal ist noch in Ordnung. Hakt er nach demselben Nein öfter als zweimal nach, muss ein Mensch das Gespräch prüfen. Nach einem Nachhaken zählt die letzte Antwort des Kunden: Sagt er danach doch Ja, gilt Ja.",
     "Der Mitarbeiter darf sagen, der Kunde habe sich informiert oder eingetragen – KEIN Mangel. Die Telefonnummer muss nicht bestätigt werden.",
     "Der Service ist für den Kunden kostenlos und unverbindlich – sagt der Mitarbeiter das, ist es richtig und KEIN Mangel und kein Warnhinweis.",
-    "Das Interesse am Produkt, die Dachfläche, eine Erdgas-Wärmepumpe, „Photovoltaik Angebotsvergleich“, die Zahl der Angebote oder „alle Fragen gestellt“ werden in dieser Kampagne NICHT geprüft – nicht als Mangel werten.",
+    "Die Dachfläche, eine Erdgas-Wärmepumpe, „Photovoltaik Angebotsvergleich“, die Zahl der Angebote oder „alle Fragen gestellt“ werden in dieser Kampagne NICHT geprüft – nicht als Mangel werten.",
     "Schreibe die Belege vollständig aus (ganze Sätze, nicht abgeschnitten).",
   ].join("\n"),
   questions: [
-    { key: "umsetzung_6_monate", label: "Ist die Umsetzung innerhalb von höchstens 6 Monaten geplant?", rule: "ko", hint: "Kein genauer Termin nötig: „so schnell wie möglich“, „zeitnah“, „bald“ oder „kommt auf das Angebot an“ = Ja. Nein nur, wenn der Kunde ausdrücklich später als in 6 Monaten oder „irgendwann“ sagt. Unklar nur, wenn gar nicht über den Zeitpunkt gesprochen wurde." },
-    // „Kd muss mit Anruf von Aroundhome einverstanden sein“ – deshalb Pflicht: Nein = zurückgewiesen, nicht angesprochen (unklar) = zur Prüfung
-    { key: "anruf_aroundhome", label: "Ist der Kunde einverstanden, dass Aroundhome ihn anruft?", rule: "required", hint: "Ja, wenn der Kunde zustimmt, dass Aroundhome ihn anruft („Ja“, „gerne“, „passt“). Ähnlich klingende Schreibweisen aus der Abschrift zählen („Around Home“, „Aroundhom“). Nein, wenn er ablehnt. Unklar, wenn Aroundhome bzw. der Anruf gar nicht angesprochen wurde." },
-    { key: "vor_ort_termin", label: "Ist der Kunde mit einem Vor-Ort-Termin einverstanden?", rule: "required", hint: "Ja, wenn der Kunde zustimmt, dass jemand zu ihm nach Hause kommt (Besichtigung bzw. Beratung vor Ort). Nein, wenn er einen Termin vor Ort ablehnt (z. B. „nur telefonisch“). Unklar, wenn nicht darüber gesprochen wurde." },
-    { key: "eigentuemer", label: "Ist der Kunde Eigentümer der Immobilie?", rule: "ko", hint: "Auch Miteigentümer (z. B. zusammen mit dem Ehepartner) = Ja. Mieter = Nein." },
     { key: "hauskompass_genannt", label: "Hat der Mitarbeiter HausKompass genannt?", rule: "required", hint: "Der Name muss im Gespräch fallen, z. B. „… von HausKompass“. Ähnlich klingende Schreibweisen zählen als Ja (z. B. „Haus Campus“, „Hauskompas“) – die Spracherkennung verhört sich oft. Bei einem Rückruf (es gab schon Kontakt, z. B. „wie besprochen“, „ich rufe zurück“) ebenfalls Ja, auch ohne Namen" },
+    { key: "eigentuemer", label: "Ist der Kunde Eigentümer der Immobilie?", rule: "ko", hint: "Auch Miteigentümer (z. B. zusammen mit dem Ehepartner) = Ja. Mieter = Nein." },
+    { key: "umsetzung_6_monate", label: "Ist die Umsetzung innerhalb von höchstens 6 Monaten geplant?", rule: "ko", hint: "Kein genauer Termin nötig: „so schnell wie möglich“, „zeitnah“, „bald“ oder „kommt auf das Angebot an“ = Ja. Nein nur, wenn der Kunde ausdrücklich später als in 6 Monaten oder „irgendwann“ sagt. Unklar nur, wenn gar nicht über den Zeitpunkt gesprochen wurde." },
+    // „WP fragen Pflicht“: gefragt werden muss – die Antwort des Kunden entscheidet hier nichts
+    { key: "waermepumpe_gefragt", label: "Hat der Mitarbeiter nach einer Wärmepumpe gefragt?", rule: "required", hint: "Ja, wenn der Mitarbeiter gefragt hat, ob der Kunde Interesse an einer Wärmepumpe hat – egal, was der Kunde antwortet. Hat der Kunde die Wärmepumpe selbst angesprochen und der Mitarbeiter ist darauf eingegangen, ebenfalls Ja. Nein, wenn über eine Wärmepumpe gar nicht gesprochen wurde." },
+    { key: "photovoltaik_gefragt", label: "Wurde gefragt, ob der Kunde schon eine Photovoltaikanlage hat oder eine möchte?", rule: "info", hint: "Ja, wenn danach gefragt wurde oder der Kunde es selbst gesagt hat – egal, wie die Antwort lautet." },
+    { key: "vor_ort_termin", label: "Ist der Kunde mit einem Vor-Ort-Termin einverstanden?", rule: "required", hint: "Ja, wenn der Kunde zustimmt, dass jemand zu ihm nach Hause kommt (Besichtigung bzw. Beratung vor Ort) – auch erst nach einem Nachhaken. Nein, wenn er einen Termin vor Ort ablehnt (z. B. „nur telefonisch“). Unklar, wenn nicht darüber gesprochen wurde." },
+    // „Kd muss mit Anruf von Aroundhome einverstanden sein“ / „Aroundhome meldet sich“ – Pflicht: Nein = zurückgewiesen, nicht angesprochen (unklar) = zur Prüfung
+    { key: "anruf_aroundhome", label: "Weiß der Kunde, dass sich Aroundhome bei ihm meldet – und ist er einverstanden?", rule: "required", hint: "Ja, wenn der Mitarbeiter sagt, dass sich Aroundhome meldet bzw. anruft, und der Kunde einverstanden ist („Ja“, „gerne“, „passt“). Ähnlich klingende Schreibweisen aus der Abschrift zählen („Around Home“, „Aroundhom“). Nein, wenn der Kunde ablehnt. Unklar, wenn Aroundhome gar nicht angesprochen wurde." },
+    { key: "herzensfrage", label: "Hat der Mitarbeiter am Ende gefragt, ob dem Kunden noch etwas am Herzen liegt?", rule: "info", hint: "Andere Worte mit demselben Sinn zählen, z. B. „Haben Sie noch Fragen?“ oder „Gibt es sonst noch etwas?“." },
+    // „Einmal bei Nein nachbohren – mehr als zweimal muss man individuell prüfen“: Regel „Prüfen“ (Nein = zur Prüfung, nie zurückgewiesen)
+    { key: "nachhaken", label: "Hat der Mitarbeiter nach einem Nein des Kunden höchstens zweimal nachgehakt?", rule: "review", hint: "Einmal nachhaken ist erwünscht, zweimal in Ordnung. Ja, wenn der Kunde nie Nein gesagt hat oder der Mitarbeiter nach einem Nein höchstens zweimal nachgehakt hat. Nein, wenn er nach demselben Nein öfter als zweimal nachhakt – dann prüft ein Mensch das Gespräch." },
   ],
+  previousWeights: [{ zeitrahmen: 20, anruf_aroundhome: 25, vor_ort_termin: 25, eigentuemer: 20, hauskompass: 10 }],
 };
 /** Welche Prüffrage gehört zu welchem Kriterium (Aroundhome): links und rechts dieselben Punkte in derselben Reihenfolge. */
-export const AROUNDHOME_MIRROR: Array<[question: string, criterion: string]> = [["umsetzung_6_monate", "zeitrahmen"], ["anruf_aroundhome", "anruf_aroundhome"], ["vor_ort_termin", "vor_ort_termin"], ["eigentuemer", "eigentuemer"], ["hauskompass_genannt", "hauskompass"]];
+export const AROUNDHOME_MIRROR: Array<[question: string, criterion: string]> = [["hauskompass_genannt", "hauskompass"], ["eigentuemer", "eigentuemer"], ["umsetzung_6_monate", "zeitrahmen"], ["waermepumpe_gefragt", "waermepumpe_gefragt"], ["photovoltaik_gefragt", "photovoltaik_gefragt"], ["vor_ort_termin", "vor_ort_termin"], ["anruf_aroundhome", "anruf_aroundhome"], ["herzensfrage", "herzensfrage"], ["nachhaken", "nachhaken"]];
 
 export const CALL_QA_PRESETS: CallQaPreset[] = [PV_HAUSKOMPASS_PRESET, WATTFOX_PRESET, AROUNDHOME_PRESET];
 export const presetByKey = (key: string) => CALL_QA_PRESETS.find((preset) => preset.key === key) ?? null;

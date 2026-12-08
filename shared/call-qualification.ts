@@ -1,7 +1,12 @@
 import { soundsLike } from "./sounds-like";
 /** Qualifizierungsfragen je Kampagne (Gesprächsbewertung): Standardfragen + regelbasierte Auswertung eines Transkripts. */
-/** Regel je Frage: „ko“ = Nein führt zur Zurückweisung, „required“ = Ja ist Pflicht für die Freigabe, „info“ = nur zur Auswertung. */
-export type QualificationRule = "ko" | "required" | "info";
+/**
+ * Regel je Frage: „ko“ = Nein führt zur Zurückweisung, „required“ = Ja ist Pflicht für die Freigabe, „info“ = nur zur Auswertung.
+ * v452 „review“ (Prüfen): Nein = zur Prüfung – ein Mensch schaut es sich an; nie zurückgewiesen, nie allein freigegeben
+ * (Wunsch vom 08.12.: „einmal bei Nein nachbohren – mehr als zweimal muss man individuell prüfen“).
+ */
+export type QualificationRule = "ko" | "required" | "review" | "info";
+export const QUALIFICATION_RULES: readonly QualificationRule[] = ["ko", "required", "review", "info"];
 /** „onlyFor“: Frage gilt nur, wenn es im Gespräch um dieses Produkt geht – sonst entfällt sie (zählt als erfüllt). */
 export type QuestionScope = "photovoltaik" | "waermepumpe";
 export type QualificationQuestion = { key: string; label: string; hint?: string; rule?: QualificationRule; onlyFor?: QuestionScope | null };
@@ -36,7 +41,7 @@ export function softenGasHeatPumpNo(questions: QualificationQuestion[], answers:
   }
   return out;
 }
-export const RULE_LABEL: Record<QualificationRule, string> = { ko: "K.-o. (Nein = zurückgewiesen)", required: "Pflicht (Ja für Freigabe)", info: "Nur Auswertung" };
+export const RULE_LABEL: Record<QualificationRule, string> = { ko: "K.-o. (Nein = zurückgewiesen)", required: "Pflicht (Ja für Freigabe)", review: "Prüfen (Nein = zur Prüfung)", info: "Nur Auswertung" };
 export type QualificationAnswer = { answer: "ja" | "nein" | "unklar"; note?: string };
 export const DEFAULT_QUALIFICATION_QUESTIONS: QualificationQuestion[] = [
   { key: "frage_photovoltaik", label: "Hat der Mitarbeiter nach Photovoltaik gefragt?", rule: "info" },
@@ -50,7 +55,7 @@ export const DEFAULT_QUALIFICATION_QUESTIONS: QualificationQuestion[] = [
 const slug = (text: string) => text.toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss").replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 48) || "frage";
 export function normalizeQuestions(input: Array<Partial<QualificationQuestion>> | null | undefined): QualificationQuestion[] {
   const seen = new Set<string>(); const out: QualificationQuestion[] = [];
-  for (const item of input ?? []) { const label = String(item?.label ?? "").trim(); if (!label) continue; let key = String(item?.key ?? "").trim() || slug(label); while (seen.has(key)) key = `${key}_2`; seen.add(key); const rule: QualificationRule = item?.rule === "ko" || item?.rule === "required" || item?.rule === "info" ? item.rule : "info"; out.push({ key, label: label.slice(0, 200), rule, ...(item?.hint ? { hint: String(item.hint).slice(0, 500) } : {}), ...(item?.onlyFor === "photovoltaik" || item?.onlyFor === "waermepumpe" ? { onlyFor: item.onlyFor } : {}) }); }
+  for (const item of input ?? []) { const label = String(item?.label ?? "").trim(); if (!label) continue; let key = String(item?.key ?? "").trim() || slug(label); while (seen.has(key)) key = `${key}_2`; seen.add(key); const rule: QualificationRule = item?.rule && QUALIFICATION_RULES.includes(item.rule) ? item.rule : "info"; out.push({ key, label: label.slice(0, 200), rule, ...(item?.hint ? { hint: String(item.hint).slice(0, 500) } : {}), ...(item?.onlyFor === "photovoltaik" || item?.onlyFor === "waermepumpe" ? { onlyFor: item.onlyFor } : {}) }); }
   return out;
 }
 
@@ -109,7 +114,7 @@ export function questionFulfilment(questions: QualificationQuestion[], answers: 
 export function recheckReasonLabel(nextStep: string | null | undefined): string | null {
   const text = String(nextStep ?? "").trim(); const prefix = "Nachprüfung: "; if (!text.startsWith(prefix)) return null;
   const reason = text.slice(prefix.length);
-  const match = /^K\.-o\.: „(.+)“ = Nein$/.exec(reason) ?? /^Pflichtfrage „(.+)“ = Nein$/.exec(reason) ?? /^„(.+)“ ist unklar – bitte reinhören$/.exec(reason);
+  const match = /^K\.-o\.: „(.+)“ = Nein$/.exec(reason) ?? /^Pflichtfrage „(.+)“ = Nein$/.exec(reason) ?? /^„(.+)“ ist unklar – bitte reinhören$/.exec(reason) ?? /^Prüffrage „(.+)“ = Nein – bitte reinhören$/.exec(reason);
   return match ? match[1] : null;
 }
 /**
@@ -123,13 +128,17 @@ function decisiveQuestions(questions: QualificationQuestion[]): QualificationQue
 export function decideByQuestions(questions: QualificationQuestion[], answers: Record<string, QualificationAnswer> | null | undefined): QuestionDecision {
   const value = (key: string) => answers?.[key]?.answer ?? "unklar";
   const decisive = decisiveQuestions(questions);
-  if (!decisive.length) { const builtIn = questions.find((question) => question.key === DATA_ORIGIN_KEY); return builtIn && value(builtIn.key) === "nein" ? { decision: "zurueckgewiesen", reason: `K.-o.: „${builtIn.label}“ = Nein` } : null; }
+  // v452: „Prüfen“ = Nein → zur Prüfung (nach Zurückweisungen, damit ein K.-o. oder eine Pflichtfrage immer zuerst zählt)
+  const reviewNo = questions.find((question) => question.rule === "review" && value(question.key) === "nein");
+  const review = reviewNo ? { decision: "pruefen" as const, reason: `Prüffrage „${reviewNo.label}“ = Nein – bitte reinhören` } : null;
+  if (!decisive.length) { const builtIn = questions.find((question) => question.key === DATA_ORIGIN_KEY); return builtIn && value(builtIn.key) === "nein" ? { decision: "zurueckgewiesen", reason: `K.-o.: „${builtIn.label}“ = Nein` } : review; }
   const koNo = decisive.find((question) => question.rule === "ko" && value(question.key) === "nein");
   if (koNo) return { decision: "zurueckgewiesen", reason: `K.-o.: „${koNo.label}“ = Nein` };
   const requiredNo = decisive.find((question) => question.rule === "required" && value(question.key) === "nein");
   if (requiredNo) return { decision: "zurueckgewiesen", reason: `Pflichtfrage „${requiredNo.label}“ = Nein` };
   const unclear = decisive.find((question) => value(question.key) === "unklar");
   if (unclear) return { decision: "pruefen", reason: `„${unclear.label}“ ist unklar – bitte reinhören` };
+  if (review) return review;
   return { decision: "freigegeben", reason: `Alle ${decisive.length} entscheidenden Fragen erfüllt` };
 }
 
