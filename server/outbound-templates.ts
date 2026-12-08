@@ -129,6 +129,22 @@ export function selectEndpoints<T extends EndpointLike>(endpoints: T[], supplier
   return rotating.length ? [...fixed, rotating[0]] : fixed;
 }
 
+/**
+ * v460 (Prüfung vor dem Live-Start am 09.12.): Der Käufer ist über eine Schnittstelle angebunden (er hat Endpoints) – für diesen Lead ist aber
+ * keine eingeschaltet oder keine passt. Bis v459 galt der Lead dann als „angeboten“ (im Lead-Log „Ausgeliefert“), ohne dass der Käufer ihn je
+ * bekam: zum Beispiel, wenn es für Wärmepumpe keinen Endpoint gab oder der Endpoint ausgeschaltet war. Jetzt überspringt die Auslieferung die
+ * Station – mit einem Grund, der sagt, was fehlt (der Lead bleibt „Freigegeben“ und steht unter „API-Fehler“).
+ * null = es gibt einen passenden Endpoint – oder der Käufer hat gar keine Schnittstelle (dann bekommt er den Lead wie bisher im Portal).
+ */
+export function endpointGapReason<T extends EndpointLike & { categoryId: number | null }>(all: T[], lead: { categoryId: number; supplierId: number | null }, values: Record<string, unknown>, names: { buyer: string; category: string }): string | null {
+  if (!all.length) return null; // Käufer ohne Schnittstelle: Portal
+  const own = all.filter((endpoint) => endpoint.categoryId === lead.categoryId);
+  if (selectEndpoints(own, lead.supplierId, values).length) return null;
+  if (!own.length) return `Für „${names.category}“ ist bei ${names.buyer} keine Schnittstelle eingerichtet – nicht gesendet`;
+  if (!own.some((endpoint) => endpoint.enabled && endpoint.url)) return `Die Schnittstelle von ${names.buyer} für „${names.category}“ ist ausgeschaltet – nicht gesendet`;
+  return `Kein Endpoint von ${names.buyer} passt zu diesem Lead (Filter der Schnittstelle) – nicht gesendet`;
+}
+
 export const readPath = (value: unknown, path: string): unknown => path.split(".").filter(Boolean).reduce<unknown>((current, segment) => (current && typeof current === "object" ? (current as Record<string, unknown>)[segment] : undefined), value);
 
 /** Referenz des Partners aus der Antwort (uuid, id, lead_id, reference, inquiry_id, data.id …). */

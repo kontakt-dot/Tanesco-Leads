@@ -4,7 +4,7 @@ import CallAiChip from "@/components/CallAiChip";
 import CallRecheckNotice from "@/components/CallRecheckNotice";
 import DialerIntake from "@/components/DialerIntake";
 import { Badge } from "@/components/ui/badge";
-import { DATA_ORIGIN_QUESTION, SCOPE_LABEL } from "../../../shared/call-qualification";
+import { DATA_ORIGIN_QUESTION, SCOPE_LABEL, decideByQuestions, type QualificationAnswer, type QualificationQuestion } from "../../../shared/call-qualification";
 import OptInPanel, { OptInBadge, OptInPreview } from "@/components/OptInPanel";
 import type { OptInKind, OptInStatus } from "../../../shared/opt-in";
 import { dialerGuideText } from "../../../shared/dialer-guide";
@@ -274,7 +274,7 @@ function CallList({ onOpen, agent, onAgent, campaign, onCampaign, range, bar, on
       {rows.length > 0 && <div className="gq-table-wrap"><table className={`flux-table no-stack gq-table${quality ? " is-view" : ""}`}>
         <thead><tr>
           {!quality && <th className="gq-col-check"><input type="checkbox" aria-label="Alle auswählen" checked={allSelected} onChange={(event) => setSelected(event.target.checked ? new Set(rows.map((row) => row.id)) : new Set())} /></th>}
-          <th className="cq-th-ampel" title="Grün: alle entscheidenden Prüffragen sind mit Ja beantwortet – freigegeben. Orange: mindestens eine ist unklar – bitte reinhören. Rot: mindestens eine wurde mit Nein beantwortet – zurückgewiesen. Neben dem Smiley steht, um welche Frage es geht.">Ampel <span className="cq-th-info" aria-hidden="true">ⓘ</span></th>
+          <th className="cq-th-ampel" title="Grün: alle entscheidenden Prüffragen sind mit Ja beantwortet – freigegeben. Orange: mindestens eine ist unklar – bitte reinhören. Rot: mindestens eine wurde mit Nein beantwortet – zurückgewiesen. Neben dem Smiley steht, um welche Frage es geht. Darunter, wie viele aller Prüffragen erfüllt sind.">Ampel <span className="cq-th-info" aria-hidden="true">ⓘ</span></th>
           <th>Uhrzeit</th><th>Gespräch</th><th>Agent, Kampagne</th><th>Ergebnis</th><th className="gq-col-go"><span className="sr-only">Öffnen</span></th>
         </tr></thead>
         {days.map((day, dayIndex) => <tbody key={`${day.key}-${dayIndex}`}>
@@ -598,11 +598,13 @@ function CampaignPanel({ campaigns, campaign, onSelect, onChanged, onDirty }: { 
   </div>;
 }
 
+/** v460: Was eine Antwort von Hand mit dem Lead gemacht hat – der zweite Satz der Meldung. */
+const ANSWER_LEAD_SAID: Record<string, string> = { ausgeliefert: " Der Lead ist ausgeliefert.", nicht_ausgeliefert: " Der Lead ist freigegeben, ging aber noch nicht raus – warum, steht beim Lead.", unterwegs: " Der Lead geht gleich an die passende Auslieferung.", freigegeben: " Der Lead ist freigegeben.", angehalten: " Der Lead ist angehalten.", schon_ausgeliefert: " Der Lead war schon ausgeliefert und bleibt, wie er ist.", verworfen: " Der Kontakt ist verworfen." };
 function CallDetail({ callId, onBack, onOpenCall }: { callId: number; onBack: () => void; /** v410: zum nächsten Gespräch der Einarbeitung */ onOpenCall: (callId: number) => void }) {
   const utils = trpc.useUtils(); const quality = useQualityMode(); const agentView = useAgentMode(); const leadsAllowed = useContext(LeadsAccess);
   const listened = trpc.leadops.markCallListened.useMutation({ onSuccess: () => utils.leadops.activityFeed.invalidate() }); // Glocke: „Gespräch abgehört“ – einmal je Aufruf der Seite
   const listenedOnce = useRef(false);
-  const setAnswer = trpc.leadops.setCallQualificationAnswer.useMutation({ onSuccess: (result) => { utils.leadops.getCall.invalidate({ callId }); utils.leadops.listCalls.invalidate(); utils.leadops.callQaCampaignSummary.invalidate(); if (result.reason) toast.success(result.training && result.aiDecision ? `Vorschlag der KI: ${CHOICE_LABEL[result.aiDecision]} – ${result.reason}` : `Entscheidung: ${decisionLabel[result.decision] ?? result.decision} – ${result.reason}`); }, onError: (error) => toast.error(error.message) });
+  const setAnswer = trpc.leadops.setCallQualificationAnswer.useMutation({ onSuccess: (result) => { utils.leadops.getCall.invalidate({ callId }); utils.leadops.listCalls.invalidate(); utils.leadops.callQaCampaignSummary.invalidate(); if (result.lead) { utils.leadops.listLeadsPaged.invalidate(); utils.leadops.callStatistics.invalidate(); } /* v460: der Lead ist mitgegangen */ if (result.lead === "fehler") toast.error("Die Antwort ist gespeichert – der Lead konnte aber nicht mitgenommen werden. Bitte unten auf „Freigeben“ klicken."); else if (result.reason) toast.success(result.training && result.aiDecision ? `Vorschlag der KI: ${CHOICE_LABEL[result.aiDecision]} – ${result.reason}` : `Entscheidung: ${decisionLabel[result.decision] ?? result.decision} – ${result.reason}${result.lead && ANSWER_LEAD_SAID[result.lead] ? `.${ANSWER_LEAD_SAID[result.lead]}` : ""}`); }, onError: (error) => toast.error(error.message) });
   const call = trpc.leadops.getCall.useQuery({ callId }, { retry: false });
   // Einarbeitung (v410): wie weit angehört (gemeldet wird von selbst), das nächste wartende Gespräch, die Erfolgsmeldung
   const training = Boolean(call.data?.training);
@@ -642,6 +644,14 @@ function CallDetail({ callId, onBack, onOpenCall }: { callId: number; onBack: ()
   const choiceLabel = (key: ChoiceKey) => choices.find(([item]) => item === key)?.[2] ?? key;
   // v449: Was die Entscheidung mit dem Lead macht – stand bis v448 als Text im Abschnitt „Lead zu diesem Gespräch“, jetzt beim Drüberfahren am Knopf
   const choiceHint = (key: ChoiceKey): string | undefined => key === "freigegeben" ? (data.autoDeliver ? "Freigeben: Der Lead wird „Freigegeben“ und geht gleich an die passende Auslieferung. Der Opt-in-Nachweis wird aus dem Gespräch angelegt." : "Freigeben: Der Lead wird „Freigegeben“, und der Opt-in-Nachweis wird aus dem Gespräch angelegt. Weitergeleitet wird nichts – Leads werden gerade nur empfangen.") : key === "verkaufen" ? "Freigeben und diesen Lead gleich an die passende Auslieferung geben – auch wenn „Nur empfangen“ eingestellt ist. Der Opt-in-Nachweis wird aus dem Gespräch angelegt." : key === "zurueckgewiesen" ? "Zurückweisen: Der Lead wird als fehlerhaft markiert." : key === "pruefen" ? "Zur Prüfung: Das Gespräch bleibt offen, bis jemand entscheidet." : undefined;
+  // v460: Macht eine Antwort alle entscheidenden Fragen „erfüllt“, gibt sie das Gespräch frei – und der Lead geht mit (wie nach „Freigeben“).
+  // Ausliefern lässt sich nicht zurücknehmen, deshalb vorher eine Rückfrage. In der Einarbeitung ändert eine Antwort nur den Vorschlag der KI – keine Rückfrage.
+  const answerByHand = async (key: string, answer: "ja" | "nein" | "unklar") => {
+    const nextAnswers = { ...((data.qualificationAnswers ?? {}) as Record<string, QualificationAnswer>), [key]: { answer } };
+    const releases = !training && data.decidedBy !== "manuell" && data.decision !== "freigegeben" && decideByQuestions((data.questions ?? []) as QualificationQuestion[], nextAnswers)?.decision === "freigegeben";
+    if (releases && !(await confirmAction(data.autoDeliver ? "Mit dieser Antwort sind alle entscheidenden Fragen erfüllt: Das Gespräch wird freigegeben, und der Lead geht gleich an die passende Auslieferung." : "Mit dieser Antwort sind alle entscheidenden Fragen erfüllt: Das Gespräch wird freigegeben. Weitergeleitet wird nichts – Leads werden gerade nur empfangen.", { confirmLabel: data.autoDeliver ? "Freigeben & ausliefern" : "Freigeben" }))) return;
+    setAnswer.mutate({ callId, key, answer });
+  };
   const choose = (key: ChoiceKey) => { setFollowUp(null); const decision = decisionOfChoice(key); if (training && aiView && aiView !== decision) { setPending(key); return; } setPending(null); review.mutate({ callId, decision, note, sell: key === "verkaufen" }); }; // Einarbeitung: erst Grund und Notiz – verkaufen geht trotzdem
   const changedByHand = new Map(aiNotes.filter((item) => item.kind === "prueffrage" && item.questionKey).map((item) => [item.questionKey as string, item.aiValue] as const));
   // Anhören (v410, seit v413 immer – auch ohne Einarbeitung): Wer nicht Inhaber oder Admin ist (vor allem die Qualitätskontrolle), entscheidet erst, wenn
@@ -731,10 +741,10 @@ function CallDetail({ callId, onBack, onOpenCall }: { callId: number; onBack: ()
     {agentView ? <>{data.reviewNote ? <section className="surface-panel operations-panel gq-panel gq-decide" aria-label="Notiz zur Entscheidung"><div className="gq-panel-head"><div><h2>Notiz zur Entscheidung</h2><p>Das hat die Qualitätskontrolle zu diesem Gespräch notiert.</p></div></div><p className="gq-decide-note">{data.reviewNote}</p></section> : null}{data.status === "bewertet" ? <AgentObjection callId={callId} decision={data.decision} items={aiNotes} onChanged={refresh} /> : null /* v444 */}</> : null}
     <div className="gq-detail-grid">
       <section className="surface-panel operations-panel gq-panel" aria-label="Prüffragen">
-        <div className="gq-panel-head"><div><h2>Prüffragen{data.campaign ? <span> {data.campaign}</span> : null}</h2><p>Diese Fragen entscheiden über Freigabe, Prüfung oder Zurückweisung.{agentView ? "" : " Jede Antwort lässt sich von Hand ändern – die Entscheidung folgt sofort."}{data.nextStep ? <> <b>Aktuell:</b> {data.nextStep}</> : null}</p></div></div>
+        <div className="gq-panel-head"><div><h2>Prüffragen{data.campaign ? <span> {data.campaign}</span> : null}</h2><p>Diese Fragen entscheiden über Freigabe, Prüfung oder Zurückweisung.{agentView ? "" : training ? " Jede Antwort lässt sich von Hand ändern – die Entscheidung folgt sofort." : " Jede Antwort lässt sich von Hand ändern – die Entscheidung folgt sofort, und der Lead geht mit."}{data.nextStep ? <> <b>Aktuell:</b> {data.nextStep}</> : null}</p></div></div>
         <ul className="gq-qlist">{(data.questions ?? []).map((question) => { const answer = data.qualificationAnswers?.[question.key]; const rule = ((question as { rule?: Rule }).rule ?? "info") as Rule; const given = answer?.answer ?? "unklar"; return <li key={question.key} className={`gq-q is-${given}`}>
           <div className="gq-q-text"><strong>{question.label}</strong><span className="gq-q-tags"><span className={`gq-rule is-${rule}`}>{RULE_SHORT[rule]}</span>{question.onlyFor && <span className="gq-rule">nur {SCOPE_LABEL[question.onlyFor]}</span>}<AtChip at={marks[questionMark(question.key)]} label={question.label} onJump={canPlay ? jump : null} />{changedByHand.has(question.key) ? <span className="gq-rule ka-changed" title="Von Hand geändert – steht unter „KI-Abweichungen“">geändert · KI: {changedByHand.get(question.key) === "ja" ? "Ja" : changedByHand.get(question.key) === "nein" ? "Nein" : changedByHand.get(question.key) === "unklar" ? "Unklar" : "keine Antwort"}</span> : null}</span>{answer?.note && <Expandable text={answer.note} className="gq-q-note" />}</div>
-          <div className="gq-answers" role="group" aria-label={`Antwort: ${question.label}`}>{(["ja", "nein", "unklar"] as const).map((option) => <button key={option} type="button" className={`gq-answer is-${option} ${given === option ? "is-on" : ""} ${locked ? "is-waiting" : ""}`} aria-pressed={given === option} disabled={locked || agentView} title={locked ? "Erst ganz anhören – bei 100 % der Aufnahme kannst du die Prüffragen beantworten" : undefined} onClick={() => setAnswer.mutate({ callId, key: question.key, answer: option })}>{option === "ja" ? "Ja" : option === "nein" ? "Nein" : "Unklar"}</button>)}</div>
+          <div className="gq-answers" role="group" aria-label={`Antwort: ${question.label}`}>{(["ja", "nein", "unklar"] as const).map((option) => <button key={option} type="button" className={`gq-answer is-${option} ${given === option ? "is-on" : ""} ${locked ? "is-waiting" : ""}`} aria-pressed={given === option} disabled={locked || agentView} title={locked ? "Erst ganz anhören – bei 100 % der Aufnahme kannst du die Prüffragen beantworten" : undefined} onClick={() => void answerByHand(question.key, option)}>{option === "ja" ? "Ja" : option === "nein" ? "Nein" : "Unklar"}</button>)}</div>
         </li>; })}</ul>
         {!(data.questions ?? []).length && <p className="gq-panel-empty">Für diese Kampagne sind keine Fragen hinterlegt.</p>}
       </section>
@@ -746,6 +756,8 @@ function CallDetail({ callId, onBack, onOpenCall }: { callId: number; onBack: ()
           <i className="gq-c-bar" aria-hidden="true"><i style={{ width: `${((criterion.score ?? 0) / 10) * 100}%` }} /></i>
           {criterion.evidence && <Expandable text={criterion.evidence} quote className="gq-c-evidence" />}
         </li>; })}</ul>
+        {/* v461 (Frage vom 08.12.: „Das ist nicht gleich – es müssten doch immer gleich viele sein?“): Die eingebaute K.-o.-Frage hat kein Kriterium – das steht hier */}
+        {(data.questions ?? []).some((question) => question.key === DATA_ORIGIN_QUESTION.key) ? <p className="gq-c-builtin">Bei den Prüffragen steht eine mehr: „{DATA_ORIGIN_QUESTION.label}“ ist eingebaut und gilt in jeder Kampagne als K.-o. Sie entscheidet nur, ob der Lead raus darf – Punkte für die Note gibt sie nicht.</p> : null}
         {!data.criteriaUnscored && data.status === "bewertet" && data.criteria.some((criterion) => criterion.score === null) ? <p className="cq-unscored gq-c-later">Für {data.criteria.filter((criterion) => criterion.score === null).map((criterion) => `„${criterion.label}“`).join(", ")} gibt es bei diesem Gespräch noch keine Punkte – der Punkt kam später dazu.{quality ? "" : " „Neu bewerten“ holt sie nach."}</p> : null}
       </section>
     </div>

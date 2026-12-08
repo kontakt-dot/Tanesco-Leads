@@ -93,12 +93,14 @@ describe("Version 459 – Aroundhome nach den Wünschen vom 08.12., Liste in Wor
     await evaluated(GOOD.replace("Wir tragen Ihre Anfrage im System ein und Aroundhome wird sich telefonisch bei Ihnen melden.", "Aroundhome ruft Sie dann an."));
     const root = await open("page=Gespräche", 3200);
     const cells = Array.from(root.querySelectorAll("tr.gq-call .cq-mood.is-row")).map((cell) => ({ mood: ["is-gruen", "is-gelb", "is-rot"].find((name) => cell.classList.contains(name)) ?? "", head: clean(cell.querySelector(".cq-reason")?.textContent), sub: clean(cell.querySelector(".cq-fraction")?.textContent) }));
-    expect(cells).toContainEqual({ mood: "is-gruen", head: "Alles erfüllt", sub: "100 % · 8 von 8 erfüllt" }); // sieben Pflicht- und K.-o.-Fragen und die eingebaute zur Herkunft der Daten
-    expect(cells).toContainEqual({ mood: "is-rot", head: "Asbest-Dach", sub: "88 % · 7 von 8 erfüllt" });
-    expect(cells).toContainEqual({ mood: "is-rot", head: "Aroundhome meldet sich telefonisch: Nein", sub: "88 % · 7 von 8 erfüllt" });
-    expect(cells).toContainEqual({ mood: "is-gelb", head: "Aroundhome meldet sich telefonisch unklar", sub: "88 % · 7 von 8 erfüllt" });
+    // seit v461: alle zwölf Fragen zählen (elf der Kampagne und die eingebaute zur Herkunft der Daten) – ohne Prozentzahl
+    expect(cells).toContainEqual({ mood: "is-gruen", head: "Alles erfüllt", sub: "12 von 12 erfüllt" });
+    expect(cells).toContainEqual({ mood: "is-rot", head: "Asbest-Dach", sub: "11 von 12 erfüllt" });
+    expect(cells).toContainEqual({ mood: "is-rot", head: "Aroundhome meldet sich telefonisch: Nein", sub: "11 von 12 erfüllt" });
+    expect(cells).toContainEqual({ mood: "is-gelb", head: "Aroundhome meldet sich telefonisch unklar", sub: "11 von 12 erfüllt" });
+    expect(root.querySelector("tr.gq-call .cq-percent")).toBeNull();
     // jede bewertete Zeile hat ihre Begründung; die Spalte erklärt sich im Kopf
-    const scored = Array.from(root.querySelectorAll("tr.gq-call")).filter((row) => row.querySelector(".cq-percent"));
+    const scored = Array.from(root.querySelectorAll("tr.gq-call")).filter((row) => row.querySelector(".cq-reason"));
     expect(scored.length).toBeGreaterThan(3); expect(scored.every((row) => clean(row.querySelector(".cq-reason")?.textContent).length > 3)).toBe(true);
     expect(root.querySelector("th.cq-th-ampel")?.getAttribute("title")).toContain("Neben dem Smiley steht, um welche Frage es geht.");
   }, 90_000);

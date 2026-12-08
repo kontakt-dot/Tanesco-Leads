@@ -75,8 +75,8 @@ export function MoodRing({ mood, percent, size = 84 }: { mood: Mood; percent: nu
 }
 
 /** Smiley + Prozent: Die Zahl zeigt, wie viele der entscheidenden Prüffragen erfüllt sind (grün = 100 %) – sie passt damit immer zur Ampel. Die Qualitätsnote der KI steht separat bei den Kriterien. */
-export type FulfilmentInfo = { yes: number; no: number; unclear: number; total: number; percent: number; failed?: string[]; open?: string[] } | null | undefined;
-export const fulfilmentHint = (info: FulfilmentInfo) => info ? `${info.yes} von ${info.total} entscheidenden Prüffragen erfüllt${info.no ? ` · ${info.no} mit Nein beantwortet${info.failed?.length ? ` (${info.failed.join(" | ")})` : ""}` : ""}${info.unclear ? ` · ${info.unclear} unklar${info.open?.length ? ` (${info.open.join(" | ")})` : ""}` : ""}` : "";
+export type FulfilmentInfo = { yes: number; no: number; unclear: number; total: number; percent: number; failed?: string[]; open?: string[]; allYes?: number; allTotal?: number } | null | undefined;
+export const fulfilmentHint = (info: FulfilmentInfo) => info ? `${info.allYes ?? info.yes} von ${info.allTotal ?? info.total} Prüffragen erfüllt${info.no ? ` · ${info.no} mit Nein beantwortet${info.failed?.length ? ` (${info.failed.join(" | ")})` : ""}` : ""}${info.unclear ? ` · ${info.unclear} unklar${info.open?.length ? ` (${info.open.join(" | ")})` : ""}` : ""}` : "";
 /** Kurz in Worten, warum die Ampel so steht: „1× Nein“, „2× unklar“ oder „3/3 erfüllt“. */
 export const fulfilmentShort = (info: NonNullable<FulfilmentInfo>) => `${info.no ? `${info.no}× Nein` : info.unclear ? `${info.unclear}× unklar` : `${info.yes}/${info.total} erfüllt`}${info.no && info.unclear ? ` · ${info.unclear}× unklar` : ""}`;
 /**
@@ -88,9 +88,10 @@ export const fulfilmentShort = (info: NonNullable<FulfilmentInfo>) => `${info.no
  */
 export function MoodFace({ call, size = "md", percent = false, layout = "stack" }: { call: Parameters<typeof moodOf>[0] & { fulfilment?: FulfilmentInfo; decidedBy?: string | null; nextStep?: string | null }; size?: "md" | "lg"; percent?: boolean; layout?: "stack" | "row" }) {
   const key = moodOf(call); const mood = MOOD[key]; const info = call.status === "bewertet" ? call.fulfilment : null;
-  const face = layout === "row" ? <Face mood={key} size={40} /> : size === "lg" ? <MoodRing mood={key} percent={info ? info.percent : null} size={84} /> : <Face mood={key} size={44} />;
+  const face = layout === "row" ? <Face mood={key} size={40} /> : size === "lg" ? <MoodRing mood={key} percent={info ? Math.round(((info.allYes ?? info.yes) / Math.max(1, info.allTotal ?? info.total)) * 100) : null} size={84} /> : <Face mood={key} size={44} />;
   const reason = layout === "row" && percent && info ? ampelText({ mood: key, fulfilment: info, decidedBy: call.decidedBy, nextStep: call.nextStep }) : null;
-  const text = reason ? <><b className="cq-reason">{reason.head}</b><small className="cq-fraction"><span className="cq-percent is-small">{info!.percent} %</span> · {reason.sub}</small></> : percent && info ? <><b className="cq-percent" style={{ color: FACE_COLOR[key] }}>{info.percent} %</b><small className="cq-fraction">{fulfilmentShort(info)}</small></> : null;
+  // v461 (Wunsch vom 08.12.: „Entfern die Prozent-Anzeige wieder“): keine Prozentzahl mehr – nur in Worten und „x von y erfüllt“ über alle Fragen
+  const text = reason ? <><b className="cq-reason">{reason.head}</b><small className="cq-fraction">{reason.sub}</small></> : percent && info ? <><b className="cq-count" style={{ color: FACE_COLOR[key] }}>{info.allYes ?? info.yes} von {info.allTotal ?? info.total}</b><small className="cq-fraction">{info.no ? `${info.no}× Nein` : info.unclear ? `${info.unclear}× unklar` : "erfüllt"}{info.no && info.unclear ? ` · ${info.unclear}× unklar` : ""}</small></> : null;
   return <span className={`cq-mood ${mood.cls} ${size === "lg" ? "is-lg" : ""} ${percent ? "has-percent" : ""} ${layout === "row" ? "is-row" : ""}`} title={`${mood.hint}${info ? ` ${fulfilmentHint(info)}.` : ""}`} aria-label={`${mood.label}${info ? `, ${fulfilmentHint(info)}` : ""}`} role="img">
     {face}{layout === "row" ? <span className="cq-mood-text">{text ?? <small className="cq-fraction">{mood.label}</small>}</span> : text}
   </span>;

@@ -1545,3 +1545,8 @@ html:not(.dark) .gq-plan-error{color:#b42318}
   .ka-bars button{grid-template-columns:minmax(0,1fr) 30px;gap:4px 10px}.ka-bar-label{white-space:normal}.ka-bar{grid-column:1 / -1;grid-row:2}
 }
 @media(prefers-reduced-motion:reduce){.ka-chip,.ka-box{transition:none}}
+
+/* v461: statt der Prozentzahl „x von y“ (alle Prüffragen) groß im Gespräch – gleiche Farben wie bisher die Prozentzahl */
+.cq-mood.has-percent .cq-count{font-size:14px;font-weight:700;line-height:1;letter-spacing:-.01em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.gq-stage .cq-mood.is-gruen .cq-count{color:var(--gq-green)!important}.gq-stage .cq-mood.is-gelb .cq-count{color:var(--gq-orange)!important}.gq-stage .cq-mood.is-rot .cq-count{color:var(--gq-red)!important}
+.gq-c-builtin{margin:10px 2px 0;font-size:12.5px;line-height:1.45;color:var(--gl-muted,#8a86a8)}

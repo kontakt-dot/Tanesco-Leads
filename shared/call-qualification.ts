@@ -98,6 +98,8 @@ export function answerQuestionsHeuristically(questions: QualificationQuestion[],
     let answer: QualificationAnswer = { answer: "unklar" };
     const frame = /6 monate|sechs monate|monaten/.test(label) ? timeframeFacts(transcript, timeframeLimit(question.label)) : null;
     if (isPhoneHandoverQuestion(question)) answer = phoneHandoverAnswer();
+    // v462: Stichwort-Regel fürs Nachhaken (ohne KI und in der Vorschau): dreimal oder öfter „wirklich/sicher/doch“ vom Mitarbeiter nach einem Nein = Nein, sonst Ja
+    else if (/nachgehakt|nachhak/.test(label)) { const pushes = (transcript.match(/(?:agent|mitarbeiter)\s*:[^\n]{0,160}?\b(?:wirklich|ganz sicher|doch nicht|nochmal überlegen|noch mal überlegen)\b/gi) ?? []).length; answer = pushes > 2 ? { answer: "nein", note: `Der Mitarbeiter hakt ${pushes}-mal nach` } : { answer: "ja", note: pushes ? `${pushes}-mal nachgehakt – in Ordnung` : "Kein wiederholtes Nachhaken" }; }
     else if (isAsbestosQuestion(question)) answer = asbestosAnswer();
     else if (isDecideSentenceQuestion(question)) answer = decideSentenceAnswer();
     else if (/hauskompass/.test(label)) answer = mentions(/hauskompass|haus-kompass|haus kompass/) || soundsLike(transcript, "HausKompass") ? { answer: "ja", note: "HausKompass (oder ein gleich klingender Name) wurde genannt" } : isCallback(transcript) ? { answer: "ja", note: "Rückruf – der Firmenname muss nicht noch einmal genannt werden" } : { answer: "nein", note: "HausKompass kommt im Gespräch nicht vor" };
@@ -131,14 +133,16 @@ export function summarizeAnswers(records: Array<Record<string, QualificationAnsw
 export type QuestionDecision = { decision: "freigegeben" | "pruefen" | "zurueckgewiesen"; reason: string } | null;
 /** Entscheidung allein nach den Kampagnenfragen. null = keine entscheidende Frage in der Kampagne (dann greift die allgemeine Bewertung). */
 /** Erfüllung: Wie viele der entscheidenden Prüffragen (K.-o./Pflicht) sind mit Ja beantwortet? Passt zur Ampel: grün = 100 %. Ohne entscheidende Fragen zählen alle Fragen. */
-export type Fulfilment = { yes: number; no: number; unclear: number; total: number; percent: number; /** Fragen mit „Nein“ (für den Hinweis am Smiley) */ failed?: string[]; /** Fragen, die unklar geblieben sind */ open?: string[] };
+export type Fulfilment = { yes: number; no: number; unclear: number; total: number; percent: number; /** Fragen mit „Nein“ (für den Hinweis am Smiley) */ failed?: string[]; /** Fragen, die unklar geblieben sind */ open?: string[]; /** v461: alle Fragen des Gesprächs (auch „Prüfen“ und „Nur Auswertung“) – davon mit Ja */ allYes?: number; allTotal?: number };
 export function questionFulfilment(questions: QualificationQuestion[], answers: Record<string, QualificationAnswer> | null | undefined): Fulfilment | null {
   if (!answers || !Object.keys(answers).length) return null;
   const decisive = decisiveQuestions(questions); const counted = decisive.length ? decisive : questions;
   if (!counted.length) return null;
   let yes = 0; let no = 0; let unclear = 0; const failed: string[] = []; const open: string[] = [];
   for (const question of counted) { const answer = answers[question.key]?.answer ?? "unklar"; if (answer === "ja") yes += 1; else if (answer === "nein") { no += 1; failed.push(question.label); } else { unclear += 1; open.push(question.label); } }
-  return { yes, no, unclear, total: counted.length, percent: Math.round((yes / counted.length) * 100), failed, open };
+  // v461 (Frage vom 08.12.: „Wieso steht 7/7, wenn es eigentlich mehr Fragen sind?“): gezeigt wird „x von y erfüllt“ über ALLE Fragen des Gesprächs
+  const allYes = questions.filter((question) => answers[question.key]?.answer === "ja").length;
+  return { yes, no, unclear, total: counted.length, percent: Math.round((yes / counted.length) * 100), failed, open, allYes, allTotal: questions.length };
 }
 /**
  * Die Prüffrage, wegen der die Nachprüfung ein Gespräch strenger entschieden hat – gelesen aus „Nachprüfung: …“ (Gründe von decideByQuestions).
@@ -211,6 +215,35 @@ export function requirePhoneWord(questions: QualificationQuestion[], answers: Re
     const current = out[question.key];
     if (!isPhoneHandoverQuestion(question) || current?.answer !== "ja") continue;
     out[question.key] = { answer: "unklar", note: `Das Wort „telefonisch“ steht nicht im Gesprächstext – bitte reinhören.${current.note ? ` Einschätzung der KI: ${current.note}` : ""}` };
+  }
+  return out;
+}
+/* ───────── v462: „Photovoltaik Angebotsvergleich“ in verzerrter Schreibweise (Bild vom 08.12.) ─────────
+ * Die KI hatte „Nein“ gesagt, obwohl der Mitarbeiter die Übergabe nannte – die Abschrift hatte „Photovoltaik“ und „drei Fachbetriebe“ verzerrt
+ * („3-fach-Fahrt“). Wunsch: „Auch wenn ein Agent etwas Ähnliches sagt wie ‚Fotovoltec‘ – er meint ja Photovoltaik.“
+ * Gegenprüfung (wie beim Wort „telefonisch“, nur umgekehrt): Sagt die KI Nein, in der Abschrift steht aber etwas, das wie „Photovoltaik“ klingt
+ * und nahe bei „Angebot“ / „Vergleich“ steht, ist die Frage unklar – das Gespräch geht zur Prüfung statt zurückgewiesen zu werden.
+ */
+const BRAND_QUESTION = /angebots\s?vergleich/i;
+/** „Photovoltaik“, „Fotovoltaik“, „Foto Voltaik“, „Fotovoltec“, „Photovoltec“, „PV“ … */
+const PV_SOUND = /\b(?:(?:ph|f)o(?:t|d)o[\s-]?vol(?:t|d)\w*|pv)\b/i;
+export const isBrandQuestion = (question: Pick<QualificationQuestion, "label">) => BRAND_QUESTION.test(question.label);
+/** Steht in der Abschrift etwas wie „Photovoltaik … Angebot(s) … Vergleich“ (verzerrt erlaubt, höchstens 60 Zeichen auseinander)? */
+export function soundsLikeBrand(transcript: string): string | null {
+  const text = String(transcript ?? ""); const scan = new RegExp(PV_SOUND.source, "gi"); let match: RegExpExecArray | null;
+  while ((match = scan.exec(text))) {
+    const near = text.slice(match.index, match.index + match[0].length + 60);
+    if (/angebot|vergleich/i.test(near.slice(match[0].length))) return near.replace(/\s+/g, " ").trim().slice(0, 80);
+  }
+  return null;
+}
+export function applyBrandRule(questions: QualificationQuestion[], answers: Record<string, QualificationAnswer>, transcript: string): Record<string, QualificationAnswer> {
+  const heard = soundsLikeBrand(transcript); if (!heard) return answers;
+  const out = { ...answers };
+  for (const question of questions) {
+    const current = out[question.key];
+    if (!isBrandQuestion(question) || current?.answer !== "nein" || /^Entfällt/i.test(current.note ?? "")) continue;
+    out[question.key] = { answer: "unklar", note: `Im Gesprächstext steht „${heard}“ – das klingt nach „Photovoltaik Angebotsvergleich“ (die Abschrift verzerrt Namen oft). Bitte reinhören.${current.note ? ` Einschätzung der KI: ${current.note.slice(0, 200)}` : ""}` };
   }
   return out;
 }
@@ -371,12 +404,13 @@ export type AmpelText = { /** fett, in der Farbe der Ampel: woran es liegt */ he
  */
 export function ampelText(call: { mood: string; fulfilment?: Fulfilment | null; decidedBy?: string | null; nextStep?: string | null }): AmpelText | null {
   const info = call.fulfilment; if (!info) return null;
-  const count = `${info.yes} von ${info.total} erfüllt`; const failed = info.failed ?? []; const open = info.open ?? [];
+  const allYes = info.allYes ?? info.yes; const allTotal = info.allTotal ?? info.total; // v461: alle Fragen des Gesprächs
+  const count = `${allYes} von ${allTotal} erfüllt`; const failed = info.failed ?? []; const open = info.open ?? [];
   const more = (rest: number) => (rest > 0 ? `und ${rest} ${rest === 1 ? "weiterer Punkt" : "weitere Punkte"}` : count);
   const manual = call.decidedBy === "manuell"; const step = String(call.nextStep ?? "");
   const fromStep = (pattern: RegExp) => pattern.exec(step)?.[1] ?? null;
   if (call.mood === "gruen") {
-    if (!info.no && !info.unclear) return { head: "Alles erfüllt", sub: count };
+    if (!info.no && !info.unclear) return { head: allYes >= allTotal ? "Alles erfüllt" : "Freigegeben", sub: count }; // v461: „Alles erfüllt“ nur, wenn wirklich alle Fragen Ja sind
     return { head: manual ? "Von Hand freigegeben" : "Freigegeben", sub: failed.length ? questionIssue(failed[0], "nein") : open.length ? questionIssue(open[0], "unklar") : count };
   }
   if (call.mood === "rot") {

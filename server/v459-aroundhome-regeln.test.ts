@@ -168,7 +168,7 @@ describe("v459: Gegenprüfungen nach der KI", () => {
 describe("v459: Stichwort-Regeln (ohne KI)", () => {
   it("gutes Gespräch: alles erfüllt", () => {
     const answers = answerQuestionsHeuristically(q, good);
-    expect(Object.fromEntries(q.map((question) => [question.key, answers[question.key]?.answer]))).toEqual({ hauskompass_genannt: "ja", eigentuemer: "ja", kein_asbest: "ja", umsetzung_6_monate: "ja", satz_bei_unsicherheit: "ja", waermepumpe_gefragt: "ja", photovoltaik_gefragt: "ja", vor_ort_termin: "ja", anruf_aroundhome: "ja", herzensfrage: "ja", nachhaken: "unklar" });
+    expect(Object.fromEntries(q.map((question) => [question.key, answers[question.key]?.answer]))).toEqual({ hauskompass_genannt: "ja", eigentuemer: "ja", kein_asbest: "ja", umsetzung_6_monate: "ja", satz_bei_unsicherheit: "ja", waermepumpe_gefragt: "ja", photovoltaik_gefragt: "ja", vor_ort_termin: "ja", anruf_aroundhome: "ja", herzensfrage: "ja", nachhaken: "ja" }); // seit v462: ohne wiederholtes Nachhaken Ja (Stichwort-Regel)
     expect(answers.umsetzung_6_monate.note).toBe("Kunde nennt „In zwei Monaten“ – das liegt innerhalb der Frist (ein genauer Termin ist nicht nötig)");
     expect(answers.anruf_aroundhome.note).toBe("Angekündigt: Aroundhome meldet sich telefonisch");
   });
@@ -268,7 +268,7 @@ describe("v459: Gesprächsliste – in Worten, woran es liegt", () => {
   it("die Liste zeigt Begründung und Prozentzahl – in den Farben der Ergebnis-Schilder", () => {
     const mood = read("../client/src/components/CallMood.tsx");
     expect(mood).toContain('const reason = layout === "row" && percent && info ? ampelText({ mood: key, fulfilment: info, decidedBy: call.decidedBy, nextStep: call.nextStep }) : null;');
-    expect(mood).toContain('<b className="cq-reason">{reason.head}</b><small className="cq-fraction"><span className="cq-percent is-small">{info!.percent} %</span> · {reason.sub}</small>');
+    expect(mood).toContain('<b className="cq-reason">{reason.head}</b><small className="cq-fraction">{reason.sub}</small>'); // seit v461 ohne Prozentzahl
     const css = read("../client/src/gespraeche.css");
     expect(css).toContain(".gq-table .cq-mood.is-gruen .cq-reason{color:var(--gp-green)!important}.gq-table .cq-mood.is-gelb .cq-reason{color:var(--gp-orange)!important}.gq-table .cq-mood.is-rot .cq-reason{color:var(--gp-red)!important}");
     expect(css).toContain(".gq-table{--gq-cols:22px 208px 92px minmax(0,1fr) 208px 188px 22px;");
@@ -300,9 +300,34 @@ describe("v459: Hilfe", () => {
     expect(helpAnswer("Welche Punkte prüft die Kampagne Aroundhome?")).toContain("kein Asbest-Dach (K.-o., nur bei Photovoltaik)");
     expect(helpAnswer("Welche Punkte prüft die Kampagne Aroundhome?")).toContain("das Wort „telefonisch“ ist Pflicht");
     expect(helpAnswer("Wieso sind manche Gespräche rot und manche orange?")).toContain("Orange = mindestens eine Antwort ist unklar");
-    expect(helpAnswer("Wieso sind manche Gespräche rot und manche orange?")).toContain("Darunter steht klein die Prozentzahl und „6 von 7 erfüllt“");
+    expect(helpAnswer("Wieso sind manche Gespräche rot und manche orange?")).toContain("Darunter steht „10 von 12 erfüllt“");
     expect(helpAnswer("Die KI sagt Nein obwohl der Kunde in 6 Wochen umsetzen will")).toContain("6 Monate sind ein halbes Jahr, rund 26 Wochen.");
     expect(helpAnswer("Aroundhome hat die Projekt-ID nicht angenommen, was tun?")).toContain("zuerst ohne ihn prüfen");
     expect(helpAnswer("Wo finde ich die Projekt-ID im Partnerbereich?")).toContain("nicht die Publisher-ID");
+  });
+});
+
+/** v461 – Frage vom 08.12.: „Wieso steht bei Aroundhome 7/7, wenn es eigentlich mehr Fragen sind?“ und „Entfern die Prozent-Anzeige wieder“. */
+describe("v461 – „x von y erfüllt“ zählt alle Fragen, keine Prozentzahl", () => {
+  it("alle Fragen des Gesprächs zählen – die Farbe kommt weiter nur von den entscheidenden", () => {
+    const q = withDataOriginCheck(AROUNDHOME_PRESET.questions); const yes = Object.fromEntries(q.map((item) => [item.key, { answer: "ja" as const }]));
+    const all = questionFulfilment(q, yes)!; expect(all).toMatchObject({ allYes: 12, allTotal: 12, yes: 8, total: 8 });
+    expect(ampelText({ mood: "gruen", fulfilment: all })).toEqual({ head: "Alles erfüllt", sub: "12 von 12 erfüllt" });
+    const info = questionFulfilment(q, { ...yes, herzensfrage: { answer: "nein" } })!; // Info-Frage mit Nein: bleibt grün, aber nicht „Alles erfüllt“
+    expect(decideByQuestions(q, { ...yes, herzensfrage: { answer: "nein" } })?.decision).toBe("freigegeben");
+    expect(ampelText({ mood: "gruen", fulfilment: info })).toEqual({ head: "Freigegeben", sub: "11 von 12 erfüllt" });
+    const red = questionFulfilment(q, { ...yes, eigentuemer: { answer: "nein" } })!;
+    expect(ampelText({ mood: "rot", fulfilment: red })).toEqual({ head: "Eigentümer: Nein", sub: "11 von 12 erfüllt" });
+  });
+  it("die Liste zeigt keine Prozentzahl mehr", () => {
+    const mood = read("../client/src/components/CallMood.tsx");
+    expect(mood).not.toContain('<span className="cq-percent is-small">'); expect(mood).not.toContain('<b className="cq-percent"');
+  });
+});
+describe("v461 – Prüffragen und Kriterien: warum links eine mehr steht", () => {
+  it("unter den Kriterien steht der Satz zur eingebauten K.-o.-Frage", () => {
+    const view = read("../client/src/components/CallQaWorkspace.tsx");
+    expect(view).toContain('<p className="gq-c-builtin">Bei den Prüffragen steht eine mehr: „{DATA_ORIGIN_QUESTION.label}“ ist eingebaut und gilt in jeder Kampagne als K.-o.');
+    expect(AROUNDHOME_PRESET.questions).toHaveLength(AROUNDHOME_PRESET.criteria.length); // sonst dieselben Punkte (gleich viele)
   });
 });

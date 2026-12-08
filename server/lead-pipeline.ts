@@ -21,7 +21,7 @@ import { decryptIntegrationSecret } from "./integration-secrets";
 import { dispatchLeadExport, type ExportableLead, type IntegrationExportConfig } from "./lead-integration-export";
 import { evaluateOrderEligibility, orderBlocks } from "./order-eligibility";
 import { conditionsMatch, selectNextChain, type FieldCondition } from "./routing";
-import { conversationKeysOf, extractPartnerReference, handOverToBuyerEndpoints, notifySupplierReturn } from "./outbound-endpoints";
+import { buyerEndpointGap, conversationKeysOf, extractPartnerReference, handOverToBuyerEndpoints, notifySupplierReturn } from "./outbound-endpoints";
 import { suppliers } from "../drizzle/schema";
 import { logActivity } from "./activity";
 import { NOT_POSSIBLE_PREFIX, combineRefusals, isDataRejection, refusalStatus } from "../shared/api-errors";
@@ -476,6 +476,9 @@ async function deliverLeadCore(db: Db, input: DeliverLeadInput): Promise<Deliver
       else if (buyerUserId && memberBlocks.has(buyerUserId)) skip = memberBlocks.get(buyerUserId) ?? "Käufer nicht verfügbar";
       else if (campaignDeliverySkip(campaignRules, buyerUserId)) skip = campaignDeliverySkip(campaignRules, buyerUserId);
       else skip = stopSkipReason(stop, currentLead, { now, suppliersDelivered, conflictBuyerIds, stopDeliveries: stopTotal.get(stop.id) ?? 0 });
+      // v460: Der Käufer hat eine Schnittstelle, für diesen Lead ist aber keine eingeschaltet oder keine passt (Sparte ohne Endpoint, Endpoint aus, Filter).
+      // Bis v459 galt der Lead dann als „angeboten“ („Ausgeliefert“), ohne dass der Käufer ihn je bekam – jetzt wird die Station mit dem Grund übersprungen.
+      if (!skip && buyerUserId) skip = await buyerEndpointGap(db, { tenantId, buyerUserId, lead: currentLead, buyerName: stop.buyerName, extraValues: { order_number: target.order?.orderNumber ?? "", unit_price: stop.unitPrice } });
       if (skip) {
         await db.insert(leadDeliveries).values({ tenantId, leadId: lead.id, chainId: target.chain.id, stopId: stop.id, orderId: rowOrderId, buyerName: stop.buyerName, unitPrice: stop.unitPrice, result: "übersprungen", skipReason: skip.slice(0, 160), occurredAt: now });
         attempts.push({ chainId: target.chain.id, chainName: target.chain.name, stopId: stop.id, buyerName: stop.buyerName, orderId: rowOrderId, outcome: "übersprungen", responseStatus: undefined, reason: skip });

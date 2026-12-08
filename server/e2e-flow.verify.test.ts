@@ -10016,4 +10016,159 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       for (const name of [campaign, older]) await owner.leadops.deleteCallCampaign({ name }).catch(() => undefined);
     }
   }, 240000);
+  it("v460. Antwort von Hand – der Lead folgt der Entscheidung (Prüfung vor dem Live-Start: „das muss sitzen“): grün → der Lead geht an die Bestellung, Aroundhome nimmt an; ohne Lead entsteht er; strenger → angehalten, ein ausgelieferter bleibt; Einarbeitung und Entscheidungen von Hand bleiben, wie sie sind (Namen und Nummern erfunden)", async () => {
+    const { processCall } = await import("./call-qa");
+    const { AROUNDHOME, AROUNDHOME_TEMPLATE, aroundhomeTemplateWith } = await import("../shared/aroundhome");
+    const { callRecords: callsTable } = await import("../drizzle/schema");
+    const tenantId = S.tenantId; const stamp = Date.now().toString(36).slice(-6).toLowerCase(); const campaign = `V460 Beispiel-Kampagne ${stamp}`; const company = `V460 Beispielkäufer ${stamp}`;
+    const stub = globalThis as { __answers?: Record<string, string> }; const keyBefore = process.env.ANTHROPIC_API_KEY;
+    const settings = await owner.leadops.getCallQaSettings(); const save = (changes: Record<string, unknown>) => owner.leadops.saveCallQaSettings({ ...settings, instructions: settings.instructions ?? "", ...changes } as never);
+    // Käufer mit der Schnittstelle von Aroundhome (erfundene Projekt-ID der Test-Gegenstelle), eine Bestellung für Photovoltaik – die Kampagne liefert nur an ihn
+    const created = await owner.leadops.createMember({ firstName: "Ari", lastName: "Beispiel", company, email: `v460-test-${stamp}@beispiel.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
+    const endpoint = await owner.leadops.saveDeliveryEndpoint({ membershipId: created.membershipId, categoryId: S.pv.id, enabled: true, method: "POST", url: AROUNDHOME.inquiriesUrl, sourceFilterMode: "alle", sourceSupplierIds: [], fieldFilters: [], headers: [], authEnabled: false, auth: null, bodyTemplate: aroundhomeTemplateWith(AROUNDHOME_TEMPLATE, { partner_id: "98765", product_id: "30" }), omitAutoFields: true, rotate: false, valueMappings: [] });
+    const order = await owner.leadops.createOrder({ name: `V460 ${stamp}`, buyerName: company, categoryId: S.pv.id, quantity: 50, unitPrice: 30, status: "aktiv" });
+    await owner.leadops.saveOrderWorkspace({ orderId: order.orderId, name: `V460 ${stamp}`, buyerName: company, buyerUserId: created.userId, categoryId: S.pv.id, categoryIds: [S.pv.id], quantity: 50, unitPrice: 30, supplierId: null, supplierMode: "alle", supplierIds: [], deliveryInterval: "sofort", compensateClaims: true, priority: 1, realtimeDelivery: true, startsAt: null, endsAt: null, ongoing: true, deliveryDays: ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"], deliveryArea: "landesweit", pauses: [], advancedFilters: { minAgeDays: null, maxLeadPrice: null, postcodes: null } });
+    await owner.leadops.applyPresetToCampaign({ preset: "aroundhome-pv-wp", campaign });
+    await owner.leadops.setCallQaCampaignBuyer({ campaign, buyerUserId: created.userId });
+    const good = "Mitarbeiter: Guten Tag, hier ist HausKompass. Besteht noch Interesse an einer Photovoltaikanlage? Kunde: Ja. Ich bin Eigentümer, das Dach hat Ziegel. Mitarbeiter: Wann möchten Sie umsetzen? Kunde: In zwei Monaten. Mitarbeiter: Haben Sie auch Interesse an einer Wärmepumpe? Kunde: Nein. Mitarbeiter: Passt ein Termin vor Ort? Kunde: Ja, gerne. Mitarbeiter: Wir tragen Ihre Anfrage im System ein und Aroundhome wird sich telefonisch bei Ihnen melden. Kunde: Passt.";
+    const row = async (id: number) => (await db.select().from(callsTable).where(eq(callsTable.id, id)))[0];
+    const tail = String(Date.now()).slice(-5); let seq = 0;
+    const phoneFor = (index: number) => `+49 30 56${tail}${String(index).padStart(2, "0")}`;
+    const insertCall = async (transcript: string, extra: Record<string, unknown> = {}) => { seq += 1; return Number((await db.insert(callsTable).values({ tenantId, provider: "ondialer", externalCallId: `v460-${stamp}-${seq}`, campaign, phone: phoneFor(50 + seq), startedAt: new Date(), durationSeconds: 200, consent: true, status: "transkribiert", transcript, recordingUrl: `https://player.e2e.example/v460/${seq}.mp3`, ...extra } as never))[0].insertId); };
+    let leadSeq = 0;
+    const newLead = async () => { leadSeq += 1; const publicId = `AJ${stamp}${leadSeq}`.toUpperCase().slice(0, 16); await db.insert(leads).values({ tenantId, publicId, categoryId: S.pv.id, kind: "verkauf", firstName: "Erika", lastName: "Beispiel", email: `v460-kunde-${leadSeq}-${stamp}@beispiel.example`, phone: phoneFor(leadSeq), postcode: "10115", city: "Berlin", country: "DE", status: "neu", cost: "0.00", metadata: { anrede: "Frau", street: "Beispielweg 4", dachart: "Satteldach", dachmaterial: "Befestigte Dachziegel", umsetzung: "1-3 Monate", hausart: "Freistehendes Einfamilienhaus" } }); return (await db.select().from(leads).where(eq(leads.publicId, publicId)))[0]; };
+    const leadStatus = async (id: number) => (await db.select().from(leads).where(eq(leads.id, id)))[0].status;
+    const notes = async (id: number) => (await db.select().from(leadStatusEvents).where(eq(leadStatusEvents.leadId, id))).map((event) => event.note ?? "");
+    const sentSince = (from: number) => outbound.slice(from).filter((call) => call.url === AROUNDHOME.inquiriesUrl);
+    const evaluated = async (answers: Record<string, string>, extra: Record<string, unknown> = {}) => { stub.__answers = answers; const id = await insertCall(good, extra); const result = await processCall(db, id); stub.__answers = {}; return { id, decision: result.decision }; };
+    process.env.ANTHROPIC_API_KEY = "test-key"; stub.__answers = {}; // die KI sagt zu allem Ja, wenn nichts anderes vorgegeben ist
+    try {
+      // 1) Die KI weist zurück (K.-o. „Eigentümer“ = Nein), der Lead wird „Fehlerhaft“. Ein Mensch stellt die Antwort auf Ja → das Gespräch wird grün –
+      //    und jetzt geht auch der Lead mit: „Freigegeben“, gleich an die Bestellung, Aroundhome nimmt an („Sofort ausliefern“ ist an)
+      await save({ trainingMode: false, trainingCampaigns: null, autoDeliver: true });
+      const leadA = await newLead();
+      const callA = await evaluated({ eigentuemer: "nein" }, { leadId: leadA.id, phone: leadA.phone });
+      expect(callA.decision).toBe("zurueckgewiesen"); expect(await leadStatus(leadA.id)).toBe("fehlerhaft");
+      const before = outbound.length;
+      const fixed = await owner.leadops.setCallQualificationAnswer({ callId: callA.id, key: "eigentuemer", answer: "ja" });
+      expect(fixed).toMatchObject({ decision: "freigegeben", training: false, lead: "ausgeliefert" });
+      expect(await row(callA.id)).toMatchObject({ decision: "freigegeben", decidedBy: "automatisch" });
+      expect(await leadStatus(leadA.id)).toBe("zugewiesen"); expect(sentSince(before)).toHaveLength(1);
+      expect((sentSince(before)[0].body as { inquiry: { partner_id: number; contact: { email: string } } }).inquiry).toMatchObject({ partner_id: 98765, contact: { email: leadA.email } });
+      expect((await db.select().from(leadDeliveries).where(eq(leadDeliveries.leadId, leadA.id))).some((item) => item.orderId === order.orderId && item.result === "angenommen")).toBe(true);
+      expect((await notes(leadA.id)).some((note) => note.includes("Prüffrage von Hand geändert: Alle") && note.includes("freigegeben"))).toBe(true);
+      // dieselbe Antwort noch einmal: Die Entscheidung ändert sich nicht – es geht nichts ein zweites Mal raus
+      expect((await owner.leadops.setCallQualificationAnswer({ callId: callA.id, key: "eigentuemer", answer: "ja" })).lead).toBeNull(); expect(sentSince(before)).toHaveLength(1);
+      // wieder Nein: Das Gespräch wird zurückgewiesen – der Lead ist schon beim Käufer und bleibt, im Lead-Log steht es
+      const late = await owner.leadops.setCallQualificationAnswer({ callId: callA.id, key: "eigentuemer", answer: "nein" });
+      expect(late).toMatchObject({ decision: "zurueckgewiesen", lead: "schon_ausgeliefert" }); expect(await leadStatus(leadA.id)).toBe("zugewiesen");
+      expect((await notes(leadA.id)).some((note) => note.includes("Prüffrage von Hand geändert: K.-o.") && note.includes("der Lead war schon ausgeliefert und bleibt unverändert"))).toBe(true);
+      // 2) „Nur empfangen“: Die KI gibt frei, der Lead wartet „Freigegeben“. Unklar → Zur Prüfung, Lead „Hängend“; Nein → zurückgewiesen, Lead „Fehlerhaft“; Ja → wieder „Freigegeben“ – gesendet wird nichts
+      await save({ trainingMode: false, autoDeliver: false });
+      const leadB = await newLead(); const beforeB = outbound.length;
+      const callB = await evaluated({}, { leadId: leadB.id, phone: leadB.phone });
+      expect(callB.decision).toBe("freigegeben"); expect(await leadStatus(leadB.id)).toBe("genehmigt");
+      expect(await owner.leadops.setCallQualificationAnswer({ callId: callB.id, key: "vor_ort_termin", answer: "unklar" })).toMatchObject({ decision: "pruefen", lead: "angehalten" }); expect(await leadStatus(leadB.id)).toBe("hängend");
+      expect(await owner.leadops.setCallQualificationAnswer({ callId: callB.id, key: "vor_ort_termin", answer: "nein" })).toMatchObject({ decision: "zurueckgewiesen", lead: "angehalten" }); expect(await leadStatus(leadB.id)).toBe("fehlerhaft");
+      expect((await notes(leadB.id)).some((note) => note.includes("Prüffrage von Hand geändert: Pflichtfrage") && note.includes("→ zurückgewiesen – Lead jetzt „Fehlerhaft“"))).toBe(true);
+      expect(await owner.leadops.setCallQualificationAnswer({ callId: callB.id, key: "vor_ort_termin", answer: "ja" })).toMatchObject({ decision: "freigegeben", lead: "freigegeben" }); expect(await leadStatus(leadB.id)).toBe("genehmigt");
+      expect(sentSince(beforeB)).toHaveLength(0);
+      // 3) Ein Gespräch „Zur Prüfung“ ohne Lead und ohne Kontakt vom Dialer: Mit der Antwort entsteht der Lead (wie bei „Freigeben“)
+      const callC = await evaluated({ vor_ort_termin: "unklar" });
+      expect(callC.decision).toBe("pruefen"); expect((await row(callC.id)).leadId).toBeNull();
+      expect(await owner.leadops.setCallQualificationAnswer({ callId: callC.id, key: "vor_ort_termin", answer: "ja" })).toMatchObject({ decision: "freigegeben", lead: "freigegeben" });
+      const leadC = (await row(callC.id)).leadId; expect(leadC).toBeTruthy(); expect(await leadStatus(leadC!)).toBe("genehmigt");
+      // 4) Einarbeitung: Eine Antwort ändert nur den Vorschlag der KI – entschieden wird mit dem Knopf, am Lead ändert sich nichts und es geht nichts raus
+      await save({ trainingMode: true, trainingCampaigns: null, autoDeliver: true });
+      const leadE = await newLead(); const beforeE = outbound.length;
+      const callE = await evaluated({ eigentuemer: "nein" }, { leadId: leadE.id, phone: leadE.phone });
+      expect(callE.decision).toBe("pruefen"); const waiting = await leadStatus(leadE.id);
+      expect(await owner.leadops.setCallQualificationAnswer({ callId: callE.id, key: "eigentuemer", answer: "ja" })).toMatchObject({ training: true, decision: "pruefen", aiDecision: "freigegeben", lead: null });
+      expect(await leadStatus(leadE.id)).toBe(waiting); expect(sentSince(beforeE)).toHaveLength(0);
+      // 5) Von Hand entschieden: Eine Antwort ändert die Entscheidung nicht mehr – auch der Lead bleibt
+      await save({ trainingMode: false, autoDeliver: true });
+      const leadF = await newLead(); const beforeF = outbound.length;
+      const callF = await evaluated({ eigentuemer: "nein" }, { leadId: leadF.id, phone: leadF.phone });
+      await owner.leadops.reviewCall({ callId: callF.id, decision: "zurueckgewiesen" });
+      expect(await owner.leadops.setCallQualificationAnswer({ callId: callF.id, key: "eigentuemer", answer: "ja" })).toMatchObject({ decision: "zurueckgewiesen", lead: null });
+      expect(await leadStatus(leadF.id)).toBe("fehlerhaft"); expect(sentSince(beforeF)).toHaveLength(0);
+    } finally {
+      stub.__answers = undefined; if (keyBefore === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = keyBefore;
+      await owner.leadops.saveCallQaSettings({ ...settings, instructions: settings.instructions ?? "" } as never).catch(() => undefined);
+      await owner.leadops.deleteDeliveryEndpoint({ membershipId: created.membershipId, id: endpoint.id }).catch(() => undefined);
+      await owner.leadops.deleteCallCampaign({ name: campaign }).catch(() => undefined);
+    }
+  }, 240000);
+  it("v460b. Käufer mit Schnittstelle, aber ohne passenden Endpoint: Der Lead gilt nicht mehr als ausgeliefert – Sparte ohne Endpoint, Endpoint ausgeschaltet, Filter passt nicht; mit Endpoint geht er raus; ein Käufer ohne Schnittstelle bekommt ihn wie bisher im Portal (Namen und Nummern erfunden)", async () => {
+    const { AROUNDHOME, AROUNDHOME_TEMPLATE, aroundhomeTemplateWith } = await import("../shared/aroundhome");
+    const { endpointGapReason } = await import("./outbound-templates");
+    const tenantId = S.tenantId; const stamp = Date.now().toString(36).slice(-6).toLowerCase(); const company = `V460 Schnittstellen-Käufer ${stamp}`; const portalCompany = `V460 Portal-Käufer ${stamp}`;
+    const days = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
+    const makeOrder = async (name: string, buyerName: string, buyerUserId: number, categoryIds: number[]) => {
+      const order = await owner.leadops.createOrder({ name, buyerName, categoryId: categoryIds[0], quantity: 50, unitPrice: 30, status: "aktiv" });
+      await owner.leadops.saveOrderWorkspace({ orderId: order.orderId, name, buyerName, buyerUserId, categoryId: categoryIds[0], categoryIds, quantity: 50, unitPrice: 30, supplierId: null, supplierMode: "alle", supplierIds: [], deliveryInterval: "sofort", compensateClaims: true, priority: 1, realtimeDelivery: true, startsAt: null, endsAt: null, ongoing: true, deliveryDays: days, deliveryArea: "landesweit", pauses: [], advancedFilters: { minAgeDays: null, maxLeadPrice: null, postcodes: null } });
+      return order.orderId;
+    };
+    // Käufer mit Schnittstelle: Endpoint nur für Photovoltaik – die Bestellung umfasst aber auch Wärmepumpe
+    const created = await owner.leadops.createMember({ firstName: "Ari", lastName: "Beispiel", company, email: `v460b-test-${stamp}@beispiel.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
+    const base = { membershipId: created.membershipId, method: "POST" as const, url: AROUNDHOME.inquiriesUrl, sourceFilterMode: "alle" as const, sourceSupplierIds: [], headers: [], authEnabled: false, auth: null, omitAutoFields: true, rotate: false, valueMappings: [] };
+    const pvEndpoint = await owner.leadops.saveDeliveryEndpoint({ ...base, categoryId: S.pv.id, enabled: true, fieldFilters: [], bodyTemplate: aroundhomeTemplateWith(AROUNDHOME_TEMPLATE, { partner_id: "98765", product_id: "30" }) });
+    const orderId = await makeOrder(`V460b ${stamp}`, company, created.userId, [S.pv.id, S.wp.id]);
+    const tail = String(Date.now()).slice(-5); let leadSeq = 0;
+    const newLead = async (categoryId: number) => { leadSeq += 1; const publicId = `AK${stamp}${leadSeq}`.toUpperCase().slice(0, 16); await db.insert(leads).values({ tenantId, publicId, categoryId, kind: "verkauf", firstName: "Erika", lastName: "Beispiel", email: `v460b-kunde-${leadSeq}-${stamp}@beispiel.example`, phone: `+49 30 57${tail}${String(leadSeq).padStart(2, "0")}`, postcode: "10115", city: "Berlin", country: "DE", status: "genehmigt", cost: "0.00", metadata: { anrede: "Frau", street: "Beispielweg 4", dachart: "Satteldach", heizungsart: "Gas" } }); return (await db.select().from(leads).where(eq(leads.publicId, publicId)))[0]; };
+    const leadStatus = async (id: number) => (await db.select().from(leads).where(eq(leads.id, id)))[0].status;
+    const deliveriesOf = async (id: number) => (await db.select().from(leadDeliveries).where(eq(leadDeliveries.leadId, id))).map((row) => ({ result: row.result, reason: row.skipReason ?? "", orderId: row.orderId }));
+    const notes = async (id: number) => (await db.select().from(leadStatusEvents).where(eq(leadStatusEvents.leadId, id))).map((event) => event.note ?? "");
+    const sentSince = (from: number) => outbound.slice(from).filter((call) => call.url === AROUNDHOME.inquiriesUrl);
+    const wpName = (await owner.leadops.listCategories()).find((category) => category.id === S.wp.id)!.name;
+    let wpEndpointId: number | null = null;
+    try {
+      // 1) Wärmepumpe: Für diese Sparte gibt es keinen Endpoint. Bis v459 galt der Lead als „angeboten“ („Ausgeliefert“) – ohne dass der Käufer ihn je bekam
+      const wpLead = await newLead(S.wp.id); const before = outbound.length;
+      expect(await owner.leadops.assignLeadsToOrder({ publicIds: [wpLead.publicId], orderId })).toEqual({ updated: 1, delivered: 0, open: 1 });
+      expect(await leadStatus(wpLead.id)).toBe("genehmigt"); expect(sentSince(before)).toHaveLength(0);
+      expect((await deliveriesOf(wpLead.id)).filter((row) => row.result === "angeboten" || row.result === "angenommen")).toEqual([]);
+      expect((await deliveriesOf(wpLead.id)).some((row) => row.result === "übersprungen" && row.reason.includes(`Für „${wpName}“ ist bei ${company} keine Schnittstelle eingerichtet`.slice(0, 120)))).toBe(true);
+      expect((await notes(wpLead.id)).some((note) => note.startsWith("Auslieferung ohne Abnehmer:") && note.includes("keine Schnittstelle eingerichtet – nicht gesendet"))).toBe(true);
+      // steht unter „API-Fehler“
+      const overview = await owner.leadops.apiErrorOverview({});
+      expect(JSON.stringify(overview)).toContain(wpLead.publicId);
+      // 2) Endpoint für Wärmepumpe angelegt, aber ausgeschaltet → weiter nicht gesendet, der Grund sagt es
+      const wpTemplate = aroundhomeTemplateWith(AROUNDHOME_TEMPLATE, { partner_id: "98765", product_id: "586" });
+      const wpEndpoint = await owner.leadops.saveDeliveryEndpoint({ ...base, categoryId: S.wp.id, enabled: false, fieldFilters: [], bodyTemplate: wpTemplate }); wpEndpointId = wpEndpoint.id;
+      expect(await owner.leadops.assignLeadsToOrder({ publicIds: [wpLead.publicId], orderId })).toEqual({ updated: 1, delivered: 0, open: 1 });
+      expect((await deliveriesOf(wpLead.id)).some((row) => row.result === "übersprungen" && row.reason.includes("ist ausgeschaltet"))).toBe(true); expect(sentSince(before)).toHaveLength(0);
+      // 3) eingeschaltet, aber mit einem Filter, der zu diesem Lead nicht passt → nicht gesendet
+      await owner.leadops.saveDeliveryEndpoint({ ...base, id: wpEndpoint.id, categoryId: S.wp.id, enabled: true, fieldFilters: [{ field: "postcode", op: "gleich", value: "99999" }], bodyTemplate: wpTemplate });
+      expect(await owner.leadops.assignLeadsToOrder({ publicIds: [wpLead.publicId], orderId })).toEqual({ updated: 1, delivered: 0, open: 1 });
+      expect((await deliveriesOf(wpLead.id)).some((row) => row.result === "übersprungen" && row.reason.includes("passt zu diesem Lead (Filter der Schnittstelle)"))).toBe(true); expect(sentSince(before)).toHaveLength(0);
+      // 4) eingeschaltet ohne Filter → jetzt geht derselbe Lead raus (Produkt Heizung = 586), die Test-Gegenstelle nimmt an
+      await owner.leadops.saveDeliveryEndpoint({ ...base, id: wpEndpoint.id, categoryId: S.wp.id, enabled: true, fieldFilters: [], bodyTemplate: wpTemplate });
+      expect(await owner.leadops.assignLeadsToOrder({ publicIds: [wpLead.publicId], orderId })).toEqual({ updated: 1, delivered: 1, open: 0 });
+      expect(await leadStatus(wpLead.id)).toBe("zugewiesen"); expect(sentSince(before)).toHaveLength(1);
+      expect((sentSince(before)[0].body as { inquiry: { partner_id: number; product: { id: number } } }).inquiry).toMatchObject({ partner_id: 98765, product: { id: 586 } });
+      // 5) Photovoltaik lief und läuft über ihren Endpoint
+      const pvLead = await newLead(S.pv.id); const beforePv = outbound.length;
+      expect(await owner.leadops.assignLeadsToOrder({ publicIds: [pvLead.publicId], orderId })).toEqual({ updated: 1, delivered: 1, open: 0 });
+      expect(await leadStatus(pvLead.id)).toBe("zugewiesen"); expect(sentSince(beforePv)).toHaveLength(1);
+      // 6) Ein Käufer ganz ohne Schnittstelle bekommt den Lead wie bisher im Portal („angeboten“)
+      const portal = await owner.leadops.createMember({ firstName: "Pia", lastName: "Beispiel", company: portalCompany, email: `v460b-portal-${stamp}@beispiel.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
+      const portalOrderId = await makeOrder(`V460b Portal ${stamp}`, portalCompany, portal.userId, [S.wp.id]);
+      const portalLead = await newLead(S.wp.id); const beforePortal = outbound.length;
+      expect(await owner.leadops.assignLeadsToOrder({ publicIds: [portalLead.publicId], orderId: portalOrderId })).toEqual({ updated: 1, delivered: 1, open: 0 });
+      expect(await leadStatus(portalLead.id)).toBe("zugewiesen"); expect(sentSince(beforePortal)).toHaveLength(0);
+      expect((await deliveriesOf(portalLead.id)).some((row) => row.result === "angeboten" && row.orderId === portalOrderId)).toBe(true);
+      // die Regel selbst (ohne Datenbank): kein Endpoint = Portal; passender Endpoint = in Ordnung
+      const like = { id: 1, enabled: true, url: "https://beispiel.example/api", sourceFilterMode: "alle" as const, sourceSupplierIds: [], fieldFilters: [], rotate: false, sentCount: 0, position: 0, bodyTemplate: null, omitAutoFields: false, valueMappings: [], categoryId: 7 };
+      const names = { buyer: "Beispielkäufer", category: "Wärmepumpe" };
+      expect(endpointGapReason([], { categoryId: 7, supplierId: null }, {}, names)).toBeNull();
+      expect(endpointGapReason([like], { categoryId: 7, supplierId: null }, {}, names)).toBeNull();
+      expect(endpointGapReason([like], { categoryId: 8, supplierId: null }, {}, names)).toBe("Für „Wärmepumpe“ ist bei Beispielkäufer keine Schnittstelle eingerichtet – nicht gesendet");
+      expect(endpointGapReason([{ ...like, enabled: false }], { categoryId: 7, supplierId: null }, {}, names)).toBe("Die Schnittstelle von Beispielkäufer für „Wärmepumpe“ ist ausgeschaltet – nicht gesendet");
+      expect(endpointGapReason([{ ...like, sourceFilterMode: "nur" as const, sourceSupplierIds: [5] }], { categoryId: 7, supplierId: 6 }, {}, names)).toBe("Kein Endpoint von Beispielkäufer passt zu diesem Lead (Filter der Schnittstelle) – nicht gesendet");
+    } finally {
+      await owner.leadops.deleteDeliveryEndpoint({ membershipId: created.membershipId, id: pvEndpoint.id }).catch(() => undefined);
+      if (wpEndpointId) await owner.leadops.deleteDeliveryEndpoint({ membershipId: created.membershipId, id: wpEndpointId }).catch(() => undefined);
+    }
+  }, 240000);
 });

@@ -16,7 +16,7 @@ import { isPartnerDuplicate } from "../shared/partner-duplicate";
 import type { Db, LeadRow } from "./lead-pipeline";
 
 export { PLACEHOLDERS, leadTemplateValues, renderTemplate, buildEndpointBody, matchesFieldFilters, matchesSourceFilter, selectEndpoints, extractPartnerReference, evaluateResponseRules, type FieldFilter, type ValueMapping, type HeaderPair, type AuthConfig } from "./outbound-templates";
-import { buildEndpointBody, evaluateResponseRules, leadFilterValues, leadTemplateValues, readPath, selectEndpoints, extractPartnerReference, type AuthConfig, type HeaderPair } from "./outbound-templates";
+import { buildEndpointBody, endpointGapReason, evaluateResponseRules, leadFilterValues, leadTemplateValues, readPath, selectEndpoints, extractPartnerReference, type AuthConfig, type HeaderPair } from "./outbound-templates";
 
 /* ------------------------------------------------------------------ Anmeldung per Token */
 
@@ -154,6 +154,20 @@ export async function conversationKeysOf(db: Db, categoryId: number): Promise<st
 async function deliveryCategory(db: Db, categoryId: number) {
   const [rows, conversationKeys] = await Promise.all([db.select({ name: leadCategories.name, shortcode: leadCategories.shortcode }).from(leadCategories).where(eq(leadCategories.id, categoryId)).limit(1), conversationKeysOf(db, categoryId)]);
   return rows[0] ? { ...rows[0], conversationKeys } : undefined;
+}
+
+/**
+ * v460: Warum dieser Käufer den Lead über seine Schnittstelle nicht bekommen kann – sonst null (siehe endpointGapReason).
+ * Geprüft wird mit derselben Auswahl wie beim Senden (handOverToBuyerEndpoints), also auch mit den Filtern der Endpoints.
+ * Ein Käufer mit einer älteren Partner-Anbindung liefert weiter darüber (kein Grund).
+ */
+export async function buyerEndpointGap(db: Db, input: { tenantId: number; buyerUserId: number; lead: LeadRow; buyerName: string; extraValues?: Record<string, unknown> }): Promise<string | null> {
+  const membership = (await db.select({ id: memberships.id, integrationId: memberships.integrationId }).from(memberships).where(and(eq(memberships.tenantId, input.tenantId), eq(memberships.userId, input.buyerUserId))).limit(1))[0];
+  if (!membership || membership.integrationId) return null;
+  const all = await db.select().from(deliveryEndpoints).where(and(eq(deliveryEndpoints.tenantId, input.tenantId), eq(deliveryEndpoints.membershipId, membership.id)));
+  if (!all.length) return null;
+  const category = await deliveryCategory(db, input.lead.categoryId);
+  return endpointGapReason(all, { categoryId: input.lead.categoryId, supplierId: input.lead.supplierId }, leadFilterValues(input.lead, category, input.extraValues), { buyer: input.buyerName, category: category?.name ?? "diese Kategorie" });
 }
 
 export type BuyerHandOver = { attempted: boolean; ok: boolean; status: number | undefined; results: EndpointSendResult[]; partnerReference: string | null; matchedRule: (PartnerResponseRule & { reasonName: string; forwardToNextStop: boolean }) | null; summary: string; /** v414: Antwort des Empfängers bei einer Ablehnung (Dublette erkennen, Grund im Lead-Log) */ failureText?: string };

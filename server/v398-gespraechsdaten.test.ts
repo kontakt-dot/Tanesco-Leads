@@ -107,7 +107,7 @@ describe("Version 398 – Gesprächsdaten gehen nie nach außen", () => {
     const ghl = buildProviderPayload({ ...withNote, conversationKeys: ["notiz2"] }, { customFields: "metadata", n: "notiz2", i: "info" }, null, "gohighlevel");
     expect(JSON.stringify(ghl)).not.toContain("wirkt unsicher"); expect(ghl.i).toBe("Hat schon zwei Angebote"); expect(ghl.n).toBeUndefined();
     // Der Server schaut bei jeder Übergabe in die Felder der Kategorie: Schnittstellen, Rückgaben, Integrationen und Webhooks
-    const endpoints = read("./outbound-endpoints.ts"); expect(endpoints.match(/const category = await deliveryCategory\(db, input\.lead\.categoryId\);/g)).toHaveLength(2);
+    const endpoints = read("./outbound-endpoints.ts"); expect(endpoints.match(/const category = await deliveryCategory\(db, input\.lead\.categoryId\);/g)).toHaveLength(3); // seit v460 auch die Prüfung vor dem Senden (buyerEndpointGap) – mit denselben Feldern
     const pipeline = read("./lead-pipeline.ts"); expect(pipeline).toContain("lead: { ...lead, conversationKeys: await conversationKeysOf(db, lead.categoryId) }"); expect(pipeline).toContain("lead: { ...hookLead, conversationKeys: await conversationKeysOf(db, hookLead.categoryId) }");
     expect(pipeline.match(/dispatchLeadExport\(\{/g)).toHaveLength(2); // mehr Wege gibt es nicht
   });

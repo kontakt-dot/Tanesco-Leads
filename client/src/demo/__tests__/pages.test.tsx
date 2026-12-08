@@ -237,8 +237,10 @@ describe("Gespräche – Prozent neben dem Smiley, Datums- und Kategorie-Filter,
     const { view } = mount();
     await settle(400);
     const panels = Array.from(view.container.querySelectorAll<HTMLElement>("section.operations-panel")); expect(panels[0]?.className).toContain("cq-list-panel"); // Gesprächsliste zuerst
-    const percents = Array.from(view.container.querySelectorAll(".flux-table tbody .cq-percent")).map((node) => node.textContent ?? "");
-    expect(percents.length).toBeGreaterThan(0); expect(percents.some((text) => /\d+ %/.test(text))).toBe(true);
+    // seit v461 ohne Prozentzahl: „x von y erfüllt“ über alle Prüffragen
+    expect(view.container.querySelectorAll(".flux-table tbody .cq-percent").length).toBe(0);
+    const percents = Array.from(view.container.querySelectorAll(".flux-table tbody .cq-mood-text .cq-fraction")).filter((node) => node.previousElementSibling?.classList.contains("cq-reason")).map((node) => node.textContent ?? "");
+    expect(percents.length).toBeGreaterThan(0);
     // seit v459 steht neben dem Smiley zuerst in Worten, woran es liegt („Alles erfüllt“, „… unklar“, „…: Nein“) – die Prozentzahl klein darunter
     const reasons = Array.from(view.container.querySelectorAll(".flux-table tbody .cq-reason")).map((node) => node.textContent ?? "");
     expect(reasons.length).toBe(percents.length); expect(reasons.every((text) => text.trim().length > 3)).toBe(true);
@@ -602,8 +604,8 @@ describe("Gespräche – Liste: Zähler als Filter, Zeilen als ruhiges Protokoll
     expect(timed.every((row) => /^\d+:\d\d Min$/.test(row.querySelector(".gq-time small")!.textContent ?? ""))).toBe(true); // die Dauer steht als Zahl da
     expect(root.querySelector(".gq-dur")).toBeNull(); expect(rows.every((row) => row.querySelector(".gq-time")!.children.length <= 2)).toBe(true); // kein Strich mehr unter der Dauer
     // der Ring zeigt die erfüllten Prüffragen – steht eine Prozentzahl daneben, passt sie zur Ampel
-    const scored = rows.filter((row) => row.querySelector(".cq-percent")); expect(scored.length).toBeGreaterThan(0);
-    expect(scored.every((row) => /^\d+ %$/.test(row.querySelector(".cq-percent")!.textContent ?? ""))).toBe(true);
+    const scored = rows.filter((row) => row.querySelector(".cq-reason")); expect(scored.length).toBeGreaterThan(0);
+    expect(rows.some((row) => row.querySelector(".cq-percent"))).toBe(false); // seit v461 ohne Prozentzahl
     // seit v459: darüber steht in Worten, woran es liegt – darunter neben der Prozentzahl, wie viele Prüffragen erfüllt sind (oder was noch dazukommt)
     expect(scored.every((row) => (row.querySelector(".cq-reason")?.textContent ?? "").trim().length > 3 && /erfüllt|weitere|reinhören|Nein|unklar/.test(row.querySelector(".cq-mood-text .cq-fraction")?.textContent ?? ""))).toBe(true);
   });
