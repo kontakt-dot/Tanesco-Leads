@@ -172,3 +172,14 @@ export function dataOriginFollowUpOf(row: { dataOriginFollowUp?: boolean | null;
   if (typeof row?.dataOriginFollowUp === "boolean") return row.dataOriginFollowUp;
   return Boolean((row?.presetKey ? presetByKey(row.presetKey)?.dataOriginFollowUp : false) || presetMatchingName(campaign ?? "")?.dataOriginFollowUp);
 }
+/**
+ * v456 – „einmal nachhaken“ stellt sich nie still um. Ohne eigene Einstellung hängt es an der Vorlage (Vorlagen-Bezug oder Name der Kampagne).
+ * Seit v456 kann jede Kampagne jede Vorlage bekommen (z. B. „Golden Leads“ die von Aroundhome) – dann trägt nur noch der Bezug. Fällt er weg
+ * (eigene Fragen oder Kriterien gespeichert), wird die Kampagne umbenannt oder übernimmt eine neue Kampagne die Regeln einer anderen, liefert das
+ * hier den Stand von vorher als eigene Einstellung der Kampagne – und nichts, wenn er ohnehin gleich bleibt.
+ */
+export function carriedFollowUp(before: { name: string; presetKey?: string | null; dataOriginFollowUp?: boolean | null } | null | undefined, after: { name: string; presetKey?: string | null }): { dataOriginFollowUp?: boolean } {
+  if (!before) return {};
+  const was = dataOriginFollowUpOf(before, before.name);
+  return was === dataOriginFollowUpOf({ presetKey: after.presetKey ?? null }, after.name) ? {} : { dataOriginFollowUp: was };
+}

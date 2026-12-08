@@ -329,8 +329,6 @@ function CallList({ onOpen, agent, onAgent, campaign, onCampaign, range, bar, on
 /** Kampagne wählen, ihre Qualifizierungsfragen pflegen und die Auswertung (Ja-Anteil je Frage) sehen. */
 type Rule = "ko" | "required" | "review" | "info"; // v452: „Prüfen“ – Nein = zur Prüfung
 type Scope = "photovoltaik" | "waermepumpe";
-/** Vorlage einer Kampagne: die zum Namen passende (Wattfox, seit v451 Aroundhome), sonst die allgemeine (HausKompass). */
-const presetFor = (campaign: string) => { const preset = presetForCampaign(campaign); return { key: preset.key, label: preset.label }; };
 const RULE_SHORT: Record<Rule, string> = { ko: "K.-o.", required: "Pflicht", review: "Prüfen", info: "Info" };
 type CriterionDraft = { key?: string; label: string; description: string; weight: number };
 type QuestionDraft = { key?: string; label: string; rule: Rule; hint: string; onlyFor: Scope | null };
@@ -469,6 +467,12 @@ function CampaignPanel({ campaigns, campaign, onSelect, onChanged, onDirty }: { 
   const tab = tabs.some(([key]) => key === tabState) ? tabState : "fragen";
   const [showHelp, setShowHelp] = useState(false);
   const presetLabel = summary.data?.presetLabel ?? null;
+  // v456 (Frage 08.12.: „Golden Leads sollen mit der Aroundhome-Vorlage übereinstimmen – wo kann ich das einstellen?“): Die Vorlage wählt man selbst.
+  // Vorbelegt: die zum Namen passende – sonst die, die die Kampagne gerade nutzt – sonst die allgemeine (wie bis v455).
+  const [presetPick, setPresetPick] = useState<string | null>(null);
+  useEffect(() => { setPresetPick(null); }, [campaign]);
+  const boundPreset = presetLabel ? CALL_QA_PRESETS.find((preset) => preset.label === presetLabel) ?? null : null;
+  const pickedPreset = (presetPick ? presetByKey(presetPick) : null) ?? presetMatchingName(campaign) ?? boundPreset ?? presetForCampaign(campaign);
   const fieldClass = "cq-textarea w-full rounded-md border border-white/10 bg-slate-950 p-2 text-xs text-slate-100";
   const selectClass = "h-9 rounded-md border border-white/10 bg-slate-900 px-2 text-xs text-slate-100";
 
@@ -549,8 +553,16 @@ function CampaignPanel({ campaigns, campaign, onSelect, onChanged, onDirty }: { 
       {tab === "fragen" && <div className="cq-questions-box">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs text-slate-500">{campaign ? `Prüffragen für „${campaign}“` : "Standard-Prüffragen für Kampagnen ohne eigene Fragen"} – <span className="cq-rule is-ko">K.-o.</span> Nein = zurückgewiesen · <span className="cq-rule is-required">Pflicht</span> Ja nötig · <span className="cq-rule is-review">Prüfen</span> Nein = zur Prüfung · <span className="cq-rule is-info">Info</span> nur Auswertung.</p>
-          {campaign && <Button size="sm" variant="ghost" className="cq-preset-campaign" title={`Die Prüffragen und Kriterien der Vorlage „${presetFor(campaign).label}“ nur für diese Kampagne setzen`} disabled={applyToCampaign.isPending} onClick={async () => { const preset = presetFor(campaign); if (!(await confirmAction(`Prüffragen und Kriterien der Vorlage „${preset.label}“ für „${campaign}“ übernehmen? Die jetzigen Fragen und Kriterien dieser Kampagne werden ersetzt.`, { confirmLabel: "Übernehmen" }))) return; applyToCampaign.mutate({ preset: preset.key, campaign }); }}>Vorlage übernehmen</Button>}
+          {campaign && <div className="cq-preset-apply">
+            <label className="flex items-center gap-2 text-xs text-slate-400" title="Welche Vorlage soll diese Kampagne bekommen? Jede Kampagne kann jede Vorlage nutzen – der Name ist egal.">Vorlage
+              <select className={`${selectClass} cq-preset-pick`} aria-label="Vorlage für diese Kampagne" value={pickedPreset.key} disabled={applyToCampaign.isPending} onChange={(event) => setPresetPick(event.target.value)}>
+                {CALL_QA_PRESETS.map((preset) => <option key={preset.key} value={preset.key}>{preset.label}</option>)}
+              </select>
+            </label>
+            <Button size="sm" variant="ghost" className="cq-preset-campaign" title={`Die Prüffragen und Kriterien der Vorlage „${pickedPreset.label}“ nur für diese Kampagne setzen`} disabled={applyToCampaign.isPending} onClick={async () => { const preset = pickedPreset; if (!(await confirmAction(`Prüffragen und Kriterien der Vorlage „${preset.label}“ für „${campaign}“ übernehmen? Die jetzigen Fragen und Kriterien dieser Kampagne werden ersetzt.${preset.dataOriginFollowUp ? " Bei „Woher haben Sie meine Daten?“ darf der Mitarbeiter dann einmal nachhaken." : ""}`, { confirmLabel: "Übernehmen" }))) return; applyToCampaign.mutate({ preset: preset.key, campaign }); }}>Vorlage übernehmen</Button>
+          </div>}
         </div>
+        {campaign && presetLabel ? <p className="cq-preset-now">Diese Kampagne nutzt die Vorlage „{presetLabel}“.</p> : null}
         <div className="mt-3 grid gap-2">
           {questionsDraft.map((question, index) => <div key={index} className={`cq-question-row is-${question.rule}`}>
             <div className="flex flex-wrap items-center gap-2">

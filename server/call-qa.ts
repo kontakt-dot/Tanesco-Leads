@@ -37,7 +37,7 @@ import { describeShape, fieldNames, looseItems, looseStrings, readAnswers, readC
 export type Criterion = { key: string; label: string; weight: number; description: string };
 import { callQaCampaigns, categoryFieldMappings, categoryFields, leadDeliveries, orderOperationalConfigs, orders, suppliers } from "../drizzle/schema";
 import { dialerFieldMatches, type LeadFieldDef } from "../shared/lead-fields";
-import { CALL_QA_PRESETS, dataOriginFollowUpOf, presetByKey, presetMatchingName } from "../shared/call-qa-presets";
+import { CALL_QA_PRESETS, carriedFollowUp, dataOriginFollowUpOf, presetByKey, presetMatchingName } from "../shared/call-qa-presets";
 import { callPeriodRange, type CallPeriod } from "../shared/call-period";
 import { detectTopic } from "../shared/call-topic";
 import { summarizeCalls } from "../shared/call-overview";
@@ -70,9 +70,10 @@ export async function saveCampaign(db: Db, tenantId: number, input: { id?: numbe
   const name = input.name.trim(); if (!name) throw new Error("Bitte einen Kampagnennamen angeben.");
   const questions = normalizeQuestions(input.questions); if (!questions.length) throw new Error("Bitte mindestens eine Frage angeben.");
   const followUp = input.dataOriginFollowUp === undefined ? {} : { dataOriginFollowUp: input.dataOriginFollowUp };
-  if (input.id) { const own = (await db.select({ presetKey: callQaCampaigns.presetKey }).from(callQaCampaigns).where(and(eq(callQaCampaigns.id, input.id), eq(callQaCampaigns.tenantId, tenantId))).limit(1))[0]; await db.update(callQaCampaigns).set({ name, questions, presetKey: keptPresetKey(own?.presetKey, questions), ...followUp }).where(and(eq(callQaCampaigns.id, input.id), eq(callQaCampaigns.tenantId, tenantId))); return { id: input.id, questions }; }
-  const existing = (await db.select({ id: callQaCampaigns.id, presetKey: callQaCampaigns.presetKey }).from(callQaCampaigns).where(and(eq(callQaCampaigns.tenantId, tenantId), eq(callQaCampaigns.name, name))).limit(1))[0];
-  if (existing) { await db.update(callQaCampaigns).set({ questions, presetKey: keptPresetKey(existing.presetKey, questions), ...followUp }).where(eq(callQaCampaigns.id, existing.id)); return { id: existing.id, questions }; }
+  // v456: Fällt der Vorlagen-Bezug weg (eigene Fragen) oder ändert sich der Name, bleibt „einmal nachhaken“, wie es war (carriedFollowUp) – außer es wird hier ausdrücklich gesetzt
+  if (input.id) { const own = (await db.select({ name: callQaCampaigns.name, presetKey: callQaCampaigns.presetKey, dataOriginFollowUp: callQaCampaigns.dataOriginFollowUp }).from(callQaCampaigns).where(and(eq(callQaCampaigns.id, input.id), eq(callQaCampaigns.tenantId, tenantId))).limit(1))[0]; const presetKey = keptPresetKey(own?.presetKey, questions); await db.update(callQaCampaigns).set({ name, questions, presetKey, ...carriedFollowUp(own, { name, presetKey }), ...followUp }).where(and(eq(callQaCampaigns.id, input.id), eq(callQaCampaigns.tenantId, tenantId))); return { id: input.id, questions }; }
+  const existing = (await db.select({ id: callQaCampaigns.id, name: callQaCampaigns.name, presetKey: callQaCampaigns.presetKey, dataOriginFollowUp: callQaCampaigns.dataOriginFollowUp }).from(callQaCampaigns).where(and(eq(callQaCampaigns.tenantId, tenantId), eq(callQaCampaigns.name, name))).limit(1))[0];
+  if (existing) { const presetKey = keptPresetKey(existing.presetKey, questions); await db.update(callQaCampaigns).set({ questions, presetKey, ...carriedFollowUp(existing, { name, presetKey }), ...followUp }).where(eq(callQaCampaigns.id, existing.id)); return { id: existing.id, questions }; }
   const inserted = await db.insert(callQaCampaigns).values({ tenantId, name, questions, ...followUp }); return { id: Number(inserted[0]?.insertId) || 0, questions };
 }
 /** Standard-Prüffragen (für Kampagnen ohne eigene Fragen) speichern. */
@@ -116,8 +117,8 @@ export async function saveCampaignCriteria(db: Db, tenantId: number, input: { na
   const criteria: Criterion[] = input.criteria.map((item, index) => { const label = String(item.label ?? "").trim(); let key = String(item.key ?? "").trim().toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "") || label.toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss").replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40) || `kriterium_${index + 1}`; while (used.has(key)) key += "_2"; used.add(key); return { key, label, description: String(item.description ?? "").trim(), weight: Math.max(0, Math.min(100, Math.round(Number(item.weight ?? 0)))) }; }).filter((item) => item.label);
   if (criteria.length && criteria.reduce((sum, item) => sum + item.weight, 0) <= 0) throw new Error("Mindestens ein Kriterium braucht ein Gewicht größer als 0.");
   const instructions = (input.instructions ?? "").trim().slice(0, 4000) || null;
-  const own = (await db.select({ id: callQaCampaigns.id }).from(callQaCampaigns).where(and(eq(callQaCampaigns.tenantId, tenantId), eq(callQaCampaigns.name, name))).limit(1))[0];
-  const values = { criteria: criteria.length ? criteria : null, instructions, ...(criteria.length ? { presetKey: null } : {}) }; // eigene Kriterien: ab jetzt keine automatische Angleichung an eine Vorlage mehr
+  const own = (await db.select({ id: callQaCampaigns.id, name: callQaCampaigns.name, presetKey: callQaCampaigns.presetKey, dataOriginFollowUp: callQaCampaigns.dataOriginFollowUp }).from(callQaCampaigns).where(and(eq(callQaCampaigns.tenantId, tenantId), eq(callQaCampaigns.name, name))).limit(1))[0];
+  const values = { criteria: criteria.length ? criteria : null, instructions, ...(criteria.length ? { presetKey: null, ...carriedFollowUp(own, { name, presetKey: null }) /* v456: „einmal nachhaken“ bleibt, wie es war */ } : {}) }; // eigene Kriterien: ab jetzt keine automatische Angleichung an eine Vorlage mehr
   if (own) await db.update(callQaCampaigns).set(values).where(eq(callQaCampaigns.id, own.id)); else await db.insert(callQaCampaigns).values({ tenantId, name, questions: await defaultQuestionsFor(db, tenantId), ...values });
   return { success: true as const, criteria: criteria.length, custom: criteria.length > 0 };
 }
@@ -407,7 +408,7 @@ export async function listDialerCampaignNames(db: Db, tenantId: number) {
 export async function assignDialerCampaign(db: Db, tenantId: number, input: { dialerName: string; campaign: string | null; moveExisting?: boolean }) {
   const dialerName = campaignName(input.dialerName); if (!dialerName) throw new Error("Bitte die Kampagne aus dem Dialer angeben.");
   const key = campaignKey(dialerName); const target = campaignName(input.campaign);
-  const rows = await db.select({ id: callQaCampaigns.id, name: callQaCampaigns.name, dialerNames: callQaCampaigns.dialerNames, questions: callQaCampaigns.questions, criteria: callQaCampaigns.criteria, instructions: callQaCampaigns.instructions, presetKey: callQaCampaigns.presetKey }).from(callQaCampaigns).where(eq(callQaCampaigns.tenantId, tenantId));
+  const rows = await db.select({ id: callQaCampaigns.id, name: callQaCampaigns.name, dialerNames: callQaCampaigns.dialerNames, questions: callQaCampaigns.questions, criteria: callQaCampaigns.criteria, instructions: callQaCampaigns.instructions, presetKey: callQaCampaigns.presetKey, dataOriginFollowUp: callQaCampaigns.dataOriginFollowUp }).from(callQaCampaigns).where(eq(callQaCampaigns.tenantId, tenantId));
   const config = await ensureCallQaConfig(db, tenantId);
   // Woher kommen die Gespräche? Wo die meisten davon jetzt liegen – sonst, wo neue ohne Änderung landen würden. Eine neue Kampagne übernimmt deren Regeln.
   const calls = await db.select({ id: callRecords.id, dialerCampaign: callRecords.dialerCampaign, campaign: callRecords.campaign }).from(callRecords).where(and(eq(callRecords.tenantId, tenantId), isNotNull(callRecords.dialerCampaign)));
@@ -423,7 +424,7 @@ export async function assignDialerCampaign(db: Db, tenantId: number, input: { di
     if (own) await db.update(callQaCampaigns).set({ dialerNames: [...dialerNamesOf(own.dialerNames).filter((name) => campaignKey(name) !== key), dialerName] }).where(eq(callQaCampaigns.id, own.id));
     else {
       const from = source ? rows.find((row) => row.name === source) : undefined;
-      const rules = from ? { questions: from.questions, criteria: from.criteria, instructions: from.instructions, presetKey: from.presetKey } : { questions: await defaultQuestionsFor(db, tenantId) };
+      const rules = from ? { questions: from.questions, criteria: from.criteria, instructions: from.instructions, presetKey: from.presetKey, ...carriedFollowUp(from, { name: target, presetKey: from.presetKey }) /* v456: zu den Regeln gehört auch „einmal nachhaken“ */ } : { questions: await defaultQuestionsFor(db, tenantId) };
       await db.insert(callQaCampaigns).values({ tenantId, name: target, ...rules, dialerNames: [dialerName] }); created = true; inheritedFrom = from?.name ?? null;
     }
   }
@@ -1349,14 +1350,14 @@ export async function renameCallCampaign(db: Db, tenantId: number, input: { from
   const from = input.from.trim(); const to = input.to.trim().slice(0, 160);
   if (!from || !to) throw new Error("Bitte alten und neuen Namen angeben."); if (from === to) return { calls: 0, merged: false };
   const existing = (await db.select({ id: callQaCampaigns.id, dialerNames: callQaCampaigns.dialerNames, buyerUserId: callQaCampaigns.buyerUserId }).from(callQaCampaigns).where(and(eq(callQaCampaigns.tenantId, tenantId), eq(callQaCampaigns.name, to))).limit(1))[0];
-  const own = (await db.select({ id: callQaCampaigns.id, dialerNames: callQaCampaigns.dialerNames, buyerUserId: callQaCampaigns.buyerUserId }).from(callQaCampaigns).where(and(eq(callQaCampaigns.tenantId, tenantId), eq(callQaCampaigns.name, from))).limit(1))[0];
+  const own = (await db.select({ id: callQaCampaigns.id, name: callQaCampaigns.name, dialerNames: callQaCampaigns.dialerNames, buyerUserId: callQaCampaigns.buyerUserId, presetKey: callQaCampaigns.presetKey, dataOriginFollowUp: callQaCampaigns.dataOriginFollowUp }).from(callQaCampaigns).where(and(eq(callQaCampaigns.tenantId, tenantId), eq(callQaCampaigns.name, from))).limit(1))[0];
   if (own) {
     if (existing) {
       // Zusammenlegen: Kampagnen vom Dialer und Käufer gehen mit (der Käufer der Ziel-Kampagne bleibt, wenn sie schon einen hat)
       const names = dialerNamesOf([...dialerNamesOf(existing.dialerNames), ...dialerNamesOf(own.dialerNames)]);
       await db.update(callQaCampaigns).set({ dialerNames: names.length ? names : null, buyerUserId: existing.buyerUserId ?? own.buyerUserId ?? null }).where(eq(callQaCampaigns.id, existing.id));
       await db.delete(callQaCampaigns).where(eq(callQaCampaigns.id, own.id));
-    } else await db.update(callQaCampaigns).set({ name: to }).where(eq(callQaCampaigns.id, own.id));
+    } else await db.update(callQaCampaigns).set({ name: to, ...carriedFollowUp(own, { name: to, presetKey: own.presetKey }) /* v456: der neue Name ändert „einmal nachhaken“ nicht */ }).where(eq(callQaCampaigns.id, own.id));
   }
   const result = await db.update(callRecords).set({ campaign: to }).where(and(eq(callRecords.tenantId, tenantId), eq(callRecords.campaign, from)));
   const calls = Number((result as unknown as [{ affectedRows?: number }])[0]?.affectedRows ?? 0);

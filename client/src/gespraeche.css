@@ -1340,6 +1340,10 @@ html.dark .tr-party.is-gold,html.dark .tr-party.is-legende{--trp-tier-ink:#ffe08
 /* v454: „Mitarbeiter darf einmal nachhaken“ je Kampagne (Aroundhome an, Wattfox aus) */
 .cq-builtin-followup{display:inline-flex;align-items:center;gap:8px;margin-top:8px;font-size:13px;font-weight:600;color:var(--gl-ink,inherit);cursor:pointer}
 .cq-builtin-followup input{width:16px;height:16px;flex:none;cursor:pointer}
+/* v456: Vorlage für die Kampagne wählen – Auswahl und Knopf nebeneinander, darunter, welche Vorlage sie gerade nutzt */
+.cq-preset-apply{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px}
+.cq-preset-apply .cq-preset-pick{max-width:min(100%,320px)}
+.cq-preset-now{margin:8px 0 0;font-size:12.5px;line-height:1.45;color:var(--gl-dim,inherit)}
 
 /* ─────────────────────────── v441: Memo des Agenten über der Entscheidung, Zeitpunkt, „Freigabe planen“ ───────────────────────────
    Die Memo aus dem Dialer steht direkt über Freigeben / Zur Prüfung / Zurückweisen (Leiste links in der Akzentfarbe des Schemas, ohne Hintergrund).

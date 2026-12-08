@@ -9738,4 +9738,65 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await owner.leadops.deleteCallCampaign({ name: ah }).catch(() => undefined); await owner.leadops.deleteCallCampaign({ name: wf }).catch(() => undefined);
     }
   }, 120000);
+
+  it("v456. Vorlage je Kampagne (Frage vom 08.12.: „Golden Leads sollen mit der Aroundhome-Vorlage übereinstimmen“): jede Kampagne kann jede Vorlage bekommen; „einmal nachhaken“ kommt mit und bleibt – nach eigenen Fragen, eigenen Kriterien, Umbenennen und bei einer neuen Kampagne vom Dialer (Namen erfunden)", async () => {
+    const { processCall } = await import("./call-qa"); const { callRecords: callsTable, callQaCampaigns: campaignsTable } = await import("../drizzle/schema");
+    const { DATA_ORIGIN_KEY } = await import("../shared/call-qualification"); const { AROUNDHOME_PRESET } = await import("../shared/call-qa-presets");
+    const tenantId = S.tenantId; const stamp = Date.now().toString(36);
+    const gold = `Golden Leads ${stamp}`; const silver = `Silber Leads ${stamp}`; const north = `Aroundhome Nord ${stamp}`; const northNew = `Nord Leads ${stamp}`; const fox = `Wattfox Ost ${stamp}`; const foxNew = `Aroundhome Ost ${stamp}`; const dialerName = `Dialer Gold ${stamp}`; const fresh = `Gold Neu ${stamp}`;
+    const stub = globalThis as { __answers?: Record<string, string>; __qualSystem?: string }; const keyBefore = process.env.ANTHROPIC_API_KEY;
+    const settings = await owner.leadops.getCallQaSettings();
+    const campaignRow = async (name: string) => (await db.select().from(campaignsTable).where(eq(campaignsTable.tenantId, tenantId))).find((row) => row.name === name)!;
+    const summary = (campaign: string) => owner.leadops.callQaCampaignSummary({ campaign });
+    const asked = "Mitarbeiter: Guten Tag, hier ist HausKompass. Kunde: Moment – woher haben Sie meine Daten? Mitarbeiter: Sie hatten sich bei uns über Photovoltaik informiert. Kunde: Ach ja, stimmt. Ja gerne, ich bin Eigentümer und einverstanden.";
+    let phoneNo = 0;
+    const insertCall = async (campaign: string, name: string, extra: Record<string, unknown> = {}) => { phoneNo += 1; return Number((await db.insert(callsTable).values({ tenantId, provider: "ondialer", externalCallId: `v456-${name}-${stamp}`, campaign, phone: `+49 30 55546${String(phoneNo).padStart(2, "0")}`, startedAt: new Date(), durationSeconds: 180, consent: true, status: "transkribiert", transcript: asked, recordingUrl: `https://player.e2e.example/v456/${name}.mp3`, ...extra } as never))[0].insertId); };
+    const origin = async (id: number) => (((await db.select().from(callsTable).where(eq(callsTable.id, id)))[0].qualificationAnswers) as Record<string, { answer: string; note?: string }>)[DATA_ORIGIN_KEY];
+    process.env.ANTHROPIC_API_KEY = "test-key"; stub.__answers = {}; // die KI sagt Ja – nach dem Nachhaken geklärt
+    try {
+      await owner.leadops.saveCallQaSettings({ ...settings, instructions: settings.instructions ?? "", trainingMode: false, autoDeliver: false } as never); // nichts weiterleiten
+      // 1) „Golden Leads“ bekommt die Vorlage von Aroundhome – der Name ist egal
+      expect((await owner.leadops.applyPresetToCampaign({ preset: "aroundhome-pv-wp", campaign: gold }))).toMatchObject({ questions: AROUNDHOME_PRESET.questions.length, criteria: AROUNDHOME_PRESET.criteria.length });
+      const applied = await summary(gold);
+      expect(applied.presetLabel).toBe(AROUNDHOME_PRESET.label); expect(applied.dataOriginFollowUp).toBe(true);
+      expect(applied.questions.map((question) => question.label)).toEqual(AROUNDHOME_PRESET.questions.map((question) => question.label));
+      expect(await campaignRow(gold)).toMatchObject({ presetKey: "aroundhome-pv-wp", dataOriginFollowUp: null });
+      // bewertet wird wie bei Aroundhome: der Kunde fragt, der Mitarbeiter hakt einmal nach → kein K.-o.
+      const goldCall = await insertCall(gold, "gold"); expect((await processCall(db, goldCall)).status).toBe("bewertet");
+      expect(await origin(goldCall)).toMatchObject({ answer: "ja" }); expect((await origin(goldCall)).note).toContain("Nach einem Nachhaken geklärt"); expect(stub.__qualSystem).toContain("EINMAL nachhaken");
+      // 2) eigene Fragen: der Vorlagen-Bezug fällt weg – „einmal nachhaken“ bleibt, jetzt als eigene Einstellung der Kampagne
+      await owner.leadops.saveCallQaCampaign({ id: null, name: gold, questions: applied.questions.map((question, index) => (index === 0 ? { ...question, label: `${question.label} (angepasst)` } : question)) } as never);
+      expect(await campaignRow(gold)).toMatchObject({ presetKey: null, dataOriginFollowUp: true });
+      const afterOwn = await summary(gold); expect(afterOwn.presetLabel).toBeNull(); expect(afterOwn.dataOriginFollowUp).toBe(true);
+      const goldCall2 = await insertCall(gold, "gold-2"); await processCall(db, goldCall2); expect(await origin(goldCall2)).toMatchObject({ answer: "ja" });
+      // … und ausdrücklich ausgeschaltet bleibt es aus
+      await owner.leadops.saveCallQaCampaign({ id: null, name: gold, questions: afterOwn.questions, dataOriginFollowUp: false } as never);
+      expect((await campaignRow(gold)).dataOriginFollowUp).toBe(false);
+      // 3) eigene Kriterien: ebenso
+      await owner.leadops.applyPresetToCampaign({ preset: "aroundhome-pv-wp", campaign: silver });
+      const criteria = (await summary(silver)).criteria as Array<{ key: string; label: string; description?: string; weight: number }>;
+      await owner.leadops.saveCallQaCampaignCriteria({ name: silver, criteria: criteria.map((criterion, index) => ({ key: criterion.key, label: criterion.label, description: criterion.description ?? "", weight: index === 0 ? Math.min(100, criterion.weight + 1) : criterion.weight })), instructions: null });
+      expect(await campaignRow(silver)).toMatchObject({ presetKey: null, dataOriginFollowUp: true }); expect((await summary(silver)).dataOriginFollowUp).toBe(true);
+      // 4) die Kampagne heißt selbst „Aroundhome …“: der Name trägt, es wird nichts festgehalten – bis sie umbenannt wird
+      await owner.leadops.applyPresetToCampaign({ preset: "aroundhome-pv-wp", campaign: north });
+      const northQuestions = (await summary(north)).questions;
+      await owner.leadops.saveCallQaCampaign({ id: null, name: north, questions: northQuestions.map((question, index) => (index === 0 ? { ...question, label: `${question.label} (angepasst)` } : question)) } as never);
+      expect(await campaignRow(north)).toMatchObject({ presetKey: null, dataOriginFollowUp: null }); expect((await summary(north)).dataOriginFollowUp).toBe(true);
+      await owner.leadops.renameCallCampaign({ from: north, to: northNew });
+      expect((await campaignRow(northNew)).dataOriginFollowUp).toBe(true); expect((await summary(northNew)).dataOriginFollowUp).toBe(true);
+      // … und umgekehrt schaltet ein neuer Name mit „Aroundhome“ nichts an
+      await owner.leadops.applyPresetToCampaign({ preset: "wattfox-pv-wp", campaign: fox });
+      await owner.leadops.renameCallCampaign({ from: fox, to: foxNew });
+      expect(await campaignRow(foxNew)).toMatchObject({ presetKey: "wattfox-pv-wp", dataOriginFollowUp: false }); expect((await summary(foxNew)).dataOriginFollowUp).toBe(false);
+      // 5) „Neue Kampagne“ unter „Kampagnen vom Dialer“ übernimmt die Regeln der Kampagne, in der die Gespräche lagen – auch das Nachhaken
+      await insertCall(northNew, "dialer", { dialerCampaign: dialerName, status: "bewertet", decision: "freigegeben", qualificationAnswers: {} });
+      const assigned = await owner.leadops.assignDialerCampaign({ dialerName, campaign: fresh, moveExisting: true });
+      expect(assigned).toMatchObject({ created: true, inheritedFrom: northNew });
+      expect((await campaignRow(fresh)).dataOriginFollowUp).toBe(true); expect((await summary(fresh)).dataOriginFollowUp).toBe(true);
+    } finally {
+      stub.__answers = undefined; if (keyBefore === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = keyBefore;
+      await owner.leadops.saveCallQaSettings({ ...settings, instructions: settings.instructions ?? "" } as never).catch(() => undefined);
+      for (const name of [gold, silver, north, northNew, fox, foxNew, fresh]) await owner.leadops.deleteCallCampaign({ name }).catch(() => undefined);
+    }
+  }, 120000);
 });
