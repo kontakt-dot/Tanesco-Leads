@@ -216,7 +216,30 @@ export function aroundhomeTestResult(status: number | undefined, body: string): 
   return { ok: false, connected: false, reference: null, text: `Unerwartete Antwort von Aroundhome (HTTP ${status})${body ? `: ${body.slice(0, 300)}` : ""}.` };
 }
 
-/** Text für eure Slack-Gruppe, wenn der Testlead raus ist – damit Aroundhome ihn findet und herausnimmt. */
-export function aroundhomeTestMessage(reference: string | null, subid: string): string {
-  return `Unser Testlead ist raus${reference ? ` – Nummer bei euch: ${reference}` : ""}, Sub-ID ${subid}, E-Mail ${AROUNDHOME_TEST_EMAIL}. Bitte herausnehmen, damit er nicht an Fachbetriebe geht. Danke!`;
+/** Text für eure Slack-Gruppe, wenn der Testlead raus ist – damit Aroundhome ihn findet und herausnimmt. v457: mit dem Hinweis auf die Beispiel-Antworten im Fragebogen, wenn welche mitgingen. */
+export function aroundhomeTestMessage(reference: string | null, subid: string, answers = 0): string {
+  return `Unser Testlead ist raus${reference ? ` – Nummer bei euch: ${reference}` : ""}, Sub-ID ${subid}, E-Mail ${AROUNDHOME_TEST_EMAIL}.${answers > 0 ? ` Im Fragebogen stehen ${answers} Beispiel-Antworten – schaut bitte, ob sie richtig bei euch ankommen.` : ""} Bitte herausnehmen, damit er nicht an Fachbetriebe geht. Danke!`;
+}
+
+/**
+ * v457 – Beispiel-Angaben für den Testlead (Frage vom 08.12.: „Kann ich Testleads schicken?“). Ein Testlead hat nur Kontaktdaten – der Fragebogen
+ * (v455) bliebe leer und damit ungeprüft. Auf Wunsch (Haken im Fenster, vorbelegt) gehen typische Angaben mit, so wie sie in den Feldern der
+ * Lead-Kategorien stehen: Solaranlagen (30) und Heizung (586). Andere Produkte haben keinen Fragebogen. Schlüssel = Feldnamen der Lead-Kategorien.
+ * Jede Angabe passt eindeutig zu einer Antwort von Aroundhome (Test v457) – so wird mit dem Testlead die ganze Zuordnung geprüft.
+ */
+export const AROUNDHOME_TEST_FIELDS: Record<number, Record<string, string>> = {
+  30: { dachflaeche: "60", anlagenleistung: "8 kWp", hausart: "Freistehendes Einfamilienhaus", dachalter: "15 Jahre", dachart: "Satteldach", dachmaterial: "Befestigte Dachziegel", bestandsanlage: "Nein", entscheider: "Ja", alleiniger_eigentuemer: "Ja", selbst_bewohnt: "Ja", umsetzung: "So schnell wie möglich", erwerb: "Kaufen", stromverbrauch: "4500 kWh", stromspeicher: "Ja" },
+  586: { installationszeitraum: "1 bis 3 Monate", ist_eigentuemer: "Ja", geplantes_heizsystem: "Wärmepumpe", aktuelles_heizsystem: "Erdgas", beheizte_flaeche: "140", aktuelle_waermeverteilung: "Heizkörper", warmwasser_system: "Zentral über Heizung", baujahr: "1998", gebaeudetyp: "Einfamilienhaus", bevorzugte_waermepumpe: "Luftwärmepumpe" },
+};
+/** Beispiel-Angaben zum Produkt – leer, wenn es dafür keinen Fragebogen gibt. */
+export const aroundhomeTestFields = (product: number | null | undefined): Record<string, string> => (product ? AROUNDHOME_TEST_FIELDS[product] ?? {} : {});
+export type AroundhomeSentAnswer = { question: string; answer: string; text?: string };
+/** Lesbar fürs Fenster: Frage ohne „[EIGNUNG …]“ davor und ohne den Zusatz in Klammern, Antwort ohne den Abschlag dahinter. */
+export const aroundhomeReadableAnswers = (picked: AroundhomeSentAnswer[]): AroundhomeSentAnswer[] => picked.map((item) => ({ question: item.question.replace(/^\[[^\]]+\]\s*/, "").replace(/\s*\((Adresse erfragen|Dachdeckungstyp)[^)]*\)\s*$/, "").trim(), answer: item.answer.replace(/\s*\/ Abschlag.*$/, "").replace(/:$/, "").trim(), ...(item.text ? { text: item.text } : {}) }));
+/** Was vom Lead (bzw. Testlead) im Fragebogen landet – lesbar, in der Reihenfolge der Zuordnung. */
+export const aroundhomeSentAnswers = (values: Values, product: number | null): AroundhomeSentAnswer[] => aroundhomeReadableAnswers(aroundhomeAnswers(values, product).picked);
+/** Vorschau fürs Fenster: Was aus den Beispiel-Angaben im Fragebogen landet. */
+export function aroundhomeTestAnswers(product: number | null | undefined): AroundhomeSentAnswer[] {
+  const fields = aroundhomeTestFields(product); if (!product || !Object.keys(fields).length) return [];
+  return aroundhomeSentAnswers(Object.fromEntries(Object.entries(fields).map(([key, value]) => [`custom_data.${key}`, value])), product);
 }

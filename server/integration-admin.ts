@@ -10,7 +10,7 @@ import { ensureMemberSettings, requireMembership } from "./member-admin";
 import { verifyPassword } from "./_core/auth";
 import { SAVED_SECRET, isPlainCredential, keepSavedHeaders, presentHeaders } from "../shared/credentials";
 import { isTestAddress, isWattfoxTemplate, wattfoxTestLeads } from "../shared/wattfox";
-import { AROUNDHOME_TEST_EMAIL, aroundhomeAccessCheckBody, aroundhomeAccessResult, aroundhomeTemplateOptions, aroundhomeTestMessage, aroundhomeTestMissing, aroundhomeTestResult, aroundhomeTestTemplate, type AroundhomeTestContact } from "../shared/aroundhome";
+import { AROUNDHOME_TEST_EMAIL, aroundhomeAccessCheckBody, aroundhomeAccessResult, aroundhomeProduct, aroundhomeSentAnswers, aroundhomeTemplateOptions, aroundhomeTestFields, aroundhomeTestMessage, aroundhomeTestMissing, aroundhomeTestResult, aroundhomeTestTemplate, type AroundhomeTestContact } from "../shared/aroundhome";
 import { gluedAddressError, hasGluedAddress } from "../shared/endpoint-url";
 import { endpointTestTargets } from "../shared/endpoint-test";
 import { PLACEHOLDERS, buildEndpointBody, checkEndpointLogin, decryptAuth, decryptHeaders, encryptJson, forgetEndpointToken, leadTemplateValues, sendToEndpoint, type AuthConfig, type FieldFilter, type HeaderPair, type ValueMapping } from "./outbound-endpoints";
@@ -179,7 +179,7 @@ export async function testDeliveryEndpoint(db: Db, tenantId: number, membershipI
  * AROUNDHOME_TEST_NOTE. Derselbe Weg wie ein echter Lead (sendToEndpoint mit der gespeicherten Vorlage); bei uns entsteht kein Lead, es zählt nicht als Zustellung.
  * Optional eine Test-Projekt-ID (falls Aroundhome eine gibt) – sonst die Projekt-ID des Endpoints.
  */
-export async function sendAroundhomeTestLead(db: Db, tenantId: number, membershipId: number, id: number, input: { agreed: boolean; contact: AroundhomeTestContact; testPartnerId?: string | null }, options: { fetchImpl?: typeof fetch } = {}) {
+export async function sendAroundhomeTestLead(db: Db, tenantId: number, membershipId: number, id: number, input: { agreed: boolean; contact: AroundhomeTestContact; testPartnerId?: string | null; /** v457: Beispiel-Angaben für den Fragebogen mitsenden (Solaranlagen, Heizung) */ withAnswers?: boolean }, options: { fetchImpl?: typeof fetch } = {}) {
   await requireMembership(db, tenantId, membershipId);
   if (input.agreed !== true) throw new Error("Erst mit Aroundhome absprechen und den Haken setzen – Aroundhome hat keine Testumgebung, der Testlead landet dort echt.");
   const endpoint = (await db.select().from(deliveryEndpoints).where(and(eq(deliveryEndpoints.id, id), eq(deliveryEndpoints.tenantId, tenantId), eq(deliveryEndpoints.membershipId, membershipId))).limit(1))[0];
@@ -190,12 +190,19 @@ export async function sendAroundhomeTestLead(db: Db, tenantId: number, membershi
   const category = (await db.select({ name: leadCategories.name, shortcode: leadCategories.shortcode }).from(leadCategories).where(eq(leadCategories.id, endpoint.categoryId)).limit(1))[0];
   const contact = input.contact;
   const publicId = `TEST-${nanoid(6).toUpperCase()}`;
-  const values = leadTemplateValues({ id: 0, publicId, firstName: contact.firstName.trim(), lastName: contact.lastName.trim(), email: AROUNDHOME_TEST_EMAIL /* v454: so mit Aroundhome abgesprochen */, phone: contact.phone.trim(), postcode: contact.postcode.replace(/\s/g, ""), city: contact.city?.trim() || null, country: "DE", metadata: { salutation: contact.salutation?.trim() || "", street: contact.street?.trim() || "", test: true }, createdAt: new Date() }, category, { test: true });
-  const result = await sendToEndpoint({ ...endpoint, bodyTemplate: aroundhomeTestTemplate(endpoint.bodyTemplate, input.testPartnerId) }, values, { fetchImpl: options.fetchImpl });
+  const template = aroundhomeTestTemplate(endpoint.bodyTemplate, input.testPartnerId);
+  const valuesWith = (fields: Record<string, string>) => leadTemplateValues({ id: 0, publicId, firstName: contact.firstName.trim(), lastName: contact.lastName.trim(), email: AROUNDHOME_TEST_EMAIL /* v454: so mit Aroundhome abgesprochen */, phone: contact.phone.trim(), postcode: contact.postcode.replace(/\s/g, ""), city: contact.city?.trim() || null, country: "DE", metadata: { ...fields, salutation: contact.salutation?.trim() || "", street: contact.street?.trim() || "", test: true }, createdAt: new Date() }, category, { test: true });
+  // v457: Der Testlead hat nur Kontaktdaten – auf Wunsch gehen Beispiel-Angaben mit, damit Aroundhome auch den Fragebogen prüfen kann (je Produkt: Solaranlagen, Heizung)
+  const templateOptions = aroundhomeTemplateOptions(template); const product = templateOptions ? aroundhomeProduct(valuesWith({}), templateOptions) : null;
+  const sample = input.withAnswers ? aroundhomeTestFields(product) : {};
+  const values = valuesWith(sample);
+  const answers = aroundhomeSentAnswers(values, product); // was wirklich im Fragebogen steht
+  const sampleCount = Object.keys(sample).length ? answers.length : 0; // der Text für Slack nennt nur Beispiel-Antworten
+  const result = await sendToEndpoint({ ...endpoint, bodyTemplate: template }, values, { fetchImpl: options.fetchImpl });
   // Fehlt etwas in der Vorlage (z. B. die Projekt-ID), geht nichts raus – wie bei einem echten Lead
   const held = result.error?.startsWith("Für Aroundhome fehlt") ? result.error : null;
   const readable = held ? { ok: false, connected: false, reference: null, text: held } : aroundhomeTestResult(result.status, result.error && !result.status ? result.error : result.body);
-  return { ok: readable.ok, connected: readable.connected, sent: !held, status: result.status ?? 0, reference: readable.reference, subid: publicId, text: readable.text, message: readable.ok ? aroundhomeTestMessage(readable.reference, publicId) : null, requestBody: result.requestBody ?? "", responseBody: (result.error ?? result.body).slice(0, 1500) };
+  return { ok: readable.ok, connected: readable.connected, sent: !held, status: result.status ?? 0, reference: readable.reference, subid: publicId, text: readable.text, message: readable.ok ? aroundhomeTestMessage(readable.reference, publicId, sampleCount) : null, requestBody: result.requestBody ?? "", responseBody: (result.error ?? result.body).slice(0, 1500), answers: held ? [] : answers };
 }
 
 /**

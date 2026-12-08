@@ -9799,4 +9799,51 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       for (const name of [gold, silver, north, northNew, fox, foxNew, fresh]) await owner.leadops.deleteCallCampaign({ name }).catch(() => undefined);
     }
   }, 120000);
+
+  it("v457. Testlead an Aroundhome mit Beispiel-Angaben für den Fragebogen (Frage vom 08.12.: „Kann ich Testleads schicken?“): auf Wunsch 15 Antworten bei Solaranlagen und 10 bei Heizung – mit den Kennungen aus den Listen von Aroundhome; ohne Wunsch wie bisher; kein Lead bei uns (Namen und Nummern erfunden)", async () => {
+    const { AROUNDHOME_TEMPLATE, aroundhomeTemplateWith } = await import("../shared/aroundhome"); const { AROUNDHOME_SOLAR_QUESTIONS, AROUNDHOME_HEATING_QUESTIONS } = await import("../shared/aroundhome-questions");
+    const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase();
+    const pv = (await owner.leadops.createCategory({ shortcode: `PV${tag}`, name: `Photovoltaik V457 ${stamp}`, defaultLeadPrice: "0.00" })).id!;
+    const plain = (await owner.leadops.createCategory({ shortcode: `XA${tag}`, name: `V457 Kategorie ${stamp}`, defaultLeadPrice: "0.00" })).id!;
+    const created = await owner.leadops.createMember({ firstName: "Ari", lastName: "Partner", company: `V457 Beispielkäufer ${stamp}`, email: `v457-test-${stamp}@beispiel.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
+    const endpoint = async (categoryId: number, productId: string) => (await owner.leadops.saveDeliveryEndpoint({ membershipId: created.membershipId, categoryId, enabled: false, method: "POST", url: "https://coop-partners.aroundhome.de/api/v2/inquiries", sourceFilterMode: "alle", sourceSupplierIds: [], fieldFilters: [], headers: [], authEnabled: false, auth: null, bodyTemplate: aroundhomeTemplateWith(AROUNDHOME_TEMPLATE, { partner_id: "98765", product_id: productId }), omitAutoFields: true, rotate: false, valueMappings: [] })).id;
+    const solar = await endpoint(pv, ""); // Produkt aus der Lead-Kategorie: Photovoltaik → Solaranlagen (30)
+    const heating = await endpoint(plain, "586"); // Produkt fest in der Vorlage: Heizung
+    const alarm = await endpoint(plain, "450"); // ohne Fragebogen
+    const contact = { salutation: "Frau" as const, firstName: "Erika", lastName: "Beispiel", phone: "0171 2345678", postcode: "10115" };
+    const leadCount = async () => (await db.select({ id: leads.id }).from(leads)).length; const leadsBefore = await leadCount();
+    const lastInquiry = () => (outbound[outbound.length - 1].body as { inquiry: Record<string, unknown> }).inquiry;
+    // 1) Solaranlagen mit Beispiel-Angaben: 15 Fragen, jede mit einer Antwort aus der Liste von Aroundhome; die Dachfläche als freier Text
+    const before = outbound.length;
+    const sent = await owner.leadops.sendAroundhomeTestLead({ membershipId: created.membershipId, id: solar, agreed: true, contact, withAnswers: true });
+    expect(sent).toMatchObject({ ok: true, sent: true, status: 200, reference: "ah-uuid-451" }); expect(outbound.length).toBe(before + 1);
+    expect(sent.answers).toHaveLength(15); expect(sent.answers[0]).toEqual({ question: "Wie groß ist Ihre nutzbare Dachfläche?", answer: "Dachfläche in Quadratmeteranzahl (Alternativ)", text: "60" });
+    expect(sent.message).toBe(`Unser Testlead ist raus – Nummer bei euch: ah-uuid-451, Sub-ID ${sent.subid}, E-Mail test@aroundhome.de. Im Fragebogen stehen 15 Beispiel-Antworten – schaut bitte, ob sie richtig bei euch ankommen. Bitte herausnehmen, damit er nicht an Fachbetriebe geht. Danke!`);
+    const solarInquiry = lastInquiry() as { product: { id: number }; questions: Record<string, string[]>; texts: Record<string, string>; contact: Record<string, unknown>; tracking: Record<string, unknown>; note: string };
+    expect(solarInquiry.product).toEqual({ id: 30 }); expect(Object.keys(solarInquiry.questions)).toHaveLength(15);
+    for (const [question, answers] of Object.entries(solarInquiry.questions)) { const known = AROUNDHOME_SOLAR_QUESTIONS.find((item) => item.uuid === question); expect(known, question).toBeTruthy(); expect(answers).toHaveLength(1); expect(known!.answers.some((answer) => answer.uuid === answers[0])).toBe(true); }
+    expect(Object.values(solarInquiry.texts)).toEqual(["60"]);
+    expect(solarInquiry.contact).toEqual({ first_name: "Erika", last_name: "Beispiel", email: "test@aroundhome.de", mobile: "+491712345678", zip_code: "10115", gender: false, country_code: "DE" }); // der Kontakt bleibt der eingetragene
+    expect(solarInquiry.tracking).toEqual({ subid: sent.subid, origin_url: "https://hauskompass.org/", cross_selling: false, door_to_door: false }); expect(solarInquiry.note.startsWith("TESTLEAD – bitte nicht an Fachbetriebe weitergeben")).toBe(true);
+    // 2) ohne Wunsch (und ohne Angabe): wie bis Version 456 – kein Fragebogen, der Text für Slack ohne den Zusatz
+    for (const withAnswers of [false, undefined]) {
+      const bare = await owner.leadops.sendAroundhomeTestLead({ membershipId: created.membershipId, id: solar, agreed: true, contact, ...(withAnswers === undefined ? {} : { withAnswers }) });
+      expect(bare.answers).toEqual([]); expect(lastInquiry().questions).toBeUndefined(); expect(lastInquiry().texts).toBeUndefined();
+      expect(bare.message).toBe(`Unser Testlead ist raus – Nummer bei euch: ah-uuid-451, Sub-ID ${bare.subid}, E-Mail test@aroundhome.de. Bitte herausnehmen, damit er nicht an Fachbetriebe geht. Danke!`);
+    }
+    // 3) Heizung: 10 Antworten – auch die Art der Wärmepumpe
+    const warm = await owner.leadops.sendAroundhomeTestLead({ membershipId: created.membershipId, id: heating, agreed: true, contact, withAnswers: true });
+    expect(warm.answers.map((item) => item.answer)).toEqual(["Wärmepumpe", "Erdgas", "101 - 140 m²", "Heizkörper", "Zentral über Heizung", "1 bis 3 Monate", "Ja", "1995 - 2001", "Einfamilienhaus / Zweifamilienhaus", "Luftwärmepumpe"]);
+    const warmQuestions = lastInquiry().questions as Record<string, string[]>; expect(lastInquiry().product).toEqual({ id: 586 }); expect(Object.keys(warmQuestions)).toHaveLength(10);
+    for (const [question, answers] of Object.entries(warmQuestions)) expect(AROUNDHOME_HEATING_QUESTIONS.find((item) => item.uuid === question)!.answers.some((answer) => answer.uuid === answers[0])).toBe(true);
+    expect(warm.message).toContain("Im Fragebogen stehen 10 Beispiel-Antworten");
+    // 4) Produkt ohne Fragebogen: auch mit Wunsch geht nichts mit
+    const other = await owner.leadops.sendAroundhomeTestLead({ membershipId: created.membershipId, id: alarm, agreed: true, contact, withAnswers: true });
+    expect(other.answers).toEqual([]); expect(lastInquiry().product).toEqual({ id: 450 }); expect(lastInquiry().questions).toBeUndefined(); expect(other.message).not.toContain("Beispiel-Antworten");
+    // 5) bei uns entsteht kein Lead; ohne Haken geht weiter nichts raus
+    expect(await leadCount()).toBe(leadsBefore);
+    const count = outbound.length;
+    await expect(owner.leadops.sendAroundhomeTestLead({ membershipId: created.membershipId, id: solar, agreed: false, contact, withAnswers: true } as never)).rejects.toThrow();
+    expect(outbound.length).toBe(count);
+  }, 120000);
 });

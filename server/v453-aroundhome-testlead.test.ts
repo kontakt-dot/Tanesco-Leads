@@ -79,7 +79,7 @@ describe("v453: nur nach Absprache – Server, Zugriff, Oberfläche, Hilfe", () 
     expect(body.indexOf("input.agreed !== true")).toBeLessThan(body.indexOf("sendToEndpoint("));
     expect(body.indexOf("aroundhomeTestMissing(input.contact)")).toBeLessThan(body.indexOf("sendToEndpoint("));
     expect(body).toContain("if (!aroundhomeTemplateOptions(endpoint.bodyTemplate)) throw new Error");
-    expect(body).toContain("bodyTemplate: aroundhomeTestTemplate(endpoint.bodyTemplate, input.testPartnerId)");
+    expect(body).toContain("const template = aroundhomeTestTemplate(endpoint.bodyTemplate, input.testPartnerId);"); expect(body).toContain("sendToEndpoint({ ...endpoint, bodyTemplate: template }, values,"); // seit v457 in zwei Schritten (Produkt für die Beispiel-Angaben)
     expect(body).toContain("email: AROUNDHOME_TEST_EMAIL"); // v454: so mit Aroundhome abgesprochen
     expect(body).not.toMatch(/insert\(leads\)|integrationEvents|deliveries/); // bei uns entsteht kein Lead, keine Zustellung
   });
