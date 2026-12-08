@@ -2,6 +2,7 @@
  * Aroundhome – Leads einliefern (v451). Grundlage: „Inquiry API Documentation“ von Aroundhome (Stand September 2026, bekommen am 08.12.2026).
  *  - POST https://coop-partners.aroundhome.de/api/v2/inquiries mit „Content-Type: application/json“. Eine Testumgebung nennt die Beschreibung nicht –
  *    deshalb geht von hier aus nie ein erfundener Lead an Aroundhome; „Zugang prüfen“ schickt eine Anfrage OHNE Kunde (es entsteht keine Anfrage).
+ *    Seit v453 gibt es einen echten Testlead – nur von Hand, nach Absprache mit Aroundhome (Haken), mit Kontaktdaten von Hand und markiert (unten).
  *  - Pflicht: partner_id (Projekt-ID aus dem Partnerbereich, „TRIPLE_A_PROJEKT_ID“), product.id und ein Kontakt mit Telefon oder Handy,
  *    E-Mail, Vor- und Nachname und PLZ (4–5 Ziffern).
  *  - Produkte laut Partnerbereich (Bild vom 08.12.2026): Solaranlagen 30, Heizung 586 – „Heizung ist Wärmepumpe“ (Nutzer, 08.12.2026).
@@ -146,4 +147,55 @@ export function aroundhomeAccessResult(status: number | undefined, body: string)
   if (status === 415) return { ok: false, text: "Aroundhome sagt: falsches Format (415). Bitte melden – das sollte nicht passieren. Es wurde kein Lead gesendet." };
   if (!status) return { ok: false, text: `Aroundhome war nicht erreichbar${body ? `: ${body.slice(0, 200)}` : ""}. Es wurde kein Lead gesendet.` };
   return { ok: false, text: `Unerwartete Antwort von Aroundhome (HTTP ${status})${body ? `: ${body.slice(0, 300)}` : ""}. Es wurde kein Lead gesendet.` };
+}
+
+/* ------------------------------------------------------------------ v453: echter Testlead – nur nach Absprache */
+
+/**
+ * v453 – „Wie können wir Aroundhome einen Testlead senden?“ (08.12.2026). Aroundhome hat keine Testumgebung: Ein Testlead landet dort echt und könnte an
+ * Fachbetriebe gehen. Deshalb nur von Hand, mit dem Haken „mit Aroundhome abgesprochen“, mit Kontaktdaten von Hand (am besten die eigenen – ruft doch
+ * jemand an, erreicht er keinen Fremden) und klar markiert: Sub-ID = Nummer des Testleads („TEST-…“) und diese Notiz. Optional eine Test-Projekt-ID,
+ * falls Aroundhome eine gibt. Bei uns entsteht dabei kein Lead.
+ */
+export const AROUNDHOME_TEST_NOTE = "TESTLEAD – bitte nicht an Fachbetriebe weitergeben (mit Aroundhome abgesprochen).";
+export type AroundhomeTestContact = { salutation?: string | null; firstName: string; lastName: string; email: string; phone: string; postcode: string; city?: string | null; street?: string | null };
+
+/** Body für den Testlead: die gespeicherte Vorlage des Endpoints – dazu die Markierung (Sub-ID = Nummer des Testleads, Notiz) und ggf. die Test-Projekt-ID. */
+export function aroundhomeTestTemplate(template: string | null | undefined, testPartnerId?: string | null): string {
+  let record: Record<string, unknown> = {};
+  try { const parsed: unknown = JSON.parse(template ?? ""); if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) record = parsed as Record<string, unknown>; } catch { /* leer anfangen */ }
+  const digits = (testPartnerId ?? "").replace(/\D/g, "");
+  return JSON.stringify({ ...record, vorlage: "aroundhome", ...(digits ? { partner_id: digits } : {}), subid: "{{lead_id}}", note: AROUNDHOME_TEST_NOTE });
+}
+
+/** Was am Testkontakt fehlt – dieselben Pflichtangaben wie bei Aroundhome: Vor- und Nachname, E-Mail, Telefon, PLZ (4–5 Ziffern). */
+export function aroundhomeTestMissing(contact: AroundhomeTestContact): string[] {
+  const missing: string[] = [];
+  if (!text(contact.firstName)) missing.push("Vorname");
+  if (!text(contact.lastName)) missing.push("Nachname");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(text(contact.email))) missing.push("E-Mail");
+  if (text(contact.phone).replace(/\D/g, "").length < 6) missing.push("Telefon");
+  if (!/^\d{4,5}$/.test(text(contact.postcode).replace(/\s/g, ""))) missing.push("PLZ");
+  return missing;
+}
+
+/**
+ * Antwort auf den Testlead lesbar. `connected`: Aroundhome hat die Anfrage gelesen und die Projekt-ID angenommen – auch wenn der Testlead selbst
+ * abgelehnt wurde (z. B. Code 5: Kunde schon bekannt). `reference`: Nummer der Anfrage bei Aroundhome (uuid).
+ */
+export function aroundhomeTestResult(status: number | undefined, body: string): { ok: boolean; connected: boolean; reference: string | null; text: string } {
+  let reference: string | null = null;
+  try { const parsed: unknown = JSON.parse(body); const uuid = parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>).uuid : null; if (typeof uuid === "string" && uuid.trim()) reference = uuid.trim().slice(0, 80); } catch { /* keine JSON-Antwort */ }
+  if (status && status >= 200 && status < 300) return { ok: true, connected: true, reference, text: reference ? `Angekommen: Aroundhome hat die Anfrage angelegt – Nummer ${reference}.` : "Angekommen: Aroundhome hat den Testlead angenommen." };
+  if (status === 401 || status === 403) return { ok: false, connected: false, reference: null, text: "Aroundhome hat die Projekt-ID nicht angenommen (bzw. den Schlüssel). Bitte die Projekt-ID aus dem Partnerbereich prüfen." };
+  const rejection = aroundhomeRejection(body);
+  if (rejection) return { ok: false, connected: true, reference: null, text: `Aroundhome hat den Testlead abgelehnt: ${rejection}. Die Verbindung klappt – Aroundhome hat die Anfrage gelesen.` };
+  if (status === 400 || status === 422) return { ok: false, connected: true, reference: null, text: `Aroundhome hat die Anfrage gelesen, aber nicht angenommen (HTTP ${status})${body ? `: ${body.slice(0, 200)}` : ""}.` };
+  if (!status) return { ok: false, connected: false, reference: null, text: `Aroundhome war nicht erreichbar${body ? `: ${body.slice(0, 200)}` : ""}.` };
+  return { ok: false, connected: false, reference: null, text: `Unerwartete Antwort von Aroundhome (HTTP ${status})${body ? `: ${body.slice(0, 300)}` : ""}.` };
+}
+
+/** Text für eure Slack-Gruppe, wenn der Testlead raus ist – damit Aroundhome ihn findet und herausnimmt. */
+export function aroundhomeTestMessage(reference: string | null, subid: string): string {
+  return `Unser Testlead ist raus${reference ? ` – Nummer bei euch: ${reference}` : ""}, Sub-ID ${subid}. Bitte herausnehmen, damit er nicht an Fachbetriebe geht. Danke!`;
 }

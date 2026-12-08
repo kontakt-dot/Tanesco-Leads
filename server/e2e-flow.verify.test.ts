@@ -9634,4 +9634,42 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect((await owner.leadops.listEndpointTestTargets()).find((row) => row.id === id)?.kind).toBe("aroundhome");
     await owner.leadops.deleteDeliveryEndpoint({ membershipId: created.membershipId, id });
   }, 90000);
+
+  it("v453. Testlead an Aroundhome nur mit Haken – markiert (Sub-ID TEST-…, Notiz), Test-Projekt-ID, Pflichtangaben vorab, kein Lead bei uns (Namen und Nummern erfunden)", async () => {
+    const { AROUNDHOME_TEMPLATE, AROUNDHOME_TEST_NOTE, aroundhomeTemplateWith } = await import("../shared/aroundhome");
+    const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase();
+    const cat = (await owner.leadops.createCategory({ shortcode: `AT${tag}`, name: `V453 Kategorie ${stamp}`, defaultLeadPrice: "0.00" })).id!;
+    const created = await owner.leadops.createMember({ firstName: "Ari", lastName: "Partner", company: `V453 Aroundhome ${stamp}`, email: `v453-ah-${stamp}@kunde.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
+    const template = aroundhomeTemplateWith(AROUNDHOME_TEMPLATE, { partner_id: "98765", product_id: "586" });
+    const { id } = await owner.leadops.saveDeliveryEndpoint({ membershipId: created.membershipId, categoryId: cat, enabled: false, method: "POST", url: "https://coop-partners.aroundhome.de/api/v2/inquiries", sourceFilterMode: "alle", sourceSupplierIds: [], fieldFilters: [], headers: [], authEnabled: false, auth: null, bodyTemplate: template, omitAutoFields: true, rotate: false, valueMappings: [] });
+    const contact = { salutation: "Herr" as const, firstName: "Max", lastName: "Beispiel", email: `v453-${stamp}@beispiel.test`, phone: "030 1234567", postcode: "10115" };
+    const leadCount = async () => (await db.select({ id: leads.id }).from(leads)).length;
+    const leadsBefore = await leadCount();
+    const before = outbound.length;
+    // ohne Haken: schon die Eingabe wird abgelehnt – es geht nichts raus
+    await expect(owner.leadops.sendAroundhomeTestLead({ membershipId: created.membershipId, id, agreed: false, contact } as never)).rejects.toThrow();
+    expect(outbound.length).toBe(before);
+    const sent = await owner.leadops.sendAroundhomeTestLead({ membershipId: created.membershipId, id, agreed: true, contact });
+    expect(sent).toMatchObject({ ok: true, connected: true, sent: true, status: 200, reference: "ah-uuid-451" });
+    expect(sent.subid).toMatch(/^TEST-.{6}$/);
+    expect(sent.message).toBe(`Unser Testlead ist raus – Nummer bei euch: ah-uuid-451, Sub-ID ${sent.subid}. Bitte herausnehmen, damit er nicht an Fachbetriebe geht. Danke!`);
+    const calls = outbound.slice(before).filter((item) => item.url.includes("coop-partners.aroundhome.de"));
+    expect(calls).toHaveLength(1);
+    expect(calls[0].body).toEqual({ inquiry: { partner_id: 98765, product: { id: 586 }, contact: { first_name: "Max", last_name: "Beispiel", email: contact.email, phone: "+49301234567", zip_code: "10115", gender: true, country_code: "DE" }, tracking: { subid: sent.subid, cross_selling: false, door_to_door: false }, note: AROUNDHOME_TEST_NOTE, language_code: "de" } });
+    // Test-Projekt-ID geht vor – kennt Aroundhome sie nicht: nicht angenommen (401)
+    const wrong = await owner.leadops.sendAroundhomeTestLead({ membershipId: created.membershipId, id, agreed: true, contact, testPartnerId: "55555" });
+    expect(wrong).toMatchObject({ ok: false, connected: false, sent: true, status: 401, message: null });
+    expect((outbound[outbound.length - 1].body as { inquiry: { partner_id: number } }).inquiry.partner_id).toBe(55555);
+    // Pflichtangaben fehlen → es geht nichts raus
+    const count = outbound.length;
+    await expect(owner.leadops.sendAroundhomeTestLead({ membershipId: created.membershipId, id, agreed: true, contact: { ...contact, email: "kein-at" } })).rejects.toThrow("Für den Testlead fehlt: E-Mail.");
+    expect(outbound.length).toBe(count);
+    // bei uns entsteht kein Lead; die gespeicherte Vorlage bleibt, wie sie ist
+    expect(await leadCount()).toBe(leadsBefore);
+    const shown = (await owner.leadops.getMemberIntegration({ membershipId: created.membershipId })).endpoints.find((row) => row.id === id)!;
+    expect(JSON.parse(shown.bodyTemplate)).toEqual({ vorlage: "aroundhome", partner_id: "98765", product_id: "586", subid: "{{lead_id}}" });
+    // nur Inhaber und Admins
+    await expect(invitee.leadops.sendAroundhomeTestLead({ membershipId: created.membershipId, id, agreed: true, contact })).rejects.toThrow();
+    await owner.leadops.deleteDeliveryEndpoint({ membershipId: created.membershipId, id });
+  }, 90000);
 });
