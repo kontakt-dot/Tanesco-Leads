@@ -3,6 +3,7 @@
  * „Photovoltaik & Wärmepumpe – HausKompass“: Der Mitarbeiter ruft im Namen von HausKompass an und muss das sagen; am Ende muss der Kunde wissen, dass sich
  * „Photovoltaik Angebotsvergleich“ meldet und er bis zu 3 Angebote von Fachpartnern bekommt; Umsetzung in höchstens 6 Monaten; Eigentümer/Entscheider wird abgefragt.
  * v451: „Aroundhome – Photovoltaik & Wärmepumpe“ für eine eigene Kampagne „Aroundhome“ (Leads an Aroundhome).
+ * v467: „Aroundhome – Energieberatung & Wintergarten“ – eine eigene Vorlage für die zwei weiteren Produkte.
  */
 import type { QualificationQuestion } from "./call-qualification";
 
@@ -21,6 +22,12 @@ export type CallQaPreset = {
   previousWeights?: Array<Record<string, number>>;
   /** v454: „Woher haben Sie meine Daten?“ – darf der Mitarbeiter einmal nachhaken (Aroundhome ja, Wattfox nein)? Gilt, solange die Kampagne keine eigene Einstellung hat. */
   dataOriginFollowUp?: boolean;
+  /**
+   * v467: Wörter für ein Produkt (z. B. „wintergarten“). Am Namen einer Kampagne sind sie genauer als der Kunde: „Aroundhome Wintergarten“ und
+   * „Golden Leads Energieberatung“ bekommen diese Vorlage vorgeschlagen. `productOf`: die Vorlage desselben Kunden, vor der sie Vorrang hat – steht
+   * ein anderer Kunde im Namen („Wattfox Wintergarten“), bleibt es bei dessen Vorlage.
+   */
+  productWords?: string[]; productOf?: string;
 };
 
 export const PV_HAUSKOMPASS_PRESET: CallQaPreset = {
@@ -172,24 +179,111 @@ export const AROUNDHOME_PRESET: CallQaPreset = {
 /** Welche Prüffrage gehört zu welchem Kriterium (Aroundhome): links und rechts dieselben Punkte in derselben Reihenfolge. */
 export const AROUNDHOME_MIRROR: Array<[question: string, criterion: string]> = [["hauskompass_genannt", "hauskompass"], ["eigentuemer", "eigentuemer"], ["kein_asbest", "kein_asbest"], ["umsetzung_6_monate", "zeitrahmen"], ["satz_bei_unsicherheit", "satz_bei_unsicherheit"], ["waermepumpe_gefragt", "waermepumpe_gefragt"], ["photovoltaik_gefragt", "photovoltaik_gefragt"], ["vor_ort_termin", "vor_ort_termin"], ["anruf_aroundhome", "anruf_aroundhome"], ["herzensfrage", "herzensfrage"], ["nachhaken", "nachhaken"]];
 
-export const CALL_QA_PRESETS: CallQaPreset[] = [PV_HAUSKOMPASS_PRESET, WATTFOX_PRESET, AROUNDHOME_PRESET];
+/**
+ * „Aroundhome – Energieberatung & Wintergarten“ (v467, Frage vom 09.12.: „wenn ich jetzt beispielsweise noch Energieberatung, Wintergarten für Aroundhome
+ * einfügen möchte“ – „ja, von Golden Leads kommen die, bereite das extra vor“). Eine eigene Vorlage für eine eigene Kampagne: An den laufenden Kampagnen
+ * ändert sich nichts, bis jemand die Vorlage übernimmt.
+ * Die allgemeinen Punkte sind dieselben wie bei „Aroundhome – Photovoltaik & Wärmepumpe“ (Wünsche vom 08.12., derselbe Kunde): HausKompass · Eigentümer ·
+ * Umsetzung bis 6 Monate · Satz bei einem unsicheren Kunden · Vor-Ort-Termin · am Ende „Aroundhome meldet sich telefonisch“ · „Liegt Ihnen noch etwas am
+ * Herzen?“ · Nachhaken – sie kommen wörtlich aus jener Vorlage (ändert sich dort etwas, gilt es hier mit).
+ * Dazu je Produkt: Interesse am Produkt (K.-o. – eines von beiden reicht; bewusst EINE Frage: Fragt der Mitarbeiter in einem Wintergarten-Gespräch
+ * nebenbei nach einer Energieberatung und der Kunde sagt Nein, darf das kein K.-o. sein) und was der Kunde braucht (nur Auswertung, je Produkt eine
+ * Frage – sie entfällt, wenn es im Gespräch nicht um dieses Produkt geht).
+ * Die Fragen je Produkt sind ein Vorschlag – die genauen Vorgaben von Aroundhome für diese zwei Produkte liegen noch nicht vor. Unter „Einstellen“
+ * lassen sie sich ändern. Kriterien und Prüffragen sind dieselben Punkte in derselben Reihenfolge (AROUNDHOME_EW_MIRROR).
+ */
+const aroundhomeCriterion = (key: string, weight: number) => ({ ...AROUNDHOME_PRESET.criteria.find((item) => item.key === key)!, weight });
+const aroundhomeQuestion = (key: string): QualificationQuestion => AROUNDHOME_PRESET.questions.find((item) => item.key === key)!;
+/** Eine Zeile aus der Anweisung von „Aroundhome – Photovoltaik & Wärmepumpe“ – ohne die Nummer davor. */
+const aroundhomeRule = (start: string) => (AROUNDHOME_PRESET.instructions.split("\n").map((line) => line.replace(/^\d+\) /, "")).find((line) => line.startsWith(start)) ?? "");
+export const AROUNDHOME_EW_PRESET: CallQaPreset = {
+  key: "aroundhome-energie-wintergarten",
+  label: "Aroundhome – Energieberatung & Wintergarten",
+  productWords: ["energieberatung", "energieberater", "wintergarten"], productOf: AROUNDHOME_PRESET.key,
+  campaignName: "Aroundhome Energieberatung und Wintergarten",
+  dataOriginFollowUp: true, // wie bei Aroundhome (v454): Der Mitarbeiter darf bei „Woher haben Sie meine Daten?“ einmal nachhaken
+  description: "Für eine eigene Kampagne – die Leads gehen an Aroundhome. HausKompass genannt · Eigentümer · Interesse an einer Energieberatung oder einem Wintergarten (eines reicht, K.-o.) · Energieberatung: Anlass geklärt · Wintergarten: Vorhaben geklärt · Umsetzung in höchstens 6 Monaten, am besten in 1 bis 3 · Unsicherer Kunde: „Im Endeffekt entscheiden Sie …“ · Einverstanden mit einem Vor-Ort-Termin · Am Ende: Aroundhome meldet sich telefonisch (Pflichtwort „telefonisch“) · „Liegt Ihnen noch etwas am Herzen?“ · Nach einem Nein höchstens zweimal nachgehakt",
+  criteria: [
+    aroundhomeCriterion("hauskompass", 10),
+    aroundhomeCriterion("eigentuemer", 15),
+    { key: "interesse", label: "Interesse am Produkt (Energieberatung bzw. Wintergarten)", weight: 15, description: "Der Kunde hat echtes Interesse an einer Energieberatung ODER an einem Wintergarten – eines von beiden reicht völlig und ist ein klares Interessenssignal (volle Punktzahl). Es zählt, was der Kunde am Ende sagt. Nicht erfüllt nur, wenn er bis zum Schluss beides ablehnt." },
+    { key: "bedarf_energieberatung", label: "Energieberatung: Anlass geklärt", weight: 5, description: "Nur bei Energieberatung: Der Mitarbeiter klärt, worum es dem Kunden geht – z. B. eine geplante Sanierung (Dämmung, Fenster, Heizung), Fördermittel, ein Energieausweis oder ein Sanierungsfahrplan. Ein Anlass reicht für die volle Punktzahl. Geht es im Gespräch nicht um eine Energieberatung, gilt das Kriterium als voll erfüllt (5 Punkte)." },
+    { key: "bedarf_wintergarten", label: "Wintergarten: Vorhaben geklärt", weight: 5, description: "Nur bei Wintergarten: Der Mitarbeiter klärt, was der Kunde plant – z. B. Warm- oder Kaltwintergarten, Terrassenüberdachung, die ungefähre Größe oder wo er stehen soll. Eine Angabe reicht für die volle Punktzahl. Geht es im Gespräch nicht um einen Wintergarten, gilt das Kriterium als voll erfüllt (5 Punkte)." },
+    aroundhomeCriterion("zeitrahmen", 15),
+    { key: "satz_bei_unsicherheit", label: "Unsicherer Kunde: „Im Endeffekt entscheiden Sie …“ gesagt", weight: 5, description: "Ist der Kunde unsicher, ob oder wann er umsetzen will (z. B. „weiß ich noch nicht“, „mal sehen“, „muss ich überlegen“), sagt der Mitarbeiter: „Im Endeffekt entscheiden Sie, ob Sie das möchten oder nicht.“ – auch mit dem Produkt, z. B. „… ob Sie einen Wintergarten haben wollen oder nicht“. Kleine Abweichungen zählen. Volle Punktzahl, wenn der Satz gefallen ist oder der Kunde gar nicht unsicher war. 0 Punkte, wenn der Kunde unsicher war und der Satz fehlt." },
+    aroundhomeCriterion("vor_ort_termin", 10),
+    aroundhomeCriterion("anruf_aroundhome", 10),
+    aroundhomeCriterion("herzensfrage", 5),
+    aroundhomeCriterion("nachhaken", 5),
+  ],
+  instructions: [
+    "Kampagne Aroundhome – Energieberatung und Wintergarten. Der Mitarbeiter ruft im Namen von HausKompass an. Die Leads gehen an Aroundhome: Aroundhome meldet sich danach telefonisch beim Kunden, und es gibt einen Termin vor Ort. Erkenne zuerst selbst, worum es im Gespräch geht: Energieberatung, Wintergarten oder beides.",
+    "Geprüft wird – dieselben Punkte als Kriterien und als Prüffragen:",
+    `1) ${aroundhomeRule("HausKompass genannt:")}`,
+    `2) ${aroundhomeRule("Eigentümer:")}`,
+    "3) Interesse am Produkt: Der Kunde hat Interesse an einer Energieberatung ODER an einem Wintergarten – eines von beiden reicht. Es zählt, was er am Ende sagt. Nicht verkaufbar nur, wenn er bis zum Schluss beides ablehnt.",
+    "4) Nur bei Energieberatung – Anlass: Der Mitarbeiter klärt, worum es dem Kunden geht (z. B. Sanierung, Dämmung, Fördermittel, Energieausweis). Zählt nur für die Qualitätsnote, nicht für die Freigabe. Geht es nicht um eine Energieberatung: entfällt (voll erfüllt).",
+    "5) Nur bei Wintergarten – Vorhaben: Der Mitarbeiter klärt, was der Kunde plant (z. B. Warm- oder Kaltwintergarten, Terrassenüberdachung, Größe). Zählt nur für die Qualitätsnote, nicht für die Freigabe. Geht es nicht um einen Wintergarten: entfällt (voll erfüllt).",
+    `6) ${aroundhomeRule("Umsetzung:")}`,
+    "7) Unsicherer Kunde: Ist der Kunde unsicher, ob oder wann er umsetzen will, muss der Mitarbeiter sagen: „Im Endeffekt entscheiden Sie, ob Sie das möchten oder nicht.“ (auch mit dem Produkt genannt). Kleine Abweichungen zählen. War der Kunde nicht unsicher, entfällt der Punkt – KEIN Mangel.",
+    `8) ${aroundhomeRule("Termin vor Ort:")}`,
+    `9) ${aroundhomeRule("Am Ende – Aroundhome meldet sich telefonisch:")}`,
+    `10) ${aroundhomeRule("Am Ende fragt der Mitarbeiter")}`,
+    "11) Nachhaken: Nach einem Nein des Kunden soll der Mitarbeiter einmal nachhaken – erwünscht, KEIN Mangel; zweimal ist noch in Ordnung. Öfter als zweimal nach demselben Nein: Ein Mensch muss das Gespräch prüfen. Es zählt die letzte Antwort des Kunden: Sagt er danach doch Ja, gilt Ja.",
+    aroundhomeRule("Der Mitarbeiter darf sagen"),
+    aroundhomeRule("Der Service ist"),
+    "Photovoltaik, Wärmepumpe, Dachfläche, Asbest, die Zahl der Angebote oder „alle Fragen gestellt“ werden in dieser Kampagne NICHT geprüft – nicht als Mangel werten.",
+    aroundhomeRule("Schreibe die Belege"),
+  ].join("\n"),
+  questions: [
+    aroundhomeQuestion("hauskompass_genannt"),
+    aroundhomeQuestion("eigentuemer"),
+    // EINE Frage für beide Produkte (wie bei Wattfox „Photovoltaik bzw. Wärmepumpe“): Ein Nein zu dem Produkt, nach dem nur nebenbei gefragt wurde, ist kein K.-o.
+    { key: "interesse_produkt", label: "Hat der Kunde Interesse am Produkt (Energieberatung bzw. Wintergarten)?", rule: "ko", hint: "Interesse an einer Energieberatung ODER an einem Wintergarten – eines von beiden reicht für Ja. Es zählt, was der Kunde am Ende sagt: Lehnt er zuerst ab, beantwortet dann aber die Fragen und ist mit dem Anruf von Aroundhome einverstanden, ist das Ja. Nein nur, wenn der Kunde bis zum Schluss beides ablehnt." },
+    { key: "bedarf_energieberatung", label: "Energieberatung: Wurde geklärt, worum es dem Kunden geht (z. B. Sanierung, Förderung, Energieausweis)?", rule: "info", onlyFor: "energieberatung", hint: "Nur bei Energieberatung, nur zur Auswertung – entscheidet nicht. Ja, wenn ein Anlass genannt wurde: z. B. eine geplante Sanierung (Dämmung, Fenster, Heizung), Fördermittel, ein Energieausweis oder ein Sanierungsfahrplan. Nein, wenn nicht darüber gesprochen wurde. Geht es nicht um eine Energieberatung: Ja mit Hinweis „entfällt“." },
+    { key: "bedarf_wintergarten", label: "Wintergarten: Wurde geklärt, was der Kunde plant (z. B. Warm- oder Kaltwintergarten, Größe)?", rule: "info", onlyFor: "wintergarten", hint: "Nur bei Wintergarten, nur zur Auswertung – entscheidet nicht. Ja, wenn mindestens eine Angabe zum Vorhaben fällt: z. B. Warm- oder Kaltwintergarten, Terrassenüberdachung, die ungefähre Größe oder wo er stehen soll. Nein, wenn nicht darüber gesprochen wurde. Geht es nicht um einen Wintergarten: Ja mit Hinweis „entfällt“." },
+    aroundhomeQuestion("umsetzung_6_monate"),
+    // der Satz bei einem unsicheren Kunden – hier ohne „PV-Anlage“; erkannt wird er am Wortlaut „entscheiden Sie“ (isDecideSentenceQuestion)
+    { key: "satz_bei_unsicherheit", label: "Kunde unsicher: Hat der Mitarbeiter gesagt „Im Endeffekt entscheiden Sie, ob Sie das möchten oder nicht“?", rule: "review", hint: "Nur wenn der Kunde unsicher ist, ob oder wann er umsetzen will (z. B. „weiß ich noch nicht“, „mal sehen“, „muss ich überlegen“): Dann muss dieser Satz fallen – auch mit dem Produkt, z. B. „… ob Sie einen Wintergarten haben wollen oder nicht“. Kleine Abweichungen zählen. Ja, wenn der Satz gefallen ist – oder der Kunde gar nicht unsicher war (Hinweis „entfällt“). Nein, wenn der Kunde unsicher war und der Satz fehlt – dann prüft ein Mensch das Gespräch." },
+    aroundhomeQuestion("vor_ort_termin"),
+    aroundhomeQuestion("anruf_aroundhome"),
+    aroundhomeQuestion("herzensfrage"),
+    aroundhomeQuestion("nachhaken"),
+  ],
+};
+/** Welche Prüffrage gehört zu welchem Kriterium (Aroundhome – Energieberatung & Wintergarten): links und rechts dieselben Punkte in derselben Reihenfolge. */
+export const AROUNDHOME_EW_MIRROR: Array<[question: string, criterion: string]> = [["hauskompass_genannt", "hauskompass"], ["eigentuemer", "eigentuemer"], ["interesse_produkt", "interesse"], ["bedarf_energieberatung", "bedarf_energieberatung"], ["bedarf_wintergarten", "bedarf_wintergarten"], ["umsetzung_6_monate", "zeitrahmen"], ["satz_bei_unsicherheit", "satz_bei_unsicherheit"], ["vor_ort_termin", "vor_ort_termin"], ["anruf_aroundhome", "anruf_aroundhome"], ["herzensfrage", "herzensfrage"], ["nachhaken", "nachhaken"]];
+
+export const CALL_QA_PRESETS: CallQaPreset[] = [PV_HAUSKOMPASS_PRESET, WATTFOX_PRESET, AROUNDHOME_PRESET, AROUNDHOME_EW_PRESET];
 export const presetByKey = (key: string) => CALL_QA_PRESETS.find((preset) => preset.key === key) ?? null;
 /** Name ohne Leerzeichen und Zeichen dazwischen, klein: „Around Home PV“ → „aroundhomepv“. */
 const compactName = (value: string) => value.toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss").replace(/[^a-z0-9]/g, "");
-/** v451: Vorlage, deren Name im Kampagnennamen steckt (z. B. „Aroundhome PV“ → Aroundhome) – oder null. */
-export function presetMatchingName(name: string): CallQaPreset | null {
+/** Vorlage, die allein der Name des Kunden bestimmt („Aroundhome …“, „Wattfox …“) – so wie `presetMatchingName` bis v466. */
+export function customerPresetMatchingName(name: string): CallQaPreset | null {
   const compact = compactName(name); if (!compact) return null;
   return CALL_QA_PRESETS.find((preset) => (preset.matchWords ?? []).some((word) => compact.includes(compactName(word)))) ?? null;
+}
+/**
+ * v451: Vorlage, deren Name im Kampagnennamen steckt (z. B. „Aroundhome PV“ → Aroundhome) – oder null.
+ * v467: Ein Produkt-Wort ist genauer als der Kunde – „Aroundhome Wintergarten“ und „Golden Leads Energieberatung“ → „Aroundhome – Energieberatung &
+ * Wintergarten“. Steht ein anderer Kunde im Namen („Wattfox Wintergarten“), bleibt es bei dessen Vorlage.
+ */
+export function presetMatchingName(name: string): CallQaPreset | null {
+  const compact = compactName(name); if (!compact) return null;
+  const customer = customerPresetMatchingName(name);
+  const product = CALL_QA_PRESETS.find((preset) => (preset.productWords ?? []).some((word) => compact.includes(compactName(word)))) ?? null;
+  return product && (!customer || customer.key === product.productOf) ? product : customer;
 }
 /** Vorlage für „Vorlage übernehmen“ in einer Kampagne: die zum Namen passende, sonst die allgemeine (HausKompass) – wie bis v450. */
 export const presetForCampaign = (name: string): CallQaPreset => presetMatchingName(name) ?? PV_HAUSKOMPASS_PRESET;
 /**
  * v454 – „Woher haben Sie meine Daten?“: Darf der Mitarbeiter in dieser Kampagne einmal nachhaken? Die eigene Einstellung der Kampagne (Häkchen unter
  * Prüffragen) geht vor; sonst entscheidet die Vorlage – über den Vorlagen-Bezug oder den Namen (Aroundhome ja; Wattfox, HausKompass und alle anderen nein).
+ * v467: Am Namen zählt hier nur der Kunde (wie bisher) – ein Produkt-Wort im Namen („… Wintergarten“) stellt bei keiner Kampagne still etwas um.
  */
 export function dataOriginFollowUpOf(row: { dataOriginFollowUp?: boolean | null; presetKey?: string | null } | null | undefined, campaign: string | null | undefined): boolean {
   if (typeof row?.dataOriginFollowUp === "boolean") return row.dataOriginFollowUp;
-  return Boolean((row?.presetKey ? presetByKey(row.presetKey)?.dataOriginFollowUp : false) || presetMatchingName(campaign ?? "")?.dataOriginFollowUp);
+  return Boolean((row?.presetKey ? presetByKey(row.presetKey)?.dataOriginFollowUp : false) || customerPresetMatchingName(campaign ?? "")?.dataOriginFollowUp);
 }
 /**
  * v456 – „einmal nachhaken“ stellt sich nie still um. Ohne eigene Einstellung hängt es an der Vorlage (Vorlagen-Bezug oder Name der Kampagne).

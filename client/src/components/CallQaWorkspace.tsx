@@ -4,7 +4,7 @@ import CallAiChip from "@/components/CallAiChip";
 import CallRecheckNotice from "@/components/CallRecheckNotice";
 import DialerIntake from "@/components/DialerIntake";
 import { Badge } from "@/components/ui/badge";
-import { DATA_ORIGIN_QUESTION, SCOPE_LABEL, decideByQuestions, type QualificationAnswer, type QualificationQuestion } from "../../../shared/call-qualification";
+import { DATA_ORIGIN_QUESTION, QUESTION_SCOPES, SCOPE_LABEL, decideByQuestions, type QualificationAnswer, type QualificationQuestion, type QuestionScope } from "../../../shared/call-qualification";
 import OptInPanel, { OptInBadge, OptInPreview } from "@/components/OptInPanel";
 import type { OptInKind, OptInStatus } from "../../../shared/opt-in";
 import { dialerGuideText } from "../../../shared/dialer-guide";
@@ -328,7 +328,7 @@ function CallList({ onOpen, agent, onAgent, campaign, onCampaign, range, bar, on
 
 /** Kampagne wählen, ihre Qualifizierungsfragen pflegen und die Auswertung (Ja-Anteil je Frage) sehen. */
 type Rule = "ko" | "required" | "review" | "info"; // v452: „Prüfen“ – Nein = zur Prüfung
-type Scope = "photovoltaik" | "waermepumpe";
+type Scope = QuestionScope; // v467: auch Energieberatung und Wintergarten
 const RULE_SHORT: Record<Rule, string> = { ko: "K.-o.", required: "Pflicht", review: "Prüfen", info: "Info" };
 type CriterionDraft = { key?: string; label: string; description: string; weight: number };
 type QuestionDraft = { key?: string; label: string; rule: Rule; hint: string; onlyFor: Scope | null };
@@ -569,7 +569,7 @@ function CampaignPanel({ campaigns, campaign, onSelect, onChanged, onDirty }: { 
               <span className="cq-qnum">{index + 1}</span>
               <Input className="h-9 min-w-[220px] flex-1" value={question.label} placeholder="Frage, die die KI mit Ja / Nein / Unklar beantwortet" aria-label="Frage" maxLength={200} onChange={(event) => patchQuestion(index, { label: event.target.value })} />
               <select className={selectClass} value={question.rule} aria-label="Regel" onChange={(event) => patchQuestion(index, { rule: event.target.value as Rule })}><option value="ko">K.-o. (Nein = zurückgewiesen)</option><option value="required">Pflicht (Ja für Freigabe)</option><option value="review">Prüfen (Nein = zur Prüfung)</option><option value="info">Nur Auswertung</option></select>
-              <select className={selectClass} value={question.onlyFor ?? ""} aria-label="Gilt für" title="Gilt die Frage nur für ein Produkt, entfällt sie bei anderen Gesprächen automatisch" onChange={(event) => patchQuestion(index, { onlyFor: (event.target.value || null) as Scope | null })}><option value="">gilt immer</option><option value="photovoltaik">nur Photovoltaik</option><option value="waermepumpe">nur Wärmepumpe</option></select>
+              <select className={selectClass} value={question.onlyFor ?? ""} aria-label="Gilt für" title="Gilt die Frage nur für ein Produkt, entfällt sie bei anderen Gesprächen automatisch" onChange={(event) => patchQuestion(index, { onlyFor: (event.target.value || null) as Scope | null })}><option value="">gilt immer</option>{QUESTION_SCOPES.map((scope) => <option key={scope} value={scope}>nur {SCOPE_LABEL[scope]}</option>)}</select>
               <Button size="sm" variant="ghost" aria-label="Frage entfernen" title="Frage entfernen" onClick={() => setQuestionsDraft(questionsDraft.filter((_, i) => i !== index))}>✕</Button>
             </div>
             <textarea className={`${fieldClass} mt-2`} rows={2} value={question.hint} placeholder="Hinweis für die KI (optional): Wann gilt Ja, wann Nein?" aria-label="Hinweis für die KI" maxLength={500} onChange={(event) => patchQuestion(index, { hint: event.target.value })} />

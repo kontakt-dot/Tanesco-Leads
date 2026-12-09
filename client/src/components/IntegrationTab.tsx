@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { confirmAction, promptAction } from "@/lib/confirm";
 import { WATTFOX, WATTFOX_TEMPLATE, isTestAddress, isWattfoxTemplate, wattfoxOriginCheck, wattfoxTemplateWithAgreedOrigin } from "../../../shared/wattfox";
-import { AROUNDHOME, AROUNDHOME_PRODUCTS, AROUNDHOME_TEMPLATE, aroundhomeProduct, aroundhomeTemplateOptions, aroundhomeTemplateWith } from "../../../shared/aroundhome";
+import { AROUNDHOME, AROUNDHOME_PRODUCTS, AROUNDHOME_TEMPLATE, aroundhomeProduct, aroundhomeProductName, aroundhomeTemplateOptions, aroundhomeTemplateWith } from "../../../shared/aroundhome";
 import { aroundhomeFieldQuestion, aroundhomeHasQuestionnaire } from "../../../shared/aroundhome-questions";
 import { Eye, EyeOff } from "lucide-react";
 import { SAVED_SECRET, isPlainCredential } from "../../../shared/credentials";
@@ -133,7 +133,14 @@ function EndpointEditor({ data, membershipId, endpoint, onClose, onDone }: { dat
           <label className="text-xs text-slate-300">Telefonisch vorqualifiziert<select className={`${field} ig-aroundhome-prequalified mt-1`} value={aroundhome.prequalified ? "ja" : "nein"} onChange={(event) => set("bodyTemplate", aroundhomeTemplateWith(form.bodyTemplate, { vorqualifiziert: event.target.value === "nein" ? "nein" : "ja" }))}><option value="ja">Ja</option><option value="nein">Nein</option></select></label>
         </div>
         <span className="ig-aroundhome-note-hint mt-1 block text-slate-400">In die Notiz an Aroundhome schreibt die Software: {aroundhome.source ? `„Quelle: ${aroundhome.source}“, ` : ""}„Telefonische Vorqualifizierung: {aroundhome.prequalified ? "Ja" : "Nein"}“{aroundhome.prequalified ? " und „Timestamp des Calls“ mit dem Datum der Auslieferung (TT.MM.JJJJ)" : ""}.</span>
-        <span className="ig-aroundhome-product-hint mt-1 block text-slate-400">{aroundhome.product_id ? `Jeder Lead dieser Kategorie geht als „${AROUNDHOME_PRODUCTS.find((product) => String(product.id) === aroundhome.product_id)?.name ?? `Produkt ${aroundhome.product_id}`}“ an Aroundhome.` : "Aus der Lead-Kategorie: Photovoltaik geht als Solaranlagen (30), Wärmepumpe als Heizung (586), beides als Solaranlagen."}</span>
+        <span className="ig-aroundhome-product-hint mt-1 block text-slate-400">{aroundhome.product_id ? `Jeder Lead dieser Kategorie geht als „${AROUNDHOME_PRODUCTS.find((product) => String(product.id) === aroundhome.product_id)?.name ?? `Produkt ${aroundhome.product_id}`}“ an Aroundhome.` : (() => {
+          // v467: für die Kategorie dieses Endpoints sagen, welches Produkt die Software nimmt – Energieberatung, Wintergarten und die anderen Produkte erkennt sie am Namen
+          const category = data.categories.find((item) => item.id === form.categoryId); const general = "Aus der Lead-Kategorie: Photovoltaik geht als Solaranlagen (30), Wärmepumpe als Heizung (586), beides als Solaranlagen.";
+          const own = aroundhomeProduct({ lead_type: category?.name ?? "", lead_type_shortcode: category?.shortcode ?? "" }, { product_id: "" });
+          if (own === AROUNDHOME.products.solar || own === AROUNDHOME.products.heating) return general;
+          if (own) return `Aus der Lead-Kategorie: „${category?.name ?? ""}“ geht als ${aroundhomeProductName(own)} (${own}) an Aroundhome.`;
+          return `${general} Für „${category?.name ?? "diese Kategorie"}“ kennt die Software kein Produkt von Aroundhome – bitte oben eines wählen, sonst geht kein Lead raus.`;
+        })()}</span>
         {keyOwnPassword && <span className="ig-aroundhome-key-own mt-1 block rounded-md border border-red-400/25 bg-red-500/10 px-2 py-1 text-red-200">Im Feld „Schlüssel“ steht dein Passwort für diese Software – das hat der Browser eingesetzt. Bitte oben bei „HEADER“ die Zeile „Authorization“ löschen (oder den Schlüssel von Aroundhome neu eintippen) und speichern. Danach am besten dein Passwort ändern.</span>}
         {(() => {
           // v458 (Frage 08.12.: „Was ist mit den benutzerdefinierten Feldern?“): welche Felder der Kategorie in den Fragebogen von Aroundhome gehen – und welche nicht

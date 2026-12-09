@@ -72,13 +72,27 @@ export function aroundhomeTemplateWith(template: string | null | undefined, chan
 type Values = Record<string, unknown>;
 const text = (value: unknown) => (value === null || value === undefined ? "" : String(value).trim());
 
-/** Produkt bei Aroundhome: die Zahl aus der Vorlage – sonst aus der Lead-Kategorie (Photovoltaik → Solaranlagen, Wärmepumpe → Heizung, beides → Solaranlagen). */
+/**
+ * v467 (Frage vom 09.12.: „wenn ich jetzt noch Energieberatung, Wintergarten für Aroundhome einfügen möchte“): Produkte von Aroundhome, die man am
+ * Namen der Lead-Kategorie erkennt – für „Produkt bei Aroundhome: aus der Lead-Kategorie“. Nur eindeutige Namen (auch in der Mehrzahl: „Wintergärten“,
+ * „Alarmanlagen“); alles andere bleibt ohne Produkt – dann steht es in der Vorlage, oder der Lead geht nicht raus und nennt den Grund.
+ */
+const AROUNDHOME_CATEGORY_PRODUCTS: ReadonlyArray<[pattern: RegExp, id: number]> = [[/energieberat/, 817], [/wintergarten|wintergaerten/, 538], [/alarmanlage/, 450], [/treppenlift/, 441], [/klimaanlage/, 498], [/dachdecker/, 511], [/immobilienverkauf/, 566]];
+export function aroundhomeCategoryProduct(name: string | null | undefined): number | null {
+  const plain = String(name ?? "").toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss");
+  return AROUNDHOME_CATEGORY_PRODUCTS.find(([pattern]) => pattern.test(plain))?.[1] ?? null;
+}
+/**
+ * Produkt bei Aroundhome: die Zahl aus der Vorlage – sonst aus der Lead-Kategorie (Photovoltaik → Solaranlagen, Wärmepumpe → Heizung, beides →
+ * Solaranlagen). v467: danach auch die anderen Produkte am Namen der Kategorie (Energieberatung, Wintergarten, …) – Photovoltaik und Wärmepumpe gehen vor.
+ */
 export function aroundhomeProduct(values: Values, options: Pick<AroundhomeOptions, "product_id">): number | null {
   const own = options.product_id.replace(/\D/g, ""); if (own) return Number(own);
-  const category = categoryProducts(`${text(values.lead_type)} ${text(values.lead_type_shortcode)}`);
+  const name = `${text(values.lead_type)} ${text(values.lead_type_shortcode)}`;
+  const category = categoryProducts(name);
   if (category.pv) return AROUNDHOME.products.solar;
   if (category.wp) return AROUNDHOME.products.heating;
-  return null;
+  return aroundhomeCategoryProduct(name);
 }
 
 /** Handynummer (international)? Deutschland 015x/016x/017x, Österreich 065x–069x, Schweiz 075–079 – dann geht sie als „mobile“, sonst als „phone“. */

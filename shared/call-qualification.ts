@@ -8,10 +8,12 @@ import { soundsLike } from "./sounds-like";
 export type QualificationRule = "ko" | "required" | "review" | "info";
 export const QUALIFICATION_RULES: readonly QualificationRule[] = ["ko", "required", "review", "info"];
 /** „onlyFor“: Frage gilt nur, wenn es im Gespräch um dieses Produkt geht – sonst entfällt sie (zählt als erfüllt). */
-export type QuestionScope = "photovoltaik" | "waermepumpe";
+export type QuestionScope = "photovoltaik" | "waermepumpe" | "energieberatung" | "wintergarten";
+/** v467: alle Produkte, für die eine Frage allein gelten kann – Energieberatung und Wintergarten kamen für die Vorlage von Aroundhome dazu. */
+export const QUESTION_SCOPES: readonly QuestionScope[] = ["photovoltaik", "waermepumpe", "energieberatung", "wintergarten"];
 export type QualificationQuestion = { key: string; label: string; hint?: string; rule?: QualificationRule; onlyFor?: QuestionScope | null };
-export const SCOPE_LABEL: Record<QuestionScope, string> = { photovoltaik: "Photovoltaik", waermepumpe: "Wärmepumpe" };
-const SCOPE_PATTERN: Record<QuestionScope, RegExp> = { photovoltaik: /photovoltaik|pv-?anlage|solaranlage|solarstrom|solarmodul|\bpv\b/i, waermepumpe: /wärmepumpe|waermepumpe/i };
+export const SCOPE_LABEL: Record<QuestionScope, string> = { photovoltaik: "Photovoltaik", waermepumpe: "Wärmepumpe", energieberatung: "Energieberatung", wintergarten: "Wintergarten" };
+const SCOPE_PATTERN: Record<QuestionScope, RegExp> = { photovoltaik: /photovoltaik|pv-?anlage|solaranlage|solarstrom|solarmodul|\bpv\b/i, waermepumpe: /wärmepumpe|waermepumpe/i, energieberatung: /energieberat|sanierungsfahrplan|energieausweis/i, wintergarten: /wintergarten|wintergärten|wintergaerten/i };
 /** Geht es im Gespräch um dieses Produkt? */
 export const transcriptCovers = (transcript: string, scope: QuestionScope) => SCOPE_PATTERN[scope].test(transcript);
 /** Rückruf erkennen: Kunde und Mitarbeiter hatten schon Kontakt – der Firmenname muss dann nicht noch einmal fallen. */
@@ -55,7 +57,7 @@ export const DEFAULT_QUALIFICATION_QUESTIONS: QualificationQuestion[] = [
 const slug = (text: string) => text.toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss").replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 48) || "frage";
 export function normalizeQuestions(input: Array<Partial<QualificationQuestion>> | null | undefined): QualificationQuestion[] {
   const seen = new Set<string>(); const out: QualificationQuestion[] = [];
-  for (const item of input ?? []) { const label = String(item?.label ?? "").trim(); if (!label) continue; let key = String(item?.key ?? "").trim() || slug(label); while (seen.has(key)) key = `${key}_2`; seen.add(key); const rule: QualificationRule = item?.rule && QUALIFICATION_RULES.includes(item.rule) ? item.rule : "info"; out.push({ key, label: label.slice(0, 200), rule, ...(item?.hint ? { hint: String(item.hint).slice(0, 500) } : {}), ...(item?.onlyFor === "photovoltaik" || item?.onlyFor === "waermepumpe" ? { onlyFor: item.onlyFor } : {}) }); }
+  for (const item of input ?? []) { const label = String(item?.label ?? "").trim(); if (!label) continue; let key = String(item?.key ?? "").trim() || slug(label); while (seen.has(key)) key = `${key}_2`; seen.add(key); const rule: QualificationRule = item?.rule && QUALIFICATION_RULES.includes(item.rule) ? item.rule : "info"; out.push({ key, label: label.slice(0, 200), rule, ...(item?.hint ? { hint: String(item.hint).slice(0, 500) } : {}), ...(item?.onlyFor && QUESTION_SCOPES.includes(item.onlyFor) ? { onlyFor: item.onlyFor } : {}) }); }
   return out;
 }
 
@@ -118,6 +120,7 @@ export function answerQuestionsHeuristically(questions: QualificationQuestion[],
     else if (/interesse/.test(label)) answer = NEG.test(text) ? { answer: "nein", note: "Kunde äußert kein Interesse" } : mentions(/interess|gerne|klingt gut|möchte|hätte gern|angebot/) ? { answer: "ja", note: "Kunde zeigt Interesse" } : { answer: "unklar" };
     else if (/photovoltaik|pv\b/.test(label)) answer = { answer: mentions(/photovoltaik|pv-anlage|solaranlage/) ? "ja" : "nein", note: mentions(/photovoltaik|pv-anlage|solaranlage/) ? "Photovoltaik wurde angesprochen" : "Kein Hinweis auf Photovoltaik" };
     else if (/wärmepumpe|waermepumpe/.test(label)) answer = { answer: mentions(/wärmepumpe|waermepumpe/) ? "ja" : "nein", note: mentions(/wärmepumpe|waermepumpe/) ? "Wärmepumpe wurde angesprochen" : "Kein Hinweis auf Wärmepumpe" };
+    else if (/energieberat/.test(label)) answer = mentions(/sanier|dämm|daemm|förder|foerder|energieausweis|sanierungsfahrplan|energiekosten|heizkosten/) ? { answer: "ja", note: "Der Anlass für die Energieberatung wurde besprochen" } : mentions(/energieberat/) ? { answer: "nein", note: "Worum es dem Kunden bei der Energieberatung geht, wurde nicht geklärt" } : { answer: "unklar" }; // v467 (nur Auswertung)
     else if (/wintergarten/.test(label)) answer = { answer: mentions(/wintergarten|glashaus|terrassenüberdachung/) ? "ja" : "nein", note: mentions(/wintergarten/) ? "Wintergarten wurde angesprochen" : "Kein Hinweis auf Wintergarten" };
     else if (/vor-ort|vor ort|termin/.test(label)) answer = mentions(/kein termin|keinen termin|nicht vor ort/) ? { answer: "nein", note: "Kunde lehnt Termin ab" } : mentions(/termin|vor ort|vorbeikommen|besichtigung|aufmaß/) && mentions(/monat|woche|tage|nächste|kommende|zeitnah|bald|ja,? gerne|passt/) ? { answer: "ja", note: "Termin innerhalb eines Monats zugesagt" } : mentions(/termin|vor ort/) ? { answer: "unklar", note: "Termin angesprochen, Zeitraum unklar" } : { answer: "unklar" };
     else if (/telefon|kontaktaufnahme|rückruf|anruf/.test(label)) answer = mentions(/nicht anrufen|nicht mehr anrufen|nicht angerufen|keine anrufe|nicht telefonisch|keine weitergabe/) ? { answer: "nein", note: "Kunde möchte nicht angerufen werden" } : mentions(/anrufen|rückruf|telefonisch|erreichbar|melden sie sich|kontakt aufnehmen/) ? { answer: "ja", note: "Telefonische Kontaktaufnahme gewünscht" } : { answer: "unklar" };

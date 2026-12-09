@@ -53,7 +53,7 @@ describe("Version 456 – Vorlage je Kampagne wählen", () => {
     await click(byText(dialog, "[role=tab]", /^Prüffragen/), 800);
     const pick = () => dialog.querySelector(".cq-preset-pick") as HTMLSelectElement;
     expect(pick()).toBeTruthy(); expect(pick().getAttribute("aria-label")).toBe("Vorlage für diese Kampagne");
-    expect(Array.from(pick().options).map((option) => clean(option.textContent))).toEqual(["Photovoltaik & Wärmepumpe – HausKompass", "Wattfox – Photovoltaik & Wärmepumpe", AROUNDHOME]);
+    expect(Array.from(pick().options).map((option) => clean(option.textContent))).toEqual(["Photovoltaik & Wärmepumpe – HausKompass", "Wattfox – Photovoltaik & Wärmepumpe", AROUNDHOME, "Aroundhome – Energieberatung & Wintergarten" /* v467 */]);
     expect(pick().value).toBe("pv-hauskompass"); // der Name passt zu keiner Vorlage – vorbelegt ist die allgemeine
     expect(dialog.querySelector(".cq-preset-now")).toBeNull();
     expect(clean(pick().closest("label")?.textContent)).toMatch(/^Vorlage/);
