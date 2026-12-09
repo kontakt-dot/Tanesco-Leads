@@ -23,7 +23,7 @@ const clean = (value: string | null | undefined) => (value ?? "").replace(/\s+/g
 const call = (path: string, input?: unknown) => callProcedure(path, input) as Promise<any>;
 const trigger = (root: Element) => root.querySelector<HTMLButtonElement>(".db-seg-customers .cms-trigger");
 const option = (root: Element, name: string) => Array.from(root.querySelectorAll<HTMLButtonElement>(".db-seg-customers .cms-option")).find((node) => clean(node.querySelector(".cms-name")?.textContent) === name);
-const buyersInTable = (root: Element) => Array.from(root.querySelectorAll("#dashboard-bestellverteilung tbody .db-order small")).map((node) => clean(node.textContent).split(" · ").slice(1).join(" · "));
+const buyersInTable = (root: Element) => Array.from(root.querySelectorAll("#dashboard-bestellverteilung tbody .db-customer strong")).map((node) => clean(node.textContent)); // seit v469 steht jeder Kunde einmal da
 
 describe("Version 432 – Kunden-Filter im Dashboard", () => {
   beforeEach(() => { cleanup(); resetStore(); vi.spyOn(console, "error").mockImplementation(() => {}); try { window.localStorage.clear(); } catch { /* egal */ } });

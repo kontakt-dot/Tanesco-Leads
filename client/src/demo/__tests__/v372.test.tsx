@@ -51,8 +51,10 @@ describe("Version 372", () => {
     const pv = Array.from(root.querySelectorAll<HTMLButtonElement>(".cms-pop .cms-option")).find((node) => node.querySelector(".cms-name")?.textContent === "☀️ Photovoltaik")!;
     expect(pv).toBeTruthy(); expect(pv.querySelector<HTMLElement>(".cms-dot")!.getAttribute("style")).toContain("background"); await click(root.querySelector(".db-filterbar .cms-trigger"), 200);
     const rows = Array.from(root.querySelectorAll("#dashboard-bestellverteilung .dash-table tbody tr")); expect(rows.length).toBeGreaterThan(2);
-    expect(rows.map((row) => row.querySelector(".db-order em")!.textContent)).toEqual(rows.map((_, index) => String(index + 1)));
-    expect(root.querySelector("#dashboard-bestellverteilung .db-count")!.textContent).toMatch(/^\d+ von \d+$/); expect(rows[0].querySelector(".dash-pill[data-emoji]")).toBeTruthy();
+    // seit v469 je Kunde: die Nummer zählt die Kunden (1, 2, 3 …), nicht mehr die Zeilen
+    const numbers = Array.from(root.querySelectorAll("#dashboard-bestellverteilung .dash-table tbody .db-customer em")).map((node) => node.textContent); expect(numbers.length).toBeGreaterThan(1);
+    expect(numbers).toEqual(numbers.map((_, index) => String(index + 1))); expect(numbers.length).toBe(root.querySelectorAll("#dashboard-bestellverteilung tbody.db-group").length);
+    expect(root.querySelector("#dashboard-bestellverteilung .db-count")!.textContent).toMatch(/^\d+ Kunden?$|^\d+ von \d+ Kunden$/); expect(root.querySelector("#dashboard-bestellverteilung tbody .dash-pill[data-emoji]")).toBeTruthy();
     const health = root.querySelector(".focus-panel")!; const title = health.querySelector("h2")!.textContent!; const [healthy, total] = title.split(" ")[0].split("/").map(Number);
     expect(health.querySelector(".db-ring b")!.textContent).toBe(`${Math.round((healthy / total) * 100)} %`); expect(health.querySelector<HTMLElement>(".db-ring")!.getAttribute("style")).toContain(`--rate: ${Math.round((healthy / total) * 100)}%`);
     expect(health.querySelectorAll(".db-apis li").length).toBe(Math.min(4, total)); expect(health.querySelectorAll(".db-apis li.is-ok").length).toBe(Math.min(healthy, 4 - Math.min(4, total - healthy)));

@@ -109,13 +109,13 @@ describe("v466 – „Von Hand freigegeben“ in der Reihe der Smileys", () => {
     expect(server).toContain("if (filter.byHand) conditions.push(eq(callRecords.decision, \"freigegeben\"), eq(callRecords.decidedBy, \"manuell\"));");
     expect(read("./routers.ts")).toContain("byHand: z.boolean().nullable().optional()");
   });
-  it("Oberfläche: Kampagne und Agent stehen in der Leiste, die Suche rechts daneben, „Sparten“ heißt in den Gesprächen „Kategorie“", () => {
+  it("Oberfläche: Kampagne und Agent stehen in der Leiste, „Sparten“ heißt in den Gesprächen „Kategorie“ (die Suche stand bis v468 rechts daneben – seit v469 wieder unter den Smileys)", () => {
     const list = read("../client/src/components/CallQaWorkspace.tsx"); const bar = read("../client/src/components/PeriodCategoryBar.tsx"); const board = read("../client/src/components/AgentLeaderboard.tsx");
     expect(list).toContain("categoryCaption={CALL_BAR_CATEGORY.caption} categoryWords={CALL_BAR_CATEGORY.words}"); expect(board).toContain("categoryCaption={CALL_BAR_CATEGORY.caption} categoryWords={CALL_BAR_CATEGORY.words}");
     expect(read("../client/src/lib/callBar.ts")).toContain("caption: \"Kategorie\", words: { all: \"Alle Kategorien\", choose: \"Kategorien wählen\", many: \"Kategorien\", picked: \"Gewählte Kategorien\" }");
     expect(bar).toContain("categoryCaption = \"Sparten\""); // das Dashboard bleibt, wie es ist
     expect(list).toContain("<select aria-label=\"Kampagne\" value={campaign}"); expect(list).toContain("<AgentPicker variant=\"bar\"");
-    expect(list).toContain("after={<div className=\"gq-bar-search\" role=\"search\"><CallSearchBox");
+    expect(list).not.toContain("gq-bar-search"); expect(list).toContain("<div className=\"gq-tools-search\" role=\"search\"><CallSearchBox"); // seit v469 wieder unter den Smileys
     expect(list).not.toContain("className=\"cq-campaign-row\""); expect(list).not.toContain("className=\"gq-search-row\""); expect(list).not.toContain("className=\"gq-agent-row\"");
     expect(list).toContain("...decisionFilterInput(decision)");
     expect(read("../client/src/components/CallScoreboard.tsx")).toContain("<b>{FILTER_LABEL[BY_HAND]}</b><strong>{(overview?.approvedByHand ?? 0).toLocaleString(\"de-DE\")}</strong>");

@@ -83,11 +83,12 @@ describe("Aufbau im Quelltext", () => {
 
   it("Gespräche: Kampagne und Agent stehen in der Filterleiste, die Werkzeuge in der Zeile darunter (bis v465 in der Zeile „Agent“)", () => {
     const page = read("../client/src/components/CallQaWorkspace.tsx");
-    // v466 (Wunsch vom 09.12.): Zeitraum · Kategorie · Kampagne · Agent in einer Leiste, die Suche rechts daneben – die eigenen Zeilen „Kampagne“ und „Agent“ gibt es nicht mehr
+    // v466 (Wunsch vom 09.12.): Zeitraum · Kategorie · Kampagne · Agent in einer Leiste – die eigenen Zeilen „Kampagne“ und „Agent“ gibt es nicht mehr.
+    // v469: Die Suche steht wieder unter den Smileys (von v466 bis v468 rechts neben der Leiste).
     const bar = page.slice(page.indexOf('<PeriodCategoryBar wrap hostClass="gq-bar-host" period={bar.period}'), page.indexOf("</PeriodCategoryBar>"));
-    expect(bar.indexOf("db-seg-campaign")).toBeGreaterThan(0); expect(bar.indexOf('className="gq-agents"')).toBeGreaterThan(bar.indexOf("db-seg-campaign")); expect(bar).toContain('after={<div className="gq-bar-search" role="search">'); expect(bar).not.toContain("gq-tools");
+    expect(bar.indexOf("db-seg-campaign")).toBeGreaterThan(0); expect(bar.indexOf('className="gq-agents"')).toBeGreaterThan(bar.indexOf("db-seg-campaign")); expect(bar).not.toContain("CallSearchBox"); expect(bar).not.toContain("gq-tools");
     expect(page).not.toContain('<div className="gq-agent-row">'); expect(page).not.toContain('<div className="cq-campaign-row">');
-    const tools = page.slice(page.indexOf('<div className="gq-tools-row">'), page.indexOf("<CallRecheckNotice")); expect(tools.indexOf('className="gq-tools"')).toBeGreaterThan(0); expect(tools).not.toContain('className="gq-category"'); // v429: die Sparten stehen in der Leiste wie im Dashboard
+    const tools = page.slice(page.indexOf('<div className="gq-tools-row">'), page.indexOf("<CallRecheckNotice")); expect(tools.indexOf('className="gq-tools"')).toBeGreaterThan(0); expect(tools).toContain('<div className="gq-tools-search" role="search"><CallSearchBox key={searchKey} initial={searchTerm} onTerm={onSearchTerm} /></div>'); expect(tools.indexOf('className="gq-tools-search"')).toBeLessThan(tools.indexOf('className="gq-sum"')); expect(tools).not.toContain('className="gq-category"'); // v429: die Sparten stehen in der Leiste wie im Dashboard
     expect(page).not.toContain('aria-label="Nach Lead-Kategorie filtern"'); // v429: Zeitraum und Sparten wie im Dashboard
   });
 });

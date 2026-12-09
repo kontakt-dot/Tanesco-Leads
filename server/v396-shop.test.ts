@@ -140,7 +140,7 @@ describe("Oberfläche, Rechte und Anbindung", () => {
   });
   it("Dashboard und Karte: Zeitraum und Sparten in einer Zeile, Sparten mehrfach wählbar", () => {
     const dashboard = read("../client/src/components/LiveDashboard.tsx") + read("../client/src/components/PeriodCategoryBar.tsx") + read("../client/src/lib/dashboardPeriod.ts") /* v429: die Leiste ist ein eigener Baustein (auch für die Gespräche) */;
-    expect(dashboard).toContain('<section className="db-filterbar is-compact is-hero" aria-label="Filter">'); // seit v400 als schlanke Leiste mittig
+    expect(dashboard).toContain('<section className="db-filterbar is-compact is-hero" aria-label={ariaLabel}>'); // seit v400 als schlanke Leiste mittig
     expect(dashboard).toContain("<CategoryMultiSelect categories={categories} value={categoryIds} onChange={onCategories}"); expect(dashboard).toContain("categories={categories.data ?? []} categoryIds={pickedIds} onCategories={setCategoryIds}");
     expect(read("../client/src/components/LeadMap.tsx")).not.toContain("lead-map-controls"); // seit v400 folgt die Karte der Leiste oben – keine eigenen Filter mehr
     expect(routers).toMatch(/orderDeliveryStatistics: leadopsProcedure\.input\(z\.object\(\{[^}]*categoryIds: z\.array/);

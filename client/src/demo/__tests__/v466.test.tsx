@@ -54,16 +54,16 @@ describe("Version 466 – eine Zeile für alle Filter, „Von Hand freigegeben�
   beforeEach(() => { cleanup(); resetStore(); used.clear(); try { window.localStorage.clear(); } catch { /* ohne Speicher */ } vi.spyOn(console, "error").mockImplementation(() => {}); });
   afterEach(() => { cleanup(); vi.restoreAllMocks(); resetStore(); document.querySelectorAll(".app-confirm-backdrop").forEach((node) => node.remove()); });
 
-  it("Liste: Zeitraum · Kategorie · Kampagne · Agent in einer Zeile, die Suche rechts daneben – „Zurücksetzen“ nimmt alles zurück", async () => {
+  it("Liste: Zeitraum · Kategorie · Kampagne · Agent in einer Zeile (die Suche seit v469 wieder unter den Smileys) – „Zurücksetzen“ nimmt alles zurück", async () => {
     const root = await open("page=Gespräche", 3000); await until(() => root.querySelectorAll(".gq-call").length > 0);
     const host = root.querySelector<HTMLElement>(".gq-bar-host")!; expect(host).toBeTruthy(); const bar = host.querySelector<HTMLElement>(".db-filterbar")!;
     expect(texts(bar, ".db-seg-text small, .cms-text small")).toEqual(["Zeitraum", "Kategorie", "Kampagne", "Agent"]);
     expect(clean(bar.querySelector(".cms-sum")?.textContent)).toBe("Alle Kategorien"); expect(bar.querySelector(".cms-trigger")!.getAttribute("aria-label")).toBe("Kategorien wählen: Alle Kategorien");
-    // die Suche steht rechts neben der Leiste – nicht mehr in der Tafel darunter; dort bleiben die Smileys und die Werkzeuge
-    const search = host.querySelector<HTMLInputElement>(".gq-bar-search #gq-search")!; expect(search).toBeTruthy(); expect(bar.contains(search)).toBe(false);
-    expect(bar.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // v469 (Wunsch vom 09.12.: „Bau die Suche doch wieder unter den Smileys ein“): die Suche steht in der Tafel unter den Smileys – nicht mehr rechts neben der Leiste
     const panel = root.querySelector<HTMLElement>(".cq-list-panel")!;
-    expect(panel.querySelector("#gq-search")).toBeNull(); expect(panel.querySelector(".cq-campaign-row")).toBeNull(); expect(panel.querySelector(".gq-pick")).toBeNull(); expect(panel.querySelector(".gq-search-row")).toBeNull();
+    const search = panel.querySelector<HTMLInputElement>(".gq-tools-row .gq-tools-search #gq-search")!; expect(search).toBeTruthy(); expect(host.contains(search)).toBe(false); expect(host.querySelector("#gq-search")).toBeNull();
+    expect(panel.querySelector(".gq-tally-row")!.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(panel.querySelector(".cq-campaign-row")).toBeNull(); expect(panel.querySelector(".gq-pick")).toBeNull(); expect(panel.querySelector(".gq-search-row")).toBeNull();
     expect(texts(panel, ".gq-toolbar .gq-label")).toEqual(["Ergebnis"]);
     expect(texts(panel, ".gq-tools-row .cq-tool").map((text) => text.replace(/^KI heute.*$/, "KI heute"))).toEqual(["KI heute", "Einstellen", "Aufnahmen testen"]);
     expect(texts(panel, ".gq-tally-item b")).toEqual(["Freigegeben", "Zur Prüfung", "Zurückgewiesen", "Offen", "Von Hand freigegeben"]);
@@ -91,7 +91,7 @@ describe("Version 466 – eine Zeile für alle Filter, „Von Hand freigegeben�
     await change(search, campaign, 1600); await until(() => /gefunden/.test(clean(root.querySelector(".gq-search-line .gq-search-hits")?.textContent)));
     expect(clean(root.querySelector(".gq-search-line")?.textContent)).toMatch(new RegExp(`^Suche nach „${campaign.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}“: \\d+\\+? Gespräche? gefunden ?Suche leeren$`));
     await click(Array.from(root.querySelectorAll<HTMLButtonElement>(".gq-search-line button")).find((node) => clean(node.textContent) === "Suche leeren"), 1200);
-    expect(root.querySelector(".gq-search-line")).toBeNull(); expect((host.querySelector("#gq-search") as HTMLInputElement).value).toBe("");
+    expect(root.querySelector(".gq-search-line")).toBeNull(); expect((root.querySelector(".cq-list-panel #gq-search") as HTMLInputElement).value).toBe(""); // seit v469 steht die Suche in der Tafel unter den Smileys
   }, 90_000);
 
   it("Dashboard sagt weiter „Sparten“, die Bestenliste in den Gesprächen „Kategorie“", async () => {

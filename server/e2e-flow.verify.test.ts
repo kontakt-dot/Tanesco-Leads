@@ -10509,4 +10509,82 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await owner.leadops.deleteCall({ callId: none }).catch(() => undefined);
     }
   }, 240000);
+  it("v469. Auslieferungsverteilung je Kunde (Wunsch vom 09.12.: „Ich will, dass hier die Kunden zusammenstehen“): die Zeilen eines Kunden ergeben seine Summe – und hinter der Summe stehen genau diese Leads", async () => {
+    const { leadDeliveries: deliveriesTable } = await import("../drizzle/schema"); const { forgetCustomerContext } = await import("./customer-scope"); const { groupOrderRows } = await import("../shared/order-groups");
+    const tenantId = S.tenantId as number; const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase();
+    const buyer = async (company: string, mail: string) => { const created = await owner.leadops.createMember({ firstName: "Kira", lastName: "Kauf", company, email: `${mail}-${stamp}@kunde.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" }); return { membershipId: created.membershipId, company }; };
+    const firmA = await buyer(`V469 Nordhaus ${stamp}`, "v469-a"); const firmB = await buyer(`V469 Südblick ${stamp}`, "v469-b");
+    await owner.leadops.createCategory({ shortcode: `KA${tag}`, name: `V469 Sonne ${stamp}`, defaultLeadPrice: "40.00" }); await owner.leadops.createCategory({ shortcode: `KB${tag}`, name: `V469 Wärme ${stamp}`, defaultLeadPrice: "60.00" });
+    const cats = await owner.leadops.listCategories(); const sun = cats.find((row) => row.shortcode === `KA${tag}`)!; const heat = cats.find((row) => row.shortcode === `KB${tag}`)!;
+    const lead = async (index: number, categoryId: number) => { const inserted = await db.insert(leads).values({ tenantId, publicId: `V469${index}${tag}`.slice(0, 12), categoryId, kind: "verkauf", firstName: "Kai", lastName: `Kunde${index}`, email: `v469-${index}-${stamp}@example.de`, phone: `+49 30 46900${index}`, postcode: "10115", city: "Berlin", country: "DE", status: "zugewiesen", cost: "0.00", supplierId: null, metadata: {} } as never); return Number(inserted[0].insertId); };
+    const deliver = (leadId: number, buyerName: string, result: string, price: string) => db.insert(deliveriesTable).values({ tenantId, leadId, chainId: null, orderId: null, buyerName, unitPrice: price, result, skipReason: null, occurredAt: new Date() } as never);
+    // Kunde A bekommt Leads aus zwei Sparten (zwei Zeilen), Kunde B aus einer (eine Zeile) – vom Server kommen die Zeilen nach Stärke, also durcheinander
+    const [a1, a2, a3, a4, b1, b2, b3] = [await lead(1, sun.id), await lead(2, sun.id), await lead(3, heat.id), await lead(4, heat.id), await lead(5, sun.id), await lead(6, sun.id), await lead(7, sun.id)];
+    await deliver(a1, firmA.company, "angenommen", "40.00"); await deliver(a2, firmA.company, "abgelehnt", "40.00"); await deliver(a3, firmA.company, "angenommen", "60.00"); await deliver(a4, firmA.company, "angenommen", "60.00");
+    await deliver(b1, firmB.company, "angenommen", "40.00"); await deliver(b2, firmB.company, "angenommen", "40.00"); await deliver(b3, firmB.company, "angenommen", "40.00");
+    forgetCustomerContext(tenantId);
+    const from = new Date(Date.now() - 3_600_000); const until = new Date(Date.now() + 3_600_000); const scope = { from, until, categoryIds: [sun.id, heat.id] };
+    const stats = await owner.leadops.orderDeliveryStatistics(scope);
+    expect(stats.rows.map((row) => [row.buyerName, row.categoryId, row.pushed])).toEqual([[firmB.company, sun.id, 3], [firmA.company, heat.id, 2], [firmA.company, sun.id, 2]]); // so kommen die Zeilen vom Server (stärkste Zeile zuerst): Kunde A steht zweimal da
+    const groups = groupOrderRows(stats.rows);
+    expect(groups.map((group) => group.buyerName)).toEqual([firmA.company, firmB.company]); // jeder Kunde einmal – der stärkste (Summe 4 gepusht) zuerst
+    expect(groups[0].rows.map((row) => row.categoryId)).toEqual([heat.id, sun.id]); expect(groups[0]).toMatchObject({ orders: 0, manual: true, suppliers: 1, categories: 2 });
+    expect(groups[0].totals).toMatchObject({ pushed: 4, rejected: 1, accepted: 3, remaining: 3, revenue: 160 }); expect(groups[1].totals).toMatchObject({ pushed: 3, rejected: 0, accepted: 3, revenue: 120 });
+    expect(groups[0].totals.pushed + groups[1].totals.pushed).toBe(stats.totals.pushed); expect(groups[0].totals.revenue + groups[1].totals.revenue).toBe(stats.totals.revenue);
+    // die Leads hinter der Summe eines Kunden: alle seine Zeilen – so viele, wie die Summe sagt
+    const behind = (buyer: string, figure: "pushed" | "accepted" | "refused" | "remaining", extra: Record<string, unknown> = {}) => owner.leadops.orderDistributionLeads({ ...scope, rowKey: null, buyer, figure, ...extra });
+    const pushedA = await behind(firmA.company, "pushed"); expect(pushedA.total).toBe(4); expect(pushedA.items.map((item) => item.leadId).sort((x, y) => x - y)).toEqual([a1, a2, a3, a4]); expect(new Set(pushedA.items.map((item) => item.buyerName))).toEqual(new Set([firmA.company]));
+    expect(new Set(pushedA.items.map((item) => item.categoryName))).toEqual(new Set([sun.name, heat.name])); // beide Sparten des Kunden
+    expect((await behind(firmA.company, "accepted")).total).toBe(3); expect((await behind(firmA.company, "refused")).items.map((item) => item.leadId)).toEqual([a2]); expect((await behind(firmA.company, "remaining")).total).toBe(3);
+    expect((await behind(firmB.company, "pushed")).total).toBe(3); expect((await behind(`  ${firmA.company.toUpperCase()} `, "pushed")).total).toBe(4); // Schreibweise trennt nicht
+    expect((await behind(`V469 Gibt es nicht ${stamp}`, "pushed")).total).toBe(0);
+    // mit Kunde zählt der Schlüssel einer Zeile nicht; die anderen Filter gelten weiter (Sparte, Kunden-Filter)
+    expect((await behind(firmA.company, "pushed", { rowKey: stats.rows[0].key })).total).toBe(4);
+    expect((await behind(firmA.company, "pushed", { categoryIds: [heat.id] })).total).toBe(2);
+    const keyB = (await owner.leadops.dashboardCustomers()).customers.find((row) => row.name === firmB.company)!.key;
+    expect((await behind(firmA.company, "pushed", { customers: { firms: [keyB], platforms: [] } })).total).toBe(0);
+    // ohne Kunde wie bisher: eine Zeile oder „Gesamt“
+    expect((await owner.leadops.orderDistributionLeads({ ...scope, rowKey: stats.rows[0].key, figure: "pushed" })).total).toBe(3); expect((await owner.leadops.orderDistributionLeads({ ...scope, rowKey: null, figure: "pushed" })).total).toBe(7);
+    await expect(owner.leadops.orderDistributionLeads({ ...scope, rowKey: null, buyer: "   ", figure: "pushed" })).rejects.toThrow();
+  }, 90000);
+  it("v469b. Leads: Filter „Käufer“ und „Lieferant“ (Fehler vom 09.12.: „Wenn ich bei Leads nach Kunden oder Lieferanten filter, geht das nicht“) – es zählt, wer den Lead bekommen hat, und der Name des Lieferanten am Lead", async () => {
+    const { leadDeliveries: deliveriesTable } = await import("../drizzle/schema"); const { forgetCustomerContext } = await import("./customer-scope");
+    const tenantId = S.tenantId as number; const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase();
+    const buyer = async (company: string, mail: string) => { const created = await owner.leadops.createMember({ firstName: "Kira", lastName: "Kauf", company, email: `${mail}-${stamp}@kunde.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" }); return { userId: (await owner.leadops.getMemberDetail({ membershipId: created.membershipId })).user.id, company }; };
+    const A = await buyer(`V469 Filter Nord ${stamp}`, "v469-fa"); const B = await buyer(`V469 Filter Süd ${stamp}`, "v469-fb");
+    await owner.leadops.createCategory({ shortcode: `KL${tag}`, name: `V469 Filter ${stamp}`, defaultLeadPrice: "40.00" }); const cat = (await owner.leadops.listCategories()).find((row) => row.shortcode === `KL${tag}`)!;
+    await owner.leadops.createSupplier({ name: `V469 Quelle Profil ${stamp}`, status: "aktiv" }); const profile = (await owner.leadops.listSuppliers()).find((row) => row.name === `V469 Quelle Profil ${stamp}`)!;
+    const door = `V469 Haustür ${stamp}`;
+    const lead = async (index: number, extra: Record<string, unknown> = {}) => { const publicId = `V469F${index}${tag}`.slice(0, 12); const inserted = await db.insert(leads).values({ tenantId, publicId, categoryId: cat.id, kind: "verkauf", firstName: "Lea", lastName: `Filter${index}`, email: `v469f-${index}-${stamp}@example.de`, phone: `+49 30 46910${index}`, postcode: "10115", city: "Berlin", country: "DE", status: "zugewiesen", cost: "0.00", supplierId: null, metadata: {}, ...extra } as never); return { id: Number(inserted[0].insertId), publicId }; };
+    const deliver = (leadId: number, buyerName: string, result: string, minutesAgo: number) => db.insert(deliveriesTable).values({ tenantId, leadId, chainId: null, orderId: null, buyerName, unitPrice: "40.00", result, skipReason: null, occurredAt: new Date(Date.now() - minutesAgo * 60_000) } as never);
+    const l1 = await lead(1, { supplierId: profile.id, supplierName: profile.name }); await deliver(l1.id, A.company, "angenommen", 30); // bei Nord angekommen
+    const l2 = await lead(2, { supplierName: `  ${profile.name.toUpperCase()} ` }); await deliver(l2.id, A.company, "abgelehnt", 30); await deliver(l2.id, B.company, "angenommen", 20); // Nord lehnte ab, Süd nahm ihn – Lieferant nur als Name am Lead
+    const l3 = await lead(3, { supplierName: door }); await deliver(l3.id, A.company, "abgelehnt", 30); // nur von Nord abgelehnt – Quelle ohne Profil
+    const l4 = await lead(4, { assignedUserId: A.userId }); // von Hand zugeordnet, keine Lieferung, kein Lieferant
+    const l5 = await lead(5, { supplierId: profile.id, supplierName: profile.name }); await deliver(l5.id, B.company, "angenommen", 30); await deliver(l5.id, A.company, "angenommen", 10); // beide haben ihn bekommen
+    const l6 = await lead(6); await deliver(l6.id, A.company, "übersprungen", 30); // nur übersprungen – ging nie an Nord
+    forgetCustomerContext(tenantId);
+    const list = async (extra: Record<string, unknown>) => owner.leadops.listLeadsPaged({ categoryId: cat.id, page: 1, pageSize: 50, ...extra } as never); const ids = (result: { rows: Array<{ publicId: string }> }) => result.rows.map((row) => row.publicId).sort();
+    expect(ids(await list({}))).toEqual([l1, l2, l3, l4, l5, l6].map((item) => item.publicId).sort());
+    // Käufer Nord: bekommen (1, 5), als Letzter abgelehnt (3), von Hand zugeordnet (4) – nicht: danach von Süd genommen (2), nur übersprungen (6)
+    const nord = await list({ buyerId: A.userId }); expect(ids(nord)).toEqual([l1, l3, l4, l5].map((item) => item.publicId).sort()); expect(nord.total).toBe(4); expect(nord.counts.alle).toBe(4);
+    const rowOf = (result: typeof nord, publicId: string) => result.rows.find((row) => row.publicId === publicId)!;
+    expect(rowOf(nord, l1.publicId)).toMatchObject({ buyerName: A.company, deliveryResult: "angenommen" }); expect(rowOf(nord, l3.publicId)).toMatchObject({ buyerName: A.company, deliveryResult: "abgelehnt" });
+    expect(rowOf(nord, l4.publicId)).toMatchObject({ buyerName: A.company, deliveryResult: null }); expect(rowOf(nord, l5.publicId)).toMatchObject({ buyerName: A.company, deliveryResult: "angenommen" });
+    // Käufer Süd: 2 und 5 – die Zeile zeigt die Lieferung an Süd (bei 5 ging die letzte Lieferung an Nord)
+    const sued = await list({ buyerId: B.userId }); expect(ids(sued)).toEqual([l2, l5].map((item) => item.publicId).sort()); expect(rowOf(sued, l5.publicId)).toMatchObject({ buyerName: B.company, deliveryResult: "angenommen" }); expect(rowOf(sued, l2.publicId)).toMatchObject({ buyerName: B.company });
+    expect(new Date(rowOf(sued, l5.publicId).deliveredAt!).getTime()).toBeLessThan(new Date(rowOf(nord, l5.publicId).deliveredAt!).getTime());
+    expect(rowOf(await list({}), l5.publicId)).toMatchObject({ buyerName: A.company }); // ohne Filter wie bisher: die letzte Lieferung
+    // dazu die übrigen Filter – sie meinen mit Käufer die Lieferung an ihn
+    expect(ids(await list({ buyerId: A.userId, deliveryResult: "abgelehnt" }))).toEqual([l3.publicId]); expect(ids(await list({ buyerId: B.userId, deliveryResult: "angenommen" }))).toEqual([l2, l5].map((item) => item.publicId).sort());
+    // Lieferant: das Profil – auch die Leads ohne Profil, bei denen sein Name am Lead steht (2)
+    expect(ids(await list({ supplierId: profile.id }))).toEqual([l1, l2, l5].map((item) => item.publicId).sort());
+    expect(ids(await list({ supplierSource: door.toLowerCase() }))).toEqual([l3.publicId]); expect(ids(await list({ supplierSource: `  ${door} ` }))).toEqual([l3.publicId]);
+    expect(ids(await list({ supplierSource: "" }))).toEqual([l4, l6].map((item) => item.publicId).sort()); // ohne Lieferant
+    expect(ids(await list({ supplierSource: profile.name }))).toEqual([l2.publicId]); // als Quelle gewählt: nur die ohne Profil
+    // beides zusammen
+    expect(ids(await list({ buyerId: A.userId, supplierId: profile.id }))).toEqual([l1, l5].map((item) => item.publicId).sort()); expect(ids(await list({ buyerId: B.userId, supplierId: profile.id }))).toEqual([l2, l5].map((item) => item.publicId).sort());
+    // die Auswahl kennt die Quelle ohne Profil
+    const choices = (await owner.leadops.dashboardSuppliers()).suppliers; expect(choices.find((row) => row.key === `name:${door.toLowerCase()}`)).toMatchObject({ kind: "quelle", name: door }); expect(choices.find((row) => row.key === `id:${profile.id}`)).toMatchObject({ kind: "profil" });
+  }, 90000);
 });

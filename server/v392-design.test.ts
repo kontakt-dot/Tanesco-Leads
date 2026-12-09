@@ -134,7 +134,7 @@ describe("Dashboard-Filter und Leads-Tabelle", () => {
   it("Dashboard: Zeitraum und Sparte dezent – seit v396 in einer Zeile als Auswahlfelder", () => {
     const dashboard = read("../client/src/components/LiveDashboard.tsx") + read("../client/src/components/PeriodCategoryBar.tsx") + read("../client/src/lib/dashboardPeriod.ts") /* v429: die Leiste ist ein eigener Baustein (auch für die Gespräche) */;
     // seit v400 als schlanke Leiste mittig (Zeitraum und Sparten mit Überschrift im Feld) – weiterhin eine Zeile
-    expect(dashboard).toContain('<section className="db-filterbar is-compact is-hero" aria-label="Filter">'); expect(dashboard).toContain('<span className="db-seg-badge" aria-hidden="true"><CalendarDays /></span><span className="db-seg-text" aria-hidden="true"><small>Zeitraum</small>');
+    expect(dashboard).toContain('<section className="db-filterbar is-compact is-hero" aria-label={ariaLabel}>'); expect(dashboard).toContain('<span className="db-seg-badge" aria-hidden="true"><CalendarDays /></span><span className="db-seg-text" aria-hidden="true"><small>Zeitraum</small>');
     expect(block).toContain(".db .db-filterbar{display:grid;gap:8px;margin:0 0 8px;padding:0 2px;border:0!important;background:none!important;box-shadow:none!important}");
   });
   it("Leads: kein Kürzel mehr – Emoji und Name in der Farbe der Kategorie; ein Klick auf die Zeile wählt sie aus und färbt sie zart", () => {

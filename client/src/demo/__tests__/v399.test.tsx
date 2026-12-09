@@ -7,6 +7,7 @@ import type { AppRouter } from "../../../../server/routers";
 import DemoApp from "../App.demo";
 import { localDemoLink } from "../link";
 import { callProcedure, getStore, resetStore } from "../backend";
+import { groupOrderRows, type OrderGroupRow } from "../../../../shared/order-groups";
 
 /**
  * Version 399 – Produkte lassen sich wieder anlegen (das leere Gebietspreis-Feld eines fest vorgegebenen Gebiets ging als „keine Zahl“ mit,
@@ -81,14 +82,16 @@ describe("Version 399 – Produkte anlegen, Kategorien im Dashboard, Menü im Se
     const section = root.querySelector("#dashboard-bestellverteilung")!;
     // seit v400 kurz und in einer Zeile – der volle Name und die Erklärung kommen beim Klick auf ⓘ
     // v422: Lieferant und Sparte in einer Spalte; Absagen getrennt in „Dublette“ und „Abgelehnt“
-    expect(Array.from(section.querySelectorAll("thead th")).map((node) => clean(node.textContent))).toEqual(["Auslieferung", "Lieferant & Sparte", "Gepusht", "Dublette", "Abgelehnt", "Angenommen", "Reklamiert", "Übrig", "Storno", "Annahme", "Umsatz"]); // seit v429
+    expect(Array.from(section.querySelectorAll("thead th")).map((node) => clean(node.textContent))).toEqual(["Kunde", "Lieferant & Sparte", "Gepusht", "Dublette", "Abgelehnt", "Angenommen", "Reklamiert", "Übrig", "Storno", "Annahme", "Umsatz"]); // seit v429; v469: je Kunde
     expect(Array.from(section.querySelectorAll("thead th")).slice(2).map((node) => node.querySelector(".info-tip-trigger")?.getAttribute("aria-label"))).toEqual(["Gepusht", "Dublette", "Abgelehnt (PrePing, andere Gründe)", "Angenommen", "Reklamationen", "Übrig nach Reklamationen", "Stornorate", "Annahmerate", "Umsatz"].map((name) => `Erklärung: ${name}`));
     const count = (value: number) => value.toLocaleString("de-DE"); const rate = (part: number, whole: number) => whole > 0 ? `${((part / whole) * 100).toLocaleString("de-DE", { maximumFractionDigits: 1 })} %` : "–";
     const money = (value: number) => value.toLocaleString("de-DE", { style: "currency", currency: "EUR" });
     const figures = (row: Record<string, number>) => [count(row.pushed), row.duplicates ? count(row.duplicates) : "–", row.rejected - (row.duplicates ?? 0) ? count(row.rejected - (row.duplicates ?? 0)) : "–", count(row.accepted), `${count(row.claims)}${row.claimsOlder ? ` davon ${count(row.claimsOlder)} ${row.claimsOlder === 1 ? "älterer" : "ältere"}` : ""}`, count(row.remaining), rate(row.cancelled, row.accepted), rate(row.accepted, row.pushed), money(row.revenue)].map(clean); // geschützte Leerzeichen wie im Bild bereinigt
     const cells = (tr: Element) => Array.from(tr.querySelectorAll("td")).slice(-9).map((td) => clean(td.textContent));
-    const rows = Array.from(section.querySelectorAll("tbody tr")); expect(rows).toHaveLength(Math.min(10, data.rows.length));
-    rows.forEach((tr, index) => expect(cells(tr)).toEqual(figures(data.rows[index] as Record<string, number>)));
+    // seit v469 je Kunde: die Zeilen stehen unter ihrem Kunden – bei mehreren Zeilen steht darüber die Summe des Kunden
+    const groups = groupOrderRows(data.rows as unknown as OrderGroupRow[]).slice(0, 10);
+    const expected = groups.flatMap((group) => group.rows.length > 1 ? [figures(group.totals), ...group.rows.map((row) => figures(row as unknown as Record<string, number>))] : [figures(group.rows[0] as unknown as Record<string, number>)]);
+    const rows = Array.from(section.querySelectorAll("tbody tr")); expect(rows.map(cells)).toEqual(expected); expect(expected.length).toBeGreaterThan(0);
     expect(data.rows.map((row) => row.pushed)).toEqual([...data.rows.map((row) => row.pushed)].sort((a, b) => b - a)); // meiste gepusht zuerst
     const total = section.querySelector("tfoot tr")!; expect(clean(total.querySelector("th")?.textContent)).toMatch(/^Gesamt/); expect(cells(total)).toEqual(figures(data.totals));
     expect(data.totals.accepted).toBe(data.rows.reduce((sum, row) => sum + row.accepted, 0)); expect(data.totals.remaining).toBeLessThanOrEqual(data.totals.accepted);

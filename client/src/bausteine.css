@@ -1691,6 +1691,38 @@ html:not(.dark) .db-stat.is-warn .db-meter i{background:#d97706}
 .db-order{display:flex;align-items:center;gap:11px;min-width:0}
 .db-order>span{display:grid;min-width:0}
 .db-order em{display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:9px;background:color-mix(in srgb,var(--cat,var(--lt-accent-strong)) 16%,transparent);border:1px solid color-mix(in srgb,var(--cat,var(--lt-accent-strong)) 38%,transparent);font-style:normal;font-size:12px;font-weight:800;color:var(--lt-ink);font-variant-numeric:tabular-nums}
+/* v469 (Wunsch vom 09.12.: „dass man sieht, welche Kategorien zu welchen Kunden gehören“ – „mich haben die Farbkategorien verwirrt“):
+   Auslieferungsverteilung je Kunde. Der Kunde steht einmal da; seine Nummer hat die Farbe der Oberfläche (nicht mehr die der Sparte – die
+   Farbe gehört nur noch zum Schild der Sparte). Darunter hängen seine Zeilen an einer Linie; zwischen zwei Kunden liegt eine kräftigere Linie. */
+.db .db-customer em{border-color:transparent;background:var(--lt-accent-strong);color:var(--lt-accent-ink)}
+.db .db-orders.is-grouped .db-customer strong{font-size:13.5px;font-weight:750}
+/* die Zeilen eines Kunden: der Name der Auslieferung darf in zwei Zeilen stehen (statt abgeschnitten) – die Nummer steht beim Drüberfahren */
+.db .db-orders.is-grouped .db-part strong{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;max-width:190px;overflow:hidden;white-space:normal;overflow-wrap:anywhere;font-weight:600;line-height:1.3}
+.db .db-orders.is-grouped .db-group-head>td{padding-top:12px}
+.db .db-orders.is-grouped .db-group-head:not(.db-group-only)>td.num,.db .db-orders.is-grouped .db-group-head:not(.db-group-only)>td.num b{font-weight:750}
+/* die Zeile des Kunden geht über beide Textspalten – so steht sein Name ganz da, darunter „Summe aus 3 Zeilen · 2 Lieferanten · 2 Sparten“ */
+.db .db-orders.is-grouped .db-group-head>td[colspan] .db-order strong,.db .db-orders.is-grouped .db-group-head>td[colspan] .db-order small{max-width:390px}
+/* Kunde mit nur einer Zeile: unter dem Namen das Schild der Sparte, daneben Auslieferung und Lieferant */
+.db .db-orders.is-grouped .db-only-line{display:flex;align-items:center;gap:8px;min-width:0;max-width:390px;margin-top:4px}
+.db .db-orders.is-grouped .db-only-line>.dash-pill{flex:none}
+.db .db-orders.is-grouped .db-only-line>small{flex:1 1 auto;min-width:0;max-width:none}
+.db .db-orders.is-grouped tbody.db-group>tr:last-child>td{border-bottom:0!important}
+.db .db-orders.is-grouped tbody.db-group+tbody.db-group>tr:first-child>td{border-top:1px solid var(--lt-line-2)}
+.db .db-orders.is-grouped tbody.db-group>tr:not(:last-child)>td:first-child{border-bottom-color:transparent!important}
+.db .db-orders.is-grouped .db-group-head:not(.db-group-only)>td:first-child,.db .db-orders.is-grouped .db-group-row>td:first-child{position:relative}
+.db .db-orders.is-grouped .db-group-head:not(.db-group-only)>td:first-child::before{content:"";position:absolute;left:21px;top:calc(50% + 20px);bottom:0;width:2px;border-radius:2px 2px 0 0;background:var(--lt-line-2)}
+.db .db-orders.is-grouped .db-group-row>td:first-child{padding-left:47px}
+.db .db-orders.is-grouped .db-group-row>td:first-child::before{content:"";position:absolute;left:21px;top:0;bottom:0;width:2px;background:var(--lt-line-2)}
+.db .db-orders.is-grouped .db-group-row:last-child>td:first-child::before{bottom:calc(50% - 1px);border-radius:0 0 0 2px}
+.db .db-orders.is-grouped .db-group-row>td:first-child::after{content:"";position:absolute;left:21px;top:50%;width:17px;height:2px;margin-top:-1px;border-radius:0 2px 2px 0;background:var(--lt-line-2)}
+.db .db-orders-more{display:flex;justify-content:center;margin:10px 0 2px}
+.db .order-cards .order-group-head{grid-column:1/-1;list-style:none;padding:8px 2px 0}
+.db .order-cards .order-group-head .db-order strong{font-size:14.5px;font-weight:750;color:var(--lt-ink)}
+.db .order-cards .order-group-head .db-order small{font-size:12px;color:var(--lt-muted)}
+/* v469: die Filter des Dashboards noch einmal direkt in der Lead-Karte (dieselben Filter wie oben) */
+.db .lead-map-filters{margin:14px 0 2px}
+.db .lead-map-filters .db-filterbar.is-compact.is-hero{margin:0}
+.db .lead-map-wait{margin:18px 2px 6px;font-size:13px;color:var(--lt-muted)}
 .db .dash-pill[data-emoji]::before{content:attr(data-emoji);margin-right:5px;font-size:.95em}
 .db .dash-bar{height:7px;border-radius:999px;background:var(--lt-chip)}
 .db .dash-bar i{border-radius:inherit;background:var(--cat,var(--lt-accent-strong))!important}
@@ -5324,16 +5356,9 @@ html:not(.dark) .ab-need{color:#b42318}
 /* ─────────────────────────── v466: Gespräche – eine Zeile für alle Filter ───────────────────────────
    Wunsch vom 09.12.: „Bau Kampagnen und Agenten oben neben Zeitraum, benenne Sparte um zu Kategorie – und die Suche rechts daneben.
    Die Smileys bleiben in ihrer Reihe, ‚Von Hand freigegeben‘ kommt dazu.“
-   Leiste: Zeitraum · Kategorie · Kampagne · Agent (· Zurücksetzen) – rechts daneben das Suchfeld, gleich hoch und im selben Kleid. */
-.db-bar-host.has-after{display:flex;flex-wrap:wrap;align-items:flex-start;gap:0 12px}
-.db-bar-host.has-after>.db-filterbar.is-hero{flex:0 1 auto;min-width:0}
-.gq-bar-search{flex:1 1 260px;min-width:220px;max-width:480px;margin:0 0 16px}
-.gq-bar-host .gq-search{flex:none;width:100%;max-width:none;height:48px;padding:0 12px 0 15px;border-radius:14px}
-html:not(.dark) .gq-bar-host .gq-search{border:1px solid #e4e7ec;background:#ffffff;box-shadow:0 1px 2px rgba(16,24,40,.05),0 8px 20px -14px rgba(16,24,40,.18)}
-html.dark .gq-bar-host .gq-search{border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.035);box-shadow:0 14px 30px -22px rgba(0,0,0,.8)}
-html:not(.dark) .gq-bar-host .gq-search:focus-within{border-color:#bc001d;box-shadow:0 0 0 3px rgba(188,0,29,.14)}
-html.dark .gq-bar-host .gq-search:focus-within{border-color:#9d95ff;box-shadow:0 0 0 3px rgba(157,149,255,.2)}
-.gq-bar-host .gq-search input,.gq-bar-host .gq-search input:focus{flex:1;min-width:0;height:100%!important;padding:0!important;border:0!important;border-radius:0!important;outline:0!important;box-shadow:none!important;background:none!important;color:var(--gl-ink);font:inherit;font-size:13.5px}
+   Leiste: Zeitraum · Kategorie · Kampagne · Agent (· Zurücksetzen).
+   v469 (Wunsch vom 09.12.: „Bau die Suche doch wieder unter den Smileys ein“): Das Suchfeld stand von v466 bis v468 rechts neben der Leiste –
+   jetzt steht es wieder im Kasten unter den Smileys (siehe `.gq-tools-search` weiter unten). */
 /* Kampagne: ein Feld wie „Zeitraum“ (Auswahl liegt unsichtbar darüber) */
 .db-filterbar.is-hero .db-seg-campaign{flex:0 1 auto;max-width:270px}
 .db-filterbar.is-hero .db-seg-campaign:hover,.db-filterbar.is-hero .db-seg-campaign:focus-within{background:var(--lt-hover)}
@@ -5349,7 +5374,6 @@ html.dark .gq-bar-host .gq-search:focus-within{border-color:#9d95ff;box-shadow:0
 .db-filterbar.is-hero .gq-pick.is-bar .gq-pick-clear{margin:0 2px 0 -2px}
 .db-filterbar.is-hero .gq-pick.is-bar .gq-pick-pop{top:calc(100% + 10px)}
 @media (max-width:760px){
-  .gq-bar-search{flex:1 1 100%;max-width:none;margin-bottom:14px}
   .db-filterbar.is-hero .db-seg-campaign{flex:1 1 40%;max-width:none}
   .db-filterbar.is-hero .gq-agents{flex:1 1 40%}
   .db-filterbar.is-hero .gq-pick.is-bar{flex:1 1 auto;width:100%}
@@ -5363,15 +5387,17 @@ html.dark .gq-bar-host .gq-search:focus-within{border-color:#9d95ff;box-shadow:0
 .gq-tally-hand{flex:none;display:grid;place-items:center;width:20px;height:20px;color:var(--c)}
 .gq-tally-hand svg{width:16px;height:16px}
 @media (max-width:760px){.gq-tally-sep{display:none}.gq-tally-item.is-hand{grid-column:1/-1}}
-/* Unter den Smileys: nur noch die Werkzeuge (KI heute, Einstellen, Aufnahmen testen) – Kampagne und Agent stehen oben */
-.cq-list-panel .gq-tools-row{display:flex;flex:1 1 100%;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;min-width:0}
+/* Unter den Smileys: seit v469 wieder die Suche, daneben die Zahl der Gespräche und die Werkzeuge (KI heute, Einstellen, Aufnahmen testen) – Kampagne und Agent stehen oben */
+.cq-list-panel .gq-tools-row{display:flex;flex:1 1 100%;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 14px;min-width:0}
+.cq-list-panel .gq-tools-search{display:flex;flex:1 1 300px;min-width:220px;max-width:440px}
+.cq-list-panel .gq-tools-search .gq-search{flex:1 1 auto;width:100%;max-width:none}
 .cq-list-panel .gq-tools-row .gq-sum{margin-left:0}
 .cq-list-panel .gq-tools-row .gq-tools{margin-left:auto}
 .gq-search-line .gq-search-hits{font-size:inherit;color:var(--gl-ink);font-weight:600}
-@media (max-width:760px){.cq-list-panel .gq-tools-row{justify-content:flex-start}.cq-list-panel .gq-tools-row .gq-tools{margin-left:-8px;width:100%;flex-wrap:wrap}}
-/* Damit die Suche auf üblichen Bildschirmen rechts neben die Zeile passt, stehen die kleinen Überschriften („Zeitraum“, „Kategorie“ …) erst ab 1600 px da –
-   darunter sagen Zeichen und Wert, worum es geht („Alle Kategorien“, „Alle Kampagnen“, „Alle Agenten“). */
-@media (max-width:1599px){.gq-bar-host .db-filterbar.is-hero .db-seg-text small,.gq-bar-host .db-filterbar.is-hero .cms-trigger.has-caption .cms-text small{display:none}}
+@media (max-width:760px){.cq-list-panel .gq-tools-row{justify-content:flex-start}.cq-list-panel .gq-tools-search{flex:1 1 100%;max-width:none}.cq-list-panel .gq-tools-row .gq-tools{margin-left:-8px;width:100%;flex-wrap:wrap}}
+/* Die kleinen Überschriften („Zeitraum“, „Kategorie“ …) stehen seit v469 wieder ab 1200 px da (von v466 bis v468 erst ab 1600 px, damit die Suche daneben passte).
+   Darunter sagen Zeichen und Wert, worum es geht („Alle Kategorien“, „Alle Kampagnen“, „Alle Agenten“) – so bleibt die Leiste in einer Zeile. */
+@media (max-width:1199px){.gq-bar-host .db-filterbar.is-hero .db-seg-text small,.gq-bar-host .db-filterbar.is-hero .cms-trigger.has-caption .cms-text small{display:none}}
 @media (max-width:760px){.db-filterbar.is-hero .gq-pick.is-bar .gq-pick-button em{display:none}}
 
 /* ─────────────────────────── v466: Einstellungen – Einarbeitung je Person („Wer hört welche Kampagne?“) ─────────────────────────── */

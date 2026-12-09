@@ -63,7 +63,7 @@ describe("Version 422 – unbegrenzte Bestellung und Bestellverteilung", () => {
     const root = await open("page=Dashboard&period=all", 3500); // „Gesamt“ – wie die Abfrage oben ohne Zeitraum
     await until(() => Boolean(root.querySelector(".db-orders tfoot")));
     const heads = Array.from(root.querySelectorAll(".db-orders thead th")).map((node) => clean(node.textContent));
-    expect(heads.slice(0, 5)).toEqual(["Auslieferung", "Lieferant & Sparte", "Gepusht", "Dublette", "Abgelehnt"]); expect(heads).not.toContain("Kategorie");
+    expect(heads.slice(0, 5)).toEqual(["Kunde" /* seit v469 je Kunde */, "Lieferant & Sparte", "Gepusht", "Dublette", "Abgelehnt"]); expect(heads).not.toContain("Kategorie");
     const foot = Array.from(root.querySelectorAll(".db-orders tfoot td")).map((node) => clean(node.textContent));
     expect(foot[1]).toBe("1"); expect(Number(foot[2])).toBe(stats.totals.rejected - 1);
     expect(root.querySelector(".db-orders tbody .db-supply .db-supply-tags .dash-pill")).toBeTruthy();

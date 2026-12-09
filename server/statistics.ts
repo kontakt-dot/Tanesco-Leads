@@ -1,5 +1,6 @@
 import type { PlatformMoney } from "../shared/partner-report";
 import type { LeadStatus } from "../shared/lead-status";
+import { buyerGroupKey } from "../shared/order-groups";
 
 export type StatisticsLead = {
   status: LeadStatus;
@@ -259,11 +260,11 @@ export const UNORDERED_NAME = "Manuell ausgeliefert";
  * Auslieferungen zählen nach ihrem Zeitpunkt, Reklamationen nach ihrem Eingang (auch zu älteren Leads); „übrig“ betrachtet alle Reklamationen
  * zu den angenommenen Leads des Zeitraums, abgelehnte Reklamationen zählen nicht. Stärkste Bestellung (meiste gepusht) zuerst.
  */
-export function computeOrderDistribution(events: OrderDistributionEvent[], options: { from?: Date; until?: Date; categoryId?: number; categoryIds?: number[]; orderId?: number; cancelledLeadIds?: ReadonlySet<number>; /** Reklamation je Lead – für reklamierte Auslieferungen ohne Verweis (ältere Daten) */ claimsByLead?: ReadonlyMap<number, { id: number; status: string; createdAt: Date }>; /** v430: die Leads hinter einer Zahl mitschreiben – eine Zeile (key) oder alle (null = „Gesamt“) */ pick?: { key: string | null; figure: OrderPickFigure } } = {}) {
+export function computeOrderDistribution(events: OrderDistributionEvent[], options: { from?: Date; until?: Date; categoryId?: number; categoryIds?: number[]; orderId?: number; cancelledLeadIds?: ReadonlySet<number>; /** Reklamation je Lead – für reklamierte Auslieferungen ohne Verweis (ältere Daten) */ claimsByLead?: ReadonlyMap<number, { id: number; status: string; createdAt: Date }>; /** v430: die Leads hinter einer Zahl mitschreiben – eine Zeile (key) oder alle (null = „Gesamt“); v469: `buyer` = alle Zeilen dieses Kunden (die Summe des Kunden) */ pick?: { key: string | null; figure: OrderPickFigure; buyer?: string | null } } = {}) {
   const inRange = (at: Date | null | undefined) => Boolean(at) && (!options.from || at! >= options.from) && (!options.until || at! <= options.until);
   const inScope = (event: OrderDistributionEvent) => (options.categoryIds?.length ? event.categoryId !== null && options.categoryIds.includes(event.categoryId) : !options.categoryId || event.categoryId === options.categoryId) && (!options.orderId || event.orderId === options.orderId);
   const grouped = new Map<string, OrderDistributionRow & { claimIds: Set<number> }>();
-  const picked: OrderPick[] = []; const pickFigure = options.pick?.figure ?? null;
+  const picked: OrderPick[] = []; const pickFigure = options.pick?.figure ?? null; const pickBuyer = options.pick?.buyer ? buyerGroupKey(options.pick.buyer) : null; // v469
   const rowOf = (event: OrderDistributionEvent) => {
     const buyerName = event.orderId && event.orderBuyerName?.trim() && event.orderBuyerName.trim() !== "Noch nicht gewählt" ? event.orderBuyerName.trim() : event.buyerName;
     const key = `${event.orderId ?? "none"}|${buyerName}|${event.supplierName ?? "Ohne Lieferant"}|${event.chainName ?? ""}|${event.categoryId ?? "x"}`;
@@ -280,7 +281,7 @@ export function computeOrderDistribution(events: OrderDistributionEvent[], optio
     const claimIn = Boolean(event.claimId) && inRange(event.claimCreatedAt);
     if (!delivered && !claimIn) continue;
     const row = rowOf(event);
-    const picking = pickFigure !== null && (options.pick!.key === null || options.pick!.key === row.key); const duplicate = isDuplicateRefusal(event);
+    const picking = pickFigure !== null && (pickBuyer !== null ? buyerGroupKey(row.buyerName) === pickBuyer : options.pick!.key === null || options.pick!.key === row.key); const duplicate = isDuplicateRefusal(event);
     const take = (at: Date) => { picked.push({ leadId: event.leadId, at, result: event.result, buyerName: row.buyerName, skipReason: event.skipReason ?? null, claimStatus: event.claimStatus ?? null, duplicate, rowKey: row.key }); };
     if (picking && delivered) {
       const shipped = SHIPPED_RESULTS.has(event.result); const claimed = event.claimId ? event.claimStatus !== "abgelehnt" : event.result === "reklamiert";
