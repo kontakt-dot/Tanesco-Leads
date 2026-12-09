@@ -1584,6 +1584,8 @@ html.dark .gq-ld-save{background:#8b7cf6;color:#fff;border:0}
 /* v470: fehlende Angabe – gestrichelter Rand in der Warnfarbe; die Regel fürs dunkle Design steht dabei, weil dort die Feldfarbe sonst gewinnt */
 .gq-ld-field .is-missing,html.dark .gq-ld-field input.is-missing,html.dark .gq-ld-field select.is-missing{border:1.5px dashed var(--gp-orange,#c2610c)}
 .gq-ld-field .is-missing.is-changed,html.dark .gq-ld-field input.is-missing.is-changed,html.dark .gq-ld-field select.is-missing.is-changed{border-style:solid}
+/* v471: im hellen Design färbt eine allgemeine Regel jeden Feldrand hellgrau (mit !important) – hier gewinnt die Warnfarbe */
+html:not(.dark) .gq-ld-field input.is-missing:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="color"]),html:not(.dark) .gq-ld-field select.is-missing{border-color:var(--gp-orange,#a64208)!important}
 html.dark .gq-ld-field input,html.dark .gq-ld-field select{background:rgba(255,255,255,.04);border-color:rgba(255,255,255,.14)}
 @media (max-width:900px){.gq-ld-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:520px){.gq-ld-grid{grid-template-columns:1fr}.gq-ld-field.is-wide{grid-column:auto}}

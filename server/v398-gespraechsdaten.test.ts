@@ -52,7 +52,7 @@ describe("Version 398 – Gesprächsdaten gehen nie nach außen", () => {
   it("Wattfox: kein Gesprächsfeld im Freitext, und „laut Kunde“ statt „laut Gespräch“", () => {
     const pv = wattfoxTestLeads({ all: true }).find((item) => item.label === "PV 1")!.values;
     const values = { ...pv, ...Object.fromEntries(Object.entries(conversation).map(([key, value]) => [`custom_data.${key}`, value])) };
-    const sent = wattfoxPayload(values).payload; expect(leaks(sent)).toEqual([]); expect(String(sent.notes)).not.toContain("Gespräch"); expect(String(sent.notes)).not.toContain("laut"); // v428: Hinweisfeld leer (bis v427 „laut Kunde“ statt „laut Gespräch“)
+    const sent = wattfoxPayload(values).payload; expect(leaks(sent)).toEqual([]); expect(String(sent.notes)).not.toContain("Gespräch"); expect(String(sent.notes)).toContain("laut Kunde"); // seit v471 ist das Hinweisfeld wieder gefüllt – mit „laut Kunde“, nie „laut Gespräch“
     expect(read("../shared/wattfox.ts")).not.toContain("laut Gespräch");
   });
 

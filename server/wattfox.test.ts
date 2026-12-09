@@ -6,13 +6,14 @@ const tests = wattfoxTestLeads({ all: true }); // die 9 aus der früheren Mail v
 const byLabel = (label: string) => tests.find((item) => item.label === label)!.values;
 
 describe("Wattfox: Leads im Format von Wattfox", () => {
-  it("PV-Lead: Produkt 2, Werte von Wattfox – seit v428 ohne Hinweisfeld (bei Testleads nur „TESTLEAD …“)", () => {
+  it("PV-Lead: Produkt 2, Werte von Wattfox – ungefähre Werte und Angaben ohne eigenes Feld stehen seit v471 wieder im Hinweisfeld", () => {
     const { payload, products, missing } = wattfoxPayload(byLabel("PV 1"));
     expect(products).toEqual({ main: "pv", extra: null });
     expect(missing).toEqual([]);
     expect(payload).toMatchObject({ productId: 2, salutation: "Herr", firstname: "Max", lastname: "Testmann", street: "Teststraße 1", zip: "79110", city: "Freiburg", country: "DE", implementation: "1 bis 3 Monate", ph_artdesgebaeude: "Ein-/Zweifamilienhaus", ph_ausrichtungderflaeche: "Süd", ph_alterderflaeche: "bis 25 Jahre alt", ph_dachflaeche: "60", ph_stromspeicher: "Ja", stromverbrauch: 5000 });
     expect(payload.childinterests).toBeUndefined(); expect(payload.otherinterests).toBeUndefined();
-    expect(payload.notes).toBe("TESTLEAD – bitte nicht bearbeiten"); // v428 (Wunsch vom 02.12.: „lass mal die Hinweisfelder einfach leer“): keine „laut Kunde“-Zeilen mehr
+    // v471 (Wunsch vom 09.12.): wieder gefüllt – von v428 bis v470 stand hier nur „TESTLEAD …“
+    expect(String(payload.notes).split("\n")).toEqual(["TESTLEAD – bitte nicht bearbeiten", "Dachalter laut Kunde: Unter 30 Jahre", "Stromverbrauch laut Kunde: 4.000 - 6.000 kWh", "Erreichbarkeit: nachmittags"]);
     expect(Object.keys(payload).some((key) => key.startsWith("hz_") || key.startsWith("wp_"))).toBe(false);
   });
 
@@ -21,7 +22,7 @@ describe("Wattfox: Leads im Format von Wattfox", () => {
     expect(products).toEqual({ main: "wp", extra: null }); expect(missing).toEqual([]);
     expect(payload).toMatchObject({ productId: 20, childinterests: [6], implementation: "1 bis 3 Monate", hz_gebaeudetyp: "Ein- / Zweifamilienhaus", hz_bisherigeheizung: ["Gasheizung"], hz_taetigkeit: "Austausch / Modernisierung", hz_groessederflaeche: 161, hz_personen: "3-4 Personen", wp_artderpumpe: "Luft-Wärmepumpe", wp_waermeabgabesystem: ["Fußbodenheizung"] });
     expect(payload.otherinterests).toBeUndefined();
-    expect(payload.notes).toBe("TESTLEAD – bitte nicht bearbeiten"); // v428: die Fläche steht nur noch im Feld
+    expect(String(payload.notes).split("\n")).toEqual(["TESTLEAD – bitte nicht bearbeiten", "Beheizte Fläche laut Kunde: 141-180 qm"]); // v471: die genaue Antwort steht wieder im Hinweisfeld (die Zahl im Feld ist die Mitte der Stufe)
     expect(Object.keys(payload).some((key) => key.startsWith("ph_"))).toBe(false);
   });
 
@@ -175,24 +176,25 @@ describe("Interesse an beidem aus dem anderen Fragebogen (v356)", () => {
     expect(wattfoxPayload({ ...lead, "custom_data.wp_interesse_photovolatikanalge": "Nein" }).products).toEqual({ main: "pv", extra: null });
   });
 
-  it("„Freistehendes“ zählt als Ein-/Zweifamilienhaus; nur Stromkosten im Monat → kein Stromverbrauch (seit v428 auch kein Hinweisfeld)", () => {
+  it("„Freistehendes“ zählt als Ein-/Zweifamilienhaus; nur Stromkosten im Monat → kein Stromverbrauch, die Kosten mit Einheit im Hinweisfeld (seit v471 wieder)", () => {
     const { payload } = wattfoxPayload({ ...lead, "custom_data.pv_hausart": "", "custom_data.pv_stromverbrauch": "", "custom_data.pv_monatliche_stromkosten": "120" });
-    expect(payload.ph_artdesgebaeude).toBe("Ein-/Zweifamilienhaus"); expect(payload.notes).toBeUndefined(); // v428: Hinweisfeld leer
-    expect(payload.stromverbrauch).toBeUndefined(); // als Zahl hielte Wattfox 120 für kWh – die Kosten standen bis v427 im Hinweisfeld
+    expect(payload.ph_artdesgebaeude).toBe("Ein-/Zweifamilienhaus"); expect(String(payload.notes)).toContain("Gebäude laut Kunde: Freistehendes");
+    expect(payload.stromverbrauch).toBeUndefined(); expect(String(payload.notes)).toContain("Monatliche Stromkosten: 120 € im Monat"); // als Zahl hielte Wattfox 120 für kWh
+    expect(String(payload.notes)).not.toContain("TESTLEAD"); // ein echter Lead trägt keinen Test-Vermerk
   });
 });
 
 describe("Stromverbrauch als Zahl (v362)", () => {
   // Testumgebung von Wattfox am 25.11.: „4034: stromverbrauch: 4.000 - 6.000 kWh is not a valid digit“ – die Beschreibung sagt „String“, geprüft wird auf Ziffern
-  it("unsere Stufen → Mitte, „Über …“ → die Zahl, nur eine Zahl → genau diese; seit v428 kein Hinweisfeld mehr", () => {
+  it("unsere Stufen → Mitte, „Über …“ → die Zahl, nur eine Zahl → genau diese; der genaue Wert steht seit v471 wieder im Hinweisfeld", () => {
     expect(["0 - 3.000 kWh", "3.000 - 4.000 kWh", "4.000 - 6.000 kWh", "Über 6.000 kWh"].map(wattfoxConsumption)).toEqual([{ value: 1500, exact: false }, { value: 3500, exact: false }, { value: 5000, exact: false }, { value: 6000, exact: false }]);
     expect(wattfoxConsumption("4500")).toEqual({ value: 4500, exact: true }); expect(wattfoxConsumption("4.500 kWh")).toEqual({ value: 4500, exact: true }); expect(wattfoxConsumption("4000 kWh im Jahr")).toEqual({ value: 4000, exact: true });
     expect(wattfoxConsumption("ca. 4000")).toEqual({ value: 4000, exact: false }); expect(wattfoxConsumption("3,5 - 4,5")).toEqual({ value: 4, exact: false });
     expect(wattfoxConsumption("weiß nicht")).toBeNull(); expect(wattfoxConsumption("")).toBeNull(); expect(wattfoxConsumption(null)).toBeNull();
     const { payload } = wattfoxPayload(byLabel("PV 1"));
-    expect(payload.stromverbrauch).toBe(5000); expect(String(payload.notes)).not.toContain("Stromverbrauch");
+    expect(payload.stromverbrauch).toBe(5000); expect(String(payload.notes)).toContain("Stromverbrauch laut Kunde: 4.000 - 6.000 kWh");
     const unknown = wattfoxPayload({ ...byLabel("PV 1"), "custom_data.stromverbrauch": "weiß nicht" }).payload;
-    expect(unknown.stromverbrauch).toBeUndefined(); expect(String(unknown.notes)).not.toContain("weiß nicht");
+    expect(unknown.stromverbrauch).toBeUndefined(); expect(String(unknown.notes)).toContain("Stromverbrauch laut Kunde: weiß nicht");
   });
 
   it("alle Testleads: Zahlenfelder sind ganze Zahlen (so nimmt die Testumgebung von Wattfox sie an)", () => {

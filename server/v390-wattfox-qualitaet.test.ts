@@ -40,9 +40,9 @@ describe("1. Telefonnummer: nie „49…“ ohne Plus", () => {
     for (const test of wattfoxTestLeads({ all: true })) expect(String(wattfoxPayload(test.values).payload.phone), test.label).toMatch(/^\+49\d{8,13}$/);
     // keine Nummer am Lead, aber in den Angaben (z. B. „Handy“) → die geht raus, international
     expect(wattfoxPayload({ ...pv, phone: "", "custom_data.handy": "0170 7654321" }).payload.phone).toBe("+491707654321");
-    // bis v427 stand eine zweite Nummer des Kunden im Freitext – seit v428 bleibt das Hinweisfeld leer (bei Testleads nur „TESTLEAD …“)
+    // eine zweite Nummer des Kunden steht im Freitext, ebenfalls international (bis v427 und wieder seit v471 – von v428 bis v470 blieb das Hinweisfeld leer)
     const notes = String(wattfoxPayload({ ...pv, phone: "4917012345678", "custom_data.festnetz": "0761 0000009", "custom_data.mobil": "+49 170 12345678" }).payload.notes);
-    expect(notes).toBe("TESTLEAD – bitte nicht bearbeiten"); expect(notes).not.toContain("+4917012345678");
+    expect(notes).toContain("Weitere Rufnummer: +497610000009"); expect(notes).not.toContain("+4917012345678"); // die Hauptnummer nicht doppelt
   });
   it("Vorlagen der übrigen Käufer: {{phone}} repariert, dazu {{phone_e164}} und {{phone_national}}; Export an Käufer-Schnittstellen ebenso", () => {
     expect(PLACEHOLDERS).toContain("phone_e164"); expect(PLACEHOLDERS).toContain("phone_national");
@@ -57,13 +57,13 @@ describe("1. Telefonnummer: nie „49…“ ohne Plus", () => {
   });
 });
 
-describe("2. Alles mitschicken, was ein Feld bei Wattfox hat – der Freitext bleibt seit v428 leer", () => {
-  it("Felder von Wattfox bleiben Felder; alles Übrige stand bis v427 als „Bezeichnung: Wert“ im Freitext – seit v428 nicht mehr", () => {
+describe("2. Alles mitschicken – wo möglich direkt in die Felder, sonst in den Freitext (seit v471 wieder)", () => {
+  it("Felder von Wattfox bleiben Felder; alles Übrige über den Kunden steht als „Bezeichnung: Wert“ im Freitext (bis v427 und wieder seit v471)", () => {
     const { payload } = wattfoxPayload({ ...pv, "custom_data.kundenalter": "58", "custom_data.wie_viele_angebote": "3", "custom_data.personen_im_haushalt": "4", "custom_data.installationsort": "Keller", "custom_data.strompreis": "38 Cent", "custom_data.waermequelle": "Luft", "custom_data.e_auto": true });
     expect(payload).toMatchObject({ ph_ausrichtungderflaeche: "Süd", ph_dachflaeche: "60", ph_stromspeicher: "Ja", stromverbrauch: 5000, implementation: "1 bis 3 Monate" }); // direkt in den Feldern
     const notes = String(payload.notes);
-    for (const line of ["Kundenalter: 58", "Wie viele Angebote: 3", "Personen im Haushalt: 4", "Installationsort: Keller", "Strompreis: 38 Cent", "Wärmequelle: Luft", "E-Auto: Ja"]) expect(notes, line).not.toContain(line); // v428: Hinweisfeld leer
-    expect(String(wattfoxPayload({ ...pv, "custom_data.pv_wie_viele_angebote": "2" }).payload.notes)).toBe("TESTLEAD – bitte nicht bearbeiten"); // Feld von OnDialer mit „pv_“ – seit v428 nicht mehr im Freitext
+    for (const line of ["Kundenalter: 58", "Wie viele Angebote: 3", "Personen im Haushalt: 4", "Installationsort: Keller", "Strompreis: 38 Cent", "Wärmequelle: Luft", "E-Auto: Ja"]) expect(notes, line).toContain(line); // Bezeichnungen wie in den Lead-Kategorien
+    expect(String(wattfoxPayload({ ...pv, "custom_data.pv_wie_viele_angebote": "2" }).payload.notes)).toContain("Wie viele Angebote: 2"); // Feld von OnDialer mit „pv_“
     // Angaben, die schon in einem Feld stehen, nicht noch einmal im Freitext
     expect(notes).not.toMatch(/^Dachausrichtung:|^Dachfläche:|^Stromspeicher:|^Hausart:/m);
   });
@@ -79,7 +79,7 @@ describe("2. Alles mitschicken, was ein Feld bei Wattfox hat – der Freitext bl
     expect([wattfoxHeatingAge("15 Jahre", new Date(2026, 10, 27)), wattfoxHeatingAge("2005", new Date(2026, 10, 27)), wattfoxHeatingAge("weiß nicht")]).toEqual([15, 21, null]);
     expect([wattfoxAcquisition("Kauf", "pv"), wattfoxAcquisition("Miete", "pv"), wattfoxAcquisition("Kauf oder Miete", "pv"), wattfoxAcquisition("unsicher", "pv"), wattfoxAcquisition("Contracting", "wp"), wattfoxAcquisition("Kauf", "wp")]).toEqual(["Kauf", "Miete", "Miete / Kauf", "Weiß nicht / Beratung erwünscht", "Contracting", "Kauf"]);
     const roof = wattfoxPayload({ ...pv, "custom_data.dachart": "Flachdach" }).payload;
-    expect(roof).toMatchObject({ ph_neigungderflaeche: "0° bis 15°", ph_ausrichtungsued: "Ja" }); expect(String(roof.notes)).not.toContain("Dachart"); // v428: Hinweisfeld leer
+    expect(roof).toMatchObject({ ph_neigungderflaeche: "0° bis 15°", ph_ausrichtungsued: "Ja" }); expect(String(roof.notes)).toContain("Dachart: Flachdach"); // seit v471 wieder im Hinweisfeld
     const heat = wattfoxPayload(wattfoxTestLeads()[1].values).payload; // Wärmepumpe, heizt mit Erdgas
     expect(heat).toMatchObject({ hz_gasanschluss: "Ja, im Haus", wp_nutzung: ["zum Heizen"] });
     expect(wattfoxPayload({ ...wattfoxTestLeads()[1].values, "custom_data.aktuelles_heizsystem": "Heizöl" }).payload.hz_gasanschluss).toBeUndefined();

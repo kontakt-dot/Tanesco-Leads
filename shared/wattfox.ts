@@ -10,8 +10,14 @@
  *    Marke der Kunde gewonnen wurde; nur nach Rücksprache mit Wattfox ändern (andere Marke = anderer Wert). Leer wird es gar nicht mitgeschickt.
  *  - Unsere Angaben werden in die Werte von Wattfox übersetzt. Was nicht genau passt (Dachalter, beheizte Fläche …),
  *    geht mit dem nächstliegenden Wert raus. Bis v427 stand der genaue Wert zusätzlich im Hinweisfeld (notes).
- *  - v428 (Wunsch vom 02.12.: „Lass mal die Hinweisfelder einfach leer“): Das Hinweisfeld bleibt leer – Wattfox bekommt nur noch seine eigenen
- *    Felder. Einzige Ausnahme: Testleads (nur an die Testumgebung) tragen „TESTLEAD – bitte nicht bearbeiten“.
+ *  - v428 (Wunsch vom 02.12.: „Lass mal die Hinweisfelder einfach leer“): Das Hinweisfeld blieb von v428 bis v470 leer – nur Testleads trugen
+ *    „TESTLEAD – bitte nicht bearbeiten“.
+ *  - v471 (Wunsch vom 09.12.: „… dass diese Informationen in das Notizfeld bzw. in das Freitextfeld nochmal reinkommen. Beachte aber auch, dass
+ *    die ganzen Sachen bezüglich Agenten, Aufnahme, Opt-in, Lead-Gespräch … nie weitergeleitet werden dürfen. Vergiss das nicht, beachte das
+ *    immer.“): Das Hinweisfeld (notes) ist wieder gefüllt – mit allem, was wir zusätzlich abfragen und was bei Wattfox kein eigenes Feld oder
+ *    keinen passenden Wert hat, als „Bezeichnung: Wert“. JEDE Zeile wird vorher geprüft (wattfoxNoteAllowed): nichts zu Agent, Aufnahme,
+ *    Abschrift, Gespräch, Opt-in/Einwilligung, Bewertung – dazu wie immer keine Herkunft der Anzeige, kein Lieferant, keine Preise, keine
+ *    internen Nummern, keine Links. Gilt für Leads, die ab v471 rausgehen; früher gesendete Leads bleiben, wie sie sind.
  *  - Rückmeldung der Qualitätskontrolle von Wattfox (27.11.2026, zu einer anderen Software) – bei uns ausgeschlossen (v390):
  *    · Telefonnummer immer international („+4917012345678“), nie „49…“ ohne Plus – sonst kann der Dialer von Wattfox nicht automatisch anrufen.
  *    · Alles, was wir wissen, geht mit: wo es ein Feld gibt, im Feld; alles Übrige ging bis v427 als „Bezeichnung: Wert“ ins Hinweisfeld (seit v428 leer).
@@ -21,7 +27,7 @@
  * Bewusst ohne Datenbank: Server, Vorschau und Tests nutzen dieselbe Logik.
  */
 import { categoryProducts } from "./dialer-contact";
-import { isConversationKey, isConversationValue, isTechnicalMeta, metaLabel } from "./lead-fields";
+import { isConversationKey, isConversationValue, isOptInKey, isOptInValue, isTechnicalMeta, metaLabel } from "./lead-fields";
 import { internationalPhone } from "./phone";
 import { heatPumpCategoryFields, pvCategoryFields } from "../server/category-fields";
 
@@ -159,6 +165,51 @@ export function wattfoxExtraAllowed(key: string, value: string): boolean {
   if (/https?:\/\/|www\./i.test(value) || value.length > 500) return false; // Links (z. B. zu einer Aufnahme) und lange Texte (Transkript)
   return true;
 }
+
+/*
+ * v471: Das Hinweisfeld ist wieder gefüllt – und JEDE Zeile wird geprüft, auch die mit fester Bezeichnung („Hinweis“, „Erreichbarkeit“).
+ * Strenger als bei den Feldern: Ein einzelnes Wort zu Agent, Aufnahme, Abschrift, Gespräch, Opt-in/Einwilligung oder Bewertung genügt, und die
+ * ganze Zeile bleibt weg. Wörter, die nur so ähnlich aussehen, zählen nicht („Agentur“, „Beratungsgespräch“, „Kontaktaufnahme“,
+ * „Bestandsaufnahme“, „Rückruf erwünscht“, „bitte nicht anrufen“) – das sind Angaben des Kunden.
+ */
+const noteWord = (body: string) => new RegExp(`(?:^|[^\\p{L}\\p{N}])(?:${body})(?![\\p{L}\\p{N}])`, "iu");
+const NOTE_NEVER: RegExp[] = [
+  // Agent und Callcenter
+  noteWord("agent(?:in|en|innen|s)?|callagent(?:in|en|s)?|telefonist(?:in|en|innen)?|call[-\\s]?center|dialer|ondialer|(?:sach)?bearbeiter(?:in|innen)?"),
+  // Aufnahme und Abschrift
+  noteWord("(?:ton|sprach|gesprächs|gespraechs|telefon)?aufnahmen?|aufgenommen|aufgezeichnet|aufzeichnung(?:en)?|mitschnitt(?:e|s)?|mitgeschnitten|recording|recorded|audio(?:datei(?:en)?)?|mp3|transkript(?:e|s|ion(?:en)?)?|transcripts?|abschrift(?:en)?"),
+  // Gespräch
+  noteWord("(?:lead[-\\s]?|verkaufs|telefon|kunden)?gespräch(?:e|s|es)?|(?:lead[-\\s]?|verkaufs|telefon|kunden)?gespraech(?:e|s|es)?|telefonat(?:e|s|es)?|angerufen|calls?"),
+  // Opt-in und Einwilligung
+  noteWord("double[-\\s]?opt[-\\s]?in|opt[-\\s]?ins?|optin|einwilligung\\p{L}*|eingewilligt|einverständnis\\p{L}*|einverstaendnis\\p{L}*|einverstanden|zustimmung\\p{L}*|zugestimmt|consent|dsgvo|datenschutz\\p{L}*"),
+  // Bewertung und Entscheidung
+  noteWord("bewertung(?:en)?|bewertet|score|punktzahl|qualitätskontrolle|qualitaetskontrolle|prüffragen?|prueffragen?|freigegeben|zurückgewiesen|zurueckgewiesen"),
+];
+/**
+ * v471: Darf diese Zeile („Bezeichnung: Wert“) ins Hinweisfeld? Nie: Links, lange Texte, Gesprächs- und Opt-in-Angaben (am Namen, am Wert und
+ * an der ganzen Zeile erkannt) und alles mit einem Wort aus NOTE_NEVER.
+ */
+export function wattfoxNoteAllowed(label: string, value: string): boolean {
+  const content = String(value ?? "").replace(/\s+/g, " ").trim(); const line = `${label}: ${content}`;
+  if (!content || content.length > 500) return false; // leer – oder ein langer Text (so lang ist keine Angabe des Kunden, eher eine Abschrift)
+  if (/https?:\/\/|www\./i.test(content)) return false; // Links (z. B. zu einer Aufnahme oder einem Nachweis)
+  if (isConversationKey(label) || isOptInKey(label) || isConversationValue(content) || isOptInValue(content) || isConversationValue(line)) return false;
+  return !NOTE_NEVER.some((pattern) => pattern.test(line));
+}
+/** Längste Fassung des Hinweisfeldes. */
+export const WATTFOX_NOTES_MAX = 2000;
+/** v471: Der Text des Hinweisfeldes – jede Zeile einmal; passt eine Zeile nicht mehr hinein, bleibt sie ganz weg (nie eine halbe Zeile). */
+export function wattfoxNotesText(lines: readonly string[]): string {
+  const out: string[] = []; let length = 0;
+  for (const raw of lines) {
+    const line = String(raw ?? "").replace(/\s+/g, " ").trim(); if (!line || out.includes(line)) continue;
+    const add = line.length + (out.length ? 1 : 0); if (length + add > WATTFOX_NOTES_MAX) continue;
+    out.push(line); length += add;
+  }
+  return out.join("\n");
+}
+/** Vermerk an Testleads (nur an die Testumgebung von Wattfox). */
+export const WATTFOX_TEST_NOTE = "TESTLEAD – bitte nicht bearbeiten";
 
 /** Hauptprodukt aus der Kategorie, Zusatzinteresse aus Kategorie (PV+WP) oder den Feldern „Wärmepumpe“ / „Interesse Photovoltaikanlage“ / „Kombi Lead“. */
 export function wattfoxProducts(values: Values): { main: Product; extra: Product | null } {
@@ -394,7 +445,8 @@ function compact(payload: WattfoxPayload): WattfoxPayload {
 export function wattfoxPayload(values: Values): { payload: WattfoxPayload; products: { main: Product; extra: Product | null }; missing: string[] } {
   const fields = fieldsOf(values); const products = wattfoxProducts(values);
   const withPv = products.main === "pv" || products.extra === "pv"; const withWp = products.main === "wp" || products.extra === "wp";
-  const notes: string[] = []; const note = (label: string, value: string | null | undefined) => { if (value) notes.push(`${label}: ${value}`); };
+  // v471: Jede Zeile fürs Hinweisfeld ist geprüft – nichts zu Agent, Aufnahme, Opt-in, Gespräch oder Bewertung (wattfoxNoteAllowed)
+  const notes: string[] = []; const note = (label: string, value: string | null | undefined) => { if (value && wattfoxNoteAllowed(label, value)) notes.push(`${label}: ${value}`); };
   const exactOr = (label: string, raw: string | null, mapped: { exact: boolean } | null) => { if (raw && mapped && !mapped.exact) note(`${label} laut Kunde`, raw); };
 
   const implementationRaw = products.main === "pv" ? fields.get("umsetzung", "pv_umsetzung", "umsetzungszeitraum", "installationszeitraum", "wp_installationszeitraum") : fields.get("installationszeitraum", "wp_installationszeitraum", "umsetzung", "pv_umsetzung", "umsetzungszeitraum");
@@ -494,8 +546,10 @@ export function wattfoxPayload(values: Values): { payload: WattfoxPayload; produ
   fields.get("kombi_lead", "wp_kombi_lead", "pv_kombi_lead"); fields.get("waermepumpe", "pv_waermepumpe", "interesse_waermepumpe"); // stecken im Zusatzinteresse
   fields.get("interesse_photovoltaikanlage", "wp_interesse_photovoltaikanlage", "wp_interesse_photovolatikanalge", "interesse_photovolatikanalge", "interesse_photovoltaik");
   for (const item of fields.rest()) if (wattfoxExtraAllowed(item.key, item.value)) note(wattfoxLabel(item.key), item.value);
-  // v428: Das Hinweisfeld bleibt leer (Wunsch vom 02.12.) – nur Testleads tragen den Vermerk. Die Zeilen oben (`notes`) gehen nicht mehr mit.
-  payload.notes = values.test === true || fields.get("test") === "true" ? "TESTLEAD – bitte nicht bearbeiten" : undefined; void notes;
+  // v471 (Wunsch vom 09.12.): Das Hinweisfeld ist wieder gefüllt – mit dem, was wir zusätzlich abfragen und was bei Wattfox kein eigenes Feld
+  // oder keinen passenden Wert hat. Von v428 bis v470 blieb es leer (Wunsch vom 02.12.). Testleads tragen den Vermerk in der ersten Zeile.
+  const testLead = values.test === true || fields.get("test") === "true";
+  payload.notes = wattfoxNotesText(testLead ? [WATTFOX_TEST_NOTE, ...notes] : notes) || undefined;
 
   const clean = compact(payload);
   return { payload: clean, products, missing: wattfoxMissing(clean, products.main) };
@@ -519,7 +573,7 @@ export function wattfoxMissing(payload: WattfoxPayload, main: Product): string[]
 /**
  * Diese Felder lässt die Software nie weg: Ohne sie nimmt Wattfox den Lead nicht (Produkt, Name, Anschrift, Telefon, E-Mail, Umsetzung),
  * oder wir setzen sie immer selbst (Hinweisfeld, Herkunft). Alles andere sind Zusatzangaben – kennt Wattfox einen Wert dort nicht,
- * geht der Lead ohne dieses Feld raus (bis v427 stand der Wert dann im Hinweisfeld; seit v428 bleibt es leer).
+ * geht der Lead ohne dieses Feld raus; der Wert steht dann im Hinweisfeld (bis v427 und wieder seit v471; von v428 bis v470 blieb es leer).
  */
 export const WATTFOX_KEEP_FIELDS: ReadonlySet<string> = new Set(["productId", "childinterests", "otherinterests", "salutation", "firstname", "lastname", "street", "zip", "city", "country", "phone", "email", "implementation", "notes", "utm_source", "utm_medium", "utm_campaign"]);
 const WATTFOX_FIELD_LABELS: Record<string, string> = {
@@ -546,15 +600,19 @@ export function wattfoxRejectedOption(body: string | null | undefined): { field:
   return match ? { field: match[2], value: match[1] ?? null } : null;
 }
 /**
- * Ein Zusatzfeld weglassen. Bis v427 kam der Wert als „Bezeichnung: Wert“ ins Hinweisfeld – seit v428 bleibt das Hinweisfeld leer (Wunsch vom 02.12.).
+ * Ein Zusatzfeld weglassen. Der Wert kommt als „Bezeichnung: Wert“ ins Hinweisfeld (bis v427 und wieder seit v471 – Wunsch vom 09.12.; von
+ * v428 bis v470 blieb das Hinweisfeld leer). `noted`: Die Zeile steht im Hinweisfeld (nicht, wenn sie die Prüfung nicht besteht oder kein Platz ist).
  * Pflichtfelder und Felder, die gar nicht drin sind, bleiben – dann null.
  */
-export function wattfoxWithoutField(payload: WattfoxPayload, field: string): { payload: WattfoxPayload; label: string; value: string } | null {
+export function wattfoxWithoutField(payload: WattfoxPayload, field: string): { payload: WattfoxPayload; label: string; value: string; noted: boolean } | null {
   if (WATTFOX_KEEP_FIELDS.has(field) || !(field in payload) || payload[field] === undefined || payload[field] === null || payload[field] === "") return null;
   const raw = payload[field]; const value = Array.isArray(raw) ? raw.map((item) => String(item)).join(", ") : String(raw);
   const label = wattfoxFieldLabel(field); const line = `${label}: ${value}`;
-  const next: WattfoxPayload = { ...payload }; delete next[field]; void line;
-  return { payload: next, label, value };
+  const next: WattfoxPayload = { ...payload }; delete next[field];
+  const before = typeof next.notes === "string" && next.notes.trim() ? next.notes.split("\n") : [];
+  const text = wattfoxNoteAllowed(label, value) ? wattfoxNotesText([...before, line]) : wattfoxNotesText(before);
+  if (text) next.notes = text; else delete next.notes;
+  return { payload: next, label, value, noted: text.split("\n").includes(line.replace(/\s+/g, " ").trim()) };
 }
 
 /** Name eines Wattfox-Produkts in der Oberfläche */

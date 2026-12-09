@@ -51,6 +51,9 @@ describe("Version 470 – Lead-Daten prüfen: Meldung, wenn eine wichtige Angabe
     expect(panel).toContain("<span>{field.label}{lacking ? <em className=\"gq-ld-lack\"> · fehlt</em> : changed ? <em> · geändert</em> : null}</span>");
     expect(panel.indexOf("gq-ld-missing")).toBeLessThan(panel.indexOf('<form className="gq-ld-form"')); // die Meldung steht über den Feldern
     expect(css).toContain(".gq-ld-missing{display:flex;align-items:flex-start;gap:10px;"); expect(css).toContain(".gq-ld-field .is-missing,html.dark .gq-ld-field input.is-missing,html.dark .gq-ld-field select.is-missing{border:1.5px dashed var(--gp-orange,#c2610c)}"); // auch im dunklen Design sichtbar
+    // v471: und im hellen Design – dort färbt eine allgemeine Regel jeden Feldrand hellgrau, die Warnfarbe braucht eine genauere Regel
+    expect(css).toContain('html:not(.dark) .gq-ld-field input.is-missing:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="color"]),html:not(.dark) .gq-ld-field select.is-missing{border-color:var(--gp-orange,#a64208)!important}');
+    expect(read("../client/src/theme-light.css")).toContain('html:not(.dark) input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="color"]), html:not(.dark) select, html:not(.dark) textarea { border-color: #e5e7eb !important;'); // die Regel, gegen die sie gewinnen muss
   });
 
   it("die Hilfe kennt den neuen Platz und die Meldung", () => {

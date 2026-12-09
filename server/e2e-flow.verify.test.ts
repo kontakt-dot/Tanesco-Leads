@@ -6672,7 +6672,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const start = outbound.length;
     expect(await owner.leadops.sendWattfoxTestLeads({ membershipId, id: endpoint.id })).toMatchObject({ sent: 3, ok: 3, total: 3 });
     const pv = outbound.slice(start).find((call) => call.url === WATTFOX.leadsUrl && (call.body as { productId?: number }).productId === 2)!.body as { stromverbrauch?: unknown; notes?: string };
-    expect(pv.stromverbrauch).toBe(5000); expect(pv.notes).toBe("TESTLEAD – bitte nicht bearbeiten"); // v428: Hinweisfeld sonst leer (bis v427 „Stromverbrauch laut Kunde: …“)
+    expect(pv.stromverbrauch).toBe(5000); expect(String(pv.notes).split("\n")[0]).toBe("TESTLEAD – bitte nicht bearbeiten"); expect(String(pv.notes)).toContain("Stromverbrauch laut Kunde: 4.000 - 6.000 kWh"); // seit v471 wieder im Hinweisfeld (von v428 bis v470 leer)
     // (b) gespeichert: Benutzername lesbar, Passwort verdeckt; unverändert speichern behält beides
     const listed = async () => (await owner.leadops.getMemberIntegration({ membershipId })).endpoints.find((row) => row.id === endpoint.id)!;
     expect((await listed()).auth?.credentials).toEqual([{ name: "user", value: "testfirma" }, { name: "pass", value: "••••••••" }]);
@@ -8288,7 +8288,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect(mine.categories.every((category) => typeof category.emoji === "string" && category.emoji.length > 0)).toBe(true);
   }, 60000);
 
-  it("v414. Auslieferung: Wattfox kennt einen Wert nicht → gleich noch einmal ohne das Feld (gemerkt; seit v428 ohne Eintrag im Hinweisfeld); „already know“ = Dublette, nicht unter API-Fehler; Angaben-Fehler ohne automatische Reklamation, eine alte erledigt sich; Aktionen der Leads-Liste setzen den Status", async () => {
+  it("v414. Auslieferung: Wattfox kennt einen Wert nicht → gleich noch einmal ohne das Feld (gemerkt; der Wert steht seit v471 wieder im Hinweisfeld); „already know“ = Dublette, nicht unter API-Fehler; Angaben-Fehler ohne automatische Reklamation, eine alte erledigt sich; Aktionen der Leads-Liste setzen den Status", async () => {
     const { WATTFOX, WATTFOX_TEMPLATE } = await import("../shared/wattfox");
     const { forgetWattfoxRefusals } = await import("./outbound-endpoints");
     const { deliverLeadToBuyer } = await import("./direct-delivery");
@@ -8309,20 +8309,20 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     let ruleName = "";
     S.v414 = true; forgetWattfoxRefusals();
     try {
-      // (a) Wattfox kennt „Ja, im Haus“ beim Gasanschluss nicht → gleich noch einmal ohne das Feld (seit v428 bleibt das Hinweisfeld leer)
+      // (a) Wattfox kennt „Ja, im Haus“ beim Gasanschluss nicht → gleich noch einmal ohne das Feld – der Wert steht dann im Hinweisfeld (seit v471 wieder)
       const first = await make("A"); const before = outbound.length;
       expect((await deliverLeadToBuyer(db, { tenantId: S.tenantId, actorUserId: ownerUserId, lead: first, buyerUserId: created.userId })).ok).toBe(true);
       const calls = outbound.slice(before).filter((call) => call.url === WATTFOX.leadsUrl);
       expect(calls).toHaveLength(2);
       expect(calls[0].body.hz_gasanschluss).toBe("Ja, im Haus"); expect(calls[1].body.hz_gasanschluss).toBeUndefined();
-      expect(String(calls[1].body.notes)).not.toContain("Gasanschluss");
+      expect(String(calls[0].body.notes)).not.toContain("Gasanschluss"); expect(String(calls[1].body.notes).split("\n")).toContain("Gasanschluss: Ja, im Haus");
       expect((await row(first.id)).status).toBe("zugewiesen");
-      expect(await notesOf(first.id)).toContain("Wattfox kennt den Wert „Ja, im Haus“ für „Gasanschluss“ nicht – ohne diese Angabe gesendet.");
+      expect(await notesOf(first.id)).toContain("Wattfox kennt den Wert „Ja, im Haus“ für „Gasanschluss“ nicht – ohne dieses Feld gesendet, der Wert steht im Hinweisfeld.");
       // (b) gemerkt: der nächste Lead geht gleich ohne das Feld raus – keine Ablehnung vorweg
       const second = await make("B"); const middle = outbound.length;
       expect((await deliverLeadToBuyer(db, { tenantId: S.tenantId, actorUserId: ownerUserId, lead: second, buyerUserId: created.userId })).ok).toBe(true);
       const once = outbound.slice(middle).filter((call) => call.url === WATTFOX.leadsUrl);
-      expect(once).toHaveLength(1); expect(once[0].body.hz_gasanschluss).toBeUndefined(); expect(String(once[0].body.notes)).not.toContain("Gasanschluss");
+      expect(once).toHaveLength(1); expect(once[0].body.hz_gasanschluss).toBeUndefined(); expect(String(once[0].body.notes).split("\n")).toContain("Gasanschluss: Ja, im Haus");
       // (c) „4032: Sorry, we already know this lead“ → Dublette (Reiter „Dubletten“) – kein Fehler, nicht unter „API-Fehler“
       const known = await make("C", { email: `dublette.${stamp.toLowerCase()}@wf-e2e.example` });
       const refused = await deliverLeadToBuyer(db, { tenantId: S.tenantId, actorUserId: ownerUserId, lead: known, buyerUserId: created.userId });
@@ -10630,5 +10630,41 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const quality = appRouter.createCaller({ user: { id: (await owner.leadops.getMemberDetail({ membershipId: qualityMember.membershipId })).user.id } } as never);
     await expect(quality.leadops.leadCampaignChoices()).rejects.toThrow();
     expect(ids(await quality.leadops.listLeadsPaged({ categoryId: cat.id, page: 1, pageSize: 50, campaign: NORD } as never))).toEqual(all(l1, l2, l3, l4, l5));
+  }, 90000);
+  it("v471. Wattfox: Das Hinweisfeld ist wieder gefüllt (Wunsch vom 09.12.) – mit dem, was wir zusätzlich abfragen und was bei Wattfox kein eigenes Feld hat; nie etwas zu Agent, Aufnahme, Opt-in, Gespräch oder Bewertung", async () => {
+    const { WATTFOX, WATTFOX_TEMPLATE } = await import("../shared/wattfox");
+    const { forgetWattfoxRefusals } = await import("./outbound-endpoints");
+    const { deliverLeadToBuyer } = await import("./direct-delivery");
+    const stamp = Date.now().toString(36).slice(-6).toUpperCase(); const company = `Watt Hinweis ${stamp}`;
+    const created = await owner.leadops.createMember({ firstName: "Wilma", lastName: "Watt", company, email: `wilma-${stamp.toLowerCase()}@kunde.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
+    await owner.leadops.saveDeliveryEndpoint({ membershipId: created.membershipId, categoryId: S.wp.id, enabled: true, method: "POST", url: WATTFOX.leadsUrl, sourceFilterMode: "alle", sourceSupplierIds: [], fieldFilters: [], headers: [], authEnabled: true, auth: { loginUrl: WATTFOX.loginUrl, credentials: [{ name: "user", value: "testfirma" }, { name: "pass", value: "geheim" }], tokenPath: WATTFOX.tokenPath, headerName: WATTFOX.tokenHeader, prefix: "", ttlMinutes: WATTFOX.tokenMinutes }, bodyTemplate: WATTFOX_TEMPLATE, omitAutoFields: true, rotate: false, valueMappings: [] });
+    // was wir beim Kunden abfragen – mit eigenem Feld bei Wattfox, ohne eigenes Feld, und Antworten, die Wattfox nur ungefähr kennt
+    const customer = { anrede: "Herr", street: "Probeweg 3", installationszeitraum: "1-3 Monate", gebaeudetyp: "Freistehendes Haus", aktuelles_heizsystem: "Heizöl", beheizte_flaeche: "141-180 qm",
+      geplantes_heizsystem: "Luft-Wasser-Wärmepumpe", warmwasser_system: "über die Heizung", termin_erwuenscht: "Ja", ist_eigentuemer: "Ja", hauptmotivation: "Heizkosten senken",
+      erreichbarkeit: "ab 17 Uhr, bitte nicht vor 10 Uhr anrufen", kommentare: "Kunde wünscht ein Beratungsgespräch vor Ort", kundenalter: "58", festnetz: "0761 4710099" };
+    // was nie rausgeht: Agent, Aufnahme, Abschrift, Bewertung, Opt-in, Gespräch – als Feld und als Inhalt harmlos benannter Felder; dazu Herkunft, Lieferant, Preis
+    const internal = { recording: "https://aufnahme.example/v471-mitschnitt.mp3", transcript: "Agent: Guten Tag, hier ist die Energieberatung …", callScore: 87, callVerdict: "verkaufbar", callDecision: "freigegeben", agentName: "Alex Beispielagent", dialerNote: "Kunde war sehr freundlich", dialerResult: "Abschluss am Telefon",
+      optInNumber: "OPT-2026-000471", optInStatus: "bestätigt", optInProofUrl: "https://app.example/api/opt-in/nachweis/v471.pdf", einwilligung: "mündlich erteilt", consent: "ja",
+      info: "Laut Telefonat: Dach 60 qm – Agent Alex", bemerkung: "Aufnahme liegt vor, Bewertung 9 von 10 Punkten", sonstiges: "Gespräch am 09.12. um 14 Uhr geführt", zusatz: "Einwilligung zur Weitergabe erteilt", vermerk: "Opt-in per SMS bestätigt",
+      utm_campaign: "Herbstaktion", lieferant: "Signalquelle Nord", preis: "29,50" };
+    const publicId = `WH${stamp}`.slice(0, 16);
+    await db.insert(leads).values({ tenantId: S.tenantId, publicId, categoryId: S.wp.id, kind: "verkauf", firstName: "Gustav", lastName: "Hinweis", email: `gustav.hinweis.${stamp.toLowerCase()}@wf-e2e.example`, phone: "+49 761 4710001", postcode: "79115", city: "Freiburg", country: "DE", status: "genehmigt", cost: "0.00", metadata: { ...customer, ...internal } } as never);
+    const lead = (await db.select().from(leads).where(eq(leads.publicId, publicId)))[0];
+    forgetWattfoxRefusals(); const before = outbound.length;
+    expect((await deliverLeadToBuyer(db, { tenantId: S.tenantId, actorUserId: ownerUserId, lead, buyerUserId: created.userId })).ok).toBe(true);
+    const calls = outbound.slice(before).filter((call) => call.url === WATTFOX.leadsUrl); expect(calls).toHaveLength(1);
+    const body = calls[0].body as Record<string, unknown>; const lines = String(body.notes).split("\n");
+    // die Felder von Wattfox bleiben Felder
+    expect(body).toMatchObject({ productId: 20, childinterests: [6], firstname: "Gustav", lastname: "Hinweis", implementation: "1 bis 3 Monate", hz_gebaeudetyp: "Ein- / Zweifamilienhaus", hz_groessederflaeche: 161 }); expect(Array.isArray(body.hz_bisherigeheizung)).toBe(true);
+    // im Hinweisfeld: die genaue Antwort, wo Wattfox nur einen ungefähren Wert kennt – und alles ohne eigenes Feld
+    for (const line of ["Gebäude laut Kunde: Freistehendes Haus", "Beheizte Fläche laut Kunde: 141-180 qm", "Geplantes Heizsystem: Luft-Wasser-Wärmepumpe", "Warmwasser: über die Heizung", "Termin erwünscht: Ja", "Eigentümer/Entscheider: Ja", "Hauptmotivation: Heizkosten senken", "Erreichbarkeit: ab 17 Uhr, bitte nicht vor 10 Uhr anrufen", "Hinweis: Kunde wünscht ein Beratungsgespräch vor Ort", "Weitere Rufnummer: +497614710099", "Kundenalter: 58"]) expect(lines, line).toContain(line);
+    expect(lines.some((line) => line.startsWith("TESTLEAD"))).toBe(false); expect(String(body.notes).length).toBeLessThanOrEqual(2000);
+    // nie dabei – nirgends in der Nachricht an Wattfox
+    const sent = JSON.stringify(body);
+    for (const part of ["aufnahme.example", "mitschnitt", ".mp3", "Guten Tag", "Energieberatung", "verkaufbar", "freigegeben", "Beispielagent", "Agent", "freundlich", "Abschluss am Telefon", "OPT-2026", "bestätigt", "opt-in", "Opt-in", "nachweis", "mündlich erteilt", "Einwilligung", "Laut Telefonat", "Aufnahme liegt vor", "9 von 10", "Gespräch am", "Weitergabe", "Herbstaktion", "Signalquelle", "29,50"]) expect(sent, part).not.toContain(part);
+    for (const line of lines) expect(/agent|aufnahme|transkript|opt-?in|einwillig|gespräch am|bewertung|recording/i.test(line), line).toBe(false);
+    // intern bleibt alles da – und der Lead ist ausgeliefert
+    expect((await owner.leadops.getLeadDetail({ publicId })).metadata).toMatchObject({ ...customer, agentName: "Alex Beispielagent", info: internal.info });
+    expect((await db.select().from(leads).where(eq(leads.id, lead.id)))[0].status).toBe("zugewiesen");
   }, 90000);
 });

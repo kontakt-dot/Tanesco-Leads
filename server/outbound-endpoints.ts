@@ -60,12 +60,12 @@ export const encryptJson = (value: unknown) => encryptIntegrationSecret(JSON.str
 
 /* ------------------------------------------------------------------ Senden */
 
-/** v414: Zusatzangabe, die Wattfox nicht kannte – ohne sie gesendet (bis v427 stand der Wert im Hinweisfeld, seit v428 bleibt es leer). */
-export type DroppedField = { field: string; label: string; value: string };
+/** v414: Zusatzangabe, die Wattfox nicht kannte – ohne das Feld gesendet. `noted` (v471): Der Wert steht im Hinweisfeld (bis v427 und wieder seit v471; von v428 bis v470 blieb es leer). */
+export type DroppedField = { field: string; label: string; value: string; noted?: boolean };
 export type EndpointSendResult = { endpointId: number; url: string; status: number | undefined; ok: boolean; body: string; partnerReference: string | null; error?: string; requestBody?: string; /** v414 */ dropped?: DroppedField[]; /** v416: Wattfox kannte den Kunden schon für das Hauptprodukt – mit dem anderen Produkt vorn noch einmal gesendet */ switched?: { from: string; to: string } };
 
 /**
- * v414: Werte, die Wattfox schon einmal nicht kannte (Feld → Werte). Solange der Server läuft, bleiben sie gleich weg (bis v427: ins Hinweisfeld) –
+ * v414: Werte, die Wattfox schon einmal nicht kannte (Feld → Werte). Solange der Server läuft, gehen sie gleich ins Hinweisfeld statt ins Feld (seit v471 wieder) –
  * so gibt es nicht bei jedem Lead erst eine Ablehnung. Nach einem Neustart lernt die Software es beim ersten Lead wieder.
  */
 const wattfoxRefused = new Map<string, Set<string>>();
@@ -78,12 +78,12 @@ const WATTFOX_RETRIES = 3;
 export async function sendToEndpoint(endpoint: DeliveryEndpoint, values: Record<string, unknown>, options: { fetchImpl?: typeof fetch; skipEmptyFields?: boolean } = {}): Promise<EndpointSendResult> {
   const fetchImpl = options.fetchImpl ?? fetch;
   const built = buildEndpointBody(endpoint, values);
-  // v414: Wattfox – Werte, die Wattfox schon einmal nicht kannte, gleich weglassen (ohne Ablehnung vorweg; seit v428 nicht mehr ins Hinweisfeld)
+  // v414: Wattfox – Werte, die Wattfox schon einmal nicht kannte, gleich aus dem Feld nehmen (ohne Ablehnung vorweg); seit v471 stehen sie wieder im Hinweisfeld
   const wattfox = built.json && isWattfoxTemplate(endpoint.bodyTemplate) && Boolean(built.payload) && typeof built.payload === "object" && !Array.isArray(built.payload);
   let payload = built.payload; const dropped: DroppedField[] = [];
   if (wattfox) for (const [field, refused] of Array.from(wattfoxRefused.entries())) {
     const current = (payload as WattfoxPayload)[field]; if (current === undefined || !refused.has(refusedKey(current))) continue;
-    const without = wattfoxWithoutField(payload as WattfoxPayload, field); if (without) { payload = without.payload; dropped.push({ field, label: without.label, value: without.value }); }
+    const without = wattfoxWithoutField(payload as WattfoxPayload, field); if (without) { payload = without.payload; dropped.push({ field, label: without.label, value: without.value, noted: without.noted }); }
   }
   const serialize = () => (built.json ? JSON.stringify(options.skipEmptyFields ? stripEmpty(payload) : payload) : built.body);
   let body = serialize();
@@ -102,14 +102,14 @@ export async function sendToEndpoint(endpoint: DeliveryEndpoint, values: Record<
     let { response, text } = await attempt(false);
     if ((response.status === 401 || response.status === 403) && auth?.loginUrl) ({ response, text } = await attempt(true));
     // v414: Kennt Wattfox den Wert einer Zusatzangabe nicht („4013: Invalid option "…" for field …“), geht der Lead gleich noch einmal raus –
-    // ohne dieses Feld (seit v428 ohne Eintrag im Hinweisfeld). Pflichtangaben lässt die Software nie weg (dann bleibt es bei der Ablehnung).
+    // ohne dieses Feld; der Wert steht dann im Hinweisfeld (seit v471 wieder – von v428 bis v470 nicht). Pflichtangaben lässt die Software nie weg (dann bleibt es bei der Ablehnung).
     const fixUnknownValues = async () => {
       for (let round = 0; wattfox && response.status === 400 && round < WATTFOX_RETRIES; round += 1) {
         const refused = wattfoxRejectedOption(text); if (!refused) break;
         const sentValue = (payload as WattfoxPayload)[refused.field];
         const without = wattfoxWithoutField(payload as WattfoxPayload, refused.field); if (!without) break;
         wattfoxRefused.set(refused.field, (wattfoxRefused.get(refused.field) ?? new Set<string>()).add(refusedKey(sentValue)));
-        payload = without.payload; dropped.push({ field: refused.field, label: without.label, value: without.value }); body = serialize();
+        payload = without.payload; dropped.push({ field: refused.field, label: without.label, value: without.value, noted: without.noted }); body = serialize();
         ({ response, text } = await attempt(false));
       }
     };
@@ -196,10 +196,12 @@ export async function handOverToBuyerEndpoints(db: Db, input: { tenantId: number
     await db.insert(integrationEvents).values({ tenantId: input.tenantId, endpointId: endpoint.id, leadId: input.lead.id, categoryId: input.lead.categoryId, eventType: result.ok ? "geliefert" : "abgelehnt", externalReference: result.partnerReference ?? input.lead.publicId, responseStatus: result.status, responseBody: result.error ?? result.body });
     // v416: Im Lead-Log steht, dass Wattfox den Kunden für das eine Produkt schon kannte und der Lead mit dem anderen vorn rausging
     if (result.switched) await db.insert(leadStatusEvents).values({ tenantId: input.tenantId, leadId: input.lead.id, previousStatus: input.lead.status, nextStatus: input.lead.status, actorUserId: null, note: `Wattfox kannte den Kunden schon für ${result.switched.from} – noch einmal als ${result.switched.to} mit ${result.switched.from} als Zusatzinteresse gesendet: ${result.ok ? "angenommen" : `wieder abgelehnt (HTTP ${result.status ?? "–"})`}.` });
-    // v414: Im Lead-Log steht, welche Angabe Wattfox nicht kannte und dass der Lead ohne sie rausging
+    // v414: Im Lead-Log steht, welche Angabe Wattfox nicht kannte und dass der Lead ohne das Feld rausging – seit v471 auch, dass der Wert im Hinweisfeld steht
     if (result.dropped?.length) {
       const list = result.dropped.map((item) => `„${item.value}“ für „${item.label}“`).join(", "); const one = result.dropped.length === 1;
-      await db.insert(leadStatusEvents).values({ tenantId: input.tenantId, leadId: input.lead.id, previousStatus: input.lead.status, nextStatus: input.lead.status, actorUserId: null, note: `Wattfox kennt den Wert ${list} nicht – ohne ${one ? "diese Angabe" : "diese Angaben"} gesendet.`.slice(0, 900) }); // v428: das Hinweisfeld bleibt leer
+      const noted = result.dropped.filter((item) => item.noted).length; // v471: steht der Wert im Hinweisfeld?
+      const where = noted === result.dropped.length ? `, ${one ? "der Wert steht" : "die Werte stehen"} im Hinweisfeld` : noted > 0 ? `, ${noted} davon ${noted === 1 ? "steht" : "stehen"} im Hinweisfeld` : "";
+      await db.insert(leadStatusEvents).values({ tenantId: input.tenantId, leadId: input.lead.id, previousStatus: input.lead.status, nextStatus: input.lead.status, actorUserId: null, note: `Wattfox kennt den Wert ${list} nicht – ohne ${one ? "dieses Feld" : "diese Felder"} gesendet${where}.`.slice(0, 900) });
     }
   }
   const failed = results.find((result) => !result.ok);
