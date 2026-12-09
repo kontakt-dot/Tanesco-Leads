@@ -103,7 +103,7 @@ describe("Version 400 – eine Leiste für Übersicht und Plattformen, Überschr
     expect(dashboard).not.toContain(": range.label}</span>"); // bis v399 stand der Zeitraum („Heute“) rechts noch einmal
     expect(dashboard).toContain('{(!range.valid || period === "custom" || period === "since" || period === "before") && <span className={`db-range');
     expect(dashboard).toContain('<header className="page-intro"><div>{tab === "statistik"'); expect(dashboard).not.toContain("has-filterbar"); // der Kopf bleibt wie er ist – die Leiste ragt nicht hinein
-    expect(dashboard).toContain('className="db-pick-cats db-seg db-seg-cats" caption="Sparten" pills />'); expect(dashboard).not.toContain("db-picked");
+    expect(dashboard).toContain('className="db-pick-cats db-seg db-seg-cats" caption={categoryCaption} words={categoryWords} pills />'); expect(dashboard).toContain('categoryCaption = "Sparten"'); /* v466: Die Gespräche nennen das Feld „Kategorie“ – im Dashboard bleibt „Sparten“ */ expect(dashboard).not.toContain("db-picked");
     expect(block).toContain(".db .db-filterbar.is-compact.is-hero{position:relative;z-index:6;display:flex;flex-wrap:nowrap;align-items:center;gap:0;width:fit-content;max-width:100%;min-height:48px;margin:0 0 16px;padding:4px;border-radius:14px}"); // links, so breit wie der Inhalt
     expect(block).toContain(".db-seg-text b,.cms-trigger.has-caption .cms-sum{min-width:0;overflow:hidden;font-size:13.5px;font-weight:700;"); // normale Schrift, nicht groß
     expect(block).toContain(".cms-trigger.has-caption .cms-pills{display:none}"); // Handy: statt Schildern „3 Sparten“ – die Zeile bleibt

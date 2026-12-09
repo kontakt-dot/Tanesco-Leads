@@ -18,22 +18,23 @@ import { CallLeadDataPanel } from "./CallLeadData"; // v464
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../server/routers";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useRef, type ReactNode } from "react";
-import { AlarmClock, BookOpenText, Cable, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, FileCheck2, FileText, FlaskConical, Gauge, Headphones, Inbox, Info, LayoutTemplate, ListOrdered, MessageSquareWarning, PhoneIncoming, Play, Plus, RefreshCw, Search, Send, Settings2, ShieldCheck, Sparkles, StickyNote, TextSearch, TriangleAlert, Upload, Users, X } from "lucide-react";
+import { AlarmClock, BookOpenText, Cable, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, FileCheck2, FileText, FlaskConical, Gauge, Headphones, Inbox, Info, LayoutTemplate, ListOrdered, Megaphone, MessageSquareWarning, PhoneIncoming, Play, Plus, RefreshCw, Search, Send, Settings2, ShieldCheck, Sparkles, StickyNote, TextSearch, TriangleAlert, Upload, Users, X } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { confirmAction } from "@/lib/confirm";
+import { TrainingSetupPanel } from "@/components/CallTrainingSetup";
 import { Face, FACE_COLOR, MOOD, MoodFace, moodOf } from "@/components/CallMood";
 import { CallPlayer, type CallPlayerHandle, type PlayerMark } from "@/components/CallPlayer";
 import { clock, criterionMark, questionMark, segmentIndexAt, type CallSegment } from "../../../shared/call-timeline";
-import { CallTally, callRangeInput, hasCallRange, overviewSummary, dayKey, dayLabel, timeText, DECISION_LABEL, type CallRange, type DecisionFilter } from "@/components/CallScoreboard";
+import { BY_HAND, CallTally, callRangeInput, decisionFilterInput, FILTER_LABEL, hasCallRange, overviewSummary, dayKey, dayLabel, timeText, type CallRange, type DecisionFilter } from "@/components/CallScoreboard";
 import { useAvatarOf } from "@/components/AvatarUpload";
 import { AgentFace, Split } from "@/components/AgentFace";
 import AgentLeaderboard from "@/components/AgentLeaderboard";
 import { PeriodCategoryBar } from "@/components/PeriodCategoryBar";
-import { CALL_BAR_LABELS, callBarOfRange, callBarRange, callBarStart, callRangeOfBar, type CallBar } from "@/lib/callBar";
+import { CALL_BAR_CATEGORY, CALL_BAR_LABELS, callBarOfRange, callBarRange, callBarStart, callRangeOfBar, type CallBar } from "@/lib/callBar";
 import { clockText } from "../../../shared/call-overview";
 import { chosenTrainingCampaign, ListenMeter, MilestoneParty, TrainingCard, useListenTracker } from "@/components/CallTraining";
-import { CHOICE_DONE, CHOICE_LABEL, heldByTraining, shownDecision, trainingCampaignList, trainingScopeText } from "../../../shared/call-training";
+import { CHOICE_DONE, CHOICE_LABEL, heldByTraining, shownDecision, trainingCampaignList, trainingCovers, trainingScopeText } from "../../../shared/call-training";
 import { berlinMoment, berlinWallToDate, decisionMoment, defaultPlanInputs, planWindowError, untilText } from "../../../shared/call-release";
 import { AgentObjection, CallAiDeviations, CallAiNotes, DisagreementBox, DisagreementFields, disagreementMissing, type Disagreement } from "@/components/CallAiFeedback";
 import { aiViewOf, type CallChoice } from "../../../shared/call-ai-feedback";
@@ -145,7 +146,7 @@ const LIST_STEP = 200; const LIST_MAX = 1000;
  * Agent wählen – eine Auswahl mit Suche statt je Agent ein Schild: passt auch bei 80 Agenten in eine Zeile.
  * Die Liste zeigt je Agent die Zahl seiner Gespräche im Zeitraum und wie sie ausgingen (meiste Gespräche zuerst).
  */
-function AgentPicker({ agents, value, onChange, pictureOf }: { agents: AgentOption[]; value: string; onChange: (name: string) => void; pictureOf: (name: string | null | undefined) => string | null }) {
+function AgentPicker({ agents, value, onChange, pictureOf, variant }: { agents: AgentOption[]; value: string; onChange: (name: string) => void; pictureOf: (name: string | null | undefined) => string | null; /** v466: als Feld der Leiste oben (wie „Zeitraum“ und „Kategorie“) */ variant?: "bar" }) {
   const [open, setOpen] = useState(false); const [query, setQuery] = useState(""); const [active, setActive] = useState(0);
   const box = useRef<HTMLDivElement>(null); const input = useRef<HTMLInputElement>(null); const list = useRef<HTMLUListElement>(null); const trigger = useRef<HTMLButtonElement>(null);
   const current = value ? agents.find((item) => item.name === value) ?? null : null; const calls = agents.reduce((sum, item) => sum + item.total, 0);
@@ -163,10 +164,12 @@ function AgentPicker({ agents, value, onChange, pictureOf }: { agents: AgentOpti
     else if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); hide(true); }
     else if (event.key === "Tab") hide();
   };
-  return <div className={`gq-pick ${open ? "is-open" : ""}`} ref={box}>
-    <button ref={trigger} type="button" className={`gq-pick-button ${value ? "has-value" : ""}`} aria-haspopup="listbox" aria-expanded={open} title={value ? `${value}: ${current?.total ?? 0} ${current?.total === 1 ? "Gespräch" : "Gespräche"} im Zeitraum – anderen Agenten wählen` : "Gespräche eines Agenten zeigen"} onClick={() => (open ? hide() : show())}>
-      {value ? <><AgentFace name={value} avatarUrl={pictureOf(value)} /><b>{value}</b><em>{current?.total ?? 0}</em></> : <><Users aria-hidden="true" /><b>Alle Agenten</b><em>{agents.length}</em></>}
-      <ChevronDown className="gq-pick-chevron" aria-hidden="true" />
+  return <div className={`gq-pick ${variant === "bar" ? "is-bar" : ""} ${open ? "is-open" : ""}`} ref={box}>
+    <button ref={trigger} type="button" className={`gq-pick-button ${variant === "bar" ? "db-seg" : ""} ${value ? "has-value" : ""}`} aria-haspopup="listbox" aria-expanded={open} aria-label={variant === "bar" ? `Agent: ${value || "Alle Agenten"}` : undefined} title={value ? `${value}: ${current?.total ?? 0} ${current?.total === 1 ? "Gespräch" : "Gespräche"} im Zeitraum – anderen Agenten wählen` : "Gespräche eines Agenten zeigen"} onClick={() => (open ? hide() : show())}>
+      {variant === "bar"
+        ? <><span className="db-seg-badge" aria-hidden="true">{value ? <AgentFace name={value} avatarUrl={pictureOf(value)} /> : <Users />}</span><span className="db-seg-text"><small>Agent</small><b>{value || "Alle Agenten"}</b></span><em title={value ? `${current?.total ?? 0} ${current?.total === 1 ? "Gespräch" : "Gespräche"} im Zeitraum` : `${agents.length} ${agents.length === 1 ? "Agent" : "Agenten"} im Zeitraum`}>{value ? current?.total ?? 0 : agents.length}</em></>
+        : value ? <><AgentFace name={value} avatarUrl={pictureOf(value)} /><b>{value}</b><em>{current?.total ?? 0}</em></> : <><Users aria-hidden="true" /><b>Alle Agenten</b><em>{agents.length}</em></>}
+      <ChevronDown className={`gq-pick-chevron ${variant === "bar" ? "db-seg-caret" : ""}`} aria-hidden="true" />
     </button>
     {value && <button type="button" className="gq-pick-clear" aria-label="Filter aufheben – wieder alle Agenten zeigen" title="Wieder alle Agenten zeigen" onClick={() => { onChange(""); hide(); }}><X aria-hidden="true" /></button>}
     {open && <div className="gq-pick-pop">
@@ -218,7 +221,7 @@ function CallList({ onOpen, agent, onAgent, campaign, onCampaign, range, bar, on
   const [rechecked, setRechecked] = useState(false); // nur Gespräche, deren Entscheidung die Nachprüfung geändert hat
   const categoryKey = categoryIds.join(",");
   useEffect(() => { setLimit(LIST_STEP); }, [decision, campaign, agent, range.period, range.from, range.to, categoryKey, searchTerm, rechecked]);
-  const calls = trpc.leadops.listCalls.useQuery({ rechecked: rechecked || null, decision: decision || null, campaign: campaign || null, agentName: agent || null, ...callRangeInput(range), categoryIds: categoryIds.length ? categoryIds : null, search: searchTerm || null, limit }, { retry: false, placeholderData: (previous) => previous, refetchInterval: (query) => ((query.state.data as Array<{ status: string }> | undefined)?.some((row) => row.status === "eingegangen" || row.status === "transkribiert") ? 5_000 : 30_000) });
+  const calls = trpc.leadops.listCalls.useQuery({ rechecked: rechecked || null, ...decisionFilterInput(decision) /* v466: auch „Von Hand freigegeben“ */, campaign: campaign || null, agentName: agent || null, ...callRangeInput(range), categoryIds: categoryIds.length ? categoryIds : null, search: searchTerm || null, limit }, { retry: false, placeholderData: (previous) => previous, refetchInterval: (query) => ((query.state.data as Array<{ status: string }> | undefined)?.some((row) => row.status === "eingegangen" || row.status === "transkribiert") ? 5_000 : 30_000) });
   const agentNames = trpc.leadops.callAgentNames.useQuery(undefined, { retry: false, staleTime: 60_000 });
   const [showSettings, setShowSettings] = useState(false); const [showImport, setShowImport] = useState(false); const settingsDirty = useRef(false); const closeAsking = useRef(false); // ungespeicherte Änderungen im Einstellen-Fenster
   /** Einstellen-Fenster schließen – mit ungespeicherten Änderungen erst nach Rückfrage (die Esc-Taste, die die Rückfrage schließt, löst keine zweite aus). */
@@ -235,42 +238,38 @@ function CallList({ onOpen, agent, onAgent, campaign, onCampaign, range, bar, on
   };
   const rows: CallRow[] = calls.data ?? []; const days = groupCallsByDay(rows);
   // So viele Gespräche gibt es laut Übersicht für die gewählten Filter – stehen mehr dort, als die Liste zeigt, sagt sie es
-  const expected = !overview || rechecked ? 0 : decision === "freigegeben" ? overview.approved : decision === "pruefen" ? overview.review : decision === "zurueckgewiesen" ? overview.rejected : decision === "offen" ? overview.open : overview.total;
+  const expected = !overview || rechecked ? 0 : decision === BY_HAND ? overview.approvedByHand ?? 0 : decision === "freigegeben" ? overview.approved : decision === "pruefen" ? overview.review : decision === "zurueckgewiesen" ? overview.rejected : decision === "offen" ? overview.open : overview.total;
   const cut = rows.length >= limit && expected > rows.length;
   const avatarOf = useAvatarOf(); const userIdOf = new Map((agentNames.data ?? []).filter((item) => item.userId).map((item) => [item.name, item.userId] as const));
   const pictureOf = (name: string | null | undefined) => (name ? avatarOf(userIdOf.get(name) ?? null) : null);
   const agentChips = overview?.byAgent ?? [];
   const allSelected = Boolean(rows.length) && selected.size === rows.length;
   const toggle = (id: number, on: boolean) => setSelected((current) => { const next = new Set(current); if (on) next.add(id); else next.delete(id); return next; });
+  // v466 (Wunsch vom 09.12.: „bau Kampagnen und Agenten oben neben Zeitraum … und die Suche rechts daneben“): eine Zeile für alle Filter
+  const campaignNames = Array.from(new Set([...(campaigns.data ?? []).map((item) => item.name), ...(campaign ? [campaign] : [])]));
+  const filtersChanged = bar.period !== "all" || categoryIds.length > 0 || Boolean(campaign) || Boolean(agent);
   return <>
-    <PeriodCategoryBar wrap period={bar.period} onPeriod={(period) => onBar({ ...bar, period })} range={callBarRange(bar)} custom={bar.custom} onCustom={(patch) => onBar({ ...bar, custom: { ...bar.custom, ...patch } })} open={bar.open} onOpen={(patch) => onBar({ ...bar, open: { ...bar.open, ...patch } })} categories={categories} categoryIds={categoryIds} onCategories={onCategories} changed={bar.period !== "all" || categoryIds.length > 0} onReset={() => { onBar(callBarStart("all")); onCategories([]); }} labels={CALL_BAR_LABELS} />
+    <PeriodCategoryBar wrap hostClass="gq-bar-host" period={bar.period} onPeriod={(period) => onBar({ ...bar, period })} range={callBarRange(bar)} custom={bar.custom} onCustom={(patch) => onBar({ ...bar, custom: { ...bar.custom, ...patch } })} open={bar.open} onOpen={(patch) => onBar({ ...bar, open: { ...bar.open, ...patch } })} categories={categories} categoryIds={categoryIds} onCategories={onCategories} categoryCaption={CALL_BAR_CATEGORY.caption} categoryWords={CALL_BAR_CATEGORY.words} changed={filtersChanged} onReset={() => { onBar(callBarStart("all")); onCategories([]); onCampaign(""); onAgent(""); }} resetTitle="Zeitraum, Kategorie, Kampagne und Agent wie am Anfang" labels={CALL_BAR_LABELS}
+      after={<div className="gq-bar-search" role="search"><CallSearchBox key={searchKey} initial={searchTerm} onTerm={onSearchTerm} /></div>}>
+      <span className="db-seg-line" aria-hidden="true" />
+      <label className={`db-seg db-seg-campaign ${campaign ? "is-set" : ""}`} title={campaign ? `Nur Gespräche der Kampagne „${campaign}“` : "Gespräche aller Kampagnen"}><span className="db-seg-badge" aria-hidden="true"><Megaphone /></span><span className="db-seg-text" aria-hidden="true"><small>Kampagne</small><b>{campaign || "Alle Kampagnen"}</b></span><ChevronDown className="db-seg-caret" aria-hidden="true" /><select aria-label="Kampagne" value={campaign} onChange={(event) => onCampaign(event.target.value)}><option value="">Alle Kampagnen</option>{campaignNames.map((name) => <option key={name} value={name}>{name}</option>)}</select></label>
+      {!agentView && <><span className="db-seg-line" aria-hidden="true" /><div className="gq-agents" role="group" aria-label="Nach Agent filtern"><AgentPicker variant="bar" agents={agentChips} value={agent} onChange={onAgent} pictureOf={pictureOf} /></div></>}
+    </PeriodCategoryBar>
     <section className="surface-panel operations-panel overflow-hidden cq-list-panel">
       <div className="gq-toolbar">
-        <div className="gq-search-row">
-          <label className="gq-label" htmlFor="gq-search">Suche</label>
-          <CallSearchBox key={searchKey} initial={searchTerm} onTerm={onSearchTerm} />
-          {searchTerm && <span className="gq-search-hits" role="status">{calls.isPlaceholderData ? "sucht …" : `${rows.length === 1 ? "1 Gespräch" : `${rows.length}${rows.length >= limit ? "+" : ""} Gespräche`} gefunden`}</span>}
-        </div>
         <div className="gq-tally-row">
           <span className="gq-label">Ergebnis</span>
           <CallTally overview={overview} decision={decision} onDecision={onDecision} />
+        </div>
+        <div className="gq-tools-row">
           <div className="gq-sum"><span>{overviewSummary(overview)}</span></div>
-        </div>
-        <div className="cq-campaign-row">
-          <span className="gq-label">Kampagne</span>
-          <div className="dashboard-segments"><button type="button" className={campaign ? "" : "active"} onClick={() => onCampaign("")}>Alle</button>{(campaigns.data ?? []).map((item) => <button key={item.name} type="button" className={campaign === item.name ? "active" : ""} onClick={() => onCampaign(item.name)}>{item.name}</button>)}</div>
-        </div>
-        <div className="gq-agent-row">
-          {!agentView && <div className="gq-agents" role="group" aria-label="Nach Agent filtern">
-            <span className="gq-label">Agent</span>
-            <AgentPicker agents={agentChips} value={agent} onChange={onAgent} pictureOf={pictureOf} />
-          </div>}
           {!quality && <div className="gq-tools"><CallAiChip /><button type="button" className="cq-tool" title={`Kampagne einstellen: Kriterien, Prüffragen, Auswertung${campaign ? ` für „${campaign}“` : ""}`} onClick={() => setShowSettings(true)}><Settings2 aria-hidden="true" /><span>Einstellen</span></button><button type="button" className="cq-tool" title="Aufnahmen testen – Datei hochladen oder Links einfügen" onClick={() => setShowImport(true)}><Upload aria-hidden="true" /><span>Aufnahmen testen</span></button></div>}
         </div>
       </div>
       {!agentView && <CallRecheckNotice active={rechecked} onShow={setRechecked} />}
       {rechecked && <div className="gq-result-line"><span>Die Liste zeigt nur Gespräche, deren Entscheidung die Nachprüfung geändert hat – {rows.length === 1 ? "1 Gespräch" : `${rows.length} Gespräche`}.</span><button type="button" className="gq-link" onClick={() => setRechecked(false)}>Alle zeigen</button></div>}
-      {decision && <div className="gq-result-line"><span>Die Liste zeigt nur Gespräche mit dem Ergebnis „{DECISION_LABEL[decision]}“ – {rows.length === 1 ? "1 Gespräch" : `${rows.length} Gespräche`}.</span><button type="button" className="gq-link" onClick={() => onDecision("")}>Alle zeigen</button></div>}
+      {searchTerm && <div className="gq-result-line gq-search-line"><span>Suche nach „{searchTerm}“: <span className="gq-search-hits" role="status">{calls.isPlaceholderData ? "sucht …" : `${rows.length === 1 ? "1 Gespräch" : `${rows.length}${rows.length >= limit ? "+" : ""} Gespräche`} gefunden`}</span></span>{rows.length > 0 && <button type="button" className="gq-link" onClick={onClearSearch}>Suche leeren</button>}</div>}
+      {decision && <div className="gq-result-line"><span>{decision === BY_HAND ? "Die Liste zeigt nur Gespräche, die ein Mensch von Hand freigegeben hat" : `Die Liste zeigt nur Gespräche mit dem Ergebnis „${FILTER_LABEL[decision]}“`} – {rows.length === 1 ? "1 Gespräch" : `${rows.length} Gespräche`}.</span><button type="button" className="gq-link" onClick={() => onDecision("")}>Alle zeigen</button></div>}
       {selected.size > 0 && <div className="cq-bulk gq-bulk"><b>{selected.size} ausgewählt</b><Button size="sm" variant="outline" className="cq-bulk-reevaluate" disabled={reevaluateMany.isPending} title="Die ausgewählten Gespräche nach den aktuellen Regeln der Kampagne neu bewerten" onClick={() => reevaluateMany.mutate({ callIds: Array.from(selected) })}>{reevaluateMany.isPending ? "Starte …" : "Neu bewerten"}</Button><Button size="sm" variant="outline" className="gq-danger" disabled={removeMany.isPending} onClick={async () => { if (!(await confirmAction(`${selected.size} ${selected.size === 1 ? "Gespräch" : "Gespräche"} samt Transkript, Bewertung und hochgeladenen Aufnahmen endgültig löschen? Kontakte/Leads bleiben erhalten.`, { confirmLabel: "Löschen", danger: true }))) return; removeMany.mutate({ callIds: Array.from(selected) }); }}>{removeMany.isPending ? "Lösche …" : "Ausgewählte löschen"}</Button><button type="button" className="gq-link" onClick={() => setSelected(new Set())}>Auswahl aufheben</button></div>}
       {rows.length > 0 && <div className="gq-table-wrap"><table className={`flux-table no-stack gq-table${quality ? " is-view" : ""}`}>
         <thead><tr>
@@ -299,7 +298,7 @@ function CallList({ onOpen, agent, onAgent, campaign, onCampaign, range, bar, on
       </table></div>}
       {cut && <div className="gq-more" role="status"><span>Die Liste zeigt die neuesten <b>{rows.length}</b> von <b>{expected}</b> Gesprächen.</span>{limit < LIST_MAX ? <button type="button" className="gq-link" disabled={calls.isFetching} onClick={() => setLimit((current) => Math.min(LIST_MAX, current + LIST_STEP))}>{calls.isFetching ? "Lädt …" : `Weitere ${Math.min(LIST_STEP, expected - rows.length, LIST_MAX - limit)} zeigen`}</button> : <span>Für ältere Gespräche bitte Zeitraum, Kampagne oder Agent eingrenzen.</span>}</div>}
       {!rows.length && searchTerm && !calls.isLoading ? <p className="gq-empty">Zur Suche „{searchTerm}“ gibt es kein Gespräch{hasCallRange(range) ? " im gewählten Zeitraum" : ""}{decision || campaign || agent || categoryIds.length ? " mit diesen Filtern" : ""}. Gesucht wird in Name, Rufnummer, Agent, Kampagne, Kurzfassung und im Text des Gesprächs. <button type="button" className="gq-link" onClick={onClearSearch}>Suche leeren</button></p> : null}
-      {!rows.length && !(searchTerm && !calls.isLoading) && <p className="gq-empty">{calls.isLoading ? "Gespräche werden geladen …" : <>Noch keine Gespräche{decision ? ` mit dem Ergebnis „${DECISION_LABEL[decision]}“` : ""}{campaign ? ` in der Kampagne „${campaign}“` : ""}{agent ? ` von ${agent}` : ""}{hasCallRange(range) ? " im gewählten Zeitraum" : ""}{categoryIds.length ? (categoryIds.length === 1 ? " in dieser Sparte" : " in diesen Sparten") : ""}. Sobald der Dialer Gespräche meldet, erscheinen sie hier{quality ? "." : " – oder teste die Bewertung mit „Aufnahmen testen“."}</>}</p>}
+      {!rows.length && !(searchTerm && !calls.isLoading) && <p className="gq-empty">{calls.isLoading ? "Gespräche werden geladen …" : <>Noch keine Gespräche{decision ? (decision === BY_HAND ? ", die von Hand freigegeben wurden," : ` mit dem Ergebnis „${FILTER_LABEL[decision]}“`) : ""}{campaign ? ` in der Kampagne „${campaign}“` : ""}{agent ? ` von ${agent}` : ""}{hasCallRange(range) ? " im gewählten Zeitraum" : ""}{categoryIds.length ? (categoryIds.length === 1 ? " in dieser Kategorie" : " in diesen Kategorien") : ""}. Sobald der Dialer Gespräche meldet, erscheinen sie hier{quality ? "." : " – oder teste die Bewertung mit „Aufnahmen testen“."}</>}</p>}
     </section>
     <Dialog open={showSettings} onOpenChange={closeSettings}><DialogContent className="cq-dialog" onInteractOutside={(event) => event.preventDefault()}><DialogHeader><DialogTitle>Kampagne einstellen</DialogTitle><DialogDescription>{campaign ? `„${campaign}“` : "Standard"} – Kriterien, Prüffragen und Auswertung. Einmal einstellen, danach läuft die Bewertung automatisch.</DialogDescription></DialogHeader>{showSettings && <CampaignPanel campaigns={campaigns.data ?? []} campaign={campaign} onSelect={onCampaign} onChanged={() => campaigns.refetch()} onDirty={(dirty) => { settingsDirty.current = dirty; }} />}</DialogContent></Dialog>
     <Dialog open={showImport} onOpenChange={setShowImport}><DialogContent className="cq-dialog gi-dialog" onInteractOutside={(event) => event.preventDefault()}><DialogHeader><DialogTitle>Aufnahmen testen</DialogTitle><DialogDescription>Die Software holt die Aufnahme, wandelt sie in Text um und bewertet sie wie ein echtes Gespräch. Das dauert je Aufnahme etwa eine halbe Minute.</DialogDescription></DialogHeader>
@@ -975,6 +974,8 @@ function SettingsForm({ data, onDone, tab, onTab, onOpenCall }: { data: Settings
             <label className={`gs-scope ${!form.trainingCampaigns ? "is-on" : ""}`}><input type="checkbox" checked={!form.trainingCampaigns} onChange={() => patch({ trainingCampaigns: null })} />Alle Kampagnen</label>
             {campaignNames.map((name) => <label key={name} className={`gs-scope ${inTraining(name) ? "is-on" : ""}`}><input type="checkbox" checked={inTraining(name)} onChange={() => toggleTraining(name)} />{name}</label>)}
           </div>
+          {/* v466 (Wunsch vom 09.12.): je Kampagne – was wartet auf einen Menschen, wer hört, wer darf vorspulen */}
+          <TrainingSetupPanel trainingOn={form.trainingMode} covers={(name) => !form.trainingCampaigns || inTraining(name)} savedCovers={(name) => trainingCovers({ trainingMode: Boolean(data.trainingMode), trainingCampaigns: trainingCampaignList(data.trainingCampaigns) }, name)} />
           <ul className="gs-training-rules"><li>Gilt für neue Gespräche. Was schon entschieden ist, bleibt so.</li><li>Gilt für alle Kampagnen – oder nur für die angeklickten. Gespräche der anderen Kampagnen entscheidet die KI wie gewohnt selbst.</li><li>Anhören gilt immer, auch ohne Einarbeitung: Wer nicht Inhaber oder Admin ist (z. B. die Qualitätskontrolle), entscheidet erst, wenn die ganze Aufnahme gelaufen ist (100 %) – auch „Zur Prüfung“ und die Prüffragen. Inhaber und Admins können immer entscheiden.</li><li>Ausschalten: Die KI entscheidet wieder selbst, bei neuen Gesprächen. Was dann noch wartet, bleibt „Zur Prüfung“.</li></ul>
         </div>
         <div className="gs-grid-2">

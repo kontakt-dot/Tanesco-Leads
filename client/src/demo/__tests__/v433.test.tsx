@@ -44,9 +44,10 @@ describe("Version 433 – K.-o. „Woher haben Sie meine Daten?“", () => {
 
   it("Prüffragen einer Kampagne: die eingebaute Frage steht unten als „immer dabei“ und lässt sich dort nicht ändern", async () => {
     window.history.replaceState(null, "", "/?page=Gespräche"); const root = mount().container; await settle(600);
-    await until(() => root.querySelectorAll(".cq-campaign-row .dashboard-segments button").length > 1);
-    const segment = Array.from(root.querySelectorAll<HTMLButtonElement>(".cq-campaign-row .dashboard-segments button")).find((node) => node.textContent && node.textContent !== "Alle")!;
-    await act(async () => { fireEvent.click(segment); }); await settle(300);
+    // v466: Die Kampagne wählt man in der Leiste oben (Auswahl statt Knopfreihe)
+    const campaignSelect = () => root.querySelector<HTMLSelectElement>(".db-bar-host select[aria-label='Kampagne']")!;
+    await until(() => (campaignSelect()?.options.length ?? 0) > 1);
+    await act(async () => { fireEvent.change(campaignSelect(), { target: { value: campaignSelect().options[1].value } }); }); await settle(300);
     await act(async () => { fireEvent.click(Array.from(root.querySelectorAll<HTMLButtonElement>(".cq-tool")).find((node) => /Einstellen/.test(node.textContent ?? ""))!); }); await settle(400);
     const dialog = () => Array.from(document.querySelectorAll<HTMLElement>(".cq-dialog")).pop()!;
     await act(async () => { fireEvent.click(Array.from(dialog().querySelectorAll<HTMLButtonElement>(".cq-tabs button")).find((node) => /Prüffragen/.test(node.textContent ?? ""))!); }); await settle(300);

@@ -6,7 +6,7 @@ import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../server/routers";
 import { callRangeInput, rangeOfSpan, type CallRange } from "@/components/CallScoreboard";
 import { PeriodCategoryBar } from "@/components/PeriodCategoryBar";
-import { CALL_BAR_LABELS, callBarRange, callBarStart, callRangeOfBar, type CallBar } from "@/lib/callBar";
+import { CALL_BAR_CATEGORY, CALL_BAR_LABELS, callBarRange, callBarStart, callRangeOfBar, type CallBar } from "@/lib/callBar";
 import { confirmAction } from "@/lib/confirm";
 import { AGENT_LEVELS, QUOTE_MIN_CALLS, berlinDay, type AgentAwardKey } from "../../../shared/agent-ranking";
 import { callPeriodSpan, callSpanTexts, spanHasToday, type CallSpanTexts } from "../../../shared/call-period";
@@ -229,7 +229,7 @@ export default function AgentLeaderboard({ onShowCalls, readOnly = false, me = n
   </> : null;
 
   return <>
-    <PeriodCategoryBar wrap period={bar.period} onPeriod={(period) => setBar({ ...bar, period })} range={callBarRange(bar)} custom={bar.custom} onCustom={(patch) => setBar({ ...bar, custom: { ...bar.custom, ...patch } })} open={bar.open} onOpen={(patch) => setBar({ ...bar, open: { ...bar.open, ...patch } })} categories={categories.data ?? []} categoryIds={categoryIds} onCategories={setCategoryIds} changed={bar.period !== START_PERIOD || categoryIds.length > 0} onReset={() => { setBar(callBarStart(START_PERIOD)); setCategoryIds([]); }} resetTitle="Zeitraum (letzte 30 Tage) und Sparten wie am Anfang" labels={CALL_BAR_LABELS} />
+    <PeriodCategoryBar wrap period={bar.period} onPeriod={(period) => setBar({ ...bar, period })} range={callBarRange(bar)} custom={bar.custom} onCustom={(patch) => setBar({ ...bar, custom: { ...bar.custom, ...patch } })} open={bar.open} onOpen={(patch) => setBar({ ...bar, open: { ...bar.open, ...patch } })} categories={categories.data ?? []} categoryIds={categoryIds} onCategories={setCategoryIds} changed={bar.period !== START_PERIOD || categoryIds.length > 0} onReset={() => { setBar(callBarStart(START_PERIOD)); setCategoryIds([]); }} resetTitle="Zeitraum (letzte 30 Tage) und Kategorie wie am Anfang" labels={CALL_BAR_LABELS} categoryCaption={CALL_BAR_CATEGORY.caption} categoryWords={CALL_BAR_CATEGORY.words} /* v466: in den Gesprächen heißt es „Kategorie“ */ />
     <section className={`surface-panel operations-panel cq-list-panel gq-agents-panel bl-scope ${report.isPlaceholderData ? "is-switching" : ""}`}>
     <div className="gq-toolbar bl-toolbar">
       <div className="gq-period-row">

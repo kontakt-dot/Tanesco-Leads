@@ -17,7 +17,7 @@ export function moodOf(call: { decision?: string | null; verdict?: string | null
   return "offen";
 }
 
-export type OverviewRow = { id: number; status: string; decision: string | null; verdict?: string | null; score: number | null; agentName: string | null; startedAt: Date | string | null; durationSeconds: number | null; /** Kriterien-Punkte fehlen noch → zählt nicht in die Durchschnittsnote */ unscored?: boolean };
+export type OverviewRow = { id: number; status: string; decision: string | null; verdict?: string | null; score: number | null; agentName: string | null; startedAt: Date | string | null; durationSeconds: number | null; /** Kriterien-Punkte fehlen noch → zählt nicht in die Durchschnittsnote */ unscored?: boolean; /** v466: wer entschieden hat („manuell“ = ein Mensch) – für „Von Hand freigegeben“ */ decidedBy?: string | null };
 export type CallDecision = "freigegeben" | "pruefen" | "zurueckgewiesen" | "offen";
 /** Entscheidung eines Gesprächs – alles, was noch nicht entschieden ist, zählt als „offen“. */
 export const decisionOf = (value: string | null | undefined): CallDecision => (value === "freigegeben" || value === "pruefen" || value === "zurueckgewiesen" ? value : "offen");
@@ -25,6 +25,7 @@ export type TimelineEntry = { id: number; at: string | null; seconds: number | n
 export type AgentTally = { name: string; total: number; approved: number; review: number; rejected: number; open: number; talkSeconds: number };
 export type CallOverview = {
   total: number; evaluated: number; approved: number; review: number; rejected: number; open: number; noConsent: number; failed: number;
+  /** v466: davon von Hand freigegeben – ein Mensch hat „Freigeben“ gedrückt (in der Liste „Freigegeben · von Hand“) */ approvedByHand: number;
   averageScore: number | null; /** Anteil freigegebener an den entschiedenen Gesprächen (0–100), null ohne entschiedene */ approvalRate: number | null;
   talkSeconds: number; averageSeconds: number | null;
   /** Verlauf: die jüngsten Gespräche des Zeitraums in zeitlicher Reihenfolge (ältestes zuerst), höchstens TIMELINE_LIMIT */
@@ -39,9 +40,10 @@ const timeOf = (value: Date | string | null) => (value ? new Date(value).getTime
 /** `hiddenAgents`: Schlüssel (nameKey) der in der Bestenliste gelöschten Agenten – sie fehlen in der Agenten-Auswahl (v394); ihre Gespräche zählen weiter. */
 export function summarizeCalls(all: OverviewRow[], filter: { agentName?: string | null; hiddenAgents?: ReadonlySet<string> } = {}): CallOverview {
   const rows = filter.agentName ? all.filter((row) => row.agentName === filter.agentName) : all;
-  let approved = 0; let review = 0; let rejected = 0; let evaluated = 0; let noConsent = 0; let failed = 0; let talkSeconds = 0; let timed = 0; let scoreSum = 0; let scoreCount = 0;
+  let approved = 0; let approvedByHand = 0; let review = 0; let rejected = 0; let evaluated = 0; let noConsent = 0; let failed = 0; let talkSeconds = 0; let timed = 0; let scoreSum = 0; let scoreCount = 0;
   for (const row of rows) {
     if (row.decision === "freigegeben") approved += 1; else if (row.decision === "pruefen") review += 1; else if (row.decision === "zurueckgewiesen") rejected += 1;
+    if (isReleasedByHand(row)) approvedByHand += 1;
     if (row.status === "bewertet") evaluated += 1; if (row.status === "ohne_einwilligung") noConsent += 1; if (row.status === "fehlgeschlagen") failed += 1;
     if (typeof row.durationSeconds === "number" && row.durationSeconds > 0) { talkSeconds += row.durationSeconds; timed += 1; }
     if (typeof row.score === "number" && !row.unscored) { scoreSum += row.score; scoreCount += 1; }
@@ -59,7 +61,7 @@ export function summarizeCalls(all: OverviewRow[], filter: { agentName?: string 
     tallies.set(name, tally);
   }
   return {
-    total: rows.length, evaluated, approved, review, rejected, open: rows.length - decided, noConsent, failed,
+    total: rows.length, evaluated, approved, review, rejected, open: rows.length - decided, noConsent, failed, approvedByHand,
     averageScore: scoreCount ? Math.round(scoreSum / scoreCount) : null,
     approvalRate: decided ? Math.round((approved / decided) * 100) : null,
     talkSeconds, averageSeconds: timed ? Math.round(talkSeconds / timed) : null,
@@ -98,8 +100,20 @@ export function rangeOfSpan(span: CallSpan): CallRange {
 }
 /** Ist ein Zeitraum gewählt (alles außer „Gesamt“)? */
 export const hasCallRange = (range: CallRange) => Boolean(range.from || range.to || range.period !== "alle");
-export type DecisionFilter = "" | CallDecision;
+/**
+ * v466 (Wunsch vom 09.12.: „ich will noch, dass man von Hand freigegeben filtern kann“): eigener Zähler in der Reihe der Smileys –
+ * freigegeben, und ein Mensch hat entschieden (nicht die KI). In der Liste steht bei diesen Gesprächen „Freigegeben · von Hand“.
+ */
+export const BY_HAND = "von_hand" as const;
+export type DecisionFilter = "" | CallDecision | typeof BY_HAND;
 export const DECISION_LABEL: Record<CallDecision, string> = { freigegeben: "Freigegeben", pruefen: "Zur Prüfung", zurueckgewiesen: "Zurückgewiesen", offen: "Offen" };
+/** Namen aller Filter der Reihe – die vier Ergebnisse und „Von Hand freigegeben“. */
+export const FILTER_LABEL: Record<Exclude<DecisionFilter, "">, string> = { ...DECISION_LABEL, [BY_HAND]: "Von Hand freigegeben" };
+/** Von Hand freigegeben: Ergebnis „Freigegeben“, entschieden von einem Menschen. */
+export const isReleasedByHand = (row: { decision?: string | null; decidedBy?: string | null }): boolean => row.decision === "freigegeben" && row.decidedBy === "manuell";
+/** Was die Abfrage der Liste für den gewählten Filter bekommt. */
+export const decisionFilterInput = (filter: DecisionFilter): { decision: CallDecision | null; byHand: boolean | null } =>
+  (filter === BY_HAND ? { decision: "freigegeben", byHand: true } : { decision: filter || null, byHand: null });
 
 const WEEKDAY = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
 const pad = (value: number) => String(value).padStart(2, "0");

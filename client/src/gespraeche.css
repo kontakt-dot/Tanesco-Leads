@@ -5,14 +5,14 @@
  */
 
 /* ─────────────────────────── Farben für Liste und Kopf ─────────────────────────── */
-.gq-stage,.cq-list-panel,.gq-detail,.cq-dialog,.gq-settings,.ka-page{
+.gq-stage,.cq-list-panel,.gq-detail,.cq-dialog,.gq-settings,.ka-page,.gq-bar-host{
   --gq-ink:#f6f4ff;--gq-dim:#aba7d2;--gq-line:rgba(255,255,255,.17);--gq-soft:rgba(255,255,255,.055);--gq-soft-2:rgba(255,255,255,.1);
   --gp-green:#6ee7b7;--gp-green-bg:rgba(16,185,129,.15);--gp-orange:#fdba74;--gp-orange-bg:rgba(249,115,22,.17);--gp-red:#fca5a5;--gp-red-bg:rgba(239,68,68,.17);--gp-open:#c9c6e4;--gp-open-bg:rgba(255,255,255,.075);--gp-call:#a5e0fc;--gp-call-bg:rgba(125,211,252,.15);
   --gq-on-bg:#f6f4ff;--gq-on-ink:#17142c;--gq-on-shadow:none;--gq-focus:#f6f4ff;
   --gq-green:#3ddc97;--gq-orange:#ffa341;--gq-red:#ff6767;--gq-review:#f5d15a;--gq-open:#6e6a93;--gq-open-edge:#a9a5c8;
   --gq-tip-bg:#ffffff;--gq-tip-ink:#17142c;--gq-tip-dim:#4a4763;--gq-tip-shadow:0 14px 34px rgba(0,0,0,.5);
 }
-html:not(.dark) .gq-stage,html:not(.dark) .cq-list-panel,html:not(.dark) .gq-detail,html:not(.dark) .cq-dialog,html:not(.dark) .gq-settings,html:not(.dark) .ka-page{
+html:not(.dark) .gq-stage,html:not(.dark) .cq-list-panel,html:not(.dark) .gq-detail,html:not(.dark) .cq-dialog,html:not(.dark) .gq-settings,html:not(.dark) .ka-page,html:not(.dark) .gq-bar-host{
   --gq-ink:#17130f;--gq-dim:#5b6472;--gq-line:#dde1e7;--gq-soft:#ffffff;--gq-soft-2:#e9ecf0;
   --gp-green:#0b6b39;--gp-green-bg:#e2f5e9;--gp-orange:#a64208;--gp-orange-bg:#ffefdf;--gp-red:#ab1f15;--gp-red-bg:#fde8e6;--gp-open:#475467;--gp-open-bg:#ffffff;--gp-call:#075985;--gp-call-bg:#e0f2fe;
   --gq-on-bg:linear-gradient(90deg,#bc001d,#fb2c36);--gq-on-ink:#ffffff;--gq-on-shadow:0 6px 16px rgba(220,38,38,.25);--gq-focus:#bc001d;
@@ -40,14 +40,14 @@ html:not(.dark) .gq-stage .gq-count{color:var(--gq-ink)!important;font-weight:80
 
 
 /* ─────────────────────────── Gesprächsliste ─────────────────────────── */
-.cq-list-panel,.gq-detail,.cq-dialog,.gq-settings,.ka-page{
+.cq-list-panel,.gq-detail,.cq-dialog,.gq-settings,.ka-page,.gq-bar-host{
   --gl-ink:#f1effe;--gl-dim:#a19dc8;--gl-faint:#8480ab;--gl-line:rgba(255,255,255,.09);--gl-edge:rgba(255,255,255,.24);--gl-soft:rgba(255,255,255,.06);--gl-softer:rgba(255,255,255,.022);--gl-accent:#9d95ff;
   --gl-card:rgba(255,255,255,.04);--gl-tray:rgba(0,0,0,.16);--gl-lift:0 14px 28px -16px rgba(0,0,0,.8);--gl-ring:rgba(255,255,255,.12);
   --gl-row:rgba(255,255,255,.035);--gl-row-on:rgba(157,149,255,.11);--gl-pop:#1d1a3a;--gl-pop-shadow:0 22px 48px -14px rgba(0,0,0,.7);
   --gl-orange:#fdba74;--gl-red:#fca5a5;--gl-warn:#fcd34d;
   --gt-green:#3ddc97;--gt-orange:#ffa341;--gt-red:#ff6767;--gt-open:#a9a5c8;--gt-ink:#17142c;
 }
-html:not(.dark) .cq-list-panel,html:not(.dark) .gq-detail,html:not(.dark) .cq-dialog,html:not(.dark) .gq-settings,html:not(.dark) .ka-page{
+html:not(.dark) .cq-list-panel,html:not(.dark) .gq-detail,html:not(.dark) .cq-dialog,html:not(.dark) .gq-settings,html:not(.dark) .ka-page,html:not(.dark) .gq-bar-host{
   --gl-ink:#17130f;--gl-dim:#5b6472;--gl-faint:#7c8594;--gl-line:#e4e7ec;--gl-edge:#cfd4dc;--gl-soft:#f2f4f7;--gl-softer:#ffffff;--gl-accent:#bc001d;
   --gl-card:#ffffff;--gl-tray:#ffffff;--gl-lift:0 12px 26px -16px rgba(16,24,40,.34);--gl-ring:#e6e9ee;
   --gl-row:#f7f8fa;--gl-row-on:#eff1f4; /* v386: beim Überfahren dezent grau statt rosa */--gl-pop:#ffffff;--gl-pop-shadow:0 22px 48px -16px rgba(16,24,40,.28),0 2px 6px rgba(16,24,40,.06);

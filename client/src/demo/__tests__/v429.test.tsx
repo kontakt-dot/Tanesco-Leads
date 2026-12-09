@@ -42,7 +42,7 @@ describe("Version 429 – Filterleiste der Gespräche, Rohdaten löschen, „Aus
     const bar = root.querySelector<HTMLElement>(".db-bar-host .db-filterbar.is-hero")!; expect(bar.getAttribute("aria-label")).toBe("Filter");
     expect(clean(bar.querySelector(".db-seg-period small")?.textContent)).toBe("Zeitraum"); expect(clean(bar.querySelector(".db-seg-period b")?.textContent)).toBe("Gesamt");
     expect(Array.from(bar.querySelectorAll("select[aria-label='Gespräche-Zeitraum'] optgroup")).map((node) => node.getAttribute("label"))).toEqual(["Tage", "Wochen", "Monate", "Alles", "Selbst wählen"]);
-    expect(clean(bar.querySelector(".cms-trigger small")?.textContent)).toBe("Sparten");
+    expect(clean(bar.querySelector(".cms-trigger small")?.textContent)).toBe("Kategorie"); // v466: in den Gesprächen „Kategorie“ (im Dashboard weiter „Sparten“)
     expect(root.querySelector("select[aria-label='Nach Lead-Kategorie filtern']")).toBeNull(); expect(root.querySelector(".gq-periods")).toBeNull(); // die alten Knöpfe und die alte Auswahl sind weg
     expect(bar.querySelector(".db-reset")).toBeNull();
     const before = root.querySelectorAll("tr.gq-call").length;

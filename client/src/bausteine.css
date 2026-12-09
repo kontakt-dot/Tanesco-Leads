@@ -5316,6 +5316,94 @@ html:not(.dark) .ab-need{color:#b42318}
 
 /* v464: Dashboard – „an Plattformen“ / „an Firmenkunden“ zeigt alle Kunden mit ihrer Zahl untereinander */
 .db-split-whom{display:grid;gap:3px;margin-top:2px}
-.db-split-whom>span{display:flex;align-items:baseline;justify-content:space-between;gap:10px;font-size:13px;min-width:0}
-.db-split-whom-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
-.db-split-whom b{font-variant-numeric:tabular-nums;font-weight:700;flex:none}
+.db-split-whom>span{display:flex;align-items:baseline;justify-content:space-between;gap:10px;font-size:13px;line-height:1.35;min-width:0}
+/* v466: Der Name steht ganz da (bricht bei Bedarf um) – die Zahl daneben ist so groß wie der Name, nicht so groß wie die Summe darüber */
+.db-split-whom-name{min-width:0;white-space:normal;overflow-wrap:anywhere;color:var(--lt-ink-2)}
+.db-split-part .db-split-whom b{flex:none;font-size:13px;font-weight:700;line-height:1.35;letter-spacing:0;color:var(--lt-ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+
+/* ─────────────────────────── v466: Gespräche – eine Zeile für alle Filter ───────────────────────────
+   Wunsch vom 09.12.: „Bau Kampagnen und Agenten oben neben Zeitraum, benenne Sparte um zu Kategorie – und die Suche rechts daneben.
+   Die Smileys bleiben in ihrer Reihe, ‚Von Hand freigegeben‘ kommt dazu.“
+   Leiste: Zeitraum · Kategorie · Kampagne · Agent (· Zurücksetzen) – rechts daneben das Suchfeld, gleich hoch und im selben Kleid. */
+.db-bar-host.has-after{display:flex;flex-wrap:wrap;align-items:flex-start;gap:0 12px}
+.db-bar-host.has-after>.db-filterbar.is-hero{flex:0 1 auto;min-width:0}
+.gq-bar-search{flex:1 1 260px;min-width:220px;max-width:480px;margin:0 0 16px}
+.gq-bar-host .gq-search{flex:none;width:100%;max-width:none;height:48px;padding:0 12px 0 15px;border-radius:14px}
+html:not(.dark) .gq-bar-host .gq-search{border:1px solid #e4e7ec;background:#ffffff;box-shadow:0 1px 2px rgba(16,24,40,.05),0 8px 20px -14px rgba(16,24,40,.18)}
+html.dark .gq-bar-host .gq-search{border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.035);box-shadow:0 14px 30px -22px rgba(0,0,0,.8)}
+html:not(.dark) .gq-bar-host .gq-search:focus-within{border-color:#bc001d;box-shadow:0 0 0 3px rgba(188,0,29,.14)}
+html.dark .gq-bar-host .gq-search:focus-within{border-color:#9d95ff;box-shadow:0 0 0 3px rgba(157,149,255,.2)}
+.gq-bar-host .gq-search input,.gq-bar-host .gq-search input:focus{flex:1;min-width:0;height:100%!important;padding:0!important;border:0!important;border-radius:0!important;outline:0!important;box-shadow:none!important;background:none!important;color:var(--gl-ink);font:inherit;font-size:13.5px}
+/* Kampagne: ein Feld wie „Zeitraum“ (Auswahl liegt unsichtbar darüber) */
+.db-filterbar.is-hero .db-seg-campaign{flex:0 1 auto;max-width:270px}
+.db-filterbar.is-hero .db-seg-campaign:hover,.db-filterbar.is-hero .db-seg-campaign:focus-within{background:var(--lt-hover)}
+/* Agent: dieselbe Auswahl mit Suche wie bisher – der Knopf sieht aus wie die anderen Felder der Leiste */
+.db-filterbar.is-hero .gq-agents{display:flex;flex:0 1 auto;flex-wrap:nowrap;align-items:center;gap:0;min-width:0}
+.db-filterbar.is-hero .gq-pick.is-bar{gap:0;min-width:0}
+.db-filterbar.is-hero .gq-pick.is-bar .gq-pick-button{height:auto;min-height:38px;max-width:270px;padding:0 12px 0 5px;gap:9px;border:0;border-radius:10px;background:transparent;box-shadow:none;color:var(--lt-ink);font-size:inherit;line-height:inherit;transition:background-color .15s ease}
+.db-filterbar.is-hero .gq-pick.is-bar .gq-pick-button:hover,.db-filterbar.is-hero .gq-pick.is-bar.is-open .gq-pick-button{background:var(--lt-hover)}
+.db-filterbar.is-hero .gq-pick.is-bar .gq-pick-button:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--lt-accent-strong)}
+.db-filterbar.is-hero .gq-pick.is-bar .db-seg-badge .gq-who{width:28px;height:28px;font-size:10.5px}
+.db-filterbar.is-hero .gq-pick.is-bar .gq-pick-button em{margin-left:1px}
+.db-filterbar.is-hero .gq-pick.is-bar .gq-pick-chevron{margin-left:2px}
+.db-filterbar.is-hero .gq-pick.is-bar .gq-pick-clear{margin:0 2px 0 -2px}
+.db-filterbar.is-hero .gq-pick.is-bar .gq-pick-pop{top:calc(100% + 10px)}
+@media (max-width:760px){
+  .gq-bar-search{flex:1 1 100%;max-width:none;margin-bottom:14px}
+  .db-filterbar.is-hero .db-seg-campaign{flex:1 1 40%;max-width:none}
+  .db-filterbar.is-hero .gq-agents{flex:1 1 40%}
+  .db-filterbar.is-hero .gq-pick.is-bar{flex:1 1 auto;width:100%}
+  .db-filterbar.is-hero .gq-pick.is-bar .gq-pick-button{flex:1 1 auto;width:100%;max-width:none;padding:0 8px 0 4px;gap:7px}
+  .db-filterbar.is-hero .db-seg-line:has(+.db-seg-campaign){display:none} /* Kampagne beginnt die zweite Zeile – ohne Strich am Zeilenende davor */
+  .db-filterbar.is-hero .gq-pick.is-bar .gq-pick-pop{left:auto;right:0}
+}
+/* Reihe der Smileys: dazu „Von Hand freigegeben“ (ein Mensch hat freigegeben, nicht die KI) */
+.gq-tally-sep{flex:none;align-self:stretch;width:1px;margin:5px 3px;background:var(--gl-line)}
+.gq-tally-item.is-hand{--c:var(--gt-green)}
+.gq-tally-hand{flex:none;display:grid;place-items:center;width:20px;height:20px;color:var(--c)}
+.gq-tally-hand svg{width:16px;height:16px}
+@media (max-width:760px){.gq-tally-sep{display:none}.gq-tally-item.is-hand{grid-column:1/-1}}
+/* Unter den Smileys: nur noch die Werkzeuge (KI heute, Einstellen, Aufnahmen testen) – Kampagne und Agent stehen oben */
+.cq-list-panel .gq-tools-row{display:flex;flex:1 1 100%;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;min-width:0}
+.cq-list-panel .gq-tools-row .gq-sum{margin-left:0}
+.cq-list-panel .gq-tools-row .gq-tools{margin-left:auto}
+.gq-search-line .gq-search-hits{font-size:inherit;color:var(--gl-ink);font-weight:600}
+@media (max-width:760px){.cq-list-panel .gq-tools-row{justify-content:flex-start}.cq-list-panel .gq-tools-row .gq-tools{margin-left:-8px;width:100%;flex-wrap:wrap}}
+/* Damit die Suche auf üblichen Bildschirmen rechts neben die Zeile passt, stehen die kleinen Überschriften („Zeitraum“, „Kategorie“ …) erst ab 1600 px da –
+   darunter sagen Zeichen und Wert, worum es geht („Alle Kategorien“, „Alle Kampagnen“, „Alle Agenten“). */
+@media (max-width:1599px){.gq-bar-host .db-filterbar.is-hero .db-seg-text small,.gq-bar-host .db-filterbar.is-hero .cms-trigger.has-caption .cms-text small{display:none}}
+@media (max-width:760px){.db-filterbar.is-hero .gq-pick.is-bar .gq-pick-button em{display:none}}
+
+/* ─────────────────────────── v466: Einstellungen – Einarbeitung je Person („Wer hört welche Kampagne?“) ─────────────────────────── */
+.gs-setups{display:grid;gap:12px;padding-top:14px;border-top:1px solid var(--gl-line)}
+.gs-setups.is-saving{opacity:.75}
+.gs-setups-head h4{margin:0;font-size:14px;font-weight:700;color:var(--gl-ink)}
+.gs-setups-head p{margin:3px 0 0;font-size:12.5px;line-height:1.5;color:var(--gl-dim)}
+.gs-setup{display:grid;gap:11px;padding:13px 14px 14px;border:1px solid var(--gl-line);border-radius:14px;background:var(--gl-softer)}
+.gs-setup.is-covered{border-color:var(--gl-edge)}
+.gs-setup-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}
+.gs-setup-head b{font-size:14.5px;font-weight:700;color:var(--gl-ink)}
+.gs-setup-state{font-size:12px;color:var(--gl-faint)}
+.gs-setup-state.is-on{color:var(--gl-accent);font-weight:600}
+.gs-setup.is-idle{gap:5px;padding:10px 14px}
+.gs-setup-people{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.gs-person small{font-size:11.5px;font-weight:500;color:var(--gl-dim)}
+.gs-setup-none,.gs-setup-note,.gs-setup-empty{margin:0;font-size:12.5px;line-height:1.5;color:var(--gl-dim)}
+.gs-setup-rights{display:grid;gap:6px;margin:0;padding:0;list-style:none}
+.gs-setup-rights li{display:grid;grid-template-columns:minmax(120px,auto) auto minmax(0,1fr);align-items:center;gap:6px 14px;padding:8px 12px;border:1px solid var(--gl-line);border-radius:11px;background:var(--gl-card)}
+.gs-right-who{display:inline-flex;align-items:center;gap:8px;min-width:0}
+.gs-right-who svg{flex:none;width:16px;height:16px;color:var(--gl-dim)}
+.gs-setup-rights li.is-free .gs-right-who svg{color:var(--gl-accent)}
+.gs-right-who b{font-size:13px;font-weight:600;color:var(--gl-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gs-right-skip{display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:600;color:var(--gl-ink);cursor:pointer;white-space:nowrap}
+.gs-right-skip input{width:15px;height:15px;margin:0;accent-color:var(--gl-accent);cursor:pointer}
+.gs-right-skip input:disabled{cursor:default}
+.gs-setup-rights small{font-size:12px;line-height:1.4;color:var(--gl-dim)}
+.gs-setup-rules{display:grid;gap:4px;margin:0;padding-left:18px;list-style:disc;font-size:12.5px;line-height:1.5;color:var(--gl-dim)}
+@media (max-width:760px){.gs-setup-rights li{grid-template-columns:minmax(0,1fr) auto}.gs-setup-rights small{grid-column:1/-1}}
+/* Karte „Einarbeitung“: „du hörst …“ für eingetragene Personen */
+.tr-scope.is-mine{font-weight:700}
+/* v466: „Gilt für“ ist noch nicht gespeichert – Hinweis im Kasten der Kampagne (orange Kante wie die übrigen Warnhinweise der Einstellungen) */
+.gs-setup-pending{display:flex;gap:9px;margin:0;padding:9px 12px;border:1px solid var(--gl-line);border-radius:11px;background:var(--gl-card);box-shadow:inset 3px 0 0 var(--gq-orange);font-size:12.5px;line-height:1.5;color:var(--gl-ink)}
+.gs-setup-pending svg{flex:none;width:16px;height:16px;margin-top:1px;color:var(--gq-orange)}
+.gs-setup-pending b{font-weight:650}

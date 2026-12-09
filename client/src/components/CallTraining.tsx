@@ -3,7 +3,7 @@ import { Award, Check, Crown, Gem, Headphones, Medal, MessageSquareWarning, Play
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
-import { HEARD_PERCENT, heardPercent, heardSeconds, isHeard, mergeRanges, milestoneBadges, milestoneMessage, milestoneTier, nextListenMilestone, rewardOf, TIER_LABEL, toNextMilestone, trainingScopeText, type HeardRange, type MilestoneTier } from "../../../shared/call-training";
+import { HEARD_PERCENT, heardPercent, heardSeconds, isHeard, mergeRanges, listenerScopeText, milestoneBadges, milestoneMessage, milestoneTier, nextListenMilestone, rewardOf, TIER_LABEL, toNextMilestone, trainingScopeText, type HeardRange, type MilestoneTier } from "../../../shared/call-training";
 
 /**
  * Einarbeitung (v410) auf der Seite „Gespräche“:
@@ -170,7 +170,7 @@ export function TrainingCard({ onOpen, onDeviations }: { onOpen: (callId: number
     <div className="tr-top">
       <Ring total={me.total} progress={progress} />
       <div className="tr-main">
-        <h2 id="tr-card-title"><Headphones aria-hidden="true" />Einarbeitung{since ? <span className="tr-since">läuft seit {DAY.format(since)}</span> : null}{data.campaigns?.length ? <span className="tr-scope">{trainingScopeText(data.campaigns)}</span> : null}</h2>
+        <h2 id="tr-card-title"><Headphones aria-hidden="true" />Einarbeitung{since ? <span className="tr-since">läuft seit {DAY.format(since)}</span> : null}{data.campaigns?.length ? <span className={`tr-scope ${data.assigned ? "is-mine" : ""}`}>{/* v466: wer bei Kampagnen eingetragen ist („Wer hört?“), liest „du hörst …“ */ data.assigned ? listenerScopeText(data.campaigns) : trainingScopeText(data.campaigns)}</span> : null}</h2>
         {chooser && <div className="tr-campaigns" role="group" aria-label="Welche Kampagne anhören?">
           <button type="button" className={!campaign ? "is-on" : ""} aria-pressed={!campaign} onClick={() => choose("")}>{queueCampaigns.length === 2 ? "Beide" : "Alle"}</button>
           {queueCampaigns.map((item) => <button key={item.name} type="button" className={campaign === item.name ? "is-on" : ""} aria-pressed={campaign === item.name} onClick={() => choose(item.name)}>{item.name}<b>{de(item.waiting)}</b></button>)}

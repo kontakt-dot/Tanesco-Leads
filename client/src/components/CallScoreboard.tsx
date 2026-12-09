@@ -1,7 +1,8 @@
-import { CALL_MORE_PERIODS, CALL_OPEN_MODES, CALL_PERIODS, DECISION_LABEL, shiftDay, talkTimeText, type CallDecision, type CallOpenMode, type CallOverview, type CallPeriodKey, type CallRange, type DecisionFilter } from "../../../shared/call-overview";
+import { BY_HAND, CALL_MORE_PERIODS, CALL_OPEN_MODES, CALL_PERIODS, DECISION_LABEL, FILTER_LABEL, shiftDay, talkTimeText, type CallDecision, type CallOpenMode, type CallOverview, type CallPeriodKey, type CallRange, type DecisionFilter } from "../../../shared/call-overview";
 import { Face, type Mood } from "@/components/CallMood";
+import { Hand } from "lucide-react";
 
-export { CALL_PERIODS, callRangeInput, dayKey, dayLabel, DECISION_LABEL, hasCallRange, rangeOfSpan, timeText, type CallRange, type DecisionFilter } from "../../../shared/call-overview";
+export { BY_HAND, CALL_PERIODS, callRangeInput, dayKey, dayLabel, DECISION_LABEL, decisionFilterInput, FILTER_LABEL, hasCallRange, rangeOfSpan, timeText, type CallRange, type DecisionFilter } from "../../../shared/call-overview";
 
 const MOOD_OF_DECISION: Record<CallDecision, Mood> = { freigegeben: "gruen", pruefen: "gelb", zurueckgewiesen: "rot", offen: "offen" };
 const MOOD_WORD: Record<Mood, string> = { gruen: "passt", gelb: "bitte reinhören", rot: "passt nicht", offen: "noch nicht bewertet" };
@@ -46,6 +47,11 @@ export function CallTally({ overview, decision, onDecision }: { overview: CallOv
     {(Object.keys(MOOD_OF_DECISION) as CallDecision[]).map((key) => { const mood = MOOD_OF_DECISION[key]; const on = decision === key; const hint = key === "offen" ? openHint : MOOD_WORD[mood]; return <button key={key} type="button" className={`gq-tally-item is-${mood} ${on ? "is-on" : ""}`} aria-pressed={on} title={on ? "Filter aufheben – wieder alle Gespräche zeigen" : `${DECISION_LABEL[key]} (${hint}) – nur diese Gespräche in der Liste zeigen`} onClick={() => onDecision(on ? "" : key)}>
       <Face mood={mood} size={20} /><b>{DECISION_LABEL[key]}</b><strong>{counts[key].toLocaleString("de-DE")}</strong>
     </button>; })}
+    {/* v466 (Wunsch vom 09.12.): „Von Hand freigegeben“ in derselben Reihe – ein Mensch hat freigegeben, nicht die KI */}
+    <span className="gq-tally-sep" aria-hidden="true" />
+    {(() => { const on = decision === BY_HAND; return <button type="button" className={`gq-tally-item is-hand ${on ? "is-on" : ""}`} aria-pressed={on} title={on ? "Filter aufheben – wieder alle Gespräche zeigen" : "Von Hand freigegeben: Ein Mensch hat das Gespräch freigegeben, nicht die KI – nur diese Gespräche in der Liste zeigen"} onClick={() => onDecision(on ? "" : BY_HAND)}>
+      <span className="gq-tally-hand" aria-hidden="true"><Hand /></span><b>{FILTER_LABEL[BY_HAND]}</b><strong>{(overview?.approvedByHand ?? 0).toLocaleString("de-DE")}</strong>
+    </button>; })()}
   </div>;
 }
 

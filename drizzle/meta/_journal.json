@@ -1023,6 +1023,13 @@
       "when": 1798886400000,
       "tag": "0145_woher_nachhaken_je_kampagne",
       "breakpoints": true
+    },
+    {
+      "idx": 146,
+      "version": "5",
+      "when": 1798972800000,
+      "tag": "0146_einarbeitung_je_person",
+      "breakpoints": true
     }
   ]
 }

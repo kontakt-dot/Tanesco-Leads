@@ -119,7 +119,7 @@ describe("Version 444 – Rechte, Schnittstelle und Oberfläche", () => {
     // Farben nur über die Werte des Schemas – kein eigenes Rot oder Lila in den neuen Regeln
     const block = css.slice(css.indexOf("Version 444 – KI-Abweichungen"));
     expect(block).not.toMatch(/#bc001d|#fb2c36|#9d95ff|#b3abff|rgba\(188,0,29|rgba\(157,149,255/i);
-    expect(css).toContain(".gq-stage,.cq-list-panel,.gq-detail,.cq-dialog,.gq-settings,.ka-page{"); expect(css).toContain("html:not(.dark) .gq-settings,html:not(.dark) .ka-page{");
+    expect(css).toContain(".gq-stage,.cq-list-panel,.gq-detail,.cq-dialog,.gq-settings,.ka-page,.gq-bar-host{"); expect(css).toContain("html:not(.dark) .gq-settings,html:not(.dark) .ka-page,html:not(.dark) .gq-bar-host{"); // v466: auch die Filterleiste der Gespräche
   });
 
   it("Hilfe kennt die KI-Abweichungen", () => {
@@ -148,7 +148,7 @@ describe("Version 444 – Verkaufen auch gegen die KI, Leads für die Qualitäts
     expect(qualityMay("listCategories", false, { leads: false })).toBe(true); // die Gespräche brauchen die Kategorien
     expect(qualityMay("setMemberQualityLeads", true)).toBe(false); // nie das Teammitglied selbst
     const routers = read("server/routers.ts");
-    expect(routers).toContain('const ADMIN_ONLY_MUTATIONS = new Set(["setMemberQualityLeads"');
+    expect(routers).toMatch(/const ADMIN_ONLY_MUTATIONS = new Set\(\[[^\]]*"setMemberQualityLeads"/);
     expect(routers).toContain("const leads = QUALITY_LEAD_QUERIES.has(name) ? await qualityLeadsOn(context.membership.id) : true;");
     expect(read("server/customer-area.ts")).toContain("qualityLeads: Boolean(settings?.qualityLeads)");
     const workspace = read("client/src/components/QualityWorkspace.tsx"); expect(workspace).toContain('const pages = PAGES.filter((item) => item.page !== "Leads" || leadsOn);'); expect(workspace).toContain('{page === "Leads" && leadsOn ? <LiveLeads readOnly /> : <CallQaWorkspace quality leads={leadsOn} />}');

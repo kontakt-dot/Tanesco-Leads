@@ -10188,4 +10188,142 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect((await db.select().from(leadStatusEvents).where(eq(leadStatusEvents.leadId, lead.id))).some((event) => event.note === "Daten im Gespräch geändert: E-Mail, Straße und Hausnummer")).toBe(true);
     expect((await owner.leadops.saveCallLeadData({ callId, values: { firstName: "Erika" } })).changed).toEqual([]);
   }, 120000);
+  it("v466. Einarbeitung je Person (Wunsch vom 09.12.): „Wer hört?“ – jede Person bekommt nur ihre Kampagne; „darf vorspulen“ – das 100-%-Anhören gilt nur ohne dieses Recht; in der Einarbeitung wartet weiter jedes Gespräch, auch die grünen – verkauft wird erst nach der Freigabe von Hand; dazu der Filter „Von Hand freigegeben“ (Namen und Nummern erfunden)", async () => {
+    const { processCall } = await import("./call-qa");
+    const { AROUNDHOME, AROUNDHOME_TEMPLATE, aroundhomeTemplateWith } = await import("../shared/aroundhome");
+    const { QUALITY_FORBIDDEN } = await import("../shared/quality-role");
+    const { callRecords: callsTable, callQaCampaigns: campaignsTable } = await import("../drizzle/schema");
+    const tenantId = S.tenantId; const stamp = Date.now().toString(36).slice(-6).toLowerCase();
+    const campaignA = `V466 Kampagne Eins ${stamp}`; const campaignB = `V466 Kampagne Zwei ${stamp}`; const company = `V466 Beispielkäufer ${stamp}`;
+    const stub = globalThis as { __answers?: Record<string, string> }; const keyBefore = process.env.ANTHROPIC_API_KEY;
+    const settings = await owner.leadops.getCallQaSettings(); const save = (changes: Record<string, unknown>) => owner.leadops.saveCallQaSettings({ ...settings, instructions: settings.instructions ?? "", ...changes } as never);
+    // Käufer mit der Schnittstelle von Aroundhome (erfundene Projekt-ID der Test-Gegenstelle) und eine Bestellung – Kampagne A liefert nur an ihn
+    const created = await owner.leadops.createMember({ firstName: "Ari", lastName: "Beispiel", company, email: `v466-test-${stamp}@beispiel.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
+    const endpoint = await owner.leadops.saveDeliveryEndpoint({ membershipId: created.membershipId, categoryId: S.pv.id, enabled: true, method: "POST", url: AROUNDHOME.inquiriesUrl, sourceFilterMode: "alle", sourceSupplierIds: [], fieldFilters: [], headers: [], authEnabled: false, auth: null, bodyTemplate: aroundhomeTemplateWith(AROUNDHOME_TEMPLATE, { partner_id: "98765", product_id: "30" }), omitAutoFields: true, rotate: false, valueMappings: [] });
+    const order = await owner.leadops.createOrder({ name: `V466 ${stamp}`, buyerName: company, categoryId: S.pv.id, quantity: 50, unitPrice: 30, status: "aktiv" });
+    await owner.leadops.saveOrderWorkspace({ orderId: order.orderId, name: `V466 ${stamp}`, buyerName: company, buyerUserId: created.userId, categoryId: S.pv.id, categoryIds: [S.pv.id], quantity: 50, unitPrice: 30, supplierId: null, supplierMode: "alle", supplierIds: [], deliveryInterval: "sofort", compensateClaims: true, priority: 1, realtimeDelivery: true, startsAt: null, endsAt: null, ongoing: true, deliveryDays: ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"], deliveryArea: "landesweit", pauses: [], advancedFilters: { minAgeDays: null, maxLeadPrice: null, postcodes: null } });
+    await owner.leadops.applyPresetToCampaign({ preset: "aroundhome-pv-wp", campaign: campaignA });
+    await owner.leadops.applyPresetToCampaign({ preset: "aroundhome-pv-wp", campaign: campaignB });
+    await owner.leadops.setCallQaCampaignBuyer({ campaign: campaignA, buyerUserId: created.userId });
+    // Team: eine Person der Qualitätskontrolle und ein Admin (beide erfunden)
+    const checker = await owner.leadops.createMember({ firstName: "Quinn", lastName: "Beispiel", email: `v466-qk-${stamp}@beispiel.example`, password: "Pruefen-Hoeren-2026!", kind: "qualitaet", status: "aktiv" });
+    const adminMember = await owner.leadops.createMember({ firstName: "Alex", lastName: "Beispiel", email: `v466-admin-${stamp}@beispiel.example`, password: "Sicher!Passwort2026", kind: "admin", status: "aktiv" });
+    const qk = appRouter.createCaller({ user: { id: checker.userId } } as never); const admin = appRouter.createCaller({ user: { id: adminMember.userId } } as never); const buyer = appRouter.createCaller({ user: { id: created.userId } } as never);
+    const good = "Mitarbeiter: Guten Tag, hier ist HausKompass. Besteht noch Interesse an einer Photovoltaikanlage? Kunde: Ja. Ich bin Eigentümer, das Dach hat Ziegel. Mitarbeiter: Wann möchten Sie umsetzen? Kunde: In zwei Monaten. Mitarbeiter: Haben Sie auch Interesse an einer Wärmepumpe? Kunde: Nein. Mitarbeiter: Passt ein Termin vor Ort? Kunde: Ja, gerne. Mitarbeiter: Wir tragen Ihre Anfrage im System ein und Aroundhome wird sich telefonisch bei Ihnen melden. Kunde: Passt.";
+    const row = async (id: number) => (await db.select().from(callsTable).where(eq(callsTable.id, id)))[0];
+    const tail = String(Date.now()).slice(-5); let seq = 0;
+    const phoneFor = (index: number) => `+49 30 66${tail}${String(index).padStart(2, "0")}`;
+    const insertCall = async (campaign: string, extra: Record<string, unknown> = {}) => { seq += 1; return Number((await db.insert(callsTable).values({ tenantId, provider: "ondialer", externalCallId: `v466-${stamp}-${seq}`, campaign, phone: phoneFor(50 + seq), startedAt: new Date(), durationSeconds: 200, consent: true, status: "transkribiert", transcript: good, recordingUrl: `https://player.e2e.example/v466/${seq}.mp3`, ...extra } as never))[0].insertId); };
+    let leadSeq = 0;
+    const newLead = async () => { leadSeq += 1; const publicId = `AK${stamp}${leadSeq}`.toUpperCase().slice(0, 16); await db.insert(leads).values({ tenantId, publicId, categoryId: S.pv.id, kind: "verkauf", firstName: "Erika", lastName: "Beispiel", email: `v466-kunde-${leadSeq}-${stamp}@beispiel.example`, phone: phoneFor(leadSeq), postcode: "10115", city: "Berlin", country: "DE", status: "neu", cost: "0.00", metadata: { anrede: "Frau", street: "Beispielweg 4", dachart: "Satteldach", dachmaterial: "Befestigte Dachziegel", umsetzung: "1-3 Monate", hausart: "Freistehendes Einfamilienhaus" } }); return (await db.select().from(leads).where(eq(leads.publicId, publicId)))[0]; };
+    const leadStatus = async (id: number) => (await db.select().from(leads).where(eq(leads.id, id)))[0].status;
+    const sentSince = (from: number) => outbound.slice(from).filter((call) => call.url === AROUNDHOME.inquiriesUrl);
+    /** Ein Gespräch mit Lead anlegen und von der KI bewerten lassen (die Antworten gibt der Test vor; ohne Vorgabe: alles Ja). */
+    const evaluated = async (campaign: string, answers: Record<string, string> = {}) => { const lead = await newLead(); stub.__answers = answers; const id = await insertCall(campaign, { leadId: lead.id, phone: lead.phone }); const result = await processCall(db, id); stub.__answers = {}; return { id, leadId: lead.id, decision: result.decision, aiDecision: result.aiDecision }; };
+    process.env.ANTHROPIC_API_KEY = "test-key"; stub.__answers = {};
+    try {
+      // 1) Am Anfang ist bei keiner Kampagne jemand eingetragen. Zur Auswahl steht das eigene Team – ohne Kunden-Zugänge
+      const start = await owner.leadops.callTrainingSetups();
+      expect(start.campaigns.find((item) => item.name === campaignA)).toEqual({ name: campaignA, listeners: [], skippers: [] });
+      expect(start.campaigns.find((item) => item.name === campaignB)).toEqual({ name: campaignB, listeners: [], skippers: [] });
+      expect(start.people.find((person) => person.userId === checker.userId)).toMatchObject({ role: "qualitaet", alwaysSkips: false });
+      expect(start.people.find((person) => person.userId === adminMember.userId)).toMatchObject({ role: "admin", alwaysSkips: true });
+      expect(start.people.some((person) => person.role === "inhaber" && person.alwaysSkips)).toBe(true);
+      expect(start.people.some((person) => person.userId === created.userId)).toBe(false); // der Käufer ist kein Teammitglied
+      // Einstellen dürfen nur Inhaber und Admins: Qualitätskontrolle und Käufer nicht – weder lesen noch speichern
+      await expect(qk.leadops.callTrainingSetups()).rejects.toThrow(QUALITY_FORBIDDEN);
+      await expect(qk.leadops.saveCallTrainingSetup({ campaign: campaignB, listeners: [checker.userId], skippers: [checker.userId] })).rejects.toThrow(QUALITY_FORBIDDEN);
+      await expect(buyer.leadops.callTrainingSetups()).rejects.toThrow();
+      await expect(buyer.leadops.saveCallTrainingSetup({ campaign: campaignB, listeners: [] })).rejects.toThrow();
+      await expect(owner.leadops.saveCallTrainingSetup({ campaign: `Gibt es nicht ${stamp}`, listeners: [] })).rejects.toThrow("Diese Kampagne gibt es nicht (mehr).");
+      // 2) Speichern: Kampagne A hört der Admin, Kampagne B die Qualitätskontrolle. Kunden-Zugänge und unbekannte Nummern fallen weg;
+      //    vorspulen darf nur, wer auch eingetragen ist
+      expect(await admin.leadops.saveCallTrainingSetup({ campaign: campaignA, listeners: [adminMember.userId, created.userId, 99_999_999], skippers: [checker.userId] })).toEqual({ campaign: campaignA, listeners: [adminMember.userId], skippers: [] });
+      expect(await owner.leadops.saveCallTrainingSetup({ campaign: campaignB.toUpperCase(), listeners: [checker.userId] })).toEqual({ campaign: campaignB, listeners: [checker.userId], skippers: [] }); // Groß/klein egal
+      expect((await db.select().from(campaignsTable).where(and(eq(campaignsTable.tenantId, tenantId), eq(campaignsTable.name, campaignA))))[0].trainingListeners).toEqual([{ id: adminMember.userId, skip: false }]);
+      // 3) Einarbeitung an für beide Kampagnen, „Sofort ausliefern“. Trotzdem wartet JEDES Gespräch auf einen Menschen – auch das grüne:
+      //    nichts wird von selbst freigegeben, nichts geht raus
+      await save({ trainingMode: false }); await save({ trainingMode: true, trainingCampaigns: [campaignA, campaignB], autoDeliver: true });
+      const before = outbound.length;
+      const green = await evaluated(campaignA);
+      expect(green).toMatchObject({ decision: "pruefen", aiDecision: "freigegeben" });
+      expect(await row(green.id)).toMatchObject({ decision: "pruefen", aiDecision: "freigegeben", decidedBy: "automatisch" });
+      expect(await leadStatus(green.leadId)).not.toBe("zugewiesen"); expect(await leadStatus(green.leadId)).not.toBe("genehmigt"); expect(sentSince(before)).toHaveLength(0);
+      const orange = await evaluated(campaignA, { vor_ort_termin: "unklar" });
+      expect(orange).toMatchObject({ decision: "pruefen", aiDecision: "pruefen" });
+      const red = await evaluated(campaignA, { eigentuemer: "nein" });
+      expect(red).toMatchObject({ decision: "pruefen", aiDecision: "zurueckgewiesen" });
+      expect(await leadStatus(red.leadId)).not.toBe("fehlerhaft"); // noch nicht zurückgewiesen – ein Mensch entscheidet
+      const heldB = await evaluated(campaignB);
+      expect(heldB).toMatchObject({ decision: "pruefen", aiDecision: "freigegeben" }); expect(sentSince(before)).toHaveLength(0);
+      // 4) „Wer hört?“: Jede Person bekommt auf der Karte nur ihre Kampagne – der Inhaber (nirgends eingetragen) beide
+      const cardAdmin = await admin.leadops.callTraining();
+      expect(cardAdmin).toMatchObject({ on: true, assigned: true, campaigns: [campaignA], waiting: 3 }); expect(cardAdmin).not.toHaveProperty("greenByAi");
+      expect(cardAdmin.queueCampaigns).toEqual([{ name: campaignA, waiting: 3 }]); expect(cardAdmin.next?.callId).toBe(green.id); // das älteste zuerst – auch ein grünes
+      const cardQk = await qk.leadops.callTraining();
+      expect(cardQk).toMatchObject({ on: true, assigned: true, campaigns: [campaignB], waiting: 1 }); expect(cardQk.next?.callId).toBe(heldB.id);
+      const cardOwner = await owner.leadops.callTraining();
+      expect(cardOwner).toMatchObject({ on: true, assigned: false, campaigns: [campaignA, campaignB], waiting: 4 });
+      // 5) „darf vorspulen“: Die Qualitätskontrolle hört erst ganz an (100 %); der Admin nicht – er prüft das grüne Gespräch, gibt frei, und erst jetzt geht der Lead raus
+      expect((await qk.leadops.getCall({ callId: heldB.id })).mayDecideUnheard).toBe(false);
+      await expect(qk.leadops.reviewCall({ callId: heldB.id, decision: "freigegeben" })).rejects.toThrow("Bitte das Gespräch erst anhören");
+      await expect(qk.leadops.setCallQualificationAnswer({ callId: heldB.id, key: "vor_ort_termin", answer: "ja" })).rejects.toThrow("Bitte das Gespräch erst anhören");
+      await expect(qk.leadops.planCallRelease({ callId: heldB.id, at: new Date(Date.now() + 3 * 86_400_000).toISOString() })).rejects.toThrow("Bitte das Gespräch erst anhören");
+      expect((await admin.leadops.getCall({ callId: green.id })).mayDecideUnheard).toBe(true);
+      await admin.leadops.reviewCall({ callId: green.id, decision: "freigegeben" });
+      expect(await row(green.id)).toMatchObject({ decision: "freigegeben", decidedBy: "manuell", reviewedByUserId: adminMember.userId });
+      expect(await leadStatus(green.leadId)).toBe("zugewiesen"); expect(sentSince(before)).toHaveLength(1);
+      expect((sentSince(before)[0].body as { inquiry: { partner_id: number } }).inquiry.partner_id).toBe(98765);
+      expect((await db.select().from(leadDeliveries).where(eq(leadDeliveries.leadId, green.leadId))).some((item) => item.orderId === order.orderId && item.result === "angenommen")).toBe(true);
+      //    ab hier „Nur empfangen“ – so bleibt eindeutig, was der Test selbst auslöst
+      await save({ trainingMode: true, trainingCampaigns: [campaignA, campaignB], autoDeliver: false });
+      //    Sonderrecht für die Qualitätskontrolle bei ihrer Kampagne: Sie entscheidet jetzt auch, ohne alles gehört zu haben
+      expect(await owner.leadops.saveCallTrainingSetup({ campaign: campaignB, listeners: [checker.userId], skippers: [checker.userId] })).toEqual({ campaign: campaignB, listeners: [checker.userId], skippers: [checker.userId] });
+      expect((await owner.leadops.callTrainingSetups()).campaigns.find((item) => item.name === campaignB)).toEqual({ name: campaignB, listeners: [checker.userId], skippers: [checker.userId] });
+      expect((await qk.leadops.getCall({ callId: heldB.id })).mayDecideUnheard).toBe(true);
+      //    das Recht gilt nur für ihre Kampagne – bei Kampagne A (dort ist sie nicht eingetragen) hört sie weiter erst ganz an
+      expect((await qk.leadops.getCall({ callId: orange.id })).mayDecideUnheard).toBe(false);
+      await expect(qk.leadops.reviewCall({ callId: orange.id, decision: "zurueckgewiesen", disagreement: { reason: "sonstiges", note: "Test" } })).rejects.toThrow("Bitte das Gespräch erst anhören");
+      const planned = await qk.leadops.planCallRelease({ callId: heldB.id, at: new Date(Date.now() + 3 * 86_400_000).toISOString() }).then(() => "geplant", (error: Error) => error.message);
+      expect(planned).not.toContain("erst anhören"); if (planned === "geplant") await qk.leadops.cancelCallRelease({ callId: heldB.id });
+      expect(await qk.leadops.setCallQualificationAnswer({ callId: heldB.id, key: "vor_ort_termin", answer: "ja" })).toMatchObject({ training: true, decision: "pruefen" });
+      await qk.leadops.reviewCall({ callId: heldB.id, decision: "freigegeben" });
+      expect(await row(heldB.id)).toMatchObject({ decision: "freigegeben", decidedBy: "manuell", reviewedByUserId: checker.userId });
+      expect(await leadStatus(heldB.leadId)).toBe("genehmigt"); expect(sentSince(before)).toHaveLength(1); // „Nur empfangen“: freigegeben, nicht verkauft
+      //    Recht wieder weg → beim nächsten Gespräch gilt wieder 100 %
+      await owner.leadops.saveCallTrainingSetup({ campaign: campaignB, listeners: [checker.userId], skippers: [] });
+      const nextB = await evaluated(campaignB);
+      expect((await qk.leadops.getCall({ callId: nextB.id })).mayDecideUnheard).toBe(false);
+      await expect(qk.leadops.reviewCall({ callId: nextB.id, decision: "freigegeben" })).rejects.toThrow("Bitte das Gespräch erst anhören");
+      // 6) Filter „Von Hand freigegeben“: nur, was ein Mensch freigegeben hat
+      const handB = await owner.leadops.listCalls({ campaign: campaignB, byHand: true });
+      expect(handB.map((call) => call.id)).toEqual([heldB.id]); expect(handB[0]).toMatchObject({ decision: "freigegeben", decidedBy: "manuell" });
+      expect((await owner.leadops.listCalls({ campaign: campaignA, byHand: true })).map((call) => call.id)).toEqual([green.id]);
+      expect(await owner.leadops.callStatistics({ campaign: campaignB })).toMatchObject({ total: 2, approved: 1, approvedByHand: 1, review: 1 });
+      expect(await owner.leadops.callStatistics({ campaign: campaignA })).toMatchObject({ total: 3, approved: 1, approvedByHand: 1, review: 2 });
+      //    von Hand zurückgewiesen zählt nicht dazu
+      await admin.leadops.reviewCall({ callId: red.id, decision: "zurueckgewiesen" });
+      expect(await owner.leadops.callStatistics({ campaign: campaignA })).toMatchObject({ total: 3, approved: 1, approvedByHand: 1, review: 1, rejected: 1 });
+      // 7) Gilt die Einarbeitung nicht (mehr) für Kampagne A, entscheidet die KI dort wieder selbst – was sie freigibt, ist NICHT „von Hand“.
+      //    Ihre Hörerin bekommt dann die übrigen Kampagnen der Einarbeitung
+      await save({ trainingMode: true, trainingCampaigns: [campaignB], autoDeliver: false });
+      const plain = await evaluated(campaignA);
+      expect(plain.decision).toBe("freigegeben"); expect(await leadStatus(plain.leadId)).toBe("genehmigt"); expect(sentSince(before)).toHaveLength(1);
+      expect((await owner.leadops.listCalls({ campaign: campaignA, byHand: true })).map((call) => call.id)).toEqual([green.id]);
+      expect((await owner.leadops.listCalls({ campaign: campaignA, decision: "freigegeben" })).map((call) => call.id).sort((a, b) => a - b)).toEqual([green.id, plain.id].sort((a, b) => a - b));
+      expect(await owner.leadops.callStatistics({ campaign: campaignA })).toMatchObject({ total: 4, approved: 2, approvedByHand: 1 });
+      expect(await admin.leadops.callTraining()).toMatchObject({ on: true, assigned: true, campaigns: [campaignB] });
+      // 8) Einarbeitung ganz aus: Die Einträge bleiben gespeichert, wirken aber nicht – die KI entscheidet selbst
+      await save({ trainingMode: false, autoDeliver: false });
+      const off = await evaluated(campaignB);
+      expect(off.decision).toBe("freigegeben"); expect(await leadStatus(off.leadId)).toBe("genehmigt");
+      expect((await owner.leadops.callTrainingSetups()).campaigns.find((item) => item.name === campaignA)).toEqual({ name: campaignA, listeners: [adminMember.userId], skippers: [] });
+    } finally {
+      stub.__answers = undefined; if (keyBefore === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = keyBefore;
+      await owner.leadops.saveCallQaSettings({ ...settings, instructions: settings.instructions ?? "" } as never).catch(() => undefined);
+      await owner.leadops.deleteDeliveryEndpoint({ membershipId: created.membershipId, id: endpoint.id }).catch(() => undefined);
+      await owner.leadops.deleteCallCampaign({ name: campaignA }).catch(() => undefined);
+      await owner.leadops.deleteCallCampaign({ name: campaignB }).catch(() => undefined);
+    }
+  }, 240000);
 });

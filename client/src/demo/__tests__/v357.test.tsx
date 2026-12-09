@@ -37,7 +37,8 @@ describe("Version 357", () => {
 
     // Einstellen-Fenster: die Tabelle „Kampagnen vom Dialer“ und „Leads aus dieser Kampagne gehen an“
     window.history.replaceState(null, "", "/?page=Gespräche"); const view = mount(); await settle(500);
-    await click(Array.from(view.container.querySelectorAll<HTMLButtonElement>(".cq-campaign-row .dashboard-segments button")).find((node) => node.textContent === "PV Q4"), 400);
+    // v466: Die Kampagne wählt man in der Leiste oben (Auswahl statt Knopfreihe)
+    await act(async () => { fireEvent.change(view.container.querySelector<HTMLSelectElement>(".db-bar-host select[aria-label='Kampagne']")!, { target: { value: "PV Q4" } }); }); await settle(400);
     await click(Array.from(view.container.querySelectorAll<HTMLButtonElement>(".cq-tool")).find((node) => /Einstellen/.test(node.textContent ?? "")), 600);
     const map = dialog().querySelector(".cq-dialer-map")!; expect(map).toBeTruthy();
     const rows = () => Array.from(dialog().querySelectorAll<HTMLElement>(".cq-dialer-row"));

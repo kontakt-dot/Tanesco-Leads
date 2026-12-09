@@ -155,3 +155,55 @@ export function trainingScopeText(campaigns: string[] | null | undefined): strin
   const quoted = list.map((name) => `„${name}“`);
   return list.length === 1 ? `nur für ${quoted[0]}` : `für ${quoted.slice(0, -1).join(", ")} und ${quoted[quoted.length - 1]}`;
 }
+
+/* ───────── v466: Einarbeitung je Person (Wunsch vom 09.12.) ─────────
+ * „Mach den Einarbeitungsmodus für Aroundhome getrennt … ich will das den Leuten zuordnen können: Eine Person soll Wattfox hören, eine andere
+ * Aroundhome – mit Sonderrechten, dass sie auch vorspulen kann. Das 100-%-Anhören gilt nur für die erste.“ Nachgereicht am selben Tag: „Die Grünen
+ * müssen auch erst von ihr kontrolliert werden“ – es bleibt also dabei: In der Einarbeitung wartet jedes Gespräch auf einen Menschen.
+ *
+ * Je Kampagne (Zeile in callQaCampaigns, Spalte trainingListeners):
+ * - `listeners` – wer die Gespräche dieser Kampagne in der Einarbeitung hört („Wer hört?“).
+ * - `skippers`  – wer davon vorspulen darf: entscheidet auch, ohne die ganze Aufnahme gehört zu haben (Inhaber und Admins dürfen das immer).
+ */
+export type TrainingSetup = { listeners: number[]; skippers: number[] };
+export type TrainingListener = { id: number; skip: boolean };
+/** Gespeicherte Personen lesen: Liste aus { id, skip } (oder nur Benutzer-IDs) – alles andere fällt weg, jede Person einmal. */
+export function readListenerEntries(value: unknown): TrainingListener[] {
+  if (!Array.isArray(value)) return [];
+  const out = new Map<number, TrainingListener>();
+  for (const item of value) {
+    const record = item && typeof item === "object" && !Array.isArray(item) ? (item as { id?: unknown; skip?: unknown }) : null;
+    const id = Number(record ? record.id : item); if (!Number.isInteger(id) || id <= 0) continue;
+    out.set(id, { id, skip: Boolean(record?.skip) || Boolean(out.get(id)?.skip) });
+  }
+  return Array.from(out.values()).slice(0, 50);
+}
+/** Wer hört (Benutzer-IDs). */
+export const readListeners = (value: unknown): number[] => readListenerEntries(value).map((entry) => entry.id);
+/** Wer davon vorspulen darf (Benutzer-IDs). */
+export const readSkippers = (value: unknown): number[] => readListenerEntries(value).filter((entry) => entry.skip).map((entry) => entry.id);
+/** So wird gespeichert: nur eingetragene Personen können vorspulen dürfen. */
+export function listenerEntries(listeners: readonly number[], skippers: readonly number[] = []): TrainingListener[] {
+  const skip = new Set(skippers); return readListenerEntries(listeners.map((id) => ({ id, skip: skip.has(id) })));
+}
+/** Darf diese Person in dieser Kampagne vorspulen (entscheiden, ohne alles gehört zu haben)? Nur wer eingetragen ist und das Sonderrecht hat. */
+export const listenerMaySkip = (setup: Pick<TrainingSetup, "listeners" | "skippers"> | null | undefined, userId: number | null | undefined): boolean =>
+  Boolean(setup && userId && setup.listeners.includes(userId) && setup.skippers.includes(userId));
+/**
+ * Welche Kampagnen hört diese Person? Ist sie bei mindestens einer Kampagne eingetragen, nur diese – sonst alle der Einarbeitung (null).
+ * Kampagnen ohne eingetragene Personen hört jeder, der bei keiner eingetragen ist.
+ */
+export function campaignsForListener(setups: Array<{ name: string; listeners: number[] }>, userId: number, trainingCampaigns: string[] | null): string[] | null {
+  const mine = setups.filter((setup) => setup.listeners.includes(userId)).map((setup) => setup.name);
+  if (!mine.length) return trainingCampaigns;
+  if (!trainingCampaigns) return mine;
+  const allowed = new Set(trainingCampaigns.map((name) => name.toLowerCase()));
+  const both = mine.filter((name) => allowed.has(name.toLowerCase()));
+  return both.length ? both : trainingCampaigns;
+}
+/** Karte „Einarbeitung“ für jemanden, der bei Kampagnen eingetragen ist: „du hörst „Wattfox““ bzw. „du hörst „A“ und „B““. */
+export function listenerScopeText(campaigns: string[] | null | undefined): string {
+  const list = trainingCampaignList(campaigns ?? null); if (!list) return "du hörst alle Kampagnen";
+  const quoted = list.map((name) => `„${name}“`);
+  return `du hörst ${list.length === 1 ? quoted[0] : `${quoted.slice(0, -1).join(", ")} und ${quoted[quoted.length - 1]}`}`;
+}

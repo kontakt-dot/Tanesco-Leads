@@ -81,11 +81,14 @@ describe("Aufbau im Quelltext", () => {
     expect(read("../client/src/components/AppearanceSettings.tsx")).toContain('<h3 className="fx-h is-sub">Darstellung</h3>');
   });
 
-  it("Gespräche: die Werkzeuge stehen im Quelltext in der Zeile „Agent“", () => {
-    const page = read("../client/src/components/CallQaWorkspace.tsx"); const row = page.slice(page.indexOf('<div className="gq-agent-row">'), page.indexOf("<CallRecheckNotice"));
-    expect(row.indexOf('className="gq-agents"')).toBeGreaterThan(0); expect(row.indexOf('className="gq-tools"')).toBeGreaterThan(row.indexOf('className="gq-agents"')); expect(row).not.toContain('className="gq-category"'); // v429: die Sparten stehen in der Leiste wie im Dashboard
-    const campaigns = page.slice(page.indexOf('<div className="cq-campaign-row">'), page.indexOf('<div className="gq-agent-row">')); expect(campaigns).not.toContain("gq-tools");
-    expect(page).not.toContain('aria-label="Nach Lead-Kategorie filtern"'); expect(page).toContain("<PeriodCategoryBar wrap period={bar.period}"); // v429: Zeitraum und Sparten wie im Dashboard
+  it("Gespräche: Kampagne und Agent stehen in der Filterleiste, die Werkzeuge in der Zeile darunter (bis v465 in der Zeile „Agent“)", () => {
+    const page = read("../client/src/components/CallQaWorkspace.tsx");
+    // v466 (Wunsch vom 09.12.): Zeitraum · Kategorie · Kampagne · Agent in einer Leiste, die Suche rechts daneben – die eigenen Zeilen „Kampagne“ und „Agent“ gibt es nicht mehr
+    const bar = page.slice(page.indexOf('<PeriodCategoryBar wrap hostClass="gq-bar-host" period={bar.period}'), page.indexOf("</PeriodCategoryBar>"));
+    expect(bar.indexOf("db-seg-campaign")).toBeGreaterThan(0); expect(bar.indexOf('className="gq-agents"')).toBeGreaterThan(bar.indexOf("db-seg-campaign")); expect(bar).toContain('after={<div className="gq-bar-search" role="search">'); expect(bar).not.toContain("gq-tools");
+    expect(page).not.toContain('<div className="gq-agent-row">'); expect(page).not.toContain('<div className="cq-campaign-row">');
+    const tools = page.slice(page.indexOf('<div className="gq-tools-row">'), page.indexOf("<CallRecheckNotice")); expect(tools.indexOf('className="gq-tools"')).toBeGreaterThan(0); expect(tools).not.toContain('className="gq-category"'); // v429: die Sparten stehen in der Leiste wie im Dashboard
+    expect(page).not.toContain('aria-label="Nach Lead-Kategorie filtern"'); // v429: Zeitraum und Sparten wie im Dashboard
   });
 });
 

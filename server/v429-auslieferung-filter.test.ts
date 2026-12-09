@@ -94,9 +94,9 @@ describe("Version 429 – Gespräche: Filterleiste wie im Dashboard", () => {
   });
   it("Liste und Bestenliste zeigen dieselbe Leiste wie das Dashboard – die alte Auswahl „Lead-Kategorie“ ist weg", () => {
     const list = component("CallQaWorkspace.tsx"); const board = component("AgentLeaderboard.tsx"); const shared = component("PeriodCategoryBar.tsx");
-    expect(list).toContain("<PeriodCategoryBar wrap period={bar.period}"); expect(board).toContain("<PeriodCategoryBar wrap period={bar.period}"); expect(component("LiveDashboard.tsx")).toContain("<PeriodCategoryBar period={period}");
+    expect(list).toContain('<PeriodCategoryBar wrap hostClass="gq-bar-host" period={bar.period}'); /* v466: mit Kampagne, Agent und der Suche daneben */ expect(board).toContain("<PeriodCategoryBar wrap period={bar.period}"); expect(component("LiveDashboard.tsx")).toContain("<PeriodCategoryBar period={period}");
     expect(list).not.toContain("CallPeriodControl"); expect(board).not.toContain("CallPeriodControl"); expect(list).not.toContain('aria-label="Nach Lead-Kategorie filtern"');
-    expect(shared).toContain('<section className="db-filterbar is-compact is-hero" aria-label="Filter">'); expect(shared).toContain('caption="Sparten" pills'); expect(shared).toContain('<div className="fx-scope db db-bar-host">');
+    expect(shared).toContain('<section className="db-filterbar is-compact is-hero" aria-label="Filter">'); expect(shared).toContain('caption={categoryCaption} words={categoryWords} pills'); expect(shared).toContain('categoryCaption = "Sparten"'); /* v466: in den Gesprächen „Kategorie“ */ expect(shared).toContain('<div className={`fx-scope db db-bar-host${after ? " has-after" : ""}${hostClass ? ` ${hostClass}` : ""}`}>');
     expect(list).toContain("categoryIds: categoryIds.length ? categoryIds : null"); expect(board).toContain("categoryIds: categoryIds.length ? categoryIds : null");
     expect(board).toContain("onShowCalls(agent.name, { range: rangeOfSpan(data.span), campaign: data.campaign, categoryIds })");
     const routers = read("./routers.ts"); for (const name of ["listCalls", "callStatistics", "dialerAgentReport"]) { const at = routers.indexOf(`${name}: leadopsProcedure`); expect(routers.slice(at, at + 1500)).toContain("categoryIds: z.array(z.number().int().positive()).max(50)"); }

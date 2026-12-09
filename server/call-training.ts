@@ -6,9 +6,9 @@
  * „Einarbeitung“ über der Gesprächsliste und die Erfolgsmeldungen (10, 25, 50, 100 … angehörte Gespräche).
  */
 import { and, asc, eq, gte, inArray, isNotNull, ne, notInArray, sql } from "drizzle-orm";
-import { callAiFeedback, callListens, callQaConfigs, callRecords, users } from "../drizzle/schema";
+import { callAiFeedback, callListens, callQaCampaigns, callQaConfigs, callRecords, users } from "../drizzle/schema";
 import { berlinDay } from "../shared/agent-ranking";
-import { agreementPercent, HEARD_PERCENT, heardPercent, heardSeconds, isHeard, isListenMilestone, mergeRanges, nextListenMilestone, previousListenMilestone, readRanges, trainingCampaignList, trainingCovers, TRIAL_CALL_PROVIDERS, type HeardRange } from "../shared/call-training";
+import { agreementPercent, HEARD_PERCENT, heardPercent, heardSeconds, isHeard, isListenMilestone, mergeRanges, nextListenMilestone, previousListenMilestone, readRanges, trainingCampaignList, trainingCovers, campaignsForListener, readListeners, TRIAL_CALL_PROVIDERS, type HeardRange } from "../shared/call-training";
 import type { Db } from "./lead-pipeline";
 
 /** Läuft die Einarbeitung – seit wann und (v451) für welche Kampagnen (null = alle)? `covers` sagt es für ein einzelnes Gespräch. */
@@ -83,7 +83,12 @@ function queueWhere(tenantId: number, since: Date | null, campaigns: string[] | 
  */
 export async function trainingOverview(db: Db, tenantId: number, userId: number, options: { exclude?: number | null; now?: Date; /** v451: nur Gespräche dieser Kampagne („Welche Kampagne anhören?“ auf der Karte) */ campaign?: string | null } = {}) {
   const now = options.now ?? new Date();
-  const { on, since, campaigns } = await trainingConfig(db, tenantId);
+  const { on, since, campaigns: trainingCampaigns } = await trainingConfig(db, tenantId);
+  // v466: Wer bei einer Kampagne eingetragen ist („Wer hört?“), sieht nur ihre Gespräche – z. B. eine Person Wattfox, die andere Aroundhome
+  const setupRows = await db.select({ name: callQaCampaigns.name, listeners: callQaCampaigns.trainingListeners }).from(callQaCampaigns).where(eq(callQaCampaigns.tenantId, tenantId));
+  const setups = setupRows.map((row) => ({ name: row.name, listeners: readListeners(row.listeners) }));
+  const campaigns = campaignsForListener(setups, userId, trainingCampaigns);
+  const assigned = setups.some((setup) => setup.listeners.includes(userId));
   const all = queueWhere(tenantId, since, campaigns);
   // v451: Wie viele warten je Kampagne – auf der Karte wählt man „beide“ oder nur eine
   const queueCampaigns = (await db.select({ campaign: callRecords.campaign, n: sql<number>`count(*)` }).from(callRecords).where(all).groupBy(callRecords.campaign)).map((row) => ({ name: row.campaign?.trim() || "", waiting: Number(row.n ?? 0) })).filter((row) => row.name && row.waiting > 0).sort((a, b) => a.name.localeCompare(b.name, "de"));
@@ -109,7 +114,7 @@ export async function trainingOverview(db: Db, tenantId: number, userId: number,
   // v444: offene Notizen in „KI-Abweichungen“ (Verweis auf der Karte)
   const deviationsOpen = Number((await db.select({ n: sql<number>`count(*)` }).from(callAiFeedback).where(and(eq(callAiFeedback.tenantId, tenantId), eq(callAiFeedback.status, "offen"))))[0]?.n ?? 0);
   return {
-    on, since, campaigns, queueCampaigns, campaign: chosen, waiting, deviationsOpen,
+    on, since, campaigns, assigned /* v466: bei mindestens einer Kampagne eingetragen („Wer hört?“) */, queueCampaigns, campaign: chosen, waiting, deviationsOpen,
     next: next ? { callId: next.id, at: next.startedAt ?? next.createdAt } : null,
     me: { total, today, heard: mine?.heard ?? 0, decided: mine?.decided ?? 0, agreed: mine?.agreed ?? 0, compared: mine?.compared ?? 0, agreement: mine?.agreement ?? null, next: nextListenMilestone(total), previous: previousListenMilestone(total) },
     team,

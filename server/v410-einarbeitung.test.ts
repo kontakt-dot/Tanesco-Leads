@@ -74,7 +74,7 @@ describe("Version 410 – Einarbeitung", () => {
     expect(qa).toContain("training ? { aiDecision: byQuestions.decision, nextStep: byQuestions.reason.slice(0, 320) }");
     expect(qa).toContain("die Nachprüfung ändert nur den Vorschlag der KI");
     // seit v413 immer (auch ohne Einarbeitung) und für alle drei Entscheidungen – Inhaber und Admins ausgenommen (Test v413)
-    expect(qa).toContain('if (call.recordingUrl && !options.mayDecideUnheard && !(await hasHeard(db, tenantId, call.id, userId))) throw new Error("Bitte das Gespräch erst anhören – die ganze Aufnahme (100 %). Danach kannst du entscheiden.");');
+    expect(qa).toContain('if (call.recordingUrl && !options.mayDecideUnheard && !(await listenerSkips(db, tenantId, userId, call.campaign)) /* v466: Sonderrecht „darf vorspulen“ */ && !(await hasHeard(db, tenantId, call.id, userId))) throw new Error("Bitte das Gespräch erst anhören – die ganze Aufnahme (100 %). Danach kannst du entscheiden.");');
     const routers = read("./routers.ts");
     expect(routers).toContain('return context?.membership.role === "inhaber" || context?.membership.role === "admin";'); // Inhaber und Admins dürfen ohne Anhören entscheiden
     expect(routers).toContain('const LISTEN_MUTATIONS = new Set(["reportCallListening", "markCallListened"]);'); // Anhören melden: jeder interne Zugang

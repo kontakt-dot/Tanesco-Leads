@@ -45,3 +45,5 @@ export function callBarOfRange(range: CallRange): CallBar {
 
 /** Beschriftungen der Felder (für Vorlesen und Tests) – wie im Dashboard, mit „Gespräche“ statt „Dashboard“. */
 export const CALL_BAR_LABELS = { period: "Gespräche-Zeitraum", customFrom: "Gespräche-Zeitraum von", customTo: "Gespräche-Zeitraum bis", since: "Gespräche: ab Tag", before: "Gespräche: vor Tag" };
+/** v466 (Wunsch vom 09.12.: „benenne Sparte um zu Kategorie“): In den Gesprächen heißt das Feld „Kategorie“ – so wie die Lead-Kategorie am Gespräch. */
+export const CALL_BAR_CATEGORY = { caption: "Kategorie", words: { all: "Alle Kategorien", choose: "Kategorien wählen", many: "Kategorien", picked: "Gewählte Kategorien" } };

@@ -163,7 +163,7 @@ describe("Gespräche – Bestenliste der Agenten", () => {
     await click(row.querySelector(".bl-open"), 900);
     expect(root.querySelector(".gq-agents-panel")).toBeNull(); expect(root.querySelector(".cq-list-panel .gq-table")).toBeTruthy();
     expect(root.querySelector(".gq-pick-button.has-value b")?.textContent).toBe(agent.name);
-    expect(root.querySelector(".db-bar-host .db-seg-period b")?.textContent).toBe("Letzte 7 Tage"); expect(root.querySelector(".cq-campaign-row .dashboard-segments button.active")?.textContent).toBe("PV Q4"); // seit v429 die Leiste wie im Dashboard
+    expect(root.querySelector(".db-bar-host .db-seg-period b")?.textContent).toBe("Letzte 7 Tage"); expect(root.querySelector(".db-bar-host .db-seg-campaign b")?.textContent).toBe("PV Q4"); expect(root.querySelector<HTMLSelectElement>(".db-bar-host select[aria-label='Kampagne']")?.value).toBe("PV Q4"); // seit v429 die Leiste wie im Dashboard – seit v466 steht die Kampagne mit darin
     expect(root.querySelectorAll(".flux-table tbody tr.gq-call").length).toBe(agent.calls); // dieselbe Zahl wie in der Bestenliste
   });
 

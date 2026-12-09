@@ -1,4 +1,4 @@
-import CategoryMultiSelect from "@/components/CategoryMultiSelect";
+import CategoryMultiSelect, { type CategoryWords } from "@/components/CategoryMultiSelect";
 import { formatRangeDate, PERIOD_GROUPS, periodName, rangeDayCount, type DashboardPeriod, type DashboardRange } from "@/lib/dashboardPeriod";
 import { ArrowLeftRight, CalendarDays, ChevronDown, RotateCcw } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
@@ -16,12 +16,14 @@ export type CustomDays = { from: string; to: string };
 export type OpenDays = { since: string; before: string };
 type Categories = ComponentProps<typeof CategoryMultiSelect>["categories"];
 
-export function PeriodCategoryBar({ period, onPeriod, range, custom, onCustom, open, onOpen, categories, categoryIds, onCategories, changed, onReset, resetTitle = "Zeitraum und Sparten wie am Anfang", labels = DASHBOARD_BAR_LABELS, wrap = false, children }: {
+export function PeriodCategoryBar({ period, onPeriod, range, custom, onCustom, open, onOpen, categories, categoryIds, onCategories, changed, onReset, resetTitle = "Zeitraum und Sparten wie am Anfang", labels = DASHBOARD_BAR_LABELS, wrap = false, children, categoryCaption = "Sparten", categoryWords, after, hostClass }: {
   period: DashboardPeriod; onPeriod: (next: DashboardPeriod) => void; range: DashboardRange;
   custom: CustomDays; onCustom: (patch: Partial<CustomDays>) => void; open: OpenDays; onOpen: (patch: Partial<OpenDays>) => void;
   categories: Categories; categoryIds: number[]; onCategories: (next: number[]) => void;
   changed: boolean; onReset: () => void; resetTitle?: string; labels?: PeriodBarLabels;
   /** außerhalb des Dashboards: in `.fx-scope.db` legen, damit die Leiste genauso aussieht */ wrap?: boolean; children?: ReactNode;
+  /** v466 (Gespräche): „Kategorie“ statt „Sparten“ – Überschrift des Felds und die Wörter in der Auswahl */ categoryCaption?: string; categoryWords?: CategoryWords;
+  /** v466 (Gespräche): steht rechts neben der Leiste – die Suche. Nur mit `wrap`. */ after?: ReactNode; hostClass?: string;
 }) {
   const bar = <section className="db-filterbar is-compact is-hero" aria-label="Filter">
     <label className="db-seg db-seg-period" title={range.valid ? (period === "all" ? `bis ${formatRangeDate(range.until)}` : `${formatRangeDate(range.from)} – ${formatRangeDate(range.until)}`) : undefined}><span className="db-seg-badge" aria-hidden="true"><CalendarDays /></span><span className="db-seg-text" aria-hidden="true"><small>Zeitraum</small><b>{periodName(period)}</b></span><ChevronDown className="db-seg-caret" aria-hidden="true" /><select aria-label={labels.period} value={period} onChange={(event) => onPeriod(event.target.value as DashboardPeriod)}>{PERIOD_GROUPS.map((group) => <optgroup key={group.label} label={group.label}>{group.options.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</optgroup>)}</select></label>
@@ -31,9 +33,9 @@ export function PeriodCategoryBar({ period, onPeriod, range, custom, onCustom, o
     {(!range.valid || period === "custom" || period === "since" || period === "before") && <span className={`db-range ${range.valid ? "" : "is-invalid"}`} role="status">{!range.valid ? (range.problem === "order" ? "Bis liegt vor Von" : "Bitte Tag wählen") : period === "before" ? `bis ${formatRangeDate(range.until)}` : `${rangeDayCount(range.from, range.until)} ${rangeDayCount(range.from, range.until) === 1 ? "Tag" : "Tage"}`}</span>}
     <span className="db-seg-line" aria-hidden="true" />
     {/* v400: Die gewählten Sparten stehen als farbige Schilder im Feld (vorher ab drei nur „3 Sparten“) */}
-    <CategoryMultiSelect categories={categories} value={categoryIds} onChange={onCategories} className="db-pick-cats db-seg db-seg-cats" caption="Sparten" pills />
+    <CategoryMultiSelect categories={categories} value={categoryIds} onChange={onCategories} className="db-pick-cats db-seg db-seg-cats" caption={categoryCaption} words={categoryWords} pills />
     {children}
     {changed && <button type="button" className="db-reset" onClick={onReset} aria-label="Zurücksetzen" title={resetTitle}><RotateCcw aria-hidden="true" /><span>Zurücksetzen</span></button>}
   </section>;
-  return wrap ? <div className="fx-scope db db-bar-host">{bar}</div> : bar;
+  return wrap ? <div className={`fx-scope db db-bar-host${after ? " has-after" : ""}${hostClass ? ` ${hostClass}` : ""}`}>{bar}{after}</div> : bar;
 }

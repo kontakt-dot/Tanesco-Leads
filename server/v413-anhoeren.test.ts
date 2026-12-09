@@ -31,7 +31,7 @@ describe("Version 413 – erst ganz anhören, dann entscheiden", () => {
 
   it("Server: alle drei Entscheidungen gesperrt, bis die ganze Aufnahme gehört ist – ohne Bedingung „Einarbeitung“, ohne Ausnahme für „Zur Prüfung“", () => {
     const qa = read("./call-qa.ts");
-    expect(qa).toContain(`if (call.recordingUrl && !options.mayDecideUnheard && !(await hasHeard(db, tenantId, call.id, userId))) throw new Error("${DECIDE}");`);
+    expect(qa).toContain(`if (call.recordingUrl && !options.mayDecideUnheard && !(await listenerSkips(db, tenantId, userId, call.campaign)) /* v466: Sonderrecht „darf vorspulen“ */ && !(await hasHeard(db, tenantId, call.id, userId))) throw new Error("${DECIDE}");`); // v466: wer bei seiner Kampagne „darf vorspulen“ hat, entscheidet wie Inhaber und Admins
     expect(qa).not.toContain('config.trainingMode && call.recordingUrl && input.decision !== "pruefen"');
     // „ganz gehört“ rechnet aus den gespielten Stellen – wer vor v413 nur 80 % gehört hat, hört den Rest noch
     const training = read("./call-training.ts");
@@ -44,7 +44,7 @@ describe("Version 413 – erst ganz anhören, dann entscheiden", () => {
   it("Server: die Prüffragen erst nach dem Anhören – wer sie setzt, kommt vom Router mit; Inhaber und Admins bleiben frei", () => {
     const qa = read("./call-qa.ts");
     expect(qa).toContain("listener?: { userId: number; mayDecideUnheard: boolean }");
-    expect(qa).toContain(`if (listener && record.recordingUrl && !listener.mayDecideUnheard && !(await hasHeard(db, tenantId, record.id, listener.userId))) throw new Error("${ANSWER}");`);
+    expect(qa).toContain(`if (listener && record.recordingUrl && !listener.mayDecideUnheard && !(await listenerSkips(db, tenantId, listener.userId, record.campaign)) /* v466: Sonderrecht „darf vorspulen“ */ && !(await hasHeard(db, tenantId, record.id, listener.userId))) throw new Error("${ANSWER}");`);
     const routers = read("./routers.ts");
     expect(routers).toContain("return callQa.setQualificationAnswer(db, tenant.id, input.callId, input.key, input.answer, input.note ?? null, { userId: ctx.user.id, mayDecideUnheard: await decidesWithoutListening(ctx.user.id) });");
     expect(routers).toContain('return context?.membership.role === "inhaber" || context?.membership.role === "admin";');
@@ -71,8 +71,8 @@ describe("Version 413 – erst ganz anhören, dann entscheiden", () => {
 
   it("Vorschau rechnet genauso – Entscheidung, Prüffragen und „ganz gehört“", () => {
     const demo = read("../client/src/demo/" + "back" + "end.ts");
-    expect(demo).toContain(`if (row.recordingUrl && !planRun && !demoMayDecideUnheard() && !demoHeard(row.id, effectiveUser().id)) fail("${DECIDE}");`); // v441: nicht bei der geplanten Freigabe (die wurde nach dem Anhören geplant)
-    expect(demo).toContain(`if (record.recordingUrl && !demoMayDecideUnheard() && !demoHeard(record.id, effectiveUser().id)) fail("${ANSWER}");`);
+    expect(demo).toContain(`if (row.recordingUrl && !planRun && !demoMayDecideUnheard(row.campaign as string | null) && !demoHeard(row.id, effectiveUser().id)) fail("${DECIDE}");`); // v441: nicht bei der geplanten Freigabe (die wurde nach dem Anhören geplant)
+    expect(demo).toContain(`if (record.recordingUrl && !demoMayDecideUnheard(record.campaign as string | null) && !demoHeard(record.id, effectiveUser().id)) fail("${ANSWER}");`); // v466: je Kampagne – Sonderrecht „darf vorspulen“
     expect(demo).toContain("const ranges = mergeRanges(readRanges(row.ranges), duration); return { ranges, duration, heard: isHeard(ranges, duration) };");
     expect(demo).not.toContain("Math.max(percent, 80)");
   });

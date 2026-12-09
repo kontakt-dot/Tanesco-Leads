@@ -12,14 +12,18 @@ import { categoryEmoji } from "../../../shared/category-emoji";
 /** v400: so viele gewählte Sparten stehen als Schild im Feld – der Rest als „+ n“ */
 const SHOWN_PILLS = 3;
 type Category = { id: number; name: string; color?: string | null; emoji?: string | null; shortcode?: string | null };
-export const categorySummary = (categories: Category[], value: number[], allLabel = "Alle Sparten") => {
+/** v466: Die Leiste über den Gesprächen sagt „Kategorie“ statt „Sparten“ – die Wörter kommen von außen, sonst bleibt alles gleich. */
+export type CategoryWords = { /** „Alle Sparten“ */ all: string; /** Ansage des Felds: „Sparten wählen“ */ choose: string; /** „3 Sparten“ */ many: string; /** Ansage der Schilder: „Gewählte Sparten“ */ picked: string };
+export const SPARTEN_WORDS: CategoryWords = { all: "Alle Sparten", choose: "Sparten wählen", many: "Sparten", picked: "Gewählte Sparten" };
+export const KATEGORIE_WORDS: CategoryWords = { all: "Alle Kategorien", choose: "Kategorien wählen", many: "Kategorien", picked: "Gewählte Kategorien" };
+export const categorySummary = (categories: Category[], value: number[], allLabel = "Alle Sparten", many = "Sparten") => {
   const picked = categories.filter((category) => value.includes(category.id));
   if (!picked.length || picked.length === categories.length) return allLabel;
   if (picked.length <= 2) return picked.map((category) => category.name).join(", ");
-  return `${picked.length} Sparten`;
+  return `${picked.length} ${many}`;
 };
 
-export default function CategoryMultiSelect({ categories, value, onChange, allLabel = "Alle Sparten", label = "Sparten wählen", className, caption, pills = false }: { categories: Category[]; value: number[]; onChange: (next: number[]) => void; allLabel?: string; label?: string; className?: string; /** v400: Überschrift im großen Feld */ caption?: string; /** v400: gewählte Sparten als Schilder */ pills?: boolean }) {
+export default function CategoryMultiSelect({ categories, value, onChange, words, allLabel = words?.all ?? "Alle Sparten", label = words?.choose ?? "Sparten wählen", className, caption, pills = false }: { categories: Category[]; value: number[]; onChange: (next: number[]) => void; /** v466: andere Wörter („Kategorien“ statt „Sparten“) */ words?: CategoryWords; allLabel?: string; label?: string; className?: string; /** v400: Überschrift im großen Feld */ caption?: string; /** v400: gewählte Sparten als Schilder */ pills?: boolean }) {
   const [open, setOpen] = useState(false); const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -31,12 +35,12 @@ export default function CategoryMultiSelect({ categories, value, onChange, allLa
   const all = !value.length || value.length === categories.length;
   const toggle = (id: number) => { const next = value.includes(id) ? value.filter((item) => item !== id) : [...value, id]; onChange(next.length === categories.length ? [] : next); };
   const single = value.length === 1 ? categories.find((category) => category.id === value[0]) : undefined;
-  const picked = all ? [] : categories.filter((category) => value.includes(category.id)); const summary = categorySummary(categories, value, allLabel);
+  const picked = all ? [] : categories.filter((category) => value.includes(category.id)); const summary = categorySummary(categories, value, allLabel, words?.many);
   // v400: mit Schildern nennt die Ansage alle gewählten Sparten beim Namen (auch ab drei)
   const spoken = pills && picked.length ? picked.map((category) => category.name).join(", ") : summary;
   return <div className={`cms ${open ? "is-open" : ""} ${className ?? ""}`} ref={ref}>
     <button type="button" className={`cms-trigger ${all ? "" : "is-set"} ${caption ? "has-caption" : ""}`} aria-haspopup="listbox" aria-expanded={open} aria-label={`${label}: ${spoken}`} onClick={() => setOpen((current) => !current)}>
-      {caption ? <><span className="cms-badge" aria-hidden="true"><Filter /></span><span className="cms-text"><small>{caption}</small>{pills && picked.length ? <span className="cms-pills" role="list" aria-label="Gewählte Sparten">{picked.slice(0, SHOWN_PILLS).map((category) => <span key={category.id} role="listitem" className="dash-pill cat-strong" data-emoji={categoryEmoji(category) || undefined} style={catPill(categoryColor(category))} title={category.name}><span className="cms-pill-name">{category.name}</span></span>)}{picked.length > SHOWN_PILLS && <span role="listitem" className="dash-pill cms-more" title={picked.slice(SHOWN_PILLS).map((category) => category.name).join(", ")}>+ {picked.length - SHOWN_PILLS}</span>}</span> : null}<b className={`cms-sum ${pills && picked.length ? "has-pills" : ""}`}>{summary}</b></span></>
+      {caption ? <><span className="cms-badge" aria-hidden="true"><Filter /></span><span className="cms-text"><small>{caption}</small>{pills && picked.length ? <span className="cms-pills" role="list" aria-label={words?.picked ?? "Gewählte Sparten"}>{picked.slice(0, SHOWN_PILLS).map((category) => <span key={category.id} role="listitem" className="dash-pill cat-strong" data-emoji={categoryEmoji(category) || undefined} style={catPill(categoryColor(category))} title={category.name}><span className="cms-pill-name">{category.name}</span></span>)}{picked.length > SHOWN_PILLS && <span role="listitem" className="dash-pill cms-more" title={picked.slice(SHOWN_PILLS).map((category) => category.name).join(", ")}>+ {picked.length - SHOWN_PILLS}</span>}</span> : null}<b className={`cms-sum ${pills && picked.length ? "has-pills" : ""}`}>{summary}</b></span></>
         : <>{single ? <i className="cms-dot" style={{ background: categoryColor(single) }} aria-hidden="true" /> : <Filter aria-hidden="true" />}<span>{summary}</span>{!all && value.length > 2 && <b className="cms-count">{value.length}</b>}</>}
       <ChevronDown className="cms-caret" aria-hidden="true" />
     </button>

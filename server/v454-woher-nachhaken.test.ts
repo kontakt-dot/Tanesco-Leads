@@ -76,7 +76,7 @@ describe("v454: Antwort festlegen", () => {
 describe("v454: Server, Speicher, Oberfläche, Hilfe", () => {
   it("Spalte je Kampagne (Migration 0145), Bewertung und Anzeige nutzen die Einstellung", () => {
     expect(read("../drizzle/0145_woher_nachhaken_je_kampagne.sql").trim()).toBe("ALTER TABLE `callQaCampaigns` ADD `dataOriginFollowUp` boolean;");
-    expect(JSON.parse(read("../drizzle/meta/_journal.json")).entries.at(-1)).toMatchObject({ idx: 145, tag: "0145_woher_nachhaken_je_kampagne" });
+    expect(JSON.parse(read("../drizzle/meta/_journal.json")).entries.find((entry: { idx: number }) => entry.idx === 145)).toMatchObject({ idx: 145, tag: "0145_woher_nachhaken_je_kampagne" });
     expect(read("../drizzle/schema.ts")).toContain('dataOriginFollowUp: boolean("dataOriginFollowUp")');
     const server = read("./call-qa.ts");
     expect(server).toContain("const followUp = await dataOriginFollowUpFor(db, call.tenantId, call.campaign);");

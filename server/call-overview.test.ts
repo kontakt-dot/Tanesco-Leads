@@ -19,7 +19,7 @@ describe("Anzeigetafel der Gespräche", () => {
     expect(overview.timeline.map((entry) => entry.decision)).toEqual(["freigegeben", "pruefen", "zurueckgewiesen", "offen", "offen", "offen"]); // danach filtern die Zähler der Anzeigetafel
   });
   it("ohne Gespräche: alles 0, keine Quote, kein Schnitt", () => {
-    expect(summarizeCalls([])).toEqual({ total: 0, evaluated: 0, approved: 0, review: 0, rejected: 0, open: 0, noConsent: 0, failed: 0, averageScore: null, approvalRate: null, talkSeconds: 0, averageSeconds: null, timeline: [], timelineHidden: 0, byAgent: [] });
+    expect(summarizeCalls([])).toEqual({ total: 0, evaluated: 0, approved: 0, approvedByHand: 0 /* v466 */, review: 0, rejected: 0, open: 0, noConsent: 0, failed: 0, averageScore: null, approvalRate: null, talkSeconds: 0, averageSeconds: null, timeline: [], timelineHidden: 0, byAgent: [] });
   });
   it("Gespräche ohne Kriterien-Punkte ziehen die Durchschnittsnote nicht auf 0", () => {
     expect(summarizeCalls([row(1, { score: 90 }), row(2, { score: 0, unscored: true }), row(3, { score: 0 })]).averageScore).toBe(45);

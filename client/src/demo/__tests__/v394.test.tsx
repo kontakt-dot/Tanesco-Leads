@@ -41,7 +41,7 @@ describe("Version 394", () => {
     expect(root.querySelector(".gq-pick-search input")!.getAttribute("placeholder")).toBe(`Agent suchen … (${names.length})`);
     expect(table("callRecords").length).toBe(calls); // Gespräche bleiben erhalten
     // die Beschriftungen bleiben für Vorleser im Text, die Filter stehen in einer Fläche
-    expect(Array.from(root.querySelectorAll(".gq-toolbar .gq-label")).map((node) => node.textContent)).toEqual(["Suche", "Ergebnis", "Kampagne", "Agent"]); // Zeitraum und Sparten seit v429 in der Leiste darüber
+    expect(Array.from(root.querySelectorAll(".gq-toolbar .gq-label")).map((node) => node.textContent)).toEqual(["Ergebnis"]); // Zeitraum und Kategorie seit v429 in der Leiste darüber – seit v466 auch Kampagne, Agent und (rechts daneben) die Suche
   }, 60_000);
 
   it("Lead-Kategorien → Felder: Aktionen als Symbole – bearbeiten öffnet das Feld, die Tonne löscht es", async () => {

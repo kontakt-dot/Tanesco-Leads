@@ -29,6 +29,10 @@ function mount() {
 }
 
 async function settle(ms: number) { await act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); }); }
+/** v466: Die Kampagne der Gesprächsliste steht als Auswahl in der Leiste oben (vorher eine Knopfreihe unter den Smileys). */
+const campaignSelectOf = (root: ParentNode) => root.querySelector<HTMLSelectElement>(".db-bar-host select[aria-label='Kampagne']")!;
+const campaignNamesOf = (root: ParentNode) => Array.from(campaignSelectOf(root)?.options ?? []).map((option) => option.value).filter(Boolean);
+const chooseCampaignIn = async (root: ParentNode, name: string, wait = 400) => { await act(async () => { fireEvent.change(campaignSelectOf(root), { target: { value: name } }); }); await settle(wait); };
 
 describe("Seiten des Chat-Builds", () => {
   const errors: string[] = [];
@@ -202,6 +206,8 @@ describe("Gespräche – Aufnahmen per Link testen (Prototyp)", () => {
     fireEvent.change(box, { target: { value: "https://download.example.de/getSound.aspx?token=abc&a=1\nkein link\nhttps://download.example.de/getSound.aspx?token=def&a=2 | +49 170 1234567 | Termin" } });
     const button = Array.from(document.querySelectorAll<HTMLButtonElement>(".cq-links button")).find((node) => /Aufnahmen holen/.test(node.textContent ?? ""))!;
     await act(async () => { fireEvent.click(button); }); await settle(600);
+    const testRows = () => Array.from(view.container.querySelectorAll(".flux-table tbody tr.gq-call")).map((row) => row.textContent ?? "").filter((text) => text.includes("Aufnahmen-Test"));
+    for (let i = 0; i < 20 && testRows().length < 2; i += 1) await settle(200); // die Liste lädt nach dem Anlegen neu – unter Last dauert das länger
     const rows = Array.from(view.container.querySelectorAll(".flux-table tbody tr.gq-call")).map((row) => row.textContent ?? "");
     expect(rows.filter((text) => text.includes("Aufnahmen-Test")).length).toBe(2);
     // nochmal dieselben Links → nichts doppelt
@@ -214,6 +220,7 @@ describe("Gespräche – Aufnahmen per Link testen (Prototyp)", () => {
     window.history.replaceState(null, "", "/?page=Gespräche");
     const { view } = mount();
     await settle(400);
+    for (let i = 0; i < 20 && view.container.querySelectorAll(".flux-table tbody tr.gq-call").length < 2; i += 1) await settle(200); // unter Last braucht die Liste länger
     const before = getStore().tables.callRecords.length; expect(view.container.querySelectorAll(".flux-table tbody tr.gq-call").length).toBeGreaterThan(1);
     const idsBefore = getStore().tables.callRecords.map((row) => row.id);
     const box = view.container.querySelector<HTMLInputElement>(".flux-table tbody tr.gq-call input[type=checkbox]")!;
@@ -236,6 +243,7 @@ describe("Gespräche – Prozent neben dem Smiley, Datums- und Kategorie-Filter,
     window.history.replaceState(null, "", "/?page=Gespräche");
     const { view } = mount();
     await settle(400);
+    for (let i = 0; i < 20 && !view.container.querySelector(".flux-table tbody tr.gq-call"); i += 1) await settle(200); // unter Last braucht die Liste länger
     const panels = Array.from(view.container.querySelectorAll<HTMLElement>("section.operations-panel")); expect(panels[0]?.className).toContain("cq-list-panel"); // Gesprächsliste zuerst
     // seit v461 ohne Prozentzahl: „x von y erfüllt“ über alle Prüffragen
     expect(view.container.querySelectorAll(".flux-table tbody .cq-percent").length).toBe(0);
@@ -258,16 +266,16 @@ describe("Gespräche – Prozent neben dem Smiley, Datums- und Kategorie-Filter,
     expect(view.container.textContent).toContain("im gewählten Zeitraum");
     await act(async () => { fireEvent.click(bar.querySelector<HTMLButtonElement>(".db-reset")!); }); await settle(400);
     expect(view.container.querySelectorAll(".flux-table tbody tr.gq-call").length).toBe(all);
-    expect(view.container.querySelector("select[aria-label='Nach Lead-Kategorie filtern']")).toBeNull(); expect(bar.querySelector(".cms-trigger small")?.textContent).toBe("Sparten"); // statt der Auswahl „Lead-Kategorie“
+    expect(view.container.querySelector("select[aria-label='Nach Lead-Kategorie filtern']")).toBeNull(); expect(bar.querySelector(".cms-trigger small")?.textContent).toBe("Kategorie"); // statt der Auswahl „Lead-Kategorie“ – seit v466 heißt das Feld in den Gesprächen „Kategorie“ (vorher „Sparten“)
   });
 
   it("legt eigene Kriterien für eine Kampagne an und zeigt sie als „eigene“", async () => {
     window.history.replaceState(null, "", "/?page=Gespräche");
     const { view } = mount();
     await settle(400);
-    const segment = Array.from(view.container.querySelectorAll<HTMLButtonElement>(".dashboard-segments button")).find((node) => node.textContent && node.textContent !== "Alle" && !/Heute|Gestern|Tage|Gesamt/.test(node.textContent))!;
-    expect(segment).toBeTruthy();
-    await act(async () => { fireEvent.click(segment); }); await settle(400);
+    // v466: Die Kampagne wählt man in der Leiste oben (Auswahl statt Knopfreihe)
+    const firstCampaign = campaignNamesOf(view.container)[0]; expect(firstCampaign).toBeTruthy();
+    await chooseCampaignIn(view.container, firstCampaign, 400);
     expect(view.container.querySelector(".cq-criteria-box")).toBeNull(); // Einstellungen liegen im Fenster – die Liste steht im Fokus
     await act(async () => { fireEvent.click(Array.from(view.container.querySelectorAll<HTMLButtonElement>(".cq-tool")).find((node) => /Einstellen/.test(node.textContent ?? ""))!); }); await settle(400);
     const dialog = () => Array.from(document.querySelectorAll<HTMLElement>(".cq-dialog")).pop()!;
@@ -289,9 +297,8 @@ describe("Gespräche – Prozent neben dem Smiley, Datums- und Kategorie-Filter,
     window.history.replaceState(null, "", "/?page=Gespräche");
     const { view } = mount();
     await settle(400);
-    const segment = Array.from(view.container.querySelectorAll<HTMLButtonElement>(".cq-campaign-row .dashboard-segments button")).find((node) => node.textContent && node.textContent !== "Alle")!;
-    const oldName = segment.textContent!;
-    await act(async () => { fireEvent.click(segment); }); await settle(300);
+    const oldName = campaignNamesOf(view.container)[0]; expect(oldName).toBeTruthy(); // v466: Auswahl in der Leiste oben
+    await chooseCampaignIn(view.container, oldName, 300);
     await act(async () => { fireEvent.click(Array.from(view.container.querySelectorAll<HTMLButtonElement>(".cq-tool")).find((node) => /Einstellen/.test(node.textContent ?? ""))!); }); await settle(400);
     const dialog = () => Array.from(document.querySelectorAll<HTMLElement>(".cq-dialog")).pop()!; // das zuletzt geöffnete Fenster (frühere Tests lassen ihres im Dokument stehen)
     // Name: direkt als Feld, „Name speichern“ erst nach einer Änderung aktiv
@@ -300,7 +307,7 @@ describe("Gespräche – Prozent neben dem Smiley, Datums- und Kategorie-Filter,
     fireEvent.change(nameInput, { target: { value: "Solar Frühjahr" } }); await settle(100); expect(nameSave().disabled).toBe(false);
     await act(async () => { fireEvent.click(nameSave()); }); await settle(600);
     expect(dialog().querySelector<HTMLInputElement>(".cq-name-input")?.value).toBe("Solar Frühjahr");
-    const chipNames = () => Array.from(view.container.querySelectorAll<HTMLButtonElement>(".cq-campaign-row .dashboard-segments button")).map((node) => node.textContent);
+    const chipNames = () => campaignNamesOf(view.container);
     for (let i = 0; i < 15 && !chipNames().includes("Solar Frühjahr"); i += 1) await settle(200); // die Liste lädt nach dem Umbenennen neu
     expect(chipNames()).toContain("Solar Frühjahr"); expect(chipNames()).not.toContain(oldName);
     // Prüffragen: Felder direkt änderbar – Text, Regel, „gilt für“ und Hinweis bleiben nach dem Speichern erhalten
@@ -438,9 +445,9 @@ describe("Gespräche – Einstellen-Fenster verliert keine ungespeicherten Ände
     window.history.replaceState(null, "", "/?page=Gespräche");
     const { view } = mount();
     await settle(400);
-    const chips = () => Array.from(view.container.querySelectorAll<HTMLButtonElement>(".cq-campaign-row .dashboard-segments button")).filter((node) => node.textContent && node.textContent !== "Alle");
-    const first = chips()[0].textContent!; const second = chips()[1].textContent!;
-    await act(async () => { fireEvent.click(chips()[0]); }); await settle(300);
+    const chips = () => campaignNamesOf(view.container); // v466: Auswahl in der Leiste oben
+    const first = chips()[0]; const second = chips()[1];
+    await chooseCampaignIn(view.container, first, 300);
     const openSettings = async () => { await act(async () => { fireEvent.click(Array.from(view.container.querySelectorAll<HTMLButtonElement>(".cq-tool")).find((node) => /Einstellen/.test(node.textContent ?? ""))!); }); await settle(400); };
     const dialog = () => Array.from(document.querySelectorAll<HTMLElement>(".cq-dialog")).pop();
     const confirmBox = () => document.querySelector<HTMLElement>(".app-confirm");
@@ -467,7 +474,7 @@ describe("Gespräche – Einstellen-Fenster verliert keine ungespeicherten Ände
     fireEvent.change(dialog()!.querySelector<HTMLInputElement>(".cq-name-input")!, { target: { value: "Neuer Name" } }); await settle(100);
     await act(async () => { fireEvent.click(dialog()!.querySelector<HTMLButtonElement>(".cq-name-save")!); }); await settle(300);
     expect(document.body.textContent).toContain("Speichere zuerst deine Änderungen"); expect(criterion().value).toBe("Mein eigenes Kriterium");
-    expect(chips().map((node) => node.textContent)).toContain(first);
+    expect(chips()).toContain(first);
     // Schließen bestätigen: Fenster zu, nichts gespeichert
     await act(async () => { fireEvent.click(closeButton()); }); await settle(300);
     await act(async () => { fireEvent.click(confirmBox()!.querySelector<HTMLButtonElement>(".app-confirm-ok")!); }); await settle(400);
@@ -532,7 +539,7 @@ describe("Gespräche – Liste: Zähler als Filter, Zeilen als ruhiges Protokoll
     expect(root.querySelector(".gq-stage")).toBeNull(); expect(root.querySelector(".gq-wave-toggle")).toBeNull(); expect(root.querySelector(".gq-wave")).toBeNull(); expect(root.querySelector(".gq-slot")).toBeNull();
     expect(Array.from(root.querySelectorAll(".gq-toolbar button")).some((node) => /Verlauf/.test(node.textContent ?? ""))).toBe(false);
     expect(root.querySelector(".gq-sum")?.textContent).toMatch(new RegExp(`^${total} Gespräche, .+ am Telefon$`));
-    expect(Array.from(root.querySelectorAll(".gq-toolbar .gq-label")).map((node) => node.textContent)).toEqual(["Suche", "Ergebnis", "Kampagne", "Agent"]); // Zeitraum und Sparten seit v429 in der Leiste darüber
+    expect(Array.from(root.querySelectorAll(".gq-toolbar .gq-label")).map((node) => node.textContent)).toEqual(["Ergebnis"]); // Zeitraum und Kategorie seit v429 in der Leiste darüber – seit v466 auch Kampagne, Agent und (rechts daneben) die Suche
     const counts = ["Freigegeben", "Zur Prüfung", "Zurückgewiesen", "Offen"].map((label) => Number(tally(root, label).querySelector("strong")?.textContent));
     expect(counts.reduce((sum, value) => sum + value, 0)).toBe(total); expect(counts[1]).toBeGreaterThan(0);
     expect(root.querySelectorAll(".gq-day").length).toBeGreaterThan(1); // die Liste ist nach Tagen gebündelt
