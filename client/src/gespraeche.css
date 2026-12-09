@@ -1576,6 +1576,14 @@ html.dark .gq-ld-save{background:#8b7cf6;color:#fff;border:0}
 .gq-ld-save:disabled{opacity:.45;cursor:default}
 .gq-ld-note{display:inline-flex;align-items:center;gap:6px;margin:0;font-size:13px;font-weight:600;color:var(--gp-orange,#c2610c)}
 .gq-ld-note svg{width:15px;height:15px}
+/* v470: Meldung „Es fehlt: …“ und die markierten leeren Felder (wichtige Angaben außer der Anrede) */
+.gq-ld-missing{display:flex;align-items:flex-start;gap:10px;margin:8px 0 2px;padding:11px 14px;border:1px solid var(--gp-orange,#c2610c);border-left-width:4px;border-radius:12px;font-size:14px;line-height:1.45;color:var(--gl-ink,inherit)}
+.gq-ld-missing svg{flex:none;width:18px;height:18px;margin-top:1px;color:var(--gp-orange,#c2610c)}
+.gq-ld-missing b{font-weight:750}
+.gq-ld-field>span em.gq-ld-lack{color:var(--gp-orange,#c2610c)}
+/* v470: fehlende Angabe – gestrichelter Rand in der Warnfarbe; die Regel fürs dunkle Design steht dabei, weil dort die Feldfarbe sonst gewinnt */
+.gq-ld-field .is-missing,html.dark .gq-ld-field input.is-missing,html.dark .gq-ld-field select.is-missing{border:1.5px dashed var(--gp-orange,#c2610c)}
+.gq-ld-field .is-missing.is-changed,html.dark .gq-ld-field input.is-missing.is-changed,html.dark .gq-ld-field select.is-missing.is-changed{border-style:solid}
 html.dark .gq-ld-field input,html.dark .gq-ld-field select{background:rgba(255,255,255,.04);border-color:rgba(255,255,255,.14)}
 @media (max-width:900px){.gq-ld-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:520px){.gq-ld-grid{grid-template-columns:1fr}.gq-ld-field.is-wide{grid-column:auto}}

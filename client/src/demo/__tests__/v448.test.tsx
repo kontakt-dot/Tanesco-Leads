@@ -54,8 +54,8 @@ describe("Version 448 – Aufnahme und Entscheidung zusammen", () => {
     expect(clean(advice.textContent)).toContain("Einarbeitung:"); expect(clean(advice.textContent)).toContain("Vorschlag der KI: Freigeben");
     expect(follows(advice, row)).toBe(true); expect(follows(row, note)).toBe(true);
     expect(Array.from(row.querySelectorAll(".gq-choices .gq-choice")).map((node) => clean(node.textContent))).toEqual(["Freigeben", "Freigeben & verkaufen", "Zur Prüfung", "Zurückweisen"]);
-    // seit v449 kein Abschnitt „Lead zu diesem Gespräch“ mehr – nach dem Feld oben kommen gleich Prüffragen und Kriterien; die Erklärung steht am Knopf
-    expect(root.querySelector(".gq-lead-panel")).toBeNull(); expect(stage.nextElementSibling?.classList.contains("gq-detail-grid")).toBe(true);
+    // seit v449 kein Abschnitt „Lead zu diesem Gespräch“ mehr – nach dem Feld oben kommen „Lead-Daten prüfen“ (seit v470, wenn das Gespräch einen Lead hat) und dann Prüffragen und Kriterien; die Erklärung steht am Knopf
+    expect(root.querySelector(".gq-lead-panel")).toBeNull(); const next = stage.nextElementSibling!; const grid = next.classList.contains("gq-leaddata") ? next.nextElementSibling : next; expect(grid?.classList.contains("gq-detail-grid")).toBe(true);
     expect(choice(root, "Freigeben").getAttribute("title")).toContain("Leads werden gerade nur empfangen");
     // anders als die KI: der Kasten für die Notiz öffnet sich gleich dort – bei der Aufnahme
     await click(choice(root, "Zurückweisen"), 500);

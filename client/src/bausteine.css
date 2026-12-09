@@ -4535,7 +4535,7 @@ html:not(.dark) .lo-tile.is-active:hover{background:var(--lt-hover)}
 
 /* ───────── Version 396: Auswahlfelder mit Luft zum Pfeil (Wunsch 28.11.: „Pfeil klebt rechts am Rand“) ───────── */
 .live-leads-workspace .lt-panel .lt-control,.af .af-control{-webkit-appearance:none;appearance:none;padding-right:40px!important;background-image:var(--lt-caret)!important;background-repeat:no-repeat!important;background-position:right 14px center!important;background-size:12px 12px!important}
-.live-leads-workspace .lt-panel .lt-buyer-pick,.live-leads-workspace .lt-panel .lt-supplier-pick{max-width:220px;text-overflow:ellipsis}
+.live-leads-workspace .lt-panel .lt-buyer-pick,.live-leads-workspace .lt-panel .lt-supplier-pick,.live-leads-workspace .lt-panel .lt-campaign-pick{max-width:220px;text-overflow:ellipsis}
 
 /* ───────── Version 396: Sparten wählen – eine, mehrere oder alle (Dashboard, Lead-Karte, Leads) ───────── */
 .cms{position:relative;display:inline-block}

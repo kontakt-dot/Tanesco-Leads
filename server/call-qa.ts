@@ -17,6 +17,7 @@ import path from "node:path";
 import { nanoid } from "nanoid";
 import { callQaConfigs, callRecords, leadCategories, leadStatusEvents, leads, memberships, optIns, rawBatches, rawContacts, users, type CallQaConfig, type CallRecord } from "../drizzle/schema";
 import { campaignKey, campaignName, dialerCampaignOf, dialerNamesOf, pickRulesSource, resolveDialerCampaign, rulesSourceFor } from "../shared/dialer-campaign";
+import { campaignByLead, campaignChoices } from "../shared/lead-campaign-filter";
 import { batchCategoryIds, convertRawContact, normalizeRawPhone } from "./raw-data";
 import { CONTACT_MAPPING, callCategorySource, dialerInfo, extractDialerContact, matchDialerCategory, mergeDialerData, type DialerContact } from "../shared/dialer-contact";
 import { invokeLLM } from "./_core/llm";
@@ -1972,6 +1973,20 @@ export async function listenerSkips(db: Db, tenantId: number, userId: number | n
  * null = alle (Einarbeitung aus, oder sie ist bei keiner Kampagne der Einarbeitung eingetragen). Ob die Regel für ihre Rolle gilt, prüft der Aufrufer
  * (campaignScopeApplies: Inhaber und Admins sehen immer alles).
  */
+/**
+ * v470 (Wunsch vom 09.12.: „Bau hier einen Filter ein mit Kampagne von den Gesprächen“): je Lead die Kampagne seines Gesprächs – für den Filter
+ * „Kampagne“ der Seite „Leads“ (shared/lead-campaign-filter.ts: das neueste freigegebene Gespräch, sonst das neueste mit Kampagne – wie bei der Auslieferung).
+ */
+export async function leadCampaigns(db: Db, tenantId: number): Promise<Map<number, string>> {
+  const calls = await db.select({ id: callRecords.id, leadId: callRecords.leadId, campaign: callRecords.campaign, decision: callRecords.decision }).from(callRecords).where(and(eq(callRecords.tenantId, tenantId), isNotNull(callRecords.leadId), isNotNull(callRecords.campaign)));
+  return campaignByLead(calls);
+}
+/** v470: Kampagnen für die Auswahl der Seite „Leads“ – die eingerichteten und die, die nur an Gesprächen mit Lead stehen (Leads zum Verkauf – Kontakte der Vertriebspipeline zählen nicht); `visible` wie unter „Gespräche“ (v468). */
+export async function leadCampaignChoices(db: Db, tenantId: number, visible: readonly string[] | null): Promise<string[]> {
+  const configured = await db.select({ name: callQaCampaigns.name }).from(callQaCampaigns).where(eq(callQaCampaigns.tenantId, tenantId));
+  const fromCalls = await db.selectDistinct({ campaign: callRecords.campaign }).from(callRecords).innerJoin(leads, eq(leads.id, callRecords.leadId)).where(and(eq(callRecords.tenantId, tenantId), eq(leads.kind, "verkauf"), isNotNull(callRecords.campaign)));
+  return campaignChoices(configured.map((row) => row.name), fromCalls.map((row) => row.campaign), visible);
+}
 export async function visibleCampaignsFor(db: Db, tenantId: number, userId: number): Promise<string[] | null> {
   const config = (await db.select({ trainingMode: callQaConfigs.trainingMode, trainingCampaigns: callQaConfigs.trainingCampaigns }).from(callQaConfigs).where(eq(callQaConfigs.tenantId, tenantId)).limit(1))[0];
   if (!config?.trainingMode) return null;

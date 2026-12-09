@@ -10587,4 +10587,48 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     // die Auswahl kennt die Quelle ohne Profil
     const choices = (await owner.leadops.dashboardSuppliers()).suppliers; expect(choices.find((row) => row.key === `name:${door.toLowerCase()}`)).toMatchObject({ kind: "quelle", name: door }); expect(choices.find((row) => row.key === `id:${profile.id}`)).toMatchObject({ kind: "profil" });
   }, 90000);
+  it("v470. Leads: Filter „Kampagne“ (Wunsch vom 09.12.: „Bau hier einen Filter ein mit Kampagne von den Gesprächen“) – es zählt die Kampagne des Gesprächs, aus dem der Lead kommt; intern bleibt intern", async () => {
+    const tenantId = S.tenantId as number; const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase();
+    const NORD = `V470 Nord ${stamp}`; const SUED = `V470 Süd ${stamp}`; const LOOSE = `V470 Ohne Lead ${stamp}`;
+    await owner.leadops.createCategory({ shortcode: `KK${tag}`, name: `V470 Kampagne ${stamp}`, defaultLeadPrice: "40.00" }); const cat = (await owner.leadops.listCategories()).find((row) => row.shortcode === `KK${tag}`)!;
+    const lead = async (index: number) => { const publicId = `V470K${index}${tag}`.slice(0, 12); const inserted = await db.insert(leads).values({ tenantId, publicId, categoryId: cat.id, kind: "verkauf", firstName: "Lea", lastName: `Kampagne${index}`, email: `v470k-${index}-${stamp}@example.de`, phone: `+49 30 47010${index}`, postcode: "10115", city: "Berlin", country: "DE", status: "genehmigt", cost: "0.00", supplierId: null, metadata: {} } as never); return { id: Number(inserted[0].insertId), publicId }; };
+    let talks = 0; const talk = async (leadId: number | null, campaign: string | null, decision: string) => { talks += 1; await db.insert(callRecords).values({ tenantId, provider: "ondialer", externalCallId: `v470-${stamp}-${talks}`, leadId, phone: "+49 30 4701000", agentName: "Alex Beispiel", campaign, startedAt: new Date(Date.now() - 600_000 + talks * 1000), durationSeconds: 120, status: "bewertet", score: 80, verdict: "verkaufbar", decision } as never); };
+    const l1 = await lead(1); await talk(l1.id, NORD, "freigegeben"); // aus „Nord“
+    const l2 = await lead(2); await talk(l2.id, NORD, "freigegeben"); await talk(l2.id, SUED, "pruefen"); // das freigegebene Gespräch zählt – nicht das neuere
+    const l3 = await lead(3); await talk(l3.id, SUED, "pruefen"); // keins freigegeben: das neueste mit Kampagne
+    const l4 = await lead(4); // kein Gespräch
+    const l5 = await lead(5); await talk(l5.id, null, "freigegeben"); // Gespräch ohne Kampagne
+    await talk(null, LOOSE, "freigegeben"); // Kampagne nur an einem Gespräch ohne Lead
+    const PIPE = `V470 Vertrieb ${stamp}`; const contact = Number((await db.insert(leads).values({ tenantId, publicId: `V470P${tag}`.slice(0, 12), categoryId: cat.id, kind: "vertrieb", firstName: "Vera", lastName: "Vertrieb", email: `v470p-${stamp}@example.de`, phone: "+49 30 4701099", postcode: "10115", city: "Berlin", country: "DE", status: "neu", cost: "0.00", supplierId: null, metadata: {} } as never))[0].insertId);
+    await talk(contact, PIPE, "freigegeben"); // Kampagne nur an einem Kontakt der Vertriebspipeline – die Seite „Leads“ zeigt ihn nicht
+    const list = async (extra: Record<string, unknown>) => owner.leadops.listLeadsPaged({ categoryId: cat.id, page: 1, pageSize: 50, ...extra } as never); const ids = (result: { rows: Array<{ publicId: string }> }) => result.rows.map((row) => row.publicId).sort(); const all = (...rows: Array<{ publicId: string }>) => rows.map((row) => row.publicId).sort();
+    expect(ids(await list({}))).toEqual(all(l1, l2, l3, l4, l5));
+    const nord = await list({ campaign: NORD }); expect(ids(nord)).toEqual(all(l1, l2)); expect(nord.total).toBe(2); expect(nord.counts.alle).toBe(2); expect(nord.counts.genehmigt).toBe(2); // die Zahlen der Reiter gelten für die Kampagne
+    expect(ids(await list({ campaign: `  ${SUED.toUpperCase()} ` }))).toEqual(all(l3)); // Schreibweise egal
+    const none = await list({ campaign: "" }); expect(ids(none)).toEqual(all(l4, l5)); expect(none.counts.alle).toBe(2); // „Ohne Kampagne“
+    expect(ids(await list({ campaign: `V470 gibt es nicht ${stamp}` }))).toEqual([]);
+    expect(ids(await list({ campaign: NORD, query: "Kampagne2" }))).toEqual(all(l2)); expect(ids(await list({ campaign: NORD, status: "genehmigt" }))).toEqual(all(l1, l2)); expect(ids(await list({ campaign: NORD, status: "neu" }))).toEqual([]);
+    // wird das neuere Gespräch auch freigegeben, gehört der Lead zur neueren Kampagne – dieselbe Regel wie bei „Leads aus dieser Kampagne gehen an“
+    await db.update(callRecords).set({ decision: "freigegeben" }).where(and(eq(callRecords.tenantId, tenantId), eq(callRecords.leadId, l2.id), eq(callRecords.campaign, SUED)));
+    expect(ids(await list({ campaign: NORD }))).toEqual(all(l1)); expect(ids(await list({ campaign: SUED }))).toEqual(all(l2, l3));
+    const { leadCampaignRulesFor } = await import("./lead-pipeline"); const { leadCampaigns } = await import("./call-qa"); const byLead = await leadCampaigns(db, tenantId);
+    expect([l1, l2, l3, l4, l5].map((item) => byLead.get(item.id) ?? null)).toEqual([NORD, SUED, SUED, null, null]);
+    for (const [leadId, rules] of Array.from(await leadCampaignRulesFor(db, tenantId, [l1.id, l2.id, l3.id]))) expect(rules.campaign).toBe(byLead.get(leadId)); // wo die Auslieferung eine Kampagne kennt, ist es dieselbe
+    // die Auswahl: eingerichtete Kampagnen und die an Gesprächen mit Lead – nach Namen, jede einmal; eine Kampagne ohne Lead steht nicht da
+    const choices = (await owner.leadops.leadCampaignChoices()).campaigns; expect(choices).toEqual(expect.arrayContaining([NORD, SUED])); expect(choices).not.toContain(LOOSE); expect(choices).not.toContain(PIPE); expect(ids(await list({ campaign: PIPE }))).toEqual([]);
+    expect(choices).toEqual([...choices].sort((a, b) => a.localeCompare(b, "de"))); expect(new Set(choices.map((name) => name.toLowerCase())).size).toBe(choices.length);
+    for (const row of await owner.leadops.listCallQaCampaigns()) if (row.custom) expect(choices).toContain(row.name); // jede eingerichtete Kampagne ist wählbar
+    // alle Kampagnen und „Ohne Kampagne“ zusammen sind genau alle Leads
+    const total = async (extra: Record<string, unknown>) => (await owner.leadops.listLeadsPaged({ page: 1, pageSize: 1, ...extra } as never)).total;
+    let sum = await total({ campaign: "" }); for (const name of choices) sum += await total({ campaign: name }); expect(sum).toBe(await total({}));
+    // Käufer-Zugang: keine Auswahl (die Abfrage ist intern); Qualitätskontrolle mit freigeschalteten Leads: keine Auswahl – und die Liste übergeht die Eingabe
+    const buyerMember = await owner.leadops.createMember({ firstName: "Kira", lastName: "Kauf", company: `V470 Käufer ${stamp}`, email: `v470-kauf-${stamp}@kunde.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
+    const buyerCaller = appRouter.createCaller({ user: { id: (await owner.leadops.getMemberDetail({ membershipId: buyerMember.membershipId })).user.id } } as never);
+    await expect(buyerCaller.leadops.leadCampaignChoices()).rejects.toThrow("vorbehalten");
+    const qualityMember = await owner.leadops.createMember({ firstName: "Quinn", lastName: "Beispiel", email: `v470-qk-${stamp}@team.example`, password: "Pruefen-2026!x", kind: "qualitaet", status: "aktiv" });
+    await owner.leadops.setMemberQualityLeads({ membershipId: qualityMember.membershipId, on: true });
+    const quality = appRouter.createCaller({ user: { id: (await owner.leadops.getMemberDetail({ membershipId: qualityMember.membershipId })).user.id } } as never);
+    await expect(quality.leadops.leadCampaignChoices()).rejects.toThrow();
+    expect(ids(await quality.leadops.listLeadsPaged({ categoryId: cat.id, page: 1, pageSize: 50, campaign: NORD } as never))).toEqual(all(l1, l2, l3, l4, l5));
+  }, 90000);
 });

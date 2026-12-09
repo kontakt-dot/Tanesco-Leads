@@ -53,6 +53,23 @@ export function checkLeadData(values: Record<string, string>): string | null {
   return null;
 }
 
+/**
+ * v470 (Wunsch vom 09.12.: „Bau direkt eine Meldung mit ein, wenn z. B. die E-Mail-Adresse oder eine wichtige Info fehlt – außer Anrede“):
+ * Wichtige Angaben, die fehlen – alle festen Angaben außer der Anrede (Vorname, Nachname, E-Mail, Telefon, Straße und Hausnummer, PLZ, Ort),
+ * dazu die Pflichtfelder der Lead-Kategorie. `values`: was gerade in der Maske steht (auch noch nicht Gespeichertes) – so verschwindet die
+ * Meldung, sobald die Angabe eingetragen ist. Nur Leerzeichen zählt als leer.
+ */
+export const isImportantLeadField = (field: Pick<LeadDataField, "key" | "kind" | "required">): boolean => field.kind === "core" ? field.key !== "salutation" : Boolean(field.required);
+export function missingLeadData(fields: readonly LeadDataField[], values?: Record<string, string> | null): LeadDataField[] {
+  return fields.filter((field) => isImportantLeadField(field) && !((values && field.key in values ? values[field.key] : field.value) ?? "").trim());
+}
+/** Die Meldung in einem Satz: „Es fehlt: E-Mail.“ bzw. „Es fehlen: E-Mail, PLZ und Ort.“ – null, wenn nichts fehlt. */
+export function missingLeadDataText(missing: ReadonlyArray<Pick<LeadDataField, "label">>): string | null {
+  if (!missing.length) return null;
+  const names = missing.map((field) => field.label);
+  return missing.length === 1 ? `Es fehlt: ${names[0]}.` : `Es fehlen: ${names.slice(0, -1).join(", ")} und ${names[names.length - 1]}.`;
+}
+
 /** Was sich geändert hat – mit den Namen der Felder (für Lead-Log und Meldung). */
 export function changedFields(fields: LeadDataField[], values: Record<string, string>): LeadDataField[] {
   return fields.filter((field) => field.key in values && (values[field.key] ?? "").trim() !== field.value.trim());

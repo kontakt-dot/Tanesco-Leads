@@ -92,6 +92,7 @@ const demoPeriodByCategory = (orderId: number, period: unknown, split: unknown, 
 import { computeGeoFlows } from "../../../shared/plz-regions";
 import { onlyLeads, supplierChoices, supplierMatcher } from "../../../shared/supplier-scope";
 import { buyerIdentity, deliveriesToBuyer, leadOfBuyer, leadOfSupplier, supplierPick, type BuyerDelivery } from "../../../shared/lead-list-filter";
+import { campaignByLead, campaignChoices, leadInCampaign, mayFilterCampaign } from "../../../shared/lead-campaign-filter";
 import { distinctCampaignNames, sentCardMove, sentIsEntry, sentStage, withSentStage, isColdLike, isCustomSource, isPipelineSource, listCampaignId, matchStage, newCustomSourceKey, pipelineLabel, platformForSource, stagesOf, buildStageSets, contactedStage, entryStage, funnel, interestStage, isStage, lostStage, normalizeStages, PIPELINE_SOURCE_LABEL, pipelineSourceOf, stageLabel, stageNameKey, stagesForLead, summarizeCampaigns, unionStages, wonStage, workingStage, type PipelineSource, type StageDef } from "../../../shared/sales-pipeline";
 import { autoDraftFor, approachOf, dropAdPlatforms, kiAnsatzOf, LEGACY_APPROACH, shortParagraphs } from "../../../shared/email-campaigns";
 import { abVariantFor, advanceRecipient, audienceLists, canEnrollAgain, blocksAsGift, blocksWithoutPayFit, giftFollowUp, withTestOffer, promisedTestLeads, TEST_LEADS, testLeadsFor, testOfferFor, nodeWithTestOffer, nodeMapper, testLeadsOfSent, kiModusOf, modernizeTree, resolveWaiting, DEFAULT_SEND_WINDOW, SEND_WINDOW_PRESET, listAudience, detectOptOut, resolveSendWindow, followUpTree, hasAbTest, recipientValues, renderNode, starterTree, SUPPRESSION_LABELS, summarizeCampaign, validateTree, type EmailTree, type EmailNode, type SendWindow, type SuppressionReason, REPLY_STOP_NOTE, stopsOnReply, eventLabel, recipientPath, waitingText, canEnroll, maxRunsOf, blocksToPlainText, dayStartIn, DEFAULT_CAMPAIGN_DAILY_LIMIT, cleanDraftText, PORTAL_RE, sentSourceOf, type SentSource, draftToBlocks, fillPlaceholdersSafe, firstSendNode, approachLabel, thirdPartyTemplate, fixTreeQuestions } from "../../../shared/email-campaigns";
@@ -1584,6 +1585,8 @@ function callRowOf(row: Row) { const lead = row.leadId ? T().leads.find((item) =
 const demoCampaignKey = (name: unknown) => String(name ?? "").normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
 const demoSetupOfRow = (row: Row): TrainingSetup => ({ listeners: readListeners(row.trainingListeners), skippers: readSkippers(row.trainingListeners) });
 /** v468 wie am Server: Kampagnen, die der angemeldete Zugang unter „Gespräche“ sieht – null = alle (Inhaber, Admins, nirgends eingetragen, Einarbeitung aus). */
+/** v470 wie am Server (leadCampaigns): je Lead die Kampagne seines Gesprächs. */
+const demoLeadCampaigns = () => campaignByLead((T().callRecords as Row[]).map((row) => ({ id: Number(row.id), leadId: (row.leadId as number | null) ?? null, campaign: (row.campaign as string | null) ?? null, decision: (row.decision as string | null) ?? null })));
 function demoVisibleCampaigns(): string[] | null {
   const membership = (T().memberships as Row[]).find((row) => row.userId === effectiveUser().id && row.tenantId === tenant().id) as { role?: string | null; partnerType?: string | null } | undefined;
   if (!campaignScopeApplies(membership)) return null;
@@ -2643,7 +2646,13 @@ const procedures: Record<string, Handler> = {
       ofBuyer = matching.filter((lead) => leadOfBuyer({ id: lead.id as number, assignedUserId: (lead.assignedUserId as number | null | undefined) ?? null }, identity, buyerDelivery!));
       buyerDelivery.forEach((delivery, leadId) => latest.set(leadId, delivery));
     }
-    const inFilters = ofBuyer.filter((lead) => { if (input.state && ((lead.country && lead.country !== "DE") || !postcodeInState(lead.postcode, input.state, (plz) => geo?.entries.get(plz)?.state))) return false; if (prefixes && !postcodeHasPrefix(lead.postcode, prefixes)) return false; const delivery = latest.get(lead.id); if (deliveredFrom && (!delivery || delivery.occurredAt < deliveredFrom)) return false; if (deliveredTo && (!delivery || delivery.occurredAt > deliveredTo)) return false; if (input.deliveryResult && delivery?.result !== input.deliveryResult) return false; return true; });
+    // v470 wie am Server: Filter „Kampagne“ – die Kampagne des Gesprächs, aus dem der Lead kommt; nicht für die Qualitätskontrolle; wer nur bestimmte Kampagnen sieht, findet mit einer anderen nichts
+    let ofCampaign = ofBuyer;
+    if (typeof input.campaign === "string" && !demoQuality()) {
+      const wanted = input.campaign.trim(); const campaigns = mayFilterCampaign(demoVisibleCampaigns(), wanted) ? demoLeadCampaigns() : null;
+      ofCampaign = campaigns ? ofBuyer.filter((lead) => leadInCampaign(campaigns.get(lead.id as number), wanted)) : [];
+    }
+    const inFilters = ofCampaign.filter((lead) => { if (input.state && ((lead.country && lead.country !== "DE") || !postcodeInState(lead.postcode, input.state, (plz) => geo?.entries.get(plz)?.state))) return false; if (prefixes && !postcodeHasPrefix(lead.postcode, prefixes)) return false; const delivery = latest.get(lead.id); if (deliveredFrom && (!delivery || delivery.occurredAt < deliveredFrom)) return false; if (deliveredTo && (!delivery || delivery.occurredAt > deliveredTo)) return false; if (input.deliveryResult && delivery?.result !== input.deliveryResult) return false; return true; });
     const counts = emptyLeadCounts(); counts.alle = inFilters.length; for (const lead of inFilters) { if (lead.status in counts) counts[lead.status as LeadStatusKey] += 1; if (duplicateIds.has(lead.id)) counts.dubletten += 1; }
     const filtered = inFilters.filter((lead) => (input.duplicatesOnly ? duplicateIds.has(lead.id) : true) && (!input.status || lead.status === input.status));
     const pageSize = input.pageSize === -1 ? Math.max(1, filtered.length) : input.pageSize ?? 25; const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize)); const page = Math.min(input.page ?? 1, pageCount);
@@ -2657,6 +2666,8 @@ const procedures: Record<string, Handler> = {
     const withoutMoney = demoQuality(); // v411: Qualitätskontrolle sieht keine Preise
     return { rows: pageRows.map((lead) => { const delivery = latest.get(lead.id); const row = { ...lead, buyerName: buyerDelivery?.has(lead.id as number) ? delivery?.buyerName ?? null : lead.assignedUserId ? buyerNameById.get(lead.assignedUserId) ?? delivery?.buyerName ?? null : delivery?.buyerName ?? null, deliveredAt: delivery?.occurredAt ?? null, deliveryResult: delivery?.result ?? null, platform: platformPrice.get(lead.id as number) ?? null }; return withoutMoney ? leadRowWithoutMoney(row) : row; }), total: filtered.length, page, pageCount, counts, duplicateIds: Array.from(duplicateIds) };
   },
+  // v470 wie am Server: Kampagnen für den Filter „Kampagne“ der Seite „Leads“ (die eingerichteten und die an Gesprächen mit Lead)
+  "leadops.leadCampaignChoices": () => { if (demoQuality() || demoAgent()) return { campaigns: [] }; const sales = new Set(salesLeads().map((lead) => lead.id as number)); /* nur Leads zum Verkauf – Kontakte der Vertriebspipeline zählen nicht */ return { campaigns: campaignChoices((T().callQaCampaigns as Row[]).map((row) => String(row.name ?? "")), (T().callRecords as Row[]).filter((row) => sales.has(row.leadId as number)).map((row) => (row.campaign as string | null) ?? null), demoVisibleCampaigns()) }; },
   "leadops.importLead": (input) => {
     if (!input.firstName && !input.lastName) fail("Vorname oder Nachname ist erforderlich.");
     const publicId = randomId(8);

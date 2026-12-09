@@ -740,6 +740,9 @@ function CallDetail({ callId, onBack, onOpenCall }: { callId: number; onBack: ()
       </div>
     </section>
     {agentView ? <>{data.reviewNote ? <section className="surface-panel operations-panel gq-panel gq-decide" aria-label="Notiz zur Entscheidung"><div className="gq-panel-head"><div><h2>Notiz zur Entscheidung</h2><p>Das hat die Qualitätskontrolle zu diesem Gespräch notiert.</p></div></div><p className="gq-decide-note">{data.reviewNote}</p></section> : null}{data.status === "bewertet" ? <AgentObjection callId={callId} decision={data.decision} items={aiNotes} onChanged={refresh} /> : null /* v444 */}</> : null}
+    {/* v470 (Wunsch vom 09.12.: „Bau ‚Lead-Daten prüfen‘ unterhalb von ‚Aufnahme anhören‘ und oberhalb der Prüffragen ein“): Der Kasten steht jetzt gleich
+        unter dem Kasten mit Aufnahme und Entscheidung – von v464 bis v469 stand er unter Prüffragen und Kriterien. Fehlt eine wichtige Angabe, meldet er es. */}
+    {!agentView && <CallLeadDataPanel callId={callId} onSaved={refresh} />}
     <div className="gq-detail-grid">
       <section className="surface-panel operations-panel gq-panel" aria-label="Prüffragen">
         <div className="gq-panel-head"><div><h2>Prüffragen{data.campaign ? <span> {data.campaign}</span> : null}</h2><p>Diese Fragen entscheiden über Freigabe, Prüfung oder Zurückweisung.{agentView ? "" : training ? " Jede Antwort lässt sich von Hand ändern – die Entscheidung folgt sofort." : " Jede Antwort lässt sich von Hand ändern – die Entscheidung folgt sofort, und der Lead geht mit."}{data.nextStep ? <> <b>Aktuell:</b> {data.nextStep}</> : null}</p></div></div>
@@ -762,8 +765,6 @@ function CallDetail({ callId, onBack, onOpenCall }: { callId: number; onBack: ()
         {!data.criteriaUnscored && data.status === "bewertet" && data.criteria.some((criterion) => criterion.score === null) ? <p className="cq-unscored gq-c-later">Für {data.criteria.filter((criterion) => criterion.score === null).map((criterion) => `„${criterion.label}“`).join(", ")} gibt es bei diesem Gespräch noch keine Punkte – der Punkt kam später dazu.{quality ? "" : " „Neu bewerten“ holt sie nach."}</p> : null}
       </section>
     </div>
-    {/* v464 (Wunsch vom 09.12.): Lead-Daten direkt unter Prüffragen und Kriterien – offen, zum Verbessern vor dem Freigeben */}
-    {!agentView && <CallLeadDataPanel callId={callId} onSaved={refresh} />}
     {/* Seit v377 unter Prüffragen und Kriterien in dieser Reihenfolge: Opt-in-Nachweise → was der Dialer gemeldet hat → Transkript (das Längste steht am Ende) */}
     {data.leadPublicId && !quality && <section id="gq-optins" className="surface-panel operations-panel gq-panel"><OptInPanel publicId={data.leadPublicId} onChanged={refresh} /></section>}
     {/* v455: noch kein Lead (vor der Freigabe) – derselbe Kasten als Vorschau: für wen, was fehlt, die Stelle aus dem Gespräch */}

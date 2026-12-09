@@ -40,8 +40,9 @@ describe("v464 – Lead-Daten im Gespräch", () => {
     expect(QUALITY_QUERIES.has("callLeadData")).toBe(true); expect(QUALITY_MUTATIONS.has("saveCallLeadData")).toBe(true);
     expect(callQa).toContain("Daten im Gespräch geändert: ${labels.join(\", \")}");
     expect(demo).toContain('"leadops.saveCallLeadData": (input) =>');
-    const grid = view.indexOf('aria-label="Kriterien"'); const panel = view.indexOf("<CallLeadDataPanel callId={callId} onSaved={refresh} />"); const optins = view.indexOf('id="gq-optins"');
-    expect(grid).toBeGreaterThan(0); expect(panel).toBeGreaterThan(grid); expect(panel).toBeLessThan(optins); // direkt unter Prüffragen und Kriterien
+    // seit v470 (Wunsch vom 09.12.): unter dem Kasten mit Aufnahme und Entscheidung, über den Prüffragen – von v464 bis v469 unter Prüffragen und Kriterien
+    const stage = view.indexOf('<dl className="gq-call-facts">'); const questions = view.indexOf('aria-label="Prüffragen"'); const panel = view.indexOf("<CallLeadDataPanel callId={callId} onSaved={refresh} />"); const optins = view.indexOf('id="gq-optins"');
+    expect(stage).toBeGreaterThan(0); expect(panel).toBeGreaterThan(stage); expect(panel).toBeLessThan(questions); expect(questions).toBeLessThan(optins);
     expect(view).toContain("{!agentView && <CallLeadDataPanel");
   });
   it("Dashboard: alle Kunden mit ihrer Zahl statt „5 davon an …“", () => {

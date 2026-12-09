@@ -96,7 +96,7 @@ describe("Version 469 – Server, Vorschau und Oberfläche rechnen damit", () =>
     expect(list).toContain("const bySupplier = await leadSupplierCondition(db, tenant.id, input); if (bySupplier) conditions.push(bySupplier);"); expect(list).not.toContain("conditions.push(eq(leads.supplierId, input.supplierId))");
     expect(list).toContain("supplierSource: z.string().trim().max(200).optional()");
     expect(list).toContain("const identity = buyerIdentity(input.buyerId, [account?.company, account?.name, account ? memberLabel(account) : null], known);");
-    expect(list).toContain("ofBuyer = matching.filter((lead) => leadOfBuyer(lead, identity, buyerDelivery!));"); expect(list).toContain("const inFilters = ofBuyer.filter((lead) => {");
+    expect(list).toContain("ofBuyer = matching.filter((lead) => leadOfBuyer(lead, identity, buyerDelivery!));"); expect(list).toContain("let ofCampaign = ofBuyer;"); expect(list).toContain("const inFilters = ofCampaign.filter((lead) => {"); // v470: danach noch der Filter „Kampagne“
     expect(list).toContain("buyerName: buyerDelivery?.has(lead.id) ? delivery?.buyerName ?? null : lead.assignedUserId ?");
     expect(list).toContain("stopBuyerUserId: deliveryStops.buyerUserId, orderBuyerUserId: orderOperationalConfigs.buyerUserId }).from(leadDeliveries).leftJoin(deliveryStops, eq(deliveryStops.id, leadDeliveries.stopId)).leftJoin(orderOperationalConfigs, eq(orderOperationalConfigs.orderId, leadDeliveries.orderId))");
     expect(routers).toContain("return key ? or(eq(leads.supplierId, input.supplierId), and(isNull(leads.supplierId), sql`${nameAtLead} = ${key}`))! : eq(leads.supplierId, input.supplierId);");

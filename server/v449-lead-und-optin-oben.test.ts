@@ -13,10 +13,12 @@ const page = read("../client/src/components/CallQaWorkspace.tsx");
 const at = (needle: string) => { const index = page.indexOf(needle); expect(index, needle).toBeGreaterThan(-1); return index; };
 
 describe("v449 – kein Abschnitt „Lead zu diesem Gespräch“ mehr", () => {
-  it("der Abschnitt und „Lead-ID zuordnen“ sind weg – nach dem Feld oben kommen gleich Prüffragen und Kriterien", () => {
+  it("der Abschnitt und „Lead-ID zuordnen“ sind weg – nach dem Feld oben kommen „Lead-Daten prüfen“ (seit v470) und dann Prüffragen und Kriterien", () => {
     expect(page).not.toContain("gq-lead-panel"); expect(page).not.toContain("<h2>Lead zu diesem Gespräch</h2>"); expect(page).not.toContain('aria-label="Lead-ID zuordnen"'); expect(page).not.toContain("linkCallToLead");
     expect(page).not.toContain("gq-decide-foot"); expect(page).not.toContain("liegt als Kontakt in den Rohdaten");
-    expect(page).toContain(" /* v444 */}</> : null}\n    <div className=\"gq-detail-grid\">");
+    // v470: dazwischen steht nur noch „Lead-Daten prüfen“ (Wunsch vom 09.12.) – kein Abschnitt „Lead zu diesem Gespräch“
+    const after = page.slice(page.indexOf(" /* v444 */}</> : null}\n") + " /* v444 */}</> : null}\n".length, page.indexOf("    <div className=\"gq-detail-grid\">")); expect(page.indexOf(" /* v444 */}</> : null}\n")).toBeGreaterThan(0);
+    expect(after.split("\n").filter((line) => line.trim() && !line.trim().startsWith("{/*") && !line.trim().endsWith("*/}")).map((line) => line.trim())).toEqual(["{!agentView && <CallLeadDataPanel callId={callId} onSaved={refresh} />}"]);
   });
 
   it("„Neu bewerten“ und „Opt-in aus Gespräch“ oben neben „Gespräch löschen“ – nicht für Qualitätskontrolle und Agenten", () => {

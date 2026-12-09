@@ -23,13 +23,13 @@ describe("Version 464 – Lead-Daten im Gespräch", () => {
   beforeEach(() => { cleanup(); resetStore(); try { window.localStorage.clear(); } catch { /* ohne Speicher */ } vi.spyOn(console, "error").mockImplementation(() => {}); });
   afterEach(() => { cleanup(); vi.restoreAllMocks(); resetStore(); });
 
-  it("direkt unter Prüffragen und Kriterien, offen: E-Mail verbessern – falsche Eingabe wird gemeldet, richtige gespeichert und im Lead-Log vermerkt", async () => {
+  it("offen in der Maske (seit v470 über den Prüffragen): E-Mail verbessern – falsche Eingabe wird gemeldet, richtige gespeichert und im Lead-Log vermerkt", async () => {
     const call = table("callRecords").find((row) => row.status === "bewertet" && row.leadId && !["test", "datei", "link"].includes(row.provider))!;
     const lead = table("leads").find((row) => row.id === call.leadId)!; Object.assign(lead, { status: "genehmigt", email: "erika.beispel@beispiel.example" });
     window.history.replaceState(null, "", `/?page=Gespräche&callId=${call.id}`); const root = renderApp().container; await settle(2600);
     await until(() => Boolean(root.querySelector(".gq-leaddata input")));
     const sections = Array.from(root.querySelectorAll("section[aria-label]")).map((node) => node.getAttribute("aria-label"));
-    expect(sections.indexOf("Lead-Daten prüfen")).toBe(sections.indexOf("Kriterien") + 1);
+    expect(sections.indexOf("Lead-Daten prüfen")).toBe(sections.indexOf("Prüffragen") - 1); expect(sections.indexOf("Lead-Daten prüfen")).toBeGreaterThan(sections.indexOf("Ergebnis des Gesprächs")); // seit v470 unter Aufnahme und Entscheidung, über den Prüffragen
     const email = root.querySelector<HTMLInputElement>("#gq-ld-email")!; expect(email.value).toBe("erika.beispel@beispiel.example");
     expect(clean(root.querySelector(".gq-ld-actions")?.textContent)).toContain("Alles gespeichert");
     await type(email, "erika.beispiel@beispiel"); expect(clean(root.querySelector(".gq-ld-problem")?.textContent)).toContain("E-Mail-Adresse sieht nicht richtig aus");

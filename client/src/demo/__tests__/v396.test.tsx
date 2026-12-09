@@ -161,7 +161,7 @@ describe("Version 396 – Produkte, Lead-Shop und Filter", () => {
     const root = await open("page=Leads", 2200); await until(() => Boolean(root.querySelector(".lt-foot-count b")));
     const found = () => Number(clean(root.querySelector(".lt-foot-count b")?.textContent).replace(/\./g, ""));
     const toolbar = root.querySelector<HTMLElement>(".lt-toolbar")!;
-    expect(Array.from(toolbar.children).map((node) => node.getAttribute("aria-label") ?? node.querySelector("[aria-label]")?.getAttribute("aria-label") ?? clean(node.textContent))).toEqual(["Leads durchsuchen", "Zeitraum auswählen", "Lead-Kategorien wählen: Alle Lead-Kategorien", "Käufer wählen", "Lieferant wählen", "Filter", "Spalten ein- und ausblenden"]);
+    expect(Array.from(toolbar.children).map((node) => node.getAttribute("aria-label") ?? node.querySelector("[aria-label]")?.getAttribute("aria-label") ?? clean(node.textContent))).toEqual(["Leads durchsuchen", "Zeitraum auswählen", "Lead-Kategorien wählen: Alle Lead-Kategorien", "Käufer wählen", "Kampagne wählen" /* v470: Kampagne des Gesprächs */, "Lieferant wählen", "Filter", "Spalten ein- und ausblenden"]);
     const all = found();
     // Käufer oben: dieselbe Zahl wie die Abfrage
     const buyerSelect = toolbar.querySelector<HTMLSelectElement>('select[aria-label="Käufer wählen"]')!; const buyerOption = Array.from(buyerSelect.options).find((option) => option.value)!;
