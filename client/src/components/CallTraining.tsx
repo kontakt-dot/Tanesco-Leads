@@ -155,9 +155,15 @@ export function TrainingCard({ onOpen, onDeviations }: { onOpen: (callId: number
   const [campaign, setCampaign] = useState(chosenTrainingCampaign);
   const choose = (value: string) => { setCampaign(value); rememberTrainingCampaign(value); };
   const overview = trpc.leadops.callTraining.useQuery(campaign ? { campaign } : undefined, { retry: false, refetchInterval: 30_000 });
+  // v463 (Frage vom 09.12.: „Ich habe ausgewählt, dass die Einarbeitung nur für Wattfox gilt – wieso werden hier beide Kampagnen angezeigt?“):
+  // Eine früher gewählte Kampagne, die nicht (mehr) in der Einarbeitung ist, blieb als Knopf stehen („Golden Leads 0“). Jetzt fällt sie weg.
+  const scope = overview.data?.campaigns ?? null;
+  const outOfScope = Boolean(campaign && scope?.length && !scope.some((name) => name.toLowerCase() === campaign.toLowerCase()));
+  useEffect(() => { if (outOfScope) choose(""); }, [outOfScope]); // eslint-disable-line react-hooks/exhaustive-deps
   const data = overview.data; if (!data?.on) return null;
   // v451: Warten Gespräche aus mehr als einer Kampagne (oder ist eine gewählt), wählt man hier „beide“ bzw. „alle“ oder nur eine
-  const queueCampaigns = data.queueCampaigns ?? []; const chooser = queueCampaigns.length > 1 || Boolean(campaign);
+  const queueCampaigns = (data.queueCampaigns ?? []).filter((item) => !scope?.length || scope.some((name) => name.toLowerCase() === item.name.toLowerCase())); // v463: nur Kampagnen der Einarbeitung
+  const chooser = queueCampaigns.length > 1 || Boolean(campaign && !outOfScope);
   const { me } = data; const span = Math.max(1, me.next - me.previous); const progress = Math.max(0, Math.min(1, (me.total - me.previous) / span));
   const since = data.since ? new Date(data.since) : null;
   return <section className="tr-card" aria-labelledby="tr-card-title">
@@ -168,7 +174,7 @@ export function TrainingCard({ onOpen, onDeviations }: { onOpen: (callId: number
         {chooser && <div className="tr-campaigns" role="group" aria-label="Welche Kampagne anhören?">
           <button type="button" className={!campaign ? "is-on" : ""} aria-pressed={!campaign} onClick={() => choose("")}>{queueCampaigns.length === 2 ? "Beide" : "Alle"}</button>
           {queueCampaigns.map((item) => <button key={item.name} type="button" className={campaign === item.name ? "is-on" : ""} aria-pressed={campaign === item.name} onClick={() => choose(item.name)}>{item.name}<b>{de(item.waiting)}</b></button>)}
-          {campaign && !queueCampaigns.some((item) => item.name === campaign) ? <button type="button" className="is-on" aria-pressed="true" onClick={() => choose("")}>{campaign}<b>0</b></button> : null}
+          {campaign && !outOfScope && !queueCampaigns.some((item) => item.name === campaign) ? <button type="button" className="is-on" aria-pressed="true" onClick={() => choose("")}>{campaign}<b>0</b></button> : null}
         </div>}
         <p className="tr-lead">{data.waiting ? <>Die KI schlägt vor, ein Mensch entscheidet. <b>{data.waiting === 1 ? "1 Gespräch wartet" : `${de(data.waiting)} Gespräche warten`}</b> aufs Anhören{data.next ? <> – das älteste {waitedText(data.next.at)}</> : null}.</> : <>Alles angehört – gerade wartet kein Gespräch. Neue Gespräche erscheinen hier von selbst.</>}</p>
         <div className="tr-actions">{data.next && <button type="button" className="tr-go" onClick={() => onOpen(data.next!.callId)}><Play aria-hidden="true" />Nächstes Gespräch anhören</button>}<span className="tr-goal">{toNextMilestone(me.total)}</span>{onDeviations && <button type="button" className="tr-deviations" onClick={onDeviations} title="Wo Mensch und KI nicht einig sind – mit Grund und Notiz"><MessageSquareWarning aria-hidden="true" />KI-Abweichungen{data.deviationsOpen ? <b>{de(data.deviationsOpen)} offen</b> : null}</button>}</div>
