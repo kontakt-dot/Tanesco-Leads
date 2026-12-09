@@ -39,7 +39,8 @@ describe("Version 405 – „Ausgelieferte Leads“ an Firmenkunden und an Platt
     expect(parts.map((part) => clean(part.querySelector(".db-split-label")?.textContent))).toEqual(["an Firmenkunden", "an Plattformen"]);
     expect(parts.map((part) => clean(part.querySelector("b")?.textContent))).toEqual([split.companyLeads, split.platformDelivered].map((value: number) => value.toLocaleString("de-DE")));
     // darunter in Worten, an wen (seit v408 – bis v407 stand dort „Name Zahl“): bei einem Käufer sein Name, sonst die Zahl der Käufer und der stärkste; beim Drüberfahren alle mit ihrer Zahl
-    const toWhom = (rows: Array<{ name: string; leads: number }>, many: string) => rows.length === 1 ? `an ${rows[0].name}` : `an ${rows.length.toLocaleString("de-DE")} ${many} · ${rows[0].leads.toLocaleString("de-DE")} davon an ${rows[0].name}`;
+    // seit v464: alle Kunden mit ihrer Zahl („Name 5 Leads“ untereinander)
+    const toWhom = (rows: Array<{ name: string; leads: number }>, _many: string) => rows.map((row) => `${row.name}${row.leads.toLocaleString("de-DE")} ${row.leads === 1 ? "Lead" : "Leads"}`).join("");
     const firms = (split.byCompany as Array<{ name: string; leads: number }>).filter((row) => row.leads > 0).sort((a, b) => b.leads - a.leads || a.name.localeCompare(b.name, "de"));
     expect(clean(parts[0].querySelector(".db-split-who")?.textContent)).toBe(toWhom(firms, "Firmenkunden"));
     for (const firm of firms) expect(parts[0].title).toContain(`${firm.name}: ${firm.leads} ${firm.leads === 1 ? "Lead" : "Leads"}`);

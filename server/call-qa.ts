@@ -36,7 +36,8 @@ import { describeShape, fieldNames, looseItems, looseStrings, readAnswers, readC
 
 export type Criterion = { key: string; label: string; weight: number; description: string };
 import { callQaCampaigns, categoryFieldMappings, categoryFields, leadDeliveries, orderOperationalConfigs, orders, suppliers } from "../drizzle/schema";
-import { dialerFieldMatches, type LeadFieldDef } from "../shared/lead-fields";
+import { conversationFieldKeys, dialerFieldMatches, type LeadFieldDef } from "../shared/lead-fields";
+import { changedFields, checkLeadData, leadDataFields, leadDataPatch, type LeadDataField } from "../shared/call-lead-data"; // v464
 import { CALL_QA_PRESETS, carriedFollowUp, dataOriginFollowUpOf, presetByKey, presetMatchingName } from "../shared/call-qa-presets";
 import { callPeriodRange, type CallPeriod } from "../shared/call-period";
 import { detectTopic } from "../shared/call-topic";
@@ -1900,4 +1901,48 @@ export async function purgeExpiredCalls(db: Db) {
     for (const row of stale) { const current = (await db.select({ transcript: callRecords.transcript, recordingUrl: callRecords.recordingUrl }).from(callRecords).where(eq(callRecords.id, row.id)).limit(1))[0]; if (!current?.transcript && !current?.recordingUrl) continue; if (current.recordingUrl?.startsWith("file:")) await fs.unlink(path.resolve(recordingsDir(), current.recordingUrl.slice("file:".length).replace(/[^a-zA-Z0-9._-]/g, ""))).catch(() => undefined); /* hochgeladene Aufnahme */ await dropPlaybackCopy(config.tenantId, row.id); /* Kopie zum Anhören */ await db.update(callRecords).set({ transcript: null, recordingUrl: null, payload: null, timeline: null /* die Abschnitte enthalten den Text des Gesprächs */ }).where(eq(callRecords.id, row.id)); purged += 1; }
   }
   return { purged };
+}
+
+/* ───────── v464: Lead-Daten im Gespräch verbessern (Wunsch vom 09.12.) ─────────
+ * „Die Infos, die wir haben, wie die E-Mail-Adresse, sollen manuell verbessert werden, bevor wir sie raussenden.“
+ * Gespeichert wird beim Lead – gibt es noch keinen, beim Kontakt aus dem Dialer (daraus entsteht bei der Freigabe der Lead mit diesen Angaben).
+ */
+type CallLeadTarget = { kind: "lead"; lead: typeof leads.$inferSelect } | { kind: "kontakt"; contact: typeof rawContacts.$inferSelect } | null;
+async function callLeadTarget(db: Db, tenantId: number, callId: number): Promise<CallLeadTarget> {
+  const call = (await db.select({ leadId: callRecords.leadId, rawContactId: callRecords.rawContactId }).from(callRecords).where(and(eq(callRecords.id, callId), eq(callRecords.tenantId, tenantId))).limit(1))[0];
+  if (!call) throw new Error("Gespräch nicht gefunden.");
+  if (call.leadId) { const lead = (await db.select().from(leads).where(and(eq(leads.id, call.leadId), eq(leads.tenantId, tenantId))).limit(1))[0]; if (lead) return { kind: "lead", lead }; }
+  if (call.rawContactId) { const contact = (await db.select().from(rawContacts).where(and(eq(rawContacts.id, call.rawContactId), eq(rawContacts.tenantId, tenantId))).limit(1))[0]; if (contact) return { kind: "kontakt", contact }; }
+  return null;
+}
+async function callLeadFields(db: Db, tenantId: number, target: NonNullable<CallLeadTarget>) {
+  const source = target.kind === "lead" ? target.lead : target.contact;
+  const extraRaw = target.kind === "lead" ? target.lead.metadata : target.contact.data;
+  const extra = extraRaw && typeof extraRaw === "object" && !Array.isArray(extraRaw) ? (extraRaw as Record<string, unknown>) : {};
+  const fields = source.categoryId ? await db.select().from(categoryFields).where(and(eq(categoryFields.tenantId, tenantId), eq(categoryFields.categoryId, source.categoryId))).orderBy(asc(categoryFields.sortOrder), asc(categoryFields.id)) : [];
+  return { extra, list: leadDataFields({ ...source, extra }, fields, conversationFieldKeys(fields)) };
+}
+export async function callLeadData(db: Db, tenantId: number, callId: number) {
+  const target = await callLeadTarget(db, tenantId, callId);
+  if (!target) return { target: null, publicId: null, status: null, delivered: false, fields: [] as LeadDataField[] };
+  const { list } = await callLeadFields(db, tenantId, target);
+  const status = target.kind === "lead" ? target.lead.status : null;
+  return { target: target.kind, publicId: target.kind === "lead" ? target.lead.publicId : null, status, delivered: ["zugewiesen", "reklamiert"].includes(status ?? ""), fields: list };
+}
+export async function saveCallLeadData(db: Db, tenantId: number, callId: number, values: Record<string, string>, userId: number | null) {
+  const problem = checkLeadData(values); if (problem) throw new Error(problem);
+  const target = await callLeadTarget(db, tenantId, callId); if (!target) throw new Error("Zu diesem Gespräch gibt es noch keine Kontaktdaten.");
+  const { extra, list } = await callLeadFields(db, tenantId, target);
+  const changed = changedFields(list, values); if (!changed.length) return { changed: [] as string[], target: target.kind, delivered: false };
+  const patch = leadDataPatch(changed, values);
+  const nextExtra = { ...extra, ...patch.extra };
+  const labels = changed.map((field) => field.label);
+  if (target.kind === "lead") {
+    const delivered = ["zugewiesen", "reklamiert"].includes(target.lead.status);
+    await db.update(leads).set({ ...patch.columns, metadata: nextExtra } as never).where(eq(leads.id, target.lead.id));
+    await db.insert(leadStatusEvents).values({ tenantId, leadId: target.lead.id, previousStatus: target.lead.status, nextStatus: target.lead.status, actorUserId: userId, note: `Daten im Gespräch geändert: ${labels.join(", ")}${delivered ? " – der Lead war schon ausgeliefert, die Änderung geht nicht mehr an den Käufer" : ""}`.slice(0, 500) });
+    return { changed: labels, target: "lead" as const, delivered };
+  }
+  await db.update(rawContacts).set({ ...patch.columns, data: nextExtra } as never).where(eq(rawContacts.id, target.contact.id));
+  return { changed: labels, target: "kontakt" as const, delivered: false };
 }

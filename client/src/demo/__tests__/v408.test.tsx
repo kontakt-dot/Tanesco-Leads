@@ -69,7 +69,9 @@ describe("Version 408 – Dashboard: Gesamtumsatz, Zeilen je Kunde, Sparten je S
     await click(tiles[3].querySelector(".info-tip-trigger"), 400); expect(clean(document.querySelector('[data-slot="popover-content"].info-tip span')?.textContent)).toBe(REVENUE_HINTS.total);
     // an wen in Worten – nicht mehr „Name Zahl“
     const who = Array.from(tiles[0].querySelectorAll(".db-split-who")).map((node) => clean(node.textContent));
-    expect(who[0]).toMatch(/^an \d+ Firmenkunden · \d+ davon an .+$/); expect(who[1]).toMatch(/^an (\d+ Plattformen · \d+ davon an )?.+$/); expect(who.join(" ")).not.toMatch(/GmbH \d+$/);
+    // seit v464 (Wunsch vom 09.12.: „alle Kunden direkt sehen“): jeder Kunde mit „n Leads“ – nie eine nackte Zahl hinter dem Namen
+    const lines = Array.from(tiles[0].querySelectorAll(".db-split-whom > span")).map((node) => clean(node.textContent));
+    expect(who.length).toBe(2); expect(lines.length).toBeGreaterThan(1); expect(lines.every((line) => /\d+ Leads?$/.test(line))).toBe(true);
   }, 60_000);
 
   it("mit Sparte in der Leiste: je Seite nur diese Sparte – und alle Zahlen nur für sie", async () => {

@@ -10171,4 +10171,21 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       if (wpEndpointId) await owner.leadops.deleteDeliveryEndpoint({ membershipId: created.membershipId, id: wpEndpointId }).catch(() => undefined);
     }
   }, 240000);
+  it("v464. Lead-Daten im Gespräch verbessern: lesen, falsche E-Mail abgelehnt, nur Geändertes gespeichert, Lead-Log-Vermerk (Namen erfunden)", async () => {
+    const { callRecords: callsTable } = await import("../drizzle/schema");
+    const tenantId = S.tenantId; const stamp = Date.now().toString(36).slice(-6).toLowerCase(); const publicId = `AL${stamp}`.toUpperCase().slice(0, 12);
+    await db.insert(leads).values({ tenantId, publicId, categoryId: S.pv.id, kind: "verkauf", firstName: "Erika", lastName: "Beispiel", email: `v464-alt-${stamp}@beispiel`, phone: "+49 30 5550464", postcode: "10115", city: "Berlin", country: "DE", status: "genehmigt", cost: "0.00", metadata: { anrede: "Frau", street: "Beispielweg 4" } });
+    const lead = (await db.select().from(leads).where(eq(leads.publicId, publicId)))[0];
+    const callId = Number((await db.insert(callsTable).values({ tenantId, provider: "ondialer", externalCallId: `v464-${stamp}`, campaign: `V464 ${stamp}`, phone: lead.phone, startedAt: new Date(), durationSeconds: 120, consent: true, status: "bewertet", leadId: lead.id, transcript: "Mitarbeiter: Guten Tag." } as never))[0].insertId);
+    const data = await owner.leadops.callLeadData({ callId });
+    expect(data).toMatchObject({ target: "lead", publicId, delivered: false });
+    expect(data.fields.slice(0, 8).map((field) => [field.key, field.value])).toEqual([["salutation", "Frau"], ["firstName", "Erika"], ["lastName", "Beispiel"], ["email", `v464-alt-${stamp}@beispiel`], ["phone", "+49 30 5550464"], ["street", "Beispielweg 4"], ["postcode", "10115"], ["city", "Berlin"]]);
+    await expect(owner.leadops.saveCallLeadData({ callId, values: { email: "kaputt@" } })).rejects.toThrow(/E-Mail-Adresse sieht nicht richtig aus/);
+    const saved = await owner.leadops.saveCallLeadData({ callId, values: { email: `v464-neu-${stamp}@beispiel.example`, street: "Neuer Weg 7", firstName: "Erika" } });
+    expect(saved).toMatchObject({ changed: ["E-Mail", "Straße und Hausnummer"], target: "lead", delivered: false });
+    const after = (await db.select().from(leads).where(eq(leads.id, lead.id)))[0];
+    expect(after.email).toBe(`v464-neu-${stamp}@beispiel.example`); expect(after.metadata).toMatchObject({ anrede: "Frau", street: "Neuer Weg 7", strasse: "Neuer Weg 7" }); expect(after.status).toBe("genehmigt");
+    expect((await db.select().from(leadStatusEvents).where(eq(leadStatusEvents.leadId, lead.id))).some((event) => event.note === "Daten im Gespräch geändert: E-Mail, Straße und Hausnummer")).toBe(true);
+    expect((await owner.leadops.saveCallLeadData({ callId, values: { firstName: "Erika" } })).changed).toEqual([]);
+  }, 120000);
 });

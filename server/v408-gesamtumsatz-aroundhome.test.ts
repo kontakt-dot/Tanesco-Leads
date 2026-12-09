@@ -49,7 +49,7 @@ describe("Version 408 – Gesamtumsatz, Zeilen je Kunde, Sparten je Seite", () =
     expect(view).toContain('const companyFoot = <MoneyRows rows={companyRows} label="Umsatz je Firmenkunde" />;');
     expect(view).toContain('const platformFoot = <MoneyRows rows={platformRows} label="Geld je Plattform" />;');
     expect(view).toContain('const totalFoot = <MoneyRows rows={totalRows} label="Gesamtumsatz aus Firmenkunden und Plattformen" />;');
-    expect(view).toContain('`an ${rows.length.toLocaleString("de-DE")} ${many} · ${rows[0].leads.toLocaleString("de-DE")} davon an ${rows[0].name}`');
+    expect(view).toContain('<span className="db-split-whom" role="list">{rows.map((row) => <span key={row.name} role="listitem"><span className="db-split-whom-name">{row.name}</span><b>{row.leads.toLocaleString("de-DE")} {row.leads === 1 ? "Lead" : "Leads"}</b></span>)}</span>'); // seit v464 alle Kunden
     expect(view).toContain('{catPills(sideCats(split?.companyByCategory), "An Firmenkunden je Sparte")}');
     expect(view).toContain('{catPills(sideCats(split?.platformByCategory), "An Plattformen je Sparte")}');
     expect(view).toContain('"noch nichts anerkannt"'); // Plattformen stehen auch mit 0 € da

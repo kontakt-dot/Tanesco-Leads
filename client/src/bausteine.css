@@ -5313,3 +5313,9 @@ html:not(.dark) .rc-box li.is-ok svg{color:#067647}
 html:not(.dark) .rc-foot{color:#98a2b3}
 .ab-need{margin:0;font-size:12px;line-height:1.45;color:#fcd34d}
 html:not(.dark) .ab-need{color:#b42318}
+
+/* v464: Dashboard – „an Plattformen“ / „an Firmenkunden“ zeigt alle Kunden mit ihrer Zahl untereinander */
+.db-split-whom{display:grid;gap:3px;margin-top:2px}
+.db-split-whom>span{display:flex;align-items:baseline;justify-content:space-between;gap:10px;font-size:13px;min-width:0}
+.db-split-whom-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.db-split-whom b{font-variant-numeric:tabular-nums;font-weight:700;flex:none}
