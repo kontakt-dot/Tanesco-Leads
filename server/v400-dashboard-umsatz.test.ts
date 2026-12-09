@@ -116,7 +116,7 @@ describe("Version 400 – eine Leiste für Übersicht und Plattformen, Überschr
   });
 
   it("Bestellverteilung: kurze Überschriften in einer Zeile; ⓘ ist ein Knopf und zeigt die Erklärung beim Klick (Tippen)", () => {
-    for (const label of ["Gepusht", "Abgelehnt", "Angenommen", "Reklamiert", "Übrig", "Storno", "Annahme", "Umsatz"]) expect(dashboard).toContain(`label: "${label}", name: "`);
+    for (const label of ["Ausgeliefert", "Reklamiert", "Übrig", "Storno", "Umsatz"]) expect(dashboard).toContain(`label: "${label}", name: "`); /* v472: ohne Gepusht, Abgelehnt und Annahme – „Angenommen“ heißt „Ausgeliefert“ */
     expect(css).toContain(".db .db-orders th{vertical-align:bottom;white-space:nowrap;text-transform:none!important;letter-spacing:0!important;font-size:11.5px;font-weight:600}");
     expect(dashboard).toContain('<InfoTip label={figure.name} text={figure.hint} className="db-th-info" />');
     const tip = read("../client/src/components/InfoTip.tsx");

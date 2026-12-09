@@ -106,17 +106,18 @@ export const PREPING_HINT = "Vorab abgelehnt: Bevor ein Lead rausgeht, wird der 
  */
 type OrderFigures = { pushed: number; rejected: number; /** v422: davon Dubletten */ duplicates?: number; accepted: number; claims: number; claimsOlder: number; cancelled: number; remaining: number; revenue: number };
 /** v422: Absagen getrennt – Dubletten (der Käufer kannte den Kontakt schon) und abgelehnt aus anderen Gründen */
-const duplicatesOf = (row: OrderFigures) => Math.min(row.rejected, row.duplicates ?? 0);
-const refusedOf = (row: OrderFigures) => Math.max(0, row.rejected - duplicatesOf(row));
+export const duplicatesOf = (row: OrderFigures) => Math.min(row.rejected, row.duplicates ?? 0);
+export const refusedOf = (row: OrderFigures) => Math.max(0, row.rejected - duplicatesOf(row));
+/**
+ * v472 (Wunsch vom 09.12.: „Mach die Push-Versuche raus, ich will die tatsächlich ausgelieferte Zahl nur sehen – wenn es diese 200 sind, soll genau das stehen.
+ * Mach die Push-Versuche bei API-Fehler rein“): Die Tabelle zeigt nur noch, was beim Kunden angekommen ist – „Ausgeliefert“ (bis v471 „Angenommen“).
+ * „Gepusht“, „Dublette“, „Abgelehnt“ und „Annahme“ stehen seitdem unter „API-Fehler“ → „Push-Versuche“ (dieselbe Zählung, dieselben Leads hinter den Zahlen).
+ */
 const ORDER_FIGURES: Array<{ key: string; label: string; name: string; hint: string }> = [
-  { key: "pushed", label: "Gepusht", name: "Gepusht", hint: "An den Käufer geschickt – angenommen, Dublette oder abgelehnt." },
-  { key: "duplicates", label: "Dublette", name: "Dublette", hint: "Der Käufer kannte den Kontakt schon und hat den Lead bei der Übergabe abgelehnt. Er kostet ihn nichts und ist frei für andere Käufer." },
-  { key: "refused", label: "Abgelehnt", name: "Abgelehnt (PrePing, andere Gründe)", hint: "Der Käufer hat den Lead bei der Übergabe aus einem anderen Grund abgelehnt – zum Beispiel passt das Gebiet nicht oder eine Angabe fehlt. Dubletten stehen links daneben." },
-  { key: "accepted", label: "Angenommen", name: "Angenommen", hint: "Beim Käufer angekommen – auch wenn der Lead später reklamiert wurde." },
+  { key: "accepted", label: "Ausgeliefert", name: "Ausgeliefert", hint: "Beim Käufer angekommen – auch wenn der Lead später reklamiert wurde. Push-Versuche, Dubletten und Absagen stehen unter „API-Fehler“ → „Push-Versuche“." },
   { key: "claims", label: "Reklamiert", name: "Reklamationen", hint: "Reklamationen, die im Zeitraum eingegangen sind. „davon ältere“: Der Lead wurde vor dem Zeitraum ausgeliefert." },
   { key: "remaining", label: "Übrig", name: "Übrig nach Reklamationen", hint: "Angenommene Leads aus dem Zeitraum, die nicht reklamiert wurden. Eine abgelehnte Reklamation zählt nicht – der Lead bleibt übrig." },
   { key: "storno", label: "Storno", name: "Stornorate", hint: "Anteil der angenommenen Leads, die der Käufer storniert hat – aus der Rückmeldung des Käufers (z. B. Wattfox oder Aroundhome). Ohne Rückmeldung 0 %." },
-  { key: "rate", label: "Annahme", name: "Annahmerate", hint: "Angenommen geteilt durch Gepusht." },
   { key: "revenue", label: "Umsatz", name: "Umsatz", hint: "Preise der angenommenen Leads laut Auslieferung, ohne reklamierte. Was Plattformen wirklich zahlen, steht oben in der Kachel „Umsatz aus Plattformen“." },
 ];
 /** v400: Erklärungen zu den Spalten links – die Überschriften sind kurz, darunter steht mehr. */
@@ -132,39 +133,35 @@ const ORDER_TEXT_HEADS: Array<{ label: string; hint?: string }> = [
   { label: "Lieferant & Sparte", hint: "Wer die Leads geliefert hat und in welcher Sparte. „direkt“: ohne Lieferkette – von Hand ausgeliefert oder direkt der Auslieferung zugeordnet. Die Lieferkette steht beim Drüberfahren." },
 ];
 /** Anteil in Prozent mit höchstens einer Stelle nach dem Komma („83 %“, „98,8 %“) – ohne Grundlage „–“. */
-const rate = (part: number, whole: number) => whole > 0 ? `${((part / whole) * 100).toLocaleString("de-DE", { maximumFractionDigits: 1 })} %` : "–";
+export const rate = (part: number, whole: number) => whole > 0 ? `${((part / whole) * 100).toLocaleString("de-DE", { maximumFractionDigits: 1 })} %` : "–";
 const count = (value: number) => value.toLocaleString("de-DE");
 /**
  * v430 (Wunsch vom 02.12.: „ich will, dass man hier die gepushten Leads, die Dubletten – also alle Szenarien, die hier auftreten – anklicken kann, damit ich sehe, um welche
  * Leads es sich handelt“): Zahlen mit Leads dahinter sind Knöpfe – Klick zeigt die Leads (dieselbe Zählung wie in der Tabelle, neueste zuerst, Klick öffnet den Lead).
  */
-type PickFigure = "pushed" | "duplicates" | "refused" | "accepted" | "claims" | "remaining" | "cancelled";
-const PICK_LABEL: Record<PickFigure, string> = { pushed: "Gepusht", duplicates: "Dublette", refused: "Abgelehnt", accepted: "Angenommen", claims: "Reklamiert", remaining: "Übrig nach Reklamationen", cancelled: "Storniert" };
-type OrderPickState = { rowKey: string | null; figure: PickFigure; context: string; /** v469: die Summe eines Kunden – alle seine Zeilen */ buyer?: string };
+export type PickFigure = "pushed" | "duplicates" | "refused" | "accepted" | "claims" | "remaining" | "cancelled";
+export const PICK_LABEL: Record<PickFigure, string> = { pushed: "Gepusht", duplicates: "Dublette", refused: "Abgelehnt", accepted: "Ausgeliefert", claims: "Reklamiert", remaining: "Übrig nach Reklamationen", cancelled: "Storniert" };
+export type OrderPickState = { rowKey: string | null; figure: PickFigure; context: string; /** v469: die Summe eines Kunden – alle seine Zeilen */ buyer?: string };
 /** v469: so viele Kunden zeigt die Auslieferungsverteilung zuerst – jeder Kunde ganz, mit allen seinen Zeilen (am Handy weniger, dort ist jede Zeile eine Karte) */
 const ORDER_GROUP_LIMIT = 10; const ORDER_GROUP_LIMIT_MOBILE = 3;
-function Pick({ value, figure, onPick, children }: { value: number; figure: PickFigure; onPick?: (figure: PickFigure) => void; children: ReactNode }) {
+export function Pick({ value, figure, onPick, children }: { value: number; figure: PickFigure; onPick?: (figure: PickFigure) => void; children: ReactNode }) {
   if (!onPick || value <= 0) return <>{children}</>;
   const what = `${count(value)} ${value === 1 ? "Lead" : "Leads"}`;
   return <button type="button" className="db-pick" title={`${PICK_LABEL[figure]}: ${what} ansehen`} aria-label={`${PICK_LABEL[figure]}: ${what} ansehen`} onClick={() => onPick(figure)}>{children}</button>;
 }
 function OrderFigureCells({ row, money, max, onPick }: { row: OrderFigures; money: (value: number) => string; max?: number; onPick?: (figure: PickFigure) => void }) {
   return <>
-    <td className="num"><Pick value={row.pushed} figure="pushed" onPick={onPick}>{count(row.pushed)}</Pick></td>
-    <td className="num">{duplicatesOf(row) ? <Pick value={duplicatesOf(row)} figure="duplicates" onPick={onPick}><b className="db-dup">{count(duplicatesOf(row))}</b></Pick> : <span className="db-muted">–</span>}</td>
-    <td className="num">{refusedOf(row) ? <Pick value={refusedOf(row)} figure="refused" onPick={onPick}><b className="db-refused">{count(refusedOf(row))}</b></Pick> : <span className="db-muted">–</span>}</td>
     <td className="num">{max ? <span className="dash-bar"><i style={{ width: `${Math.max(6, (row.accepted / max) * 100)}%` }} /></span> : null}<Pick value={row.accepted} figure="accepted" onPick={onPick}><b className="db-good">{count(row.accepted)}</b></Pick></td>
     <td className="num"><Pick value={row.claims} figure="claims" onPick={onPick}><b className={row.claims ? "db-bad" : "db-muted"}>{count(row.claims)}</b></Pick>{row.claimsOlder ? <small className="db-older">davon {count(row.claimsOlder)} {row.claimsOlder === 1 ? "älterer" : "ältere"}</small> : null}</td>
     <td className="num"><Pick value={row.remaining} figure="remaining" onPick={onPick}><b>{count(row.remaining)}</b></Pick></td>
     <td className="num"><Pick value={row.cancelled} figure="cancelled" onPick={onPick}>{rate(row.cancelled, row.accepted)}</Pick></td>
-    <td className="num">{rate(row.accepted, row.pushed)}</td>
     <td className="num">{money(row.revenue)}</td>
   </>;
 }
 /** Dieselben Zahlen als Paare für die Karten auf dem Handy – mit der Zahl dahinter (v430: anklickbar wie in der Tabelle). */
 const orderFigureFacts = (row: OrderFigures, money: (value: number) => string): Array<[string, string, PickFigure?, number?]> => [
-  ["Gepusht", count(row.pushed), "pushed", row.pushed], ["Dublette", count(duplicatesOf(row)), "duplicates", duplicatesOf(row)], ["Abgelehnt", count(refusedOf(row)), "refused", refusedOf(row)], ["Reklamationen", `${count(row.claims)}${row.claimsOlder ? ` (davon ${count(row.claimsOlder)} ${row.claimsOlder === 1 ? "älterer" : "ältere"})` : ""}`, "claims", row.claims],
-  ["Übrig nach Reklamationen", count(row.remaining), "remaining", row.remaining], ["Stornorate", rate(row.cancelled, row.accepted), "cancelled", row.cancelled], ["Annahmerate", rate(row.accepted, row.pushed)], ["Umsatz", money(row.revenue)],
+  ["Reklamationen", `${count(row.claims)}${row.claimsOlder ? ` (davon ${count(row.claimsOlder)} ${row.claimsOlder === 1 ? "älterer" : "ältere"})` : ""}`, "claims", row.claims],
+  ["Übrig nach Reklamationen", count(row.remaining), "remaining", row.remaining], ["Stornorate", rate(row.cancelled, row.accepted), "cancelled", row.cancelled], ["Umsatz", money(row.revenue)],
 ];
 
 /** v409: dazu „Firmenkunden“ – in der Adresse ?page=Dashboard&tab=firmenkunden (die Plattformen bleiben ?page=Statistik) */
@@ -327,11 +324,11 @@ export default function LiveDashboard({ setPage, initialTab = "uebersicht" }: { 
     {/* v469 (Wunsch vom 09.12.: „Ich will, dass hier die Kunden zusammenstehen“ – „dass man sieht, welche Kategorien zu welchen Kunden gehören“):
         Jeder Kunde steht einmal da, darunter seine Zeilen (Auslieferung, Lieferant, Sparte); bei mehreren Zeilen steht in der Zeile des Kunden die Summe.
         Die Nummer zählt die Kunden und hat keine Kategorie-Farbe mehr – die Farbe gehört nur noch zum Schild der Sparte. */}
-    <section id="dashboard-bestellverteilung" className="surface-panel recent-panel mt-4"><div className="panel-title"><div><span className="eyebrow has-icon"><PackageCheck className="eyebrow-icon" aria-hidden="true" /> AUSLIEFERUNGSVERTEILUNG</span><h2>Welche Auslieferung bekommt welche Leads?</h2><p>Je Kunde seine Auslieferungen, Lieferanten und Sparten – bei mehreren Zeilen mit Summe. Der stärkste Kunde steht oben.</p></div>{orderGroups.length ? <span className="db-count" title={`${count(orderRowCount)} ${orderRowCount === 1 ? "Zeile" : "Zeilen"}`}>{shownGroups.length < orderGroups.length ? `${shownGroups.length} von ${orderGroups.length} Kunden` : `${orderGroups.length} ${orderGroups.length === 1 ? "Kunde" : "Kunden"}`}</span> : null}</div>
+    <section id="dashboard-bestellverteilung" className="surface-panel recent-panel mt-4"><div className="panel-title"><div><span className="eyebrow has-icon"><PackageCheck className="eyebrow-icon" aria-hidden="true" /> AUSLIEFERUNGSVERTEILUNG</span><h2>Welche Auslieferung bekommt welche Leads?</h2><p>Je Kunde seine Auslieferungen, Lieferanten und Sparten – bei mehreren Zeilen mit Summe. Gezählt wird nur, was beim Kunden angekommen ist; der Kunde mit den meisten ausgelieferten Leads steht oben. <button type="button" className="db-push-link" onClick={() => setPage("API-Fehler")}>Push-Versuche, Dubletten und Absagen ansehen</button></p></div>{orderGroups.length ? <span className="db-count" title={`${count(orderRowCount)} ${orderRowCount === 1 ? "Zeile" : "Zeilen"}`}>{shownGroups.length < orderGroups.length ? `${shownGroups.length} von ${orderGroups.length} Kunden` : `${orderGroups.length} ${orderGroups.length === 1 ? "Kunde" : "Kunden"}`}</span> : null}</div>
       {orderGroups.length && orderDistribution.data ? mobile
         ? <ul className="order-cards mt-4">{shownGroups.map((group, index) => <Fragment key={group.key}>
-            <li className="order-group-head"><span className="db-order db-customer"><em aria-hidden="true">{index + 1}</em><span><strong>{group.buyerName}</strong><small>{group.rows.length > 1 ? `${orderGroupLine(group)} · ` : ""}{count(group.totals.pushed)} gepusht · {count(group.totals.accepted)} angenommen</small></span></span></li>
-            {group.rows.map((row) => { const color = categoryColor({ id: row.categoryId ?? 0, color: row.categoryColor }); return <li key={row.key} className="order-card"><div className="order-card-head"><div className="min-w-0"><strong>{row.orderName}</strong><small>{row.orderId ? row.orderNumber : "ohne Auslieferung"}</small></div><div className="order-card-count"><b>{row.accepted}</b><span>angenommen</span></div></div><div className="order-card-meta"><span>Käufer</span><b>{row.buyerName}</b><span>Lieferant</span><b>{row.supplierName}</b>{orderFigureFacts(row, money).map(([label, value, figure, amount]) => <Fragment key={label}><span>{label}</span><b>{figure && amount ? <Pick value={amount} figure={figure} onPick={(next) => setPick({ rowKey: row.key, figure: next, context: rowContext(row) })}>{value}</Pick> : value}</b></Fragment>)}</div><div className="order-card-tags"><span className="dash-pill cat-strong" data-emoji={look(row.categoryId).emoji || undefined} style={catPill(color)}>{row.categoryName}</span>{row.hasChain ? <span className="dash-pill dash-pill-clip">Kette · {row.chainName}</span> : <span className="dash-pill muted" title="Ohne Lieferkette: von Hand an den Käufer ausgeliefert oder direkt der Auslieferung zugeordnet">Direkt (ohne Kette)</span>}</div></li>; })}
+            <li className="order-group-head"><span className="db-order db-customer"><em aria-hidden="true">{index + 1}</em><span><strong>{group.buyerName}</strong><small>{group.rows.length > 1 ? `${orderGroupLine(group)} · ` : ""}{count(group.totals.accepted)} ausgeliefert</small></span></span></li>
+            {group.rows.map((row) => { const color = categoryColor({ id: row.categoryId ?? 0, color: row.categoryColor }); return <li key={row.key} className="order-card"><div className="order-card-head"><div className="min-w-0"><strong>{row.orderName}</strong><small>{row.orderId ? row.orderNumber : "ohne Auslieferung"}</small></div><div className="order-card-count"><b>{row.accepted}</b><span>ausgeliefert</span></div></div><div className="order-card-meta"><span>Käufer</span><b>{row.buyerName}</b><span>Lieferant</span><b>{row.supplierName}</b>{orderFigureFacts(row, money).map(([label, value, figure, amount]) => <Fragment key={label}><span>{label}</span><b>{figure && amount ? <Pick value={amount} figure={figure} onPick={(next) => setPick({ rowKey: row.key, figure: next, context: rowContext(row) })}>{value}</Pick> : value}</b></Fragment>)}</div><div className="order-card-tags"><span className="dash-pill cat-strong" data-emoji={look(row.categoryId).emoji || undefined} style={catPill(color)}>{row.categoryName}</span>{row.hasChain ? <span className="dash-pill dash-pill-clip">Kette · {row.chainName}</span> : <span className="dash-pill muted" title="Ohne Lieferkette: von Hand an den Käufer ausgeliefert oder direkt der Auslieferung zugeordnet">Direkt (ohne Kette)</span>}</div></li>; })}
           </Fragment>)}{moreGroups ? <li className="order-cards-more"><button type="button" className="segment-tab" onClick={() => setShowAllOrders((value) => !value)}>{showAllOrders ? "Weniger anzeigen" : `Alle ${orderGroups.length} Kunden anzeigen`}</button></li> : null}</ul>
         : <div className="dash-table-wrap mt-4"><table className="dash-table db-orders is-grouped"><thead><tr>{ORDER_TEXT_HEADS.map((head) => <th key={head.label}><span className="db-th">{head.label}{head.hint ? <InfoTip label={head.label} text={head.hint} className="db-th-info" /> : null}</span></th>)}{ORDER_FIGURES.map((figure) => <th key={figure.key} className="num"><span className="db-th">{figure.label}<InfoTip label={figure.name} text={figure.hint} className="db-th-info" /></span></th>)}</tr></thead>
           {(() => { const max = Math.max(1, ...shownGroups.map((group) => group.totals.accepted)); return shownGroups.map((group, index) => { const single = group.rows.length === 1;
@@ -372,8 +369,8 @@ export default function LiveDashboard({ setPage, initialTab = "uebersicht" }: { 
 const rowContext = (row: { orderId: number | null; orderName: string; orderNumber: string; buyerName: string; supplierName: string; categoryName: string }) => [row.orderId ? `${row.orderName} (${row.orderNumber})` : row.orderName, row.buyerName, row.supplierName, row.categoryName].filter(Boolean).join(" · ");
 const pickStamp = (value: Date | string) => new Date(value).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 /** v430: die Leads hinter einer Zahl – neueste zuerst, mit Grund (Dublette bei …, abgelehnt: …, Reklamation …); Klick öffnet den Lead. */
-function OrderLeadsDialog({ pick, range, categoryIds, customers, suppliers, onClose, onOpenLead }: { pick: OrderPickState; range: { from: Date; until: Date; label: string }; categoryIds?: number[]; /** v432 */ customers?: CustomerScope; /** v445 */ suppliers?: string[]; onClose: () => void; onOpenLead: (publicId: string) => void }) {
-  const leads = trpc.leadops.orderDistributionLeads.useQuery({ from: range.from, until: range.until, categoryIds, rowKey: pick.rowKey, buyer: pick.buyer, figure: pick.figure, customers, suppliers }, { retry: false });
+export function OrderLeadsDialog({ pick, range, categoryIds, customers, suppliers, onClose, onOpenLead }: { pick: OrderPickState; range: { from?: Date | null; until?: Date | null; label: string }; categoryIds?: number[]; /** v432 */ customers?: CustomerScope; /** v445 */ suppliers?: string[]; onClose: () => void; onOpenLead: (publicId: string) => void }) {
+  const leads = trpc.leadops.orderDistributionLeads.useQuery({ from: range.from ?? undefined, until: range.until ?? undefined, categoryIds, rowKey: pick.rowKey, buyer: pick.buyer, figure: pick.figure, customers, suppliers }, { retry: false });
   const data = leads.data; const when = pick.figure === "claims" ? "Eingang der Reklamation" : "Zeitpunkt der Auslieferung";
   return <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
     <DialogContent className="fx-scope db-pick-dialog">

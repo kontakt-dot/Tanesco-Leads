@@ -9,6 +9,7 @@
 import { isPlaceholder, leadDisplayName, tidySalutation } from "./lead-fields";
 import { normalizePostcode } from "./postcode";
 import { WATTFOX_KEEP_FIELDS, wattfoxFieldLabel, wattfoxRejectedOption } from "./wattfox";
+import { buildRefusalAnalysis, type RefusalAnalysis, type RefusalCause, type RefusalInput } from "./refusal-analysis";
 
 /* ------------------------------------------------------------------ Arten von Fehlern */
 
@@ -45,6 +46,13 @@ const OUT_OF_AREA = /not[_ -]?serviceable|not[_ -]?serviced|out[_ -]?of[_ -]?(?:
 const BLOCKED = /black[_ -]?list|block[_ -]?list|sperrliste|gesperrt|\bblocked\b|\bbanned\b|opt[_ -]?out|robinson/i;
 /** Der Empfänger hat gerade keinen Platz: kein Partner, Kontingent oder Budget erschöpft. */
 const NO_CAPACITY = /no[_ -]?(?:partner|buyer|vendor|taker)|kein(?:en)? (?:partner|abnehmer|käufer)|quota|kontingent|capacity|kapazität|budget|cap[_ -]?reached|limit[_ -]?(?:reached|exceeded)|ausgeschöpft|erschöpft/i;
+/**
+ * v472: Aroundhome nennt bei „kein Partner“ (Code 4) zwei Gründe – „no partner available“ (gerade kein Fachbetrieb frei) und
+ * „no partner due to response criteria“ (die Antworten des Kunden passen zu keinem Fachbetrieb). Beim zweiten hilft Warten nicht.
+ */
+const NO_MATCH = /due to (?:the )?response criteria|response[_ -]criteria|antwort(?:en)?[_ -]?kriterien/i;
+/** v472: Die Software hat den Lead selbst zurückgehalten („Für Aroundhome fehlt: PLZ – nicht gesendet“). */
+const HELD_BACK = /–\s*nicht gesendet/i;
 /** Eine Angabe fehlt ganz (statt falsch zu sein). */
 const MISSING = /missing|required|is blank|can'?t be blank|must not be (?:empty|blank)|darf nicht leer|fehlt|pflichtfeld|erforderlich|is empty/i;
 const SETUP = /nicht aktiv|keine exportadresse|zugangsschlüssel|nicht konfiguriert|kein(?:e)? (?:endpunkt|adresse|endpoint)|fehlt ein|sichere öffentliche https/i;
@@ -81,6 +89,8 @@ export function explainApiError(input: { status?: number | null; body?: string |
   const refused = (): ApiErrorInfo | null => {
     if (OUT_OF_AREA.test(body)) return info("abgelehnt", "Der Empfänger nimmt keine Leads aus diesem Gebiet.", "Die PLZ liegt außerhalb seines Gebiets – am Lead ist nichts falsch. Noch einmal ausliefern (dann geht er an den nächsten Käufer) und das Gebiet beim Käufer in der Lieferkette eintragen.", "lieferkette");
     if (BLOCKED.test(body)) return info("abgelehnt", "Der Empfänger hat diesen Kontakt gesperrt.", "Der Kontakt steht dort auf einer Sperrliste. An einen anderen Käufer ausliefern oder abhaken.", "keine");
+    // v472: erst der genauere Grund – sonst sähe „no partner due to response criteria“ aus wie „gerade kein Platz“ (und der Rat „später noch einmal“ wäre falsch)
+    if (NO_MATCH.test(body)) return info("abgelehnt", "Die Antworten des Kunden passen zu keinem Fachbetrieb des Empfängers.", "Der Empfänger hat Fachbetriebe, aber keiner nimmt einen Kunden mit diesen Angaben (zum Beispiel Eigentümer, Dach, Zeitraum oder Verbrauch). Später noch einmal senden hilft nicht. Stimmt eine Angabe am Lead nicht, erst berichtigen und dann noch einmal ausliefern – sonst an einen anderen Käufer geben oder abhaken.", "keine");
     if (NO_CAPACITY.test(body)) return info("abgelehnt", "Der Empfänger hat gerade keinen Platz für diesen Lead.", "Sein Kontingent ist voll oder er hat keinen Abnehmer. Später noch einmal ausliefern oder an einen anderen Käufer geben.", "warten");
     const field = fieldFromError(body);
     if (field) return info("daten", MISSING.test(body) ? `Dem Empfänger fehlt die Angabe „${LEAD_FIELD_LABEL[field]}“.` : `Der Empfänger lehnt die Angabe „${LEAD_FIELD_LABEL[field]}“ ab.`, "Angabe korrigieren und den Lead noch einmal ausliefern.", "lead", field);
@@ -102,6 +112,20 @@ export function explainApiError(input: { status?: number | null; body?: string |
   if (status >= 300 && status < 400) return info("adresse", "Die Adresse der Schnittstelle leitet weiter.", "Bitte beim Käufer unter „Integration“ die neue Adresse eintragen.", "schnittstelle");
   if (status >= 200 && status < 300) return refused() ?? info("abgelehnt", "Der Empfänger hat geantwortet, den Lead aber nicht angenommen.", "In der Antwort des Empfängers steht der Grund.", "lead");
   return info("unbekannt", "Die Übergabe ist fehlgeschlagen.", "Antwort des Empfängers ansehen und danach noch einmal ausliefern.", "warten");
+}
+
+/**
+ * v472: Grund einer Absage als Schlüssel – für die Auswertung der Absagen. Dieselben Muster und dieselbe Reihenfolge wie in explainApiError;
+ * dazu „nicht gesendet“ (die Software hat den Lead selbst zurückgehalten, weil eine Pflichtangabe fehlte).
+ */
+export function refusalCause(input: { status?: number | null; body?: string | null }): RefusalCause {
+  const body = String(input.body ?? "");
+  if (HELD_BACK.test(body)) return "nicht_gesendet";
+  if (OUT_OF_AREA.test(body)) return "gebiet";
+  if (BLOCKED.test(body)) return "gesperrt";
+  if (NO_MATCH.test(body)) return "antworten";
+  if (NO_CAPACITY.test(body)) return "kein_partner";
+  return explainApiError(input).kind === "daten" ? "angabe" : "sonstiges";
 }
 
 /** Kein Käufer hat den Lead genommen oder es gibt keine passende Lieferkette – aus dem Vermerk im Lead-Log. */
@@ -336,6 +360,8 @@ export type ApiErrorOverview = {
   checkedAt: string; days: number;
   counts: { open: number; daten: number; empfaenger: number; keinAbnehmer: number; schnittstellenGestoert: number; byKind: Partial<Record<ApiErrorKind, number>> };
   problems: ApiProblem[]; resolved: ApiResolved[]; health: ApiHealthRow[];
+  /** v472: Absagen der Käufer ausgewertet – Gründe mit Wortlaut, dazu Bundesland, Uhrzeit, Kategorie und (Aroundhome) die Antworten des Kunden */
+  refusals?: RefusalAnalysis;
 };
 
 const iso = (value: Date | string): string => (value instanceof Date ? value : new Date(value)).toISOString();
@@ -435,6 +461,8 @@ export function buildApiErrorOverview(input: {
    * (gelöst wird trotzdem mit allem, was danach kam – ein später behobenes Problem ist nicht offen). „categoryId“: nur diese Kategorie.
    */
   since?: Date | null; until?: Date | null; categoryId?: number | null; categoryIds?: number[] | null;
+  /** v472: Aroundhome – die Antworten, die für einen Lead in den Fragebogen gehen (je Lead und Schnittstelle); für die Auswertung der Absagen */
+  questionnaires?: Array<{ leadId: number; endpointId: number; product: number; picked: ReadonlyArray<{ question: string; answer: string }> }>;
 }): ApiErrorOverview {
   const { now } = input; const since = input.since !== undefined ? (input.since ? input.since.getTime() : 0) : now.getTime() - input.days * 86_400_000;
   const until = input.until ? input.until.getTime() : Number.POSITIVE_INFINITY; const onlyCategories = input.categoryIds?.length ? new Set(input.categoryIds) : input.categoryId ? new Set([input.categoryId]) : null;
@@ -558,12 +586,25 @@ export function buildApiErrorOverview(input: {
   const order: Record<ApiHealthState, number> = { gestoert: 0, warnung: 1, gut: 2, unbekannt: 3 };
   health.sort((a, b) => order[a.state] - order[b.state] || b.sent - a.sent || a.name.localeCompare(b.name, "de"));
 
+  // v472: Absagen auswerten – je Käufer (alle seine Schnittstellen zusammen), im selben Zeitraum und mit derselben Kategorie-Auswahl. Nur Übergaben mit Lead (keine Proben, keine Testleads).
+  const leadRow = new Map(input.leads.map((lead) => [lead.id, lead])); const sheetOf = new Map((input.questionnaires ?? []).map((row) => [`${row.leadId}|${row.endpointId}`, row]));
+  const refusalRows: RefusalInput[] = [];
+  for (const event of windowEvents) {
+    if (!event.endpointId || !event.leadId || isHealthCheck(event) || isSupplierReturn(event) || event.eventType === "storniert") continue;
+    const endpoint = endpointById.get(event.endpointId); if (!endpoint) continue;
+    const lead = leadRow.get(event.leadId); const ok = isOk(event); const answer = { status: event.responseStatus, body: event.responseBody };
+    const outcome = ok ? "angenommen" as const : isDuplicateRefusal(event) ? "dublette" as const : LEAD_KINDS.has(explainApiError(answer).kind) ? "abgelehnt" as const : "fehler" as const;
+    const sheet = sheetOf.get(`${event.leadId}|${event.endpointId}`);
+    refusalRows.push({ buyerKey: endpoint.membershipId ? `m${endpoint.membershipId}` : `n:${endpoint.buyerName.trim().toLowerCase()}`, buyerName: endpoint.buyerName, membershipId: endpoint.membershipId ?? null, outcome, cause: outcome === "abgelehnt" ? refusalCause(answer) : null, body: event.responseBody, at: event.occurredAt, postcode: lead?.postcode ?? null, country: lead?.country ?? null, categoryName: lead ? categoryName.get(lead.categoryId) ?? null : endpoint.categoryName, questionnaire: sheet ? { product: sheet.product, picked: sheet.picked } : null });
+  }
+  const refusals = buildRefusalAnalysis(refusalRows);
+
   const byKind: Partial<Record<ApiErrorKind, number>> = {}; for (const problem of problems) byKind[problem.kind] = (byKind[problem.kind] ?? 0) + 1;
   const noBuyer = (byKind.kein_abnehmer ?? 0) + (byKind.einrichtung ?? 0);
   return {
     checkedAt: now.toISOString(), days: input.days,
     counts: { open: problems.length, daten: byKind.daten ?? 0, keinAbnehmer: noBuyer, empfaenger: problems.length - (byKind.daten ?? 0) - noBuyer, schnittstellenGestoert: health.filter((row) => row.state === "gestoert").length, byKind },
-    problems, resolved: resolved.slice(0, 20), health,
+    problems, resolved: resolved.slice(0, 20), health, refusals,
   };
 }
 

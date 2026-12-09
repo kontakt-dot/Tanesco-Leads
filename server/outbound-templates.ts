@@ -4,7 +4,8 @@
  */
 import { isConversationKey, isOptInKey, isOptInValue, leadSalutation, outboundMeta, realText } from "../shared/lead-fields";
 import { isWattfoxTemplate, wattfoxLeadId, wattfoxOrigin, wattfoxPayload, wattfoxTemplateOptions } from "../shared/wattfox";
-import { aroundhomePayload, aroundhomeTemplateOptions, isAroundhomeTemplate } from "../shared/aroundhome";
+import { aroundhomePayload, aroundhomeProduct, aroundhomeTemplateOptions, isAroundhomeTemplate } from "../shared/aroundhome";
+import { aroundhomeAnswers } from "../shared/aroundhome-questions";
 import { internationalPhone, nationalPhone, repairedPhone } from "../shared/phone";
 import { normalizePostcode } from "../shared/postcode";
 import { campaignDeliverySkip, type LeadCampaignRules } from "../shared/dialer-campaign";
@@ -84,6 +85,20 @@ export function buildEndpointBody(endpoint: Pick<EndpointLike, "bodyTemplate" | 
   try { payload = JSON.parse(rendered); } catch { return { body: rendered, json: false as const }; }
   if (!endpoint.omitAutoFields && payload && typeof payload === "object" && !Array.isArray(payload)) payload = { lead_id: values.lead_id, lead_number: values.lead_number, ...(payload as Record<string, unknown>) };
   return { body: JSON.stringify(payload), json: true as const, payload };
+}
+
+/**
+ * v472: Die Antworten, die für einen Lead in den Fragebogen von Aroundhome gehen – genau so gebildet wie beim Senden (dieselben Werte des Leads,
+ * dieselbe Zuordnung, die Wertersetzungen der Schnittstelle). Für die Auswertung der Absagen („bei welchen Antworten lehnt Aroundhome ab?“).
+ * null, wenn die Schnittstelle keine Aroundhome-Vorlage hat oder das Produkt keinen Fragebogen. Es geht nichts raus – nur gerechnet.
+ */
+export function aroundhomePicked(endpoint: Pick<EndpointLike, "bodyTemplate" | "valueMappings">, lead: TemplateLead, category?: TemplateCategory | null): { product: number; picked: Array<{ question: string; answer: string }> } | null {
+  const options = aroundhomeTemplateOptions(endpoint.bodyTemplate); if (!options) return null;
+  const mappings = Array.isArray(endpoint.valueMappings) ? (endpoint.valueMappings as ValueMapping[]) : [];
+  const values = applyValueMappings(leadTemplateValues(lead, category), mappings);
+  const product = aroundhomeProduct(values, options); if (!product) return null;
+  const answers = aroundhomeAnswers(values, product);
+  return { product, picked: answers.picked.map((item) => ({ question: item.question, answer: item.answer })) };
 }
 
 /* ------------------------------------------------------------------ Filter & Auswahl */

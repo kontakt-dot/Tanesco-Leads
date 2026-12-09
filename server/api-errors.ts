@@ -10,7 +10,8 @@ import { automationExecutionLogs, categoryFields, deliveryEndpoints, integration
 import { normalizePostcode } from "../shared/postcode";
 import { LEAD_FIELD_LABEL, NOT_POSSIBLE_PREFIX, PRECHECK_STATUS, buildApiErrorOverview, emailProblem, phoneProblem, plainReason, postcodeProblem, type ApiErrorOverview, type ApiNoteRow, type LeadContactField } from "../shared/api-errors";
 import { fieldOptions, leadDisplayName, tidySalutation } from "../shared/lead-fields";
-import { endpointNeeds } from "./outbound-templates";
+import { aroundhomePicked, endpointNeeds } from "./outbound-templates";
+import { isAroundhomeTemplate } from "../shared/aroundhome";
 import { deliverLeadNow, leadCampaignRulesFor, metadataOf, type Db, type LeadRow } from "./lead-pipeline";
 import type { LeadCampaignRules } from "../shared/dialer-campaign";
 
@@ -75,8 +76,21 @@ export async function apiErrorOverview(db: Db, tenantId: number, options: { days
   const precheckLeads = leadRows.filter((lead) => lead.kind === "verkauf" && PRECHECK_STATUS.has(lead.status));
   const campaignRules = needEndpoints.some((endpoint) => endpoint.enabled) ? await leadCampaignRulesFor(db, tenantId, precheckLeads.map((lead) => lead.id)) : new Map<number, LeadCampaignRules>();
   const needs = precheckLeads.flatMap((lead) => endpointNeeds(lead, needEndpoints, categoryById.get(lead.categoryId) ?? null, { campaignRules: campaignRules.get(lead.id) ?? null }).map((need) => ({ ...need, leadId: lead.id })));
+  // v472: Auswertung der Absagen – bei Aroundhome die Antworten des Leads im Fragebogen, so wie sie beim Senden gebildet werden (je Lead und Schnittstelle einmal; nur gerechnet)
+  const aroundhomeEndpoints = new Map(endpointRows.filter((row) => isAroundhomeTemplate(row.bodyTemplate)).map((row) => [row.id, row]));
+  const questionnaires: Array<{ leadId: number; endpointId: number; product: number; picked: Array<{ question: string; answer: string }> }> = [];
+  if (aroundhomeEndpoints.size) {
+    const leadById = new Map(leadRows.map((lead) => [lead.id, lead])); const seen = new Set<string>();
+    for (const event of events) {
+      if (!event.leadId || !event.endpointId) continue; const endpoint = aroundhomeEndpoints.get(event.endpointId); if (!endpoint) continue;
+      const key = `${event.leadId}|${event.endpointId}`; if (seen.has(key)) continue; seen.add(key);
+      const lead = leadById.get(event.leadId); if (!lead) continue; const category = categoryById.get(lead.categoryId);
+      const sheet = aroundhomePicked(endpoint, lead, category ? { name: category.name, shortcode: category.shortcode } : null);
+      if (sheet) questionnaires.push({ leadId: lead.id, endpointId: endpoint.id, ...sheet });
+    }
+  }
   return buildApiErrorOverview({
-    now, days, events, notes, deliveries, categories, integrations, needs, ...(ranged ? { since: options.from ?? null, until: options.until ?? null } : {}), categoryId: options.categoryId ?? null, categoryIds: options.categoryIds ?? null,
+    now, days, events, notes, deliveries, categories, integrations, needs, questionnaires, ...(ranged ? { since: options.from ?? null, until: options.until ?? null } : {}), categoryId: options.categoryId ?? null, categoryIds: options.categoryIds ?? null,
     leads: leadRows.filter((lead) => lead.kind === "verkauf").map((lead) => ({ id: lead.id, publicId: lead.publicId, firstName: lead.firstName, lastName: lead.lastName, email: lead.email, phone: lead.phone, postcode: lead.postcode, city: lead.city, country: lead.country, status: lead.status, categoryId: lead.categoryId, supplierName: lead.supplierName ?? (lead.supplierId ? supplierName.get(lead.supplierId) ?? null : null), metadata: lead.metadata, createdAt: lead.createdAt })),
     endpoints: endpointRows.map((row) => ({ id: row.id, url: row.url, enabled: row.enabled, membershipId: row.membershipId, buyerName: row.company ?? row.name ?? "Käufer", categoryName: categoryName.get(row.categoryId) ?? null, categoryId: row.categoryId ?? null })),
   });

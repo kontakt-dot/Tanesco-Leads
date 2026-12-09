@@ -4,6 +4,8 @@ import { trpc } from "@/lib/trpc";
 import { BookOpen, CalendarDays, Check, ChevronDown, ExternalLink, Pencil, RefreshCw, Search, Send, X } from "lucide-react";
 import { dashboardRange, type DashboardPeriod } from "@/lib/dashboardPeriod";
 import CategoryMultiSelect, { categorySummary } from "@/components/CategoryMultiSelect";
+import PushAttemptsPanel from "@/components/PushAttemptsPanel";
+import RefusalPanel from "@/components/RefusalPanel";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { LEAD_STATUS_LABEL } from "../../../shared/lead-status";
@@ -121,6 +123,10 @@ export default function ApiErrorsWorkspace() {
           {row.kind === "kaeufer" && row.membershipId ? <a className="af-link" href={`/?page=Kunden&member=${row.membershipId}&tab=integration`}>Schnittstelle des Käufers öffnen <ExternalLink aria-hidden="true" /></a> : row.kind === "partner" ? <a className="af-link" href="/?page=Integrationen">Integrationen öffnen <ExternalLink aria-hidden="true" /></a> : null}
         </li>)}</ul>}
     </section>
+
+    {/* v472: Push-Versuche (bis v471 im Dashboard) und die Auswertung der Absagen – beide im gewählten Zeitraum und mit den gewählten Lead-Kategorien */}
+    <PushAttemptsPanel from={range.from} until={range.until} categoryIds={categoryIds.length ? categoryIds : undefined} periodLabel={range.label} periodText={periodText} enabled={range.valid} />
+    <RefusalPanel analysis={data?.refusals} loading={overview.isLoading} periodText={periodText} />
 
     <section className="af-panel" aria-label="Leads, die nicht rausgegangen sind">
       <header className="af-head"><div><h2>Leads, die nicht rausgegangen sind</h2><p>{!data ? "Wird geladen …" : !problems.length ? "Im Moment hakt nichts." : `${count(shown.length, "Lead", "Leads")}${shown.length !== problems.length ? ` von ${problems.length}` : ""} – der neueste Fehler steht oben.`}</p></div>

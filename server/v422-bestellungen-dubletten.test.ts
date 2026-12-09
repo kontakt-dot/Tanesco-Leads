@@ -97,13 +97,15 @@ describe("Version 422 – Bestellverteilung: Dublette und Abgelehnt getrennt", (
     expect(routers).toContain("skipReason: leadDeliveries.skipReason, duplicateBuyer: sql<string | null>`JSON_UNQUOTE(JSON_EXTRACT(${leads.metadata}, '$.partnerDuplicate.buyerName'))`");
     expect(read("../client/src/demo/" + "back" + "end.ts")).toContain("duplicateBuyer: partnerDuplicateOf(lead?.metadata)?.buyerName ?? null");
     const board = read("../client/src/components/LiveDashboard.tsx");
-    expect(board).toContain('{ key: "duplicates", label: "Dublette", name: "Dublette"');
-    expect(board).toContain('{ key: "refused", label: "Abgelehnt", name: "Abgelehnt (PrePing, andere Gründe)"');
+    // v472: Die beiden Spalten stehen nicht mehr im Dashboard, sondern unter „API-Fehler“ → „Push-Versuche“ – gezählt wird wie bisher
+    const push = read("../client/src/components/PushAttemptsPanel.tsx");
+    expect(board).not.toContain('{ key: "duplicates", label: "Dublette"'); expect(push).toContain(">Dublette</th>"); expect(push).toContain(">Abgelehnt</th>");
+    expect(push).toContain("const duplicates = duplicatesOf(row); const refused = refusedOf(row);");
     expect(board).toContain('{ label: "Lieferant & Sparte"'); expect(board).not.toContain('{ label: "Kategorie" }');
     expect(board).toContain('<tfoot><tr><th scope="row" colSpan={2}>Gesamt');
-    expect(board).toContain('["Dublette", count(duplicatesOf(row)), "duplicates", duplicatesOf(row)], ["Abgelehnt", count(refusedOf(row)), "refused", refusedOf(row)]'); // seit v430 mit der Zahl dahinter (anklickbar)
+    expect(board).not.toContain('["Dublette", count(duplicatesOf(row))'); expect(push).toContain('<Pick value={duplicates} figure="duplicates" onPick={onPick}>'); expect(push).toContain('<Pick value={refused} figure="refused" onPick={onPick}>'); // seit v430 mit der Zahl dahinter (anklickbar)
     const help = read("../shared/help-knowledge.ts");
-    expect(help).toContain("Seit Version 422 sind die Absagen getrennt: „Dublette“ – der Käufer kannte den Kontakt schon; „Abgelehnt“ – alle anderen Gründe");
+    expect(help).toContain("Gepusht, Dublette, Abgelehnt und Annahme stehen seitdem unter API-Fehler → „Push-Versuche“ („Dublette“ – der Käufer kannte den Kontakt schon; „Abgelehnt“ – alle anderen Gründe"); // v472: die Spalten stehen nicht mehr im Dashboard
     expect(help).toContain("seit Version 422 bei unbegrenzter Menge der Verlauf der Lieferungen der letzten 14 Tage als Linie"); expect(help).not.toContain("unbegrenzt gestreift");
   });
 });

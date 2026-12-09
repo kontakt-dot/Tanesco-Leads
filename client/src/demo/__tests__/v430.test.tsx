@@ -39,7 +39,7 @@ describe("Version 430 – Zahlen anklickbar, Opt-in nur mit Fehlendem, Team als 
     await until(() => root.querySelectorAll("#dashboard-bestellverteilung .db-pick").length > 0);
     const picks = Array.from(root.querySelectorAll<HTMLButtonElement>("#dashboard-bestellverteilung tbody .db-pick")); expect(picks.length).toBeGreaterThan(0);
     const first = picks[0]; const shown = Number(clean(first.textContent).replace(/\D/g, "")); expect(shown).toBeGreaterThan(0);
-    expect(first.getAttribute("aria-label")).toMatch(/^(Gepusht|Dublette|Abgelehnt|Angenommen|Reklamiert|Übrig nach Reklamationen): \d+ Leads? ansehen$/);
+    expect(first.getAttribute("aria-label")).toMatch(/^(Ausgeliefert|Reklamiert|Übrig nach Reklamationen|Storniert): \d+ Leads? ansehen$/); // v472: Gepusht, Dublette und Abgelehnt stehen unter „API-Fehler“
     await click(first, 900);
     await until(() => Boolean(document.querySelector(".db-pick-dialog .db-pick-list li")));
     const dialog = document.querySelector(".db-pick-dialog")!; expect(dialog).toBeTruthy();

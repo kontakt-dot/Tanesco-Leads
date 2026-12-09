@@ -96,13 +96,13 @@ describe("Version 469 – Auslieferungsverteilung: je Kunde zusammen", () => {
     expect(dashboard).toContain("rowKey: pick.rowKey, buyer: pick.buyer, figure: pick.figure");
     expect(dashboard).toContain("{ label: \"Kunde\", hint: \"Jeder Kunde steht einmal da, darunter seine Auslieferungen mit Nummer.");
     expect(dashboard).toContain("if (single) return <tr key={row.key} className=\"db-group-head db-group-only\"><td colSpan={2}><span className=\"db-order db-customer\"><em aria-hidden=\"true\">{index + 1}</em><span><strong title={group.buyerName}>{group.buyerName}</strong><span className=\"db-only-line\"");
-    expect(dashboard).toContain("<p>Je Kunde seine Auslieferungen, Lieferanten und Sparten – bei mehreren Zeilen mit Summe. Der stärkste Kunde steht oben.</p>");
+    expect(dashboard).toContain("<p>Je Kunde seine Auslieferungen, Lieferanten und Sparten – bei mehreren Zeilen mit Summe. Gezählt wird nur, was beim Kunden angekommen ist; der Kunde mit den meisten ausgelieferten Leads steht oben. "); // v472: nur noch „Ausgeliefert“
     // Die Zeilen der Tabelle bekommen keine Kategorie-Farbe mehr – farbig ist nur das Schild der Sparte
     const section = dashboard.slice(dashboard.indexOf("<section id=\"dashboard-bestellverteilung\""), dashboard.indexOf("<section id=\"dashboard-stundenverlauf\""));
     expect(section).not.toContain("\"--cat\""); expect(section).toContain("style={catPill(color)}>{row.categoryName}</span>");
     const css = read("../client/src/bausteine.css");
     expect(css).toContain(".db .db-customer em{border-color:transparent;background:var(--lt-accent-strong);color:var(--lt-accent-ink)}");
-    expect(css).toContain(".db .db-orders.is-grouped tbody.db-group+tbody.db-group>tr:first-child>td{border-top:1px solid var(--lt-line-2)}");
+    expect(css).toContain(".db .db-orders.is-grouped tbody.db-group+tbody.db-group>tr:first-child>td{border-top:2px solid var(--lt-faint);padding-top:17px}"); // v472: klare Trennlinie zwischen den Kunden (bis v471 eine dünne Linie)
     expect(css).toContain(".db .db-orders.is-grouped .db-group-row>td:first-child::before{content:\"\";position:absolute;left:21px;top:0;bottom:0;width:2px;background:var(--lt-line-2)}");
     const block = css.slice(css.indexOf("/* v469 (Wunsch vom 09.12."), css.indexOf("/* v469: die Filter des Dashboards"));
     expect(block).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(/i); // nur die Farben der Oberfläche (hell: Tanesco-Rot, dunkel: Flieder) – keine festen Farben

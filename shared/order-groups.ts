@@ -21,9 +21,12 @@ export const buyerGroupKey = (name: string | null | undefined): string => String
 
 const FIGURES = ["pushed", "rejected", "duplicates", "accepted", "claims", "claimsOlder", "cancelled", "remaining", "revenue"] as const;
 
+/** v472: „Ausgeliefert“ steht vorn – danach wird auch sortiert: die meisten ausgelieferten Leads zuerst, dann gepusht, dann Reklamationen. */
+const byDelivered = (a: Pick<OrderGroupFigures, "accepted" | "pushed" | "claims">, b: Pick<OrderGroupFigures, "accepted" | "pushed" | "claims">) => b.accepted - a.accepted || b.pushed - a.pushed || b.claims - a.claims;
+
 /**
- * Zeilen je Kunde zusammenfassen. Die Reihenfolge der Zeilen bleibt (stärkste zuerst, wie vom Server); die Kunden stehen nach ihrer Summe:
- * meiste gepusht, dann angenommen, dann Reklamationen, dann der Name.
+ * Zeilen je Kunde zusammenfassen. Kunden und ihre Zeilen stehen nach dem, was ankam: die meisten ausgelieferten Leads zuerst, dann gepusht, dann
+ * Reklamationen, dann der Name (bis v471: meiste gepusht zuerst – seit v472 zeigt das Dashboard nur noch „Ausgeliefert“, wie oben in der Kachel).
  */
 export function groupOrderRows<Row extends OrderGroupRow>(rows: readonly Row[]): OrderGroup<Row>[] {
   const groups = new Map<string, OrderGroup<Row> & { orderIds: Set<number>; supplierNames: Set<string>; categoryKeys: Set<string> }>();
@@ -40,8 +43,8 @@ export function groupOrderRows<Row extends OrderGroupRow>(rows: readonly Row[]):
     group.supplierNames.add(row.supplierName); group.categoryKeys.add(String(row.categoryId ?? row.categoryName));
   }
   return Array.from(groups.values())
-    .map(({ orderIds, supplierNames, categoryKeys, ...group }) => ({ ...group, totals: { ...group.totals, revenue: Math.round(group.totals.revenue * 100) / 100 }, orders: orderIds.size, suppliers: supplierNames.size, categories: categoryKeys.size }))
-    .sort((a, b) => b.totals.pushed - a.totals.pushed || b.totals.accepted - a.totals.accepted || b.totals.claims - a.totals.claims || a.buyerName.localeCompare(b.buyerName, "de"));
+    .map(({ orderIds, supplierNames, categoryKeys, ...group }) => ({ ...group, rows: group.rows.map((row, index) => ({ row, index })).sort((a, b) => byDelivered(a.row, b.row) || a.index - b.index).map((item) => item.row), totals: { ...group.totals, revenue: Math.round(group.totals.revenue * 100) / 100 }, orders: orderIds.size, suppliers: supplierNames.size, categories: categoryKeys.size }))
+    .sort((a, b) => byDelivered(a.totals, b.totals) || a.buyerName.localeCompare(b.buyerName, "de"));
 }
 
 const words = (count: number, one: string, many: string) => `${count.toLocaleString("de-DE")} ${count === 1 ? one : many}`;

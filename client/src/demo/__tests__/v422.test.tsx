@@ -63,9 +63,11 @@ describe("Version 422 – unbegrenzte Bestellung und Bestellverteilung", () => {
     const root = await open("page=Dashboard&period=all", 3500); // „Gesamt“ – wie die Abfrage oben ohne Zeitraum
     await until(() => Boolean(root.querySelector(".db-orders tfoot")));
     const heads = Array.from(root.querySelectorAll(".db-orders thead th")).map((node) => clean(node.textContent));
-    expect(heads.slice(0, 5)).toEqual(["Kunde" /* seit v469 je Kunde */, "Lieferant & Sparte", "Gepusht", "Dublette", "Abgelehnt"]); expect(heads).not.toContain("Kategorie");
-    const foot = Array.from(root.querySelectorAll(".db-orders tfoot td")).map((node) => clean(node.textContent));
-    expect(foot[1]).toBe("1"); expect(Number(foot[2])).toBe(stats.totals.rejected - 1);
+    expect(heads.slice(0, 5)).toEqual(["Kunde" /* seit v469 je Kunde */, "Lieferant & Sparte", "Ausgeliefert", "Reklamiert", "Übrig"]); expect(heads).not.toContain("Kategorie"); expect(heads).not.toContain("Dublette"); // v472: Dublette und Abgelehnt stehen unter „API-Fehler“ → „Push-Versuche“
     expect(root.querySelector(".db-orders tbody .db-supply .db-supply-tags .dash-pill")).toBeTruthy();
+    cleanup(); const page = await open("page=API-Fehler", 3000); await until(() => page.querySelectorAll(".af-push-table tbody tr").length > 0);
+    expect(Array.from(page.querySelectorAll(".af-push-table thead th")).map((node) => clean(node.textContent))).toEqual(["Kunde", "Gepusht", "Ausgeliefert", "Dublette", "Abgelehnt", "Annahme"]);
+    const column = (index: number) => Array.from(page.querySelectorAll(".af-push-table tr.af-push-head")).reduce((sum, tr) => sum + (Number(clean(tr.querySelectorAll("td")[index]?.textContent).replace(/\D/g, "")) || 0), 0);
+    expect(column(2)).toBe(1); expect(column(3)).toBe(stats.totals.rejected - 1); expect(column(0)).toBe(stats.totals.pushed); expect(column(1)).toBe(stats.totals.accepted);
   }, 60_000);
 });

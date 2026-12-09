@@ -131,6 +131,10 @@ beforeAll(async () => {
       const inquiry = (parsedBody as { inquiry?: { partner_id?: number; contact?: Record<string, unknown> } } | null)?.inquiry;
       if (inquiry?.partner_id !== 98765) return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401, headers: { "content-type": "application/json" } });
       if (!inquiry.contact) return new Response(JSON.stringify({ code: 1, error: "invalid request" }), { status: 422, headers: { "content-type": "application/json" } });
+      // v472: „kein Partner“ in beiden Fassungen der Beschreibung – erkannt am Nachnamen des erfundenen Kunden
+      const lastName472 = String(inquiry.contact.last_name ?? "");
+      if (lastName472.startsWith("KeinPartner472")) return new Response(JSON.stringify({ code: 4, error: "no partner available" }), { status: 422, headers: { "content-type": "application/json" } });
+      if (lastName472.startsWith("Kriterien472")) return new Response(JSON.stringify({ code: 4, error: "no partner due to response criteria" }), { status: 422, headers: { "content-type": "application/json" } });
       return new Response(JSON.stringify({ uuid: "ah-uuid-451" }), { status: 200, headers: { "content-type": "application/json" } });
     }
     if (url.startsWith("https://aaa.aroundhome.de/api/")) return url.includes("/api/falsch-v408/") ? new Response("<!DOCTYPE html><html><head><title>Anmelden</title></head><body>Bitte anmelden</body></html>", { status: 200, headers: { "content-type": "text/html; charset=utf-8" } }) : new Response(S.easyCsv ?? "", { status: 200, headers: { "content-type": "text/csv; charset=utf-8" } }); // v408: Daten-API von easy Marketing (Aroundhome) – ein falscher Token liefert die Anmeldeseite
@@ -10666,5 +10670,49 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     // intern bleibt alles da – und der Lead ist ausgeliefert
     expect((await owner.leadops.getLeadDetail({ publicId })).metadata).toMatchObject({ ...customer, agentName: "Alex Beispielagent", info: internal.info });
     expect((await db.select().from(leads).where(eq(leads.id, lead.id)))[0].status).toBe("zugewiesen");
+  }, 90000);
+  it("v472. Aroundhome: „kein Partner“ hat zwei Gründe (Auftrag vom 09.12.: „Kontrollier mal noch mal wirklich … woran das liegt“) – „API-Fehler“ erklärt sie verschieden und wertet die Absagen aus; die Push-Versuche zählen wie bisher im Dashboard", async () => {
+    const { AROUNDHOME_TEMPLATE, aroundhomeTemplateWith } = await import("../shared/aroundhome");
+    const { deliverLeadToBuyer } = await import("./direct-delivery");
+    const stamp = Date.now().toString(36).slice(-6).toUpperCase(); const company = `Haus Absage ${stamp}`;
+    const cat = (await owner.leadops.createCategory({ shortcode: `AB${stamp}`, name: `V472 Photovoltaik ${stamp}`, defaultLeadPrice: "0.00" })).id!;
+    const created = await owner.leadops.createMember({ firstName: "Hanna", lastName: "Portal", company, email: `hanna-${stamp.toLowerCase()}@kunde.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
+    await owner.leadops.saveDeliveryEndpoint({ membershipId: created.membershipId, categoryId: cat, enabled: true, method: "POST", url: "https://coop-partners.aroundhome.de/api/v2/inquiries", sourceFilterMode: "alle", sourceSupplierIds: [], fieldFilters: [], headers: [{ name: "Authorization", value: "Bearer ah-geheim-472" }], authEnabled: false, auth: null, bodyTemplate: aroundhomeTemplateWith(AROUNDHOME_TEMPLATE, { partner_id: "98765", product_id: "30" }), omitAutoFields: true, rotate: false, valueMappings: [] });
+    // drei erfundene Kunden: einer wird angenommen, einer „kein Fachbetrieb frei“ (Sachsen), einer „Antworten passen nicht“ (wenig Verbrauch)
+    const make = async (lastName: string, code: string, postcode: string, kwh: string, digit: number) => {
+      const publicId = `AB${stamp}${code}`;
+      await db.insert(leads).values({ tenantId: S.tenantId, publicId, categoryId: cat, kind: "verkauf", firstName: "Lea", lastName, email: `${lastName.toLowerCase()}.${stamp.toLowerCase()}@ah-e2e.example`, phone: `+49 30 472000${digit}`, postcode, city: "Musterstadt", country: "DE", status: "genehmigt", cost: "0.00", metadata: { anrede: "Frau", street: "Probeweg 4", hausart: "Ein-/Zweifamilienhaus", stromverbrauch: kwh, entscheider: "Ja", agentName: "Alex Beispielagent", transcript: "Agent: Guten Tag, hier ist die Energieberatung …" } } as never);
+      return (await db.select().from(leads).where(eq(leads.publicId, publicId)))[0];
+    };
+    const ok = await make("Angenommen472", "OK", "48249", "4.000 - 6.000 kWh", 1); const none = await make("KeinPartner472", "KP", "01067", "0 - 3.000 kWh", 2); const criteria = await make("Kriterien472", "KR", "48249", "0 - 3.000 kWh", 3);
+    const before = outbound.length;
+    const deliver = (lead: typeof ok) => deliverLeadToBuyer(db, { tenantId: S.tenantId, actorUserId: ownerUserId, lead, buyerUserId: created.userId });
+    expect((await deliver(ok)).ok).toBe(true); expect((await deliver(none)).ok).toBe(false); expect((await deliver(criteria)).ok).toBe(false);
+    const calls = outbound.slice(before).filter((call) => call.url.includes("coop-partners.aroundhome.de")); expect(calls).toHaveLength(3);
+    // gesendet wird wie bisher: mit Fragebogen, ohne etwas aus dem Gespräch
+    expect(JSON.stringify(calls.map((call) => call.body))).not.toContain("Beispielagent"); expect(JSON.stringify(calls.map((call) => call.body))).not.toContain("Guten Tag");
+    expect(Object.keys((calls[0].body as { inquiry: { questions?: Record<string, unknown> } }).inquiry.questions ?? {}).length).toBeGreaterThanOrEqual(3);
+    // Auswertung der Absagen: je Käufer, Gründe mit Wortlaut, Bundesland, Antworten des Kunden
+    const overview = await owner.leadops.apiErrorOverview({ days: 1 });
+    const mine = overview.refusals!.buyers.find((buyer) => buyer.buyerName === company)!;
+    expect(mine).toMatchObject({ sent: 3, accepted: 1, duplicates: 0, refused: 2, faults: 0, percent: 67, membershipId: created.membershipId });
+    expect(mine.reasons.map((reason) => `${reason.cause}|${reason.count}|${reason.wordings[0].text}`).sort()).toEqual(["antworten|1|no partner due to response criteria", "kein_partner|1|no partner available"]);
+    expect(mine.regions.map((row) => [row.label, row.answered, row.refused])).toEqual([["Nordrhein-Westfalen", 2, 1], ["Sachsen", 1, 1]]);
+    const sheet = mine.questionnaires[0]; expect(sheet).toMatchObject({ product: 30, name: "Solaranlagen", answered: 3 });
+    const kwh = sheet.questions.find((question) => question.question.includes("Stromverbrauch"))!;
+    expect(kwh.answers.map((row) => [row.label, row.answered, row.refused])).toEqual([["Bis 3.000 kWh", 2, 2], ["4.001 - 6.000 kWh", 1, 0]]);
+    expect(sheet.questions.find((question) => question.question.includes("Eigentümer/Entscheider"))!.answers.map((row) => [row.label, row.answered])).toEqual([["Ja", 3]]);
+    expect(JSON.stringify(overview.refusals)).not.toContain("Beispielagent"); // nichts aus dem Gespräch in der Auswertung
+    // die Liste erklärt beide Gründe verschieden – mit dem passenden Rat
+    const problem = (publicId: string) => overview.problems.find((item) => item.publicId === publicId)!;
+    expect(problem(criteria.publicId).title).toBe("Die Antworten des Kunden passen zu keinem Fachbetrieb des Empfängers."); expect(problem(criteria.publicId).advice).toContain("Später noch einmal senden hilft nicht");
+    expect(problem(none.publicId).title).toBe("Der Empfänger hat gerade keinen Platz für diesen Lead."); expect(problem(none.publicId).detail).toContain("no partner available");
+    // Push-Versuche (dieselbe Abfrage wie die Auslieferungsverteilung): 3 gepusht, 1 ausgeliefert, 2 abgelehnt – die Leads dahinter lassen sich abfragen
+    const stats = await owner.leadops.orderDeliveryStatistics({ categoryIds: [cat] });
+    expect(stats.totals).toMatchObject({ pushed: 3, accepted: 1, rejected: 2, duplicates: 0 });
+    expect((await owner.leadops.orderDistributionLeads({ categoryIds: [cat], rowKey: null, figure: "refused" })).total).toBe(2);
+    expect((await owner.leadops.orderDistributionLeads({ categoryIds: [cat], rowKey: null, figure: "accepted" })).total).toBe(1);
+    // die Auswahl der Lead-Kategorie gilt auch für die Auswertung
+    expect((await owner.leadops.apiErrorOverview({ days: 1, categoryIds: [S.wp.id] })).refusals!.buyers.some((buyer) => buyer.buyerName === company)).toBe(false);
   }, 90000);
 });
