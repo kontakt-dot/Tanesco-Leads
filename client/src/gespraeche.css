@@ -631,6 +631,8 @@ html:not(.dark) .gq-settings,html:not(.dark) .cq-dialog{--gs-bar-bg:#ffffff;--gs
 .gs-btn:disabled{opacity:.5;cursor:default}
 /* v451: „Kampagne … gibt es schon“ ist ein Stand, kein Knopf – ruhig umrandet statt eines blassen Knopfs */
 .gs-preset .gs-btn.gs-preset-campaign:disabled{opacity:1;border-color:var(--gl-edge);background:transparent;color:var(--gl-dim);box-shadow:none}
+/* v468: Ein langer Kampagnenname („Kampagne „Aroundhome Energieberatung und Wintergarten“ gibt es schon“) drückte die Karte zusammen – der Text bricht jetzt um */
+.gs-preset .gs-btn.gs-preset-campaign{max-width:250px;height:auto;min-height:38px;padding:8px 14px;white-space:normal;text-align:center;line-height:1.3}
 .gs-textbtn{padding:0;border:0;background:none;color:var(--gl-ink);font:inherit;font-size:12.5px;font-weight:600;text-decoration:underline;text-decoration-color:var(--gl-edge);text-underline-offset:3px;cursor:pointer}
 .gs-textbtn:hover{text-decoration-color:var(--gl-ink)}
 .gs-add{display:inline-flex;align-items:center;justify-self:start;gap:7px;height:38px;padding:0 14px 0 11px;border:1px dashed var(--gl-edge);border-radius:11px;background:none;color:var(--gl-ink);font-family:inherit;font-size:13px;font-weight:600;cursor:pointer;transition:border-color .15s,background-color .15s}

@@ -10281,9 +10281,9 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       expect(await owner.leadops.saveCallTrainingSetup({ campaign: campaignB, listeners: [checker.userId], skippers: [checker.userId] })).toEqual({ campaign: campaignB, listeners: [checker.userId], skippers: [checker.userId] });
       expect((await owner.leadops.callTrainingSetups()).campaigns.find((item) => item.name === campaignB)).toEqual({ name: campaignB, listeners: [checker.userId], skippers: [checker.userId] });
       expect((await qk.leadops.getCall({ callId: heldB.id })).mayDecideUnheard).toBe(true);
-      //    das Recht gilt nur für ihre Kampagne – bei Kampagne A (dort ist sie nicht eingetragen) hört sie weiter erst ganz an
-      expect((await qk.leadops.getCall({ callId: orange.id })).mayDecideUnheard).toBe(false);
-      await expect(qk.leadops.reviewCall({ callId: orange.id, decision: "zurueckgewiesen", disagreement: { reason: "sonstiges", note: "Test" } })).rejects.toThrow("Bitte das Gespräch erst anhören");
+      //    das Recht gilt nur für ihre Kampagne. Seit v468 sieht sie die Gespräche von Kampagne A (dort ist sie nicht eingetragen) gar nicht mehr
+      await expect(qk.leadops.getCall({ callId: orange.id })).rejects.toThrow("Dieses Gespräch gehört zu einer Kampagne, die dir nicht zugeordnet ist.");
+      await expect(qk.leadops.reviewCall({ callId: orange.id, decision: "zurueckgewiesen", disagreement: { reason: "sonstiges", note: "Test" } })).rejects.toThrow("Dieses Gespräch gehört zu einer Kampagne, die dir nicht zugeordnet ist.");
       const planned = await qk.leadops.planCallRelease({ callId: heldB.id, at: new Date(Date.now() + 3 * 86_400_000).toISOString() }).then(() => "geplant", (error: Error) => error.message);
       expect(planned).not.toContain("erst anhören"); if (planned === "geplant") await qk.leadops.cancelCallRelease({ callId: heldB.id });
       expect(await qk.leadops.setCallQualificationAnswer({ callId: heldB.id, key: "vor_ort_termin", answer: "ja" })).toMatchObject({ training: true, decision: "pruefen" });
@@ -10425,6 +10425,88 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       for (const endpoint of endpoints) await owner.leadops.deleteDeliveryEndpoint({ membershipId: created.membershipId, id: endpoint.id }).catch(() => undefined);
       await owner.leadops.deleteCallCampaign({ name: running }).catch(() => undefined);
       await owner.leadops.deleteCallCampaign({ name: fresh }).catch(() => undefined);
+    }
+  }, 240000);
+  it("v468. Wer eingetragen ist, sieht nur seine Kampagnen (Wunsch vom 09.12.: „Ich habe ihr Wattfox zugeordnet, sie soll auch nur Wattfox sehen“): Liste, Zahlen, Auswahl „Kampagne“ und das Öffnen eines Gesprächs – der Server lässt nichts anderes zu; Inhaber, Admins und alle, die nirgends eingetragen sind, sehen alles; außerhalb der Einarbeitung wirken die Einträge nicht (Namen und Nummern erfunden)", async () => {
+    const { callRecords: callsTable } = await import("../drizzle/schema");
+    const { CAMPAIGN_NOT_VISIBLE } = await import("../shared/call-training");
+    const tenantId = S.tenantId; const stamp = Date.now().toString(36).slice(-6).toLowerCase();
+    const campaignA = `V468 Kampagne Eins ${stamp}`; const campaignB = `V468 Kampagne Zwei ${stamp}`; const campaignC = `V468 Kampagne Drei ${stamp}`;
+    const settings = await owner.leadops.getCallQaSettings(); const save = (changes: Record<string, unknown>) => owner.leadops.saveCallQaSettings({ ...settings, instructions: settings.instructions ?? "", ...changes } as never);
+    for (const name of [campaignA, campaignB, campaignC]) await owner.leadops.applyPresetToCampaign({ preset: "pv-hauskompass", campaign: name });
+    // Team (alle erfunden): zwei Personen der Qualitätskontrolle – eine wird eingetragen, die andere nicht – und ein Admin
+    const checker = await owner.leadops.createMember({ firstName: "Quinn", lastName: "Beispiel", email: `v468-qk-${stamp}@beispiel.example`, password: "Pruefen-Hoeren-2026!", kind: "qualitaet", status: "aktiv" });
+    const helper = await owner.leadops.createMember({ firstName: "Robin", lastName: "Beispiel", email: `v468-qk2-${stamp}@beispiel.example`, password: "Pruefen-Hoeren-2026!", kind: "qualitaet", status: "aktiv" });
+    const adminMember = await owner.leadops.createMember({ firstName: "Alex", lastName: "Beispiel", email: `v468-admin-${stamp}@beispiel.example`, password: "Sicher!Passwort2026", kind: "admin", status: "aktiv" });
+    const qk = appRouter.createCaller({ user: { id: checker.userId } } as never); const other = appRouter.createCaller({ user: { id: helper.userId } } as never); const admin = appRouter.createCaller({ user: { id: adminMember.userId } } as never);
+    const tail = String(Date.now()).slice(-5); let seq = 0;
+    // Gespräche: je zwei in A und B, eines in C (nicht in der Einarbeitung) und eines ohne Kampagne – alle schon bewertet, „Zur Prüfung“
+    const insertCall = async (campaign: string | null) => { seq += 1; return Number((await db.insert(callsTable).values({ tenantId, provider: "ondialer", externalCallId: `v468-${stamp}-${seq}`, campaign, phone: `+49 30 68${tail}${String(seq).padStart(2, "0")}`, startedAt: new Date(), durationSeconds: 120, consent: true, status: "bewertet", decision: "pruefen", decidedBy: "automatisch", aiDecision: "freigegeben", score: 80, verdict: "verkaufbar", transcript: "Mitarbeiter: Guten Tag, hier ist HausKompass. Kunde: Guten Tag.", recordingUrl: `https://player.e2e.example/v468/${seq}.mp3` } as never))[0].insertId); };
+    const a1 = await insertCall(campaignA); const a2 = await insertCall(campaignA); const b1 = await insertCall(campaignB); const b2 = await insertCall(campaignB); const c1 = await insertCall(campaignC); const none = await insertCall(null);
+    const mine = [a1, a2, b1, b2, c1, none];
+    type Caller = typeof owner;
+    /** Die Gespräche dieses Tests, die der Zugang in der Liste sieht. */
+    const idsOf = async (caller: Caller, filter: Record<string, unknown> = {}) => (await caller.leadops.listCalls({ limit: 1000, ...filter } as never)).map((call) => call.id).filter((id) => mine.includes(id)).sort((x, y) => x - y);
+    const namesOf = async (caller: Caller) => (await caller.leadops.listCallQaCampaigns()).map((item) => item.name).filter((name) => [campaignA, campaignB, campaignC].includes(name)).sort();
+    const row = async (id: number) => (await db.select().from(callsTable).where(eq(callsTable.id, id)))[0];
+    try {
+      // 1) Einarbeitung an für A und B (C nicht). Eingetragen: A → der Admin, B → die Qualitätskontrolle
+      await save({ trainingMode: false }); await save({ trainingMode: true, trainingCampaigns: [campaignA, campaignB], autoDeliver: false });
+      await owner.leadops.saveCallTrainingSetup({ campaign: campaignA, listeners: [adminMember.userId] });
+      await owner.leadops.saveCallTrainingSetup({ campaign: campaignB, listeners: [checker.userId] });
+      // 2) Die Qualitätskontrolle sieht nur Kampagne B – in der Liste (auch mit Filter und Suche) …
+      expect(await idsOf(qk)).toEqual([b1, b2]);
+      const all = await qk.leadops.listCalls({ limit: 1000 }); expect(all.length).toBe(2); expect(all.every((call) => call.campaign === campaignB)).toBe(true);
+      expect(await idsOf(qk, { campaign: campaignA })).toEqual([]); expect(await idsOf(qk, { campaign: campaignB })).toEqual([b1, b2]); expect(await idsOf(qk, { decision: "pruefen" })).toEqual([b1, b2]);
+      expect((await idsOf(qk, { search: campaignA })).filter((id) => [a1, a2].includes(id))).toEqual([]); expect(await idsOf(owner, { search: campaignA })).toEqual(expect.arrayContaining([a1, a2])); // die Suche findet für sie nichts aus der anderen Kampagne
+      //    … in den Zahlen …
+      expect(await qk.leadops.callStatistics({})).toMatchObject({ total: 2, review: 2 });
+      expect(await qk.leadops.callStatistics({ campaign: campaignA })).toMatchObject({ total: 0 });
+      //    … in der Auswahl „Kampagne“ …
+      expect((await qk.leadops.listCallQaCampaigns()).map((item) => item.name)).toEqual([campaignB]);
+      //    … und auf der Karte „Einarbeitung“
+      expect(await qk.leadops.callTraining()).toMatchObject({ on: true, assigned: true, campaigns: [campaignB], waiting: 2 });
+      // 3) Ein Gespräch einer anderen Kampagne öffnet und ändert sie nicht – auch nicht direkt über die Schnittstelle
+      expect((await qk.leadops.getCall({ callId: b1 })).id).toBe(b1);
+      for (const foreign of [a1, c1, none]) await expect(qk.leadops.getCall({ callId: foreign })).rejects.toThrow(CAMPAIGN_NOT_VISIBLE);
+      await expect(qk.leadops.reviewCall({ callId: a1, decision: "freigegeben" })).rejects.toThrow(CAMPAIGN_NOT_VISIBLE);
+      await expect(qk.leadops.setCallQualificationAnswer({ callId: a1, key: "interesse", answer: "ja" })).rejects.toThrow(CAMPAIGN_NOT_VISIBLE);
+      await expect(qk.leadops.planCallRelease({ callId: a1, at: new Date(Date.now() + 3 * 86_400_000).toISOString() })).rejects.toThrow(CAMPAIGN_NOT_VISIBLE);
+      await expect(qk.leadops.callLeadData({ callId: a1 })).rejects.toThrow(CAMPAIGN_NOT_VISIBLE);
+      await expect(qk.leadops.saveCallLeadData({ callId: a1, values: { city: "Berlin" } })).rejects.toThrow(CAMPAIGN_NOT_VISIBLE);
+      await expect(qk.leadops.reportCallListening({ callId: a1, ranges: [[0, 120]], duration: 120 })).rejects.toThrow(CAMPAIGN_NOT_VISIBLE);
+      await expect(qk.leadops.markCallListened({ callId: a1 })).rejects.toThrow(CAMPAIGN_NOT_VISIBLE);
+      await expect(qk.leadops.fetchCallTimeline({ callId: a1 })).rejects.toThrow(CAMPAIGN_NOT_VISIBLE);
+      expect(await row(a1)).toMatchObject({ decision: "pruefen", decidedBy: "automatisch", reviewedByUserId: null });
+      //    bei ihrer eigenen Kampagne gilt, was immer gilt: erst ganz anhören, dann entscheiden
+      expect((await qk.leadops.getCall({ callId: b1 })).mayDecideUnheard).toBe(false);
+      await expect(qk.leadops.reviewCall({ callId: b1, decision: "freigegeben" })).rejects.toThrow("Bitte das Gespräch erst anhören");
+      expect((await qk.leadops.reportCallListening({ callId: b1, ranges: [[0, 60]], duration: 120 })).heard).toBe(false);
+      // 4) Wer nirgends eingetragen ist, sieht alles – wie bisher
+      expect(await idsOf(other)).toEqual(mine); expect(await namesOf(other)).toEqual([campaignA, campaignB, campaignC].sort());
+      expect((await other.leadops.getCall({ callId: a1 })).id).toBe(a1); expect((await other.leadops.getCall({ callId: none })).id).toBe(none);
+      // 5) Inhaber und Admins sehen immer alles – auch der Admin, der bei A eingetragen ist (seine Karte nennt A, die Liste zeigt ihm trotzdem alle)
+      expect(await idsOf(admin)).toEqual(mine); expect(await idsOf(owner)).toEqual(mine); expect(await namesOf(admin)).toEqual([campaignA, campaignB, campaignC].sort());
+      expect((await admin.leadops.getCall({ callId: b1 })).id).toBe(b1); expect(await admin.leadops.callTraining()).toMatchObject({ assigned: true, campaigns: [campaignA] });
+      // 6) In zwei Kampagnen eingetragen: beide – sonst nichts
+      await owner.leadops.saveCallTrainingSetup({ campaign: campaignA, listeners: [adminMember.userId, checker.userId] });
+      expect(await idsOf(qk)).toEqual([a1, a2, b1, b2]); expect(await namesOf(qk)).toEqual([campaignA, campaignB].sort());
+      expect((await qk.leadops.getCall({ callId: a1 })).id).toBe(a1); await expect(qk.leadops.getCall({ callId: c1 })).rejects.toThrow(CAMPAIGN_NOT_VISIBLE);
+      await owner.leadops.saveCallTrainingSetup({ campaign: campaignA, listeners: [adminMember.userId] });
+      expect(await idsOf(qk)).toEqual([b1, b2]);
+      // 7) Außerhalb der Einarbeitung wirken die Einträge nicht: Gilt sie nur noch für A, ist der Eintrag bei B ohne Wirkung – sie sieht wieder alles
+      await save({ trainingMode: true, trainingCampaigns: [campaignA], autoDeliver: false });
+      expect(await idsOf(qk)).toEqual(mine); expect((await qk.leadops.getCall({ callId: a1 })).id).toBe(a1); expect(await namesOf(qk)).toEqual([campaignA, campaignB, campaignC].sort());
+      //    Einarbeitung ganz aus: ebenso
+      await save({ trainingMode: false, autoDeliver: false });
+      expect(await idsOf(qk)).toEqual(mine);
+      //    wieder an, für alle Kampagnen: Ihr Eintrag bei B gilt wieder
+      await save({ trainingMode: true, trainingCampaigns: null, autoDeliver: false });
+      expect(await idsOf(qk)).toEqual([b1, b2]); await expect(qk.leadops.getCall({ callId: c1 })).rejects.toThrow(CAMPAIGN_NOT_VISIBLE);
+    } finally {
+      await owner.leadops.saveCallQaSettings({ ...settings, instructions: settings.instructions ?? "" } as never).catch(() => undefined);
+      for (const name of [campaignA, campaignB, campaignC]) await owner.leadops.deleteCallCampaign({ name }).catch(() => undefined);
+      await owner.leadops.deleteCall({ callId: none }).catch(() => undefined);
     }
   }, 240000);
 });

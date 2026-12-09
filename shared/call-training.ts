@@ -207,3 +207,32 @@ export function listenerScopeText(campaigns: string[] | null | undefined): strin
   const quoted = list.map((name) => `„${name}“`);
   return `du hörst ${list.length === 1 ? quoted[0] : `${quoted.slice(0, -1).join(", ")} und ${quoted[quoted.length - 1]}`}`;
 }
+
+/* ───────── v468: Wer eingetragen ist, sieht nur seine Kampagnen (Wunsch vom 09.12.) ─────────
+ * „Wenn ich mich als sie einlogge, kann ich Aroundhome auswählen – das soll weg sein. Ich habe ihr Wattfox zugeordnet, sie soll auch nur Wattfox sehen.“
+ * Wer bei mindestens einer Kampagne der Einarbeitung unter „Wer hört?“ eingetragen ist, sieht unter „Gespräche“ nur diese Kampagnen: in der Liste,
+ * in den Zahlen, in der Auswahl „Kampagne“ und beim Öffnen eines Gesprächs – der Server lässt auch nichts anderes zu.
+ * Inhaber und Admins sehen immer alles (sie richten ein und springen ein). Wer nirgends eingetragen ist, sieht alles wie bisher.
+ * Außerhalb der Einarbeitung wirken die Einträge nicht – wie bei der Karte „Einarbeitung“ (v466).
+ */
+/** Für wen die Regel überhaupt gilt: das eigene Team ohne Inhaber und Admins. (Agenten sehen ohnehin nur ihre eigenen Gespräche, Kunden-Zugänge gar keine.) */
+export function campaignScopeApplies(member: { role?: string | null; partnerType?: string | null } | null | undefined): boolean {
+  if (!member) return false;
+  return (member.partnerType ?? "intern") === "intern" && !["inhaber", "admin", "agent"].includes(String(member.role ?? ""));
+}
+/** Kampagnen, die diese Person sieht – oder null: alle (Einarbeitung aus, oder sie ist bei keiner Kampagne der Einarbeitung eingetragen). */
+export function visibleCampaigns(setups: Array<{ name: string; listeners: number[] }>, userId: number | null | undefined, training: { trainingMode?: unknown; trainingCampaigns?: unknown } | null | undefined): string[] | null {
+  if (!userId || !training?.trainingMode) return null;
+  const mine = setups.filter((setup) => setup.listeners.includes(userId) && trainingCovers(training, setup.name)).map((setup) => setup.name);
+  return mine.length ? mine : null;
+}
+const scopeKey = (name: string | null | undefined) => String(name ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+/** Sieht die Person Gespräche dieser Kampagne? (`visible` null = sie sieht alle; ein Gespräch ohne Kampagne gehört zu keiner) */
+export function seesCampaign(visible: readonly string[] | null | undefined, campaign: string | null | undefined): boolean {
+  if (!visible) return true;
+  const key = scopeKey(campaign); return Boolean(key) && visible.some((name) => scopeKey(name) === key);
+}
+/** Meldung, wenn jemand ein Gespräch einer anderen Kampagne öffnen oder ändern will. */
+export const CAMPAIGN_NOT_VISIBLE = "Dieses Gespräch gehört zu einer Kampagne, die dir nicht zugeordnet ist.";
+/** Abfragen und Aktionen zu EINEM Gespräch (Eingabe mit callId) – dort prüft der Server die Kampagne des Gesprächs. */
+export const CALL_SCOPED_PROCEDURES: ReadonlySet<string> = new Set(["getCall", "callLeadData", "saveCallLeadData", "setCallQualificationAnswer", "reviewCall", "planCallRelease", "cancelCallRelease", "reportCallListening", "markCallListened", "addCallAiFeedback", "fetchCallTimeline", "reevaluateCall", "linkCallToLead", "setCallAgent", "deleteCall"]);

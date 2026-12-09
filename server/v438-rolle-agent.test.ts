@@ -43,8 +43,8 @@ describe("Version 438 – Rolle Agent", () => {
   it("der Server sperrt alles andere und setzt den eigenen Namen selbst ein – auch bei der Aufnahme", () => {
     const routers = read("server/routers.ts");
     expect(routers).toContain("if (isAgentRole(context.membership)) { if (agentMay(name, type === \"mutation\")) return next(); throw new TRPCError({ code: \"FORBIDDEN\", message: AGENT_FORBIDDEN }); }");
-    expect(routers).toContain("return callQa.listCalls(db, tenant.id, ownCallFilter(tenant, input) ?? {});");
-    expect(routers).toContain("return callQa.callStatistics(db, tenant.id, ownCallFilter(tenant, input) ?? {});");
+    expect(routers).toContain("return callQa.listCalls(db, tenant.id, { ...(ownCallFilter(tenant, input) ?? {}), campaigns: await visibleCampaignsOf(db, tenant) });"); // v468: dazu nur die eigenen Kampagnen
+    expect(routers).toContain("return callQa.callStatistics(db, tenant.id, { ...(ownCallFilter(tenant, input) ?? {}), campaigns: await visibleCampaignsOf(db, tenant) });");
     expect(routers).toContain("if (!row || !isOwnCall(own.agentName, row.agentName)) throw new TRPCError({ code: \"NOT_FOUND\", message: AGENT_NOT_OWN });");
     expect(routers).toContain("return agentScopes.has(tenant) ? { ...report, hiddenAgents: [] } : report;");
     expect(routers).toContain("return agentScopes.has(tenant) ? rows.map((row) => ({ ...row, instructions: null })) : rows; }), // v438: Agenten ohne die Anweisungen an die KI");

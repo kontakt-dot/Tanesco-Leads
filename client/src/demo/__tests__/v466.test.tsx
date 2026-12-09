@@ -199,7 +199,7 @@ describe("Version 466 – eine Zeile für alle Filter, „Von Hand freigegeben�
     config().autoDeliver = false; // ab hier „Nur empfangen“ – so bleibt eindeutig, was der Test selbst auslöst
     await call("leadops.saveCallTrainingSetup", { campaign: TWO, listeners: [quinn.userId], skippers: [quinn.userId] });
     await call("auth.impersonate", { membershipId: quinn.membershipId });
-    expect((await call("leadops.getCall", { callId: held.id })).mayDecideUnheard).toBe(true); expect((await call("leadops.getCall", { callId: red.id })).mayDecideUnheard).toBe(false); // nur bei ihrer Kampagne
+    expect((await call("leadops.getCall", { callId: held.id })).mayDecideUnheard).toBe(true); await expect(call("leadops.getCall", { callId: red.id })).rejects.toThrow("Dieses Gespräch gehört zu einer Kampagne, die dir nicht zugeordnet ist."); // nur bei ihrer Kampagne – seit v468 sieht sie die andere gar nicht mehr
     await call("leadops.reviewCall", { callId: held.id, decision: "freigegeben" });
     expect(table("callRecords").find((row) => row.id === held.id)).toMatchObject({ decision: "freigegeben", decidedBy: "manuell", reviewedByUserId: quinn.userId });
     expect(table("leads").find((lead) => lead.id === leadB.id)!.status).toBe("genehmigt"); expect(sellTried(leadB.id)).toBe(false); // „Nur empfangen“: freigegeben, nicht verkauft

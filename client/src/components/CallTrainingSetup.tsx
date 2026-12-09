@@ -11,6 +11,7 @@ import { toast } from "sonner";
  * Je Kampagne:
  * - „Wer hört?“ – wer eingetragen ist, bekommt auf der Karte „Einarbeitung“ nur die Gespräche dieser Kampagne.
  * - „darf vorspulen“ – entscheidet auch, ohne die ganze Aufnahme gehört zu haben (Inhaber und Admins dürfen das immer).
+ * v468: Wer eingetragen ist und kein Inhaber oder Admin ist, sieht unter „Gespräche“ nur seine Kampagnen (der Server lässt nichts anderes zu).
  * Jede Änderung wird sofort gespeichert.
  */
 const ROLE_NAME: Record<string, string> = { inhaber: "Inhaber", admin: "Admin", manager: "Manager", vertrieb: "Vertrieb", support: "Support", viewer: "Nur lesen", qualitaet: "Qualitätskontrolle" };
@@ -69,6 +70,6 @@ export function TrainingSetupPanel({ trainingOn, covers, savedCovers }: { /** Is
         </ul> : <p className="gs-setup-note">Niemand angeklickt: Diese Gespräche bekommt jeder, der bei keiner Kampagne eingetragen ist.</p>}
       </section>;
     })}
-    <ul className="gs-setup-rules"><li>In der Einarbeitung wartet jedes Gespräch auf einen Menschen – auch die grünen. Freigegeben und verkauft wird erst, wenn ein Mensch entschieden hat.</li><li>Wer bei einer Kampagne eingetragen ist, bekommt auf der Karte „Einarbeitung“ nur deren Gespräche. Wer nirgends eingetragen ist, bekommt alle.</li><li>Vorspulen: Wer das darf, entscheidet auch, ohne die ganze Aufnahme zu hören. Inhaber und Admins dürfen das immer, alle anderen nur mit dem Haken.</li></ul>
+    <ul className="gs-setup-rules"><li>In der Einarbeitung wartet jedes Gespräch auf einen Menschen – auch die grünen. Freigegeben und verkauft wird erst, wenn ein Mensch entschieden hat.</li><li>Wer bei einer Kampagne eingetragen ist, bekommt auf der Karte „Einarbeitung“ nur deren Gespräche. Wer nirgends eingetragen ist, bekommt alle.</li><li>Wer eingetragen ist und kein Inhaber oder Admin ist, sieht unter „Gespräche“ nur seine Kampagnen – in der Liste, in den Zahlen und in der Auswahl „Kampagne“. Andere Gespräche kann er nicht öffnen. Inhaber und Admins sehen immer alles.</li><li>Vorspulen: Wer das darf, entscheidet auch, ohne die ganze Aufnahme zu hören. Inhaber und Admins dürfen das immer, alle anderen nur mit dem Haken.</li></ul>
   </div>;
 }

@@ -26,7 +26,7 @@ import { berlinBound } from "../shared/partner-report";
 import { checkResult, type OptInChecks } from "../shared/opt-in";
 import { noteAfterEvaluation } from "./call-notes";
 import { hasHeard, listenState, trainingConfig } from "./call-training";
-import { listenerEntries, listenerMaySkip, readListeners, readSkippers, trainingCampaignList, trainingCovers, type TrainingSetup } from "../shared/call-training";
+import { listenerEntries, listenerMaySkip, readListeners, readSkippers, seesCampaign, trainingCampaignList, trainingCovers, visibleCampaigns, type TrainingSetup } from "../shared/call-training";
 import * as feedback from "./call-ai-feedback"; // v444: KI-Abweichungen
 import { aiViewOf, differsFromAi, disagreementProblem } from "../shared/call-ai-feedback";
 import { decryptIntegrationSecret, encryptIntegrationSecret } from "./integration-secrets";
@@ -1820,8 +1820,9 @@ function callSearchCondition(search: string | null | undefined) {
     )!;
   }))!;
 }
-export async function listCalls(db: Db, tenantId: number, filter: { decision?: string | null; status?: string | null; campaign?: string | null; agentName?: string | null; categoryId?: number | null; /** v429: mehrere Sparten (wie im Dashboard) */ categoryIds?: number[] | null; search?: string | null; limit?: number; /** nur Gespräche, deren Entscheidung die Nachprüfung geändert hat */ rechecked?: boolean | null; /** v466: nur von Hand freigegebene (ein Mensch hat entschieden) */ byHand?: boolean | null } & CallPeriod = {}) {
+export async function listCalls(db: Db, tenantId: number, filter: { decision?: string | null; status?: string | null; campaign?: string | null; agentName?: string | null; categoryId?: number | null; /** v429: mehrere Sparten (wie im Dashboard) */ categoryIds?: number[] | null; search?: string | null; limit?: number; /** nur Gespräche, deren Entscheidung die Nachprüfung geändert hat */ rechecked?: boolean | null; /** v466: nur von Hand freigegebene (ein Mensch hat entschieden) */ byHand?: boolean | null; /** v468: nur Gespräche dieser Kampagnen (wer eingetragen ist, sieht nur seine) – null = alle */ campaigns?: string[] | null } & CallPeriod = {}) {
   const conditions = [eq(callRecords.tenantId, tenantId)]; if (filter.rechecked) conditions.push(isNotNull(callRecords.recheckFrom));
+  if (filter.campaigns) conditions.push(filter.campaigns.length ? inArray(callRecords.campaign, filter.campaigns) : sql`1 = 0`); // v468
   const found = callSearchCondition(filter.search); if (found) conditions.push(found);
   const range = callPeriodRange(filter); if (range.from) conditions.push(gte(callRecords.startedAt, range.from)); if (range.to) conditions.push(lt(callRecords.startedAt, range.to));
   if (filter.categoryIds?.length) conditions.push(inArray(callRecords.leadCategoryId, filter.categoryIds)); else if (filter.categoryId) conditions.push(eq(callRecords.leadCategoryId, filter.categoryId));
@@ -1863,9 +1864,9 @@ export async function getCall(db: Db, tenantId: number, callId: number, viewer?:
   return { ...row.call, plannedReleaseByName, categorySource, leadCategory: ownLeadCategory ? { id: ownLeadCategory.id, name: ownLeadCategory.name, emoji: ownLeadCategory.emoji ?? null } : null, training: trainingCovers(config, row.call.campaign), mayDecideUnheard: viewer ? viewer.mayDecideUnheard || (await listenerSkips(db, tenantId, viewer.userId, row.call.campaign)) /* v466 */ : true, listen, timeline: undefined, segments: timeline?.segments ?? [], marks: timeline?.marks ?? {}, timelineState: timelineState.state, timelineNote: timelineState.note, category: row.categoryName ? { id: row.call.leadCategoryId!, name: row.categoryName, emoji: row.categoryEmoji ?? null } : null, criteriaCustom: own.custom, callback: Boolean(row.call.transcript && isCallback(row.call.transcript)), recordingUrl: row.call.recordingUrl ? `/api/aufnahmen/${row.call.id}` : null /* immer über die eigene Adresse: nur so lässt sich spulen, und Zugangsdaten im Link des Dialers bleiben bei uns */, recordingSource: row.call.recordingUrl?.startsWith("file:") ? "datei" as const : row.call.recordingUrl ? "link" as const : null, payload: undefined, autoDeliver: config.autoDeliver, dialer: dialerInfo(row.call.payload, { ...DEFAULT_MAPPING, ...((config.fieldMapping ?? {}) as Record<string, string>) }), questions, fulfilment: questionFulfilment(questions, row.call.qualificationAnswers as Record<string, QualificationAnswer> | null), qualificationAnswers: (row.call.qualificationAnswers ?? {}) as Record<string, QualificationAnswer>, leadPublicId: row.leadPublicId, leadName: [row.leadName, row.leadLastName].filter(Boolean).join(" ") || null, leadStatus: row.leadStatus, rawContact: row.call.rawContactId ? { id: row.call.rawContactId, name: [row.rawFirst, row.rawLast].filter(Boolean).join(" ") || row.rawCompany || "Rohdaten-Kontakt", status: row.rawStatus } : null, reviewer: row.reviewer, criteriaUnscored: unscored, criteriaNote: scores.find((item) => item.key === CRITERIA_NOTE_KEY)?.evidence ?? null, score: unscored ? null : row.call.score, criteria: criteria.map((criterion) => ({ ...criterion, score: unscored ? null : scores.find((item) => item.key === criterion.key)?.score ?? null, evidence: unscored ? "" : scores.find((item) => item.key === criterion.key)?.evidence ?? "" })), redFlags: Array.isArray(row.call.redFlags) ? (row.call.redFlags as string[]) : [] };
 }
 
-export async function callStatistics(db: Db, tenantId: number, filter: CallPeriod & { campaign?: string | null; agentName?: string | null; categoryId?: number | null; /** v429 */ categoryIds?: number[] | null; search?: string | null } = {}) {
+export async function callStatistics(db: Db, tenantId: number, filter: CallPeriod & { campaign?: string | null; agentName?: string | null; categoryId?: number | null; /** v429 */ categoryIds?: number[] | null; search?: string | null; /** v468: nur Gespräche dieser Kampagnen – null = alle */ campaigns?: string[] | null } = {}) {
   // Der Agent-Filter wird erst beim Zusammenzählen angewandt: Zahlen und Verlauf gelten für den gewählten Agenten, die Agenten-Leiste zeigt weiter alle
-  const conditions = [eq(callRecords.tenantId, tenantId)]; const range = callPeriodRange(filter); if (range.from) conditions.push(gte(callRecords.startedAt, range.from)); if (range.to) conditions.push(lt(callRecords.startedAt, range.to)); if (filter.campaign) conditions.push(eq(callRecords.campaign, filter.campaign)); if (filter.categoryIds?.length) conditions.push(inArray(callRecords.leadCategoryId, filter.categoryIds)); else if (filter.categoryId) conditions.push(eq(callRecords.leadCategoryId, filter.categoryId));
+  const conditions = [eq(callRecords.tenantId, tenantId)]; const range = callPeriodRange(filter); if (range.from) conditions.push(gte(callRecords.startedAt, range.from)); if (range.to) conditions.push(lt(callRecords.startedAt, range.to)); if (filter.campaign) conditions.push(eq(callRecords.campaign, filter.campaign)); if (filter.campaigns) conditions.push(filter.campaigns.length ? inArray(callRecords.campaign, filter.campaigns) : sql`1 = 0`); /* v468 */ if (filter.categoryIds?.length) conditions.push(inArray(callRecords.leadCategoryId, filter.categoryIds)); else if (filter.categoryId) conditions.push(eq(callRecords.leadCategoryId, filter.categoryId));
   const found = callSearchCondition(filter.search); if (found) conditions.push(found); // die Zahlen über der Liste gelten für dieselbe Suche
   // Die Kriterien-Punkte (großes JSON) braucht es nur bei Note 0: dort ist zu klären, ob wirklich 0 Punkte vergeben wurden oder die Punkte noch fehlen. Die Tafel lädt sich regelmäßig neu – deshalb so schlank wie möglich.
   const zeroScores = sql<unknown>`case when ${callRecords.score} = 0 then ${callRecords.criteriaScores} else null end`;
@@ -1965,6 +1966,23 @@ export async function trainingSetupOf(db: Db, tenantId: number, campaign: string
 export async function listenerSkips(db: Db, tenantId: number, userId: number | null | undefined, campaign: string | null | undefined): Promise<boolean> {
   if (!userId) return false;
   return listenerMaySkip(await trainingSetupOf(db, tenantId, campaign), userId);
+}
+/**
+ * v468 (Wunsch vom 09.12.: „Ich habe ihr Wattfox zugeordnet, sie soll auch nur Wattfox sehen“): Kampagnen, die diese Person unter „Gespräche“ sieht –
+ * null = alle (Einarbeitung aus, oder sie ist bei keiner Kampagne der Einarbeitung eingetragen). Ob die Regel für ihre Rolle gilt, prüft der Aufrufer
+ * (campaignScopeApplies: Inhaber und Admins sehen immer alles).
+ */
+export async function visibleCampaignsFor(db: Db, tenantId: number, userId: number): Promise<string[] | null> {
+  const config = (await db.select({ trainingMode: callQaConfigs.trainingMode, trainingCampaigns: callQaConfigs.trainingCampaigns }).from(callQaConfigs).where(eq(callQaConfigs.tenantId, tenantId)).limit(1))[0];
+  if (!config?.trainingMode) return null;
+  const rows = await db.select({ name: callQaCampaigns.name, listeners: callQaCampaigns.trainingListeners }).from(callQaCampaigns).where(eq(callQaCampaigns.tenantId, tenantId));
+  return visibleCampaigns(rows.map((row) => ({ name: row.name, listeners: readListeners(row.listeners) })), userId, config);
+}
+/** v468: Darf diese Person dieses Gespräch öffnen oder ändern? Ein Gespräch, das es nicht gibt, meldet die Abfrage selbst. */
+export async function callVisibleTo(db: Db, tenantId: number, userId: number, callId: number): Promise<boolean> {
+  const visible = await visibleCampaignsFor(db, tenantId, userId); if (!visible) return true;
+  const call = (await db.select({ campaign: callRecords.campaign }).from(callRecords).where(and(eq(callRecords.id, callId), eq(callRecords.tenantId, tenantId))).limit(1))[0];
+  return !call || seesCampaign(visible, call.campaign);
 }
 /** Inhaber und Admins dürfen immer vorspulen (seit v413: entscheiden auch ohne Anhören). */
 const LISTENER_ROLES_ALWAYS_FREE = ["inhaber", "admin"];
