@@ -2679,30 +2679,31 @@ html:not(.dark) .pipeline-head-quote .pipeline-head-quote-mark{color:#bc001d!imp
    Integrationen: Kontingent je Partnerkonto – „noch nachschieben“ steht groß vorn, daneben der Weg dorthin (bestellt · gesendet · PrePing abgelehnt · angenommen). */
 .pr-quota{display:grid;gap:12px;padding:14px 16px 15px;border:1px solid var(--lt-line);border-radius:16px;background:var(--lt-tile);box-shadow:inset 3px 0 0 var(--pr-open)}
 .pr-quota.is-done{box-shadow:inset 3px 0 0 var(--pr-good)}
-.pr-quota-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 14px}
-.pr-quota-head h4{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin:0;font-size:13.5px;font-weight:700;color:var(--lt-ink)}
-.pr-quota-head h4 span{font-size:12.5px;font-weight:500;color:var(--lt-muted)}
-.pr-quota-edit{display:inline-flex;align-items:center;gap:6px;padding:4px 8px;border:0;border-radius:8px;background:none;font-family:inherit;font-size:12.5px;font-weight:600;color:var(--lt-ink-2);cursor:pointer}
+/* v482: Kontingent kompakt – zwei schmale Zeilen: Kopf; „noch nachschieben“ · Balken · Zahlen (bis v481 große Zahl, vier Spalten, Balken und Satz) */
+section.pr-quota{gap:6px;padding:9px 14px 10px;border-radius:12px}
+.pr-quota-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px}
+.pr-quota-head h4{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;margin:0;font-size:13px;font-weight:700;color:var(--lt-ink)}
+.pr-quota-head h4 span{font-size:12px;font-weight:500;color:var(--lt-muted)}
+.pr-quota-edit{display:inline-flex;align-items:center;gap:5px;padding:2px 6px;border:0;border-radius:7px;background:none;font-family:inherit;font-size:12px;font-weight:600;color:var(--lt-ink-2);cursor:pointer}
 .pr-quota-edit:hover{background:var(--lt-chip);color:var(--lt-ink)}
-.pr-quota-edit svg{width:13px;height:13px}
-.pr-quota-body{display:grid;grid-template-columns:minmax(150px,auto) minmax(0,1fr);align-items:center;gap:14px 26px}
-.pr-quota-main{display:grid;gap:2px}
-.pr-quota-main strong{display:flex;align-items:center;font-size:46px;font-weight:780;letter-spacing:-.04em;line-height:1;color:var(--pr-open);font-variant-numeric:tabular-nums}
+.pr-quota-edit svg{width:12px;height:12px}
+.pr-quota-body{display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px}
+.pr-quota-main{display:flex;align-items:baseline;gap:6px;margin:0;white-space:nowrap}
+.pr-quota-main strong{display:inline-flex;align-self:center;align-items:center;font-size:19px;font-weight:760;letter-spacing:-.02em;line-height:1;color:var(--pr-open);font-variant-numeric:tabular-nums}
 .pr-quota-main span{font-size:13px;font-weight:650;color:var(--lt-ink)}
+.pr-quota-main small{font-size:12px;color:var(--lt-muted)}
 .pr-quota.is-done .pr-quota-main strong{color:var(--pr-good)}
-.pr-quota-main strong svg{width:42px;height:42px;stroke-width:2.6}
-.pr-quota-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:0}
-.pr-quota-steps>div{display:grid;align-content:start;gap:2px;min-width:0;padding:2px 16px}
-.pr-quota-steps>div+div{border-left:1px solid var(--lt-line)}
-.pr-quota-steps dt{font-size:12px;color:var(--lt-muted)}
-.pr-quota-steps dd{margin:0;font-size:22px;font-weight:740;letter-spacing:-.02em;line-height:1.15;color:var(--lt-ink);font-variant-numeric:tabular-nums}
-.pr-quota-steps small{font-size:11.5px;line-height:1.35;color:var(--lt-muted)}
+.pr-quota-main strong svg{width:17px;height:17px;stroke-width:2.8}
+.pr-quota-steps{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 16px;margin:0}
+.pr-quota-steps>div{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 5px;min-width:0}
+.pr-quota-steps dt{font-size:12px;color:var(--lt-muted);white-space:nowrap}
+.pr-quota-steps dd{margin:0;font-size:13.5px;font-weight:720;color:var(--lt-ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+.pr-quota-steps small{font-size:12px;color:var(--lt-muted)}
 .pr-quota-steps .is-rejected dd{color:color-mix(in srgb,var(--pr-bad) 78%,var(--lt-ink))}
 .pr-quota-steps .is-accepted dd{color:var(--pr-good)}
-.pr-quota-bar{height:8px;border-radius:999px;background:var(--lt-chip);overflow:hidden}
+.pr-quota-bar{flex:1 1 120px;min-width:90px;height:6px;border-radius:999px;background:var(--lt-chip);overflow:hidden}
 .pr-quota-bar i{display:block;height:100%;border-radius:999px;background:var(--pr-good);transition:width .3s}
-.pr-quota-text{margin:0;font-size:13px;line-height:1.5;color:var(--lt-ink-2)}
-.pr-quota.is-empty{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:11px 14px;border-style:dashed;box-shadow:none;font-size:12.5px;line-height:1.45;color:var(--lt-muted)}
+.pr-quota.is-empty{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 12px;border-style:dashed;border-radius:12px;box-shadow:none;font-size:12.5px;line-height:1.45;color:var(--lt-muted)}
 .pr-quota.is-empty>svg{flex:none;width:18px;height:18px;color:var(--lt-muted)}
 .pr-quota.is-empty>span{flex:1 1 320px;min-width:0}
 .pr-quota.is-empty b{font-weight:650;color:var(--lt-ink-2)}
@@ -2724,13 +2725,8 @@ html:not(.dark) .pipeline-head-quote .pipeline-head-quote-mark{color:#bc001d!imp
 @media (max-width:1100px){
   .pr-rail.has-quota{grid-template-columns:repeat(2,minmax(0,1fr))}
   .pr-rail.has-quota .pr-stat:nth-child(5){grid-column:1/-1;border-left:0}
-  .pr-quota-body{grid-template-columns:minmax(0,1fr)}
-  .pr-quota-steps{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 0}
-  .pr-quota-steps>div{padding-left:0}
-  .pr-quota-steps>div:nth-child(even){padding-left:16px}
-  .pr-quota-steps>div:nth-child(odd){border-left:0}
 }
-@media (max-width:640px){.pr-quota-main strong{font-size:38px}.pr-quota-form label,.pr-quota-input,.pr-quota-form .filter-select{width:100%}.pr-quota-form label{flex:1 1 140px}.pr-quota-remove{margin-left:0}}
+@media (max-width:640px){.pr-quota-main{flex-wrap:wrap;white-space:normal}.pr-quota-bar{flex-basis:100%}.pr-quota-form label,.pr-quota-input,.pr-quota-form .filter-select{width:100%}.pr-quota-form label{flex:1 1 140px}.pr-quota-remove{margin-left:0}}
 @media (prefers-reduced-motion:reduce){.pr-quota-bar i{transition:none}}
 
 /* ═══════════════════════════ Version 379 ═══════════════════════════
@@ -5104,8 +5100,8 @@ html.dark .db-seg-badge,html.dark .cms-badge{background:rgba(130,120,255,.16);co
 .pr-quotas{display:grid;gap:10px}
 .pr-quota-sparten{display:inline-flex;align-items:center;margin-left:auto;padding:3px 10px;border:1px solid var(--lt-line-2);border-radius:999px;font-size:12px;font-weight:650;line-height:1.35;color:var(--lt-ink-2)}
 .pr-quota-sparten.is-set{border-color:color-mix(in srgb,var(--lt-accent) 55%,transparent);color:var(--lt-accent-strong)}
-.pr-quota-add{display:inline-flex;align-items:center;justify-self:start;gap:7px;padding:8px 13px;border:1px dashed var(--lt-line-2);border-radius:12px;background:none;font-family:inherit;font-size:12.5px;font-weight:650;color:var(--lt-ink-2);cursor:pointer}
-.pr-quota-add svg{width:14px;height:14px;color:var(--lt-accent-strong)}
+.pr-quota-add{display:inline-flex;align-items:center;justify-self:start;gap:6px;padding:4px 10px;border:1px dashed var(--lt-line-2);border-radius:999px;background:none;font-family:inherit;font-size:12px;font-weight:650;color:var(--lt-ink-2);cursor:pointer}
+.pr-quota-add svg{width:13px;height:13px;color:var(--lt-accent-strong)}
 .pr-quota-add:hover{border-color:var(--lt-accent-strong);color:var(--lt-ink)}
 .pr-quota-add:focus-visible{outline:2px solid var(--lt-ink-2);outline-offset:2px}
 .pr-quota-cats{display:grid;gap:5px;font-size:12px;font-weight:600;color:var(--lt-ink-2)}
@@ -5467,12 +5463,25 @@ html:not(.dark) .ab-need{color:#b42318}
 /* v466: Der Name steht ganz da (bricht bei Bedarf um) – die Zahl daneben ist so groß wie der Name, nicht so groß wie die Summe darüber */
 .db-split-whom-name{min-width:0;white-space:normal;overflow-wrap:anywhere;color:var(--lt-ink-2)}
 /* v481: hinter der Zahl eines Kunden seine Sparten („206 PV · 39 WP“) – passt es nicht in die Zeile, steht es rechtsbündig darunter */
-.db-split-whom>span{flex-wrap:wrap;column-gap:8px;row-gap:0}
-.db-split-whom>span .db-split-whom-name{flex:1 1 8em}
-.db-split-whom-cats>span{white-space:nowrap}
+/* v482: die Sparten stehen RECHTS neben der Zahl – nicht darunter (bis v481 rechtsbündig unter der Zahl, wenn die Zeile zu kurz war).
+   Jede Zeile: Name · Zahl · Sparten; die drei Spalten stehen untereinander bündig (subgrid). Ist nur eine Seite zu sehen, nimmt sie die ganze Breite.
+   Ist eine Seite schmal (zwei Seiten nebeneinander auf einer schmalen Kachel), steht der Name darüber und Zahl und Sparten darunter nebeneinander. */
+.db-split.is-single .db-split-part{grid-column:1/-1}
+.db-split-part{container-type:inline-size}
+.db-split-whom{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,auto);column-gap:12px;row-gap:3px}
+.db-split-whom>span{display:grid;grid-column:1/-1;grid-template-columns:subgrid;align-items:baseline;gap:0 12px}
 .db-split-whom-count{display:contents}
-.db-split-part .db-split-whom-cats{flex:0 1 auto;margin-left:auto;font-size:12px;font-weight:600;line-height:1.35;color:var(--lt-muted);white-space:normal;text-align:right;font-variant-numeric:tabular-nums}
-.db-split-part .db-split-whom b{flex:none;font-size:13px;font-weight:700;line-height:1.35;letter-spacing:0;color:var(--lt-ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+.db-split-whom-cats>span{white-space:nowrap}
+.db-split-part .db-split-whom b{grid-column:2;font-size:13px;font-weight:700;line-height:1.35;letter-spacing:0;color:var(--lt-ink);font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
+.db-split-part .db-split-whom-cats{grid-column:3;font-size:12px;font-weight:600;line-height:1.35;color:var(--lt-muted);white-space:normal;text-align:left;font-variant-numeric:tabular-nums}
+@supports not (grid-template-columns:subgrid){.db-split-whom>span{grid-template-columns:minmax(0,1fr) auto minmax(0,auto)}}
+@container (max-width:340px){
+  .db-split-whom{grid-template-columns:auto minmax(0,1fr)}
+  .db-split-whom>span .db-split-whom-name{grid-column:1/-1}
+  .db-split-part .db-split-whom b{grid-column:1;text-align:left}
+  .db-split-part .db-split-whom-cats{grid-column:2}
+  @supports not (grid-template-columns:subgrid){.db-split-whom>span{grid-template-columns:auto minmax(0,1fr)}}
+}
 
 /* ─────────────────────────── v466: Gespräche – eine Zeile für alle Filter ───────────────────────────
    Wunsch vom 09.12.: „Bau Kampagnen und Agenten oben neben Zeitraum, benenne Sparte um zu Kategorie – und die Suche rechts daneben.

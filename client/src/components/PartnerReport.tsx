@@ -111,21 +111,31 @@ function QuotaForm({ rule, categories, who, busy, onSave, onCancel, onRemove }: 
     <p className="pr-quota-help">So viele Leads soll {who} {quotaPeriod(period).each} annehmen – {cats.length ? `nur aus ${quotaSparten(cats, categories)}` : "aus allen Sparten"}. Gezählt wird nur, was bei {who} angekommen ist (ausgeliefert) – was {who} beim Senden nicht nimmt (Dublette oder abgelehnt), zählt nicht mit.</p>
   </form>;
 }
+/** v482: „16.11. – 22.11.2026“ – das Jahr steht nur einmal, wenn beide Tage im selben Jahr liegen */
+const daySpan = (from: string, to: string) => from === to ? longDay(from) : from.slice(0, 4) === to.slice(0, 4) ? `${from.slice(8, 10)}.${from.slice(5, 7)}. – ${longDay(to)}` : `${longDay(from)} – ${longDay(to)}`;
+/**
+ * v482: Kontingent kompakt (Wunsch vom 10.12.: „mach das mit dem Kontingent kleiner – bei der Plattform-Ansicht“). Statt eines großen Blocks
+ * (große Zahl, vier Spalten, Balken, Satz) zwei schmale Zeilen: oben Zeitraum, Menge, Sparten und „ändern“; darunter was noch nachzuschieben ist
+ * (mit dem Tempo bis zum Ende des Zeitraums), der Balken und die Zahlen – ausgeliefert von bestellt, gesendet, nicht genommen. Der ganze Satz
+ * (`quotaSentence`) steht beim Drüberfahren über „noch nachschieben“. Gezählt wird wie bisher.
+ */
 function QuotaBox({ quota, categories, who, onEdit }: { quota: ReportQuota; categories: Sparte[]; who: string; onEdit: () => void }) {
   const word = quotaPeriod(quota.period); const reached = Math.min(100, Math.round((quota.accepted / quota.amount) * 100)); const sparten = quotaSparten(quota.categoryIds, categories);
+  const pace = quota.open && quota.period !== "day" && quota.daysLeft > 1 ? `${count(quota.perDay)} am Tag ${word.until}` : "";
+  const notCounted = quota.rejected === 1 ? "zählt nicht" : "zählen nicht"; const why = quota.rejected && quota.duplicates !== undefined ? notTakenText(quota.duplicates, quota.rejected - quota.duplicates) : "";
+  const sentence = `${quotaSentence(quota, who)}${quota.pending ? ` ${count(quota.pending)} ${quota.pending === 1 ? "Lead ist" : "Leads sind"} noch ohne Ergebnis.` : ""}`;
   return <section className={`pr-quota ${quota.open ? "is-open" : "is-done"}`} aria-label={`Kontingent ${word.now} – ${sparten}`}>
-    <header className="pr-quota-head"><h4>Kontingent {word.now}{" "}<span>{longDay(quota.from)}{quota.from === quota.to ? "" : ` – ${longDay(quota.to)}`} · {count(quota.amount)} Leads {word.label}</span></h4><span className={`pr-quota-sparten ${quota.categoryIds?.length ? "is-set" : ""}`} title="Für diese Sparten gilt das Kontingent">{quota.categoryIds?.length ? sparten : "Alle Sparten"}</span><button type="button" className="pr-quota-edit" onClick={onEdit}><Pencil aria-hidden="true" /> ändern</button></header>
+    <header className="pr-quota-head"><h4>Kontingent {word.now}{" "}<span>{daySpan(quota.from, quota.to)} · {count(quota.amount)} Leads {word.label}</span></h4><span className={`pr-quota-sparten ${quota.categoryIds?.length ? "is-set" : ""}`} title="Für diese Sparten gilt das Kontingent">{quota.categoryIds?.length ? sparten : "Alle Sparten"}</span><button type="button" className="pr-quota-edit" onClick={onEdit}><Pencil aria-hidden="true" /> ändern</button></header>
     <div className="pr-quota-body">
-      <div className="pr-quota-main">{quota.open ? <><strong>{count(quota.open)}</strong><span>noch nachschieben</span></> : <><strong><Check aria-hidden="true" /></strong><span>Kontingent erfüllt</span></>}</div>
+      <p className="pr-quota-main" title={sentence}>{quota.open ? <><strong>{count(quota.open)}</strong><span>noch nachschieben</span>{pace && <small>{pace}</small>}</> : <><strong><Check aria-hidden="true" /></strong><span>Kontingent erfüllt</span>{quota.over ? <small>{count(quota.over)} mehr als bestellt</small> : null}</>}</p>
+      <div className="pr-quota-bar" role="img" aria-label={`${count(quota.accepted)} von ${count(quota.amount)} ausgeliefert`}><i style={{ width: `${Math.max(quota.accepted ? 2 : 0, reached)}%` }} /></div>
       <dl className="pr-quota-steps">
-        <div><dt>Bestellt</dt><dd>{count(quota.amount)}</dd></div>
+        <div className={quota.accepted ? "is-accepted" : ""}><dt>Ausgeliefert</dt><dd>{count(quota.accepted)}</dd><small>von {count(quota.amount)} · {reached} %</small></div>
         <div><dt>Gesendet</dt><dd>{count(quota.sent)}</dd></div>
-        <div className={quota.rejected ? "is-rejected" : ""}><dt title={`${who} hat diese Leads beim Senden nicht genommen – als Dublette (hatte ${who} schon) oder abgelehnt (anderer Grund)`}>Nicht genommen</dt><dd>{count(quota.rejected)}</dd><small>{!quota.rejected ? `${who} hat alle genommen` : quota.duplicates === undefined ? "zählt nicht" : [quota.duplicates ? `${count(quota.duplicates)} Dublette${quota.duplicates === 1 ? "" : "n"}` : "", quota.rejected - quota.duplicates ? `${count(quota.rejected - quota.duplicates)} abgelehnt` : ""].filter(Boolean).join(" · ") + " – zählt nicht"}</small></div>
-        <div className={quota.accepted ? "is-accepted" : ""}><dt>Ausgeliefert</dt><dd>{count(quota.accepted)}</dd><small>{reached} % des Kontingents</small></div>
+        <div className={quota.rejected ? "is-rejected" : ""}><dt title={`${who} hat diese Leads beim Senden nicht genommen – als Dublette (hatte ${who} schon) oder abgelehnt (anderer Grund). Sie zählen nicht aufs Kontingent.`}>Nicht genommen</dt><dd>{count(quota.rejected)}</dd>{quota.rejected ? <small>({why ? `${why} – ` : ""}{notCounted})</small> : null}</div>
+        {quota.pending ? <div><dt>Ohne Ergebnis</dt><dd>{count(quota.pending)}</dd></div> : null}
       </dl>
     </div>
-    <div className="pr-quota-bar" role="img" aria-label={`${count(quota.accepted)} von ${count(quota.amount)} ausgeliefert`}><i style={{ width: `${Math.max(quota.accepted ? 2 : 0, reached)}%` }} /></div>
-    <p className="pr-quota-text">{quotaSentence(quota, who)}{quota.pending ? ` ${count(quota.pending)} ${quota.pending === 1 ? "Lead ist" : "Leads sind"} noch ohne Ergebnis.` : ""}</p>
   </section>;
 }
 function Quotas({ card, categories, who }: { card: ReportCard; categories: Sparte[]; who: string }) {
@@ -138,10 +148,10 @@ function Quotas({ card, categories, who }: { card: ReportCard; categories: Spart
   const form = (at: number | "new") => <QuotaForm key={`form-${at}`} rule={at === "new" ? null : rules[at]} categories={categories} who={who} busy={save.isPending} onCancel={() => setEditing(null)}
     onSave={(rule) => store(at === "new" ? [...rules, rule] : rules.map((item, index) => (index === at ? rule : item)), saved(rule))}
     onRemove={at === "new" ? undefined : () => store(rules.filter((_, index) => index !== at), "Kontingent entfernt.")} />;
-  if (!quotas.length) return editing === "new" ? form("new") : <div className="pr-quota is-empty"><PackagePlus aria-hidden="true" /><span><b>Noch kein Kontingent eingetragen.</b> Trag ein, wie viele Leads {who} je Woche, Tag oder Monat bestellt hat – für alle Sparten oder je Sparte. Dann steht hier, wie viele du noch nachschieben musst.</span><Button variant="outline" size="sm" onClick={() => setEditing("new")}>Kontingent eintragen</Button></div>;
+  if (!quotas.length) return editing === "new" ? form("new") : <div className="pr-quota is-empty"><PackagePlus aria-hidden="true" /><span title={`Trag ein, wie viele Leads ${who} je Woche, Tag oder Monat bestellt hat – für alle Sparten oder je Sparte.`}><b>Noch kein Kontingent.</b> Trag ein, wie viele Leads {who} bestellt hat – dann steht hier, wie viele du noch nachschieben musst.</span><Button variant="outline" size="sm" onClick={() => setEditing("new")}>Kontingent eintragen</Button></div>;
   return <div className="pr-quotas">
     {quotas.map((quota, index) => (editing === index ? form(index) : <QuotaBox key={`${index}-${quota.period}-${(quota.categoryIds ?? []).join(",")}`} quota={quota} categories={categories} who={who} onEdit={() => setEditing(index)} />))}
-    {editing === "new" ? form("new") : rules.length < MAX_QUOTAS && <button type="button" className="pr-quota-add" onClick={() => setEditing("new")}><Plus aria-hidden="true" /> Weiteres Kontingent – zum Beispiel für eine andere Sparte</button>}
+    {editing === "new" ? form("new") : rules.length < MAX_QUOTAS && <button type="button" className="pr-quota-add" title="Zum Beispiel für eine andere Sparte" onClick={() => setEditing("new")}><Plus aria-hidden="true" /> Weiteres Kontingent</button>}
   </div>;
 }
 

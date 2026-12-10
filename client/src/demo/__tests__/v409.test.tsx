@@ -35,9 +35,9 @@ describe("Version 409 – Reiter „Firmenkunden“", () => {
   it("drei Reiter; „Firmenkunden“ zeigt Kennzahlen, Verlauf, Sparten, je Kunde eine Zeile, was an wen ging und die letzten Auslieferungen – passend zur Übersicht", async () => {
     const before = new Date(); const root = await open("page=Dashboard&period=all");
     const tabs = () => Array.from(root.querySelectorAll<HTMLButtonElement>(".dashboard-tabs button"));
-    expect(tabs().map((node) => clean(node.textContent))).toEqual(["Übersicht", "Firmenkunden", "Plattformen"]);
-    await click(tabs()[1], 1500); await until(() => root.querySelectorAll(".fk-rail .fk-kpi").length === 6);
-    expect(param("page")).toBe("Dashboard"); expect(param("tab")).toBe("firmenkunden"); expect(tabs()[1].getAttribute("aria-selected")).toBe("true");
+    expect(tabs().map((node) => clean(node.textContent))).toEqual(["Übersicht", "Plattformen", "Firmenkunden"]); // seit v482 Plattformen vor Firmenkunden
+    await click(tabs()[2], 1500); await until(() => root.querySelectorAll(".fk-rail .fk-kpi").length === 6); // v482: Firmenkunden an dritter Stelle
+    expect(param("page")).toBe("Dashboard"); expect(param("tab")).toBe("firmenkunden"); expect(tabs()[2].getAttribute("aria-selected")).toBe("true");
     expect(clean(root.querySelector(".page-intro h1")?.textContent)).toBe("Firmenkunden");
     const report = await call("leadops.companyReport", { from: new Date(0), until: before }); const split = await call("leadops.revenueSplit", { from: new Date(0), until: before });
     expect([report.totals.revenue, report.totals.leads]).toEqual([split.companies, split.companyLeads]); // dieselben Zahlen wie „Umsatz aus Firmenkunden“

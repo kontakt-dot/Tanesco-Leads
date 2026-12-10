@@ -88,7 +88,7 @@ describe("Version 407 – Kontingente je Sparte", () => {
     const view = read("../client/src/components/PartnerReport.tsx");
     expect(view).toContain("<Quotas card={card} categories={categories} who={who} />");
     expect(view).toContain('<CategoryMultiSelect categories={categories} value={cats} onChange={setCats} label="Sparten des Kontingents" allLabel="Alle Sparten" />');
-    expect(view).toContain("Weiteres Kontingent – zum Beispiel für eine andere Sparte");
+    expect(view).toContain('title="Zum Beispiel für eine andere Sparte" onClick={() => setEditing("new")}><Plus aria-hidden="true" /> Weiteres Kontingent</button>'); // v482: kurz – das Beispiel steht beim Drüberfahren
     expect(view).toContain('<span className={`pr-quota-sparten ${quota.categoryIds?.length ? "is-set" : ""}`}');
     expect(view).toContain("const quotas = cards.flatMap((card) => card.quotas ?? (card.quota ? [card.quota] : []));");
     const css = read("../client/src/bausteine.css"); const block = css.slice(css.indexOf("Version 407"));
