@@ -4,7 +4,9 @@
  * Lead-Kategorie und (bei Aroundhome) nach den Antworten des Kunden im Fragebogen. Was deutlich über dem Schnitt liegt, steht als Satz dabei.
  *
  * Gerechnet wird nur aus gespeicherten Antworten der Empfänger (lesen, nichts ändern) – deshalb auch für Übergaben vor Version 472.
- * Gezählt wird jede Übergabe mit Lead (wie bei „API-Gesundheit“); die Zahlen „Gepusht/Ausgeliefert“ stehen daneben in „Push-Versuche“.
+ * v473: Gezählt wird jeder Lead einmal je Käufer – mit seiner letzten Antwort (einmal angenommen = angenommen). Bis v472 zählte jede Übergabe:
+ * Ein Lead, der dreimal gesendet und dreimal abgelehnt wurde, stand als drei Absagen da (Bilder vom 09.12.: aus rund 20 Leads wurden 65 Absagen).
+ * Wie oft insgesamt gesendet wurde, steht als „Versuche“ dabei; jeder einzelne Versuch steht in „Push-Versuche“.
  * Reine Rechnung ohne Datenbank: Server und Vorschau geben dieselben Zeilen hinein.
  */
 import { PLZ2_STATE, STATE_NAMES } from "./plz-regions";
@@ -26,12 +28,13 @@ export type RefusalOutcome = "angenommen" | "dublette" | "abgelehnt" | "fehler";
 /** Eine Übergabe an die Schnittstelle eines Käufers – mit dem, was über den Lead bekannt ist. */
 export type RefusalInput = {
   buyerKey: string; buyerName: string; membershipId: number | null;
+  /** v473: der Lead – mehrere Übergaben desselben Leads an denselben Käufer zählen einmal (ohne Angabe zählt jede Zeile für sich) */ leadId?: number | null;
   outcome: RefusalOutcome; /** nur bei „abgelehnt“ */ cause: RefusalCause | null; body: string | null; at: Date | string;
   postcode: string | null; country: string | null; categoryName: string | null;
   /** Aroundhome: Produkt und die Antworten, die für diesen Lead in den Fragebogen gehen */
   questionnaire?: { product: number; picked: ReadonlyArray<{ question: string; answer: string }> } | null;
 };
-/** Eine Zeile einer Aufteilung: von `answered` Übergaben (angenommen oder abgelehnt) wurden `refused` abgelehnt. */
+/** Eine Zeile einer Aufteilung: von `answered` Leads (angenommen oder abgelehnt) wurden `refused` abgelehnt. */
 export type RefusalSplit = { label: string; answered: number; refused: number; percent: number; /** deutlich über dem Schnitt des Käufers */ notable: boolean };
 export type RefusalReason = { cause: RefusalCause; label: string; hint: string; count: number; wordings: Array<{ text: string; count: number }> };
 export type RefusalQuestion = { question: string; answers: RefusalSplit[] };
@@ -39,11 +42,11 @@ export type RefusalQuestionnaire = { product: number; name: string; answered: nu
 export type RefusalNotable = { area: "Bundesland" | "Uhrzeit" | "Kategorie" | "Antwort"; label: string; answered: number; refused: number; percent: number };
 export type BuyerRefusals = {
   key: string; buyerName: string; membershipId: number | null;
-  /** Übergaben mit Lead im Zeitraum */ sent: number; accepted: number; duplicates: number; /** abgelehnt wegen des Leads (ohne Dubletten) */ refused: number; /** technisch fehlgeschlagen */ faults: number;
+  /** Leads im Zeitraum (v473: jeder einmal) */ sent: number; /** v473: alle Übergaben – auch wiederholte */ attempts: number; accepted: number; duplicates: number; /** abgelehnt wegen des Leads (ohne Dubletten) */ refused: number; /** technisch fehlgeschlagen */ faults: number;
   /** Anteil der Absagen an dem, worauf der Käufer wegen des Leads geantwortet hat (angenommen + abgelehnt; ohne Dubletten, ohne Zurückgehaltene) – null ohne Grundlage */ percent: number | null;
   reasons: RefusalReason[]; regions: RefusalSplit[]; hours: RefusalSplit[]; categories: RefusalSplit[]; questionnaires: RefusalQuestionnaire[]; notable: RefusalNotable[];
 };
-export type RefusalAnalysis = { buyers: BuyerRefusals[]; sent: number; accepted: number; duplicates: number; refused: number; faults: number };
+export type RefusalAnalysis = { buyers: BuyerRefusals[]; sent: number; /** v473: alle Übergaben – auch wiederholte */ attempts: number; accepted: number; duplicates: number; refused: number; faults: number };
 
 /** Ab so vielen Übergaben und Absagen zählt eine Zeile als „auffällig“ – und nur deutlich über dem Schnitt des Käufers. */
 export const NOTABLE_MIN_ANSWERED = 6; export const NOTABLE_MIN_REFUSED = 4; export const NOTABLE_ABOVE = 25;
@@ -95,12 +98,28 @@ function splitBy<Row>(rows: readonly Row[], labelOf: (row: Row) => string | null
 const answerText = (label: string) => label.replace(/\s*\/ Abschlag.*$/, "").replace(/:$/, "").trim();
 const questionText = (label: string) => label.replace(/^\[[^\]]+\]\s*/, "").replace(/\s*\((Adresse erfragen|Dachdeckungstyp)[^)]*\)\s*$/, "").trim();
 
+/**
+ * v473: Jeder Lead einmal – die letzte Übergabe zählt; wurde er (irgendwann im Zeitraum) angenommen, zählt die Annahme.
+ * Zeilen ohne Lead bleiben einzeln. Die Reihenfolge der ersten Übergabe je Lead bleibt erhalten.
+ */
+export function oncePerLead(rows: readonly RefusalInput[]): RefusalInput[] {
+  const kept = new Map<string, RefusalInput>(); let loose = 0;
+  const time = (row: RefusalInput) => new Date(row.at).getTime();
+  for (const row of rows) {
+    const key = typeof row.leadId === "number" ? `l${row.leadId}` : `x${loose += 1}`; const current = kept.get(key);
+    if (!current) { kept.set(key, row); continue; }
+    const better = current.outcome === "angenommen" ? row.outcome === "angenommen" && time(row) >= time(current) : row.outcome === "angenommen" || time(row) >= time(current);
+    if (better) kept.set(key, row);
+  }
+  return Array.from(kept.values());
+}
 /** Auswertung je Käufer – nur Käufer, an die im Zeitraum etwas ging; wer am meisten abgelehnt hat, steht oben. */
 export function buildRefusalAnalysis(rows: readonly RefusalInput[]): RefusalAnalysis {
   const byBuyer = new Map<string, RefusalInput[]>();
   for (const row of rows) byBuyer.set(row.buyerKey, [...(byBuyer.get(row.buyerKey) ?? []), row]);
   const buyers: BuyerRefusals[] = [];
-  for (const [key, list] of Array.from(byBuyer.entries())) {
+  for (const [key, all] of Array.from(byBuyer.entries())) {
+    const list = oncePerLead(all); // v473: jeder Lead einmal
     const accepted = list.filter((row) => row.outcome === "angenommen"); const duplicates = list.filter((row) => row.outcome === "dublette");
     const refused = list.filter((row) => row.outcome === "abgelehnt"); const faults = list.filter((row) => row.outcome === "fehler");
     // Für Anteile zählt nur, worauf der Käufer wegen des Leads geantwortet hat: angenommen oder abgelehnt (was die Software selbst zurückhielt, hat er nie gesehen)
@@ -133,11 +152,11 @@ export function buildRefusalAnalysis(rows: readonly RefusalInput[]): RefusalAnal
       ...questionnaires.flatMap((sheet) => sheet.questions.flatMap((question) => question.answers.filter((row) => row.notable).map((row): RefusalNotable => ({ area: "Antwort", label: `${question.question} – ${row.label}`, answered: row.answered, refused: row.refused, percent: row.percent })))),
     ].sort((a, b) => b.percent - a.percent || b.refused - a.refused).slice(0, 8); // bei Gleichstand bleibt die Reihenfolge: Bundesland, Uhrzeit, Kategorie, Antwort
     buyers.push({
-      key, buyerName: list[0].buyerName, membershipId: list[0].membershipId, sent: list.length, accepted: accepted.length, duplicates: duplicates.length, refused: refused.length, faults: faults.length,
+      key, buyerName: list[0].buyerName, membershipId: list[0].membershipId, sent: list.length, attempts: all.length, accepted: accepted.length, duplicates: duplicates.length, refused: refused.length, faults: faults.length,
       percent: answered.length ? overall : null, reasons, regions, hours, categories, questionnaires, notable,
     });
   }
   buyers.sort((a, b) => b.refused - a.refused || b.duplicates - a.duplicates || b.sent - a.sent || a.buyerName.localeCompare(b.buyerName, "de"));
   const sum = (pick: (buyer: BuyerRefusals) => number) => buyers.reduce((total, buyer) => total + pick(buyer), 0);
-  return { buyers, sent: sum((buyer) => buyer.sent), accepted: sum((buyer) => buyer.accepted), duplicates: sum((buyer) => buyer.duplicates), refused: sum((buyer) => buyer.refused), faults: sum((buyer) => buyer.faults) };
+  return { buyers, sent: sum((buyer) => buyer.sent), attempts: sum((buyer) => buyer.attempts), accepted: sum((buyer) => buyer.accepted), duplicates: sum((buyer) => buyer.duplicates), refused: sum((buyer) => buyer.refused), faults: sum((buyer) => buyer.faults) };
 }

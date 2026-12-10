@@ -6,13 +6,14 @@ import type { BuyerRefusals, RefusalAnalysis, RefusalSplit } from "../../../shar
  * „Absagen auswerten“ auf der Seite „API-Fehler“ – je Käufer der Grund jeder Absage in einfachen Worten mit dem Wortlaut der Antwort,
  * was auffällig oft abgelehnt wird, und aufklappbar der Anteil der Absagen nach Bundesland, Uhrzeit, Lead-Kategorie und (bei Aroundhome)
  * nach den Antworten des Kunden im Fragebogen. Gerechnet aus den gespeicherten Antworten der Käufer – auch für frühere Übergaben.
+ * v473: Jeder Lead zählt einmal (letzte Antwort) – die Zahl aller Versuche steht dabei, wenn Leads mehrmals rausgingen.
  */
 const count = (value: number) => value.toLocaleString("de-DE");
 const words = (value: number, one: string, many: string) => `${count(value)} ${value === 1 ? one : many}`;
 
 function SplitTable({ rows, first, label }: { rows: RefusalSplit[]; first: string; label: string }) {
   return <table className="af-rf-table" aria-label={label}>
-    <thead><tr><th scope="col">{first}</th><th scope="col" className="num" title="Angenommen oder abgelehnt – ohne Dubletten und ohne technische Fehler">Übergaben</th><th scope="col" className="num">Abgelehnt</th><th scope="col" className="num">Anteil</th></tr></thead>
+    <thead><tr><th scope="col">{first}</th><th scope="col" className="num" title="Angenommen oder abgelehnt – ohne Dubletten und ohne technische Fehler. Jeder Lead zählt einmal.">Leads</th><th scope="col" className="num">Abgelehnt</th><th scope="col" className="num">Anteil</th></tr></thead>
     <tbody>{rows.map((row) => <tr key={row.label} className={row.notable ? "is-notable" : undefined}>
       <th scope="row">{row.label}{row.notable && <em>auffällig</em>}</th><td className="num">{count(row.answered)}</td><td className="num">{count(row.refused)}</td>
       <td className="num"><span className="af-rf-share"><i aria-hidden="true"><b style={{ width: `${Math.min(100, row.percent)}%` }} /></i><span>{row.percent} %</span></span></td>
@@ -24,7 +25,8 @@ function BuyerCard({ buyer }: { buyer: BuyerRefusals }) {
   const base = buyer.accepted + buyer.refused;
   return <li className="af-rf-buyer" aria-label={`Absagen: ${buyer.buyerName}`}>
     <header><strong>{buyer.buyerName}</strong>
-      <span>{words(buyer.sent, "Übergabe", "Übergaben")}: {[`${count(buyer.accepted)} angenommen`, buyer.duplicates ? words(buyer.duplicates, "Dublette", "Dubletten") : null, buyer.refused ? `${count(buyer.refused)} abgelehnt` : null, buyer.faults ? `${count(buyer.faults)} technisch fehlgeschlagen` : null].filter(Boolean).join(" · ")}{buyer.percent !== null && buyer.refused > 0 ? ` – abgelehnt wurden ${buyer.percent} % (ohne Dubletten)` : ""}</span></header>
+      <span>{words(buyer.sent, "Lead", "Leads")}: {[`${count(buyer.accepted)} angenommen`, buyer.duplicates ? words(buyer.duplicates, "Dublette", "Dubletten") : null, buyer.refused ? `${count(buyer.refused)} abgelehnt` : null, buyer.faults ? `${count(buyer.faults)} technisch fehlgeschlagen` : null].filter(Boolean).join(" · ")}{buyer.percent !== null && buyer.refused > 0 ? ` – abgelehnt wurden ${buyer.percent} % (ohne Dubletten)` : ""}</span>
+      {buyer.attempts > buyer.sent && <span className="af-rf-attempts">Gesendet wurde {count(buyer.attempts)}-mal: Manche Leads gingen mehrmals raus. Hier zählt jeder Lead einmal – mit seiner letzten Antwort.</span>}</header>
     {buyer.reasons.length > 0 ? <div className="af-rf-block"><h3>Warum abgelehnt?</h3>
       <ul className="af-rf-reasons">{buyer.reasons.map((reason) => <li key={reason.cause}><b>{count(reason.count)} ×</b><div><strong>{reason.label}</strong><p>{reason.hint}</p>
         {reason.wordings.length > 0 && <small>Wortlaut des Käufers: {reason.wordings.map((wording) => `„${wording.text}“${reason.wordings.length > 1 ? ` (${count(wording.count)} ×)` : ""}`).join(" · ")}</small>}</div></li>)}</ul></div>
@@ -49,7 +51,7 @@ function BuyerCard({ buyer }: { buyer: BuyerRefusals }) {
 export default function RefusalPanel({ analysis, loading, periodText }: { analysis: RefusalAnalysis | undefined; loading: boolean; periodText: string }) {
   const buyers = (analysis?.buyers ?? []).filter((buyer) => buyer.refused + buyer.duplicates > 0);
   return <section className="af-panel af-rf" aria-label="Absagen auswerten">
-    <header className="af-head"><div><h2>Absagen auswerten</h2><p>Warum ein Käufer Leads nicht genommen hat – {periodText}. Gerechnet aus den Antworten der Käufer; gezählt wird jede Übergabe über eine Schnittstelle.</p></div></header>
+    <header className="af-head"><div><h2>Absagen auswerten</h2><p>Warum ein Käufer Leads nicht genommen hat – {periodText}. Gerechnet aus den Antworten der Käufer. Jeder Lead zählt einmal, auch wenn er mehrmals gesendet wurde.</p></div></header>
     {loading ? <p className="af-empty">Wird geladen …</p> : !buyers.length ? <p className="af-empty">{analysis?.sent ? "Kein Käufer hat in diesem Zeitraum einen Lead abgelehnt." : "In diesem Zeitraum ging kein Lead über eine Schnittstelle an einen Käufer."}</p>
       : <ul className="af-rf-list">{buyers.map((buyer) => <BuyerCard key={buyer.key} buyer={buyer} />)}</ul>}
   </section>;

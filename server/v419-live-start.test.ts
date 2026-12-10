@@ -30,7 +30,8 @@ describe("Version 419 – nach der Freigabe", () => {
     expect(qa).toContain("await queueForOrder(db, tenantId, leadId, null, actorUserId);");
     expect(qa).toContain('if (!lead || lead.kind !== "verkauf" || !["genehmigt", "vorab_abgelehnt"].includes(lead.status)) return null;'); // keine Dublette, nichts schon Ausgeliefertes
     expect(qa).toContain("order = candidates.length === 1 ? candidates[0] : null;"); // nur, wenn die Bestellung eindeutig ist
-    expect(read("./delivery-scheduler.ts")).toContain('inArray(leads.status, ["neu", "genehmigt", "vorab_abgelehnt"]), sql`JSON_EXTRACT(${leads.metadata}, \'$.assignedOrderId\') IS NOT NULL`');
+    // v473: „PrePing abgelehnt“ lädt der Zeitplaner nur noch 14 Tage nach der letzten Änderung am Lead (nach einem Nein tut er mit dem Lead ohnehin nichts)
+    expect(read("./delivery-scheduler.ts")).toContain('or(inArray(leads.status, ["neu", "genehmigt"]), and(eq(leads.status, "vorab_abgelehnt"), gte(leads.updatedAt, refusedSince))), sql`JSON_EXTRACT(${leads.metadata}, \'$.assignedOrderId\') IS NOT NULL`');
   });
 });
 

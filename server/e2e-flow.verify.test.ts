@@ -46,7 +46,7 @@ vi.mock("./_core/llm", () => ({
       return { id: "stub", created: 0, model: "stub", choices: [{ index: 0, message: { role: "assistant", content: JSON.stringify({ ...answer, ...verdict }) }, finish_reason: "stop" }] };
     }
     const reply = (value: unknown, finishReason = "stop") => ({ id: "stub", created: 0, model: "stub", choices: [{ index: 0, message: { role: "assistant", content: JSON.stringify(value) }, finish_reason: finishReason }] });
-    const stubState = globalThis as { __agentAnswer?: string; __answers?: Record<string, string>; __criteriaPlan?: string[]; __llmLog?: string[] };
+    const stubState = globalThis as { __agentAnswer?: string; __answers?: Record<string, string>; /** v473: Beleg je Prüffrage */ __notes?: Record<string, string>; __criteriaPlan?: string[]; __llmLog?: string[] };
     stubState.__llmLog?.push(params.outputSchema?.name ?? "");
     if (params.outputSchema?.name === "agentenname") return reply({ agentName: stubState.__agentAnswer ?? "" }); // Nachfrage „Wie heißt der anrufende Mitarbeiter?“
     if (params.outputSchema?.name === "automation_builder_draft") { const builder = globalThis as { __builderDraft?: unknown; __builderPrompt?: string }; builder.__builderPrompt = String(params.messages.find((message) => message.role === "user")?.content ?? ""); return reply(builder.__builderDraft ?? {}); } // v430: Entwurf des Automatisierungsbuilders
@@ -63,12 +63,12 @@ vi.mock("./_core/llm", () => ({
     if (params.outputSchema?.name === "qualifizierung" && stubState.__answers) { // Prüffragen als einzelne Felder (antwort_<schlüssel> / notiz_<schlüssel>) – so antwortet die echte KI
       (globalThis as { __qualSystem?: string }).__qualSystem = String(params.messages.find((message) => message.role === "system")?.content ?? ""); // v454: welcher Hinweis bei der KI ankam
       const fields = Object.keys(params.outputSchema.schema?.properties ?? {});
-      return reply(Object.fromEntries(fields.map((field) => [field, field.startsWith("antwort_") ? stubState.__answers![field.slice(8)] ?? "ja" : `Beleg laut KI zu ${field.slice(6)}.`])));
+      return reply(Object.fromEntries(fields.map((field) => [field, field.startsWith("antwort_") ? stubState.__answers![field.slice(8)] ?? "ja" : stubState.__notes?.[field.slice(6)] ?? `Beleg laut KI zu ${field.slice(6)}.`])));
     }
     const text = String(params.messages.find((message) => message.role === "user")?.content ?? "").toLowerCase();
     const good = /gerne|einverstanden|eigentümer/.test(text); const bad = /nicht angerufen|löschen/.test(text);
     const score = bad ? 1 : good ? 9 : 5;
-    const systemText = String(params.messages.find((message) => message.role === "system")?.content ?? ""); const listed = Array.from(systemText.matchAll(/^- ([a-z0-9_]+): /gm)).map((match) => match[1]); // Kriterien aus der Anweisung (eigene je Kampagne), sonst Standard
+    const systemText = String(params.messages.find((message) => message.role === "system")?.content ?? ""); if (params.outputSchema?.name === "gespraechsbewertung") (globalThis as { __evalSystem?: string }).__evalSystem = systemText; /* v473 */ const listed = Array.from(systemText.matchAll(/^- ([a-z0-9_]+): /gm)).map((match) => match[1]); // Kriterien aus der Anweisung (eigene je Kampagne), sonst Standard
     const topic = /treppenlift/.test(text) ? "Treppenlift" : "";
     const keys = listed.length ? listed : ["bedarf", "entscheider", "zeitrahmen", "budget", "kontaktdaten", "einwilligung"];
     const rest = { topic, summary: bad ? "Kunde lehnt Kontakt ab." : good ? "Klarer Bedarf, Weitergabe erlaubt." : "Offene Punkte.", redFlags: bad ? ["Kunde möchte nicht kontaktiert werden"] : [], nextStep: good ? "Übergeben" : "Rückruf", verdict: bad ? "nicht_verkaufbar" : good ? "verkaufbar" : "nachfassen" };
@@ -135,6 +135,8 @@ beforeAll(async () => {
       const lastName472 = String(inquiry.contact.last_name ?? "");
       if (lastName472.startsWith("KeinPartner472")) return new Response(JSON.stringify({ code: 4, error: "no partner available" }), { status: 422, headers: { "content-type": "application/json" } });
       if (lastName472.startsWith("Kriterien472")) return new Response(JSON.stringify({ code: 4, error: "no partner due to response criteria" }), { status: 422, headers: { "content-type": "application/json" } });
+      if (lastName472.startsWith("Gesperrt473")) return new Response(JSON.stringify({ code: 6, error: "email is blocked" }), { status: 422, headers: { "content-type": "application/json" } }); // v473
+      if (lastName472.startsWith("Stoerung473")) return new Response("Service Unavailable", { status: 503 }); // v473: sagt nichts über den Lead
       return new Response(JSON.stringify({ uuid: "ah-uuid-451" }), { status: 200, headers: { "content-type": "application/json" } });
     }
     if (url.startsWith("https://aaa.aroundhome.de/api/")) return url.includes("/api/falsch-v408/") ? new Response("<!DOCTYPE html><html><head><title>Anmelden</title></head><body>Bitte anmelden</body></html>", { status: 200, headers: { "content-type": "text/html; charset=utf-8" } }) : new Response(S.easyCsv ?? "", { status: 200, headers: { "content-type": "text/csv; charset=utf-8" } }); // v408: Daten-API von easy Marketing (Aroundhome) – ein falscher Token liefert die Anmeldeseite
@@ -551,23 +553,32 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect((await owner.leadops.runScheduledDeliveries()).tenantId).toBe(S.tenantId); // manueller Lauf per tRPC (Administrator)
     await expect(invitee.leadops.runScheduledDeliveries()).rejects.toThrow(/nicht zur Verfügung|vorbehalten/);
 
-    // Wiederholung nach Ablehnung: Echtzeit-Bestellung, Käufer lehnt dauerhaft ab → nach 3 Versuchen aufgegeben
+    // v473: Der Käufer antwortet und lehnt ab (HTTP 422) → der Zeitplaner fragt nicht noch einmal (bis v472: dreimal, dann „aufgegeben“)
     await owner.leadops.updatePartnerIntegration({ id: S.integrationId, callbackUrl: "https://crm.partner-solar.example/api/reject" });
     const stubborn = await owner.leadops.importLead({ categoryId: S.wp.id, firstName: "Stur", lastName: "Ablehnung", email: "stur@example.de", supplierId: S.supplierId, metadata: { heizungsart: "Gas" } }); // Gas → Regel ordnet Bestellung zu und versucht Echtzeit
     expect(stubborn.automation.delivered).toBe(0);
-    expect((await leadRow(stubborn.publicId)).status).toBe("vorab_abgelehnt"); // v416: eigener Status – der Zeitplaner wiederholt trotzdem
+    expect((await leadRow(stubborn.publicId)).status).toBe("vorab_abgelehnt"); // v416: eigener Status
     const t0 = new Date(); // relativ zur echten Zeit des ersten Versuchs
+    const stubbornRow = await leadRow(stubborn.publicId); const refusedRows = async (leadId: number) => (await db.select().from(leadDeliveries).where(eq(leadDeliveries.leadId, leadId))).filter((d) => d.result === "abgelehnt").length;
+    for (const hours of [0, 24, 48, 72]) { const run = (await runScheduledDeliveries(db as never, { tenantId: S.tenantId, now: new Date(t0.getTime() + hours * 3_600_000) }))[0]; expect(run.rejected, JSON.stringify(run.details)).toBe(0); expect(run.abandoned).toBe(0); expect(run.refused).toBeGreaterThanOrEqual(1); }
+    expect(await refusedRows(stubbornRow.id)).toBe(1); expect((await leadRow(stubborn.publicId)).status).toBe("vorab_abgelehnt"); // ein Versuch, kein „aufgegeben“
+    // Störung beim Empfänger (HTTP 503): Das sagt nichts über den Lead – der Zeitplaner versucht es weiter, frühestens nach 30 Minuten, höchstens dreimal, dann „Hängend“
+    const v348Before = S.v348; S.v348 = "stoerung";
+    await owner.leadops.updatePartnerIntegration({ id: S.integrationId, callbackUrl: "https://crm.partner-solar.example/v348-stoerung" });
+    const shaky = await owner.leadops.importLead({ categoryId: S.wp.id, firstName: "Wacklig", lastName: "Leitung", email: "wacklig@example.de", supplierId: S.supplierId, metadata: { heizungsart: "Gas" } });
+    expect(shaky.automation.delivered).toBe(0); const shakyRow = await leadRow(shaky.publicId); expect(shakyRow.status).not.toBe("vorab_abgelehnt"); expect(await refusedRows(shakyRow.id)).toBe(1);
+    const t1 = new Date();
     const retryEarly = (await runScheduledDeliveries(db as never, { tenantId: S.tenantId, now: new Date() }))[0];
     expect(retryEarly.rejected, JSON.stringify(retryEarly.details)).toBe(0); // Wiederholung frühestens nach 30 Minuten
-    const retry1 = (await runScheduledDeliveries(db as never, { tenantId: S.tenantId, now: new Date(t0.getTime() + 24 * 3_600_000) }))[0];
+    const retry1 = (await runScheduledDeliveries(db as never, { tenantId: S.tenantId, now: new Date(t1.getTime() + 24 * 3_600_000) }))[0];
     expect(retry1.rejected).toBe(1);
-    const retry2 = (await runScheduledDeliveries(db as never, { tenantId: S.tenantId, now: new Date(t0.getTime() + 48 * 3_600_000) }))[0];
+    const retry2 = (await runScheduledDeliveries(db as never, { tenantId: S.tenantId, now: new Date(t1.getTime() + 48 * 3_600_000) }))[0];
     expect(retry2.rejected).toBe(1);
-    const stubbornRow = await leadRow(stubborn.publicId);
-    expect((await db.select().from(leadDeliveries).where(eq(leadDeliveries.leadId, stubbornRow.id))).filter((d) => d.result === "abgelehnt")).toHaveLength(3);
-    const giveUp = (await runScheduledDeliveries(db as never, { tenantId: S.tenantId, now: new Date(t0.getTime() + 72 * 3_600_000) }))[0];
+    expect(await refusedRows(shakyRow.id)).toBe(3);
+    const giveUp = (await runScheduledDeliveries(db as never, { tenantId: S.tenantId, now: new Date(t1.getTime() + 72 * 3_600_000) }))[0];
     expect(giveUp.abandoned).toBe(1);
-    expect((await leadRow(stubborn.publicId)).status).toBe("hängend");
+    expect((await leadRow(shaky.publicId)).status).toBe("hängend");
+    S.v348 = v348Before;
     await owner.leadops.updatePartnerIntegration({ id: S.integrationId, callbackUrl: "https://crm.partner-solar.example/api/leads" });
   });
 
@@ -10715,4 +10726,157 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     // die Auswahl der Lead-Kategorie gilt auch für die Auswertung
     expect((await owner.leadops.apiErrorOverview({ days: 1, categoryIds: [S.wp.id] })).refusals!.buyers.some((buyer) => buyer.buyerName === company)).toBe(false);
   }, 90000);
+  it("v473. Nach einem Nein des Käufers kein neuer Versuch von selbst (Bilder vom 09.12.: derselbe Lead dreimal an Aroundhome) – nach einer Störung und nach einer nachgetragenen Angabe schon; „Absagen auswerten“ zählt jeden Lead einmal; die Zuordnung der Dialer-Kampagnen bleibt beim Umstellen; die KI erkennt „Aroundhome“ mit Akzent und rechnet „im Frühjahr“ vom Tag des Gesprächs (Namen und Nummern erfunden)", async () => {
+    const { runScheduledDeliveries } = await import("./delivery-scheduler");
+    const { deliverAfterApproval, processCall, recheckCallAnswers } = await import("./call-qa");
+    const { AROUNDHOME, AROUNDHOME_TEMPLATE, aroundhomeTemplateWith } = await import("../shared/aroundhome");
+    const { NO_RETRY_NOTE } = await import("../shared/api-errors");
+    const { callRecords: callsTable, callQaConfigs: cfgTable } = await import("../drizzle/schema");
+    const tenantId = S.tenantId; const stamp = Date.now().toString(36).slice(-6).toLowerCase(); const company = `V473 Beispielkäufer ${stamp}`;
+    // ───────── 1) Auslieferung: Käufer mit der Schnittstelle von Aroundhome (erfundene Projekt-ID der Test-Gegenstelle) und eine Auslieferung für eine eigene Kategorie ─────────
+    const cat = (await owner.leadops.createCategory({ shortcode: `K${stamp}`.toUpperCase().slice(0, 12), name: `V473 Photovoltaik ${stamp}`, defaultLeadPrice: "0.00" })).id!;
+    const created = await owner.leadops.createMember({ firstName: "Ari", lastName: "Beispiel", company, email: `v473-test-${stamp}@beispiel.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
+    await owner.leadops.saveDeliveryEndpoint({ membershipId: created.membershipId, categoryId: cat, enabled: true, method: "POST", url: AROUNDHOME.inquiriesUrl, sourceFilterMode: "alle", sourceSupplierIds: [], fieldFilters: [], headers: [], authEnabled: false, auth: null, bodyTemplate: aroundhomeTemplateWith(AROUNDHOME_TEMPLATE, { partner_id: "98765", product_id: "30" }), omitAutoFields: true, rotate: false, valueMappings: [] });
+    const order = await owner.leadops.createOrder({ name: `V473 ${stamp}`, buyerName: company, categoryId: cat, quantity: 50, unitPrice: 30, status: "aktiv" });
+    await owner.leadops.saveOrderWorkspace({ orderId: order.orderId, name: `V473 ${stamp}`, buyerName: company, buyerUserId: created.userId, categoryId: cat, categoryIds: [cat], quantity: 50, unitPrice: 30, supplierId: null, supplierMode: "alle", supplierIds: [], deliveryInterval: "sofort", compensateClaims: true, priority: 1, realtimeDelivery: true, startsAt: null, endsAt: null, ongoing: true, deliveryDays: ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"], deliveryArea: "landesweit", pauses: [], advancedFilters: { minAgeDays: null, maxLeadPrice: null, postcodes: null } });
+    let digit = 0;
+    const make = async (lastName: string, extra: Record<string, unknown> = {}) => {
+      digit += 1; const publicId = `K${stamp}${digit}`.toUpperCase().slice(0, 16);
+      await db.insert(leads).values({ tenantId, publicId, categoryId: cat, kind: "verkauf", firstName: "Lea", lastName, email: `${lastName.toLowerCase()}.${stamp}@ah-e2e.example`, phone: `+49 30 47300${digit}${String(Date.now()).slice(-3)}`, postcode: "48249", city: "Musterstadt", country: "DE", status: "genehmigt", cost: "0.00", metadata: { anrede: "Frau", street: "Probeweg 4", hausart: "Ein-/Zweifamilienhaus", stromverbrauch: "4.000 - 6.000 kWh", entscheider: "Ja" }, ...extra } as never);
+      return (await db.select().from(leads).where(eq(leads.publicId, publicId)))[0];
+    };
+    const leadNow = async (id: number) => (await db.select().from(leads).where(eq(leads.id, id)))[0];
+    const notesOf = async (leadId: number) => (await db.select().from(leadStatusEvents).where(eq(leadStatusEvents.leadId, leadId))).map((item) => item.note ?? "");
+    const sentTo = (lead: { email: string | null }) => outbound.filter((call) => call.url === AROUNDHOME.inquiriesUrl && JSON.stringify(call.body).includes(String(lead.email))).length;
+    const later = async (minutes: number) => (await runScheduledDeliveries(db as never, { tenantId, now: new Date(Date.now() + minutes * 60_000) }))[0];
+    const assign = (publicId: string) => owner.leadops.assignLeadsToOrder({ publicIds: [publicId], orderId: order.orderId });
+    // (a) nach der Freigabe: Aroundhome sagt „Antworten passen nicht“ → der Lead wartet nicht auf einen neuen Versuch
+    const criteria = await make("Kriterien472");
+    expect(await deliverAfterApproval(db, tenantId, criteria.id, ownerUserId, new Date())).toBe("abgelehnt");
+    expect((await leadNow(criteria.id)).status).toBe("vorab_abgelehnt"); expect(((await leadNow(criteria.id)).metadata as Record<string, unknown>).assignedOrderId).toBeUndefined();
+    const criteriaNotes = await notesOf(criteria.id);
+    expect(criteriaNotes.some((note) => note.startsWith(NO_RETRY_NOTE) && note.includes("„Erneut ausliefern“"))).toBe(true); expect(criteriaNotes.some((note) => note.startsWith("Wartet auf Auslieferung"))).toBe(false);
+    // (b) über die Auslieferung zugeordnet: Aroundhome hat den Kontakt gesperrt → der Zeitplaner sendet nicht noch einmal – auch nach Tagen nicht, und ohne „aufgegeben“
+    const blocked = await make("Gesperrt473");
+    expect(await assign(blocked.publicId)).toMatchObject({ updated: 1, delivered: 0 });
+    expect((await leadNow(blocked.id)).status).toBe("vorab_abgelehnt"); expect(((await leadNow(blocked.id)).metadata as Record<string, unknown>).assignedOrderId).toBe(order.orderId);
+    expect(sentTo(blocked)).toBe(1); expect(sentTo(criteria)).toBe(1);
+    for (const minutes of [31, 24 * 60, 72 * 60]) { const run = await later(minutes); expect(run.refused, `nach ${minutes} Minuten`).toBeGreaterThanOrEqual(1); }
+    expect(sentTo(blocked)).toBe(1); expect(sentTo(criteria)).toBe(1); // bis v472: je drei
+    expect((await leadNow(blocked.id)).status).toBe("vorab_abgelehnt"); expect((await notesOf(blocked.id)).some((note) => note.includes("aufgegeben"))).toBe(false);
+    expect((await db.select().from(leadDeliveries).where(eq(leadDeliveries.leadId, blocked.id))).filter((row) => row.result === "abgelehnt")).toHaveLength(1);
+    // (c) Störung bei Aroundhome (HTTP 503): Das sagt nichts über den Lead → weiter versuchen, höchstens dreimal im Abstand von 30 Minuten, dann „Hängend“
+    const shaky = await make("Stoerung473");
+    expect(await assign(shaky.publicId)).toMatchObject({ updated: 1, delivered: 0 }); expect((await leadNow(shaky.id)).status).toBe("genehmigt"); expect(sentTo(shaky)).toBe(1);
+    await later(10); expect(sentTo(shaky)).toBe(1); // frühestens nach 30 Minuten
+    await later(31); expect(sentTo(shaky)).toBe(2); await later(62); expect(sentTo(shaky)).toBe(3);
+    expect((await later(93)).abandoned).toBeGreaterThanOrEqual(1);
+    expect((await leadNow(shaky.id)).status).toBe("hängend"); expect((await notesOf(shaky.id)).some((note) => note.includes("nach 3 Versuchen aufgegeben"))).toBe(true); expect(sentTo(shaky)).toBe(3);
+    // (d) zurückgehalten, weil die PLZ fehlt: Es geht nichts raus – nach dem Nachtragen liefert der Zeitplaner von selbst
+    const held = await make("Vollstaendig473", { postcode: null });
+    expect(await assign(held.publicId)).toMatchObject({ updated: 1, delivered: 0 }); expect(sentTo(held)).toBe(0);
+    expect((await notesOf(held.id)).join("\n")).toMatch(/Für Aroundhome fehlt: .{1,40} – nicht gesendet/);
+    await later(31); expect(sentTo(held)).toBe(0); expect(["vorab_abgelehnt", "genehmigt"]).toContain((await leadNow(held.id)).status);
+    await db.update(leads).set({ postcode: "48249" }).where(eq(leads.id, held.id));
+    await later(62); expect(sentTo(held)).toBe(1); expect((await leadNow(held.id)).status).toBe("zugewiesen");
+    // „Absagen auswerten“: vier Leads – jeder zählt einmal mit seiner letzten Antwort; gesendet wurde öfter
+    const overview = await owner.leadops.apiErrorOverview({ days: 1 });
+    const mine = overview.refusals!.buyers.find((buyer) => buyer.buyerName === company)!;
+    expect(mine).toMatchObject({ sent: 4, accepted: 1, refused: 2, duplicates: 0, faults: 1, percent: 67 }); expect(mine.attempts).toBe(8); // 1 + 1 + 3 (Störung) + 3 (zweimal zurückgehalten, dann angenommen)
+    expect(mine.reasons.map((reason) => `${reason.cause}|${reason.count}`).sort()).toEqual(["antworten|1", "gesperrt|1"]);
+    // von Hand geht „Erneut ausliefern“ weiter – das ist eine Entscheidung des Menschen
+    const again = await owner.leadops.retryLeadDeliveries({ publicIds: [blocked.publicId] }); expect(again).toBeTruthy(); expect(sentTo(blocked)).toBe(2);
+    await later(200); expect(sentTo(blocked)).toBe(2); // und danach wieder nicht von selbst
+    // zwei Wochen ohne Änderung am Lead: Der Zeitplaner lädt abgelehnte Leads nicht mehr (seine Liste bleibt kurz) – am Lead ändert das nichts
+    const far = await later(15 * 24 * 60); expect(far.refused).toBe(0); expect(sentTo(blocked)).toBe(2); expect(sentTo(criteria)).toBe(1);
+    expect((await leadNow(blocked.id)).status).toBe("vorab_abgelehnt"); expect((await notesOf(blocked.id)).some((note) => note.includes("aufgegeben"))).toBe(false);
+    expect((await later(200)).refused).toBeGreaterThanOrEqual(1); // heute ist er noch dabei
+
+    // ───────── 2) Kampagnen vom Dialer: Das Feld „Neue Gespräche vom Dialer landen in“ umstellen verschiebt nichts still ─────────
+    const settings = await owner.leadops.getCallQaSettings(); const dialerUrl = settings.webhookUrl.replace(/^https?:\/\/[^/]+/, apiBase).replace("/api/partner/dialer/", "/api/partner/ondialer/");
+    const post = async (body: Record<string, unknown>) => { const response = await fetch(dialerUrl, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }); return { status: response.status, json: await response.json() as Record<string, any> }; };
+    const callOf = async (id: string) => (await db.select().from(callsTable).where(eq(callsTable.externalCallId, id)))[0];
+    const keyBefore = process.env.ANTHROPIC_API_KEY; delete process.env.ANTHROPIC_API_KEY;
+    const savedDefault = (await db.select().from(cfgTable).where(eq(cfgTable.tenantId, tenantId)))[0].defaultCampaign ?? null;
+    const own = `V473 Kunde ${stamp}`; const dialerName = `V473 Dialer ${stamp}`; const talk = "Agent: Guten Tag, hier ist HausKompass, es geht um Ihre Photovoltaik-Anfrage. Kunde: Ja gerne, ich bin Eigentümer und einverstanden.";
+    const names = async () => (await owner.leadops.listDialerCampaignNames()).filter((row) => row.name.toLowerCase().startsWith("v473") && row.name.toLowerCase().includes(stamp));
+    try {
+      await owner.leadops.setCallQaDefaultCampaign({ campaign: own });
+      await post({ call_id: `v473-${stamp}-1`, phone: "+49 6151 4730001", consent: true, transcript: talk, campaign: dialerName });
+      expect((await callOf(`v473-${stamp}-1`)).campaign).toBe(own);
+      expect((await names()).map((row) => [row.name, row.target, row.via])).toEqual([[dialerName, own, "standard"]]); // nur über das Feld einsortiert
+      // umstellen auf „Kampagne laut Dialer“: Die Dialer-Kampagne bleibt, wo sie ist – fest zugeordnet; die Antwort sagt es dazu
+      const switched = await owner.leadops.setCallQaDefaultCampaign({ campaign: null });
+      expect(switched.defaultCampaign).toBeNull(); expect(switched.kept.filter((item) => item.dialerName === dialerName)).toEqual([{ dialerName, campaign: own }]);
+      expect((await names()).map((row) => [row.name, row.target, row.via])).toEqual([[dialerName, own, "zuordnung"]]);
+      await post({ call_id: `v473-${stamp}-2`, phone: "+49 6151 4730002", consent: true, transcript: talk, campaign: dialerName.toUpperCase() });
+      expect((await callOf(`v473-${stamp}-2`)).campaign).toBe(own); // bis v472: eine eigene Kampagne mit dem Namen aus dem Dialer
+      // eine Dialer-Kampagne, die neu dazukommt, landet jetzt unter ihrem eigenen Namen
+      await post({ call_id: `v473-${stamp}-3`, phone: "+49 6151 4730003", consent: true, transcript: talk, campaign: `V473 Neu ${stamp}` });
+      expect((await callOf(`v473-${stamp}-3`)).campaign).toBe(`V473 Neu ${stamp}`);
+      // noch einmal umstellen: nichts war nur über „Standard“ einsortiert → nichts zu behalten; nur Admins dürfen umstellen
+      expect((await owner.leadops.setCallQaDefaultCampaign({ campaign: own })).kept.filter((item) => item.dialerName.includes(stamp))).toEqual([]);
+      await expect(invitee.leadops.setCallQaDefaultCampaign({ campaign: null })).rejects.toThrow();
+    } finally {
+      await owner.leadops.setCallQaDefaultCampaign({ campaign: savedDefault }).catch(() => undefined);
+      if (keyBefore === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = keyBefore;
+    }
+
+    // ───────── 3) Gesprächs-KI: „Aroundhome“ mit Akzent, „im Frühjahr“ vom Tag des Gesprächs – der ganze Weg bis zur Entscheidung ─────────
+    const campaign = `V473 Beispiel-Kampagne ${stamp}`;
+    const stub = globalThis as { __answers?: Record<string, string>; __notes?: Record<string, string>; __qualSystem?: string; __evalSystem?: string };
+    const save = (changes: Record<string, unknown>) => owner.leadops.saveCallQaSettings({ ...settings, instructions: settings.instructions ?? "", ...changes } as never);
+    expect(await owner.leadops.applyPresetToCampaign({ preset: "aroundhome-pv-wp", campaign })).toMatchObject({ questions: 11, criteria: 11 });
+    const good = "Mitarbeiter: Guten Tag, hier ist HausKompass. Besteht noch Interesse an einer Photovoltaikanlage? Kunde: Ja. Ich bin Eigentümer, das Dach hat Ziegel. Mitarbeiter: Wann möchten Sie umsetzen? Kunde: In zwei Monaten. Mitarbeiter: Haben Sie auch Interesse an einer Wärmepumpe? Kunde: Nein. Mitarbeiter: Passt ein Termin vor Ort? Kunde: Ja, gerne. Mitarbeiter: Wir tragen Ihre Anfrage im System ein und Aroundhome wird sich telefonisch bei Ihnen melden. Kunde: Passt.";
+    const callRow = async (id: number) => (await db.select().from(callsTable).where(eq(callsTable.id, id)))[0];
+    const answersOf = async (id: number) => ((await callRow(id)).qualificationAnswers ?? {}) as Record<string, { answer: string; note?: string }>;
+    let seq = 0;
+    const insertCall = async (transcript: string, extra: Record<string, unknown> = {}) => { seq += 1; return Number((await db.insert(callsTable).values({ tenantId, provider: "ondialer", externalCallId: `v473-ki-${stamp}-${seq}`, campaign, phone: `+49 30 55573${String(seq).padStart(2, "0")}`, startedAt: new Date("2026-12-09T10:00:00Z"), durationSeconds: 200, consent: true, status: "transkribiert", transcript, recordingUrl: `https://player.e2e.example/v473/${seq}.mp3`, ...extra } as never))[0].insertId); };
+    const evaluated = async (transcript: string, answers: Record<string, string> = {}, notes: Record<string, string> = {}) => { stub.__answers = answers; stub.__notes = notes; const id = await insertCall(transcript); expect((await processCall(db, id)).status).toBe("bewertet"); stub.__answers = {}; stub.__notes = undefined; return id; };
+    process.env.ANTHROPIC_API_KEY = "test-key"; stub.__answers = {};
+    try {
+      await save({ trainingMode: false, autoDeliver: false });
+      // Akzent: Die Abschrift schreibt „Arend Ome“, die KI vermisst den Namen → Ja, freigegeben (bis v472: Nein, zurückgewiesen)
+      const accent = good.replace("Aroundhome wird sich telefonisch", "Arend Ome wird sich telefonisch");
+      const heard = await evaluated(accent, { anruf_aroundhome: "nein" }, { anruf_aroundhome: "Der Mitarbeiter sagt nicht, dass sich Aroundhome telefonisch meldet." });
+      expect((await answersOf(heard)).anruf_aroundhome.answer).toBe("ja"); expect((await answersOf(heard)).anruf_aroundhome.note).toContain("„Arend Ome“ – das klingt nach Aroundhome");
+      expect((await callRow(heard)).decision).toBe("freigegeben");
+      // der Auftrag an die KI – bei den Prüffragen und bei den Kriterien: Akzent, Jahreszeiten und der Kalender zum Nachrechnen
+      for (const system of [stub.__qualSystem ?? "", stub.__evalSystem ?? ""]) {
+        expect(system).toContain("„Arend Ome“, „Ar Home“"); expect(system).toContain("Es reicht, wenn vermutlich diese Firma gemeint ist");
+        expect(system).toContain("Frühjahr und Frühling beginnen im März"); expect(system).toContain("Das Gespräch fand am 09.12.2026 statt.");
+        expect(system).toContain("Zum Nachrechnen: Vom Gespräch (Dezember 2026) aus ist in 1 Monat Januar 2027, in 3 Monaten März 2027, in 6 Monaten Juni 2027");
+      }
+      expect(stub.__qualSystem).toContain("Der Name zählt auch mit Akzent („Arend Ome“, „Ar Home“)."); // der Hinweis der Vorlage kommt mit an
+      // lehnt der Kunde ab, bleibt es beim Nein; fehlt „telefonisch“, bleibt es ebenfalls
+      const refusing = await evaluated(accent.replace("Kunde: Passt.", "Kunde: Bitte nicht anrufen."), { anruf_aroundhome: "nein" }, { anruf_aroundhome: "Der Kunde lehnt den Anruf ab." });
+      expect((await answersOf(refusing)).anruf_aroundhome.answer).toBe("nein"); expect((await callRow(refusing)).decision).toBe("zurueckgewiesen");
+      const silent = await evaluated(accent.replace("telefonisch ", ""), { anruf_aroundhome: "nein" }, { anruf_aroundhome: "Aroundhome wird nicht genannt." });
+      expect((await answersOf(silent)).anruf_aroundhome.answer).toBe("nein");
+      // 6 Monate: „im Frühjahr“ bei einem Gespräch im Dezember – die KI verrechnet sich → nachgerechnet Ja, freigegeben
+      const springText = good.replace("In zwei Monaten.", "Im Frühjahr.");
+      const spring = await evaluated(springText, { umsetzung_6_monate: "nein" }, { umsetzung_6_monate: "Der Kunde möchte erst im Frühjahr umsetzen, das ist später als 6 Monate." });
+      expect((await answersOf(spring)).umsetzung_6_monate.answer).toBe("ja"); expect((await answersOf(spring)).umsetzung_6_monate.note).toContain("vom Tag des Gesprächs (09.12.2026) aus gerechnet liegt das innerhalb von 6 Monaten");
+      expect((await callRow(spring)).decision).toBe("freigegeben");
+      const vague = await evaluated(springText, { umsetzung_6_monate: "unklar" }, { umsetzung_6_monate: "Der Kunde nennt nur „im Frühjahr“, kein genaues Datum." });
+      expect((await answersOf(vague)).umsetzung_6_monate.answer).toBe("ja"); expect((await callRow(vague)).decision).toBe("freigegeben");
+      // ohne eine Frist im Beleg der KI bleibt es bei „Zur Prüfung“; ein echtes Später bleibt ein K.-o.; im August wäre das Frühjahr zu weit weg
+      const bare = await evaluated(springText, { umsetzung_6_monate: "nein" });
+      expect((await answersOf(bare)).umsetzung_6_monate.answer).toBe("unklar"); expect((await callRow(bare)).decision).toBe("pruefen");
+      const late = await evaluated(good.replace("In zwei Monaten.", "Erst 2028."), { umsetzung_6_monate: "nein" }, { umsetzung_6_monate: "Der Kunde will erst 2028." });
+      expect((await callRow(late)).decision).toBe("zurueckgewiesen");
+      stub.__answers = { umsetzung_6_monate: "nein" }; stub.__notes = { umsetzung_6_monate: "Der Kunde möchte erst im Frühjahr." };
+      const summer = await insertCall(springText, { startedAt: new Date("2026-08-10T10:00:00Z") }); await processCall(db, summer); stub.__answers = {}; stub.__notes = undefined;
+      expect((await answersOf(summer)).umsetzung_6_monate.answer).toBe("nein"); expect((await callRow(summer)).decision).toBe("zurueckgewiesen");
+      // nichts rückwirkend: Ein Gespräch, das vor Version 473 mit Nein bewertet wurde, bleibt, wie es ist – das Nachholen fasst es nicht an
+      const eleven = Object.fromEntries(Object.keys(await answersOf(heard)).map((key) => [key, { answer: "ja" }]));
+      const old = await insertCall(accent, { status: "bewertet", decision: "zurueckgewiesen", decidedBy: "automatisch", qualificationAnswers: { ...eleven, anruf_aroundhome: { answer: "nein", note: "Aroundhome wird nicht genannt." } } });
+      for (let round = 0; round < 3; round += 1) await recheckCallAnswers(db, { tenantId, max: 100 });
+      expect((await callRow(old)).decision).toBe("zurueckgewiesen"); expect((await answersOf(old)).anruf_aroundhome.answer).toBe("nein");
+    } finally {
+      stub.__answers = undefined; stub.__notes = undefined; if (keyBefore === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = keyBefore;
+      await owner.leadops.saveCallQaSettings({ ...settings, instructions: settings.instructions ?? "" } as never).catch(() => undefined);
+      for (const name of [campaign, own, `V473 Neu ${stamp}`]) await owner.leadops.deleteCallCampaign({ name }).catch(() => undefined);
+    }
+  }, 240000);
 });

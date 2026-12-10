@@ -901,7 +901,7 @@ describe("Gespräche – Dialer & Bewertung: Abschnitte mit Stand, ein Abschnitt
 
   it("links stehen die Abschnitte mit ihrem Stand, rechts genau einer – der Weg eines Gesprächs zeigt, was fehlt", async () => {
     const root = await open();
-    expect(Array.from(root.querySelectorAll(".gs-rail .gs-nav b")).map((node) => node.textContent)).toEqual(["Anbindung", "Alias-Namen", "Vorlagen", "Kriterien und Ampel", "Eigene Regeln", "Daten auslesen", "Beispiele für die KI", "Ausprobieren"]); // seit v465 „KI-Abweichungen“ als eigener Knopf oben // v444: „KI-Abweichungen“ als eigener Menüpunkt
+    expect(Array.from(root.querySelectorAll(".gs-rail .gs-nav b")).map((node) => node.textContent)).toEqual(["Anbindung", "Alias-Namen", "Vorlagen", "Kriterien und Ampel", "Eigene Regeln", "Daten auslesen", "Beispiele für die KI", "KI-Abweichungen", "Ausprobieren"]); // seit v473 steht „KI-Abweichungen“ wieder hier (v465–v472: eigener Knopf oben) // v444: „KI-Abweichungen“ als eigener Menüpunkt
     expect(root.querySelectorAll(".gs-main .gs-card").length).toBe(1); expect(heading(root)).toBe("Anbindung an den Dialer");
     expect(root.querySelector(".gq-settings .eyebrow")).toBeNull(); // keine Schilder mehr als Überschrift
     const steps = Array.from(root.querySelectorAll<HTMLElement>(".gs-flow li")); expect(steps.length).toBe(4);

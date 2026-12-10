@@ -126,7 +126,7 @@ describe("v472: Absagen je Käufer auswerten", () => {
     expect([NOTABLE_MIN_ANSWERED, NOTABLE_MIN_REFUSED, NOTABLE_ABOVE]).toEqual([6, 4, 25]);
   });
   it("ohne Übergaben: leer", () => {
-    expect(buildRefusalAnalysis([])).toEqual({ buyers: [], sent: 0, accepted: 0, duplicates: 0, refused: 0, faults: 0 });
+    expect(buildRefusalAnalysis([])).toEqual({ buyers: [], sent: 0, attempts: 0 /* v473 */, accepted: 0, duplicates: 0, refused: 0, faults: 0 });
   });
 });
 

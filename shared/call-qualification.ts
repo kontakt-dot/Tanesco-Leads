@@ -64,7 +64,7 @@ export function normalizeQuestions(input: Array<Partial<QualificationQuestion>> 
 const NEG = /(kein interesse|nicht interessiert|nein danke|keinen bedarf|nicht anrufen|nicht mehr anrufen|nicht angerufen|keine anrufe|keine weitergabe|daten löschen|löschen sie meine daten|nicht gewünscht|nicht erwünscht|kein termin|keinen termin)/i;
 const OFFERS_LABEL = /bis zu (3|drei)|(3|drei) angebote|fachpartner/; const HANDOVER_LABEL = /angebotsvergleich|meldet sich|übergabe/;
 /** Regelbasierte Antworten aus dem Transkript (ohne KI): Stichworte je Frage; „unklar“, wenn nichts Belastbares gefunden wird. */
-export function answerQuestionsHeuristically(questions: QualificationQuestion[], transcript: string): Record<string, QualificationAnswer> {
+export function answerQuestionsHeuristically(questions: QualificationQuestion[], transcript: string, options: { /** v473: Tag des Gesprächs – für Monatsnamen, Jahreszeiten und Feste */ callDate?: Date | string | number | null } = {}): Record<string, QualificationAnswer> {
   const text = transcript.toLowerCase(); const answers: Record<string, QualificationAnswer> = {};
   const mentions = (pattern: RegExp) => pattern.test(text);
   /** „bis zu 3 Angebote von Fachpartnern“ */
@@ -85,11 +85,13 @@ export function answerQuestionsHeuristically(questions: QualificationQuestion[],
   };
   /** v459 – der Satz am Ende: „… und Aroundhome wird sich telefonisch bei Ihnen melden“ (Pflichtwort „telefonisch“) */
   const phoneHandoverAnswer = (): QualificationAnswer => {
-    const spots = Array.from(text.matchAll(new RegExp(AROUNDHOME_WORD.source, "gi"))).map((match) => match.index ?? 0);
+    // v473: auch mit Akzent gesprochen oder von der Abschrift verzerrt („Arend Ome“, „Ar Home“) – es reicht, wenn vermutlich diese Firma gemeint ist
+    const heard = aroundhomeMentions(transcript); const spots = heard.map((spot) => spot.index);
     if (!spots.length) return { answer: "unklar", note: "Aroundhome wurde nicht angesprochen" };
+    const heardAs = heard.some((spot) => AROUNDHOME_WORD.test(spot.said)) ? "" : ` (in der Abschrift: „${heard[0].said}“)`;
     if (mentions(/nicht anrufen|nicht mehr anrufen|keine anrufe|nicht telefonisch|keine weitergabe|nicht gewünscht|nicht erwünscht/)) return { answer: "nein", note: "Der Kunde möchte nicht angerufen werden" };
     const near = spots.map((at) => text.slice(Math.max(0, at - 160), at + 220)).join(" … ");
-    if (PHONE_WORD.test(near)) return { answer: "ja", note: "Angekündigt: Aroundhome meldet sich telefonisch" };
+    if (PHONE_WORD.test(near)) return { answer: "ja", note: `Angekündigt: Aroundhome meldet sich telefonisch${heardAs}` };
     if (/\bruft\b[^.?!]{0,30}\ban\b|anruf|per telefon|am telefon/.test(near)) return { answer: "unklar", note: "Aroundhome wurde angekündigt, das Wort „telefonisch“ fehlt – bitte reinhören" };
     return { answer: "nein", note: "Aroundhome wurde angekündigt, aber ohne das Wort „telefonisch“" };
   };
@@ -98,7 +100,7 @@ export function answerQuestionsHeuristically(questions: QualificationQuestion[],
   for (const question of questions) {
     const label = question.label.toLowerCase(); const key = question.key;
     let answer: QualificationAnswer = { answer: "unklar" };
-    const frame = /6 monate|sechs monate|monaten/.test(label) ? timeframeFacts(transcript, timeframeLimit(question.label)) : null;
+    const frame = /6 monate|sechs monate|monaten/.test(label) ? timeframeFacts(transcript, timeframeLimit(question.label), options.callDate) : null;
     if (isPhoneHandoverQuestion(question)) answer = phoneHandoverAnswer();
     // v462: Stichwort-Regel fürs Nachhaken (ohne KI und in der Vorschau): dreimal oder öfter „wirklich/sicher/doch“ vom Mitarbeiter nach einem Nein = Nein, sonst Ja
     else if (/nachgehakt|nachhak/.test(label)) { const pushes = (transcript.match(/(?:agent|mitarbeiter)\s*:[^\n]{0,160}?\b(?:wirklich|ganz sicher|doch nicht|nochmal überlegen|noch mal überlegen)\b/gi) ?? []).length; answer = pushes > 2 ? { answer: "nein", note: `Der Mitarbeiter hakt ${pushes}-mal nach` } : { answer: "ja", note: pushes ? `${pushes}-mal nachgehakt – in Ordnung` : "Kein wiederholtes Nachhaken" }; }
@@ -202,8 +204,64 @@ export function questionAppliesTo(question: Pick<QualificationQuestion, "key">, 
  */
 /** Schreibweisen von „Aroundhome“ in der Abschrift: „Around Home“, „Aroundhom“, „Arround Home“. */
 const AROUNDHOME_WORD = /ar+ound[\s-]?hom/i;
-/** Das Pflichtwort im Satz am Ende: „Wir tragen Ihre Anfrage im System ein und Aroundhome wird sich telefonisch bei Ihnen melden.“ */
-const PHONE_WORD = /tele(?:f|ph)onisch/i;
+/** Das Pflichtwort im Satz am Ende: „Wir tragen Ihre Anfrage im System ein und Aroundhome wird sich telefonisch bei Ihnen melden.“ (v473: auch „telefonish“, „telefonnisch“ – Akzent oder Abschrift) */
+const PHONE_WORD = /tele(?:f|ph)on+i(?:sch|sh|ch)/i;
+/* ───────── v473: „Aroundhome“ mit Akzent (Wunsch vom 09.12.) ─────────
+ * „Manchmal sagt der Agent Aroundhome mit Akzent – so etwas wie ‚Arend Ome‘ oder ‚Ar Home‘. Das geht auch durch: Nicht jeder Agent kann das perfekt
+ * aussprechen. Es reicht, wenn es sich vermutlich um diese Firma handelt.“
+ * Die Abschrift schreibt, was sie hört. Als „Aroundhome“ gilt deshalb alles, was so klingt: ein Anfang wie „Around / Araund / Arend / Erand / Aron“
+ * (auch „A Round“, „Round“, „Ground“, „Allround“) und dahinter etwas wie „Home / Hom / Ome / Ohm“ – zusammen oder getrennt; dazu die Kurzform
+ * „Ar Home“ und das Wort „Around“ allein (das gibt es im Deutschen sonst nicht). „Home Office“ und „Homepage“ sind nicht gemeint.
+ */
+const AH_HOME = "(?:h?o(?:h|u|o)?m(?:es|e|s)?|haum)";
+const AROUNDHOME_SOUND = new RegExp(
+  "(?<![a-zäöüß])(?:"
+  + `(?:aa|[aeä])h?r{1,2}(?:ou|au|ow|ao|äu|eu|o|a|e|u|ö){1,2}n?[dt]{0,2}[\\s-]{0,2}${AH_HOME}` // Around Home, Araund Hom, Arend Ome, Erand Home, Aron Home, Arrow Home
+  + `|(?:(?:all?|a|e)[\\s-]{0,2})?g?r(?:ou|au|u|o)n[dt][\\s-]{0,2}${AH_HOME}` // A Round Home, Round Home, Raund Hom, Ground Home, Allround Home
+  + "|a[ah]?r{1,2}[\\s-]{1,2}(?:home|hom|ome|ohm)" // Ar Home – die Mitte verschluckt
+  + ")(?![a-zäöüß])(?![\\s-]?(?:office|page|story|kino|cinema|trainer|staging|entertainment|assistant))"
+  + "|(?<![a-zäöüß])[ae]r{1,2}(?:ou|au)n[dt](?![a-zäöüß])", "gi"); // „Around“ allein
+/** Wo in der Abschrift vermutlich „Aroundhome“ gesagt wird – im Wortlaut der Abschrift. */
+export function aroundhomeMentions(transcript: string): Array<{ index: number; said: string }> {
+  const text = String(transcript ?? ""); const out: Array<{ index: number; said: string }> = []; const scan = new RegExp(AROUNDHOME_SOUND.source, "gi"); let match: RegExpExecArray | null;
+  while ((match = scan.exec(text))) { if (!match[0].length) { scan.lastIndex += 1; continue; } out.push({ index: match.index, said: match[0].replace(/\s+/g, " ").trim() }); }
+  return out;
+}
+/** Klingt etwas in der Abschrift nach „Aroundhome“? Gibt die Stelle im Wortlaut zurück, sonst null. */
+export const soundsLikeAroundhome = (transcript: string): string | null => aroundhomeMentions(transcript)[0]?.said ?? null;
+/** Fragen, in denen es um Aroundhome geht (am Wortlaut erkannt). */
+export const isAroundhomeQuestion = (question: Pick<QualificationQuestion, "label">) => AROUNDHOME_WORD.test(question.label);
+/** Woran der Beleg der KI erkennen lässt, dass sie den Namen, die Ankündigung oder das Wort „telefonisch“ vermisst. */
+const ABOUT_NAME = "(?:aroundhome|around\\s?home|firma|firmennamen?|namen?|unternehmen|anbieter|ankündigung|angekündigt|satz|telefonisch|übergabe)";
+const NAME_MISSED = new RegExp(`${ABOUT_NAME}[^.!?]{0,90}(?:nicht|fehlt|kein|unverständlich|unklar|ander)|(?:nicht|kein(?:e|en|er)?|fehlt|ohne|ander(?:e|er|en|es))[^.!?]{0,70}${ABOUT_NAME}`, "i");
+/** … und woran, dass es am Kunden liegt: Er lehnt ab oder hat nicht zugestimmt – dann bleibt die Antwort der KI. */
+const CONSENT_ISSUE = /(?:zustimmung|einverständnis|einwilligung|bestätigung|reaktion)[^.!?]{0,60}(?:fehlt|nicht|unklar|offen|bleibt aus)|(?:nicht|kein(?:e|en)?|unklar,? ob)[^.!?]{0,50}(?:einverstanden|zugestimmt|zustimm|bestätigt|reagiert)|lehnt[^.!?]{0,60}\bab\b|abgelehnt|ablehn|widerspr|möchte[^.!?]{0,40}(?:keinen|nicht)|will[^.!?]{0,40}(?:keinen|nicht)|kein interesse/i;
+const NO_CALLS = /nicht anrufen|nicht mehr anrufen|keine anrufe|nicht telefonisch|keine weitergabe|nicht gewünscht|nicht erwünscht/i;
+/**
+ * v473 – Gegenprüfung nach der KI: Sagt sie bei einer Frage zu Aroundhome Nein oder unklar, weil sie den Namen (oder den Satz) vermisst, in der
+ * Abschrift steht aber etwas, das nach Aroundhome klingt, gilt Ja – beim Satz am Ende nur, wenn nahe dabei auch „telefonisch“ fällt (das Pflichtwort
+ * bleibt Pflicht). Lehnt der Kunde ab oder fehlt seine Zustimmung, bleibt die Antwort der KI. Nennt die KI beim Satz am Ende einen anderen Grund, wird
+ * aus einem Nein ein „unklar“ (bitte reinhören). Antworten von Hand laufen nicht hier durch.
+ */
+export function applyAroundhomeSound(questions: QualificationQuestion[], answers: Record<string, QualificationAnswer>, transcript: string): Record<string, QualificationAnswer> {
+  const mentions = aroundhomeMentions(transcript); if (!mentions.length) return answers;
+  const text = String(transcript ?? ""); const out = { ...answers };
+  const announced = mentions.find((spot) => PHONE_WORD.test(text.slice(Math.max(0, spot.index - 160), spot.index + spot.said.length + 220)));
+  const refusedInCall = NO_CALLS.test(withoutAgent(text));
+  for (const question of questions) {
+    const current = out[question.key];
+    if (!isAroundhomeQuestion(question) || !current || current.answer === "ja" || /^Entfällt/i.test(current.note ?? "")) continue;
+    const phone = isPhoneHandoverQuestion(question); const heard = phone ? announced : mentions[0];
+    if (!heard) continue; // beim Satz am Ende bleibt „telefonisch“ Pflicht
+    const note = current.note ?? "";
+    if (refusedInCall || CONSENT_ISSUE.test(note)) continue; // es liegt am Kunden – das bleibt
+    const how = AROUNDHOME_WORD.test(heard.said) ? `„${heard.said}“` : `„${heard.said}“ – das klingt nach Aroundhome (mit Akzent gesprochen oder von der Abschrift verzerrt)`;
+    const also = phone ? ", und das Wort „telefonisch“ fällt" : ""; const view = note ? ` Einschätzung der KI: ${note.slice(0, 200)}` : "";
+    if (NAME_MISSED.test(note)) out[question.key] = { answer: "ja", note: `Im Gesprächstext steht ${how}${also}. Es reicht, wenn vermutlich diese Firma gemeint ist.${view}` };
+    else if (phone && current.answer === "nein") out[question.key] = { answer: "unklar", note: `Im Gesprächstext steht ${how}${also} – die KI meint trotzdem Nein. Bitte reinhören.${view}` }; // nur beim Satz am Ende: Er ist belegt
+  }
+  return out;
+}
 export const saysPhoneWord = (transcript: string) => PHONE_WORD.test(transcript);
 /** Frage nach der Ankündigung „Aroundhome meldet sich telefonisch“ – das Pflichtwort steht in der Frage. */
 export const isPhoneHandoverQuestion = (question: Pick<QualificationQuestion, "label">) => PHONE_WORD.test(question.label) && AROUNDHOME_WORD.test(question.label);
@@ -300,6 +358,25 @@ const TIME_NEXT_YEAR = /(?:nächstes|naechstes|kommendes) jahr|im (?:nächsten|n
 const MONTH_NAMES = ["januar", "februar", "märz", "april", "mai", "juni", "juli", "august", "september", "oktober", "november", "dezember"];
 const TIME_MONTH = /\b(?:(?:anfang|mitte|ende|im|bis|ab|zum|spätestens|frühestens)\s+(?:im\s+)?)?(januar|februar|märz|maerz|april|mai|juni|juli|august|september|oktober|november|dezember)\b/gi;
 const NEGATED_BEFORE = /(?:\bnicht|\bkein(?:e|en|em)?|\bniemals|auf keinen fall)\s+(?:schon\s+|erst\s+|mehr\s+|unbedingt\s+)?$/;
+/* v473 – Jahreszeiten, Feste und Abschnitte des Jahres (Wunsch vom 09.12.: „Frühjahr sind ab jetzt auch 6 Monate – 6 Monate müssen immer erkannt werden“).
+ * Gerechnet wird vom Tag des Gesprächs bis zum BEGINN des genannten Zeitraums, in ganzen Monaten wie bei den Monatsnamen:
+ * Frühjahr/Frühling = März, Sommer = Juni, Herbst = September, Winter = Dezember; „nach dem Winter“ = März, „Ende des Sommers“ = August;
+ * „Anfang nächsten Jahres“, „im neuen Jahr“ = Januar; Ostern = April, Pfingsten = Mai, Weihnachten = Dezember; Quartale; Jahreszahlen („Frühjahr 2028“). */
+const SEASON_START: Record<string, number> = { "frühjahr": 2, fruehjahr: 2, "frühling": 2, fruehling: 2, sommer: 5, herbst: 8, winter: 11 };
+const TIME_SEASON = /\b(?:(nach dem|nach|ende|mitte|anfang|vor dem|bis zum|bis|zum|im|ab dem|ab)\s+)?(?:(des|nächste[nsr]?|naechste[nsr]?|kommende[nsr]?|diese[nmsr]?|letzte[nsr]?|vorige[nsr]?|vergangene[nsr]?)\s+)?(frühjahr|fruehjahr|frühling|fruehling|sommer|herbst|winter)s?\b/gi;
+/** Januar: „Anfang nächsten Jahres“, „im neuen Jahr“, „nach Neujahr“ … – Gruppe 1 steht, wenn ausdrücklich das NÄCHSTE Jahr gemeint ist */
+const TIME_YEAR_START = /\b(?:(?:anfang|beginn)\s+(?:des\s+)?(nächsten|naechsten|kommenden)\s+jahr(?:es)?|anfang\s+(nächstes|naechstes|kommendes)\s+jahr|jahresanfang|jahresbeginn|(?:gleich\s+)?im neuen jahr|nach (?:dem )?(?:jahreswechsel|neujahr|silvester)|nach den feiertagen|zum jahreswechsel)\b/gi;
+/** Dezember dieses Jahres: „bis Jahresende“, „noch dieses Jahr“ */
+const TIME_YEAR_END = /\b(?:ende des jahres|jahresende|ende (?:dieses|diesen) jahres|noch (?:in )?diese[sm] jahr|diese[sm] jahr noch|in diesem jahr noch)\b/gi;
+const FEAST_MONTH: Record<string, number> = { ostern: 3, pfingsten: 4, weihnachten: 11 };
+const TIME_FEAST = /\b(?:(nach|vor|bis|zu|um|an)\s+)?(ostern|pfingsten|weihnachten)\b/gi;
+const TIME_QUARTER = /\b(?:(nächste[nsr]?|naechste[nsr]?|kommende[nsr]?)\s+quartal|(?:im\s+|ab\s+(?:dem\s+)?|bis\s+(?:zum\s+)?)?(ersten|zweiten|dritten|vierten|[1-4]\.)\s*quartal)\b/gi;
+/** Jahreszahl mit einem Wort davor („erst 2028“, „Anfang 2027“) – nie eine Zahl mit Einheit („2028 kWh“) */
+const TIME_YEAR = /\b(anfang|mitte|ende|im jahr|erst|ab|bis|frühestens|fruehestens|spätestens|spaetestens|in|im)\s+(20[2-9]\d)\b(?!\s*(?:kwh|kilowatt|kwp|kw|watt|euro|€|uhr|qm|m²|quadratmeter))/gi;
+const NEXT_YEAR_NEAR = /(?:nächstes|naechstes|kommendes|nächsten|naechsten|kommenden) jahr/;
+/** Was vorbei ist, ist keine Frist: „seit März“, „letzten Sommer“ – und „im Sommer hatten wir schon ein Angebot“ */
+const PAST_BEFORE = /(?:\bseit|\bletzte[nsr]?|\bvorige[nsr]?|\bvergangene[nsr]?)\s+(?:dem\s+|den\s+)?$/;
+const PAST_AFTER = /^[^.?!\n]{0,50}\b(?:hatten|hatte|waren|war|gab es|wurde|wurden|gewesen|gehabt|haben wir (?:schon|bereits)|habe ich (?:schon|bereits)|ist (?:schon|bereits))\b/;
 /** Frage nach einem Zeitrahmen in Monaten („… innerhalb von höchstens 6 Monaten …“). */
 export const isTimeframeQuestion = (question: Pick<QualificationQuestion, "label">) => /(?:\d{1,2}|zwei|drei|vier|fünf|sechs|neun|zwölf)\s+monat/i.test(question.label);
 /** Die Monate aus der Frage („höchstens 6 Monaten“ → 6). */
@@ -312,7 +389,7 @@ export type TimeframeFacts = {
   /** ausdrückliche Dauern jenseits der Grenze („in 9 Monaten“, „in zwei Jahren“) – nur sie machen aus einem „Ja“ der KI ein „unklar“ */ beyond: string[];
   /** vage oder mehrdeutige Hinweise auf später („irgendwann“, ein ferner Monatsname, „nächstes Jahr“) – sie lassen ein „Nein“ der KI stehen, mehr nicht */ later: string[];
 };
-/** Welche Fristen nennt der Kunde? `callDate` (Tag des Gesprächs) wird für Monatsnamen und „nächstes Jahr“ gebraucht – ohne ihn zählen nur Dauern und Worte wie „zeitnah“. */
+/** Welche Fristen nennt der Kunde? `callDate` (Tag des Gesprächs) wird für Monatsnamen, Jahreszeiten, Feste, Jahreszahlen und „nächstes Jahr“ gebraucht – ohne ihn zählen nur Dauern und Worte wie „zeitnah“. */
 export function timeframeFacts(transcript: string, limitMonths = 6, callDate?: Date | string | number | null): TimeframeFacts {
   // „Bis bald“ ist ein Abschied, keine Frist (gleich lange Lücke – die Stellen in beiden Texten bleiben dieselben)
   const raw = withoutAgent(transcript).replace(/[^.?!\n]*\?/g, " ").replace(/bis bald/gi, (said) => " ".repeat(said.length)); const text = raw.toLowerCase(); const within: string[] = []; const beyond: string[] = []; const later: string[] = [];
@@ -328,27 +405,123 @@ export function timeframeFacts(transcript: string, limitMonths = 6, callDate?: D
   each(TIME_LATER, (match) => { later.push(quote(match[0])); });
   const day = callDate === null || callDate === undefined ? null : new Date(callDate);
   if (day && Number.isFinite(day.getTime())) {
-    const now = day.getUTCMonth();
-    each(TIME_MONTH, (match) => { const name = match[1].toLowerCase() === "maerz" ? "märz" : match[1].toLowerCase(); let ahead = (MONTH_NAMES.indexOf(name) - now + 12) % 12; if (ahead === 0 && /(?:nächstes|naechstes|kommendes|nächsten|naechsten|kommenden) jahr/.test(text.slice(Math.max(0, match.index - 40), match.index + match[0].length + 30))) ahead = 12; sort(ahead, ahead, match[0], later); /* ein ferner Monat kann auch Vergangenes meinen („im August hatten wir …“) → nur vage */ });
+    const now = day.getUTCMonth(); const year = day.getUTCFullYear();
+    const past = (match: RegExpExecArray) => PAST_BEFORE.test(text.slice(Math.max(0, match.index - 28), match.index)) || PAST_AFTER.test(text.slice(match.index + match[0].length, match.index + match[0].length + 60));
+    const yearAfter = (match: RegExpExecArray): number | null => { const hit = /^\s*(?:des jahres\s+)?(20\d{2})\b/.exec(text.slice(match.index + match[0].length, match.index + match[0].length + 16)); return hit ? Number(hit[1]) : null; };
+    const nextYearNear = (match: RegExpExecArray) => NEXT_YEAR_NEAR.test(text.slice(Math.max(0, match.index - 40), match.index + match[0].length + 30));
+    /** Monate vom Gespräch bis zum Beginn des Monats: der nächste dieses Namens – mit Jahreszahl oder „nächstes Jahr“ genau; null = schon vorbei */
+    const until = (month: number, match: RegExpExecArray): number | null => {
+      const stated = yearAfter(match); if (stated !== null) { const exact = (stated - year) * 12 + (month - now); return exact < 0 ? null : exact; }
+      const ahead = (month - now + 12) % 12; return nextYearNear(match) && month >= now ? ahead + 12 : ahead; // „nächstes Jahr im Mai“, gesagt im März: nicht dieser Mai
+    };
+    /** ein ferner Monat kann auch Vergangenes meinen („im August hatten wir …“) → nur vage; mit Jahreszahl („im März 2028“) ist es eindeutig */
+    const calendar = (month: number, match: RegExpExecArray) => { if (past(match)) return; const ahead = until(((month % 12) + 12) % 12, match); if (ahead === null) return; const stated = yearAfter(match); sort(ahead, ahead, stated === null ? match[0] : `${match[0]} ${stated}`, stated === null ? later : beyond); };
+    each(TIME_MONTH, (match) => { const name = match[1].toLowerCase() === "maerz" ? "märz" : match[1].toLowerCase(); calendar(MONTH_NAMES.indexOf(name), match); });
+    // v473: Jahreszeiten – es zählt der Beginn; läuft die Jahreszeit gerade, ist es „jetzt“
+    each(TIME_SEASON, (match) => {
+      const prep = (match[1] ?? "").toLowerCase(); const det = (match[2] ?? "").toLowerCase(); const start = SEASON_START[match[3].toLowerCase()];
+      if (start === undefined || /^(?:letzte|vorige|vergangene)/.test(det) || past(match)) return;
+      const shift = /^nach/.test(prep) ? 3 : prep === "ende" ? 2 : prep === "mitte" ? 1 : 0; const month = (start + shift) % 12;
+      const stated = yearAfter(match);
+      if (stated !== null) { const exact = (stated - year) * 12 + (month - now); if (exact >= 0) sort(exact, exact, `${match[0]} ${stated}`); return; } // mit Jahreszahl eindeutig
+      const running = !shift && (now - start + 12) % 12 < 3; const next = /^(?:nächste|naechste|kommende)/.test(det);
+      let ahead = running ? 0 : (month - now + 12) % 12;
+      if (running && next) ahead = (start - now + 12) % 12 || 12; // „nächsten Winter“ mitten im Winter: der nächste
+      else if (!next && nextYearNear(match) && (running || month >= now)) ahead += 12; // „nächstes Jahr im Sommer“, gesagt im März
+      sort(ahead, ahead, match[0], later);
+    });
+    each(TIME_YEAR_START, (match) => { if (past(match)) return; const ahead = match[1] || match[2] ? 12 - now : (12 - now) % 12; sort(ahead, ahead, match[0], later); });
+    each(TIME_YEAR_END, (match) => {
+      // „dieses Jahr nicht mehr“ heißt später
+      if (/^\s*(?:wird (?:das|es) |geht (?:das|es) |klappt (?:das|es) |schaffen wir (?:das|es) )?(?:nicht|nichts|nix|kein)/.test(text.slice(match.index + match[0].length, match.index + match[0].length + 34))) { later.push(quote(match[0])); return; }
+      const ahead = 11 - now; sort(ahead, ahead, match[0], later);
+    });
+    each(TIME_FEAST, (match) => { const base = FEAST_MONTH[match[2].toLowerCase()]; if (base === undefined) return; calendar(base + (/^nach/.test((match[1] ?? "").toLowerCase()) ? 1 : 0), match); });
+    each(TIME_QUARTER, (match) => {
+      if (past(match)) return;
+      if (match[1]) { const ahead = 3 - (now % 3); sort(ahead, ahead, match[0], later); return; } // „nächstes Quartal“
+      const word = (match[2] ?? "").toLowerCase(); const index = /^(?:ersten|1)/.test(word) ? 0 : /^(?:zweiten|2)/.test(word) ? 1 : /^(?:dritten|3)/.test(word) ? 2 : 3;
+      if (Math.floor(now / 3) === index && yearAfter(match) === null && !nextYearNear(match)) { sort(0, 0, match[0], later); return; } // das Quartal läuft gerade
+      calendar(index * 3, match);
+    });
+    each(TIME_YEAR, (match) => {
+      const pre = (match[1] ?? "").toLowerCase(); const stated = Number(match[2]); if (stated < year || past(match)) return;
+      if (stated === year) { sort(0, 11 - now, match[0], later); return; } // noch in diesem Jahr
+      const base = (stated - year) * 12 - now; // Januar des genannten Jahres
+      const low = base + (pre === "mitte" ? 5 : pre === "ende" ? 9 : 0); const high = pre === "anfang" ? base + 2 : pre === "mitte" ? base + 7 : base + 11;
+      // ausdrücklich später („erst 2028“, „Ende 2027“) → eindeutig; „ab 2028 gilt ja …“ kann auch ein Gesetz meinen → nur vage
+      sort(low, high, match[0], /^(?:erst|frühestens|fruehestens|anfang|mitte|ende)$/.test(pre) ? beyond : later);
+    });
     // „nächstes Jahr“ allein: nur dann sicher zu spät, wenn bis zum Januar schon mehr Monate liegen als erlaubt (im Dezember kann es der Januar sein)
-    const anyMonth = new RegExp(TIME_MONTH.source, "i");
-    if (12 - now > limitMonths) each(TIME_NEXT_YEAR, (match) => { if (!anyMonth.test(text.slice(match.index, match.index + 60))) later.push(quote(match[0])); });
+    const anyDate = new RegExp(`${TIME_MONTH.source}|${TIME_SEASON.source}|${TIME_FEAST.source}|quartal`, "i");
+    if (12 - now > limitMonths) each(TIME_NEXT_YEAR, (match) => { if (!anyDate.test(text.slice(match.index, match.index + 60)) && !/(?:anfang|beginn)\s+(?:des\s+)?$/.test(text.slice(Math.max(0, match.index - 12), match.index))) later.push(quote(match[0])); });
   }
   return { within: Array.from(new Set(within)), beyond: Array.from(new Set(beyond)), later: Array.from(new Set(later)) };
+}
+/** v473: Die Frist aus der Frage selbst („innerhalb von 6 Monaten“, „später als 6 Monate“) ist keine Angabe des Kunden – sie fällt aus dem Beleg der KI heraus. */
+function withoutLimitPhrase(note: string, limitMonths: number): string {
+  const words = Object.entries(TIME_WORDS).filter(([word, value]) => value === limitMonths && !word.includes(" ")).map(([word]) => word); const count = `(?:${[String(limitMonths), ...words].join("|")})`;
+  const span = `${count}[\\s-]*monat(?:e|en|s)?${limitMonths === 6 ? "|(?:ein(?:em|es)?\\s+)?halbe[sn]?\\s+jahr(?:es)?" : ""}`;
+  return note
+    .replace(new RegExp(`(?:innerhalb|au(?:ß|ss)erhalb|binnen|später als|spaeter als|länger als|laenger als|mehr als|über|ueber|unter|weniger als|höchstens|hoechstens|maximal|frist von|grenze von|zeitraum von|(?:den|der|die) nächsten)\\s+(?:von\\s+|in\\s+|der\\s+|des\\s+|eines\\s+)?(?:höchstens\\s+|maximal\\s+)?(?:den\\s+|der\\s+)?(?:nächsten\\s+|kommenden\\s+)?(?:${span})`, "gi"), " ")
+    .replace(new RegExp(`(?:${span})[\\s-]*(?:frist|grenze|zeitraum|zeitrahmen|fenster|regel|vorgabe)`, "gi"), " ")
+    .replace(new RegExp(`${count}[\\s-]*monats[\\s-]*(?:frist|grenze|zeitraum|zeitrahmen|fenster)`, "gi"), " ");
+}
+/**
+ * v473: Welche Fristen nennt die KI selbst in ihrem Beleg? Dieselbe Rechnung wie für den Kunden – dazu Dauern ohne „in“ davor
+ * („nach über 6 Wochen“, „rund 2 Monate“). Daran zeigt sich, ob ein Nein der KI nur ein Rechenfehler ist.
+ */
+export function citedTimeframe(note: string | null | undefined, limitMonths = 6, callDate?: Date | string | number | null): TimeframeFacts {
+  const text = withoutLimitPhrase(String(note ?? ""), limitMonths).replace(/[„“”"‚‘’'»«]/g, " ");
+  const facts = timeframeFacts(text, limitMonths, callDate); const within = [...facts.within]; const beyond = [...facts.beyond];
+  const low = text.toLowerCase(); const scan = new RegExp(`(?<![a-zäöüß\\d])(${TIME_NUMBER})(?:\\s*(?:bis|-|–|oder)\\s*(${TIME_NUMBER}))?\\s*(tag(?:e|en)?|wochen?|monat(?:e|en|s)?|jahr(?:e|en|es)?)\\b`, "gi"); let match: RegExpExecArray | null;
+  while ((match = scan.exec(low))) {
+    if (/(?:\bnicht|\bkein(?:e|en|em)?)\s+(?:\S+\s+){0,2}$/.test(low.slice(Math.max(0, match.index - 30), match.index))) continue;
+    const factor = unitMonths(match[3]); const first = timeNumber(match[1]) * factor; const second = match[2] ? timeNumber(match[2]) * factor : first; if (!Number.isFinite(first) || !Number.isFinite(second)) continue;
+    const said = match[0].replace(/\s+/g, " ").trim();
+    if (Math.max(first, second) <= limitMonths) within.push(said); else if (Math.min(first, second) > limitMonths) beyond.push(said);
+  }
+  return { within: Array.from(new Set(within)), beyond: Array.from(new Set(beyond)), later: facts.later };
+}
+/** Der Beleg der KI sagt, dass der Kunde unsicher ist oder gar nicht über den Zeitpunkt gesprochen wurde – dann bleibt ein „unklar“. */
+const UNSURE_NOTE = /unsicher|wei(?:ß|ss)[^.]{0,24}nicht|mal sehen|überleg|ueberleg|unentschlossen|vielleicht|eventuell|abwarten|kommt darauf an|hängt[^.]{0,40}\bab\b|nicht (?:danach |nach dem zeitpunkt |nach der umsetzung )?gefragt|nicht (?:besprochen|thematisiert|angesprochen)|kein(?:e|en)? (?:angabe|aussage|zeitangabe)/i;
+/** v473: Kalender zum Nachrechnen für die KI – vom Tag des Gesprächs aus: welcher Monat in 1, 3, 6 und 12 Monaten ist und wann die Jahreszeiten beginnen. */
+export function callCalendarText(callDate: Date | string | number | null | undefined): string {
+  const day = callDate === null || callDate === undefined ? null : new Date(callDate); if (!day || !Number.isFinite(day.getTime())) return "";
+  const parts = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Berlin", year: "numeric", month: "numeric" }).formatToParts(day);
+  const month = Number(parts.find((part) => part.type === "month")?.value) - 1; const year = Number(parts.find((part) => part.type === "year")?.value); if (!Number.isFinite(month) || !Number.isFinite(year)) return "";
+  const names = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+  const at = (plus: number) => `${names[(month + plus) % 12]} ${year + Math.floor((month + plus) / 12)}`;
+  const season = (name: string, start: number) => { if ((month - start + 12) % 12 < 3) return `${name} läuft gerade`; const ahead = (start - month + 12) % 12; return `${name} beginnt in ${ahead} ${ahead === 1 ? "Monat" : "Monaten"} (${names[start]})`; };
+  return ` Zum Nachrechnen: Vom Gespräch (${names[month]} ${year}) aus ist in 1 Monat ${at(1)}, in 3 Monaten ${at(3)}, in 6 Monaten ${at(6)} und in 12 Monaten ${at(12)}. ${season("Das Frühjahr", 2)}, ${season("der Sommer", 5)}, ${season("der Herbst", 8)}, ${season("der Winter", 11)}.`;
 }
 /**
  * Antwort der KI auf eine Zeitrahmen-Frage gegenprüfen: „Nein“, obwohl der Kunde nur Fristen innerhalb der Grenze nennt → unklar. „Ja“, obwohl er nur
  * eine ausdrücklich spätere Dauer nennt („in zwei Jahren“) → unklar; vage Worte wie „irgendwann“ oder ein ferner Monatsname reichen dafür nicht.
  * Sonst bleibt die Antwort. Antworten von Hand laufen nicht durch diese Regel.
+ * v473 („6 Monate müssen immer erkannt werden“): Nennt die KI in ihrem Beleg selbst nur Fristen, die innerhalb liegen („im Frühjahr“ bei einem Gespräch
+ * im Dezember, „nach über 6 Wochen“), ist ihr Nein ein Rechenfehler – dann gilt Ja statt „unklar“. Genauso bei einem „unklar“ der KI, wenn der Kunde
+ * laut Beleg eine Frist innerhalb nennt und nicht unsicher ist. Fehlt im Beleg jede Frist, bleibt es wie bisher bei „unklar“ (ein Mensch hört rein).
  */
 export function applyTimeframeRule(questions: QualificationQuestion[], answers: Record<string, QualificationAnswer>, transcript: string, options: { callDate?: Date | string | number | null } = {}): Record<string, QualificationAnswer> {
   const out = { ...answers };
+  const called = options.callDate === null || options.callDate === undefined ? null : new Date(options.callDate);
+  const dayText = called && Number.isFinite(called.getTime()) ? new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/Berlin", day: "2-digit", month: "2-digit", year: "numeric" }).format(called) : null;
   for (const question of questions) {
     const current = out[question.key];
-    if (!isTimeframeQuestion(question) || !current || current.answer === "unklar" || /^Entfällt/i.test(current.note ?? "")) continue;
+    if (!isTimeframeQuestion(question) || !current || /^Entfällt/i.test(current.note ?? "")) continue;
     const limit = timeframeLimit(question.label); const facts = timeframeFacts(transcript, limit, options.callDate); const months = limit === 1 ? "einem Monat" : `${limit} Monaten`;
     const view = current.note ? ` Einschätzung der KI: ${current.note.slice(0, 240)}` : "";
-    if (current.answer === "nein" && facts.within.length && !facts.beyond.length && !facts.later.length) out[question.key] = { answer: "unklar", note: `Die KI meint Nein, der Kunde nennt aber „${facts.within[0]}“ – das liegt innerhalb von ${months}. Bitte reinhören.${view}` };
+    const onlyWithin = facts.within.length > 0 && !facts.beyond.length && !facts.later.length;
+    // v473: Was nennt die KI selbst? Nur wenn auch ihr Beleg nichts Späteres enthält, wird aus Nein/unklar ein Ja
+    const cited = onlyWithin && current.answer !== "ja" ? citedTimeframe(current.note, limit, options.callDate) : null;
+    const citedWithin = Boolean(cited && cited.within.length && !cited.beyond.length && !cited.later.length);
+    const said = cited?.within.map((item) => facts.within.find((fact) => fact.toLowerCase().includes(item.toLowerCase()) || item.toLowerCase().includes(fact.toLowerCase()))).find(Boolean) ?? facts.within[0];
+    const counted = `Der Kunde nennt „${said}“ – ${dayText ? `vom Tag des Gesprächs (${dayText}) aus gerechnet ` : ""}liegt das innerhalb von ${months}`;
+    if (current.answer === "nein" && onlyWithin) out[question.key] = citedWithin
+      ? { answer: "ja", note: `${counted}. Die KI hatte Nein gesagt – nachgerechnet ist es Ja.${view}` }
+      : { answer: "unklar", note: `Die KI meint Nein, der Kunde nennt aber „${facts.within[0]}“ – das liegt innerhalb von ${months}. Bitte reinhören.${view}` };
+    else if (current.answer === "unklar" && citedWithin && !UNSURE_NOTE.test(current.note ?? "")) out[question.key] = { answer: "ja", note: `${counted}; ein genauer Termin ist nicht nötig.${view}` };
     else if (current.answer === "ja" && facts.beyond.length && !facts.within.length) out[question.key] = { answer: "unklar", note: `Die KI meint Ja, der Kunde nennt aber „${facts.beyond[0]}“ – das liegt nicht innerhalb von ${months}. Bitte reinhören.${view}` };
   }
   return out;

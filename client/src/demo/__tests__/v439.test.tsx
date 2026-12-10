@@ -59,7 +59,7 @@ describe("Version 439 – Agent ohne Admin-Reiter", () => {
 
   it("als Admin: die Reiter stehen wie bisher da, die Suche nennt auch den Agenten", async () => {
     const root = await open("page=Gespräche", 3000);
-    expect(Array.from(root.querySelectorAll(".people-header-actions button")).map((node) => clean(node.textContent).replace(/\d+$/, ""))).toEqual(["Gespräche", "Agenten", "KI-Abweichungen" /* v465: wieder ein eigener Knopf (dahinter ggf. die Zahl der offenen) */, "Dialer & Bewertung"]);
+    expect(Array.from(root.querySelectorAll(".people-header-actions button")).map((node) => clean(node.textContent).replace(/\d+$/, ""))).toEqual(["Gespräche", "Agenten", "Dialer & Bewertung" /* v473: „KI-Abweichungen“ steht wieder dort als Abschnitt (am Knopf ggf. die Zahl der offenen) */]);
     expect((root.querySelector("#gq-search") as HTMLInputElement).placeholder).toBe("Name, Rufnummer, Agent, Kampagne oder ein Wort aus dem Gespräch …");
   }, 60_000);
 });

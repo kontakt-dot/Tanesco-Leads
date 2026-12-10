@@ -107,9 +107,10 @@ describe("Version 444 – Rechte, Schnittstelle und Oberfläche", () => {
     expect(page).toContain("<DisagreementBox key={`f${followUp.id}`} after"); // sonst: gleich gespeichert, die Notiz danach freiwillig
     expect(page).toContain("<AgentObjection callId={callId}");
     // eigener Menüpunkt in „Dialer & Bewertung“ (Wunsch vom 06.12.) – kein Reiter oben
-    // seit v465 wieder ein eigener Punkt neben „Agenten“ (Wunsch vom 09.12.: „Mach KI-Abweichungen wieder als einzelnes Feld“)
-    expect(page).not.toContain('["abweichungen", MessageSquareWarning, DEVIATIONS_AREA]'); expect(page).toContain('view === "abweichungen" ? <CallAiDeviations onOpenCall={(id) => go("liste", id)} />');
-    expect(page).toContain('<DeviationsButton active={view === "abweichungen"} onClick={() => go("abweichungen", null)} />'); expect(page).toContain('onDeviations={quality ? undefined : () => go("abweichungen", null)}'); // die Qualitätskontrolle sieht die Übersicht nicht
+    // v465–v472 ein eigener Punkt neben „Agenten“ – seit v473 wieder ein Abschnitt in „Dialer & Bewertung“ (Wunsch vom 09.12., 23:08: „Mach KI-Abweichungen wieder als Feld bei Dialer und Bewertung rein“)
+    expect(page).toContain('["abweichungen", MessageSquareWarning, DEVIATIONS_AREA]'); expect(page).toContain('{tab === "abweichungen" && <CallAiDeviations onOpenCall={onOpenCall} />}');
+    expect(page).not.toContain("DeviationsButton"); expect(page).not.toContain('view === "abweichungen"'); expect(page).toContain("Dialer & Bewertung<DeviationsCount /></Button>"); // die Zahl der offenen steht am Knopf
+    expect(page).toContain('onDeviations={quality ? undefined : () => go("einstellungen", null, DEVIATIONS_AREA)}'); // die Qualitätskontrolle sieht die Übersicht nicht
     // untereinander (Wunsch vom 06.12.): Memo → Knöpfe und „Freigabe planen“ → KI-Notiz → Notiz zur Entscheidung
     const at = (text: string) => { const index = page.indexOf(text); expect(index, text).toBeGreaterThan(0); return index; };
     const order = [at('{dialer?.note && <div className="gq-memo"'), at('<div className="gq-decide-row">'), at("<ReleasePlan callId={callId}"), at("{pending && aiView && <DisagreementBox"), at('<Input className="gq-decide-input"')];

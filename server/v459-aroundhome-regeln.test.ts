@@ -54,7 +54,7 @@ describe("v459: Aroundhome – die Vorlage mit elf Punkten", () => {
   it("2. Umsetzung: nach „zeitnah“ fragen, am besten 1 bis 3 Monate, höchstens 6 – und der Satz bei einem unsicheren Kunden", () => {
     const frame = byKey("umsetzung_6_monate");
     expect(frame.label).toBe("Ist die Umsetzung innerhalb von höchstens 6 Monaten geplant?"); // unverändert – gleiche Frage, gleicher Schlüssel
-    expect(frame.hint).toContain("Der Mitarbeiter muss nach der zeitnahen Umsetzung fragen."); expect(frame.hint).toContain("Am besten sind 1 bis 3 Monate, das Maximum sind 6 Monate (ein halbes Jahr).");
+    expect(frame.hint).toContain("Der Mitarbeiter fragt nach der zeitnahen Umsetzung."); expect(frame.hint).toContain("Am besten 1 bis 3 Monate, höchstens 6 (ein halbes Jahr)."); // v473: kürzer gefasst – dazu die Jahreszeiten (höchstens 500 Zeichen)
     expect(frame.hint).toContain("„in sechs Wochen“"); expect(frame.hint).toContain("der Kunde bis zum Schluss unsicher bleibt");
     const sentence = byKey("satz_bei_unsicherheit");
     expect(sentence.label).toBe("Kunde unsicher: Hat der Mitarbeiter gesagt „Im Endeffekt entscheiden Sie, ob Sie eine PV-Anlage besitzen wollen oder nicht“?");
@@ -121,8 +121,11 @@ describe("v459: Gegenprüfungen nach der KI", () => {
     const weeks = good.replace("In zwei Monaten.", "In sechs Wochen nach der Absprache ist das okay. Wenn dann irgendwie Mitte Januar.");
     expect(timeframeFacts(weeks, 6, december)).toEqual({ within: ["In sechs Wochen", "Mitte Januar"], beyond: [], later: [] });
     const fixed = applyTimeframeRule(q, { ...all(), umsetzung_6_monate: { answer: "nein", note: "Die Umsetzung ist nach über 6 Wochen geplant." } }, weeks, { callDate: december }).umsetzung_6_monate;
-    expect(fixed).toEqual({ answer: "unklar", note: "Die KI meint Nein, der Kunde nennt aber „In sechs Wochen“ – das liegt innerhalb von 6 Monaten. Bitte reinhören. Einschätzung der KI: Die Umsetzung ist nach über 6 Wochen geplant." });
-    expect(decideByQuestions(q, { ...all(), umsetzung_6_monate: fixed })?.decision).toBe("pruefen"); // nicht mehr zurückgewiesen
+    // v473 („6 Monate müssen immer erkannt werden“): Die KI nennt in ihrem Beleg selbst nur „6 Wochen“ – ein Rechenfehler; nachgerechnet ist es Ja (bis v472: unklar)
+    expect(fixed).toEqual({ answer: "ja", note: "Der Kunde nennt „In sechs Wochen“ – vom Tag des Gesprächs (08.12.2026) aus gerechnet liegt das innerhalb von 6 Monaten. Die KI hatte Nein gesagt – nachgerechnet ist es Ja. Einschätzung der KI: Die Umsetzung ist nach über 6 Wochen geplant." });
+    expect(decideByQuestions(q, { ...all(), umsetzung_6_monate: fixed })?.decision).toBe("freigegeben"); // nicht mehr zurückgewiesen
+    // ohne Beleg der KI bleibt es bei „unklar“ – ein Mensch hört rein
+    expect(applyTimeframeRule(q, { ...all(), umsetzung_6_monate: { answer: "nein" } }, weeks, { callDate: december }).umsetzung_6_monate).toEqual({ answer: "unklar", note: "Die KI meint Nein, der Kunde nennt aber „In sechs Wochen“ – das liegt innerhalb von 6 Monaten. Bitte reinhören." });
     // ein echtes „später“ bleibt Nein – und ein Ja zu „in zwei Jahren“ geht zur Prüfung
     const later = good.replace("In zwei Monaten.", "Frühestens in zwei Jahren.");
     expect(applyTimeframeRule(q, { ...all(), umsetzung_6_monate: { answer: "nein" } }, later, { callDate: december }).umsetzung_6_monate).toEqual({ answer: "nein" });

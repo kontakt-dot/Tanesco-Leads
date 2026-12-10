@@ -100,10 +100,10 @@ describe("Version 444 – KI-Abweichungen", () => {
     const card = root.querySelector(".tr-card")!; await until(() => Boolean(root.querySelector(".tr-deviations")));
     expect(clean(card.querySelector(".tr-deviations")?.textContent)).toBe("KI-Abweichungen2 offen");
     await click(card.querySelector(".tr-deviations"), 1500); await until(() => Boolean(root.querySelector(".ka-page .ka-table")));
-    expect(new URLSearchParams(window.location.search).get("view")).toBe("KI-Abweichungen");
-    // seit v465 (Wunsch vom 09.12.: „Mach KI-Abweichungen wieder als einzelnes Feld“) wieder ein eigener Knopf oben – mit der Zahl der offenen
-    expect(Array.from(root.querySelectorAll(".people-header-actions button")).map((node) => clean(node.textContent))).toEqual(["Gespräche", "Agenten", "KI-Abweichungen2", "Dialer & Bewertung"]);
-    expect(root.querySelector(".gs-rail")).toBeNull();
+    expect(new URLSearchParams(window.location.search).get("view")).toBe("Einstellungen"); expect(new URLSearchParams(window.location.search).get("bereich")).toBe("KI-Abweichungen");
+    // seit v473 (Wunsch vom 09.12., 23:08: „Mach KI-Abweichungen wieder als Feld bei Dialer und Bewertung rein“) wieder ein Abschnitt dort – die Zahl der offenen steht am Knopf
+    expect(Array.from(root.querySelectorAll(".people-header-actions button")).map((node) => clean(node.textContent))).toEqual(["Gespräche", "Agenten", "Dialer & Bewertung2"]);
+    expect(clean(root.querySelector(".gs-rail .gs-nav.is-on b")?.textContent)).toBe("KI-Abweichungen"); // links in der Leiste gewählt
     expect(root.querySelector(".gs-savebar")).toBeNull(); // hier gibt es nichts zu speichern
     const page = root.querySelector(".ka-page")!;
     const stats = Array.from(page.querySelectorAll(".ka-stats > div")).map((node) => clean(node.textContent));

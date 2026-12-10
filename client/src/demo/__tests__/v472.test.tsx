@@ -114,7 +114,8 @@ describe("Version 472 – Dashboard nur „Ausgeliefert“, Push-Versuche und Ab
 
     const root = await open("page=API-Fehler", 3000); await until(() => root.querySelectorAll(".af-rf-buyer").length > 0);
     const card = Array.from(root.querySelectorAll<HTMLElement>(".af-rf-buyer")).find((node) => clean(node.querySelector("header strong")?.textContent) === setup.company)!; expect(card).toBeTruthy();
-    expect(clean(card.querySelector("header span")?.textContent)).toBe("13 Übergaben: 6 angenommen · 1 Dublette · 6 abgelehnt – abgelehnt wurden 50 % (ohne Dubletten)");
+    expect(clean(card.querySelector("header span")?.textContent)).toBe("13 Leads: 6 angenommen · 1 Dublette · 6 abgelehnt – abgelehnt wurden 50 % (ohne Dubletten)"); // v473: jeder Lead zählt einmal (hieß „13 Übergaben“)
+    expect(card.querySelector(".af-rf-attempts")).toBeNull(); // jeder Lead ging hier genau einmal raus – dann steht keine Zeile „Gesendet wurde …“ da
     const reasons = Array.from(card.querySelectorAll(".af-rf-reasons li")).map((node) => [clean(node.querySelector("b")?.textContent), clean(node.querySelector("strong")?.textContent), clean(node.querySelector("small")?.textContent)]);
     expect(reasons).toEqual([["5 ×", "Gerade kein Fachbetrieb frei", "Wortlaut des Käufers: „no partner available“"], ["1 ×", "Antworten des Kunden passen zu keinem Fachbetrieb", "Wortlaut des Käufers: „no partner due to response criteria“"]]);
     expect(clean(card.querySelector(".af-rf-note")?.textContent)).toContain("1 Dublette: Der Käufer kannte den Kontakt schon.");

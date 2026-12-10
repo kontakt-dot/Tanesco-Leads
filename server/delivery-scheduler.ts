@@ -6,15 +6,19 @@
  *    selbst; was dabei nicht ging (kein Liefertag, Bestellung noch nicht gestartet, Fehler) oder aus der Zeit vor v391 auf ein Fenster
  *    wartet, holt dieser Lauf nach – sobald der Lead NACHHOLEN_NACH_MS lang unberührt ist (so kommt er der Sofort-Lieferung nie zuvor) und
  *    höchstens NACHHOLEN_TAGE alt (ältere bleiben, wie sie sind – kein Schwall alter Leads an einen Käufer).
- *  - Wiederholung nach Ablehnung: Abstand ≥ RETRY_MINUTES, höchstens MAX_ATTEMPTS Versuche, dann „hängend“ (seit v416 auch für „PrePing abgelehnt“;
- *    eine „Dublette“ wird nicht wiederholt).
+ *  - Wiederholung, wenn die Übergabe selbst nicht geklappt hat (keine Antwort, Störung, Lead zurückgehalten): Abstand ≥ RETRY_MINUTES, höchstens
+ *    MAX_ATTEMPTS Versuche, dann „hängend“. Eine „Dublette“ wird nicht wiederholt.
+ *  - v473: Hat der Käufer geantwortet und abgelehnt, fragt der Zeitplaner nicht noch einmal (shared/api-errors.ts, isFinalRefusal) – bis v472 ging
+ *    derselbe Lead bis zu dreimal an denselben Käufer und kam dreimal mit derselben Absage zurück. Der Lead bleibt „PrePing abgelehnt“.
+ *    Solche Leads lädt der Lauf nur REFUSED_WATCH_DAYS Tage nach ihrer letzten Änderung – sonst würde die Liste mit jedem abgelehnten Lead länger.
  *  - Reihenfolge: FIFO/LIFO nach Mandanteneinstellung, Bestellmenge und Konfiguration werden von deliverLeadNow geprüft.
  *
  * Start im Server: startDeliveryScheduler() – Intervall über DELIVERY_SCHEDULER_INTERVAL_MINUTES (Standard 15, 0 = aus).
  * Manuell: tRPC leadops.runScheduledDeliveries (Administratoren) oder runScheduledDeliveries(db, { tenantId }).
  */
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
-import { leadDeliveries, leadStatusEvents, leads, orderOperationalConfigs, orders, tenants } from "../drizzle/schema";
+import { and, asc, desc, eq, gte, inArray, or, sql } from "drizzle-orm";
+import { integrationEvents, leadDeliveries, leadStatusEvents, leads, orderOperationalConfigs, orders, tenants } from "../drizzle/schema";
+import { REFUSED_WATCH_DAYS, refusedForGood } from "../shared/api-errors";
 import { getDb } from "./db";
 import { processDueEmails } from "./email-onboarding";
 import { syncInsights } from "./meta-ads";
@@ -39,27 +43,34 @@ export const NACHHOLEN_NACH_MS = 2 * 60_000;
 export const NACHHOLEN_TAGE = 14;
 const dayStart = (value: Date) => { const copy = new Date(value); copy.setHours(0, 0, 0, 0); return copy; };
 
-export type ScheduledRunSummary = { tenantId: number; checked: number; delivered: number; rejected: number; skipped: number; abandoned: number; details: string[] };
+export type ScheduledRunSummary = { tenantId: number; checked: number; delivered: number; rejected: number; skipped: number; abandoned: number; /** v473: nach einem Nein des Käufers nicht noch einmal gesendet */ refused: number; details: string[] };
 
 export async function runScheduledDeliveries(db: Db, options: { tenantId?: number; now?: Date } = {}): Promise<ScheduledRunSummary[]> {
   const now = options.now ?? new Date();
   const tenantIds = options.tenantId ? [options.tenantId] : (await db.select({ id: tenants.id }).from(tenants)).map((row) => row.id);
   const summaries: ScheduledRunSummary[] = [];
   for (const tenantId of tenantIds) {
-    const summary: ScheduledRunSummary = { tenantId, checked: 0, delivered: 0, rejected: 0, skipped: 0, abandoned: 0, details: [] };
+    const summary: ScheduledRunSummary = { tenantId, checked: 0, delivered: 0, rejected: 0, skipped: 0, abandoned: 0, refused: 0, details: [] };
     const settings = await loadDeliverySettings(db, tenantId);
-    // v416: Nach einer Absage steht der Lead auf „PrePing abgelehnt“ – die Wiederholung (höchstens MAX_ATTEMPTS) bleibt; eine Dublette wird nicht wiederholt
-    const pending = await db.select().from(leads).where(and(eq(leads.tenantId, tenantId), eq(leads.kind, "verkauf"), inArray(leads.status, ["neu", "genehmigt", "vorab_abgelehnt"]), sql`JSON_EXTRACT(${leads.metadata}, '$.assignedOrderId') IS NOT NULL`)).orderBy(settings.distributionOrder === "lifo" ? desc(leads.createdAt) : asc(leads.createdAt));
+    // v416: Nach einer Absage steht der Lead auf „PrePing abgelehnt“; eine Dublette wird nicht wiederholt. v473: Wiederholt wird nur noch, was nichts über
+    // den Lead sagt (Störung, keine Antwort, zurückgehalten) – nach einem Nein des Käufers nicht mehr (siehe refusedForGood)
+    const refusedSince = new Date(now.getTime() - REFUSED_WATCH_DAYS * 86_400_000);
+    const pending = await db.select().from(leads).where(and(eq(leads.tenantId, tenantId), eq(leads.kind, "verkauf"), or(inArray(leads.status, ["neu", "genehmigt"]), and(eq(leads.status, "vorab_abgelehnt"), gte(leads.updatedAt, refusedSince))), sql`JSON_EXTRACT(${leads.metadata}, '$.assignedOrderId') IS NOT NULL`)).orderBy(settings.distributionOrder === "lifo" ? desc(leads.createdAt) : asc(leads.createdAt));
     summary.checked = pending.length;
     if (!pending.length) { summaries.push(summary); continue; }
     const orderIds = Array.from(new Set(pending.map((lead) => Number(metadataOf(lead).assignedOrderId)).filter((id) => Number.isInteger(id) && id > 0)));
     const configs = orderIds.length ? await db.select().from(orderOperationalConfigs).where(and(eq(orderOperationalConfigs.tenantId, tenantId), inArray(orderOperationalConfigs.orderId, orderIds))) : [];
     const orderRows = orderIds.length ? await db.select().from(orders).where(and(eq(orders.tenantId, tenantId), inArray(orders.id, orderIds))) : [];
     const deliveries = orderIds.length ? await db.select().from(leadDeliveries).where(and(eq(leadDeliveries.tenantId, tenantId), inArray(leadDeliveries.orderId, orderIds))) : [];
+    // v473: Antworten der Käufer auf diese Leads – nach einem Nein wird nicht noch einmal gefragt (Rückgaben an den Lieferanten zählen nicht dazu)
+    const refusedIds = pending.filter((lead) => lead.status === "vorab_abgelehnt").map((lead) => lead.id);
+    const answers = refusedIds.length ? (await db.select({ leadId: integrationEvents.leadId, responseStatus: integrationEvents.responseStatus, responseBody: integrationEvents.responseBody, externalReference: integrationEvents.externalReference, occurredAt: integrationEvents.occurredAt }).from(integrationEvents).where(and(eq(integrationEvents.tenantId, tenantId), inArray(integrationEvents.leadId, refusedIds), eq(integrationEvents.eventType, "abgelehnt")))).filter((row) => !String(row.externalReference ?? "").startsWith("Rückgabe/")) : [];
     for (const lead of pending) {
       const orderId = Number(metadataOf(lead).assignedOrderId); const config = configs.find((row) => row.orderId === orderId); const order = orderRows.find((row) => row.id === orderId);
       if (!order || !config) { summary.skipped += 1; continue; }
       const attempts = deliveries.filter((row) => row.leadId === lead.id && row.orderId === orderId && row.result === "abgelehnt");
+      // v473: Ein Käufer dieser Auslieferung hat geantwortet und abgelehnt – es bleibt dabei, bis ein Mensch etwas ändert (kein neuer Versuch, kein „aufgegeben“)
+      if (attempts.length && lead.status === "vorab_abgelehnt" && refusedForGood(attempts, answers.filter((row) => row.leadId === lead.id))) { summary.skipped += 1; summary.refused += 1; continue; }
       if (attempts.length >= MAX_ATTEMPTS) {
         await db.update(leads).set({ status: "hängend" }).where(eq(leads.id, lead.id));
         await db.insert(leadStatusEvents).values({ tenantId, leadId: lead.id, previousStatus: lead.status, nextStatus: "hängend", actorUserId: null, note: `Auslieferung ${order.orderNumber} nach ${attempts.length} Versuchen aufgegeben – bitte manuell prüfen.` });

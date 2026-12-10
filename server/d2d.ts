@@ -13,9 +13,12 @@ import { scheduleOnboardingEmails } from "./email-onboarding";
 import { deliverLeadNow, triggerLeadAutomations, type Db } from "./lead-pipeline";
 import { normalizeRawPhone } from "./raw-data";
 import { logActivity } from "./activity";
+import { berlinBound, berlinDay } from "../shared/partner-report";
+import { berlinDaysBetween, shiftDay } from "../shared/berlin-days";
 
 export const DEFAULT_CONSENT = "Ich bin einverstanden, dass meine Angaben an einen Fachbetrieb bzw. an Aroundhome weitergegeben werden, damit ich ein Angebot erhalte. Diese Einwilligung kann ich jederzeit widerrufen.";
-const dayKey = (date: Date) => date.toISOString().slice(0, 10);
+/** v473: Tage in deutscher Zeit – so speichert sie der Tagesabgleich (shared/partner-report.ts) und so wählt die Seite ihre Tage (Mitternacht bei uns). Bis v472 nach Weltzeit: Der Verlauf lag einen Tag daneben – der heutige Tag fehlte, und zwischen 0 und 1 Uhr fehlten auch die Zahlen von Aroundhome. */
+const dayKey = (date: Date) => berlinDay(date);
 
 /* ------------------------------------------------------------------ Einstellungen */
 
@@ -237,7 +240,7 @@ export async function listCaptures(db: Db, tenantId: number, filter: RangeFilter
 
 /** Übersicht: Kennzahlen, Verlauf je Tag, Top-Agenturen und Top-3-Vertriebler – Aroundhome-Zahlen je Sub-ID und Tag. */
 export async function overview(db: Db, tenantId: number, filter: RangeFilter = {}) {
-  const until = filter.until ?? new Date(new Date().setHours(23, 59, 59, 999)); const from = filter.from ?? new Date(new Date(until.getTime() - 6 * 24 * 3_600_000).setHours(0, 0, 0, 0)); // Tagesgrenzen, damit sekundengenau gespeicherte Erfassungen nicht herausfallen
+  const until = filter.until ?? berlinBound(dayKey(new Date()), true); const from = filter.from ?? berlinBound(shiftDay(dayKey(until), -6)); // Tagesgrenzen (deutsche Zeit), damit sekundengenau gespeicherte Erfassungen nicht herausfallen
   const reps = await db.select({ rep: d2dReps, agency: d2dAgencies.name }).from(d2dReps).leftJoin(d2dAgencies, eq(d2dAgencies.id, d2dReps.agencyId)).where(eq(d2dReps.tenantId, tenantId));
   const scoped = reps.filter(({ rep }) => (!filter.repId || rep.id === filter.repId) && (!filter.agencyId || rep.agencyId === filter.agencyId));
   const subIds = scoped.map(({ rep }) => rep.subId).filter((value): value is string => Boolean(value));
@@ -245,7 +248,7 @@ export async function overview(db: Db, tenantId: number, filter: RangeFilter = {
   const stats = subIds.length ? await db.select().from(d2dDailyStats).where(and(eq(d2dDailyStats.tenantId, tenantId), inArray(d2dDailyStats.subId, subIds), gte(d2dDailyStats.day, dayKey(from)), lte(d2dDailyStats.day, dayKey(until)))) : [];
   const sum = (key: "total" | "qualified" | "open" | "cancelled") => stats.reduce((acc, row) => acc + row[key], 0);
   const days: Array<{ day: string; captured: number; submitted: number; qualified: number; open: number; cancelled: number }> = [];
-  for (let cursor = new Date(from); cursor <= until; cursor = new Date(cursor.getTime() + 24 * 3_600_000)) { const day = dayKey(cursor); const own = captures.filter((capture) => dayKey(capture.capturedAt) === day); const partner = stats.filter((row) => row.day === day); days.push({ day, captured: own.length, submitted: own.filter((capture) => capture.status === "uebermittelt").length, qualified: partner.reduce((acc, row) => acc + row.qualified, 0), open: partner.reduce((acc, row) => acc + row.open, 0), cancelled: partner.reduce((acc, row) => acc + row.cancelled, 0) }); }
+  for (const day of berlinDaysBetween(from, until)) { const own = captures.filter((capture) => dayKey(capture.capturedAt) === day); const partner = stats.filter((row) => row.day === day); days.push({ day, captured: own.length, submitted: own.filter((capture) => capture.status === "uebermittelt").length, qualified: partner.reduce((acc, row) => acc + row.qualified, 0), open: partner.reduce((acc, row) => acc + row.open, 0), cancelled: partner.reduce((acc, row) => acc + row.cancelled, 0) }); }
   const byAgency = new Map<string, { agency: string; agencyId: number | null; captured: number; submitted: number; qualified: number; ah: number; reps: number }>();
   for (const { rep, agency } of scoped) { const key = agency ?? "Ohne Agentur (direkt)"; const entry = byAgency.get(key) ?? { agency: key, agencyId: rep.agencyId ?? null, captured: 0, submitted: 0, qualified: 0, ah: 0, reps: 0 }; entry.reps += 1; const partner = stats.filter((row) => row.subId === rep.subId); entry.qualified += partner.reduce((acc, row) => acc + row.qualified, 0); entry.ah += partner.reduce((acc, row) => acc + row.total, 0); byAgency.set(key, entry); }
   for (const capture of captures) { const key = capture.agencyName ?? "Ohne Agentur (direkt)"; const entry = byAgency.get(key) ?? { agency: key, agencyId: capture.agencyId ?? null, captured: 0, submitted: 0, qualified: 0, ah: 0, reps: 0 }; entry.captured += 1; if (capture.status === "uebermittelt") entry.submitted += 1; byAgency.set(key, entry); }

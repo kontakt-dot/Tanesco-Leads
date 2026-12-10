@@ -128,6 +128,45 @@ export function refusalCause(input: { status?: number | null; body?: string | nu
   return explainApiError(input).kind === "daten" ? "angabe" : "sonstiges";
 }
 
+/**
+ * v473 – „Sagt ein Käufer Nein, fragt die Software nicht noch einmal von selbst“ (Bilder vom 09.12.: Derselbe Lead ging im Abstand von 30 Minuten
+ * dreimal an denselben Käufer und kam dreimal mit derselben Absage zurück – aus rund 20 Leads wurden so 65 Absagen).
+ * Endgültig ist eine Absage, wenn der Empfänger geantwortet und den Lead nicht genommen hat: Angaben passen nicht, Kontakt gesperrt, kein Platz,
+ * Gebiet, Angabe abgelehnt, kennt den Kontakt schon. Daran ändert sich nichts, bis ein Mensch etwas ändert.
+ * Nicht endgültig (der Zeitplaner darf es weiter versuchen): keine Antwort, Störung, zu viele Anfragen, Zugang oder Adresse der Schnittstelle –
+ * das sagt nichts über den Lead. Ebenso, wenn die Software den Lead selbst zurückgehalten hat („… – nicht gesendet“): Es ging nichts raus.
+ */
+export function isFinalRefusal(status: number | null | undefined, body: string | null | undefined): boolean {
+  const text = String(body ?? "");
+  if (HELD_BACK.test(text)) return false;
+  if (typeof status !== "number" || !Number.isFinite(status)) return false;
+  const kind = explainApiError({ status, body: text }).kind;
+  return kind === "dublette" || kind === "abgelehnt" || kind === "daten";
+}
+/**
+ * v473: Hat ein Käufer auf einen der Versuche einer Auslieferung geantwortet und abgelehnt? Gezählt werden die Antworten ab dem ersten Versuch
+ * (eine Minute Spielraum). Fehlt jede Antwort im Protokoll, gilt die Absage als endgültig – lieber einmal zu wenig senden als noch einmal dasselbe.
+ */
+export function refusedForGood(attempts: ReadonlyArray<{ occurredAt: Date | string }>, answers: ReadonlyArray<{ responseStatus: number | null | undefined; responseBody: string | null | undefined; occurredAt: Date | string }>): boolean {
+  if (!attempts.length) return false;
+  const since = Math.min(...attempts.map((row) => new Date(row.occurredAt).getTime())) - 60_000;
+  const relevant = answers.filter((row) => new Date(row.occurredAt).getTime() >= since);
+  return !relevant.length || relevant.some((row) => isFinalRefusal(row.responseStatus, row.responseBody));
+}
+/** Vermerk im Lead-Log, wenn ein Lead nach einem Nein nicht mehr von selbst rausgeht (v473). */
+export const NO_RETRY_NOTE = "Der Käufer hat abgelehnt – die Software sendet den Lead nicht noch einmal von selbst.";
+/**
+ * v473: So viele Tage nach der letzten Änderung am Lead sieht sich der Zeitplaner einen Lead mit „PrePing abgelehnt“ noch an. Nach einem Nein bleibt
+ * der Lead liegen (kein „aufgegeben“ mehr) – ohne diese Grenze würde die Liste, die der Zeitplaner alle 15 Minuten lädt, mit jedem abgelehnten Lead
+ * länger. Am Lead ändert die Grenze nichts: Nach einem Nein tut der Zeitplaner ohnehin nichts, und ein zurückgehaltener Lead ist nach drei Versuchen
+ * (anderthalb Stunden) „Hängend“. Ändert jemand den Lead, ist er wieder dabei. Ohne Zeitangabe gilt der Lead als frisch.
+ */
+export const REFUSED_WATCH_DAYS = 14;
+export function refusedStillWatched(lastChange: Date | string | null | undefined, now: Date = new Date()): boolean {
+  const at = lastChange ? new Date(lastChange).getTime() : Number.NaN;
+  return !Number.isFinite(at) || at >= now.getTime() - REFUSED_WATCH_DAYS * 86_400_000;
+}
+
 /** Kein Käufer hat den Lead genommen oder es gibt keine passende Lieferkette – aus dem Vermerk im Lead-Log. */
 export function explainNoBuyer(note: string | null | undefined): ApiErrorInfo {
   const text = String(note ?? "");
@@ -595,7 +634,7 @@ export function buildApiErrorOverview(input: {
     const lead = leadRow.get(event.leadId); const ok = isOk(event); const answer = { status: event.responseStatus, body: event.responseBody };
     const outcome = ok ? "angenommen" as const : isDuplicateRefusal(event) ? "dublette" as const : LEAD_KINDS.has(explainApiError(answer).kind) ? "abgelehnt" as const : "fehler" as const;
     const sheet = sheetOf.get(`${event.leadId}|${event.endpointId}`);
-    refusalRows.push({ buyerKey: endpoint.membershipId ? `m${endpoint.membershipId}` : `n:${endpoint.buyerName.trim().toLowerCase()}`, buyerName: endpoint.buyerName, membershipId: endpoint.membershipId ?? null, outcome, cause: outcome === "abgelehnt" ? refusalCause(answer) : null, body: event.responseBody, at: event.occurredAt, postcode: lead?.postcode ?? null, country: lead?.country ?? null, categoryName: lead ? categoryName.get(lead.categoryId) ?? null : endpoint.categoryName, questionnaire: sheet ? { product: sheet.product, picked: sheet.picked } : null });
+    refusalRows.push({ buyerKey: endpoint.membershipId ? `m${endpoint.membershipId}` : `n:${endpoint.buyerName.trim().toLowerCase()}`, buyerName: endpoint.buyerName, membershipId: endpoint.membershipId ?? null, leadId: event.leadId /* v473: jeder Lead einmal */, outcome, cause: outcome === "abgelehnt" ? refusalCause(answer) : null, body: event.responseBody, at: event.occurredAt, postcode: lead?.postcode ?? null, country: lead?.country ?? null, categoryName: lead ? categoryName.get(lead.categoryId) ?? null : endpoint.categoryName, questionnaire: sheet ? { product: sheet.product, picked: sheet.picked } : null });
   }
   const refusals = buildRefusalAnalysis(refusalRows);
 
