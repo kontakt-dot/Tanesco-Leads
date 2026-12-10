@@ -1179,6 +1179,14 @@ html:not(.dark) .tr-card .tr-main h2{color:var(--tr-ink)!important;font-weight:8
 .tr-badges li.is-next .tr-badge-icon{color:var(--tr-accent)}
 .tr-team{display:grid;gap:8px;padding-top:14px;border-top:1px solid var(--tr-line)}
 .tr-team h3{margin:0;font-size:13px;font-weight:700;color:var(--tr-dim)}
+/* v479: Zeitraum der Team-Tabelle (Heute, Gestern, Diese Woche, Dieser Monat, Seit Beginn) */
+.tr-team-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 14px}
+.tr-team-periods{display:flex;flex-wrap:wrap;gap:6px}
+.tr-team-periods button{height:28px;padding:0 11px;border:1px solid var(--tr-edge);border-radius:999px;background:transparent;color:var(--tr-dim);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer}
+.tr-team-periods button:hover{color:var(--tr-ink)}
+.tr-team-periods button.is-on{border-color:var(--tr-accent);color:var(--tr-ink);box-shadow:inset 0 0 0 1px var(--tr-accent)}
+.tr-team-periods button:focus-visible{outline:2px solid var(--tr-accent);outline-offset:1px}
+.tr-team-empty{margin:0;font-size:13px;color:var(--tr-dim)}
 html:not(.dark) .tr-card .tr-team h3{color:var(--tr-dim)!important;font-weight:700}
 .tr-team table{width:100%;max-width:640px;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
 .tr-team th,.tr-team td{padding:7px 10px;border-bottom:1px solid var(--tr-line);text-align:right;white-space:nowrap}
@@ -1245,6 +1253,13 @@ html:not(.dark) .gq-stage{--trm-track:#eef0f3;--trm-fill:#bc001d;--trm-mark:#171
 .gs-scope{display:inline-flex;align-items:center;gap:7px;min-height:34px;padding:0 12px;border:1px solid var(--gl-edge);border-radius:999px;font-size:13px;font-weight:600;color:var(--gl-ink);cursor:pointer}
 .gs-scope input{width:15px;height:15px;margin:0;accent-color:var(--gl-accent);cursor:pointer}
 .gs-scope.is-on{border-color:var(--gl-accent);box-shadow:inset 0 0 0 1px var(--gl-accent)}
+/* v479: Beginn der Einarbeitung – ein Tag (0 Uhr) oder „Ab jetzt neu beginnen“; darunter, was das heißt */
+.gs-training-start{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.gs-training-start button.gs-scope{background:transparent;font-family:inherit}
+.gs-start-day{height:34px;padding:0 10px;border:1px solid var(--gl-edge);border-radius:10px;background:transparent;color:var(--gl-ink);font:inherit;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;color-scheme:dark}
+html:not(.dark) .gs-start-day{color-scheme:light}
+.gs-start-day:focus-visible,.gs-training-start button.gs-scope:focus-visible{outline:2px solid var(--gl-accent);outline-offset:1px}
+.gs-start-hint{flex:1 1 100%;font-size:12px;line-height:1.45;color:var(--gl-dim)}
 .gs-scope:focus-within{outline:2px solid var(--gl-accent);outline-offset:2px}
 
 /* Erfolgsmeldung: Konfetti, Abzeichen, ein Satz */

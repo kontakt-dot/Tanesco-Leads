@@ -1,3 +1,4 @@
+import { berlinDayStart, callPeriodRange, daysBetween } from "./call-period"; // v479: Zeitraum der Team-Tabelle und Beginn der Einarbeitung
 /**
  * Einarbeitung (v410) – für Server, Vorschau und Oberfläche gleich.
  *
@@ -236,3 +237,50 @@ export function seesCampaign(visible: readonly string[] | null | undefined, camp
 export const CAMPAIGN_NOT_VISIBLE = "Dieses Gespräch gehört zu einer Kampagne, die dir nicht zugeordnet ist.";
 /** Abfragen und Aktionen zu EINEM Gespräch (Eingabe mit callId) – dort prüft der Server die Kampagne des Gesprächs. */
 export const CALL_SCOPED_PROCEDURES: ReadonlySet<string> = new Set(["blockContacts", "contactBlockState", /* v474: Sperrliste – nur Gespräche, die man sehen darf */ "getCall", "callLeadData", "saveCallLeadData", "setCallQualificationAnswer", "reviewCall", "planCallRelease", "cancelCallRelease", "reportCallListening", "markCallListened", "addCallAiFeedback", "fetchCallTimeline", "reevaluateCall", "linkCallToLead", "setCallAgent", "deleteCall"]);
+
+/*
+ * v479 (Wunsch vom 10.12.: „Ich hab einmal den Einarbeitungsmodus ein- und ausgeschaltet – jetzt fängt er wieder an, von vorne zu zählen,
+ * welcher Agent wie viel abgehört hat. Kann man das rückgängig machen, sodass ich wirklich alles sehe, was abgehört wurde – seit dieser Woche?“):
+ * Verloren war nichts – wer wann ganz angehört und entschieden hat, ist gespeichert. Gezählt wurde nur ab dem Beginn der Einarbeitung,
+ * und den setzte das Wiedereinschalten auf „jetzt“. Seitdem:
+ * - Die Team-Tabelle hat einen Zeitraum (Heute, Gestern, Diese Woche, Dieser Monat, Seit Beginn) – gerechnet aus dem Gespeicherten.
+ * - Den Beginn stellt man selbst ein (ein Tag, 0 Uhr deutscher Zeit) – oder „Ab jetzt neu beginnen“.
+ * - Aus- und wieder Einschalten setzt den Beginn nicht mehr zurück.
+ */
+export const TEAM_PERIODS = [["heute", "Heute"], ["gestern", "Gestern"], ["woche", "Diese Woche"], ["monat", "Dieser Monat"], ["beginn", "Seit Beginn"]] as const;
+export type TeamPeriod = (typeof TEAM_PERIODS)[number][0];
+export const TEAM_PERIOD_KEYS = TEAM_PERIODS.map(([key]) => key) as [TeamPeriod, ...TeamPeriod[]];
+export const isTeamPeriod = (value: unknown): value is TeamPeriod => typeof value === "string" && (TEAM_PERIOD_KEYS as readonly string[]).includes(value);
+/** Überschrift der Team-Tabelle je Zeitraum. */
+export const TEAM_PERIOD_TITLE: Record<TeamPeriod, string> = { heute: "Team heute", gestern: "Team gestern", woche: "Team diese Woche", monat: "Team in diesem Monat", beginn: "Team seit Beginn der Einarbeitung" };
+/** Grenzen der Team-Tabelle: ab `from` (einschließlich) bis vor `to` (null = offen). „Seit Beginn“ = Beginn der Einarbeitung. */
+export function teamPeriodRange(period: TeamPeriod | null | undefined, since: Date | null, now = new Date()): { from: Date | null; to: Date | null } {
+  if (!period || period === "beginn") return { from: since, to: null };
+  return callPeriodRange({ period }, now);
+}
+/** Der Kalendertag (deutsche Zeit) eines Zeitpunkts, als JJJJ-MM-TT – für das Feld „Beginn“. */
+export const berlinDayOf = (at: Date | string) => new Date(at).toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" });
+/** Beginn an einem Tag (0 Uhr deutscher Zeit): nicht in der Zukunft, höchstens ein Jahr zurück. Sonst ein Satz, was nicht stimmt. */
+export function trainingStartOfDay(day: string, now = new Date()): { at: Date } | { error: string } {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return { error: "Bitte einen Tag für den Beginn der Einarbeitung wählen." };
+  const today = berlinDayOf(now);
+  if (day > today) return { error: "Der Beginn der Einarbeitung kann nicht in der Zukunft liegen." };
+  if (daysBetween(day, today) > 366) return { error: "Der Beginn der Einarbeitung kann höchstens ein Jahr zurückliegen." };
+  return { at: berlinDayStart(day) };
+}
+/**
+ * Beginn der Einarbeitung beim Speichern der Einstellungen (Server und Vorschau gleich):
+ * - „Ab jetzt neu beginnen“ → jetzt.
+ * - Ein anderer Tag unter „Beginn“ → dieser Tag, 0 Uhr deutscher Zeit (zurückstellen oder neu anfangen). Derselbe Tag ändert nichts.
+ * - Sonst bleibt der gespeicherte Beginn – auch beim Aus- und wieder Einschalten (bis v478: aus = Beginn gelöscht, wieder an = ab jetzt).
+ * - Zum ersten Mal an (nichts gespeichert) → jetzt.
+ * Ein falscher Tag wirft einen Fehler mit einem Satz für die Meldung.
+ */
+export function nextTrainingSince(input: { trainingMode: boolean; startDay?: string | null; restart?: boolean | null }, stored: Date | string | null | undefined, now = new Date()): Date | null {
+  if (input.restart) return now;
+  const current = stored ? new Date(stored) : null;
+  const day = input.startDay?.trim() || "";
+  if (day && (!current || berlinDayOf(current) !== day)) { const start = trainingStartOfDay(day, now); if ("error" in start) throw new Error(start.error); return start.at; }
+  if (current) return current;
+  return input.trainingMode ? now : null;
+}

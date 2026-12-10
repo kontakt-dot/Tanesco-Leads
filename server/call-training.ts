@@ -5,10 +5,10 @@
  * Hier: wer welches Gespräch wie weit angehört hat (abgespielte Stellen je Gespräch und Person), die Warteschlange, die Zahlen für die Karte
  * „Einarbeitung“ über der Gesprächsliste und die Erfolgsmeldungen (10, 25, 50, 100 … angehörte Gespräche).
  */
-import { and, asc, eq, gte, inArray, isNotNull, ne, notInArray, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNotNull, lt, ne, notInArray, sql } from "drizzle-orm";
 import { callAiFeedback, callListens, callQaCampaigns, callQaConfigs, callRecords, users } from "../drizzle/schema";
 import { berlinDay } from "../shared/agent-ranking";
-import { agreementPercent, HEARD_PERCENT, heardPercent, heardSeconds, isHeard, isListenMilestone, mergeRanges, nextListenMilestone, previousListenMilestone, readRanges, trainingCampaignList, trainingCovers, campaignsForListener, readListeners, TRIAL_CALL_PROVIDERS, type HeardRange } from "../shared/call-training";
+import { agreementPercent, HEARD_PERCENT, heardPercent, heardSeconds, isHeard, isListenMilestone, mergeRanges, nextListenMilestone, previousListenMilestone, readRanges, trainingCampaignList, trainingCovers, campaignsForListener, readListeners, teamPeriodRange, TRIAL_CALL_PROVIDERS, type HeardRange, type TeamPeriod } from "../shared/call-training";
 import type { Db } from "./lead-pipeline";
 
 /** Läuft die Einarbeitung – seit wann und (v451) für welche Kampagnen (null = alle)? `covers` sagt es für ein einzelnes Gespräch. */
@@ -79,9 +79,9 @@ function queueWhere(tenantId: number, since: Date | null, campaigns: string[] | 
 
 /**
  * Karte „Einarbeitung“: läuft sie, wie viele Gespräche warten (und welches als Nächstes dran ist – das älteste zuerst), die eigenen Zahlen
- * (angehört insgesamt und heute, entschieden, wie oft einig mit der KI) und das Team seit Beginn der Einarbeitung.
+ * (angehört insgesamt und heute, entschieden, wie oft einig mit der KI) und das Team – seit v479 im gewählten Zeitraum (ohne Wahl: seit Beginn der Einarbeitung).
  */
-export async function trainingOverview(db: Db, tenantId: number, userId: number, options: { exclude?: number | null; now?: Date; /** v451: nur Gespräche dieser Kampagne („Welche Kampagne anhören?“ auf der Karte) */ campaign?: string | null } = {}) {
+export async function trainingOverview(db: Db, tenantId: number, userId: number, options: { exclude?: number | null; now?: Date; /** v451: nur Gespräche dieser Kampagne („Welche Kampagne anhören?“ auf der Karte) */ campaign?: string | null; /** v479: Zeitraum der Team-Tabelle (ohne: seit Beginn der Einarbeitung) */ teamPeriod?: TeamPeriod | null } = {}) {
   const now = options.now ?? new Date();
   const { on, since, campaigns: trainingCampaigns } = await trainingConfig(db, tenantId);
   // v466: Wer bei einer Kampagne eingetragen ist („Wer hört?“), sieht nur ihre Gespräche – z. B. eine Person Wattfox, die andere Aroundhome
@@ -100,23 +100,31 @@ export async function trainingOverview(db: Db, tenantId: number, userId: number,
   const total = await heardCount(db, tenantId, userId);
   const recent = await db.select({ heardAt: callListens.heardAt }).from(callListens).where(and(eq(callListens.tenantId, tenantId), eq(callListens.userId, userId), gte(callListens.heardAt, new Date(now.getTime() - 36 * 3_600_000))));
   const today = recent.filter((row) => row.heardAt && berlinDay(row.heardAt) === berlinDay(now)).length;
-  // Team seit Beginn der Einarbeitung: angehört, von Hand entschieden, wie oft wie die KI
-  const heardRows = await db.select({ userId: callListens.userId, n: sql<number>`count(*)` }).from(callListens).where(and(eq(callListens.tenantId, tenantId), isNotNull(callListens.heardAt), ...(since ? [gte(callListens.heardAt, since)] : []))).groupBy(callListens.userId);
-  const decidedRows = await db.select({ userId: callRecords.reviewedByUserId, n: sql<number>`count(*)`, /* v444: der eigene Vorschlag der KI (eine von Hand geänderte Prüffrage verschiebt ihn nicht) */ compared: sql<number>`sum(case when coalesce(${callRecords.aiFirstDecision}, ${callRecords.aiDecision}) is not null then 1 else 0 end)`, agreed: sql<number>`sum(case when coalesce(${callRecords.aiFirstDecision}, ${callRecords.aiDecision}) = ${callRecords.decision} then 1 else 0 end)` }).from(callRecords).where(and(eq(callRecords.tenantId, tenantId), eq(callRecords.decidedBy, "manuell"), isNotNull(callRecords.reviewedByUserId), ...(since ? [gte(callRecords.reviewedAt, since)] : []))).groupBy(callRecords.reviewedByUserId);
-  const ids = Array.from(new Set([...heardRows.map((row) => row.userId), ...decidedRows.map((row) => row.userId!).filter(Boolean)]));
-  const names = new Map((ids.length ? await db.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, ids)) : []).map((row) => [row.id, row.name?.trim() || "Ohne Namen"] as const));
-  const team = ids.map((id) => {
-    const heard = Number(heardRows.find((row) => row.userId === id)?.n ?? 0); const decided = decidedRows.find((row) => row.userId === id);
-    const compared = Number(decided?.compared ?? 0); const agreed = Number(decided?.agreed ?? 0);
-    return { userId: id, name: names.get(id) ?? "Ohne Namen", me: id === userId, heard, decided: Number(decided?.n ?? 0), agreed, compared, agreement: agreementPercent(agreed, compared) };
-  }).sort((a, b) => b.heard - a.heard || b.decided - a.decided || a.name.localeCompare(b.name, "de"));
-  const mine = team.find((row) => row.me);
+  // Team: angehört, von Hand entschieden, wie oft wie die KI – v479: im gewählten Zeitraum (Heute, Gestern, Diese Woche, Dieser Monat, Seit Beginn),
+  // gerechnet aus dem Gespeicherten. Die eigenen Zahlen oben auf der Karte bleiben „seit Beginn“.
+  const teamOf = async (from: Date | null, to: Date | null) => {
+    const heardRows = await db.select({ userId: callListens.userId, n: sql<number>`count(*)` }).from(callListens).where(and(eq(callListens.tenantId, tenantId), isNotNull(callListens.heardAt), ...(from ? [gte(callListens.heardAt, from)] : []), ...(to ? [lt(callListens.heardAt, to)] : []))).groupBy(callListens.userId);
+    const decidedRows = await db.select({ userId: callRecords.reviewedByUserId, n: sql<number>`count(*)`, /* v444: der eigene Vorschlag der KI (eine von Hand geänderte Prüffrage verschiebt ihn nicht) */ compared: sql<number>`sum(case when coalesce(${callRecords.aiFirstDecision}, ${callRecords.aiDecision}) is not null then 1 else 0 end)`, agreed: sql<number>`sum(case when coalesce(${callRecords.aiFirstDecision}, ${callRecords.aiDecision}) = ${callRecords.decision} then 1 else 0 end)` }).from(callRecords).where(and(eq(callRecords.tenantId, tenantId), eq(callRecords.decidedBy, "manuell"), isNotNull(callRecords.reviewedByUserId), ...(from ? [gte(callRecords.reviewedAt, from)] : []), ...(to ? [lt(callRecords.reviewedAt, to)] : []))).groupBy(callRecords.reviewedByUserId);
+    const ids = Array.from(new Set([...heardRows.map((row) => row.userId), ...decidedRows.map((row) => row.userId!).filter(Boolean)]));
+    const names = new Map((ids.length ? await db.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, ids)) : []).map((row) => [row.id, row.name?.trim() || "Ohne Namen"] as const));
+    return ids.map((id) => {
+      const heard = Number(heardRows.find((row) => row.userId === id)?.n ?? 0); const decided = decidedRows.find((row) => row.userId === id);
+      const compared = Number(decided?.compared ?? 0); const agreed = Number(decided?.agreed ?? 0);
+      return { userId: id, name: names.get(id) ?? "Ohne Namen", me: id === userId, heard, decided: Number(decided?.n ?? 0), agreed, compared, agreement: agreementPercent(agreed, compared) };
+    }).sort((a, b) => b.heard - a.heard || b.decided - a.decided || a.name.localeCompare(b.name, "de"));
+  };
+  const teamPeriod: TeamPeriod = options.teamPeriod ?? "beginn";
+  const teamRange = teamPeriodRange(teamPeriod, since, now);
+  const sinceTeam = await teamOf(since, null);
+  const team = teamPeriod === "beginn" ? sinceTeam : await teamOf(teamRange.from, teamRange.to);
+  const mine = sinceTeam.find((row) => row.me);
   // v444: offene Notizen in „KI-Abweichungen“ (Verweis auf der Karte)
   const deviationsOpen = Number((await db.select({ n: sql<number>`count(*)` }).from(callAiFeedback).where(and(eq(callAiFeedback.tenantId, tenantId), eq(callAiFeedback.status, "offen"))))[0]?.n ?? 0);
   return {
     on, since, campaigns, assigned /* v466: bei mindestens einer Kampagne eingetragen („Wer hört?“) */, queueCampaigns, campaign: chosen, waiting, deviationsOpen,
     next: next ? { callId: next.id, at: next.startedAt ?? next.createdAt } : null,
     me: { total, today, heard: mine?.heard ?? 0, decided: mine?.decided ?? 0, agreed: mine?.agreed ?? 0, compared: mine?.compared ?? 0, agreement: mine?.agreement ?? null, next: nextListenMilestone(total), previous: previousListenMilestone(total) },
+    /** v479 */ teamPeriod, teamFrom: teamRange.from, teamUntil: teamRange.to,
     team,
   };
 }

@@ -3,11 +3,11 @@ import { Award, Check, Crown, Gem, Headphones, Medal, MessageSquareWarning, Play
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
-import { HEARD_PERCENT, heardPercent, heardSeconds, isHeard, mergeRanges, listenerScopeText, milestoneBadges, milestoneMessage, milestoneTier, nextListenMilestone, rewardOf, TIER_LABEL, toNextMilestone, trainingScopeText, type HeardRange, type MilestoneTier } from "../../../shared/call-training";
+import { HEARD_PERCENT, heardPercent, heardSeconds, isHeard, mergeRanges, listenerScopeText, milestoneBadges, milestoneMessage, milestoneTier, nextListenMilestone, rewardOf, TIER_LABEL, toNextMilestone, trainingScopeText, isTeamPeriod, TEAM_PERIOD_TITLE, TEAM_PERIODS, type HeardRange, type MilestoneTier, type TeamPeriod } from "../../../shared/call-training";
 
 /**
  * Einarbeitung (v410) auf der Seite „Gespräche“:
- * - Karte über der Liste: wie viele Gespräche warten, das nächste (das älteste zuerst), die eigenen Zahlen, die Abzeichen und das Team.
+ * - Karte über der Liste: wie viele Gespräche warten, das nächste (das älteste zuerst), die eigenen Zahlen, die Abzeichen und das Team (seit v479 mit Zeitraum).
  * - Im Gespräch: wie weit es angehört ist (seit v413 zählt erst die ganze Aufnahme, vorher 80 %), und nach dem Anhören ein Haken – bei 10, 25, 50, 100 … eine Erfolgsmeldung.
  */
 const de = (value: number) => value.toLocaleString("de-DE");
@@ -19,6 +19,13 @@ const DAY = new Intl.DateTimeFormat("de-DE", { day: "numeric", month: "long" });
 const CAMPAIGN_KEY = "tanesco.einarbeitung.kampagne";
 export function chosenTrainingCampaign(): string { try { return window.localStorage.getItem(CAMPAIGN_KEY) ?? ""; } catch { return ""; } }
 function rememberTrainingCampaign(value: string) { try { if (value) window.localStorage.setItem(CAMPAIGN_KEY, value); else window.localStorage.removeItem(CAMPAIGN_KEY); } catch { /* ohne Speicher: gilt bis zum Neuladen */ } }
+/**
+ * v479 (Wunsch vom 10.12.: „… sodass ich wirklich alles sehe, was abgehört wurde seit dieser Woche“): Zeitraum der Team-Tabelle –
+ * gemerkt im Browser. Ohne Wahl: seit Beginn der Einarbeitung (wie bisher).
+ */
+const TEAM_PERIOD_KEY = "tanesco.einarbeitung.team-zeitraum";
+function chosenTeamPeriod(): TeamPeriod { try { const value = window.localStorage.getItem(TEAM_PERIOD_KEY); return isTeamPeriod(value) ? value : "beginn"; } catch { return "beginn"; } }
+function rememberTeamPeriod(value: TeamPeriod) { try { if (value === "beginn") window.localStorage.removeItem(TEAM_PERIOD_KEY); else window.localStorage.setItem(TEAM_PERIOD_KEY, value); } catch { /* ohne Speicher: gilt bis zum Neuladen */ } }
 /** „seit 2 Stunden“ – wie lange das älteste Gespräch schon wartet (ausgeschrieben: der Satz endet damit). */
 export function waitedText(at: Date | string | null | undefined, now: number = Date.now()): string {
   if (!at) return ""; const minutes = Math.max(0, Math.round((now - new Date(at).getTime()) / 60_000));
@@ -154,7 +161,10 @@ function Ring({ total, progress }: { total: number; progress: number }) {
 export function TrainingCard({ onOpen, onDeviations }: { onOpen: (callId: number) => void; /** v444: Übersicht „KI-Abweichungen“ (nur Admins) */ onDeviations?: () => void }) {
   const [campaign, setCampaign] = useState(chosenTrainingCampaign);
   const choose = (value: string) => { setCampaign(value); rememberTrainingCampaign(value); };
-  const overview = trpc.leadops.callTraining.useQuery(campaign ? { campaign } : undefined, { retry: false, refetchInterval: 30_000 });
+  const [teamPeriod, setTeamPeriod] = useState<TeamPeriod>(chosenTeamPeriod); // v479
+  const chooseTeamPeriod = (value: TeamPeriod) => { setTeamPeriod(value); rememberTeamPeriod(value); };
+  const input = campaign || teamPeriod !== "beginn" ? { ...(campaign ? { campaign } : {}), ...(teamPeriod !== "beginn" ? { teamPeriod } : {}) } : undefined;
+  const overview = trpc.leadops.callTraining.useQuery(input, { retry: false, refetchInterval: 30_000, placeholderData: (previous) => previous /* beim Wechsel des Zeitraums bleibt die Karte stehen */ });
   // v463 (Frage vom 09.12.: „Ich habe ausgewählt, dass die Einarbeitung nur für Wattfox gilt – wieso werden hier beide Kampagnen angezeigt?“):
   // Eine früher gewählte Kampagne, die nicht (mehr) in der Einarbeitung ist, blieb als Knopf stehen („Golden Leads 0“). Jetzt fällt sie weg.
   const scope = overview.data?.campaigns ?? null;
@@ -186,8 +196,11 @@ export function TrainingCard({ onOpen, onDeviations }: { onOpen: (callId: number
       </dl>
     </div>
     <MilestoneBadges total={me.total} />
-    {data.team.length > 0 && <div className="tr-team"><h3>Team seit Beginn der Einarbeitung</h3>
-      <table className="no-stack"><thead><tr><th scope="col">Name</th><th scope="col">Angehört</th><th scope="col">Entschieden</th><th scope="col">Einig mit der KI</th></tr></thead>
-        <tbody>{data.team.map((row) => <tr key={row.userId} className={row.me ? "is-me" : ""}><th scope="row">{row.name}{row.me ? <small> (du)</small> : null}</th><td>{de(row.heard)}</td><td>{de(row.decided)}</td><td>{row.agreement === null ? "–" : `${row.agreement} %`}</td></tr>)}</tbody></table></div>}
+    {/* v479: Zeitraum der Team-Tabelle – gerechnet aus dem Gespeicherten, Ein- und Ausschalten ändert daran nichts. Die Tabelle steht immer da, damit man den Zeitraum wechseln kann. */}
+    <div className="tr-team"><div className="tr-team-head"><h3>{TEAM_PERIOD_TITLE[teamPeriod]}</h3>
+      <div className="tr-team-periods" role="group" aria-label="Zeitraum der Team-Tabelle">{TEAM_PERIODS.map(([key, label]) => <button key={key} type="button" className={teamPeriod === key ? "is-on" : ""} aria-pressed={teamPeriod === key} onClick={() => chooseTeamPeriod(key)}>{label}</button>)}</div></div>
+      {data.team.length > 0 ? <table className="no-stack"><thead><tr><th scope="col">Name</th><th scope="col">Angehört</th><th scope="col">Entschieden</th><th scope="col">Einig mit der KI</th></tr></thead>
+        <tbody>{data.team.map((row) => <tr key={row.userId} className={row.me ? "is-me" : ""}><th scope="row">{row.name}{row.me ? <small> (du)</small> : null}</th><td>{de(row.heard)}</td><td>{de(row.decided)}</td><td>{row.agreement === null ? "–" : `${row.agreement} %`}</td></tr>)}</tbody></table>
+        : <p className="tr-team-empty">{teamPeriod === "beginn" ? "Seit Beginn der Einarbeitung hat noch niemand ein Gespräch ganz angehört oder entschieden." : "In diesem Zeitraum hat niemand ein Gespräch ganz angehört oder entschieden."}</p>}</div>
   </section>;
 }

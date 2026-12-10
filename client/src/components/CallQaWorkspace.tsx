@@ -35,7 +35,8 @@ import { PeriodCategoryBar } from "@/components/PeriodCategoryBar";
 import { CALL_BAR_CATEGORY, CALL_BAR_LABELS, callBarOfRange, callBarRange, callBarStart, callRangeOfBar, type CallBar } from "@/lib/callBar";
 import { clockText } from "../../../shared/call-overview";
 import { chosenTrainingCampaign, ListenMeter, MilestoneParty, TrainingCard, useListenTracker } from "@/components/CallTraining";
-import { CHOICE_DONE, CHOICE_LABEL, heldByTraining, shownDecision, trainingCampaignList, trainingCovers, trainingScopeText } from "../../../shared/call-training";
+import { berlinDayOf, CHOICE_DONE, CHOICE_LABEL, heldByTraining, shownDecision, trainingCampaignList, trainingCovers, trainingScopeText } from "../../../shared/call-training";
+import { shiftDay } from "../../../shared/call-period"; // v479: Grenzen für „Beginn der Einarbeitung“
 import { berlinMoment, berlinWallToDate, decisionMoment, defaultPlanInputs, planWindowError, untilText } from "../../../shared/call-release";
 import { AgentObjection, CallAiDeviations, CallAiNotes, DisagreementBox, DisagreementFields, disagreementMissing, type Disagreement } from "@/components/CallAiFeedback";
 import { aiViewOf, type CallChoice } from "../../../shared/call-ai-feedback";
@@ -845,7 +846,7 @@ const SETTINGS_TABS: Array<[SettingsTab, typeof Cable, string]> = [["anbindung",
 /** Abschnitt aus der Adresse (nur „KI-Abweichungen“ steht dort – so führt „Zurück“ aus einem Gespräch wieder dorthin) */
 const settingsTabFromUrl = (): SettingsTab | null => { const params = new URLSearchParams(window.location.search); return params.get("bereich") === DEVIATIONS_AREA || params.get("view") === DEVIATIONS_AREA ? "abweichungen" : null; }; // v473: wieder ein Abschnitt hier (v465–v472: eigener Punkt neben „Agenten“)
 /** Welche Felder zu welchem Abschnitt gehören – daraus entsteht der Punkt „ungespeichert“ in der Leiste. */
-const SETTINGS_FIELDS: Partial<Record<SettingsTab, string[]>> = { anbindung: ["enabled", "autoDeliver", "trainingMode", "trainingCampaigns", "consentRequired", "fieldMapping", "recordingAuthHeader", "transcriptionProvider", "transcriptionLanguage"], bewertung: ["criteria", "instructions", "autoApproveThreshold", "autoRejectThreshold", "retentionDays"], regeln: ["decisionRules"], daten: ["extractFields"], beispiele: ["examples"] };
+const SETTINGS_FIELDS: Partial<Record<SettingsTab, string[]>> = { anbindung: ["enabled", "autoDeliver", "trainingMode", "trainingCampaigns", /* v479 */ "trainingStartDay", "trainingRestart", "consentRequired", "fieldMapping", "recordingAuthHeader", "transcriptionProvider", "transcriptionLanguage"], bewertung: ["criteria", "instructions", "autoApproveThreshold", "autoRejectThreshold", "retentionDays"], regeln: ["decisionRules"], daten: ["extractFields"], beispiele: ["examples"] };
 const RULE_IDEAS = [{ label: "Warnsignal vorhanden", field: "redFlags", op: "any", value: "", decision: "zurueckgewiesen", then: "zurückweisen" }, { label: "Transkript enthält „Mieter“", field: "transcript", op: "contains", value: "Mieter", decision: "pruefen", then: "zur Prüfung" }, { label: "Gesamtpunkte höchstens 30", field: "score", op: "lte", value: "30", decision: "zurueckgewiesen", then: "zurückweisen" }] as const;
 const FIELD_IDEAS = [{ key: "dachflaeche", label: "Dachfläche", question: "Wie groß ist die Dachfläche?" }, { key: "baujahr", label: "Baujahr", question: "In welchem Jahr wurde das Haus gebaut?" }, { key: "wunschtermin", label: "Wunschtermin", question: "Wann soll sich ein Fachbetrieb melden?" }];
 const VERDICT_CHOICES = [["verkaufbar", "gruen", "Verkaufbar"], ["nachfassen", "gelb", "Nachfassen"], ["nicht_verkaufbar", "rot", "Nicht verkaufbar"]] as const;
@@ -871,8 +872,30 @@ function CallQaSettings({ onOpenCall }: { onOpenCall: (callId: number) => void }
   return <SettingsForm key={settings.data.updatedAt ? String(settings.data.updatedAt) : "init"} data={settings.data} tab={tab} onTab={setTab} onOpenCall={onOpenCall} onDone={() => { utils.leadops.getCallQaSettings.invalidate(); utils.leadops.listCalls.invalidate(); utils.leadops.callStatistics.invalidate(); }} />;
 }
 
+/**
+ * v479 (Wunsch vom 10.12.: „Ich hab einmal den Einarbeitungsmodus ein- und ausgeschaltet – jetzt fängt er wieder an, von vorne zu zählen …“):
+ * Beginn der Einarbeitung. Ab hier zählen das Team („Seit Beginn“) und die Warteschlange. Aus- und wieder Einschalten ändert ihn nicht mehr.
+ * Ein anderer Tag → 0 Uhr deutscher Zeit (zurückstellen holt Gespräche, die seitdem noch „Zur Prüfung“ warten, wieder in die Warteschlange);
+ * „Ab jetzt neu beginnen“ → von vorne. Gespeichert wird mit „Änderungen speichern“.
+ */
+const START_AT = (at: Date | string) => new Date(at).toLocaleString("de-DE", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" });
+const START_DAY = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Berlin" });
+function TrainingStart({ savedSince, savedOn, day, restart, onDay, onRestart }: { savedSince: Date | string | null; savedOn: boolean; day: string; restart: boolean; onDay: (day: string) => void; onRestart: (restart: boolean) => void }) {
+  const today = berlinDayOf(new Date()); const savedDay = savedSince ? berlinDayOf(savedSince) : "";
+  const hint = restart ? "Beim Speichern beginnt die Einarbeitung neu – ab dann zählen das Team („Seit Beginn“) und die Warteschlange von vorne."
+    : day && day !== savedDay ? `Ab ${START_DAY(day)}, 0 Uhr: Das Team („Seit Beginn“) zählt ab dann, und Gespräche, die seitdem noch „Zur Prüfung“ warten, kommen wieder in die Warteschlange.`
+    : savedSince ? `${savedOn ? "Läuft" : "Zählt beim Einschalten weiter"} seit ${START_AT(savedSince)} Uhr. Aus- und wieder Einschalten ändert den Beginn nicht. Zurückstellen: einen früheren Tag wählen.`
+    : "Beginnt beim Speichern (ab jetzt). Oder einen Tag wählen, ab dem gezählt wird.";
+  return <div className="gs-training-start" role="group" aria-label="Beginn der Einarbeitung">
+    <span className="gs-scope-label">Beginn</span>
+    <input type="date" className="gs-start-day" aria-label="Beginn der Einarbeitung (Tag)" value={restart ? "" : day} min={shiftDay(today, -366)} max={today} onChange={(event) => onDay(event.target.value)} />
+    <button type="button" className={`gs-scope ${restart ? "is-on" : ""}`} aria-pressed={restart} onClick={() => onRestart(!restart)}>Ab jetzt neu beginnen</button>
+    <small className="gs-start-hint">{hint}</small>
+  </div>;
+}
+
 function SettingsForm({ data, onDone, tab, onTab, onOpenCall }: { data: Settings; onDone: () => void; tab: SettingsTab; onTab: (tab: SettingsTab) => void; onOpenCall: (callId: number) => void }) {
-  const initial = () => ({ enabled: data.enabled, consentRequired: data.consentRequired, autoApproveThreshold: data.autoApproveThreshold, autoRejectThreshold: data.autoRejectThreshold, autoDeliver: data.autoDeliver, criteria: data.criteria, instructions: data.instructions ?? "", fieldMapping: data.fieldMapping, recordingAuthHeader: data.recordingAuthHeader, transcriptionProvider: data.transcriptionProvider, transcriptionLanguage: data.transcriptionLanguage, retentionDays: data.retentionDays, decisionRules: data.decisionRules, examples: data.examples, extractFields: data.extractFields, trainingMode: Boolean(data.trainingMode), /* v451: null = alle Kampagnen */ trainingCampaigns: trainingCampaignList(data.trainingCampaigns) });
+  const initial = () => ({ enabled: data.enabled, consentRequired: data.consentRequired, autoApproveThreshold: data.autoApproveThreshold, autoRejectThreshold: data.autoRejectThreshold, autoDeliver: data.autoDeliver, criteria: data.criteria, instructions: data.instructions ?? "", fieldMapping: data.fieldMapping, recordingAuthHeader: data.recordingAuthHeader, transcriptionProvider: data.transcriptionProvider, transcriptionLanguage: data.transcriptionLanguage, retentionDays: data.retentionDays, decisionRules: data.decisionRules, examples: data.examples, extractFields: data.extractFields, trainingMode: Boolean(data.trainingMode), /* v451: null = alle Kampagnen */ trainingCampaigns: trainingCampaignList(data.trainingCampaigns), /* v479: Beginn der Einarbeitung (Tag, deutsche Zeit) und „Ab jetzt neu beginnen“ */ trainingStartDay: data.trainingSince ? berlinDayOf(data.trainingSince) : "", trainingRestart: false });
   type Form = ReturnType<typeof initial>;
   const saved = useMemo(() => JSON.stringify(initial()), [data]);
   const base = useMemo(() => JSON.parse(saved) as Record<string, unknown>, [saved]);
@@ -977,6 +1000,8 @@ function SettingsForm({ data, onDone, tab, onTab, onOpenCall }: { data: Settings
         <div className={`gs-box gs-training ${form.trainingMode ? "is-on" : ""}`}>
           <div className="gs-training-head"><span className="gs-training-icon" aria-hidden="true"><Headphones /></span><div><h3>Einarbeitung</h3><p>Für neue Leute im Team: Die KI bewertet jedes Gespräch weiter und macht einen Vorschlag. Freigegeben oder zurückgewiesen wird aber nichts von selbst – jemand hört das Gespräch an und entscheidet. Für jedes angehörte Gespräch gibt es einen Haken, bei 10, 25, 50, 100 und mehr eine Erfolgsmeldung.</p></div></div>
           <Switch checked={form.trainingMode} onChange={(value) => patch({ trainingMode: value })} label="Einarbeitung: nur von Hand freigeben" hint={form.trainingMode === Boolean(data.trainingMode) ? (form.trainingMode ? `An${data.trainingSince ? ` seit ${new Date(data.trainingSince).toLocaleString("de-DE", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })} Uhr` : ""} ${trainingScopeText(trainingCampaignList(data.trainingCampaigns))}: Neue Gespräche warten „Zur Prüfung“, bis jemand sie angehört hat.` : "Aus: Die KI entscheidet selbst.") : form.trainingMode ? "Wird nach dem Speichern eingeschaltet." : "Wird nach dem Speichern ausgeschaltet."} />
+          {/* v479 (Wunsch vom 10.12.: Nach Aus- und Einschalten zählte das Team von vorne): Beginn selbst einstellen – ein Tag oder „Ab jetzt neu beginnen“. */}
+          {form.trainingMode && <TrainingStart savedSince={data.trainingSince ?? null} savedOn={Boolean(data.trainingMode)} day={form.trainingStartDay} restart={form.trainingRestart} onDay={(day) => patch({ trainingStartDay: day, trainingRestart: false })} onRestart={(restart) => patch({ trainingRestart: restart, trainingStartDay: restart ? "" : data.trainingSince ? berlinDayOf(data.trainingSince) : "" })} />}
           {/* v451 (Wunsch vom 08.12.: „bei der Einarbeitung will ich beide Kampagnen auswählen können oder nur eine“) */}
           <div className="gs-training-scope" role="group" aria-label="Für welche Kampagnen gilt die Einarbeitung?">
             <span className="gs-scope-label">Gilt für</span>
@@ -985,7 +1010,7 @@ function SettingsForm({ data, onDone, tab, onTab, onOpenCall }: { data: Settings
           </div>
           {/* v466 (Wunsch vom 09.12.): je Kampagne – was wartet auf einen Menschen, wer hört, wer darf vorspulen */}
           <TrainingSetupPanel trainingOn={form.trainingMode} covers={(name) => !form.trainingCampaigns || inTraining(name)} savedCovers={(name) => trainingCovers({ trainingMode: Boolean(data.trainingMode), trainingCampaigns: trainingCampaignList(data.trainingCampaigns) }, name)} />
-          <ul className="gs-training-rules"><li>Gilt für neue Gespräche. Was schon entschieden ist, bleibt so.</li><li>Gilt für alle Kampagnen – oder nur für die angeklickten. Gespräche der anderen Kampagnen entscheidet die KI wie gewohnt selbst.</li><li>Anhören gilt immer, auch ohne Einarbeitung: Wer nicht Inhaber oder Admin ist (z. B. die Qualitätskontrolle), entscheidet erst, wenn die ganze Aufnahme gelaufen ist (100 %) – auch „Zur Prüfung“ und die Prüffragen. Inhaber und Admins können immer entscheiden.</li><li>Ausschalten: Die KI entscheidet wieder selbst, bei neuen Gesprächen. Was dann noch wartet, bleibt „Zur Prüfung“.</li></ul>
+          <ul className="gs-training-rules"><li>Gilt für neue Gespräche. Was schon entschieden ist, bleibt so.</li><li>Gilt für alle Kampagnen – oder nur für die angeklickten. Gespräche der anderen Kampagnen entscheidet die KI wie gewohnt selbst.</li><li>Anhören gilt immer, auch ohne Einarbeitung: Wer nicht Inhaber oder Admin ist (z. B. die Qualitätskontrolle), entscheidet erst, wenn die ganze Aufnahme gelaufen ist (100 %) – auch „Zur Prüfung“ und die Prüffragen. Inhaber und Admins können immer entscheiden.</li><li>Ausschalten: Die KI entscheidet wieder selbst, bei neuen Gesprächen. Was dann noch wartet, bleibt „Zur Prüfung“. Der Beginn bleibt gespeichert – wieder eingeschaltet, zählt es weiter.</li></ul>
         </div>
         <div className="gs-grid-2">
           <div className="gs-box"><h3>Aufnahmen</h3><Switch checked={form.consentRequired} onChange={(value) => patch({ consentRequired: value })} label="Einwilligung erforderlich" hint="Nur Gespräche mit dokumentierter Einwilligung zur Aufzeichnung (Feld „Einwilligung“ = ja) werden in Text umgewandelt und bewertet." />

@@ -8206,7 +8206,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await expect(invitee.leadops.callTraining()).rejects.toThrow(); await expect(invitee.leadops.reportCallListening({ callId: fourth.id, ranges: [[0, 10]] })).rejects.toThrow();
 
       // 7) Ausschalten: neue Gespräche entscheidet die KI wieder selbst – was wartet, bleibt „Zur Prüfung“ (nichts wird nachträglich freigegeben)
-      await save({ trainingMode: false, autoDeliver: false }); expect((await owner.leadops.getCallQaSettings()).trainingSince).toBeNull();
+      await save({ trainingMode: false, autoDeliver: false }); expect((await owner.leadops.getCallQaSettings()).trainingSince!.getTime()).toBe(on.trainingSince!.getTime()); // v479: der Beginn bleibt beim Ausschalten gespeichert (bis v478: gelöscht)
       const after = await evaluated("nachher"); expect(await row(after.id)).toMatchObject({ decision: "freigegeben", aiDecision: "freigegeben", decidedBy: "automatisch" });
       expect(await row(fourth.id)).toMatchObject({ decision: "pruefen", aiDecision: "zurueckgewiesen" }); expect((await row(fifth.id)).decision).toBe("pruefen");
       // seit v413 gilt das Anhören auch ohne Einarbeitung: Die Mitarbeiterin entscheidet erst nach 80 % der Aufnahme
@@ -8693,7 +8693,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     process.env.ANTHROPIC_API_KEY = "test-key"; stub.__answers = {}; // alle Prüffragen „ja“ → die KI würde freigeben
     S.v414 = true; S.v416 = true; forgetWattfoxRefusals();
     try {
-      await save({ trainingMode: true, autoDeliver: true });
+      await save({ trainingMode: true, autoDeliver: true, trainingRestart: true }); // v479: Aus- und Einschalten behält den Beginn – hier ausdrücklich neu (wie bis v478)
       // (a) Ein Gespräch kommt rein: Die KI schlägt nur vor („Zur Prüfung“), der Lead wartet („Hängend“) – nichts geht raus
       const first = await leadAndCall(`lotte.eins.${stamp}@wf-e2e.example`);
       const sentBefore = outbound.length;
@@ -9621,7 +9621,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect(await keysOf(other)).toContain("hauskompass_genannt");
     // 2) Einarbeitung nur für diese Kampagne – beim Umbenennen zieht die Auswahl mit, beim Löschen gilt sie wieder für alle
     const fresh = await owner.leadops.getCallQaSettings();
-    await owner.leadops.saveCallQaSettings({ ...fresh, instructions: fresh.instructions ?? "", trainingMode: true, trainingCampaigns: [name] } as never);
+    await owner.leadops.saveCallQaSettings({ ...fresh, instructions: fresh.instructions ?? "", trainingMode: true, trainingCampaigns: [name], trainingRestart: true /* v479: ausdrücklich neu beginnen (wie bis v478 beim Einschalten) */ } as never);
     expect((await owner.leadops.getCallQaSettings()).trainingCampaigns).toEqual([name]);
     expect((await owner.leadops.callTraining()).campaigns).toEqual([name]);
     await owner.leadops.renameCallCampaign({ from: name, to: `${name} Süd` });
@@ -9942,7 +9942,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     process.env.ANTHROPIC_API_KEY = "test-key"; stub.__answers = {}; // die KI sagt zu allem Ja, wenn nichts anderes vorgegeben ist
     try {
       // 1) Der Weg von morgen: Einarbeitung an → das Gespräch wartet „Zur Prüfung“ (die KI schlägt „Freigeben“ vor) → Freigabe von Hand → gleich an die Bestellung → Aroundhome nimmt an
-      await save({ trainingMode: true, trainingCampaigns: null, autoDeliver: true });
+      await save({ trainingMode: true, trainingCampaigns: null, autoDeliver: true, trainingRestart: true }); // v479: ausdrücklich neu beginnen (wie bis v478 beim Einschalten)
       const publicId = `AH${stamp}`.toUpperCase().slice(0, 16); const email = `v459-kunde-${stamp}@beispiel.example`;
       await db.insert(leads).values({ tenantId, publicId, categoryId: S.pv.id, kind: "verkauf", firstName: "Erika", lastName: "Beispiel", email, phone: `+49 30 5554900${String(Date.now()).slice(-3)}`, postcode: "10115", city: "Berlin", country: "DE", status: "neu", cost: "0.00", metadata: { anrede: "Frau", street: "Beispielweg 4", dachart: "Satteldach", dachmaterial: "Befestigte Dachziegel", umsetzung: "1-3 Monate", hausart: "Freistehendes Einfamilienhaus" } });
       const lead = (await db.select().from(leads).where(eq(leads.publicId, publicId)))[0];
@@ -10094,7 +10094,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       expect(await owner.leadops.setCallQualificationAnswer({ callId: callC.id, key: "vor_ort_termin", answer: "ja" })).toMatchObject({ decision: "freigegeben", lead: "freigegeben" });
       const leadC = (await row(callC.id)).leadId; expect(leadC).toBeTruthy(); expect(await leadStatus(leadC!)).toBe("genehmigt");
       // 4) Einarbeitung: Eine Antwort ändert nur den Vorschlag der KI – entschieden wird mit dem Knopf, am Lead ändert sich nichts und es geht nichts raus
-      await save({ trainingMode: true, trainingCampaigns: null, autoDeliver: true });
+      await save({ trainingMode: true, trainingCampaigns: null, autoDeliver: true, trainingRestart: true }); // v479: ausdrücklich neu beginnen (wie bis v478 beim Einschalten)
       const leadE = await newLead(); const beforeE = outbound.length;
       const callE = await evaluated({ eigentuemer: "nein" }, { leadId: leadE.id, phone: leadE.phone });
       expect(callE.decision).toBe("pruefen"); const waiting = await leadStatus(leadE.id);
@@ -10258,7 +10258,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       expect((await db.select().from(campaignsTable).where(and(eq(campaignsTable.tenantId, tenantId), eq(campaignsTable.name, campaignA))))[0].trainingListeners).toEqual([{ id: adminMember.userId, skip: false }]);
       // 3) Einarbeitung an für beide Kampagnen, „Sofort ausliefern“. Trotzdem wartet JEDES Gespräch auf einen Menschen – auch das grüne:
       //    nichts wird von selbst freigegeben, nichts geht raus
-      await save({ trainingMode: false }); await save({ trainingMode: true, trainingCampaigns: [campaignA, campaignB], autoDeliver: true });
+      await save({ trainingMode: false }); await save({ trainingMode: true, trainingCampaigns: [campaignA, campaignB], autoDeliver: true, trainingRestart: true }); // v479: ausdrücklich neu beginnen
       const before = outbound.length;
       const green = await evaluated(campaignA);
       expect(green).toMatchObject({ decision: "pruefen", aiDecision: "freigegeben" });
@@ -10466,7 +10466,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const row = async (id: number) => (await db.select().from(callsTable).where(eq(callsTable.id, id)))[0];
     try {
       // 1) Einarbeitung an für A und B (C nicht). Eingetragen: A → der Admin, B → die Qualitätskontrolle
-      await save({ trainingMode: false }); await save({ trainingMode: true, trainingCampaigns: [campaignA, campaignB], autoDeliver: false });
+      await save({ trainingMode: false }); await save({ trainingMode: true, trainingCampaigns: [campaignA, campaignB], autoDeliver: false, trainingRestart: true }); // v479: ausdrücklich neu beginnen
       await owner.leadops.saveCallTrainingSetup({ campaign: campaignA, listeners: [adminMember.userId] });
       await owner.leadops.saveCallTrainingSetup({ campaign: campaignB, listeners: [checker.userId] });
       // 2) Die Qualitätskontrolle sieht nur Kampagne B – in der Liste (auch mit Filter und Suche) …
@@ -10516,7 +10516,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await save({ trainingMode: false, autoDeliver: false });
       expect(await idsOf(qk)).toEqual(mine);
       //    wieder an, für alle Kampagnen: Ihr Eintrag bei B gilt wieder
-      await save({ trainingMode: true, trainingCampaigns: null, autoDeliver: false });
+      await save({ trainingMode: true, trainingCampaigns: null, autoDeliver: false, trainingRestart: true }); // v479: wie bis v478 beim Wiedereinschalten
       expect(await idsOf(qk)).toEqual([b1, b2]); await expect(qk.leadops.getCall({ callId: c1 })).rejects.toThrow(CAMPAIGN_NOT_VISIBLE);
     } finally {
       await owner.leadops.saveCallQaSettings({ ...settings, instructions: settings.instructions ?? "" } as never).catch(() => undefined);
@@ -11106,5 +11106,54 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     noteStorageFull(new Date()); expect((await databaseStorage(db, { volumeGb: 50 })).state).toBe("voll"); clearStorageFull();
     // über die Schnittstelle: der Inhaber bekommt die Zahlen
     if (owner) { const viaApi = await owner.leadops.databaseStorage({ force: true }); expect(viaApi.volumeBytes).toBe(50 * 1024 ** 3); }
+  }, 60000);
+
+  it("v479. Einarbeitung zählen (Wunsch vom 10.12.: Nach Aus- und Einschalten zählte das Team von vorne): Aus- und Einschalten behält den Beginn; ein Tag unter „Beginn“ (0 Uhr) holt wartende Gespräche zurück in die Warteschlange; die Team-Tabelle zählt im gewählten Zeitraum aus dem Gespeicherten (Namen erfunden)", async () => {
+    const { callRecords: callsTable, callListens: listensTable, callQaConfigs: configsTable } = await import("../drizzle/schema");
+    const { berlinDayOf, teamPeriodRange } = await import("../shared/call-training");
+    const tenantId: number = S.tenantId ?? (await owner.leadops.dashboard()).tenant.id; const stamp = Date.now().toString(36).slice(-6).toLowerCase(); const campaign = `V479 Kampagne ${stamp}`;
+    const settings = await owner.leadops.getCallQaSettings(); const save = (changes: Record<string, unknown>) => owner.leadops.saveCallQaSettings({ ...settings, instructions: settings.instructions ?? "", autoDeliver: false, ...changes } as never);
+    const before = (await db.select({ trainingMode: configsTable.trainingMode, trainingSince: configsTable.trainingSince, trainingCampaigns: configsTable.trainingCampaigns }).from(configsTable).where(eq(configsTable.tenantId, tenantId)))[0];
+    const startNow = async () => (await owner.leadops.getCallQaSettings()).trainingSince as Date | null;
+    const listenIds: number[] = []; const callIds: number[] = [];
+    try {
+      // 1) Neu beginnen, dann aus und wieder an: Der Beginn bleibt (bis v478: aus = gelöscht, wieder an = ab jetzt – die Team-Tabelle fing von vorne an)
+      await save({ trainingMode: true, trainingCampaigns: [campaign], trainingRestart: true }); const start = await startNow(); expect(start).toBeInstanceOf(Date);
+      await save({ trainingMode: false }); expect((await startNow())!.getTime()).toBe(start!.getTime());
+      await save({ trainingMode: true, trainingCampaigns: [campaign] }); expect((await startNow())!.getTime()).toBe(start!.getTime());
+      // 2) Ein Gespräch wartet schon von vor dem Beginn: nicht in der Warteschlange. Beginn einen Tag früher gestellt (0 Uhr) → wieder drin.
+      //    (Derselbe Tag wie der gespeicherte Beginn ändert nichts – zurückstellen heißt: einen früheren Tag wählen.)
+      const createdAt = new Date(start!.getTime() - 120_000); const day = berlinDayOf(new Date(start!.getTime() - 86_400_000));
+      callIds.push(Number((await db.insert(callsTable).values({ tenantId, provider: "ondialer", externalCallId: `v479-wartet-${stamp}`, phone: "+49 170 4790479", agentName: "Agentin Beispiel", campaign, direction: "ausgehend", startedAt: createdAt, durationSeconds: 60, consent: true, status: "bewertet", score: 80, verdict: "verkaufbar", decision: "pruefen", aiDecision: "freigegeben", decidedBy: "automatisch", createdAt }))[0].insertId));
+      expect(await owner.leadops.callTraining({ campaign })).toMatchObject({ on: true, waiting: 0, next: null });
+      await save({ trainingMode: true, trainingCampaigns: [campaign], trainingStartDay: day }); const back = await startNow();
+      expect(berlinDayOf(back!)).toBe(day); expect(back!.toLocaleTimeString("de-DE", { timeZone: "Europe/Berlin" })).toBe("00:00:00");
+      expect(await owner.leadops.callTraining({ campaign })).toMatchObject({ waiting: 1, next: { callId: callIds[0] } });
+      // derselbe Tag noch einmal gespeichert: nichts ändert sich; ein Tag in der Zukunft geht nicht
+      await save({ trainingMode: true, trainingCampaigns: [campaign], trainingStartDay: day }); expect((await startNow())!.getTime()).toBe(back!.getTime());
+      const tomorrow = berlinDayOf(new Date(Date.now() + 36 * 3_600_000));
+      await expect(save({ trainingMode: true, trainingCampaigns: [campaign], trainingStartDay: tomorrow })).rejects.toThrow("Der Beginn der Einarbeitung kann nicht in der Zukunft liegen.");
+      // 3) Team-Tabelle im Zeitraum: zwei Gespräche ganz angehört – vor 3 Tagen und gerade eben
+      const times = [new Date(Date.now() - 3 * 86_400_000), new Date(Date.now() - 60_000)];
+      for (const [index, heardAt] of times.entries()) { const inserted = await db.insert(listensTable).values({ tenantId, callId: 9_479_000 + index, userId: ownerUserId, ranges: [[0, 60]], heardSeconds: 60, durationSeconds: 60, heardAt }); listenIds.push(Number(inserted[0].insertId)); }
+      const mine = (team: Array<{ userId: number; heard: number }>) => team.find((row) => row.userId === ownerUserId)?.heard ?? 0;
+      const all = await db.select({ heardAt: listensTable.heardAt }).from(listensTable).where(and(eq(listensTable.tenantId, tenantId), eq(listensTable.userId, ownerUserId)));
+      for (const period of ["heute", "gestern", "woche", "monat"] as const) {
+        const range = teamPeriodRange(period, back, new Date()); const expected = all.filter((row) => row.heardAt && (!range.from || row.heardAt >= range.from) && (!range.to || row.heardAt < range.to)).length;
+        const card = await owner.leadops.callTraining({ campaign, teamPeriod: period });
+        expect(card.teamPeriod, period).toBe(period); expect(mine(card.team), period).toBe(expected);
+        expect(card.me.heard, `${period}: die eigenen Zahlen oben bleiben „seit Beginn“`).toBe((await owner.leadops.callTraining({ campaign })).me.heard);
+      }
+      const recent = (await owner.leadops.callTraining({ campaign, teamPeriod: "heute" })).team; expect(mine(recent)).toBeGreaterThanOrEqual(1);
+      // „Ab jetzt neu beginnen“: „Seit Beginn“ zählt von vorne – „Diese Woche“ zeigt weiter alles ab Montag
+      await save({ trainingMode: true, trainingCampaigns: [campaign], trainingRestart: true });
+      expect(mine((await owner.leadops.callTraining({ campaign })).team)).toBe(0);
+      const week = teamPeriodRange("woche", null, new Date()); const inWeek = all.filter((row) => row.heardAt && row.heardAt >= week.from!).length;
+      expect(mine((await owner.leadops.callTraining({ campaign, teamPeriod: "woche" })).team)).toBe(inWeek); expect(inWeek).toBeGreaterThanOrEqual(1);
+    } finally {
+      for (const id of listenIds) await db.delete(listensTable).where(eq(listensTable.id, id));
+      for (const id of callIds) await db.delete(callsTable).where(eq(callsTable.id, id));
+      await db.update(configsTable).set({ trainingMode: before?.trainingMode ?? false, trainingSince: before?.trainingSince ?? null, trainingCampaigns: before?.trainingCampaigns ?? null }).where(eq(configsTable.tenantId, tenantId));
+    }
   }, 60000);
 });
