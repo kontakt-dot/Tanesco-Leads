@@ -150,9 +150,9 @@ describe("Version 444 – Verkaufen auch gegen die KI, Leads für die Qualitäts
     expect(qualityMay("setMemberQualityLeads", true)).toBe(false); // nie das Teammitglied selbst
     const routers = read("server/routers.ts");
     expect(routers).toMatch(/const ADMIN_ONLY_MUTATIONS = new Set\(\[[^\]]*"setMemberQualityLeads"/);
-    expect(routers).toContain("const leads = QUALITY_LEAD_QUERIES.has(name) ? await qualityLeadsOn(context.membership.id) : true;");
+    expect(routers).toContain("const leads = QUALITY_LEAD_QUERIES.has(name) ? flags.leads : true;"); // v483: beide Schalter in einem Zug (qualityFlags)
     expect(read("server/customer-area.ts")).toContain("qualityLeads: Boolean(settings?.qualityLeads)");
-    const workspace = read("client/src/components/QualityWorkspace.tsx"); expect(workspace).toContain('const pages = PAGES.filter((item) => item.page !== "Leads" || leadsOn);'); expect(workspace).toContain('{page === "Leads" && leadsOn ? <LiveLeads readOnly /> : <CallQaWorkspace quality leads={leadsOn} />}');
+    const workspace = read("client/src/components/QualityWorkspace.tsx"); expect(workspace).toContain('const pages = PAGES.filter((item) => item.page !== "Leads" || leadsOn);'); expect(workspace).toContain('{page === "Leads" && leadsOn ? <LiveLeads readOnly contactsHidden={contactsHidden} /> : <CallQaWorkspace quality leads={leadsOn} />}'); // v483: dazu „Kontaktdaten verbergen“
     const member = read("client/src/components/MemberDetail.tsx"); expect(member).toContain("if (isQualityRole(data.membership)) return <QualityVisibility data={data} onDone={onDone} />;"); expect(member).toContain("trpc.leadops.setMemberQualityLeads.useMutation");
     expect(read("client/src/components/CallQaWorkspace.tsx")).toContain("{leadsAllowed && <button type=\"button\" className=\"gq-link\" title={`Lead ${data.leadPublicId} auf der Lead-Seite öffnen`}");
   });

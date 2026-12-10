@@ -116,7 +116,7 @@ describe("Version 460 – Antwort von Hand: der Lead folgt der Entscheidung", ()
     expect(callRow(target.callId)).toMatchObject({ decision: "pruefen", aiDecision: "freigegeben" }); expect(leadRow(target.leadId).status).toBe("hängend");
   }, 60_000);
 
-  it("Käufer mit Schnittstelle: Ohne Endpoint für die Sparte gilt der Lead nicht mehr als ausgeliefert – mit Endpoint geht er raus; ohne Schnittstelle wie bisher im Portal", async () => {
+  it("Käufer mit Schnittstelle: Ohne Endpoint für die Kategorie gilt der Lead nicht mehr als ausgeliefert – mit Endpoint geht er raus; ohne Schnittstelle wie bisher im Portal", async () => {
     const categories = table("leadCategories").filter((row) => !row.isTemplate && row.status !== "archiviert"); const [first, second] = categories; expect(second).toBeTruthy();
     const buyer = table("memberships").find((row) => row.partnerType === "käufer" && row.status === "aktiv" && !row.integrationId && !table("deliveryEndpoints").some((endpoint) => endpoint.membershipId === row.id))!; expect(buyer).toBeTruthy();
     const user = table("users").find((row) => row.id === buyer.userId)!; const buyerName = String(user.company ?? user.name ?? "Beispielkäufer");

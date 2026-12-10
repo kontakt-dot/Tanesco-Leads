@@ -17,22 +17,22 @@ const account: ReportAccount = { id: 7, provider: "wattfox", label: null, buyerN
 let next = 0;
 const sent = (count: number, categoryId: number | null, result: ReportDelivery["result"], day = "2026-11-24", accountId = 7): ReportDelivery[] => Array.from({ length: count }, () => ({ accountId, leadId: (next += 1), buyerName: "Sonnenhaus Nord", categoryId, deliveredAt: at(day), result }));
 
-describe("Version 407 – Kontingente je Sparte", () => {
-  it("die Liste wird aufgeräumt: ohne Menge fällt ein Eintrag weg, Sparten ohne Doppelte und sortiert, leer = alle Sparten, höchstens zehn", () => {
+describe("Version 407 – Kontingente je Kategorie", () => {
+  it("die Liste wird aufgeräumt: ohne Menge fällt ein Eintrag weg, Kategorien ohne Doppelte und sortiert, leer = alle Kategorien, höchstens zehn", () => {
     expect(cleanQuotaRules([{ amount: 30, period: "week", categoryIds: [WP, PV, WP] }, { amount: 0, period: "day" }, { amount: "12", period: "quartal", categoryIds: [] }, null, "x", { amount: 5.9, period: "month", categoryIds: [-1, "a"] }]))
       .toEqual([{ amount: 30, period: "week", categoryIds: [PV, WP] }, { amount: 12, period: "week", categoryIds: null }, { amount: 5, period: "month", categoryIds: null }]);
     expect(cleanQuotaRules(Array.from({ length: 14 }, (_, index) => ({ amount: index + 1, period: "day" })))).toHaveLength(MAX_QUOTAS);
     expect(cleanQuotaRules({ amount: 3 })).toEqual([]); expect(cleanQuotaRules([{ amount: 9_999_999, period: "day" }])[0].amount).toBe(1_000_000);
   });
 
-  it("ältere Kontingente gelten weiter – für alle Sparten; steht schon eine Liste da, gilt die Liste (auch leer)", () => {
+  it("ältere Kontingente gelten weiter – für alle Kategorien; steht schon eine Liste da, gilt die Liste (auch leer)", () => {
     expect(readQuotaRules({ quotaAmount: 40, quotaPeriod: "month" })).toEqual([{ amount: 40, period: "month", categoryIds: null }]);
     expect(readQuotaRules({ quotaAmount: null, quotaPeriod: "week" })).toEqual([]); expect(readQuotaRules({ quotas: null, quotaAmount: 0 })).toEqual([]);
     expect(readQuotaRules({ quotas: [{ amount: 30, period: "week", categoryIds: [PV] }], quotaAmount: 30, quotaPeriod: "week" })).toEqual([{ amount: 30, period: "week", categoryIds: [PV] }]);
     expect(readQuotaRules({ quotas: [], quotaAmount: 25, quotaPeriod: "week" })).toEqual([]);
   });
 
-  it("ein Kontingent zählt nur die Leads seiner Sparten – „noch nachschieben“ je Sparte", () => {
+  it("ein Kontingent zählt nur die Leads seiner Kategorien – „noch nachschieben“ je Kategorie", () => {
     const deliveries = [...sent(18, PV, "accepted"), ...sent(3, PV, "rejected"), ...sent(6, WP, "accepted"), ...sent(2, WP, "pending"), ...sent(4, null, "accepted")];
     const pv = buildQuota({ accountId: 7, amount: 30, period: "week", categoryIds: [PV], deliveries, today })!;
     expect(pv).toMatchObject({ categoryIds: [PV], sent: 21, rejected: 3, accepted: 18, pending: 0, open: 12 });
@@ -48,7 +48,7 @@ describe("Version 407 – Kontingente je Sparte", () => {
     expect(quotaSentence(pv)).toContain("3 Leads hat der Partner nicht genommen");
   });
 
-  it("die Karte trägt alle Kontingente – das erste bleibt „quota“ wie bisher; unabhängig von Zeitraum und Sparte der Seite", () => {
+  it("die Karte trägt alle Kontingente – das erste bleibt „quota“ wie bisher; unabhängig von Zeitraum und Kategorie der Seite", () => {
     const deliveries = [...sent(18, PV, "accepted"), ...sent(6, WP, "accepted"), ...sent(5, PV, "accepted", "2026-11-02")];
     const withRules: ReportAccount = { ...account, quotaAmount: 30, quotaPeriod: "week", quotas: [{ amount: 30, period: "week", categoryIds: [PV] }, { amount: 40, period: "month", categoryIds: [WP] }] };
     const [card] = buildPartnerReport({ accounts: [withRules], deliveries, transactions: [], filter: filter("2026-10-01", "2026-10-31"), today });
@@ -78,17 +78,17 @@ describe("Version 407 – Kontingente je Sparte", () => {
     const report = read("./partner-report.ts");
     expect(report).toContain("const rules = input.quotas ? cleanQuotaRules(input.quotas) : input.amount && input.amount > 0 ?");
     expect(report).toContain("const columns = { quotas: rules, quotaAmount: first?.amount ?? null, quotaPeriod: period };");
-    expect(report).toContain('throw new Error("Eine gewählte Sparte gibt es nicht mehr – bitte die Sparten neu wählen.");');
+    expect(report).toContain('throw new Error("Eine gewählte Kategorie gibt es nicht mehr – bitte die Kategorien neu wählen.");');
     expect(read("./routers.ts")).toContain('quotas: z.array(z.object({ amount: z.number().int().min(1).max(1_000_000), period: z.enum(["day", "week", "month"]), categoryIds: z.array(z.number().int().positive()).max(50).nullable().optional() })).max(10).optional()');
     // wird ein Konto einem Käufer zugeordnet, geht die ganze Liste mit
     expect(read("./partner-accounts.ts")).toContain("quotaPeriod: holder.quotaPeriod, quotas: holder.quotas ?? null");
   });
 
-  it("die Karte: jedes Kontingent mit seinen Sparten, „Weiteres Kontingent“, im Formular das Feld „Sparten“", () => {
+  it("die Karte: jedes Kontingent mit seinen Kategorien, „Weiteres Kontingent“, im Formular das Feld „Kategorien“", () => {
     const view = read("../client/src/components/PartnerReport.tsx");
     expect(view).toContain("<Quotas card={card} categories={categories} who={who} />");
-    expect(view).toContain('<CategoryMultiSelect categories={categories} value={cats} onChange={setCats} label="Sparten des Kontingents" allLabel="Alle Sparten" />');
-    expect(view).toContain('title="Zum Beispiel für eine andere Sparte" onClick={() => setEditing("new")}><Plus aria-hidden="true" /> Weiteres Kontingent</button>'); // v482: kurz – das Beispiel steht beim Drüberfahren
+    expect(view).toContain('<CategoryMultiSelect categories={categories} value={cats} onChange={setCats} label="Kategorien des Kontingents" allLabel="Alle Kategorien" />');
+    expect(view).toContain('title="Zum Beispiel für eine andere Kategorie" onClick={() => setEditing("new")}><Plus aria-hidden="true" /> Weiteres Kontingent</button>'); // v482: kurz – das Beispiel steht beim Drüberfahren
     expect(view).toContain('<span className={`pr-quota-sparten ${quota.categoryIds?.length ? "is-set" : ""}`}');
     expect(view).toContain("const quotas = cards.flatMap((card) => card.quotas ?? (card.quota ? [card.quota] : []));");
     const css = read("../client/src/bausteine.css"); const block = css.slice(css.indexOf("Version 407"));
@@ -96,8 +96,8 @@ describe("Version 407 – Kontingente je Sparte", () => {
     expect(block).not.toMatch(/pink|rosa|#ec4899|#f9a8d4|var\(--lt-chip\)/i); // keine rosa und keine grauen Flächen
   });
 
-  it("die Hilfe erklärt Kontingente je Sparte", () => {
-    expect(HELP_TOPICS.find((topic) => topic.id === "integrationen-statistik")!.answer).toContain("Kontingent je Sparte (seit Version 407)");
-    expect(helpAnswer("Wie trage ich ein Kontingent nur für Photovoltaik ein?")).toContain("„Weiteres Kontingent“ → Bestellte Leads, Zeitraum, Sparten (leer = alle Sparten)");
+  it("die Hilfe erklärt Kontingente je Kategorie", () => {
+    expect(HELP_TOPICS.find((topic) => topic.id === "integrationen-statistik")!.answer).toContain("Kontingent je Kategorie (seit Version 407)");
+    expect(helpAnswer("Wie trage ich ein Kontingent nur für Photovoltaik ein?")).toContain("„Weiteres Kontingent“ → Bestellte Leads, Zeitraum, Kategorien (leer = alle Kategorien)");
   });
 });

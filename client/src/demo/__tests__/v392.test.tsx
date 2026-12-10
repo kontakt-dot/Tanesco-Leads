@@ -116,10 +116,10 @@ describe("Version 392", () => {
     await click(picked.querySelector(".lt-category") ?? picked, 300); expect(root.querySelector(".lt-row.is-selected")).toBeNull(); // zweiter Klick: wieder abgewählt
   }, 40_000);
 
-  it("Dashboard: Filter schlank – seit v396 Zeitraum und Sparten als zwei Auswahlfelder in einer Zeile", async () => {
+  it("Dashboard: Filter schlank – seit v396 Zeitraum und Kategorien als zwei Auswahlfelder in einer Zeile", async () => {
     const root = await open("page=Dashboard", 2000);
     const bar = root.querySelector<HTMLElement>(".db-filterbar.is-compact")!; expect(bar).toBeTruthy();
-    expect(bar.querySelector('select[aria-label="Dashboard-Zeitraum"]')).toBeTruthy(); expect(bar.querySelector(".cms-trigger")!.getAttribute("aria-label")).toBe("Sparten wählen: Alle Sparten");
+    expect(bar.querySelector('select[aria-label="Dashboard-Zeitraum"]')).toBeTruthy(); expect(bar.querySelector(".cms-trigger")!.getAttribute("aria-label")).toBe("Kategorien wählen: Alle Kategorien");
     expect(bar.querySelectorAll(".db-filter-label")).toHaveLength(0); expect(bar.querySelectorAll("button.active")).toHaveLength(0);
   }, 30_000);
 

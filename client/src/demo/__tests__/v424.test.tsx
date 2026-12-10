@@ -83,7 +83,7 @@ describe("Version 424 – Opt-in-Angaben, Zurück und die Lead-Kategorie im Gesp
     expect(clean(fact.firstChild?.textContent)).toBe(`${wp.emoji ? `${wp.emoji} ` : ""}${wp.name}`);
     expect(clean(fact.querySelector("small")!.textContent)).toBe(`im Gespräch: ${pv.emoji ? `${pv.emoji} ` : ""}${pv.name} (laut Dialer)`);
   }, 60_000);
-  it("Vorschau wie Server: Ein Käufer mit Bestellung bekommt die Leads der Sparte nur über die Bestellung – eine Kette ohne Bestellung (sogar vorn) überspringt ihn", async () => {
+  it("Vorschau wie Server: Ein Käufer mit Bestellung bekommt die Leads der Kategorie nur über die Bestellung – eine Kette ohne Bestellung (sogar vorn) überspringt ihn", async () => {
     const config = table("orderOperationalConfigs").find((row) => row.buyerUserId && table("deliveryChains").some((chain) => chain.orderId === row.orderId && chain.status === "aktiv"))!; expect(config).toBeTruthy();
     const order = table("orders").find((row) => row.id === config.orderId)!; const orderChain = table("deliveryChains").find((chain) => chain.orderId === order.id && chain.status === "aktiv")!;
     const created = await call("leadops.createDeliveryChain", { categoryId: orderChain.categoryId, name: "V424 Alte Kette", priority: 0, sellTarget: 1, status: "aktiv" });
@@ -91,6 +91,6 @@ describe("Version 424 – Opt-in-Angaben, Zurück und die Lead-Kategorie im Gesp
     const lead = table("leads").find((row) => row.categoryId === orderChain.categoryId && row.kind !== "vertrieb" && ["neu", "genehmigt"].includes(String(row.status)) && !table("leadDeliveries").some((delivery) => delivery.leadId === row.id))!; expect(lead).toBeTruthy();
     const outcome = await call("leadops.deliverLead", { publicId: lead.publicId }).catch((error: Error) => ({ error: error.message }));
     expect(table("leadDeliveries").filter((row) => row.leadId === lead.id && row.chainId === created.chainId)).toEqual([]); // nie über die alte Kette
-    if (!("error" in outcome)) expect(outcome.chainId).not.toBe(created.chainId); else expect(String(outcome.error)).toContain("bekommt Leads dieser Sparte nur über die Auslieferung");
+    if (!("error" in outcome)) expect(outcome.chainId).not.toBe(created.chainId); else expect(String(outcome.error)).toContain("bekommt Leads dieser Kategorie nur über die Auslieferung");
   }, 60_000);
 });

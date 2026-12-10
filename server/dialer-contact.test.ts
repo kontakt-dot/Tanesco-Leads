@@ -70,7 +70,7 @@ describe("Kontakt in der Meldung des Dialers", () => {
     expect(own).toContain("| `kunde.vorname` | Vorname |"); expect(own).toContain("\"kunde\": {\n    \"vorname\": \"Murat\""); expect(own).toContain("\"abschluss\": \"Termin\"");
   });
 
-  it("Leadsparte vom Dialer: „PV“, „WP“ und „PV+WP“ führen zur passenden Kategorie – genauer Name oder Kürzel gehen vor", () => {
+  it("Lead-Kategorie vom Dialer: „PV“, „WP“ und „PV+WP“ führen zur passenden Kategorie – genauer Name oder Kürzel gehen vor", () => {
     const categories = [{ id: 1, name: "Photovoltaik", shortcode: "PV" }, { id: 2, name: "Wärmepumpe", shortcode: "WP" }, { id: 3, name: "Photovoltaik & Wärmepumpe", shortcode: "PVWP" }, { id: 4, name: "Fenster", shortcode: "FEN" }];
     const id = (value: string | null) => matchDialerCategory(categories, value)?.id ?? null;
     for (const value of ["PV", "pv", " Pv ", "Photovoltaik", "photovoltaik", "Solar", "Solaranlage", "PV-Anlage"]) expect(id(value), value).toBe(1);
@@ -84,7 +84,7 @@ describe("Kontakt in der Meldung des Dialers", () => {
     expect(categoryProducts("PV+WP")).toEqual({ pv: true, wp: true }); expect(categoryProducts("Wärmepumpe")).toEqual({ pv: false, wp: true }); expect(categoryProducts("Fenster")).toEqual({ pv: false, wp: false }); expect(categoryProducts(null)).toEqual({ pv: false, wp: false });
   });
 
-  it("liest die Leadsparte aus der Meldung: oben, im Kontakt, mit deutschem Namen oder über die eingestellte Zuordnung", () => {
+  it("liest die Lead-Kategorie aus der Meldung: oben, im Kontakt, mit deutschem Namen oder über die eingestellte Zuordnung", () => {
     expect(extractDialerContact({ call_id: "x", phone: "+49 30 1", category: "PV" })).toMatchObject({ category: "PV", hasData: true, hasIdentity: false });
     expect(extractDialerContact({ call_id: "x", phone: "+49 30 1", category: "PV" }).found).toContain("category");
     expect(extractDialerContact({ phone: "+49 30 1", contact: { first_name: "Murat", category: "WP" } }).category).toBe("WP");
@@ -134,12 +134,12 @@ describe("Felder des Dialers mit Vorsilbe (pv_…, wp_…)", () => {
     const meta = { pv_dachart: "satteldach", pv_dachflaeche: "60 m²", pv_stromverbrauch: "4.500 kWh", pv_umsetzung: "irgendwann mal", wp_ist_eigentuemer: "ja", pv_info: "Dach nach Süden" };
     expect(dialerFieldValues(defs, meta, "Photovoltaik")).toEqual({ dachart: "Satteldach", dachflaeche: "60", stromverbrauch: "4500" }); // „irgendwann mal“ passt zu keiner Auswahl → bleibt als eigene Angabe
   });
-  it("füllt nur leere Felder; steht ein Feld mit pv_ und wp_ da, gilt das der eigenen Leadsparte", () => {
+  it("füllt nur leere Felder; steht ein Feld mit pv_ und wp_ da, gilt das der eigenen Lead-Kategorie", () => {
     expect(dialerFieldValues(defs, { dachart: "Flachdach", pv_dachart: "Satteldach" }, "Photovoltaik")).toEqual({});
     expect(dialerFieldValues(defs, { pv_gebaeudetyp: "Einfamilienhaus", wp_gebaeudetyp: "Doppelhaushälfte" }, "Photovoltaik")).toEqual({ gebaeudetyp: "Einfamilienhaus" });
     expect(dialerFieldValues(defs, { pv_gebaeudetyp: "Einfamilienhaus", wp_gebaeudetyp: "Doppelhaushälfte" }, "Wärmepumpe")).toEqual({ gebaeudetyp: "Doppelhaushälfte" });
   });
-  it("Leadsparte aus den Feldnamen; ein Aufnahme-Link unter den Feldern gilt als Aufnahme", () => {
+  it("Lead-Kategorie aus den Feldnamen; ein Aufnahme-Link unter den Feldern gilt als Aufnahme", () => {
     expect(categoryFromFieldNames({ pv_dachart: "Satteldach", pv_hausart: "EFH", wp_info: "" })).toBe("PV");
     expect(categoryFromFieldNames({ wp_beheizte_flaeche: "140", wp_gebaeudetyp: "EFH" })).toBe("WP");
     expect(categoryFromFieldNames({ pv_dachart: "a", pv_hausart: "b", pv_dachalter: "c", wp_beheizte_flaeche: "d", wp_gebaeudetyp: "e", wp_ist_eigentuemer: "f" })).toBe("PV+WP");

@@ -91,5 +91,5 @@ describe("Thema aus dem Transkript (Lead-Kategorie)", () => {
     expect(detectTopic("Photovoltaik und eine Wärmepumpe wären beides interessant.")).toBe("Photovoltaik & Wärmepumpe");
   });
   it("Heizung zählt nicht extra, wenn es um die Wärmepumpe geht", () => { expect(detectTopic("Ihre alte Gasheizung soll gegen eine Wärmepumpe getauscht werden.")).toBe("Wärmepumpe"); expect(detectTopic("Es geht um eine neue Heizung, eine Gasheizung.")).toBe("Heizung"); });
-  it("andere Sparten und nichts Erkanntes", () => { expect(detectTopic("Wir rufen wegen des Treppenlifts an.")).toBe("Treppenlift"); expect(detectTopic("Hallo, ist dort Herr Müller?")).toBeNull(); });
+  it("andere Kategorien und nichts Erkanntes", () => { expect(detectTopic("Wir rufen wegen des Treppenlifts an.")).toBe("Treppenlift"); expect(detectTopic("Hallo, ist dort Herr Müller?")).toBeNull(); });
 });

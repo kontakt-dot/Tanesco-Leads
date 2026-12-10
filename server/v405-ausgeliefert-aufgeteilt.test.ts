@@ -31,7 +31,7 @@ describe("Version 405 – „Ausgelieferte Leads“: an Firmenkunden und an Plat
     expect(split.companyLeads + split.platformDelivered - split.bothLeads).toBe(computeDeliveryFigures(rows, [], range).delivered);
   });
 
-  it("mit Sparten: nur Leads dieser Sparten – die Summe passt weiter zur Kachel", () => {
+  it("mit Kategorien: nur Leads dieser Kategorien – die Summe passt weiter zur Kachel", () => {
     const filter = { ...range, categoryIds: [2] };
     const split = computeRevenueSplit(rows, none, filter);
     expect(split).toMatchObject({ companyLeads: 1, platformDelivered: 0, bothLeads: 0, platformByBuyer: [] });

@@ -59,7 +59,7 @@ export async function createCategoryForSparte(db: Db, tenantId: number, label: s
   const { suggestCategoryEmoji } = await import("../shared/category-emoji");
   await db.insert(leadCategories).values({ tenantId, shortcode: code, name, color: options.color ?? null, emoji: options.emoji ?? suggestCategoryEmoji(name), status: "aktiv", geocodingRequired: true, marketplaceEnabled: false });
   const row = (await db.select({ id: leadCategories.id, name: leadCategories.name }).from(leadCategories).where(and(eq(leadCategories.tenantId, tenantId), eq(leadCategories.shortcode, code))).orderBy(desc(leadCategories.id)).limit(1))[0];
-  const { logActivity } = await import("./activity"); await logActivity(db, tenantId, { kind: "sonstiges", title: `Lead-Kategorie „${name}“ angelegt`, detail: options.detail ?? "Automatisch zur Leadsparte einer E-Mail-Kampagne – damit Kontakte aus der Kampagne in der Pipeline ihre Kategorie tragen.", refType: "leadCategory", refId: row.id });
+  const { logActivity } = await import("./activity"); await logActivity(db, tenantId, { kind: "sonstiges", title: `Lead-Kategorie „${name}“ angelegt`, detail: options.detail ?? "Automatisch zur Lead-Kategorie einer E-Mail-Kampagne – damit Kontakte aus der Kampagne in der Pipeline ihre Kategorie tragen.", refType: "leadCategory", refId: row.id });
   return row;
 }
 
@@ -71,7 +71,7 @@ export async function ensureCombinedEnergyCategory(db: Db, tenantId: number, row
   const categories = rows ?? await loadCategories(db, tenantId);
   const found = combinedEnergyCategory(categories); if (found) return found;
   if (!options.force && !categories.some((row) => isSingleEnergyCategory(row.name))) return null;
-  const created = await createCategoryForSparte(db, tenantId, COMBINED_ENERGY_CATEGORY.name, { shortcode: COMBINED_ENERGY_CATEGORY.shortcode, emoji: COMBINED_ENERGY_CATEGORY.emoji, color: COMBINED_ENERGY_CATEGORY.color, detail: "Automatisch: In der Vertriebspipeline laufen Photovoltaik und Wärmepumpe als eine Kategorie – wie die Leadsparte der E-Mail-Kampagnen." });
+  const created = await createCategoryForSparte(db, tenantId, COMBINED_ENERGY_CATEGORY.name, { shortcode: COMBINED_ENERGY_CATEGORY.shortcode, emoji: COMBINED_ENERGY_CATEGORY.emoji, color: COMBINED_ENERGY_CATEGORY.color, detail: "Automatisch: In der Vertriebspipeline laufen Photovoltaik und Wärmepumpe als eine Kategorie – wie die Lead-Kategorie der E-Mail-Kampagnen." });
   if (!created) return null; // v437: von Hand gelöscht – kommt nicht von selbst zurück
   const row = { id: created.id, name: created.name, status: "aktiv" }; if (rows && !rows.some((item) => item.id === row.id)) rows.push(row);
   return row;

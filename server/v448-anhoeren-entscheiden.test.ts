@@ -65,7 +65,7 @@ describe("v448 – Lieferkette ohne zweite Station: keine Übersicht", () => {
   const order = (reclaim: string[]) => stopPassOn({ stop: base, orderStop: true, api: true, reclaim: { forwarding: reclaim, total: 31 }, order: { area: "Landesweit", days: "Mo–Sa" } });
   const stop = (position: number, passOn: Stop["passOn"], extra: Partial<Stop> = {}): Stop => ({ position, buyerName: `Käufer ${position}`, unitPrice: 0, active: true, orderStop: position === 1, maxLeads: null, passOn, ...extra });
 
-  it("wie im Bildschirmfoto vom 07.12. (Namen erfunden): zwei Sparten mit nur Station 1 – nichts weiterzugeben, also keine Übersicht", () => {
+  it("wie im Bildschirmfoto vom 07.12. (Namen erfunden): zwei Kategorien mit nur Station 1 – nichts weiterzugeben, also keine Übersicht", () => {
     expect(passOnOverview([{ active: true, stops: [stop(1, order([]))] }, { active: true, stops: [stop(1, order(["Dublette"]))] }], ["Wärmepumpe", "Photovoltaik"])).toEqual([]);
   });
   it("eine zweite Station, die aus ist, zählt nicht – eine eingeschaltete zweite Station bringt die Übersicht zurück", () => {

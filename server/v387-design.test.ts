@@ -26,7 +26,7 @@ describe("Bestellübersicht: Liste oder Kacheln", () => {
     const stop = (position: number, buyerName: string, active = true) => ({ position, buyerName, unitPrice: 10, active, orderStop: position === 1, maxLeads: null });
     const route = { chainIds: [1], categoryIds: [1], active: true, stops: [stop(1, "Beispiel GmbH"), stop(2, "Muster AG", false), stop(3, "Probe KG")], end: "free" } as unknown as Parameters<typeof routeShort>[0][number];
     expect(routeShort([route]).text).toBe("Beispiel GmbH → Probe KG");
-    expect(routeShort([route, { ...route, chainIds: [2] }]).text).toBe("2 Wege – je nach Sparte");
+    expect(routeShort([route, { ...route, chainIds: [2] }]).text).toBe("2 Wege – je nach Kategorie");
   });
 });
 

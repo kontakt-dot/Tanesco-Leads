@@ -38,18 +38,18 @@ const cardsNow = async () => (await call("leadops.partnerReport", last30())).car
 const buyer = () => { const endpoint = table("deliveryEndpoints")[0]; const membership = table("memberships").find((row) => row.id === endpoint.membershipId)!; return { userId: membership.userId as number }; };
 const STATS = "page=Statistik&view=Integrationen&period=last_30";
 
-describe("Version 407 – Kontingent mit Sparten", () => {
+describe("Version 407 – Kontingent mit Kategorien", () => {
   beforeEach(() => { cleanup(); resetStore(); try { localStorage.removeItem("tanesco.dashboard-categories"); localStorage.removeItem("tanesco.dashboard-period"); } catch { /* egal */ } });
   afterEach(() => { cleanup(); resetStore(); });
 
-  it("ein Kontingent nur für eine Sparte, dann ein weiteres für alle Sparten – jedes mit seinen Sparten im Kopf; ändern und entfernen", async () => {
+  it("ein Kontingent nur für eine Kategorie, dann ein weiteres für alle Kategorien – jedes mit seinen Kategorien im Kopf; ändern und entfernen", async () => {
     const who = buyer(); const root = await open(STATS); await until(() => Boolean(card(root, "Nordlicht Energie")));
     const node = () => card(root, "Nordlicht Energie"); const categories = (await call("leadops.listCategories")) as Array<{ id: number; name: string }>;
     // 1. eintragen: Menge, Zeitraum und – neu – Sparten
     await click(button(node(), "Kontingent eintragen"), 400);
     const form = () => node().querySelector<HTMLElement>("form.pr-quota.is-edit")!;
-    expect(form().querySelector(".pr-quota-cats > span")!.textContent).toBe("Sparten"); expect(form().querySelector(".pr-quota-cats .cms-trigger")!.getAttribute("aria-label")).toBe("Sparten des Kontingents: Alle Sparten");
-    expect(clean(form().querySelector(".pr-quota-help")?.textContent)).toBe("So viele Leads soll Nordlicht Energie in jeder Woche annehmen – aus allen Sparten. Gezählt wird nur, was bei Nordlicht Energie angekommen ist (ausgeliefert) – was Nordlicht Energie beim Senden nicht nimmt (Dublette oder abgelehnt), zählt nicht mit."); // v481: Wörter des Dashboards
+    expect(form().querySelector(".pr-quota-cats > span")!.textContent).toBe("Kategorien"); expect(form().querySelector(".pr-quota-cats .cms-trigger")!.getAttribute("aria-label")).toBe("Kategorien des Kontingents: Alle Kategorien");
+    expect(clean(form().querySelector(".pr-quota-help")?.textContent)).toBe("So viele Leads soll Nordlicht Energie in jeder Woche annehmen – aus allen Kategorien. Gezählt wird nur, was bei Nordlicht Energie angekommen ist (ausgeliefert) – was Nordlicht Energie beim Senden nicht nimmt (Dublette oder abgelehnt), zählt nicht mit."); // v481: Wörter des Dashboards
     await change(form().querySelector('input[aria-label="Bestellte Leads"]'), "12");
     await click(form().querySelector(".pr-quota-cats .cms-trigger"), 300); const option = form().querySelector<HTMLButtonElement>(".cms-pop .cms-option:not(.is-all)")!; const optionName = clean(option.querySelector(".cms-name")?.textContent);
     const sparte = categories.find((category) => optionName.endsWith(category.name))!; expect(sparte).toBeTruthy(); await click(option, 300); await click(form().querySelector(".pr-quota-cats .cms-trigger"), 300);
@@ -68,7 +68,7 @@ describe("Version 407 – Kontingent mit Sparten", () => {
     await change(form().querySelector('input[aria-label="Bestellte Leads"]'), "5"); await change(form().querySelector('select[aria-label="Zeitraum des Kontingents"]'), "month");
     await click(button(form(), "Speichern"), 1200); await until(() => node()?.querySelectorAll(".pr-quotas > section.pr-quota").length === 2);
     expect(said("Kontingent gespeichert: 5 Leads je Monat.")).toBe(true);
-    expect(texts(node(), ".pr-quota-sparten")).toEqual([sparte.name, "Alle Sparten"]); expect(texts(node(), ".pr-quota-head h4").map((text) => text.split(" ").slice(0, 3).join(" "))).toEqual(["Kontingent diese Woche", "Kontingent diesen Monat"]);
+    expect(texts(node(), ".pr-quota-sparten")).toEqual([sparte.name, "Alle Kategorien"]); expect(texts(node(), ".pr-quota-head h4").map((text) => text.split(" ").slice(0, 3).join(" "))).toEqual(["Kontingent diese Woche", "Kontingent diesen Monat"]);
     expect(stored()[0].quotas).toEqual([{ amount: 12, period: "week", categoryIds: [sparte.id] }, { amount: 5, period: "month", categoryIds: null }]);
     // die Leiste zählt jedes Kontingent einzeln
     // v437: oben nur die Plattformen – die Kontingente der Firmenkunden mit Schnittstelle (hier Nordlicht Energie) stehen über ihrem Abschnitt
@@ -77,13 +77,13 @@ describe("Version 407 – Kontingent mit Sparten", () => {
     expect(node().closest(".pr-firms")).toBeTruthy(); expect(root.querySelector(".pr-firms .pr-rail-cap span")!.textContent).toBe(openOf("firma") ? `${openOf("firma").toLocaleString("de-DE")} noch nachschieben` : "Kontingente erfüllt");
     // 3. das erste ändern: das Formular zeigt Menge und Sparte – dann entfernen; das zweite bleibt
     await click(node().querySelectorAll(".pr-quota-edit")[0], 400);
-    expect((form().querySelector('input[aria-label="Bestellte Leads"]') as HTMLInputElement).value).toBe("12"); expect(form().querySelector(".pr-quota-cats .cms-trigger")!.getAttribute("aria-label")).toBe(`Sparten des Kontingents: ${sparte.name}`);
+    expect((form().querySelector('input[aria-label="Bestellte Leads"]') as HTMLInputElement).value).toBe("12"); expect(form().querySelector(".pr-quota-cats .cms-trigger")!.getAttribute("aria-label")).toBe(`Kategorien des Kontingents: ${sparte.name}`);
     await click(button(form(), "Kontingent entfernen"), 1200); await until(() => node()?.querySelectorAll(".pr-quotas > section.pr-quota").length === 1);
-    expect(said("Kontingent entfernt.")).toBe(true); expect(texts(node(), ".pr-quota-sparten")).toEqual(["Alle Sparten"]);
+    expect(said("Kontingent entfernt.")).toBe(true); expect(texts(node(), ".pr-quota-sparten")).toEqual(["Alle Kategorien"]);
     expect(stored()[0]).toMatchObject({ quotaAmount: 5, quotaPeriod: "month", quotas: [{ amount: 5, period: "month", categoryIds: null }] });
   }, 60_000);
 
-  it("Rechnung und Schutz: jedes Kontingent zählt nur seine Sparten; eine fremde Sparte wird abgelehnt; die alte Art (Menge + Zeitraum) geht weiter", async () => {
+  it("Rechnung und Schutz: jedes Kontingent zählt nur seine Kategorien; eine fremde Kategorie wird abgelehnt; die alte Art (Menge + Zeitraum) geht weiter", async () => {
     const who = buyer(); const categories = (await call("leadops.listCategories")) as Array<{ id: number; name: string }>;
     const before = (await cardsNow()).find((item) => item.account.buyerUserId === who.userId)!; expect(before.counts.delivered).toBeGreaterThan(0);
     const pick = categories.slice(0, 3); const today = berlinDay(new Date()); const monthStart = `${today.slice(0, 8)}01`;
@@ -94,7 +94,7 @@ describe("Version 407 – Kontingent mit Sparten", () => {
     const countsOf = async (categoryIds?: number[]) => ((await call("leadops.partnerReport", { from: monthStart, to: today, ...(categoryIds ? { categoryIds } : {}) })).cards as ReportCard[]).find((item) => item.account.buyerUserId === who.userId)!.counts;
     for (let index = 0; index < pick.length; index += 1) { const counts = await countsOf([pick[index].id]); expect([quotas[index].categoryIds, quotas[index].sent, quotas[index].accepted]).toEqual([[pick[index].id], counts.delivered, counts.accepted]); }
     const everything = quotas[pick.length]; const all = await countsOf(); expect(everything.categoryIds).toBeNull(); expect([everything.sent, everything.accepted]).toEqual([all.delivered, all.accepted]); expect(everything.sent).toBeGreaterThan(0);
-    await expect(call("leadops.setPartnerQuota", { accountId: -who.userId, quotas: [{ amount: 3, period: "day", categoryIds: [987_654] }] })).rejects.toThrow("Eine gewählte Sparte gibt es nicht mehr – bitte die Sparten neu wählen.");
+    await expect(call("leadops.setPartnerQuota", { accountId: -who.userId, quotas: [{ amount: 3, period: "day", categoryIds: [987_654] }] })).rejects.toThrow("Eine gewählte Kategorie gibt es nicht mehr – bitte die Kategorien neu wählen.");
     expect(await call("leadops.setPartnerQuota", { accountId: -who.userId, amount: 9, period: "day" })).toEqual({ success: true, quotas: [{ amount: 9, period: "day", categoryIds: null }], amount: 9, period: "day" });
     expect((await cardsNow()).find((item) => item.account.buyerUserId === who.userId)!.quotas.map((quota) => [quota.amount, quota.period, quota.categoryIds])).toEqual([[9, "day", null]]);
   }, 40_000);

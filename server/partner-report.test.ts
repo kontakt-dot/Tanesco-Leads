@@ -165,7 +165,7 @@ describe("Statistik Integrationen – Kontingent", () => {
     expect(quotaSentence(buildQuota({ accountId: 1, amount: 1, period: "week", deliveries: [], today: "2026-11-29" })!)).toBe("Du musst diese Woche noch 1 Lead nachschieben.");
   });
 
-  it("die Karte trägt das Kontingent – unabhängig vom Zeitraum und von der Sparte der Seite", () => {
+  it("die Karte trägt das Kontingent – unabhängig vom Zeitraum und von der Kategorie der Seite", () => {
     const withQuota: ReportAccount = { ...account, quotaAmount: 10, quotaPeriod: "week" };
     const deliveries = [...many(6, "2026-11-24", "accepted", 1), ...many(2, "2026-11-24", "rejected", 100)];
     const old = filter("2026-10-01", "2026-10-31", "delivery", 999); // anderer Monat, andere Sparte: die Zähler der Karte sind leer

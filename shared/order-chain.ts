@@ -135,7 +135,7 @@ export function orderBuyersFor(rows: OrderBuyerRow[], categoryId: number) {
   return { ids, names, has: (stop: { buyerUserId?: number | null; buyerName?: string | null }) => Boolean((stop.buyerUserId && ids.has(stop.buyerUserId)) || (key(stop.buyerName) && names.has(key(stop.buyerName)))) };
 }
 /** Grund in der Lieferkette, wenn eine Kette ohne Bestellung deshalb nichts liefert. */
-export const viaOrderReason = (buyerNames: string[]) => `${Array.from(new Set(buyerNames)).join(", ")} bekommt Leads dieser Sparte nur über die Auslieferung`;
+export const viaOrderReason = (buyerNames: string[]) => `${Array.from(new Set(buyerNames)).join(", ")} bekommt Leads dieser Kategorie nur über die Auslieferung`;
 
 /** Liefert diese Station „für die Bestellung“ (zählt zur Bestellmenge, läuft über das Käufer-Konto der Bestellung)? Ja bei Station 1 – und in älteren Ketten ohne gekennzeichnete Station 1 bei jeder, wie bisher. */
 export const deliversForOrder = (stopId: number, stationId: number | null | undefined) => stationId === null || stationId === undefined || stopId === stationId;
@@ -206,7 +206,7 @@ export function describeOrderStation(input: OrderStationInput): OrderStation {
   const quantity = order.quantity && order.quantity > 0 ? order.quantity : null; const delivered = Math.max(0, Number(order.deliveredCount) || 0);
   const facts: OrderStation["facts"] = [
     { key: "lieferant", label: supplier.ids.length === 1 ? "Lieferant" : "Lieferanten", value: supplier.mode === "all" ? "Alle Lieferanten" : supplier.ids.map(input.supplierName).join(", ") },
-    { key: "sparten", label: categories.length === 1 ? "Leadsparte" : "Leadsparten", value: categories.join(", ") || "–" },
+    { key: "sparten", label: categories.length === 1 ? "Lead-Kategorie" : "Lead-Kategorien", value: categories.join(", ") || "–" },
     { key: "preis", label: "Preis", value: `${euro(order.unitPrice)} je Lead` },
     // v426: Wochen- und Monatsmengen heißen so („50 Leads je Woche“) – „x von y geliefert“ nur bei einer einmaligen Menge; v428: je Kategorie („Photovoltaik 30 · Wärmepumpe 100 am Tag“)
     { key: "menge", label: "Menge", value: readCategoryQuantities(config?.categoryQuantities).length ? quantityText(quantity, config?.quantityPeriod, config?.categoryQuantities, input.categoryName) : quantity ? (readQuantityPeriod(config?.quantityPeriod) === "einmalig" ? `${delivered} von ${quantity} geliefert` : quantityText(quantity, config?.quantityPeriod)) : "unbegrenzt" },

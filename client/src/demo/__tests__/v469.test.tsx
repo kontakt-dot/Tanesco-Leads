@@ -66,7 +66,7 @@ describe("Version 469 – Dashboard: Kunden stehen zusammen, Filter direkt in de
       } else { // mehrere Zeilen: oben die Summe des Kunden, darunter jede Zeile
         expect(rows).toHaveLength(group.rows.length + 1); expect(rows[0].className).toBe("db-group-head"); expect(cells(rows[0])).toEqual(figures(group.totals, true));
         expect(clean(rows[0].querySelector(".db-customer small")?.textContent)).toBe(`${orderGroupLine(group)} · ${orderGroupParts(group)}`); expect(rows[0].querySelector("td")?.getAttribute("colspan")).toBe("2"); // die Zeile des Kunden geht über beide Textspalten
-        rows.slice(1).forEach((tr, position) => { expect(tr.className).toBe("db-group-row"); expect(cells(tr)).toEqual(figures(group.rows[position] as unknown as Record<string, number>)); expect(clean(tr.querySelector(".db-part strong")?.textContent)).toBe(group.rows[position].orderName); expect(tr.querySelector(".db-customer")).toBeNull(); expect(clean(tr.querySelector(".db-supply .dash-pill")?.textContent)).toBe(group.rows[position].categoryName); });
+        rows.slice(1).forEach((tr, position) => { expect(tr.className).toBe("db-group-row"); expect(cells(tr)).toEqual(figures(group.rows[position] as unknown as Record<string, number>)); expect(clean(tr.querySelector(".db-part .dash-pill")?.textContent)).toBe(group.rows[position].categoryName); expect(tr.querySelector(".db-customer")).toBeNull(); expect(clean(tr.querySelector(".db-supply .db-order-name")?.textContent)).toBe(group.rows[position].orderName); }); /* v483: links die Kategorie, beim Lieferanten der Name der Auslieferung */
       }
     });
     // keine Farbe der Kategorie mehr an der Zeile oder der Nummer – farbig ist nur das Schild der Sparte
@@ -74,7 +74,7 @@ describe("Version 469 – Dashboard: Kunden stehen zusammen, Filter direkt in de
     expect(clean(section.querySelector("thead th")?.textContent)).toBe("Kunde");
     expect(clean(section.querySelector(".db-count")?.textContent)).toBe(groups.length > 10 ? `10 von ${groups.length} Kunden` : `${groups.length} ${groups.length === 1 ? "Kunde" : "Kunden"}`);
     const total = section.querySelector("tfoot tr")!; expect(clean(total.querySelector("th")?.textContent)).toMatch(/^Gesamt/); expect(cells(total)).toEqual(figures(data.totals, true)); // v481: in „Gesamt“ unter jeder Zahl ihr Anteil
-    expect(clean(section.querySelector(".panel-title p")?.textContent)).toBe("Je Kunde seine Auslieferungen, Lieferanten und Sparten – bei mehreren Zeilen mit Summe. „Ausgeliefert“ ist beim Kunden angekommen; daneben, was er nicht genommen hat (Dublette, Abgelehnt) – das steckt nicht in „Ausgeliefert“. In der obersten Zeile je Kunde und in „Gesamt“ steht unter jeder Zahl ihr Anteil. Ein Klick auf „Abgelehnt“ führt zu „API-Fehler“ zum Korrigieren, ein Klick auf „Storno“ zu den Stornos unter „Reklamationen“. Warum abgelehnt? Absagen auswerten"); // v476; v480: drei Blöcke; v481: ohne Reklamiert, mit Prozenten und Klicks
+    expect(clean(section.querySelector(".panel-title p")?.textContent)).toBe("Je Kunde seine Kategorien, Lieferanten und Auslieferungen – bei mehreren Zeilen mit Summe. „Ausgeliefert“ ist beim Kunden angekommen; daneben, was er nicht genommen hat (Dublette, Abgelehnt) – das steckt nicht in „Ausgeliefert“. In der obersten Zeile je Kunde und in „Gesamt“ steht unter jeder Zahl ihr Anteil. Ein Klick auf „Abgelehnt“ führt zu „API-Fehler“ zum Korrigieren, ein Klick auf „Storno“ zu den Stornos unter „Reklamationen“. Warum abgelehnt? Absagen auswerten"); // v476; v480: drei Blöcke; v481: ohne Reklamiert, mit Prozenten und Klicks
   }, 60_000);
 
   it("ein Klick auf die Summe eines Kunden zeigt die Leads aller seiner Zeilen – so viele, wie die Summe sagt", async () => {
@@ -96,7 +96,7 @@ describe("Version 469 – Dashboard: Kunden stehen zusammen, Filter direkt in de
     const root = await open("page=Dashboard&period=all", 3200); await until(() => Boolean(mapBar(root)) && root.querySelectorAll(".lead-map-zone").length > 0);
     const bar = mapBar(root)!; expect(bar.getAttribute("aria-label")).toBe("Filter der Lead-Karte"); expect(topBar(root)!.getAttribute("aria-label")).toBe("Filter");
     // Zeitraum, Sparten, Kunden, Lieferanten – in dieser Reihenfolge
-    expect(Array.from(bar.querySelectorAll(".db-seg-text small, .cms-text small")).map((node) => clean(node.textContent))).toEqual(["Zeitraum", "Sparten", "Kunden", "Lieferanten"]);
+    expect(Array.from(bar.querySelectorAll(".db-seg-text small, .cms-text small")).map((node) => clean(node.textContent))).toEqual(["Zeitraum", "Kategorie" /* v483 */, "Kunden", "Lieferanten"]);
     const period = () => mapBar(root)!.querySelector<HTMLSelectElement>('select[aria-label="Lead-Karte: Zeitraum"]')!; const topPeriod = () => topBar(root)!.querySelector<HTMLSelectElement>('select[aria-label="Dashboard-Zeitraum"]')!;
     expect(period().value).toBe("all"); expect(topPeriod().value).toBe("all"); expect(root.querySelectorAll(".db-reset")).toHaveLength(0);
     // an der Karte gewählt → gilt oben mit (und umgekehrt)

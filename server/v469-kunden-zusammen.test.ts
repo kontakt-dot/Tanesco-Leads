@@ -50,7 +50,7 @@ describe("Version 469 – Auslieferungsverteilung: je Kunde zusammen", () => {
   it("in Worten: „Summe aus 3 Zeilen“ und was zusammengezählt ist – „Manuell ausgeliefert“ zählt nicht als Auslieferung", () => {
     expect(groups[0]).toMatchObject({ orders: 2, manual: true, suppliers: 2, categories: 2 }); expect(groups[1]).toMatchObject({ orders: 1, manual: false, suppliers: 1, categories: 1 }); expect(groups[2]).toMatchObject({ orders: 0, manual: true });
     expect(orderGroupLine(groups[0])).toBe("Summe aus 3 Zeilen"); expect(orderGroupLine({ rows: [rows[0]] })).toBe("Summe aus 1 Zeile");
-    expect(orderGroupParts(groups[0])).toBe("2 Lieferanten · 2 Sparten"); expect(orderGroupParts(groups[1])).toBe("1 Lieferant · 1 Sparte");
+    expect(orderGroupParts(groups[0])).toBe("2 Lieferanten · 2 Kategorien"); expect(orderGroupParts(groups[1])).toBe("1 Lieferant · 1 Kategorie");
   });
 
   it("die Tabelle zeigt die ersten Kunden ganz – nie einen Kunden halb", () => {
@@ -94,9 +94,9 @@ describe("Version 469 – Auslieferungsverteilung: je Kunde zusammen", () => {
     expect(dashboard).toContain("<tr className=\"db-group-head\"><td colSpan={2}><span className=\"db-order db-customer\"><em aria-hidden=\"true\">{index + 1}</em><span><strong title={group.buyerName}>{group.buyerName}</strong><small><span className=\"db-group-line\">{orderGroupLine(group)}</span><span className=\"db-group-parts\"> · {orderGroupParts(group)}</span></small></span></span></td>");
     expect(dashboard).toContain("percent onPick={(figure) => openFigure({ rowKey: null, buyer: group.buyerName, figure, context: `${group.buyerName} · alle ${group.rows.length} Zeilen` })}"); // v481: mit Prozenten; Abgelehnt und Storno führen weiter
     expect(dashboard).toContain("rowKey: pick.rowKey, buyer: pick.buyer, figure: pick.figure");
-    expect(dashboard).toContain("{ label: \"Kunde\", hint: \"Jeder Kunde steht einmal da, darunter seine Auslieferungen mit Nummer.");
+    expect(dashboard).toContain("{ label: \"Kunde\", hint: \"Jeder Kunde steht einmal da, darunter je Zeile die Kategorie seiner Leads"); // v483 (bis v482: „darunter seine Auslieferungen mit Nummer“)
     expect(dashboard).toContain("if (single) return <tr key={row.key} className=\"db-group-head db-group-only\"><td colSpan={2}><span className=\"db-order db-customer\"><em aria-hidden=\"true\">{index + 1}</em><span><strong title={group.buyerName}>{group.buyerName}</strong><span className=\"db-only-line\"");
-    expect(dashboard).toContain("<p>Je Kunde seine Auslieferungen, Lieferanten und Sparten – bei mehreren Zeilen mit Summe. „Ausgeliefert“ ist beim Kunden angekommen; daneben, was er nicht genommen hat (Dublette, Abgelehnt) – das steckt nicht in „Ausgeliefert“. In der obersten Zeile je Kunde und in „Gesamt“ steht unter jeder Zahl ihr Anteil. "); // v481: ohne Reklamiert und Übrig, mit Prozenten // v472: „Ausgeliefert“; v476: Dublette und Abgelehnt wieder daneben; v480: drei Blöcke
+    expect(dashboard).toContain("<p>Je Kunde seine Kategorien, Lieferanten und Auslieferungen – bei mehreren Zeilen mit Summe. „Ausgeliefert“ ist beim Kunden angekommen; daneben, was er nicht genommen hat (Dublette, Abgelehnt) – das steckt nicht in „Ausgeliefert“. In der obersten Zeile je Kunde und in „Gesamt“ steht unter jeder Zahl ihr Anteil. "); // v481: ohne Reklamiert und Übrig, mit Prozenten // v472: „Ausgeliefert“; v476: Dublette und Abgelehnt wieder daneben; v480: drei Blöcke
     // Die Zeilen der Tabelle bekommen keine Kategorie-Farbe mehr – farbig ist nur das Schild der Sparte
     const section = dashboard.slice(dashboard.indexOf("<section id=\"dashboard-bestellverteilung\""), dashboard.indexOf("<section id=\"dashboard-stundenverlauf\""));
     expect(section).not.toContain("\"--cat\""); expect(section).toContain("style={catPill(color)}>{row.categoryName}</span>");
@@ -133,7 +133,7 @@ describe("Version 469 – Lead-Karte: die Filter des Dashboards direkt in der Ka
 
   it("die Hilfe kennt beides", () => {
     expect(helpAnswer("Wieso stehen die Kunden in der Auslieferungsverteilung jetzt zusammen?")).toContain("seit Version 469 je Kunde zusammen");
-    expect(helpAnswer("Welche Sparten gehören zu welchem Kunden?")).toContain("Die Nummer hat keine Sparten-Farbe mehr");
+    expect(helpAnswer("Welche Kategorien gehören zu welchem Kunden?")).toContain("Die Nummer hat keine Kategorie-Farbe mehr");
     expect(helpAnswer("Was heißt Summe aus 3 Zeilen?")).toContain("steht in seiner Zeile die Summe");
     expect(helpAnswer("Kann ich an der Lead-Karte den Zeitraum filtern?")).toContain("Es sind dieselben Filter wie oben auf der Seite");
     expect(helpAnswer("Wie lese ich das Dashboard?")).toContain("Seit Version 469 steht jeder Kunde einmal da");

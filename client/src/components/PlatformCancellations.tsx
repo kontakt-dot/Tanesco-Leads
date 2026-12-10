@@ -36,7 +36,7 @@ export default function PlatformCancellations({ rows, loading, error, picked, on
       : error ? <div className="rd-none"><p className="is-bad">Die Stornos konnten nicht geladen werden: {error}</p></div>
       : !shown.length ? <div className="rd-none"><p>{rows.length ? "Zu dieser Auswahl gibt es keinen Storno." : "Noch hat keine Plattform einen Lead storniert."}</p>{rows.length && (picked || search) ? <button type="button" className="fx-tool" onClick={() => { setSearch(""); onShowAll(); }}>Alle Stornos zeigen</button> : null}</div>
       : <div className="rk-storno-wrap"><table className="rk-storno-table">
-        <thead><tr><th>Lead</th><th>Sparte</th><th>Plattform</th><th>Storniert am</th><th>Grund</th></tr></thead>
+        <thead><tr><th>Lead</th><th>Kategorie</th><th>Plattform</th><th>Storniert am</th><th>Grund</th></tr></thead>
         <tbody>{shown.map((row) => <tr key={row.key}>
           <td><a href={leadUrl(row.publicId)} onClick={(event) => { event.preventDefault(); openInApp(leadUrl(row.publicId)); }}><b>{row.name}</b><small>{[row.publicId, row.city].filter(Boolean).join(" · ")}</small></a></td>
           <td>{categoryName(row.categoryId) ?? "–"}</td>

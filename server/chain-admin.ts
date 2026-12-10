@@ -287,7 +287,7 @@ export async function copyOrderChain(db: Db, tenantId: number, input: { fromChai
   if (!source) throw new Error("Lieferkette wurde nicht gefunden."); if (!source.orderId) throw new Error("Diese Kette gehört zu keiner Auslieferung.");
   const wanted = Array.from(new Set(input.toChainIds)).filter((id) => id !== source.id); if (!wanted.length) return { success: true, copied: 0, dropped: [] as Array<{ categoryName: string; buyerName: string; field: string }> };
   const targets = await db.select({ id: deliveryChains.id, categoryId: deliveryChains.categoryId }).from(deliveryChains).where(and(eq(deliveryChains.tenantId, tenantId), eq(deliveryChains.orderId, source.orderId), inArray(deliveryChains.id, wanted)));
-  if (targets.length !== wanted.length) throw new Error("Eine der gewählten Sparten gehört nicht zu dieser Auslieferung.");
+  if (targets.length !== wanted.length) throw new Error("Eine der gewählten Kategorien gehört nicht zu dieser Auslieferung.");
   const sourceStops = await db.select().from(deliveryStops).where(eq(deliveryStops.chainId, source.id)) as RouteStop[];
   const sourceRules: RouteRule[] = sourceStops.length ? await db.select({ stopId: deliveryStopReasons.stopId, reasonId: deliveryStopReasons.reasonId, allowed: deliveryStopReasons.allowed, passOn: deliveryStopReasons.passOn }).from(deliveryStopReasons).where(inArray(deliveryStopReasons.stopId, sourceStops.map((stop) => stop.id))) : [];
   const fieldKeys = await categoryFieldKeys(db, tenantId, [source.categoryId, ...targets.map((row) => row.categoryId)]);
@@ -324,9 +324,9 @@ export async function saveChainScope(db: Db, tenantId: number, input: { chainId:
   const config = (await db.select().from(orderOperationalConfigs).where(eq(orderOperationalConfigs.orderId, order.id)).limit(1))[0];
   const orderCategories = orderCategoryIds(order, config);
   const siblings = (await db.select({ id: deliveryChains.id, categoryId: deliveryChains.categoryId, status: deliveryChains.status, linkGroup: deliveryChains.linkGroup }).from(deliveryChains).where(and(eq(deliveryChains.tenantId, tenantId), eq(deliveryChains.orderId, order.id)))).filter((row) => orderCategories.includes(row.categoryId));
-  if (!siblings.some((row) => row.id === chain.id)) throw new Error("Diese Sparte gehört nicht mehr zur Auslieferung.");
+  if (!siblings.some((row) => row.id === chain.id)) throw new Error("Diese Kategorie gehört nicht mehr zur Auslieferung.");
   const wanted = Array.from(new Set(input.linkedChainIds)).filter((id) => id !== chain.id);
-  if (wanted.some((id) => !siblings.some((row) => row.id === id))) throw new Error("Eine der gewählten Sparten gehört nicht zu dieser Auslieferung.");
+  if (wanted.some((id) => !siblings.some((row) => row.id === id))) throw new Error("Eine der gewählten Kategorien gehört nicht zu dieser Auslieferung.");
   // Vor dem ersten Speichern zählen Ketten mit denselben Stationen als gemeinsam (wie bis v390) – dafür der Fingerabdruck jeder Kette
   const allStops = await db.select().from(deliveryStops).where(inArray(deliveryStops.chainId, siblings.map((row) => row.id)));
   const reasons = await db.select({ id: reclamationReasons.id, forwardToNextStop: reclamationReasons.forwardToNextStop }).from(reclamationReasons).where(and(eq(reclamationReasons.tenantId, tenantId), eq(reclamationReasons.active, true))).orderBy(reclamationReasons.id);
@@ -335,7 +335,7 @@ export async function saveChainScope(db: Db, tenantId: number, input: { chainId:
   const before = chainLinkGroups(withSignature);
   const added = wanted.filter((id) => before.get(id) !== before.get(chain.id));
   const switchedOff = added.filter((id) => siblings.find((row) => row.id === id)!.status !== "aktiv");
-  if (switchedOff.length) throw new Error("Eine ausgeschaltete Sparte lässt sich nicht dazunehmen – schalte ihre Kette zuerst ein.");
+  if (switchedOff.length) throw new Error("Eine ausgeschaltete Kategorie lässt sich nicht dazunehmen – schalte ihre Kette zuerst ein.");
   const copied = wanted.length ? await copyOrderChain(db, tenantId, { fromChainId: chain.id, toChainIds: wanted }) : { success: true, copied: 0, dropped: [] as Array<{ categoryName: string; buyerName: string; field: string }> };
   const next = relinkChains(withSignature, chain.id, wanted);
   for (const row of siblings) { const group = next.get(row.id) ?? row.id; if (row.linkGroup !== group) await db.update(deliveryChains).set({ linkGroup: group }).where(eq(deliveryChains.id, row.id)); }

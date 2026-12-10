@@ -32,7 +32,7 @@ describe("Version 409 – Reiter „Firmenkunden“", () => {
   beforeEach(() => { cleanup(); resetStore(); forget(); vi.spyOn(console, "error").mockImplementation(() => {}); });
   afterEach(() => { cleanup(); vi.restoreAllMocks(); resetStore(); forget(); });
 
-  it("drei Reiter; „Firmenkunden“ zeigt Kennzahlen, Verlauf, Sparten, je Kunde eine Zeile, was an wen ging und die letzten Auslieferungen – passend zur Übersicht", async () => {
+  it("drei Reiter; „Firmenkunden“ zeigt Kennzahlen, Verlauf, Kategorien, je Kunde eine Zeile, was an wen ging und die letzten Auslieferungen – passend zur Übersicht", async () => {
     const before = new Date(); const root = await open("page=Dashboard&period=all");
     const tabs = () => Array.from(root.querySelectorAll<HTMLButtonElement>(".dashboard-tabs button"));
     expect(tabs().map((node) => clean(node.textContent))).toEqual(["Übersicht", "Plattformen", "Firmenkunden"]); // seit v482 Plattformen vor Firmenkunden
@@ -69,7 +69,7 @@ describe("Version 409 – Reiter „Firmenkunden“", () => {
     await click(tabs()[0], 1200); expect(param("tab")).toBeNull(); expect(root.querySelector(".fk-rail")).toBeNull();
   }, 60_000);
 
-  it("die Adresse öffnet den Reiter direkt; mit Sparte in der Leiste zählen nur diese Leads", async () => {
+  it("die Adresse öffnet den Reiter direkt; mit Kategorie in der Leiste zählen nur diese Leads", async () => {
     localStorage.setItem("tanesco.dashboard-categories", JSON.stringify([1]));
     const before = new Date(); const root = await open("page=Dashboard&tab=firmenkunden&period=all"); await until(() => root.querySelectorAll(".fk-rail .fk-kpi").length === 6);
     expect(clean(root.querySelector(".page-intro h1")?.textContent)).toBe("Firmenkunden");

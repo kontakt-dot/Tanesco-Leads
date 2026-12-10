@@ -81,7 +81,7 @@ export function useCampaignFolders() {
     const groups = sortSummary(plan.moves); const summary = groups.map((item) => `${item.name} (${item.count})`).join(", ");
     const archived = plan.moves.filter((move) => rows.find((row) => row.id === move.id)?.archivedAt).length;
     const fresh = !plan.create.length ? "" : plan.create.length === groups.length ? (plan.create.length === 1 ? " Der Ordner wird neu angelegt." : " Die Ordner werden neu angelegt.") : ` Neu angelegt ${plan.create.length === 1 ? "wird" : "werden"}: ${plan.create.join(", ")}.`;
-    if (!(await confirmAction(`Nach Leadsparte einsortieren? ${campaignCount(plan.moves.length)} ohne Ordner${archived ? ` (davon ${archived} im Archiv)` : ""} ${plan.moves.length === 1 ? "kommt" : "kommen"} in: ${summary}.${fresh} Schon einsortierte Kampagnen bleiben, wo sie sind.`, { confirmLabel: "Einsortieren" }))) return;
+    if (!(await confirmAction(`Nach Lead-Kategorie einsortieren? ${campaignCount(plan.moves.length)} ohne Ordner${archived ? ` (davon ${archived} im Archiv)` : ""} ${plan.moves.length === 1 ? "kommt" : "kommen"} in: ${summary}.${fresh} Schon einsortierte Kampagnen bleiben, wo sie sind.`, { confirmLabel: "Einsortieren" }))) return;
     const result = await sort.mutateAsync().catch(() => null); if (!result) return;
     void refresh();
     toast.success(`${campaignCount(result.moved)} einsortiert${result.created ? ` – ${result.created} Ordner neu angelegt` : ""}: ${result.folders.map((item) => `${item.name} (${item.count})`).join(", ")}.`, { duration: 8000 });

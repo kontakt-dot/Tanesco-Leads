@@ -43,7 +43,7 @@ const setup = (root: ParentNode) => feedback(root).querySelector<HTMLFormElement
 const kinds = (root: ParentNode) => Array.from(setup(root).querySelectorAll<HTMLLabelElement>(".bf-kinds label"));
 const account = (root: ParentNode) => feedback(root).querySelector<HTMLElement>(".bf-account")!;
 
-describe("Version 408 – Dashboard: Gesamtumsatz, Zeilen je Kunde, Sparten je Seite", () => {
+describe("Version 408 – Dashboard: Gesamtumsatz, Zeilen je Kunde, Kategorien je Seite", () => {
   beforeEach(() => { cleanup(); resetStore(); forget(); vi.spyOn(console, "error").mockImplementation(() => {}); });
   afterEach(() => { cleanup(); vi.restoreAllMocks(); resetStore(); forget(); });
 
@@ -74,7 +74,7 @@ describe("Version 408 – Dashboard: Gesamtumsatz, Zeilen je Kunde, Sparten je S
     expect(who.length).toBe(2); expect(lines.length).toBeGreaterThan(1); expect(lines.every((line) => /\d+ Leads?\d/.test(line))).toBe(true); // v481: hinter „n Leads“ die Sparten des Kunden („10 PV · 6 WP“)
   }, 60_000);
 
-  it("mit Sparte in der Leiste: je Seite nur diese Sparte – und alle Zahlen nur für sie", async () => {
+  it("mit Kategorie in der Leiste: je Seite nur diese Kategorie – und alle Zahlen nur für sie", async () => {
     localStorage.setItem("tanesco.dashboard-categories", JSON.stringify([1])); // Photovoltaik
     const before = new Date(); const root = await open("page=Dashboard&period=all"); await until(() => root.querySelectorAll(".db-rail .db-stat").length === 4 && Boolean(root.querySelector(".db-rail .db-split")));
     const split = await call("leadops.revenueSplit", { from: new Date(0), until: before, categoryIds: [1] });

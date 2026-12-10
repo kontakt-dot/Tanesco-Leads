@@ -141,7 +141,7 @@ export default function LiveCategories() {
     </header>
 
     {!libraryOpen && <section className="tg-rail" aria-label="Kategorien in Zahlen">
-      <div className="tg-stat"><span><Layers3 aria-hidden="true" /> Kategorien</span><strong>{rows.length}</strong><small>{rows.length === 1 ? "Sparte, in der Leads ankommen" : "Sparten, in denen Leads ankommen"}</small></div>
+      <div className="tg-stat"><span><Layers3 aria-hidden="true" /> Kategorien</span><strong>{rows.length}</strong><small>{rows.length === 1 ? "Kategorie, in der Leads ankommen" : "Kategorien, in denen Leads ankommen"}</small></div>
       <div className="tg-stat"><span><CircleCheck aria-hidden="true" /> Aktiv</span><strong>{activeCount}<em>von {rows.length}</em></strong><span className="tg-meter" aria-hidden="true"><i style={{ width: `${rows.length ? Math.round((activeCount / rows.length) * 100) : 0}%` }} /></span></div>
       <div className="tg-stat"><span><CirclePause aria-hidden="true" /> Inaktiv</span><strong>{rows.length - activeCount}</strong><small>{rows.length - activeCount ? "nehmen gerade keine Leads an" : "alle Kategorien sind in Betrieb"}</small></div>
       <div className="tg-stat"><span><LibraryBig aria-hidden="true" /> Vorlagen</span><strong>{templateCount}</strong><small>2 Standard · {templateCount - 2} eigene</small></div>

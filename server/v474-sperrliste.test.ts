@@ -101,7 +101,7 @@ describe("v474: Die Sperrliste greift an beiden Stellen, an denen ein Lead rausg
     expect(sql).toContain("CREATE TABLE `leadContactBlocks`"); expect(sql).not.toMatch(/ALTER TABLE|DROP |UPDATE |DELETE /);
     expect(sql).toContain("CREATE INDEX `lead_contact_blocks_phone_idx` ON `leadContactBlocks` (`tenantId`,`phone`);"); expect(sql).toContain("CREATE INDEX `lead_contact_blocks_email_idx` ON `leadContactBlocks` (`tenantId`,`email`);");
     const journal = JSON.parse(read("../drizzle/meta/_journal.json")) as { entries: Array<{ idx: number; tag: string; when: number }> };
-    const last = journal.entries[journal.entries.length - 1]; expect(last).toMatchObject({ idx: 147, tag: "0147_sperrliste_leads" }); expect(last.when).toBeGreaterThan(journal.entries[journal.entries.length - 2].when);
+    const at = journal.entries.findIndex((entry) => entry.idx === 147); const last = journal.entries[at]; expect(last).toMatchObject({ idx: 147, tag: "0147_sperrliste_leads" }); expect(last.when).toBeGreaterThan(journal.entries[at - 1].when); // v483: danach kam 0148
     expect(read("../drizzle/schema.ts")).toContain('export const leadContactBlocks = mysqlTable("leadContactBlocks", {');
   });
   it("Vorschau: derselbe Ablauf wie am Server", () => {

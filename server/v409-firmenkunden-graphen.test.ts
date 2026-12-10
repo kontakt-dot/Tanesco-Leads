@@ -69,7 +69,7 @@ describe("Version 409 – Reiter „Firmenkunden“", () => {
     expect(report.customers[1].orders).toEqual({ open: 0, remaining: 0, unlimited: 0 }); // ausgeschaltete Bestellung
   });
 
-  it("wer mit offener Bestellung nichts bekommen hat, wartet – der am längsten wartende zuerst; Sparten, Zeitleiste und letzte Auslieferungen", () => {
+  it("wer mit offener Bestellung nichts bekommen hat, wartet – der am längsten wartende zuerst; Kategorien, Zeitleiste und letzte Auslieferungen", () => {
     expect(report.waiting).toEqual([
       { key: "neu ag", name: "Neu AG", membershipId: null, orders: 1, remaining: 10, unlimited: 0, lastAt: null },
       { key: "kalt gmbh", name: "Kalt GmbH", membershipId: 80, orders: 1, remaining: 15, unlimited: 0, lastAt: noonBerlin("2026-10-20") },
@@ -82,7 +82,7 @@ describe("Version 409 – Reiter „Firmenkunden“", () => {
     expect(report.recent[0]).toMatchObject({ name: "Muster GbR", place: "60311 Frankfurt" });
   });
 
-  it("„Gesamt“ (ab 1970) hat keinen Vorzeitraum und keine „neuen“ Kunden – die Zeitleiste beginnt mit der ersten Lieferung; Sparten filtern auch die Bestellungen", () => {
+  it("„Gesamt“ (ab 1970) hat keinen Vorzeitraum und keine „neuen“ Kunden – die Zeitleiste beginnt mit der ersten Lieferung; Kategorien filtern auch die Bestellungen", () => {
     const all = computeCompanyReport({ deliveries, buyers, orders, platforms }, { from: new Date(0), until: range.until, now: new Date("2026-11-30T15:00:00Z") });
     expect(all.previous).toBeNull(); expect(all.totals.newCustomers).toBe(0); expect(all.timeline[0].key).toBe("2026-10-01"); expect(all.unit).toBe("day");
     expect(all.waiting.map((item) => item.name)).toEqual(["Neu AG"]); // Kalt GmbH hat jetzt Leads

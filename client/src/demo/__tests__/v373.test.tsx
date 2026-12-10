@@ -59,7 +59,7 @@ describe("Version 373", () => {
     expect(clean(root.querySelector(".pr-firms .pr-rail-cap b")?.textContent)).toBe("Firmenkunden mit Schnittstelle:");
   }, 40_000);
 
-  it("Filter kommen aus der Leiste oben (seit v400, wie in der Übersicht): Zeitraum, „Zeitraum nach“ mit Erklärung, Sparten – keine eigenen Filter mehr", async () => {
+  it("Filter kommen aus der Leiste oben (seit v400, wie in der Übersicht): Zeitraum, „Zeitraum nach“ mit Erklärung, Kategorien – keine eigenen Filter mehr", async () => {
     const root = await open("page=Statistik&view=Integrationen&period=last_30"); await until(() => root.querySelectorAll(".pr-card").length > 0);
     const bar = root.querySelector<HTMLElement>(".db-filterbar.is-hero")!; const params = () => new URLSearchParams(window.location.search); const first = () => root.querySelector(".pr-card .pr-tile strong")!.textContent;
     expect(root.querySelector(".pr-filter")).toBeNull(); expect(root.querySelector(".pr-quick")).toBeNull(); expect(root.querySelector(".pr-basis-note")).toBeNull();
@@ -81,10 +81,10 @@ describe("Version 373", () => {
   it("Aufklappen: „Gesendete Leads“ (bis v405 „Kontakte“) laden erst dann – Filter nach Stand, Suche und Zähler; Stornogründe ergeben die Kachel „Storniert“; D2D nach Vertriebler und Tag", async () => {
     const root = await open("page=Statistik&view=Integrationen&period=last_30"); await until(() => root.querySelectorAll(".pr-card").length > 0); const cards = await reportNow();
     const card = root.querySelector<HTMLElement>(".pr-card")!; const fold = (scope: Element, title: string) => Array.from(scope.querySelectorAll<HTMLDetailsElement>(".pr-fold")).find((node) => node.querySelector("summary span")!.textContent === title)!;
-    expect(Array.from(card.querySelectorAll(".pr-fold summary")).map((node) => `${node.querySelector("span")!.textContent} ${node.querySelector("em")!.textContent}`)).toEqual([`Gesendete Leads ${cards[0].counts.delivered}`, `Stornogründe ${cards[0].counts.cancelled}`, `Sparten bei Aroundhome ${cards[0].counts.rated}`, `Kampagnen (wie auf der Gutschrift) ${cards[0].counts.confirmed}`]); // seit v406 in der Reihenfolge des Wegs
+    expect(Array.from(card.querySelectorAll(".pr-fold summary")).map((node) => `${node.querySelector("span")!.textContent} ${node.querySelector("em")!.textContent}`)).toEqual([`Gesendete Leads ${cards[0].counts.delivered}`, `Stornogründe ${cards[0].counts.cancelled}`, `Kategorien bei Aroundhome ${cards[0].counts.rated}`, `Kampagnen (wie auf der Gutschrift) ${cards[0].counts.confirmed}`]); // seit v406 in der Reihenfolge des Wegs
     const contacts = fold(card, "Gesendete Leads"); expect(contacts.querySelector(".pr-contacts")).toBeNull(); expect(clean(contacts.querySelector(".pr-note")?.textContent)).toBe("Jeder Lead, den wir an Aroundhome geschickt haben – mit seinem Stand bei Aroundhome.");
     await act(async () => { contacts.open = true; fireEvent(contacts, new Event("toggle")); }); await until(() => Boolean(contacts.querySelector(".pr-table tbody tr")));
-    expect(contacts.querySelector(".pr-contacts-count")!.textContent).toBe(`${cards[0].counts.delivered} Leads`); expect(Array.from(contacts.querySelectorAll(".pr-table thead th")).map((node) => node.textContent)).toEqual(["Lead", "Ort", "Sparte", "Käufer", "Gesendet am", "Stand", "Stornogrund", "Provision"]); expect(contacts.querySelectorAll(".pr-table tbody tr").length).toBe(Math.min(50, cards[0].counts.delivered));
+    expect(contacts.querySelector(".pr-contacts-count")!.textContent).toBe(`${cards[0].counts.delivered} Leads`); expect(Array.from(contacts.querySelectorAll(".pr-table thead th")).map((node) => node.textContent)).toEqual(["Lead", "Ort", "Kategorie", "Käufer", "Gesendet am", "Stand", "Stornogrund", "Provision"]); expect(contacts.querySelectorAll(".pr-table tbody tr").length).toBe(Math.min(50, cards[0].counts.delivered));
     expect(Array.from(contacts.querySelectorAll<HTMLOptionElement>(".pr-contacts-tools select option")).map((option) => option.textContent)).toEqual(["Alle", "Nur anerkannt", "Nur ausgezahlt", "Nur storniert", "Nur offen", "Ohne Rückmeldung", "Nur Dubletten", "Nur abgelehnt"]); // seit v406 „anerkannt“ wie auf der Karte; v481: Dubletten und Abgelehnte getrennt
     await act(async () => { fireEvent.change(contacts.querySelector(".pr-contacts-tools select")!, { target: { value: "cancelled" } }); }); await until(() => contacts.querySelector(".pr-contacts-count")!.textContent === `${cards[0].counts.cancelled} Leads`);
     expect(Array.from(contacts.querySelectorAll(".pr-status")).every((node) => node.textContent === "Storniert")).toBe(true); expect(contacts.querySelector(".pr-table tbody a")!.getAttribute("href")).toMatch(/^\/\?page=Leads&lead=/);
@@ -97,6 +97,6 @@ describe("Version 373", () => {
     const bySub = Array.from(direct.querySelectorAll("table")).find((table) => table.querySelector("caption")?.textContent === "Nach Vertriebler (Sub-ID)")!;
     expect(d.open + d.qualified + d.cancelled).toBe(d.total); expect(Array.from(bySub.querySelectorAll("thead th")).map((node) => node.textContent).slice(0, 5)).toEqual(["Vertriebler", "Eingeliefert", "Offen", "Anerkannt", "Storniert"]);
     // seit v408 davor die Stornogründe und die Sparten des Partners (sofern er sie meldet)
-    expect(Array.from(direct.querySelectorAll("caption")).map((node) => node.textContent)).toEqual([...(d.reasons.length ? ["Stornogründe"] : []), ...(d.categories.some((row) => row.name !== "ohne Angabe") ? ["Nach Sparte bei Aroundhome"] : []), "Nach Vertriebler (Sub-ID)", "Nach Tag"]);
+    expect(Array.from(direct.querySelectorAll("caption")).map((node) => node.textContent)).toEqual([...(d.reasons.length ? ["Stornogründe"] : []), ...(d.categories.some((row) => row.name !== "ohne Angabe") ? ["Nach Kategorie bei Aroundhome"] : []), "Nach Vertriebler (Sub-ID)", "Nach Tag"]);
   }, 40_000);
 });

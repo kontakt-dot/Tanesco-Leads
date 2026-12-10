@@ -93,7 +93,7 @@ describe("„Fluxora“ ist raus", () => {
 describe("E-Mails: neu gestaltet, Willkommensmail standardmäßig aus", () => {
   const page = read("../client/src/components/EmailWorkspace.tsx");
   it("Willkommensmail und Erinnerungen nur mit Häkchen – das Häkchen ist beim Anlegen aus", () => {
-    expect(read("../client/src/components/MemberDirectory.tsx")).toMatch(/billingCountry: "DE", welcomeMail: false \}/);
+    expect(read("../client/src/components/MemberDirectory.tsx")).toMatch(/billingCountry: "DE", welcomeMail: false[ ,}]/); // v483: danach kommt „hideContacts“ (Qualitätskontrolle)
     expect(read("./routers.ts")).toContain("if (!welcomeMail) return { ...created, emails: { scheduled: 0, sent: 0 } };");
     expect(page).toContain("sie gehen nur raus, wenn du beim Anlegen „Willkommensmail mit Zugangsdaten schicken“ anhakst (standardmäßig aus)");
   });
@@ -131,7 +131,7 @@ describe("Anmeldung und Kundenbereich", () => {
 });
 
 describe("Dashboard-Filter und Leads-Tabelle", () => {
-  it("Dashboard: Zeitraum und Sparte dezent – seit v396 in einer Zeile als Auswahlfelder", () => {
+  it("Dashboard: Zeitraum und Kategorie dezent – seit v396 in einer Zeile als Auswahlfelder", () => {
     const dashboard = read("../client/src/components/LiveDashboard.tsx") + read("../client/src/components/PeriodCategoryBar.tsx") + read("../client/src/lib/dashboardPeriod.ts") /* v429: die Leiste ist ein eigener Baustein (auch für die Gespräche) */;
     // seit v400 als schlanke Leiste mittig (Zeitraum und Sparten mit Überschrift im Feld) – weiterhin eine Zeile
     expect(dashboard).toContain('<section className="db-filterbar is-compact is-hero" aria-label={ariaLabel}>'); expect(dashboard).toContain('<span className="db-seg-badge" aria-hidden="true"><CalendarDays /></span><span className="db-seg-text" aria-hidden="true"><small>Zeitraum</small>');

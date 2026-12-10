@@ -18,7 +18,7 @@ export type CustomDays = { from: string; to: string };
 export type OpenDays = { since: string; before: string };
 type Categories = ComponentProps<typeof CategoryMultiSelect>["categories"];
 
-export function PeriodCategoryBar({ period, onPeriod, range, custom, onCustom, open, onOpen, categories, categoryIds, onCategories, changed, onReset, resetTitle = "Zeitraum und Sparten wie am Anfang", labels = DASHBOARD_BAR_LABELS, wrap = false, children, categoryCaption = "Sparten", categoryWords, hostClass, ariaLabel = "Filter" }: {
+export function PeriodCategoryBar({ period, onPeriod, range, custom, onCustom, open, onOpen, categories, categoryIds, onCategories, changed, onReset, resetTitle = "Zeitraum und Kategorien wie am Anfang", labels = DASHBOARD_BAR_LABELS, wrap = false, children, categoryCaption = "Kategorie", categoryWords, hostClass, ariaLabel = "Filter" }: {
   period: DashboardPeriod; onPeriod: (next: DashboardPeriod) => void; range: DashboardRange;
   custom: CustomDays; onCustom: (patch: Partial<CustomDays>) => void; open: OpenDays; onOpen: (patch: Partial<OpenDays>) => void;
   categories: Categories; categoryIds: number[]; onCategories: (next: number[]) => void;

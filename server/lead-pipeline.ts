@@ -648,7 +648,7 @@ export async function runAutomationsForLead(db: Db, input: { tenantId: number; a
         const categoryId = numericConfig("categoryId") || rule.targetCategoryId;
         const category = (await db.select({ id: leadCategories.id, name: leadCategories.name }).from(leadCategories).where(and(eq(leadCategories.tenantId, tenantId), eq(leadCategories.id, categoryId))).limit(1))[0];
         if (!category) { await log(rule.id, "übersprungen", "Zielkategorie wurde nicht gefunden."); continue; }
-        await db.update(leads).set({ categoryId }).where(eq(leads.id, source.id)); summary = `Lead-Sparte zu ${category.name} geändert`;
+        await db.update(leads).set({ categoryId }).where(eq(leads.id, source.id)); summary = `Lead-Kategorie zu ${category.name} geändert`;
       } else if (actionType === "lead_verantwortung_aendern") {
         const userId = numericConfig("userId");
         const member = userId ? (await db.select({ userId: memberships.userId, name: users.name }).from(memberships).leftJoin(users, eq(users.id, memberships.userId)).where(and(eq(memberships.tenantId, tenantId), eq(memberships.userId, userId), eq(memberships.status, "aktiv"))).limit(1))[0] : undefined;

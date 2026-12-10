@@ -42,7 +42,7 @@ describe("Version 405 – „Ausgelieferte Leads“ an Firmenkunden und an Platt
     // seit v464: alle Kunden mit ihrer Zahl („Name 5 Leads“ untereinander)
     // v481: hinter der Zahl je Kunde seine Sparten – mit dem Kürzel der Sparte (PV, WP), sonst ihrem Namen
     const categories = await call("leadops.listCategories") as Array<{ id: number; name: string; shortcode?: string | null }>;
-    const short = (id: number | null) => { const category = categories.find((item) => item.id === id); const code = category?.shortcode?.trim(); return code && code.length <= 4 ? code : category?.name ?? "ohne Sparte"; };
+    const short = (id: number | null) => { const category = categories.find((item) => item.id === id); const code = category?.shortcode?.trim(); return code && code.length <= 4 ? code : category?.name ?? "ohne Kategorie"; };
     const cats = (rows?: Array<{ categoryId: number | null; leads: number }>) => (rows ?? []).filter((row) => row.leads > 0).map((row) => `${row.leads.toLocaleString("de-DE")} ${short(row.categoryId)}`).join(" · ");
     const toWhom = (rows: Array<{ name: string; leads: number; byCategory?: Array<{ categoryId: number | null; leads: number }> }>, _many: string) => rows.map((row) => `${row.name}${row.leads.toLocaleString("de-DE")} ${row.leads === 1 ? "Lead" : "Leads"}${cats(row.byCategory)}`).join("");
     const firms = (split.byCompany as Array<{ name: string; leads: number; byCategory?: Array<{ categoryId: number | null; leads: number }> }>).filter((row) => row.leads > 0).sort((a, b) => b.leads - a.leads || a.name.localeCompare(b.name, "de"));

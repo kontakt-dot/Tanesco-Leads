@@ -54,7 +54,7 @@ export const orderGroupLine = (group: Pick<OrderGroup, "rows">): string => `Summ
 
 /** Daneben in Worten, was zusammengezählt ist: „2 Lieferanten · 2 Sparten“ (kurz – die Zeile steht unter dem Namen des Kunden). */
 export function orderGroupParts(group: Pick<OrderGroup, "suppliers" | "categories">): string {
-  return `${words(group.suppliers, "Lieferant", "Lieferanten")} · ${words(group.categories, "Sparte", "Sparten")}`;
+  return `${words(group.suppliers, "Lieferant", "Lieferanten")} · ${words(group.categories, "Kategorie", "Kategorien")}`;
 }
 
 /**

@@ -5,8 +5,8 @@ import { categoriesForSparte, sparteFromCategories } from "../shared/lead-sparte
 import { detectSparte, dropPayFit, fitsSparte, fixQuestionCount, foreignSparteIn, mentionsPayFit, mentionsQuestions, offerChain, qualifyBy, qualifyPhrase, questionCount, resolveSparte, sparteOf, withSparte, questionTopics, SPARTEN, topicsSentence, withQuestionTopics } from "../shared/lead-sparte";
 import { ensureFacts, finishDraft } from "./campaign-review";
 
-describe("Leadsparte: die KI schreibt passend zur Sparte – nie Wärmepumpen an Hausnotruf-Firmen", () => {
-  it("erkennt die Sparte aus Kampagnennamen und Listen (so wie sie heißen)", () => {
+describe("Lead-Kategorie: die KI schreibt passend zur Kategorie – nie Wärmepumpen an Hausnotruf-Firmen", () => {
+  it("erkennt die Kategorie aus Kampagnennamen und Listen (so wie sie heißen)", () => {
     expect(detectSparte("Hausnotruf• Indiviueller Ansatz KI • deutschlandweit")?.label).toBe("Hausnotruf");
     expect(detectSparte("Elektrorollstuhl • Individueller Ansatz KI • deutschlandweit")?.label).toBe("Elektrorollstuhl");
     expect(detectSparte("Alarmanlage • individueller Ansatz KI • deutschlandweit")?.label).toBe("Alarmanlage");
@@ -15,7 +15,7 @@ describe("Leadsparte: die KI schreibt passend zur Sparte – nie Wärmepumpen an
     expect(detectSparte("Dachdecker Bad Homburg")).toBeNull(); // „Bad“ als Ortsname ist keine Sparte
     expect(detectSparte("Elektro • Mit Freigabe")).toBeNull(); // „Elektro“ allein ist noch kein Rollstuhl
   });
-  it("Eintrag: bekannte Sparten auch in anderer Schreibweise, sonst genau der eingetragene Wortlaut", () => {
+  it("Eintrag: bekannte Kategorien auch in anderer Schreibweise, sonst genau der eingetragene Wortlaut", () => {
     expect(resolveSparte("Hausnotrufe")?.key).toBe("hausnotruf"); expect(resolveSparte("alarmanlagen")?.key).toBe("alarmanlage"); expect(resolveSparte("PV & WP")?.key).toBe("pv-wp");
     expect(resolveSparte("Treppenlifte und Sitzlifte für Senioren in Bayern")).toMatchObject({ key: "eigene", label: "Treppenlifte und Sitzlifte für Senioren in Bayern" });
     expect(resolveSparte("Pool-Bau")).toMatchObject({ key: "eigene", topic: "Pool-Bau", partner: "Anbieter" });
@@ -35,21 +35,21 @@ describe("Leadsparte: die KI schreibt passend zur Sparte – nie Wärmepumpen an
     expect(foreignSparteIn(hausnotruf, "Lead-Lieferanten in Deutschland für Photovoltaik und Wärmepumpen")).toBe("Photovoltaik/Wärmepumpe");
     expect(fitsSparte(resolveSparte("Batteriespeicher und Notstrom für bestehende PV-Anlagen")!, "Ihre PV-Kunden fragen nach Speichern.")).toBe(true); // eigene Sparte mit PV im Namen
   });
-  it("Platzhalter {{sparte}}: Sparte der Kampagne, ein Wert aus der Liste des Kontakts hat Vorrang; Startvorlage ohne feste Sparte", () => {
+  it("Platzhalter {{sparte}}: Kategorie der Kampagne, ein Wert aus der Liste des Kontakts hat Vorrang; Startvorlage ohne feste Kategorie", () => {
     const hausnotruf = resolveSparte("Hausnotruf")!;
     expect(withSparte(recipientValues({ firstName: "Eva" }), hausnotruf).sparte).toBe("Hausnotruf");
     expect(withSparte(recipientValues({ firstName: "Eva", fields: { sparte: "Pflegebox" } }), hausnotruf).sparte).toBe("Pflegebox");
     expect(recipientValues({ firstName: "Eva" }).sparte).toBe("Ihre Branche"); // ohne Kampagne: neutral, nie eine falsche Sparte
     const text = JSON.stringify(starterBlocks("kaltakquise")); expect(text).toContain("{{sparte}}"); expect(text).not.toMatch(/Photovoltaik|Wärmepumpe/);
   });
-  it("Ersatz-Vorlagen ohne KI: Drittanbieter-Vorlage und Pflichtsätze mit der Sparte", () => {
+  it("Ersatz-Vorlagen ohne KI: Drittanbieter-Vorlage und Pflichtsätze mit der Kategorie", () => {
     const hausnotruf = resolveSparte("Hausnotruf")!;
     const third = thirdPartyTemplate({ firma: "Notruf Nord GmbH", begruessung: "Sehr geehrte Damen und Herren" }, hausnotruf);
     expect(third.text).toContain("im Bereich Hausnotruf"); expect(third.text).not.toMatch(/Photovoltaik|Wärmepumpe/); expect(third.text).toContain("• Der Interessent weiß, dass sich ein Anbieter bei ihm meldet, um ihm ein Angebot zu unterbreiten – er wartet auf Ihren Anruf\n");
     expect(finishDraft("Sehr geehrte Damen und Herren,\n\nkurzer Text.", { greeting: "Sehr geehrte Damen und Herren", phone: "", followUp: false, partner: "Anbieter", sparte: hausnotruf })).toContain("Der Interessent weiß danach, dass sich ein Anbieter bei ihm meldet, um ihm ein Angebot zu unterbreiten – er wartet also auf Ihren Anruf.");
     expect(thirdPartyTemplate({ firma: "Solar GmbH" }).text).toContain("im Bereich Photovoltaik und Wärmepumpen"); // Standard bleibt wie bisher
   });
-  it("„Sie zahlen nur für Leads, die passen“ steht in keiner E-Mail mehr – in keiner Sparte, keinem Ansatz, keiner Vorlage (die Testphase ist kostenlos)", () => {
+  it("„Sie zahlen nur für Leads, die passen“ steht in keiner E-Mail mehr – in keiner Kategorie, keinem Ansatz, keiner Vorlage (die Testphase ist kostenlos)", () => {
     const pv = resolveSparte("PV & WP")!; const hausnotruf = resolveSparte("Hausnotruf")!;
     for (const text of ["Bezahlt werden nur passende Leads.", "Abgerechnet werden ausschließlich Leads, die passen.", "Sie zahlen nur für Anfragen, die wirklich passen.", "Sie zahlen dabei nur für Leads, die wirklich zu Ihnen passen."]) expect(mentionsPayFit(text)).toBe(true);
     expect(mentionsPayFit("Keine Vorkasse, keine lange Vertragsbindung.")).toBe(false); expect(mentionsPayFit("Zum Testen bekommen Sie 20 Test-Leads kostenlos.")).toBe(false);
@@ -76,9 +76,9 @@ describe("Leadsparte: die KI schreibt passend zur Sparte – nie Wärmepumpen an
   });
 });
 
-describe("Lead-Kategorien wählen: daraus kommt die Leadsparte, zu der die KI schreibt", () => {
+describe("Lead-Kategorien wählen: daraus kommt die Lead-Kategorie, zu der die KI schreibt", () => {
   const categories = ["Photovoltaik", "Wärmepumpe", "Treppenlifte", "Barrierefreie Bäder", "Alarmanlagen", "Hörgeräte", "Hausnotruf", "Hausnotruf Premium", "Photovoltaik Gewerbe"].map((name, index) => ({ id: index + 1, name }));
-  it("Photovoltaik + Wärmepumpe → PV & WP, eine Kategorie → ihre Sparte, unbekannte mit ihrem Namen, mehrere → „A & B“", () => {
+  it("Photovoltaik + Wärmepumpe → PV & WP, eine Kategorie → ihre Kategorie, unbekannte mit ihrem Namen, mehrere → „A & B“", () => {
     expect(sparteFromCategories(["Photovoltaik", "Wärmepumpe"])).toBe("Photovoltaik & Wärmepumpe");
     expect(sparteFromCategories(["Photovoltaik Gewerbe", "Photovoltaik"])).toBe("Photovoltaik");
     expect(sparteFromCategories(["Treppenlifte"])).toBe("Treppenlift"); expect(sparteFromCategories(["Alarmanlagen"])).toBe("Alarmanlage");
@@ -87,7 +87,7 @@ describe("Lead-Kategorien wählen: daraus kommt die Leadsparte, zu der die KI sc
     expect(sparteFromCategories(["Treppenlifte", "Barrierefreie Bäder"])).toBe("Treppenlift & Barrierefreies Bad"); expect(resolveSparte("Treppenlift & Barrierefreies Bad")?.key).toBe("eigene"); // mehrere Sparten: keine feste Zahl von Fragen
     expect(sparteFromCategories([])).toBeNull(); expect(sparteFromCategories([" ", null])).toBeNull();
   });
-  it("Vorauswahl für Kampagnen ohne gewählte Kategorien: passende Kategorien zur Sparte – genaue Namen zuerst", () => {
+  it("Vorauswahl für Kampagnen ohne gewählte Kategorien: passende Kategorien zur Kategorie – genaue Namen zuerst", () => {
     const names = (label: string) => categoriesForSparte(categories, resolveSparte(label)!).map((row) => row.name);
     expect(names("Photovoltaik & Wärmepumpe")).toEqual(["Photovoltaik", "Wärmepumpe"]); expect(names("Hausnotruf")).toEqual(["Hausnotruf"]); expect(names("Treppenlift")).toEqual(["Treppenlifte"]);
     expect(names("Hörgeräte")).toEqual(["Hörgeräte"]); expect(names("Treppenlift & Barrierefreies Bad")).toEqual(["Treppenlifte", "Barrierefreie Bäder"]);
@@ -95,7 +95,7 @@ describe("Lead-Kategorien wählen: daraus kommt die Leadsparte, zu der die KI sc
   });
 });
 
-describe("Zahl der Fragen je Sparte: Hausnotruf 6, Elektrorollstuhl 6, Alarmanlage 8, PV & WP 10", () => {
+describe("Zahl der Fragen je Kategorie: Hausnotruf 6, Elektrorollstuhl 6, Alarmanlage 8, PV & WP 10", () => {
   const hausnotruf = resolveSparte("Hausnotruf")!; const alarm = resolveSparte("Alarmanlage")!; const rollstuhl = resolveSparte("Elektrorollstuhl")!; const pv = resolveSparte("PV & WP")!; const pflegebox = resolveSparte("Pflegebox")!;
   it("die Zahlen und die Formulierung: Zahl der Fragen, Beispiele ohne Klammern („beispielsweise … usw.“), Logik-Kette", () => {
     expect([hausnotruf, rollstuhl, alarm, pv, resolveSparte("Photovoltaik")!, resolveSparte("Wärmepumpe")!].map((sparte) => questionCount(sparte))).toEqual([6, 6, 8, 10, 10, 10]);
@@ -117,7 +117,7 @@ describe("Zahl der Fragen je Sparte: Hausnotruf 6, Elektrorollstuhl 6, Alarmanla
     expect(offerChain(alarm)).toBe("Der Interessent weiß danach, dass sich ein Fachbetrieb bei ihm meldet, um ihm ein Angebot zu unterbreiten – er wartet also auf Ihren Anruf.");
     expect(offerChain(hausnotruf)).toContain("dass sich ein Anbieter bei ihm meldet"); expect(offerChain(rollstuhl)).toContain("dass sich ein Fachhändler bei ihm meldet");
   });
-  it("Texte werden auf die Zahl der Sparte gebracht – nur in Sätzen über die Qualifizierung", () => {
+  it("Texte werden auf die Zahl der Kategorie gebracht – nur in Sätzen über die Qualifizierung", () => {
     const old = "Unsere Anfragen werden in der Regel anhand von zehn Fragen telefonisch vorqualifiziert, sodass der Interessent weiß, wer sich meldet.";
     expect(fixQuestionCount(old, hausnotruf)).toBe("Unsere Anfragen werden in der Regel anhand von sechs Fragen telefonisch vorqualifiziert, sodass der Interessent weiß, wer sich meldet.");
     expect(fixQuestionCount("Jeder Lead wird über 10 Qualifizierungsfragen geprüft.", alarm)).toBe("Jeder Lead wird über acht Qualifizierungsfragen geprüft.");
@@ -220,7 +220,7 @@ describe("Pipeline „E-Mail-Kampagne“: jede Karte Photovoltaik ODER Wärmepum
     expect(energyKeyOfCompany({ company: "Sonnenkraft Solartechnik GmbH", fields: ["Photovoltaik & Wärmepumpe"] })).toBe("photovoltaik"); // Liste für beides ändert nichts am Namen
     expect(energyKeyOfCompany({ company: "Firma", website: "https://firma.de/wp-content/x" })).toBeNull(); // „wp-content“ der Webseite ist keine Wärmepumpe
   });
-  it("Leadsparte der Kampagne: gewählte Kategorien vor der Sparte – Photovoltaik + Wärmepumpe (oder die gemeinsame, oder keine Sparte) = beides", async () => {
+  it("Lead-Kategorie der Kampagne: gewählte Kategorien vor der Kategorie – Photovoltaik + Wärmepumpe (oder die gemeinsame, oder keine Kategorie) = beides", async () => {
     const { campaignEnergyKey } = await import("../shared/lead-sparte");
     const categories = [{ id: 1, name: "Photovoltaik" }, { id: 2, name: "Wärmepumpe" }, { id: 3, name: "Photovoltaik & Wärmepumpe" }, { id: 4, name: "Alarmanlagen" }, { id: 5, name: "Photovoltaik Gewerbe" }];
     expect(campaignEnergyKey(categories, { leadCategoryIds: [2] })).toBe("waermepumpe");

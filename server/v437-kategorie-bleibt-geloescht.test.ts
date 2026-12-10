@@ -10,7 +10,7 @@ import { isRemovedCategoryName } from "../shared/lead-sparte";
 const read = (path: string) => readFileSync(path, "utf8");
 
 describe("Version 437 – gelöscht bleibt gelöscht", () => {
-  it("gleicher Name oder dieselbe Sparte gilt als gelöscht – eine einzelne Sparte ist eine andere", () => {
+  it("gleicher Name oder dieselbe Kategorie gilt als gelöscht – eine einzelne Kategorie ist eine andere", () => {
     const removed = ["Photovoltaik & Wärmepumpe"];
     expect(isRemovedCategoryName(removed, "Photovoltaik & Wärmepumpe")).toBe(true);
     expect(isRemovedCategoryName(removed, "  photovoltaik & wärmepumpe ")).toBe(true);

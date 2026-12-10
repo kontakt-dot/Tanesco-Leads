@@ -10,8 +10,8 @@ describe("Anleitung für den Dialer-Entwickler (Webhook „Gespräch beendet“)
     for (const field of ["call_id", "phone", "recording_url", "consent", "agent", "campaign", "started_at", "duration", "lead_id", "transcript"]) expect(text).toContain(`\`${field}\``);
     expect(text).toContain("| `call_id` | ja |"); expect(text).toContain("| `recording_url` | ja |");
     // Der Agent ist Pflicht (wir werten aus, wer die Leads bringt), die Leadsparte empfohlen – beides mit eigener Erklärung und im Beispiel
-    expect(text).toContain("| `agent` | ja | Voller Name des Agenten"); expect(text).toContain("| `category` | empfohlen |"); expect(text).toContain("## Agent und Leadsparte – bitte bei jedem Gespräch mitsenden");
-    expect(text).toContain("`PV` für Photovoltaik, `WP` für Wärmepumpe, `PV+WP` für beides"); expect(text).toContain("\"agent\": \"Deniz Kaya\""); expect(text).toContain("\"category\": \"PV\""); expect(text).toContain("unter `category`, ob wir die Leadsparte erkannt haben");
+    expect(text).toContain("| `agent` | ja | Voller Name des Agenten"); expect(text).toContain("| `category` | empfohlen |"); expect(text).toContain("## Agent und Lead-Kategorie – bitte bei jedem Gespräch mitsenden");
+    expect(text).toContain("`PV` für Photovoltaik, `WP` für Wärmepumpe, `PV+WP` für beides"); expect(text).toContain("\"agent\": \"Deniz Kaya\""); expect(text).toContain("\"category\": \"PV\""); expect(text).toContain("unter `category`, ob wir die Lead-Kategorie erkannt haben");
     expect(text.indexOf("| `agent` |")).toBeLessThan(text.indexOf("| `consent` |")); // die Pflichtfelder stehen oben
     expect(text).toContain("\"test\": true"); expect(text).toContain("required_missing"); expect(text).toContain("duplicate"); expect(text).toContain("bis zu 8-mal");
     expect(text).toContain("Einwilligung erforderlich: ja"); expect(text).toContain("ohne Login abrufbar");

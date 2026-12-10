@@ -31,13 +31,13 @@ describe("Version 376", () => {
   beforeEach(() => { cleanup(); resetStore(); });
   afterEach(() => { document.querySelectorAll(".app-confirm-backdrop").forEach((node) => node.remove()); cleanup(); resetStore(); });
 
-  it("Kette einer Bestellung: Station 1 ist die Auslieferung – mit Lieferant, Sparte, Preis, Menge, Start, Gebiet und Liefertagen; sie lässt sich hier nicht löschen oder verschieben", async () => {
+  it("Kette einer Bestellung: Station 1 ist die Auslieferung – mit Lieferant, Kategorie, Preis, Menge, Start, Gebiet und Liefertagen; sie lässt sich hier nicht löschen oder verschieben", async () => {
     const root = await open("page=Lieferkette&chain=1"); await until(() => cards(root).length > 0);
     const stops = cards(root); expect(stops).toHaveLength(3);
     const first = stops[0]; expect(first.classList.contains("is-order")).toBe(true);
     expect(first.querySelector(".lk-stop-name small")!.textContent).toMatch(/^Aus der Auslieferung ORD-/);
     const facts = Object.fromEntries(Array.from(first.querySelectorAll(".lk-facts > div")).map((node) => [node.querySelector("dt")!.textContent, node.querySelector("dd")!.textContent]));
-    expect(facts).toMatchObject({ Leadsparte: "Photovoltaik", Preis: "44,00 € je Lead", Menge: "87 von 120 geliefert", Ende: "fortlaufend", Gebiet: "Landesweit", Liefertage: "Mo–Fr" });
+    expect(facts).toMatchObject({ "Lead-Kategorie": "Photovoltaik" /* v483 */, Preis: "44,00 € je Lead", Menge: "87 von 120 geliefert", Ende: "fortlaufend", Gebiet: "Landesweit", Liefertage: "Mo–Fr" });
     expect(facts.Lieferant).toBeTruthy(); expect(facts.Start).toMatch(/^\d{2}\.\d{2}\.\d{4}$/);
     expect(first.querySelector(".lk-order-hint")!.textContent).toContain("Vor dem Start, nach dem Ende und wenn die Menge erreicht ist");
     // Station 1: Preis fest, kein Löschen, kein Verschieben, kein Schalter – die nächste Station kann nicht vor sie
@@ -86,12 +86,12 @@ describe("Version 376", () => {
     expect(button(second(), "Standard-Gründe ergänzen")).toBeUndefined(); expect(stored(secondId)).toMatchObject({ allowed: false });
   }, 60000);
 
-  it("Nächste Station: einmal eintragen – sie steht auch in der Kette der anderen Sparte derselben Bestellung", async () => {
+  it("Nächste Station: einmal eintragen – sie steht auch in der Kette der anderen Kategorie derselben Bestellung", async () => {
     const { chain, sibling } = aroundhome(); expect(stopsOf(chain.id)).toHaveLength(1); expect(stopsOf(sibling.id)).toHaveLength(1);
     expect(stopsOf(chain.id)[0]).toMatchObject({ orderStop: true, buyerName: "Aroundhome GmbH" }); expect(stopsOf(sibling.id)[0]).toMatchObject({ orderStop: true, buyerName: "Aroundhome GmbH" });
     const root = await open(`page=Lieferkette&chain=${chain.id}`); await until(() => cards(root).length > 0);
     // seit v379: Beide Sparten haben dieselbe Kette – beide sind angehakt, und was hier festgelegt wird, gilt für beide
-    const sparten = () => Array.from(root.querySelectorAll<HTMLButtonElement>(".lk-sparten-chips .lk-sparte")); expect(sparten().map((node) => node.textContent)).toEqual(["Alle 2 Sparten", "Photovoltaik", "Wärmepumpe"]); expect(sparten().map((node) => node.getAttribute("aria-pressed"))).toEqual(["true", "true", "true"]);
+    const sparten = () => Array.from(root.querySelectorAll<HTMLButtonElement>(".lk-sparten-chips .lk-sparte")); expect(sparten().map((node) => node.textContent)).toEqual(["Alle 2 Kategorien", "Photovoltaik", "Wärmepumpe"]); expect(sparten().map((node) => node.getAttribute("aria-pressed"))).toEqual(["true", "true", "true"]);
     await click(root.querySelector(".lk-add-btn"));
     const form = root.querySelector<HTMLFormElement>(".lk-add-form")!; const select = form.querySelector("select")!; const buyerUserId = Number(select.value); expect(buyerUserId).toBeGreaterThan(0);
     expect(form.querySelector(".lk-add-all")!.textContent).toBe("Die Station kommt in die Ketten von Photovoltaik und Wärmepumpe – wie oben angehakt.");

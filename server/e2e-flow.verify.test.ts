@@ -1173,7 +1173,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     await owner.leadops.setD2dRepActive({ id: withLogin.id, active: false }); expect((await owner.leadops.listD2dReps()).find((row) => row.id === withLogin.id)?.active).toBe(false);
     const agency2 = await owner.leadops.createD2dAgency({ name: "Leiter Test Agentur", leaderFirstName: "Lars", leaderLastName: "Leiter", leaderEmail: "lars@agentur-test.example", password: "Agentur!2026" });
     expect(agency2.code).toMatch(/^[A-Z0-9]{2,8}$/); expect(agency2.leaderUserId).toBeTruthy();
-    await expect(owner.leadops.saveD2dSettings({ categoryId: null, buyerUserId: 1 })).rejects.toThrow("Für einen Käufer bitte auch eine Sparte wählen.");
+    await expect(owner.leadops.saveD2dSettings({ categoryId: null, buyerUserId: 1 })).rejects.toThrow("Für einen Käufer bitte auch eine Kategorie wählen.");
     await expect(owner.leadops.saveD2dEmbed({ raw: "https://boese.example/script.js" })).rejects.toThrow("aroundhome.de");
     expect((await owner.leadops.saveD2dEmbed({ raw: '<script src="https://aaa.aroundhome.de/trck/ehtml/abc.js"></script>' })).embedScriptUrl).toBe("https://aaa.aroundhome.de/trck/ehtml/abc.js");
     expect((await owner.leadops.d2dContext()).role).toBe("admin");
@@ -2330,7 +2330,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect((await owner.leadops.listTerritories()).find((row) => row.id === aurora.id)).toMatchObject({ postcodes: ["60311"], color: auroraRow.color });
     expect((await owner.leadops.territoryOverlaps()).groups.find((group) => group.categoryId === pv.id)?.overlapPlz).toBe(1);
     await expect(owner.leadops.saveTerritory({ customerName: "Leer", postcodes: ["abc"] })).rejects.toThrow(/Keine gültige PLZ/);
-    await expect(owner.leadops.saveTerritory({ customerName: "Falsche Sparte", categoryId: 999999, postcodes: ["60311"] })).rejects.toThrow(/Kategorie/);
+    await expect(owner.leadops.saveTerritory({ customerName: "Falsche Kategorie", categoryId: 999999, postcodes: ["60311"] })).rejects.toThrow(/Kategorie/);
     // Kunde ausschalten (Migration 0078): bleibt gespeichert, zählt aber nicht mehr bei Überschneidungen und Kennzahlen
     expect((await owner.leadops.setTerritoryActive({ id: helios.id, active: false })).active).toBe(false);
     expect((await owner.leadops.listTerritories()).find((row) => row.id === helios.id)?.active).toBe(false);
@@ -3374,13 +3374,13 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect(await row(ids.anja)).toEqual({ inPipeline: false, adPlatform: "kaltakquise", stage: "neu" }); expect(await row(ids.bert)).toMatchObject({ stage: "neu" });
   }, 40000);
 
-  it("63h. Leadsparte: Hausnotruf-Kampagne bekommt Hausnotruf-Texte (Entwurf, Vorlage, {{sparte}}), Sparte aus dem Namen erkannt, alte Vorlagen umgestellt", async () => {
+  it("63h. Lead-Kategorie: Hausnotruf-Kampagne bekommt Hausnotruf-Texte (Entwurf, Vorlage, {{sparte}}), Kategorie aus dem Namen erkannt, alte Vorlagen umgestellt", async () => {
     const { starterBlocks } = await import("../shared/email-design"); const { OLD_ENERGY_PHRASE } = await import("../shared/lead-sparte");
-    await owner.leadops.importColdList({ listName: "Sparte-Test", toPipeline: false, rows: [{ firstName: "Nina", lastName: "Notruf", company: "Notruf Nord GmbH", email: "nina@sparte-e2e.example" }] });
+    await owner.leadops.importColdList({ listName: "Kategorie-Test", toPipeline: false, rows: [{ firstName: "Nina", lastName: "Notruf", company: "Notruf Nord GmbH", email: "nina@sparte-e2e.example" }] });
     const tree = { start: "m1", nodes: [{ id: "m1", type: "send" as const, label: "Erste", subject: "Hallo {{firma}}", blocks: starterBlocks("kaltakquise"), next: null }] };
     const starter = await owner.leadops.emailCampaignStarter();
-    const base = { fromName: "Tanesco", fromEmail: "vertrieb@tanesco-test.example", audience: { source: "liste" as const, listName: "Sparte-Test" }, tree, design: starter.design as unknown as Record<string, unknown>, sendWindow: { enabled: false, weekdays: [1, 2, 3, 4, 5], from: "07:30", to: "17:00", timezone: "Europe/Berlin" } };
-    const saved = await owner.leadops.saveEmailCampaign({ ...base, name: "Sparte-Test", kiModus: "freigabe", kiAnsatz: "drittanbieter", leadSparte: "Hausnotruf" } as never);
+    const base = { fromName: "Tanesco", fromEmail: "vertrieb@tanesco-test.example", audience: { source: "liste" as const, listName: "Kategorie-Test" }, tree, design: starter.design as unknown as Record<string, unknown>, sendWindow: { enabled: false, weekdays: [1, 2, 3, 4, 5], from: "07:30", to: "17:00", timezone: "Europe/Berlin" } };
+    const saved = await owner.leadops.saveEmailCampaign({ ...base, name: "Kategorie-Test", kiModus: "freigabe", kiAnsatz: "drittanbieter", leadSparte: "Hausnotruf" } as never);
     const listed = (await owner.leadops.listEmailCampaigns()).find((row) => row.id === saved.id)!;
     expect(listed.sparte).toMatchObject({ label: "Hausnotruf", source: "eingetragen" }); expect(listed.leadSparte).toBe("Hausnotruf");
     await owner.leadops.startEmailCampaign({ id: saved.id }); await owner.leadops.runEmailCampaigns();
@@ -3390,8 +3390,8 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect(frei.text).toContain("Lead-Lieferanten in Deutschland für Hausnotruf"); expect(frei.text).not.toMatch(/Photovoltaik|Wärmepumpe/); // Vorlage mit {{sparte}}
     // „Sie zahlen nur für Leads, die passen“ steht in keiner E-Mail mehr – nicht bei Hausnotruf, nicht bei PV & WP, in keinem Ansatz (die Testphase ist kostenlos)
     expect(nina.draftText).not.toMatch(/zahlen nur|nur für Leads, die/); expect(frei.text).not.toMatch(/zahlen nur|nur für Leads, die/);
-    await owner.leadops.importColdList({ listName: "Sparte-PV", toPipeline: false, rows: [{ firstName: "Paul", lastName: "Paneel", company: "Paneel Solar GmbH", email: "paul@sparte-pv-e2e.example" }] });
-    const pvCampaign = await owner.leadops.saveEmailCampaign({ ...base, name: "PV & WP • Erstkontakt", audience: { source: "liste", listName: "Sparte-PV" }, kiModus: "freigabe", kiAnsatz: "frei" } as never);
+    await owner.leadops.importColdList({ listName: "Kategorie-PV", toPipeline: false, rows: [{ firstName: "Paul", lastName: "Paneel", company: "Paneel Solar GmbH", email: "paul@sparte-pv-e2e.example" }] });
+    const pvCampaign = await owner.leadops.saveEmailCampaign({ ...base, name: "PV & WP • Erstkontakt", audience: { source: "liste", listName: "Kategorie-PV" }, kiModus: "freigabe", kiAnsatz: "frei" } as never);
     await owner.leadops.startEmailCampaign({ id: pvCampaign.id }); await owner.leadops.runEmailCampaigns();
     const paul = (await db.select().from(emailCampaignRecipients).where(eq(emailCampaignRecipients.campaignId, pvCampaign.id)))[0];
     expect(paul.draftApproach).toBe("frei"); expect(paul.draftText).not.toMatch(/zahlen nur|zahlen dabei nur|nur für Leads, die/); expect(paul.draftText).toContain("20 Test-Leads kostenlos");
@@ -3432,7 +3432,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect(await useSpartePlaceholder(db)).toBe(0); // nichts mehr zu tun
     // Kopie behält die Sparte; Sparte wieder leeren geht
     const copy = await owner.leadops.duplicateEmailCampaign({ id: saved.id }); expect((await owner.leadops.getEmailCampaign({ id: copy.id })).leadSparte).toBe("Hausnotruf");
-    await owner.leadops.saveEmailCampaign({ ...base, id: copy.id, name: "Sparte-Test (Kopie)", leadSparte: "" } as never); expect((await owner.leadops.getEmailCampaign({ id: copy.id })).leadSparte).toBeNull();
+    await owner.leadops.saveEmailCampaign({ ...base, id: copy.id, name: "Kategorie-Test (Kopie)", leadSparte: "" } as never); expect((await owner.leadops.getEmailCampaign({ id: copy.id })).leadSparte).toBeNull();
     // Logo standardmäßig aus (weniger Spam): neue Kampagnen ohne Logo; bestehende mit dem Tanesco-Logo werden einmal umgestellt (Migration 0090), Reihenfolge bleibt
     expect((starter.design as { logoUrl?: string | null }).logoUrl ?? null).toBeNull();
     await db.update(emailCampaigns).set({ design: { ...(starter.design as object), logoUrl: "/brand/tanesco-logo-mail.png" } }).where(eq(emailCampaigns.id, copy.id));
@@ -3568,7 +3568,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     } finally { process.env.NODE_ENV = env; }
     expect(await owner.leadops.campaignDailyStatus()).toMatchObject({ mail: { ready: false, simulated: true } }); // beim Testen wird simuliert
   }, 40000);
-  it("63i. Zahl der Fragen je Sparte (Hausnotruf 6, Alarmanlage 8, PV & WP 10): Vorlage beim Speichern angepasst, Entwürfe mit der richtigen Zahl, Bestand einmal umgestellt", async () => {
+  it("63i. Zahl der Fragen je Kategorie (Hausnotruf 6, Alarmanlage 8, PV & WP 10): Vorlage beim Speichern angepasst, Entwürfe mit der richtigen Zahl, Bestand einmal umgestellt", async () => {
     const { starterBlocks } = await import("../shared/email-design");
     await owner.leadops.importColdList({ listName: "Fragen-Test", toPipeline: false, rows: [{ firstName: "Anna", lastName: "Alarm", company: "Alarm Süd GmbH", email: "anna@fragen-e2e.example" }] });
     const starter = await owner.leadops.emailCampaignStarter();
@@ -3605,7 +3605,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect(JSON.stringify((await owner.leadops.getEmailCampaign({ id: pv.id })).tree)).toContain("zehn Fragen"); // PV bleibt
     expect(await fixQuestionCounts(db)).toEqual({ campaigns: 0, drafts: 0 }); // mehrfach ohne Nebenwirkung
   }, 40000);
-  it("63l. Kampagnen-Ordner: anlegen, umbenennen, doppelte Namen, verschieben ohne „zuletzt bearbeitet“, neue Kampagne/Kopie im Ordner, nach Leadsparte einsortieren, löschen gibt frei, fremde Ordner tabu", async () => {
+  it("63l. Kampagnen-Ordner: anlegen, umbenennen, doppelte Namen, verschieben ohne „zuletzt bearbeitet“, neue Kampagne/Kopie im Ordner, nach Lead-Kategorie einsortieren, löschen gibt frei, fremde Ordner tabu", async () => {
     const outreach = await import("./sales-outreach"); const { starterBlocks } = await import("../shared/email-design");
     const starter = await owner.leadops.emailCampaignStarter();
     const tree = { start: "m1", nodes: [{ id: "m1", type: "send" as const, label: "Erste", subject: "Hallo {{firma}}", blocks: starterBlocks("kaltakquise"), next: null }] };
@@ -3646,7 +3646,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect((await find(inside.id)).folderId).toBeNull(); expect((await find(copy.id)).folderId).toBeNull();
     expect((await owner.leadops.listEmailCampaignFolders()).some((folder) => folder.id === notruf.id)).toBe(false);
   }, 40000);
-  it("63m. Lead-Kategorien in der Kampagne: Sparte aus den gewählten Kategorien, Kopie behält sie, fremde fallen weg, Hinweise für die KI bei neuen Sparten", async () => {
+  it("63m. Lead-Kategorien in der Kampagne: Kategorie aus den gewählten Kategorien, Kopie behält sie, fremde fallen weg, Hinweise für die KI bei neuen Kategorien", async () => {
     const { starterBlocks } = await import("../shared/email-design"); const { withCategoryHints } = await import("./campaign-review"); const { resolveSparte } = await import("../shared/lead-sparte");
     const starter = await owner.leadops.emailCampaignStarter();
     const base = { fromName: "Tanesco", fromEmail: "vertrieb@tanesco-test.example", audience: { source: "auswahl" as const }, tree: { start: "k1", nodes: [{ id: "k1", type: "send" as const, label: "Erste", subject: "Hallo {{firma}}", blocks: starterBlocks("kaltakquise"), next: null }] }, design: starter.design as unknown as Record<string, unknown> };
@@ -3677,7 +3677,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect(safe.leadCategoryIds).toEqual([]); expect(safe.sparte.label).toBe("Hausnotruf");
   }, 40000);
 
-  it("63n. Versprechen halten: neue Kontakte Wärmepumpe 20 Test-Leads, andere Sparten 10; Follow-ups immer dieselbe Zahl wie davor (20 bleibt 20, 10 bleibt 10); eigener Text behält seine Zahl; Vorlagen-Versand speichert den Text, Freigabe zeigt Erst-E-Mail/Follow-up, Posteingang zeigt unsere Mails davor, Interessent bekommt Kategorie und Stufe der Kampagne, Versendet nach Sparte", async () => {
+  it("63n. Versprechen halten: neue Kontakte Wärmepumpe 20 Test-Leads, andere Kategorien 10; Follow-ups immer dieselbe Zahl wie davor (20 bleibt 20, 10 bleibt 10); eigener Text behält seine Zahl; Vorlagen-Versand speichert den Text, Freigabe zeigt Erst-E-Mail/Follow-up, Posteingang zeigt unsere Mails davor, Interessent bekommt Kategorie und Stufe der Kampagne, Versendet nach Kategorie", async () => {
     const { starterBlocks } = await import("../shared/email-design"); const { TEST_OFFER_CHANGED_AT } = await import("../shared/email-campaigns");
     await owner.leadops.importColdList({ listName: "Versprechen-Test", toPipeline: false, rows: [{ firstName: "Vera", lastName: "Versprechen", company: "Versprechen Wärme GmbH", city: "Ulm", email: "vera@versprechen-e2e.example" }, { firstName: "Nils", lastName: "Neu", company: "Neu Solar", city: "Ulm", email: "nils@versprechen-e2e.example" }, { firstName: "Olga", lastName: "Alt", company: "Alt Heizung", city: "Ulm", email: "olga@versprechen-e2e.example" }] });
     const tree = { start: "m1", nodes: [{ id: "m1", type: "send" as const, label: "Erste", subject: "Erste an {{firma}}", blocks: starterBlocks("kaltakquise"), next: "w1" }, { id: "w1", type: "wait" as const, hours: 1, next: "m2" }, { id: "m2", type: "send" as const, label: "Kurze Nachfrage", subject: "Nachfrage {{firma}}", blocks: starterBlocks("nachfassen"), next: null }] };
@@ -3941,7 +3941,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     await db.update(emailCampaignRecipients).set({ status: "fertig" }).where(eq(emailCampaignRecipients.campaignId, campaign.id));
   }, 60000);
 
-  it("63zb. Pipeline „E-Mail-Kampagne“: Photovoltaik und Wärmepumpe getrennt wie die Leadsparte der Kampagne (auch Einmal-Korrektur); Filter „E-Mail-Kampagne“ nach den Kampagnen, nicht nach Listen", async () => {
+  it("63zb. Pipeline „E-Mail-Kampagne“: Photovoltaik und Wärmepumpe getrennt wie die Lead-Kategorie der Kampagne (auch Einmal-Korrektur); Filter „E-Mail-Kampagne“ nach den Kampagnen, nicht nach Listen", async () => {
     const { starterBlocks } = await import("../shared/email-design"); const { splitEnergyCategoriesInEmailPipeline, ENERGY_SPLIT_NOTE } = await import("./inbox"); const { mergeEnergyCategories } = await import("./vertrieb-category");
     const categories = await owner.leadops.listCategories(); const combined = categories.find((row) => row.name === "Photovoltaik & Wärmepumpe")!; expect(combined).toBeTruthy();
     const starter = await owner.leadops.emailCampaignStarter(); const window = { enabled: false, weekdays: [1, 2, 3, 4, 5], from: "07:30", to: "17:00", timezone: "Europe/Berlin" };
@@ -4004,7 +4004,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     await db.update(emailCampaignRecipients).set({ status: "fertig" }).where(eq(emailCampaignRecipients.campaignId, campaign.id));
   }, 60000);
 
-  it("63zd. Statistik der Pipeline „E-Mail-Kampagne“: Je Kampagne = echte Kampagnen (gleiche Namen mit Sparte), Geantwortet = echte Antworten, Termine = Karten mit Termin, Funnel nach Verlauf, Spalten-Zahlen vollständig", async () => {
+  it("63zd. Statistik der Pipeline „E-Mail-Kampagne“: Je Kampagne = echte Kampagnen (gleiche Namen mit Kategorie), Geantwortet = echte Antworten, Termine = Karten mit Termin, Funnel nach Verlauf, Spalten-Zahlen vollständig", async () => {
     const { starterBlocks } = await import("../shared/email-design"); const { moveStage } = await import("./meta-ads");
     const starter = await owner.leadops.emailCampaignStarter(); const window = { enabled: false, weekdays: [1, 2, 3, 4, 5], from: "07:30", to: "17:00", timezone: "Europe/Berlin" };
     await owner.leadops.importColdList({ listName: "Statistik-PV", toPipeline: false, rows: [["Anna", "anna@statistik-e2e.example"], ["Bert", "bert@statistik-e2e.example"], ["Cleo", "cleo@statistik-e2e.example"]].map(([firstName, email]) => ({ firstName, lastName: "Statistik", company: `${firstName} Solar GmbH`, email })) });
@@ -4878,7 +4878,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await db.delete(callsTable).where(and(eq(callsTable.tenantId, tenantId), eq(callsTable.campaign, "Punkte-Kampagne")));
     }
   }, 90000);
-  it("63zw. Gespräche: Zeiten im Gespräch je Prüffrage und Kriterium, Aufnahme zum Spulen über die eigene Adresse, Zeiten nachholen – Agent und Leadsparte laut Dialer gelten", async () => {
+  it("63zw. Gespräche: Zeiten im Gespräch je Prüffrage und Kriterium, Aufnahme zum Spulen über die eigene Adresse, Zeiten nachholen – Agent und Lead-Kategorie laut Dialer gelten", async () => {
     const { locateMarks, prunePlaybackCache, playbackDir, PLAYBACK_KEEP_MS, purgeExpiredCalls, reassignAgentsFromTranscripts, mergeSimilarAgentNames, reevaluateCalls } = await import("./call-qa");
     const { callRecords: callsTable, callQaConfigs: configTable, leadCategories: categoryTable, rawContacts: rawTable, users: usersTable } = await import("../drizzle/schema");
     const { sdk } = await import("./_core/auth"); const { matchDialerCategory } = await import("../shared/dialer-contact"); const fsp = await import("node:fs/promises"); const nodePath = await import("node:path");
@@ -5215,7 +5215,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect((await owner.leadops.pipelineOverview({ source: "kaltakquise" })).campaigns.some((campaign) => campaign.campaignId === lead.adCampaignId)).toBe(true);
   }, 20000);
 
-  it("63r. Fehlende Lead-Kategorie zur Leadsparte wird angelegt (z. B. „Pool-Bau Nord“) und den Kontakten der Kampagne gegeben; Kategorie auf der Karte wechseln", async () => {
+  it("63r. Fehlende Lead-Kategorie zur Lead-Kategorie wird angelegt (z. B. „Pool-Bau Nord“) und den Kontakten der Kampagne gegeben; Kategorie auf der Karte wechseln", async () => {
     const { starterBlocks } = await import("../shared/email-design"); const starter = await owner.leadops.emailCampaignStarter();
     expect((await owner.leadops.listCategories()).some((row) => /pool-bau nord/i.test(row.name))).toBe(false);
     await owner.leadops.importColdList({ listName: "Notruf-Kategorie", toPipeline: false, rows: [{ firstName: "Nora", lastName: "Notruf", company: "Notruf Nord GmbH", email: "nora@notruf-kat-e2e.example" }] });
@@ -6155,7 +6155,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     }
   }, 120000);
 
-  it("v351. Felder vom Dialer unter eigenen Namen (pv_dachart, wp_gebaeudetyp …) landen in den Feldern der Kategorie; Leadsparte aus den Feldnamen; Aufnahme-Link unter den Feldern wird genommen, aber nie als Feld gespeichert", async () => {
+  it("v351. Felder vom Dialer unter eigenen Namen (pv_dachart, wp_gebaeudetyp …) landen in den Feldern der Kategorie; Lead-Kategorie aus den Feldnamen; Aufnahme-Link unter den Feldern wird genommen, aber nie als Feld gespeichert", async () => {
     const schema = await import("../drizzle/schema"); const { leadStatusEvents: eventsTable, leads: leadsTable, callRecords: callsTable } = schema;
     const settings = await owner.leadops.getCallQaSettings(); const dialerUrl = settings.webhookUrl.replace(/^https?:\/\/[^/]+/, apiBase).replace("/api/partner/dialer/", "/api/partner/ondialer/");
     const post = async (body: Record<string, unknown>) => { const response = await fetch(dialerUrl, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }); return { status: response.status, json: await response.json() as Record<string, any> }; };
@@ -6252,7 +6252,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await expect(invitee.leadops.callRecheckStatus()).rejects.toThrow();
     } finally { if (savedKey) process.env.ANTHROPIC_API_KEY = savedKey; await owner.leadops.setCallAiCap({ euros: 0 }).catch(() => undefined); }
   }, 120000);
-  it("v355. Wattfox: Vorlage baut den Lead selbst (Produkt, Zusatzinteresse, Herkunft), Testleads (einer je Sparte, auf Wunsch 9) an die Testumgebung, Wattfox-Nummer am Lead, fehlende Pflichtangaben halten den Lead zurück", async () => {
+  it("v355. Wattfox: Vorlage baut den Lead selbst (Produkt, Zusatzinteresse, Herkunft), Testleads (einer je Kategorie, auf Wunsch 9) an die Testumgebung, Wattfox-Nummer am Lead, fehlende Pflichtangaben halten den Lead zurück", async () => {
     const { WATTFOX, WATTFOX_TEMPLATE } = await import("../shared/wattfox");
     const { handOverToBuyerEndpoints } = await import("./outbound-endpoints");
     const { membership } = (await db.select({ membership: memberships }).from(memberships).where(and(eq(memberships.tenantId, S.tenantId), eq(memberships.userId, inviteeUserId))))[0];
@@ -6407,7 +6407,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const split407 = await cardNow(); const pv407 = (await cardNow({ categoryIds: [S.pv.id], ...quotaWindow("month", today378) })).counts; const wp407 = (await cardNow({ categoryIds: [S.wp.id], ...quotaWindow("week", today378) })).counts;
     expect(pv407.delivered).toBeGreaterThan(0); expect(split407.quotas.map((quota) => [quota.categoryIds, quota.sent, quota.accepted])).toEqual([[[S.pv.id], pv407.delivered, pv407.accepted], [[S.wp.id], wp407.delivered, wp407.accepted]]);
     expect(split407.quota).toEqual(split407.quotas[0]); expect(split407.quotas[0].open).toBe(Math.max(0, 50 - pv407.accepted));
-    await expect(owner.leadops.setPartnerQuota({ accountId: wfAccount.id, quotas: [{ amount: 3, period: "day", categoryIds: [999_999_999] }] })).rejects.toThrow("Eine gewählte Sparte gibt es nicht mehr"); // eine fremde Sparte
+    await expect(owner.leadops.setPartnerQuota({ accountId: wfAccount.id, quotas: [{ amount: 3, period: "day", categoryIds: [999_999_999] }] })).rejects.toThrow("Eine gewählte Kategorie gibt es nicht mehr"); // eine fremde Sparte
     expect((await cardNow()).quotas).toHaveLength(2); // abgelehnt: nichts geändert
     expect(await owner.leadops.setPartnerQuota({ accountId: wfAccount.id, amount: null, period: "week" })).toEqual({ success: true, quotas: [], amount: null, period: "week" }); expect((await cardNow()).quota).toBeNull(); expect((await cardNow()).quotas).toEqual([]); expect((await db.select().from(accountsTable).where(eq(accountsTable.id, wfAccount.id)))[0]).toMatchObject({ quotaAmount: null, quotaPeriod: "week", quotas: [] });
     await db.delete(txTable).where(eq(txTable.accountId, wfAccount.id)); await owner.leadops.deletePartnerAccount({ id: wfAccount.id });
@@ -7019,15 +7019,15 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     }
   }, 60000);
 
-  it("v379. Lieferkette für mehrere Leadsparten: gleiche Ketten erkennen und eine Kette für einzelne oder alle Sparten übernehmen – mit Einstellungen und Regeln; Station 1 bleibt, Zahlen bleiben an ihren Stationen", async () => {
+  it("v379. Lieferkette für mehrere Lead-Kategorien: gleiche Ketten erkennen und eine Kette für einzelne oder alle Kategorien übernehmen – mit Einstellungen und Regeln; Station 1 bleibt, Zahlen bleiben an ihren Stationen", async () => {
     const { deliveryChains: chainsTable, deliveryStops: stopsTable, deliveryStopReasons: rulesTable } = await import("../drizzle/schema");
     const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase();
     for (const [code, name] of [["K9A", "Solar"], ["K9B", "Wärme"], ["K9C", "Dach"]] as const) await owner.leadops.createCategory({ shortcode: `${code}${tag}`, name: `V379 ${name} ${stamp}`, defaultLeadPrice: "40.00" });
     const categories = await owner.leadops.listCategories(); const [catA, catB, catC] = ["K9A", "K9B", "K9C"].map((code) => categories.find((row) => row.shortcode === `${code}${tag}`)!);
     // nur die Sparte A kennt das Feld „dachflaeche“; „city“ ist ein allgemeines Feld
     await owner.leadops.addCategoryField({ categoryId: catA.id, label: "Dachfläche", fieldKey: "dachflaeche", fieldType: "zahl" });
-    const order = await owner.leadops.createOrder({ name: `V379 Drei Sparten ${stamp}`, buyerName: `V379 Erste ${stamp}`, categoryId: catA.id, quantity: null, unitPrice: 44, status: "aktiv" });
-    expect(await owner.leadops.saveOrderWorkspace({ orderId: order.orderId, name: `V379 Drei Sparten ${stamp}`, buyerName: `V379 Erste ${stamp}`, buyerUserId: inviteeUserId, categoryId: catA.id, categoryIds: [catA.id, catB.id, catC.id], quantity: null, unitPrice: 44, supplierId: null, supplierMode: "alle", supplierIds: [], deliveryInterval: "sofort", compensateClaims: false, priority: 1, realtimeDelivery: true, startsAt: null, endsAt: null, ongoing: true, deliveryDays: ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"], deliveryArea: "landesweit", pauses: [], advancedFilters: { minAgeDays: null, maxLeadPrice: null, postcodes: null } })).toMatchObject({ success: true, chainsCreated: 3 });
+    const order = await owner.leadops.createOrder({ name: `V379 Drei Kategorien ${stamp}`, buyerName: `V379 Erste ${stamp}`, categoryId: catA.id, quantity: null, unitPrice: 44, status: "aktiv" });
+    expect(await owner.leadops.saveOrderWorkspace({ orderId: order.orderId, name: `V379 Drei Kategorien ${stamp}`, buyerName: `V379 Erste ${stamp}`, buyerUserId: inviteeUserId, categoryId: catA.id, categoryIds: [catA.id, catB.id, catC.id], quantity: null, unitPrice: 44, supplierId: null, supplierMode: "alle", supplierIds: [], deliveryInterval: "sofort", compensateClaims: false, priority: 1, realtimeDelivery: true, startsAt: null, endsAt: null, ongoing: true, deliveryDays: ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"], deliveryArea: "landesweit", pauses: [], advancedFilters: { minAgeDays: null, maxLeadPrice: null, postcodes: null } })).toMatchObject({ success: true, chainsCreated: 3 });
     const chains = await db.select().from(chainsTable).where(eq(chainsTable.orderId, order.orderId)); const chainOf = (categoryId: number) => chains.find((chain) => chain.categoryId === categoryId)!; const [chainA, chainB, chainC] = [chainOf(catA.id), chainOf(catB.id), chainOf(catC.id)];
     const stopsOf = async (chainId: number) => (await db.select().from(stopsTable).where(eq(stopsTable.chainId, chainId))).sort((a, b) => a.position - b.position);
     const siblings = async (chainId: number) => Object.fromEntries((await owner.leadops.chainDetail({ chainId, range: "maximal" })).order!.chains.map((item) => [item.categoryId, { same: item.same, route: item.route }]));
@@ -7077,14 +7077,14 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     }
   }, 60000);
 
-  it("v391. „Für welche Sparten gilt diese Kette?“ speichern: angehakte Sparten bekommen die Kette und bleiben verbunden, abgewählte folgen nicht mehr – auch nach dem Neuladen; Takt immer in Echtzeit", async () => {
+  it("v391. „Für welche Kategorien gilt diese Kette?“ speichern: angehakte Kategorien bekommen die Kette und bleiben verbunden, abgewählte folgen nicht mehr – auch nach dem Neuladen; Takt immer in Echtzeit", async () => {
     const { deliveryChains: chainsTable, deliveryStops: stopsTable } = await import("../drizzle/schema");
     const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase();
     for (const [code, name] of [["Q1A", "Solar"], ["Q1B", "Wärme"], ["Q1C", "Dach"]] as const) await owner.leadops.createCategory({ shortcode: `${code}${tag}`, name: `V391 ${name} ${stamp}`, defaultLeadPrice: "40.00" });
     const categories = await owner.leadops.listCategories(); const [catA, catB, catC] = ["Q1A", "Q1B", "Q1C"].map((code) => categories.find((row) => row.shortcode === `${code}${tag}`)!);
-    const order = await owner.leadops.createOrder({ name: `V391 Drei Sparten ${stamp}`, buyerName: `V391 Erste ${stamp}`, categoryId: catA.id, quantity: null, unitPrice: 41, status: "aktiv" });
+    const order = await owner.leadops.createOrder({ name: `V391 Drei Kategorien ${stamp}`, buyerName: `V391 Erste ${stamp}`, categoryId: catA.id, quantity: null, unitPrice: 41, status: "aktiv" });
     // ohne Lieferintervall und Echtzeit-Schalter (seit v391 nicht mehr nötig) – gespeichert wird immer Echtzeit
-    expect(await owner.leadops.saveOrderWorkspace({ orderId: order.orderId, name: `V391 Drei Sparten ${stamp}`, buyerName: `V391 Erste ${stamp}`, buyerUserId: inviteeUserId, categoryId: catA.id, categoryIds: [catA.id, catB.id, catC.id], quantity: null, unitPrice: 41, supplierId: null, supplierMode: "alle", supplierIds: [], compensateClaims: false, priority: 1, startsAt: null, endsAt: null, ongoing: true, deliveryDays: ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag"], deliveryArea: "landesweit", pauses: [], advancedFilters: { minAgeDays: null, maxLeadPrice: null, postcodes: null } })).toMatchObject({ success: true, chainsCreated: 3 });
+    expect(await owner.leadops.saveOrderWorkspace({ orderId: order.orderId, name: `V391 Drei Kategorien ${stamp}`, buyerName: `V391 Erste ${stamp}`, buyerUserId: inviteeUserId, categoryId: catA.id, categoryIds: [catA.id, catB.id, catC.id], quantity: null, unitPrice: 41, supplierId: null, supplierMode: "alle", supplierIds: [], compensateClaims: false, priority: 1, startsAt: null, endsAt: null, ongoing: true, deliveryDays: ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag"], deliveryArea: "landesweit", pauses: [], advancedFilters: { minAgeDays: null, maxLeadPrice: null, postcodes: null } })).toMatchObject({ success: true, chainsCreated: 3 });
     expect((await db.select().from(orderOperationalConfigs).where(eq(orderOperationalConfigs.orderId, order.orderId)))[0]).toMatchObject({ deliveryInterval: "sofort", realtimeDelivery: true });
     const chains = await db.select().from(chainsTable).where(eq(chainsTable.orderId, order.orderId)); const chainOf = (categoryId: number) => chains.find((chain) => chain.categoryId === categoryId)!; const [chainA, chainB, chainC] = [chainOf(catA.id), chainOf(catB.id), chainOf(catC.id)];
     const detail = (chainId: number) => owner.leadops.chainDetail({ chainId, range: "maximal" });
@@ -7113,7 +7113,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       expect(await linked(chainB.id)).toEqual({ saved: true, linked: [catA.id, catC.id].sort((a, b) => a - b) });
       // (e) Grenzen: eine ausgeschaltete Sparte lässt sich nicht neu dazunehmen, fremde Ketten nicht, freie Ketten nicht, Käufer-Zugänge nicht
       await owner.leadops.saveChainScope({ chainId: chainA.id, linkedChainIds: [chainB.id] }); await owner.leadops.updateDeliveryChain({ id: chainC.id, status: "inaktiv" });
-      await expect(owner.leadops.saveChainScope({ chainId: chainA.id, linkedChainIds: [chainB.id, chainC.id] })).rejects.toThrow("ausgeschaltete Sparte");
+      await expect(owner.leadops.saveChainScope({ chainId: chainA.id, linkedChainIds: [chainB.id, chainC.id] })).rejects.toThrow("ausgeschaltete Kategorie");
       await owner.leadops.updateDeliveryChain({ id: chainC.id, status: "aktiv" });
       const foreign = (await db.select().from(chainsTable).where(and(eq(chainsTable.tenantId, S.tenantId), ne(chainsTable.orderId, order.orderId))).limit(1))[0];
       if (foreign) await expect(owner.leadops.saveChainScope({ chainId: chainA.id, linkedChainIds: [foreign.id] })).rejects.toThrow("gehört nicht zu dieser Auslieferung");
@@ -7538,7 +7538,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect((await owner.leadops.callStatistics({})).byAgent.map((agent) => agent.name)).toContain(victim.name);
   }, 30000);
 
-  it("v396. Produkte und Lead-Shop: anlegen mit den Prüfungen des Formulars, Käufer freischalten, im Shop buchen – Paket mit Guthaben (Bestellung mit Station 1, bezahlte Rechnung, nicht noch einmal abgerechnet), je Lead über den Abrechnungslauf, Gebiet als Liefergebiet mit Namen; manuelle Freigabe auch bei Doppelklick, Guthaben-Rückbau, zurückziehen, beenden, löschen gesperrt, duplizieren, Rechte – dazu mehrere Sparten und Zeitraum als Filter bei Leads, Dashboard und API-Fehlern", async () => {
+  it("v396. Produkte und Lead-Shop: anlegen mit den Prüfungen des Formulars, Käufer freischalten, im Shop buchen – Paket mit Guthaben (Bestellung mit Station 1, bezahlte Rechnung, nicht noch einmal abgerechnet), je Lead über den Abrechnungslauf, Gebiet als Liefergebiet mit Namen; manuelle Freigabe auch bei Doppelklick, Guthaben-Rückbau, zurückziehen, beenden, löschen gesperrt, duplizieren, Rechte – dazu mehrere Kategorien und Zeitraum als Filter bei Leads, Dashboard und API-Fehlern", async () => {
     const { products: productsTable, productBuyers: productBuyersTable, shopOrders: shopTable, orders: ordersTable, orderOperationalConfigs: configsTable, orderEvents: orderEventsTable, deliveryChains: chainsTable, deliveryStops: stopsTable, memberOperationalSettings: memberSettingsTable, balanceTransactions: balanceTable, users: usersTable } = await import("../drizzle/schema");
     const { deliverLeadNow } = await import("./lead-pipeline");
     const { berlinParts, monthPeriod } = await import("../shared/invoices");
@@ -7572,7 +7572,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       expect(await buyerCaller.leadops.myShopOrders()).toEqual([]);
       // 2. Produkt anlegen – mit den Prüfungen des Formulars
       await expect(owner.leadops.saveShopProduct({ ...base, name: " ", categoryId: catA, price: 40, paymentModel: "prepaid" })).rejects.toThrow("Bitte einen Namen eingeben.");
-      await expect(owner.leadops.saveShopProduct({ ...base, name: "Ohne Sparte", categoryId: null, price: 40, paymentModel: "prepaid" })).rejects.toThrow("Bitte eine Lead-Kategorie wählen.");
+      await expect(owner.leadops.saveShopProduct({ ...base, name: "Ohne Kategorie", categoryId: null, price: 40, paymentModel: "prepaid" })).rejects.toThrow("Bitte eine Lead-Kategorie wählen.");
       await expect(owner.leadops.saveShopProduct({ ...base, name: "Umkreis ohne PLZ", categoryId: catA, price: 40, paymentModel: "prepaid", geoScope: "regional", geoRadiusKm: 50 })).rejects.toThrow("Bitte die Geo-Angaben vervollständigen.");
       await expect(owner.leadops.saveShopProduct({ ...base, name: "Selbst ohne Preise", categoryId: catB, price: 0, paymentModel: "per_lead", selfServiceGeo: true })).rejects.toThrow("Bitte mindestens eine Gebietsart mit Preis freigeben.");
       await expect(owner.leadops.saveShopProduct({ ...base, name: "Verdreht", categoryId: catA, price: 40, paymentModel: "prepaid", minQuantity: 50, maxQuantity: 20 })).rejects.toThrow(/^Maximalbestellmenge muss eine ganze Zahl ≥ Mindestbestellmenge sein/);
@@ -8049,7 +8049,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     await owner.leadops.updateMembership({ membershipId: buyer402.membershipId, status: "deaktiviert" } as never).catch(() => undefined);
   }, 120000);
 
-  it("v408. Aroundhome über die Daten-API (easy Marketing): Link einfügen → Token und Publisher-ID; Abgleich der letzten 180 Tage ohne Bearer; CSV mit Status 0–3, Stornogrund und Sparte; falscher Token → klare Meldung", async () => {
+  it("v408. Aroundhome über die Daten-API (easy Marketing): Link einfügen → Token und Publisher-ID; Abgleich der letzten 180 Tage ohne Bearer; CSV mit Status 0–3, Stornogrund und Kategorie; falscher Token → klare Meldung", async () => {
     const token = "v408ErfundenerToken9876"; // erfunden – echte Zugänge trägt der Nutzer nur selbst in der Software ein
     S.easyCsv = "﻿" + [
       "criterion;trackingtime;advertiser_id;campaign_title;campaign_id;project_id;project_title;event;payoutdate;processingdate;salary_id;salary;clicktime;subid;referrer;admedia_id;status;reason_of_cancellation;provision;turnover;trigger_id;trigger_title;basket_count",
@@ -8837,7 +8837,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const asTeam = await fetch(link, { headers: { cookie: await cookieOf(ownerUserId) } }); expect(asTeam.status).toBe(200); expect(asTeam.headers.get("content-type")).toContain("application/pdf");
   }, 60000);
 
-  it("v424b. „Nicht zugeordnet“ (Frage vom 02.12.): Ein Käufer mit Bestellung bekommt die Leads der Sparte nur über die Bestellung – eine ältere Kette ohne Bestellung überspringt ihn, auch wenn die Bestellung aus ist; die Zeile der Bestellung nennt ihren Käufer", async () => {
+  it("v424b. „Nicht zugeordnet“ (Frage vom 02.12.): Ein Käufer mit Bestellung bekommt die Leads der Kategorie nur über die Bestellung – eine ältere Kette ohne Bestellung überspringt ihn, auch wenn die Bestellung aus ist; die Zeile der Bestellung nennt ihren Käufer", async () => {
     const { deliverLeadNow } = await import("./lead-pipeline"); const { deliveryChains: chainsTable } = await import("../drizzle/schema");
     const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase(); const company = `Lichtwerk ${stamp} GmbH`;
     await owner.leadops.createCategory({ shortcode: `K4R${tag}`, name: `V424 Route ${stamp}`, defaultLeadPrice: "40.00" });
@@ -8863,7 +8863,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     await db.update(orders).set({ status: "pausiert" }).where(eq(orders.id, order.orderId));
     const second = await makeLead("B");
     const outcome = await deliverLeadNow(db, { tenantId: S.tenantId, actorUserId: null, lead: second }).catch((error: unknown) => ({ error: error instanceof Error ? error.message : String(error) }));
-    expect(JSON.stringify(outcome)).toContain(`${company} bekommt Leads dieser Sparte nur über die Auslieferung`);
+    expect(JSON.stringify(outcome)).toContain(`${company} bekommt Leads dieser Kategorie nur über die Auslieferung`);
     expect((await db.select().from(leadDeliveries).where(eq(leadDeliveries.leadId, second.id))).filter((row) => row.chainId === oldChain.chainId && row.result !== "übersprungen")).toEqual([]);
   }, 60000);
 
@@ -8975,7 +8975,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect(await configOf()).toMatchObject({ quantityPeriod: "tag", requestedQuantity: 10, categoryQuantities: null }); expect((await orderOf()).quantity).toBe(10);
   }, 60000);
 
-  it("v429. Doppelte Meldung des Dialers zählt einmal; „Vom Dialer heute“; Rohdaten-Liste ganz löschen (die Dialer-Liste kommt wieder); Regeln mit „Lieferkette zuordnen“ zeigen auf die Auslieferung; neue Ketten heißen „Auslieferung …“; Sparten-Filter der Gespräche; Käufer-Konto an der Auslieferung", async () => {
+  it("v429. Doppelte Meldung des Dialers zählt einmal; „Vom Dialer heute“; Rohdaten-Liste ganz löschen (die Dialer-Liste kommt wieder); Regeln mit „Lieferkette zuordnen“ zeigen auf die Auslieferung; neue Ketten heißen „Auslieferung …“; Kategorie-Filter der Gespräche; Käufer-Konto an der Auslieferung", async () => {
     const schema = await import("../drizzle/schema"); const { callRecords: callsTable, automationRules: rulesTable, rawBatches: batchesTable, rawContacts: contactsTable, deliveryChains: chainsTable } = schema; const tenantId = S.tenantId as number;
     const { convertChainRules } = await import("./automation-chain-rules"); const { isOrderChainName } = await import("../shared/order-chain");
     const settings = await owner.leadops.getCallQaSettings(); const dialerUrl = settings.webhookUrl.replace(/^https?:\/\/[^/]+/, apiBase).replace("/api/partner/dialer/", "/api/partner/ondialer/");
@@ -10129,7 +10129,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await owner.leadops.deleteCallCampaign({ name: campaign }).catch(() => undefined);
     }
   }, 240000);
-  it("v460b. Käufer mit Schnittstelle, aber ohne passenden Endpoint: Der Lead gilt nicht mehr als ausgeliefert – Sparte ohne Endpoint, Endpoint ausgeschaltet, Filter passt nicht; mit Endpoint geht er raus; ein Käufer ohne Schnittstelle bekommt ihn wie bisher im Portal (Namen und Nummern erfunden)", async () => {
+  it("v460b. Käufer mit Schnittstelle, aber ohne passenden Endpoint: Der Lead gilt nicht mehr als ausgeliefert – Kategorie ohne Endpoint, Endpoint ausgeschaltet, Filter passt nicht; mit Endpoint geht er raus; ein Käufer ohne Schnittstelle bekommt ihn wie bisher im Portal (Namen und Nummern erfunden)", async () => {
     const { AROUNDHOME, AROUNDHOME_TEMPLATE, aroundhomeTemplateWith } = await import("../shared/aroundhome");
     const { endpointGapReason } = await import("./outbound-templates");
     const tenantId = S.tenantId; const stamp = Date.now().toString(36).slice(-6).toLowerCase(); const company = `V460 Schnittstellen-Käufer ${stamp}`; const portalCompany = `V460 Portal-Käufer ${stamp}`;
@@ -11186,7 +11186,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const tenantId: number = S.tenantId ?? (await owner.leadops.dashboard()).tenant.id; const stamp = Date.now().toString(36).slice(-6).toLowerCase();
     const { leadCategories: categoriesTable } = await import("../drizzle/schema"); let madeCategory = 0;
     let category = (await owner.leadops.listCategories())[0]; // allein gestartet (-t "v481."): noch keine Sparte – dann eine eigene
-    if (!category) { madeCategory = Number((await db.insert(categoriesTable).values({ tenantId, shortcode: `V481${stamp}`.slice(0, 12).toUpperCase(), name: `V481 Sparte ${stamp}` } as never))[0].insertId); category = (await owner.leadops.listCategories()).find((row) => row.id === madeCategory)!; }
+    if (!category) { madeCategory = Number((await db.insert(categoriesTable).values({ tenantId, shortcode: `V481${stamp}`.slice(0, 12).toUpperCase(), name: `V481 Kategorie ${stamp}` } as never))[0].insertId); category = (await owner.leadops.listCategories()).find((row) => row.id === madeCategory)!; }
     expect(category).toBeTruthy();
     const company = `V481 Rundum Haus ${stamp}`;
     const member = await owner.leadops.createMember({ firstName: "Rita", lastName: "Rundum", company, email: `v481-${stamp}@kunde.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
@@ -11233,6 +11233,62 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       const ids = leadRows.map((row) => row.id);
       if (ids.length) { await db.delete(eventsTable).where(inArray(eventsTable.leadId, ids)); await db.delete(deliveriesTable).where(inArray(deliveriesTable.leadId, ids)); await db.delete(leadsTable).where(inArray(leadsTable.id, ids)); }
       await db.delete(endpointsTable).where(eq(endpointsTable.id, endpoint.id));
+      if (madeCategory) await db.delete(categoriesTable).where(eq(categoriesTable.id, madeCategory));
+    }
+  }, 60000);
+
+  it("v483. Qualitätskontrolle „Kontaktdaten verbergen“ (Wunsch vom 10.12.: „… dass er die Kontaktdaten nicht sieht – die sollen zensiert werden, nur der Name soll da sein“): beim Anlegen ankreuzen; der Server schickt Telefon, E-Mail und Anschrift nicht – auch nicht im Gesprächstext; eine vorhandene Angabe ändert sie nicht, eine fehlende trägt sie nach; Suche nach Telefon gesperrt; umschalten nur Inhaber und Admins (alles erfunden)", async () => {
+    const { callRecords: callsTable, memberOperationalSettings: settingsTable, leads: leadsTable, leadCategories: categoriesTable } = await import("../drizzle/schema");
+    const { HIDDEN_CONTACT, HIDE_CONTACTS_FILTER, HIDE_CONTACTS_SEARCH } = await import("../shared/contact-privacy");
+    const tenantId: number = S.tenantId ?? (await owner.leadops.dashboard()).tenant.id; const stamp = Date.now().toString(36).slice(-6).toLowerCase();
+    let madeCategory = 0; let category = (await owner.leadops.listCategories())[0];
+    if (!category) { madeCategory = Number((await db.insert(categoriesTable).values({ tenantId, shortcode: `V483${stamp}`.slice(0, 12).toUpperCase(), name: `V483 Kategorie ${stamp}` } as never))[0].insertId); category = (await owner.leadops.listCategories()).find((row) => row.id === madeCategory)!; }
+    // Anlegen mit Haken „Kontaktdaten verbergen“
+    const created = await owner.leadops.createMember({ firstName: "Nora", lastName: "Pruefstelle", email: `qk483-${stamp}@example.de`, password: "Qualitaet-Pruefung-2026!", kind: "qualitaet", status: "aktiv", hideContacts: true });
+    const settings = async () => (await db.select().from(settingsTable).where(eq(settingsTable.membershipId, created.membershipId)))[0];
+    expect(await settings()).toMatchObject({ qualityHideContacts: true, qualityLeads: false });
+    const qk = appRouter.createCaller({ user: { id: created.userId } } as never);
+    expect(await qk.leadops.customerAccess()).toMatchObject({ role: "qualitaet", qualityHideContacts: true });
+    await owner.leadops.setMemberQualityLeads({ membershipId: created.membershipId, on: true });
+    // ein Lead mit Kontaktdaten und ein Gespräch, in dem sie vorgelesen werden
+    const publicId = `V483${stamp}`.toUpperCase(); const leadMail = `v483-${stamp}@lead.example`; const phone = "+49 170 4830483";
+    await db.insert(leadsTable).values({ tenantId, publicId, categoryId: category.id, kind: "verkauf", firstName: "Erika", lastName: "Beispiel", email: leadMail, phone, postcode: "01067", city: "Dresden", metadata: { street: "Lindenstraße 12" }, country: "DE", status: "neu", cost: "0.00" } as never);
+    const lead = (await db.select().from(leadsTable).where(and(eq(leadsTable.tenantId, tenantId), eq(leadsTable.publicId, publicId))))[0];
+    const transcript = `Mitarbeiter: Ihre Nummer ist 0170 4830483 und die E-Mail ${leadMail}? Kunde: Ja, und ich wohne in der Lindenstraße 12 in 01067 Dresden.`;
+    const callId = Number((await db.insert(callsTable).values({ tenantId, provider: "ondialer", externalCallId: `v483-${stamp}`, leadId: lead.id, phone, startedAt: new Date(), durationSeconds: 120, consent: true, status: "bewertet", decision: "pruefen", decidedBy: "automatisch", aiDecision: "pruefen", transcript, recordingUrl: `https://player.e2e.example/v483/${stamp}.mp3` } as never))[0].insertId);
+    const secrets = ["4830483", leadMail, "Lindenstraße", "01067", "Dresden"];
+    const leaks = (value: unknown) => { const json = JSON.stringify(value); return secrets.filter((secret) => json.includes(secret)); };
+    try {
+      // Gespräche: Liste, Gespräch, Lead-Daten – nur der Name; die Aufnahme bleibt abspielbar
+      const listed = (await qk.leadops.listCalls({})).find((row) => row.id === callId)!; expect(listed).toBeTruthy(); expect(listed.phone).toBe(HIDDEN_CONTACT); expect(leaks(listed)).toEqual([]);
+      const opened = await qk.leadops.getCall({ callId }); expect(opened.phone).toBe(HIDDEN_CONTACT); expect(opened.recordingUrl).toBe((await owner.leadops.getCall({ callId })).recordingUrl); // die Aufnahme bleibt abspielbar (Adresse wie beim Inhaber)
+      expect(String(opened.transcript)).toContain("Mitarbeiter: Ihre Nummer ist [Telefon verborgen] und die E-Mail [E-Mail verborgen]?"); expect(leaks(opened)).toEqual([]);
+      const data = await qk.leadops.callLeadData({ callId }); expect(leaks(data)).toEqual([]);
+      expect(data.fields.find((field) => field.key === "firstName")).toMatchObject({ value: "Erika" }); expect(data.fields.find((field) => field.key === "email")).toMatchObject({ value: HIDDEN_CONTACT, hidden: true });
+      // der Inhaber sieht alles wie bisher
+      expect((await owner.leadops.getCall({ callId })).transcript).toBe(transcript); expect((await owner.leadops.callLeadData({ callId })).fields.find((field) => field.key === "email")!.value).toBe(leadMail);
+      // Speichern: „verborgen“ überschreibt nie den echten Wert, eine andere Rufnummer auch nicht (es gibt schon eine) – der Name lässt sich ändern
+      await qk.leadops.saveCallLeadData({ callId, values: { email: HIDDEN_CONTACT, phone: "0170 9999999", lastName: "Beispiel-Neu" } });
+      const after = (await db.select().from(leadsTable).where(eq(leadsTable.id, lead.id)))[0]; expect(after).toMatchObject({ email: leadMail, phone, lastName: "Beispiel-Neu" });
+      // Leads: Liste, Lead-Seite, Lead-Log – ohne Kontaktdaten
+      const page = await qk.leadops.listLeadsPaged({ page: 1, pageSize: -1 }); const row = page.rows.find((item) => item.publicId === publicId)!;
+      expect(row).toMatchObject({ email: HIDDEN_CONTACT, phone: HIDDEN_CONTACT, postcode: HIDDEN_CONTACT, city: HIDDEN_CONTACT, firstName: "Erika" }); expect(leaks(row)).toEqual([]);
+      expect(leaks(await qk.leadops.getLeadDetail({ publicId }))).toEqual([]); expect(leaks(await qk.leadops.getLeadAuditLog({ publicId }))).toEqual([]);
+      // Suche nach Telefon oder E-Mail und Filter nach Anschrift: gesperrt – nach dem Namen geht
+      await expect(qk.leadops.listCalls({ search: "0170 48304" })).rejects.toThrow(HIDE_CONTACTS_SEARCH); await expect(qk.leadops.listLeadsPaged({ page: 1, pageSize: 20, query: leadMail })).rejects.toThrow(HIDE_CONTACTS_SEARCH);
+      await expect(qk.leadops.listLeadsPaged({ page: 1, pageSize: 20, city: "Dresden" })).rejects.toThrow(HIDE_CONTACTS_FILTER);
+      expect((await qk.leadops.listLeadsPaged({ page: 1, pageSize: 20, query: "Beispiel-Neu" })).rows.some((item) => item.publicId === publicId)).toBe(true);
+      // umschalten: nur Inhaber und Admins – aus heißt: sie sieht die Daten wieder
+      await expect(qk.leadops.setMemberQualityHideContacts({ membershipId: created.membershipId, on: false })).rejects.toThrow();
+      await owner.leadops.setMemberQualityHideContacts({ membershipId: created.membershipId, on: false }); expect(await settings()).toMatchObject({ qualityHideContacts: false });
+      expect((await qk.leadops.getCall({ callId })).phone).toBe(phone);
+      await owner.leadops.setMemberQualityHideContacts({ membershipId: created.membershipId, on: true }); expect((await qk.leadops.getCall({ callId })).phone).toBe(HIDDEN_CONTACT);
+      // nur für die Qualitätskontrolle
+      const admin = await owner.leadops.createMember({ firstName: "Ada", lastName: "Leitung", email: `adm483-${stamp}@example.de`, password: "Qualitaet-Pruefung-2026!", kind: "admin", status: "aktiv", hideContacts: true });
+      expect((await db.select().from(settingsTable).where(eq(settingsTable.membershipId, admin.membershipId)))[0]?.qualityHideContacts ?? false).toBe(false);
+      await expect(owner.leadops.setMemberQualityHideContacts({ membershipId: admin.membershipId, on: true })).rejects.toThrow("„Kontaktdaten verbergen“ gibt es nur für die Qualitätskontrolle.");
+    } finally {
+      await db.delete(callsTable).where(eq(callsTable.id, callId)); await db.delete(leadsTable).where(eq(leadsTable.id, lead.id));
       if (madeCategory) await db.delete(categoriesTable).where(eq(categoriesTable.id, madeCategory));
     }
   }, 60000);

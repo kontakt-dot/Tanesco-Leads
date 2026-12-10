@@ -56,7 +56,7 @@ describe("Version 422 – unbegrenzte Bestellung und Bestellverteilung", () => {
     expect(pulse.className).toContain("is-live"); expect(pulse.querySelector("svg .order-pulse-line")).toBeTruthy();
   }, 60_000);
 
-  it("Bestellverteilung: Spalten „Dublette“ und „Abgelehnt“, Lieferant & Sparte in einer Spalte; die Summe trennt richtig", async () => {
+  it("Bestellverteilung: Spalten „Dublette“ und „Abgelehnt“, Lieferant & Kategorie in einer Spalte; die Summe trennt richtig", async () => {
     setup();
     // v474: ohne Grenzen – genau so fragt die Seite „API-Fehler“ mit „Gesamter Zeitraum“. Bis v473 hieß es hier „bis jetzt“: Morgens lagen
     // Beispiel-Lieferungen von später am selben Tag noch in der Zukunft – die Seite zählte sie mit, die Abfrage hier nicht (63 statt 62).
@@ -66,8 +66,8 @@ describe("Version 422 – unbegrenzte Bestellung und Bestellverteilung", () => {
     await until(() => Boolean(root.querySelector(".db-orders tfoot")));
     const heads = Array.from(root.querySelectorAll(".db-orders thead th")).map((node) => clean(node.textContent));
     // v476 (Wunsch vom 10.12.: „Dublette und Abgelehnt sollen wieder ins Dashboard rein“): wieder neben „Ausgeliefert“ – von v472 bis v475 standen sie unter „API-Fehler“ → „Push-Versuche“
-    expect(heads.slice(0, 10)).toEqual(["Kunde" /* seit v469 je Kunde */, "Lieferant & Sparte", "Beim Käufer angekommen", "Nicht genommen", "Rückmeldung und Geld", "Ausgeliefert", "Dublette", "Abgelehnt", "Storno", "Umsatz"]); /* v480: drei Blöcke; v481: ohne Reklamiert und Übrig */ expect(heads).not.toContain("Kategorie"); expect(heads).not.toContain("Gepusht"); expect(heads).not.toContain("Annahme");
-    expect(root.querySelector(".db-orders tbody .db-supply .db-supply-tags .dash-pill")).toBeTruthy();
+    expect(heads.slice(0, 10)).toEqual(["Kunde" /* seit v469 je Kunde */, "Lieferant & Auslieferung" /* v483 */, "Beim Käufer angekommen", "Nicht genommen", "Rückmeldung und Geld", "Ausgeliefert", "Dublette", "Abgelehnt", "Storno", "Umsatz"]); /* v480: drei Blöcke; v481: ohne Reklamiert und Übrig */ expect(heads).not.toContain("Kategorie"); expect(heads).not.toContain("Gepusht"); expect(heads).not.toContain("Annahme");
+    expect(root.querySelector(".db-orders tbody .db-supply .db-supply-tags .db-order-name")).toBeTruthy(); // v483: beim Lieferanten der Name der Auslieferung – die Kategorie steht links (oder bei nur einer Zeile im Kopf)
     const total = (index: number) => Number(clean(root.querySelectorAll(".db-orders tfoot td")[index]?.querySelector("b")?.textContent).replace(/\D/g, "")) || 0; // Summe: Ausgeliefert, Dublette, Abgelehnt … (v481: die Zahl – darunter steht ihr Anteil)
     const shown = await call("leadops.orderDeliveryStatistics", { from: new Date(0), until: new Date() }); // „Gesamt“ zählt bis jetzt – Beispiel-Lieferungen von später am Tag noch nicht
     expect(total(0)).toBe(shown.totals.accepted); expect(total(1)).toBe(shown.totals.duplicates); expect(shown.totals.duplicates).toBe(1); expect(total(2)).toBe(shown.totals.rejected - shown.totals.duplicates); // v480: Dublette und Abgelehnt im zweiten Block; v481: gleich neben Ausgeliefert

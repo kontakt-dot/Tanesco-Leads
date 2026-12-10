@@ -92,14 +92,14 @@ describe("Version 422 – Bestellverteilung: Dublette und Abgelehnt getrennt", (
     expect(result.totals).toMatchObject({ pushed: 4, rejected: 3, duplicates: 2, accepted: 1 });
   });
 
-  it("Server, Vorschau und Tabelle: Spalten „Dublette“ und „Abgelehnt“, Lieferant & Sparte in einer Spalte", () => {
+  it("Server, Vorschau und Tabelle: Spalten „Dublette“ und „Abgelehnt“, Lieferant & Kategorie in einer Spalte", () => {
     const routers = read("./routers.ts");
     expect(routers).toContain("skipReason: leadDeliveries.skipReason, duplicateBuyer: sql<string | null>`JSON_UNQUOTE(JSON_EXTRACT(${leads.metadata}, '$.partnerDuplicate.buyerName'))`");
     expect(read("../client/src/demo/" + "back" + "end.ts")).toContain("duplicateBuyer: partnerDuplicateOf(lead?.metadata)?.buyerName ?? null");
     const board = read("../client/src/components/LiveDashboard.tsx");
     // v472: Die beiden Spalten standen von v472 bis v475 unter „API-Fehler“ → „Push-Versuche“ – seit v476 wieder im Dashboard (Wunsch vom 10.12.), gezählt wie bisher
     expect(board).toContain('{ key: "duplicates", group: "nicht", label: "Dublette"'); expect(board).toContain('{ key: "refused", group: "nicht", label: "Abgelehnt"'); // v480: Block „Nicht genommen"
-    expect(board).toContain('{ label: "Lieferant & Sparte"'); expect(board).not.toContain('{ label: "Kategorie" }');
+    expect(board).toContain('{ label: "Lieferant & Auslieferung"'); // v483: die Kategorie steht links unter dem Kunden expect(board).not.toContain('{ label: "Kategorie" }');
     expect(board).toContain('<tfoot><tr><th scope="row" colSpan={2}>Gesamt');
     expect(board).toContain('["Nicht genommen: Dublette", count(duplicatesOf(row)), "duplicates", duplicatesOf(row)]'); /* v480: am Handy mit dem Block davor */ expect(board).toContain('<Pick value={duplicatesOf(row)} figure="duplicates" onPick={onPick}>'); expect(board).toContain('<Pick value={refusedOf(row)} figure="refused" onPick={onPick}>'); // seit v430 mit der Zahl dahinter (anklickbar), seit v476 wieder im Dashboard
     const help = read("../shared/help-knowledge.ts");

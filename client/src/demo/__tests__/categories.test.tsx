@@ -20,11 +20,11 @@ async function openEditor(root: HTMLElement, campaign: string) {
   await act(async () => { fireEvent.click(card.querySelector<HTMLButtonElement>('button[aria-label="Bearbeiten"]')!); }); await settle(300); await settle(200);
 }
 
-describe("Lead-Kategorien in der Kampagne wählen – daraus kommt die Leadsparte", () => {
+describe("Lead-Kategorien in der Kampagne wählen – daraus kommt die Lead-Kategorie", () => {
   beforeEach(() => { resetStore(); try { localStorage.removeItem("kampagnen-ordner"); } catch { /* egal */ } });
   afterEach(() => { cleanup(); });
 
-  it("vorausgewählt passend zur Sparte; Photovoltaik + Wärmepumpe gewählt → PV & WP, gespeichert mit den Kategorien", async () => {
+  it("vorausgewählt passend zur Kategorie; Photovoltaik + Wärmepumpe gewählt → PV & WP, gespeichert mit den Kategorien", async () => {
     window.history.replaceState(null, "", "/?page=E-Mail-Kampagnen&ansicht=kampagnen");
     const view = mount(); await settle(300); await settle(300);
     await openEditor(view.container, "Alarmanlagen-Errichter NRW");
@@ -45,7 +45,7 @@ describe("Lead-Kategorien in der Kampagne wählen – daraus kommt die Leadspart
     expect(row.leadCategoryIds).toEqual([idOf("Photovoltaik"), idOf("Wärmepumpe")]); expect(row.leadSparte).toBe("Photovoltaik & Wärmepumpe");
   });
 
-  it("keine passende Kategorie: freier Eintrag bleibt; „Andere Sparte eintragen“ wählt die Kategorien ab", async () => {
+  it("keine passende Kategorie: freier Eintrag bleibt; „Andere Kategorie eintragen“ wählt die Kategorien ab", async () => {
     window.history.replaceState(null, "", "/?page=E-Mail-Kampagnen&ansicht=kampagnen");
     const view = mount(); await settle(300); await settle(300);
     await openEditor(view.container, "Hausnotruf-Anbieter – Erstkontakt"); // im Demo gibt es keine Hausnotruf-Kategorie
@@ -54,7 +54,7 @@ describe("Lead-Kategorien in der Kampagne wählen – daraus kommt die Leadspart
     // eine Kategorie wählen → freier Eintrag weg; „Andere Sparte eintragen“ → wieder frei, Kategorien abgewählt
     await act(async () => { fireEvent.click(chip(view.container, "Treppenlifte")); }); await settle(50);
     expect(picked(view.container)).toEqual(["Treppenlifte"]); expect(view.container.querySelector(".cat-free input")).toBeNull(); expect(hint(view.container)).toContain("passend zu Treppenlift");
-    const other = view.container.querySelector<HTMLButtonElement>(".cat-pick.is-other")!; expect(other.textContent).toContain("Andere Sparte eintragen");
+    const other = view.container.querySelector<HTMLButtonElement>(".cat-pick.is-other")!; expect(other.textContent).toContain("Andere Kategorie eintragen");
     await act(async () => { fireEvent.click(other); }); await settle(50);
     expect(picked(view.container)).toEqual([]);
     await act(async () => { fireEvent.change(view.container.querySelector<HTMLInputElement>(".cat-free input")!, { target: { value: "Pool-Bau" } }); }); await settle(50);

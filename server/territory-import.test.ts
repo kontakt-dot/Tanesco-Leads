@@ -58,13 +58,13 @@ describe("Excel-PLZ ohne führende Null", () => {
   });
 });
 
-describe("Echte Kundendateien: alle Zeilen, Sparte je Zeile, PLZ als Umkreis-Mitte", () => {
+describe("Echte Kundendateien: alle Zeilen, Kategorie je Zeile, PLZ als Umkreis-Mitte", () => {
   it("liest 1.653 Zeilen vollständig (nicht nur die ersten 400) und teilt „PV + WP“ / „Nicht angegeben“ richtig auf", () => {
     const musterhaus = [["PLZ"], ...Array.from({ length: 1653 }, (_, index) => [String(10000 + index)])];
     const plan = detectTerritoryLayout(musterhaus.slice(0, 61)); // die KI sieht nur eine Stichprobe …
     expect(buildTerritoryDrafts(musterhaus, plan)[0].lines).toHaveLength(1653); // … die Gebiete entstehen aus allen Zeilen
     expect(splitCategoryCell("PV + WP")).toEqual(["PV", "WP"]); expect(splitCategoryCell("Nicht angegeben")).toEqual([null]); expect(splitCategoryCell("")).toEqual([null]); expect(splitCategoryCell("WP")).toEqual(["WP"]);
-    const younes = [["PLZ", "Umkreis (km)", "Sparte"], ["55128", "30", "PV"], ["28325", "100", "WP"], ["14532", "15", "PV + WP"], ["45133", "35", "Nicht angegeben"]];
+    const younes = [["PLZ", "Umkreis (km)", "Kategorie"], ["55128", "30", "PV"], ["28325", "100", "WP"], ["14532", "15", "PV + WP"], ["45133", "35", "Nicht angegeben"]];
     const drafts = buildTerritoryDrafts(younes, detectTerritoryLayout(younes, categories), { categories, fileName: "Younes.xlsx" });
     expect(drafts.map((draft) => [draft.categoryName, draft.lines])).toEqual([["Photovoltaik", ["55128 30 km Umkreis", "14532 15 km Umkreis"]], ["Wärmepumpe", ["28325 100 km Umkreis", "14532 15 km Umkreis"]], [null, ["45133 35 km Umkreis"]]]);
     const nox = [["PLZ", "Ort", "Umkreis (km)"], ["67434", "Neustadt an der Weinstraße", "30"]];

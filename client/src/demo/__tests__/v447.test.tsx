@@ -31,7 +31,7 @@ async function expected(order: Row) {
   const chains = await call("leadops.listDeliveryChains") as Chain[]; const categories = await call("leadops.listCategories") as Array<{ id: number; name: string }>;
   const categoryIds = Array.isArray(order.categoryIds) ? order.categoryIds.filter((id: unknown): id is number => typeof id === "number") : [order.categoryId];
   const routes = orderRoutes(chains.filter((chain) => chain.orderId === order.id), categoryIds);
-  return passOnOverview(routes, routes.map((route) => route.categoryIds.map((id) => categories.find((category) => category.id === id)?.name ?? "Sparte").join(", ")));
+  return passOnOverview(routes, routes.map((route) => route.categoryIds.map((id) => categories.find((category) => category.id === id)?.name ?? "Kategorie").join(", ")));
 }
 const shown = (row: Element) => Array.from(row.querySelectorAll<HTMLElement>(".order-route-rule")).map((line) => [clean(line.querySelector("b")?.textContent), Array.from(line.querySelectorAll<HTMLElement>(".order-route-reason")).map((item) => clean(item.textContent))]);
 const rowOf = (root: Element, order: Row) => Array.from(root.querySelectorAll<HTMLElement>(".order-stream-row")).find((node) => node.textContent?.includes(String(order.orderNumber)));

@@ -82,7 +82,7 @@ describe("v460 – Käufer mit Schnittstelle, aber kein passender Endpoint für 
     expect(endpointGapReason([{ ...like, categoryId: 8 }, like], lead, {}, names)).toBeNull();
   });
 
-  it("Sparte ohne Endpoint, Endpoint ausgeschaltet oder ohne Adresse, Filter passt nicht: jeweils der Grund, der sagt, was fehlt", () => {
+  it("Kategorie ohne Endpoint, Endpoint ausgeschaltet oder ohne Adresse, Filter passt nicht: jeweils der Grund, der sagt, was fehlt", () => {
     expect(endpointGapReason([{ ...like, categoryId: 8 }], lead, {}, names)).toBe("Für „Wärmepumpe“ ist bei Beispielkäufer keine Schnittstelle eingerichtet – nicht gesendet");
     expect(endpointGapReason([{ ...like, enabled: false }], lead, {}, names)).toBe("Die Schnittstelle von Beispielkäufer für „Wärmepumpe“ ist ausgeschaltet – nicht gesendet");
     expect(endpointGapReason([{ ...like, url: "" }], lead, {}, names)).toBe("Die Schnittstelle von Beispielkäufer für „Wärmepumpe“ ist ausgeschaltet – nicht gesendet");
@@ -108,7 +108,7 @@ describe("v460 – Käufer mit Schnittstelle, aber kein passender Endpoint für 
   it("Hilfe: sagt, was der Grund bedeutet und was zu tun ist", () => {
     for (const question of ["Was heißt „keine Schnittstelle eingerichtet – nicht gesendet“?", "Die Schnittstelle von Aroundhome ist ausgeschaltet, was passiert mit den Leads?", "Lead steht als ausgeliefert da, ist aber nie bei Aroundhome angekommen"]) {
       const answer = helpAnswer(question);
-      expect(answer).toContain("Käufer mit Schnittstelle, aber kein passender Endpoint (seit Version 460)"); expect(answer).toContain("Endpoint für die Sparte anlegen bzw. einschalten");
+      expect(answer).toContain("Käufer mit Schnittstelle, aber kein passender Endpoint (seit Version 460)"); expect(answer).toContain("Endpoint für die Kategorie anlegen bzw. einschalten");
     }
   });
 });

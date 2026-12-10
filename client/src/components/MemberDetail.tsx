@@ -326,12 +326,20 @@ function ActivityTab({ membershipId }: { membershipId: number }) {
  */
 function QualityVisibility({ data, onDone }: { data: Detail; onDone: () => void }) {
   const on = Boolean((data.settings as { qualityLeads?: boolean | null }).qualityLeads);
+  // v483: Kontaktdaten verbergen – nur der Name ist sichtbar (Standard: aus; nur Inhaber und Admins)
+  const hidden = Boolean((data.settings as { qualityHideContacts?: boolean | null }).qualityHideContacts);
+  const hide = trpc.leadops.setMemberQualityHideContacts.useMutation({ onSuccess: (result) => { toast.success(result.on ? "Kontaktdaten verborgen – das Teammitglied sieht ab dem nächsten Öffnen der Seite nur noch die Namen." : "Kontaktdaten wieder sichtbar."); onDone(); }, onError: (error) => toast.error(error.message) });
   const save = trpc.leadops.setMemberQualityLeads.useMutation({ onSuccess: (result) => { toast.success(result.on ? "„Leads“ eingeschaltet – das Teammitglied sieht die Leads ab dem nächsten Öffnen der Seite (ohne Preise)." : "„Leads“ ausgeschaltet – der Menüpunkt ist weg."); onDone(); }, onError: (error) => toast.error(error.message) });
   return <div className="md-stack fx-scope va">
     <section className="surface-panel operations-panel md-card" aria-label="Sichtbare Bereiche"><SectionHead icon={LayoutPanelLeft} title="Sichtbare Bereiche" text="Was dieses Teammitglied der Qualitätskontrolle im Menü sieht. Ändern können das nur Inhaber und Admins – nicht das Teammitglied selbst." />
       <ul className="va-areas">
         <li className="is-always"><label><input type="checkbox" checked disabled /><span><b>Gespräche</b><small>Anhören, Prüffragen beantworten, freigeben, zur Prüfung, zurückweisen</small></span><em>immer sichtbar</em></label></li>
         <li className={on ? "is-on" : "is-off"}><label><input type="checkbox" checked={on} disabled={save.isPending} onChange={(event) => save.mutate({ membershipId: data.membership.id, on: event.target.checked })} /><span><b>Leads</b><small>Alle Leads ansehen – ohne Preise. Aus: Der Menüpunkt fehlt, und auch über die Schnittstelle kommt sie nicht an die Leads.</small></span></label></li>
+      </ul>
+    </section>
+    <section className="surface-panel operations-panel md-card" aria-label="Kontaktdaten"><SectionHead icon={EyeOff} title="Kontaktdaten" text="Was dieses Teammitglied von den Kontakten sieht. Ändern können das nur Inhaber und Admins." />
+      <ul className="va-areas">
+        <li className={hidden ? "is-on" : "is-off"}><label><input type="checkbox" checked={hidden} disabled={hide.isPending} onChange={(event) => hide.mutate({ membershipId: data.membership.id, on: event.target.checked })} /><span><b>Kontaktdaten verbergen – nur der Name ist sichtbar</b><small>Telefon, E-Mail und Anschrift stehen als „verborgen“ da – in Gesprächen, im Gesprächstext und bei den Leads. Fehlende Angaben darf sie nachtragen.</small></span></label></li>
       </ul>
     </section>
   </div>;

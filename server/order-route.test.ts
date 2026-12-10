@@ -10,13 +10,13 @@ const stop = (buyerName: string, position: number, values: Partial<RouteStop> = 
 const station = (buyerName = "Aurora Home") => stop(buyerName, 1, { orderStop: true, buyerUserId: 7, unitPrice: "44.00" });
 const reasons = [{ id: 1, forwardToNextStop: true }, { id: 2, forwardToNextStop: false }];
 
-describe("Lieferkette über mehrere Sparten – dieselbe Station erkennen", () => {
+describe("Lieferkette über mehrere Kategorien – dieselbe Station erkennen", () => {
   it("Käufer einer Station: das Konto – ohne Konto der Name, Groß- und Kleinschreibung egal", () => {
     expect(stopBuyerKey({ buyerUserId: 12, buyerName: "Solar Nord" })).toBe("u12"); expect(stopBuyerKey({ buyerUserId: null, buyerName: "  Solar NORD " })).toBe("n:solar nord"); expect(stopBuyerKey({ buyerUserId: null, buyerName: "Solar Nord" })).toBe(stopBuyerKey({ buyerUserId: null, buyerName: "solar nord" }));
     expect(stopBuyerKey({ buyerUserId: 12, buyerName: "A" })).not.toBe(stopBuyerKey({ buyerUserId: 13, buyerName: "A" }));
   });
   it("die Stationen nach Station 1 – der Reihe nach", () => { const list = [stop("C", 3), station(), stop("B", 2)]; expect(extraStops(list).map((item) => item.buyerName)).toEqual(["B", "C"]); });
-  it("Einstellungen zum Übertragen: aufgeräumt – Feld-Filter auf Felder, die es in der anderen Sparte nicht gibt, gehen nicht mit", () => {
+  it("Einstellungen zum Übertragen: aufgeräumt – Feld-Filter auf Felder, die es in der anderen Kategorie nicht gibt, gehen nicht mit", () => {
     const source = stop("Solar Nord", 2, { unitPrice: 29.5, maxLeads: 40, geoMode: "plz", geoValues: ["10", " 12 ", ""], fieldFilters: [{ field: "dachflaeche", op: "groesser", value: "30" }, { field: "city", op: "gesetzt" }, { field: " " }, null], excludedSupplierIds: ["3", 0, "x"], phoneFilter: "only_valid", maxLeadAgeMinutes: 90 });
     const all = stopValues(source); expect(all.dropped).toEqual([]);
     expect(all.values).toEqual({ buyerName: "Solar Nord", buyerUserId: null, unitPrice: "29.50", active: true, reclamationWindowHours: 24, maxLeads: 40, geoCountry: null, geoMode: "plz", geoValues: ["10", "12"], fieldFilters: [{ field: "dachflaeche", op: "groesser", value: "30" }, { field: "city", op: "gesetzt" }], excludedSupplierIds: [3], excludedBuyerUserIds: [], excludeAutomationDuplicates: false, phoneFilter: "only_valid", maxLeadAgeMinutes: 90 });
@@ -24,7 +24,7 @@ describe("Lieferkette über mehrere Sparten – dieselbe Station erkennen", () =
   });
 });
 
-describe("Lieferkette über mehrere Sparten – sind zwei Ketten gleich?", () => {
+describe("Lieferkette über mehrere Kategorien – sind zwei Ketten gleich?", () => {
   const sign = (stops: RouteStop[], rules: RouteRule[] = [], foreignFields?: Set<string>) => chainSignature({ stops, rules, reasons, foreignFields });
   it("gleich: dieselben Käufer in derselben Reihenfolge mit denselben Einstellungen – Station 1 und die Kennungen zählen nicht", () => {
     const a = [station(), stop("Solar Nord", 2, { buyerUserId: 12 }), stop("Vektor Klima", 3)]; const b = [station("Anderer Käufer"), stop("solar nord (anders geschrieben)", 2, { buyerUserId: 12 }), stop("VEKTOR KLIMA", 3)];
@@ -47,7 +47,7 @@ describe("Lieferkette über mehrere Sparten – sind zwei Ketten gleich?", () =>
   });
 });
 
-describe("Lieferkette über mehrere Sparten – Kette übernehmen", () => {
+describe("Lieferkette über mehrere Kategorien – Kette übernehmen", () => {
   it("Stationen mit demselben Käufer bleiben und werden angepasst, fehlende kommen dazu, überzählige fallen weg – Station 1 bleibt", () => {
     const b = stop("Solar Nord", 2, { buyerUserId: 12, unitPrice: "29.50", maxLeads: 40 }); const c = stop("Vektor Klima", 3, { unitPrice: "25.00" }); const source = [station(), b, c];
     const keep = stop("solar nord", 3, { buyerUserId: 12, unitPrice: "10.00" }); const gone = stop("Helios Solar", 2); const first = station(); const target = [first, gone, keep];
@@ -70,7 +70,7 @@ describe("Lieferkette über mehrere Sparten – Kette übernehmen", () => {
     const plan = planChainCopy({ source: [stop("Aurora Home", 1, { buyerUserId: 7 }), stop("B", 2)], sourceRules: [], target: [station()] });
     expect(plan.inserts.map((item) => item.values.buyerName)).toEqual(["B"]); expect(plan.order).toEqual(["n:b"]);
   });
-  it("Feld-Filter, die es in der Sparte des Ziels nicht gibt, gehen nicht mit – und werden gemeldet", () => {
+  it("Feld-Filter, die es in der Kategorie des Ziels nicht gibt, gehen nicht mit – und werden gemeldet", () => {
     const plan = planChainCopy({ source: [stop("B", 2, { fieldFilters: [{ field: "dachflaeche", op: "gesetzt" }, { field: "city", op: "gesetzt" }] })], sourceRules: [], target: [], foreignFields: new Set(["dachflaeche"]) });
     expect(plan.inserts[0].values.fieldFilters).toEqual([{ field: "city", op: "gesetzt" }]); expect(plan.dropped).toEqual([{ buyerName: "B", field: "dachflaeche" }]);
   });
@@ -86,12 +86,12 @@ describe("Lieferkette über mehrere Sparten – Kette übernehmen", () => {
 
 describe("Bestellübersicht – wohin die Leads einer Bestellung gehen", () => {
   const chain = (id: number, categoryId: number, stops: RouteStop[], status = "aktiv", exhaustedAction: string | null = "release") => ({ id, categoryId, status, exhaustedAction, stops });
-  it("je Sparte ein Weg – Sparten mit demselben Weg stehen zusammen, in der Reihenfolge der Bestellung", () => {
+  it("je Kategorie ein Weg – Kategorien mit demselben Weg stehen zusammen, in der Reihenfolge der Bestellung", () => {
     const routes = orderRoutes([chain(1, 10, [station(), stop("B", 2)]), chain(2, 20, [station(), stop("C", 2)]), chain(3, 30, [stop("B", 2), station()])], [30, 20, 10]);
     expect(routes.map((route) => [route.categoryIds, route.chainIds, route.stops.map((item) => item.buyerName)])).toEqual([[[30, 10], [3, 1], ["Aurora Home", "B"]], [[20], [2], ["Aurora Home", "C"]]]);
     expect(routes[0].stops[0]).toEqual({ position: 1, buyerName: "Aurora Home", unitPrice: 44, active: true, orderStop: true, maxLeads: null, passOn: [] }); // v445: wann die Station weitergibt (hier ohne Angabe)
   });
-  it("es zählen nur die Sparten der Bestellung; hat eine Sparte zwei Ketten, zählt die eingeschaltete; ohne Kette gibt es keinen Weg", () => {
+  it("es zählen nur die Kategorien der Bestellung; hat eine Kategorie zwei Ketten, zählt die eingeschaltete; ohne Kette gibt es keinen Weg", () => {
     const routes = orderRoutes([chain(1, 10, [station()], "inaktiv"), chain(2, 10, [station(), stop("B", 2)]), chain(3, 99, [station()])], [10, 20]);
     expect(routes).toHaveLength(1); expect(routes[0]).toMatchObject({ categoryIds: [10], chainIds: [2], active: true }); expect(orderRoutes([], [10])).toEqual([]);
   });

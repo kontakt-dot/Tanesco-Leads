@@ -103,7 +103,7 @@ describe("Gebiet → Liefergebiet der Bestellung", () => {
   });
 });
 
-describe("Mehrere Sparten (Dashboard, Karte, Leads)", () => {
+describe("Mehrere Kategorien (Dashboard, Karte, Leads)", () => {
   it("eine, mehrere oder alle – leer heißt alle", () => {
     expect(inCategories(3, {})).toBe(true); expect(inCategories(3, { categoryIds: [3, 5] })).toBe(true); expect(inCategories(4, { categoryIds: [3, 5] })).toBe(false); expect(inCategories(4, { categoryId: 4 })).toBe(true);
     const flows = computeGeoFlows([{ postcode: "60311", result: "angenommen", unitPrice: 10, categoryId: 3, categoryName: "PV", supplierName: "L", buyerName: "K", occurredAt: new Date() }, { postcode: "20457", result: "angenommen", unitPrice: 10, categoryId: 4, categoryName: "WP", supplierName: "L", buyerName: "K", occurredAt: new Date() }] as never, { categoryIds: [3] });
@@ -138,7 +138,7 @@ describe("Oberfläche, Rechte und Anbindung", () => {
     expect(read("../shared/partner-report.ts")).toContain('rejected: { label: "Abgelehnt", tone: "bad" }, duplicate: { label: "Dublette", tone: "calm" }'); // v481: wie im Dashboard getrennt (bis v480 „Vorab abgelehnt“)
     expect(read("../client/src/components/PartnerReport.tsx")).not.toMatch(/label="PrePing abgelehnt"/);
   });
-  it("Dashboard und Karte: Zeitraum und Sparten in einer Zeile, Sparten mehrfach wählbar", () => {
+  it("Dashboard und Karte: Zeitraum und Kategorien in einer Zeile, Kategorien mehrfach wählbar", () => {
     const dashboard = read("../client/src/components/LiveDashboard.tsx") + read("../client/src/components/PeriodCategoryBar.tsx") + read("../client/src/lib/dashboardPeriod.ts") /* v429: die Leiste ist ein eigener Baustein (auch für die Gespräche) */;
     expect(dashboard).toContain('<section className="db-filterbar is-compact is-hero" aria-label={ariaLabel}>'); // seit v400 als schlanke Leiste mittig
     expect(dashboard).toContain("<CategoryMultiSelect categories={categories} value={categoryIds} onChange={onCategories}"); expect(dashboard).toContain("categories={categories.data ?? []} categoryIds={pickedIds} onCategories={setCategoryIds}");

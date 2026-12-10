@@ -32,7 +32,7 @@ describe("Version 429 – Filterleiste der Gespräche, Rohdaten löschen, „Aus
   beforeEach(() => { cleanup(); resetStore(); vi.spyOn(console, "error").mockImplementation(() => {}); });
   afterEach(() => { cleanup(); vi.restoreAllMocks(); resetStore(); });
 
-  it("Gesprächsliste: dieselbe Leiste wie im Dashboard – Zeitraum zum Aufklappen, Sparten als Schilder, „Zurücksetzen“", async () => {
+  it("Gesprächsliste: dieselbe Leiste wie im Dashboard – Zeitraum zum Aufklappen, Kategorien als Schilder, „Zurücksetzen“", async () => {
     const [pv, wp] = table("leadCategories"); expect(wp).toBeTruthy();
     const records = table("callRecords"); records.splice(40); // weniger als eine Seite der Liste (200) – so zeigt die Zahl der Zeilen, was der Filter tut
     const calls = records.filter((row) => row.status === "bewertet").slice(0, 2); expect(calls).toHaveLength(2);
@@ -63,7 +63,7 @@ describe("Version 429 – Filterleiste der Gespräche, Rohdaten löschen, „Aus
     await until(() => root.querySelectorAll("tr.gq-call").length === before); expect(root.querySelectorAll("tr.gq-call").length).toBe(before);
   }, 90_000);
 
-  it("Bestenliste: dieselbe Leiste, Start „Letzte 30 Tage“ – Sparten gehen an den Server", async () => {
+  it("Bestenliste: dieselbe Leiste, Start „Letzte 30 Tage“ – Kategorien gehen an den Server", async () => {
     const root = await open("page=Gespräche&view=Agenten", 2800);
     await until(() => Boolean(root.querySelector(".db-bar-host .db-filterbar.is-hero")));
     expect(clean(root.querySelector(".db-bar-host .db-seg-period b")?.textContent)).toBe("Letzte 30 Tage"); expect(root.querySelector(".db-bar-host .db-reset")).toBeNull();

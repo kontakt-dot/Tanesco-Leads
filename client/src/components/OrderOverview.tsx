@@ -71,8 +71,8 @@ function OrderRouteStrip({ orderId, routes, categoryLabel, several }: { orderId:
     <span className="order-route-label" title="Station 1 bekommt jeden passenden Lead zuerst. Nimmt sie ihn nicht (Gebiet passt nicht, Dublette, Höchstmenge erreicht, abgelehnt oder reklamiert), geht er zur nächsten Station – unter der Kette steht, wann."><Route aria-hidden="true" />Lieferkette</span>
     <div className="order-route-lines">{routes.map((route) => { const names = route.categoryIds.map(categoryLabel).join(", "); const sentence = routeSentence(route);
       return <div key={route.chainIds.join("-")} className={`order-route-line ${route.active ? "" : "is-off"}`} title={sentence}>
-        {(several || routes.length > 1) && <span className="order-route-cats">{routes.length === 1 ? "Alle Sparten" : names}</span>}
-        <ol className="order-route-stops" aria-label={`${routes.length === 1 && several ? "Alle Sparten" : names}: ${sentence}`}>
+        {(several || routes.length > 1) && <span className="order-route-cats">{routes.length === 1 ? "Alle Kategorien" : names}</span>}
+        <ol className="order-route-stops" aria-label={`${routes.length === 1 && several ? "Alle Kategorien" : names}: ${sentence}`}>
           {route.stops.map((stop, index) => <Fragment key={`${stop.position}-${stop.buyerName}`}>{index > 0 && <li className="order-route-gap"><PassArrow from={route.stops[index - 1]} show={route.active} /></li>}<li className={`order-route-stop ${stop.active ? "" : "is-off"} ${stop.orderStop ? "is-order" : ""}`}><span className="order-route-chip" title={`Station ${index + 1}${stop.orderStop ? " – die Auslieferung" : ""}${stop.active ? "" : " – ausgeschaltet, wird übersprungen"}${stop.maxLeads ? ` – höchstens ${stop.maxLeads.toLocaleString("de-DE")} Leads` : ""}`}><em>{index + 1}</em><b>{stop.buyerName}</b><small>{price(stop.unitPrice)}{stop.active ? "" : " · aus"}</small></span></li></Fragment>)}
           <li className="order-route-gap"><PassArrow from={route.stops[route.stops.length - 1]} show={route.active} last /></li>
           <li className="order-route-end"><span>{!route.active ? "Kette ausgeschaltet" : !route.stops.some((stop) => stop.active) ? "keine eingeschaltete Station" : `sonst ${routeEnd(route).replace(/^geht er |^ist er /, "")}`}</span></li>
@@ -167,7 +167,7 @@ export function OrderOverview({ categories }: OrderOverviewProps) {
       const categoryIds = Array.isArray(order.categoryIds) ? order.categoryIds.filter((id): id is number => typeof id === "number") : [order.categoryId];
       const orderCategories = categories.filter((category) => categoryIds.includes(category.id)); const categoryText = orderCategories.map((category) => category.name).join(" · ") || "Keine Kategorie";
       const chainCount = chains.data?.filter((chain) => chain.orderId === order.id).length ?? 0;
-      const routes = orderRoutes((chains.data ?? []).filter((chain) => chain.orderId === order.id), categoryIds); const categoryLabel = (id: number) => categories.find((category) => category.id === id)?.name ?? "Sparte";
+      const routes = orderRoutes((chains.data ?? []).filter((chain) => chain.orderId === order.id), categoryIds); const categoryLabel = (id: number) => categories.find((category) => category.id === id)?.name ?? "Kategorie";
       const value = Number(order.unitPrice) * delivered; /* geliefert – daneben der Wert der ganzen Bestellung (bei unbegrenzt gibt es keinen) */ const orderValue = amountState.mode === "einmalig" && amountState.amount ? Number(order.unitPrice) * amountState.amount : null; /* je Tag / Woche / Monat (und je Kategorie mit einer Kategorie ohne Grenze) gibt es keinen Gesamtwert */
       const startsLater = order.startsAt && new Date(order.startsAt).getTime() > now; const ended = order.endsAt && new Date(order.endsAt).getTime() < now;
       const interval = "in Echtzeit"; // seit v391 liefert jede Bestellung sofort – das alte Lieferintervall zählt nicht mehr

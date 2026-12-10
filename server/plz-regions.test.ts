@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { computeGeoFlows, PLZ2_STATE } from "../shared/plz-regions";
 
 describe("Lead-Karte: Ströme nach Postleitzone", () => {
-  it("gruppiert Auslieferungen je PLZ-Gebiet und Bundesland mit Lieferant → Kunde je Sparte", () => {
+  it("gruppiert Auslieferungen je PLZ-Gebiet und Bundesland mit Lieferant → Kunde je Kategorie", () => {
     const base = { occurredAt: new Date("2026-09-10T10:00:00"), unitPrice: "40.00", categoryId: 1, categoryName: "Photovoltaik", supplierName: "Flux Ads", buyerName: "Nordlicht Energie" };
     const result = computeGeoFlows([
       { ...base, postcode: "10115", result: "angenommen" }, { ...base, postcode: "12163", result: "angenommen" }, { ...base, postcode: "12167", result: "angeboten", buyerName: "Aurora Home" },

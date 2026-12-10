@@ -58,7 +58,7 @@ describe("Version 481 – Auslieferungsverteilung: Prozente oben, ohne Reklamier
     expect(clean(root.querySelector(".rk-views button[aria-selected='true']")?.textContent)).toMatch(/^Stornos der Plattformen\d+$/);
     expect(clean(root.querySelector(".rk-picked")?.textContent)).toContain(`Aus dem Dashboard: ${ids.length} ${ids.length === 1 ? "stornierter Lead" : "stornierte Leads"}.`);
     const shown = Array.from(root.querySelectorAll(".rk-storno-table tbody tr")); expect(shown).toHaveLength(ids.length);
-    expect(Array.from(root.querySelectorAll(".rk-storno-table thead th")).map((th) => clean(th.textContent))).toEqual(["Lead", "Sparte", "Plattform", "Storniert am", "Grund"]);
+    expect(Array.from(root.querySelectorAll(".rk-storno-table thead th")).map((th) => clean(th.textContent))).toEqual(["Lead", "Kategorie", "Plattform", "Storniert am", "Grund"]);
     expect(Array.from(root.querySelectorAll(".rk-storno button")).map((button) => clean(button.textContent)).filter((text) => /genehmig|ablehn/i.test(text))).toEqual([]); // kein Ja und kein Nein
     // „Alle Stornos zeigen“ hebt die Auswahl auf; zurück zu den Reklamationen
     await click(Array.from(root.querySelectorAll(".rk-picked button")).find((button) => clean(button.textContent) === "Alle Stornos zeigen"));
@@ -86,7 +86,7 @@ describe("Version 481 – Auslieferungsverteilung: Prozente oben, ohne Reklamier
     expect(root.querySelector(".af-picked")).toBeNull(); expect(new URLSearchParams(window.location.search).get("abgelehnt")).toBeNull();
   }, 60_000);
 
-  it("„Ausgelieferte Leads“: hinter jedem Kunden seine Sparten – die Sparten aller Kunden stehen nicht mehr zusammen darunter", async () => {
+  it("„Ausgelieferte Leads“: hinter jedem Kunden seine Kategorien – die Kategorien aller Kunden stehen nicht mehr zusammen darunter", async () => {
     const root = await open("page=Dashboard&period=all"); await until(() => Boolean(root.querySelector(".db-split-whom")));
     const lines = Array.from(root.querySelectorAll(".db-split-whom > span")); expect(lines.length).toBeGreaterThan(0);
     for (const line of lines) {

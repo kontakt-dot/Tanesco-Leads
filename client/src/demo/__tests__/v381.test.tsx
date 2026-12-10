@@ -80,7 +80,7 @@ describe("Version 381", () => {
     expect(texts(lists, ".pipeline-lists-grid h3.fx-h.is-sub")).toContain("Verteilen auf Vertriebler");
   });
 
-  it("E-Mail-Kampagnen: eine Hülle mit den Farbwerten, Kennzahlen als Leiste, das Schild der Leadsparte in der Farbe der Lead-Kategorie", async () => {
+  it("E-Mail-Kampagnen: eine Hülle mit den Farbwerten, Kennzahlen als Leiste, das Schild der Lead-Kategorie in der Farbe der Lead-Kategorie", async () => {
     const root = await open("page=E-Mail-Kampagnen&ansicht=kampagnen"); await until(() => root.querySelectorAll(".cl-card").length > 0 && root.querySelectorAll(".cl-card .sparte-badge.cat-strong").length > 0);
     const shell = root.querySelector(".ek.fx-scope")!; expect(shell).toBeTruthy(); expect(shell.querySelector(".page-intro h1")!.textContent).toBe("E-Mail-Kampagnen"); expect(shell.querySelector(".page-intro .eyebrow")!.textContent).toContain("VERTRIEB");
     const labels = texts(shell, ".cd-kpibar .cd-kpis .cd-kpi > span"); expect(labels.slice(0, 3)).toEqual(["Kampagnen", "Empfänger", "Gesendet"]); expect(labels.slice(-4)).toEqual(["Geöffnet", "Geklickt", "Geantwortet", "Unzustellbar"]);

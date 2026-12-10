@@ -57,13 +57,13 @@ describe("Version 379", () => {
     const row = rowOf(root, order.orderNumber); expect(row.querySelector(".order-route-stop.is-order b")!.textContent).toBe(String(stops[0].buyerName)); expect(row.querySelectorAll(".order-route-stop.is-order").length).toBe(1);
     expect(row.querySelector<HTMLAnchorElement>(".order-route-edit")!.getAttribute("href")).toBe(`/?page=Bestellungen&orderId=${order.id}&kette=1`); expect(row.querySelector(".order-route-edit")!.textContent).toBe("Kette bearbeiten");
     // zwei Sparten mit demselben Weg stehen zusammen: „Alle Sparten“
-    const { order: two, chain: pv, sibling } = aroundhome(); const both = routeLines(rowOf(root, two.orderNumber)); expect(both).toHaveLength(1); expect(both[0].cats).toBe("Alle Sparten"); expect(both[0].stops).toEqual(["Aroundhome GmbH"]);
+    const { order: two, chain: pv, sibling } = aroundhome(); const both = routeLines(rowOf(root, two.orderNumber)); expect(both).toHaveLength(1); expect(both[0].cats).toBe("Alle Kategorien"); expect(both[0].stops).toEqual(["Aroundhome GmbH"]);
     expect(both[0].title).toBe("Jeder Lead geht an Aroundhome GmbH. Nimmt Aroundhome GmbH ihn nicht, ist er frei für deine anderen Ketten und Auslieferungen – es gibt keine weitere Station.");
     // dieselbe Rechnung wie in shared/order-route.ts
     const routes = orderRoutes(table("deliveryChains").filter((row) => row.orderId === two.id).map((row) => ({ id: row.id, categoryId: row.categoryId, status: row.status, exhaustedAction: row.exhaustedAction ?? null, stops: stopsOf(row.id) as never })), [pv.categoryId, sibling.categoryId]); expect(routes).toHaveLength(1); expect(routeSentence(routes[0])).toBe(both[0].title);
   }, 40_000);
 
-  it("Bestellübersicht: Haben die Sparten verschiedene Ketten, steht je Weg eine Zeile mit den Namen der Sparten; ausgeschaltete Stationen sind durchgestrichen", async () => {
+  it("Bestellübersicht: Haben die Kategorien verschiedene Ketten, steht je Weg eine Zeile mit den Namen der Kategorien; ausgeschaltete Stationen sind durchgestrichen", async () => {
     const { order, chain, sibling } = aroundhome(); const buyer = table("users").find((row) => row.company && row.company !== "Aroundhome GmbH")!;
     const added = await callProcedure("leadops.addChainStop", { chainId: sibling.id, buyerUserId: buyer.id, unitPrice: 19.5 }) as { stopId: number }; await callProcedure("leadops.addChainStop", { chainId: sibling.id, buyerName: "Nachrücker GmbH", unitPrice: 12 });
     await callProcedure("leadops.updateChainStop", { id: added.stopId, active: false });
@@ -77,19 +77,19 @@ describe("Version 379", () => {
 
   it("„Kette bearbeiten“ öffnet die Bestellung gleich bei der Lieferkette", async () => {
     const { order } = aroundhome(); const root = await open(`page=Bestellungen&orderId=${order.id}&kette=1`); await until(() => cards(root).length > 0);
-    expect(root.querySelector(".lk-embed-head h2")!.textContent).toBe("Lieferkette der Auslieferung"); expect(root.querySelector(".order-steps button.active")!.textContent).toContain("Lieferkette"); expect(root.querySelector(".lk-sparten-head b")!.textContent).toBe("Für welche Sparten gilt diese Kette?");
+    expect(root.querySelector(".lk-embed-head h2")!.textContent).toBe("Lieferkette der Auslieferung"); expect(root.querySelector(".order-steps button.active")!.textContent).toContain("Lieferkette"); expect(root.querySelector(".lk-sparten-head b")!.textContent).toBe("Für welche Kategorien gilt diese Kette?");
   }, 40_000);
 
-  it("Alle Sparten gemeinsam: Haben sie dieselbe Kette, sind alle angehakt – eine neue Station, ein Schalter und das Löschen gelten für alle", async () => {
+  it("Alle Kategorien gemeinsam: Haben sie dieselbe Kette, sind alle angehakt – eine neue Station, ein Schalter und das Löschen gelten für alle", async () => {
     const { order, chain, sibling } = aroundhome(); const root = await open(`page=Bestellungen&orderId=${order.id}&kette=1`); await until(() => cards(root).length > 0);
-    expect(pressed(root)).toEqual(["Alle 2 Sparten:an", "Photovoltaik:an", "Wärmepumpe:an"]); expect(root.querySelector(".lk-sparten-head span")!.textContent).toBe("Was du unten festlegst, gilt für Photovoltaik und Wärmepumpe."); expect(root.querySelector(".lk-sparten-apart")).toBeNull();
+    expect(pressed(root)).toEqual(["Alle 2 Kategorien:an", "Photovoltaik:an", "Wärmepumpe:an"]); expect(root.querySelector(".lk-sparten-head span")!.textContent).toBe("Was du unten festlegst, gilt für Photovoltaik und Wärmepumpe."); expect(root.querySelector(".lk-sparten-apart")).toBeNull();
     expect(root.querySelector(".lk-from b")!.textContent).toBe("Photovoltaik, Wärmepumpe"); expect(root.querySelector(".lk-sentence")!.textContent).toContain("Leads aus Photovoltaik und Wärmepumpe von");
     // Station hinzufügen: steht in beiden Ketten
     await click(root.querySelector(".lk-add-btn")); const form = root.querySelector<HTMLFormElement>(".lk-add-form")!; const buyerUserId = Number(form.querySelector("select")!.value);
     expect(form.querySelector(".lk-add-all")!.textContent).toBe("Die Station kommt in die Ketten von Photovoltaik und Wärmepumpe – wie oben angehakt.");
     await act(async () => { fireEvent.change(form.querySelector<HTMLInputElement>(".lk-add-price input")!, { target: { value: "27" } }); }); await click(button(form, "Station hinzufügen"), 900);
     await until(() => stopsOf(sibling.id).length === 2); for (const id of [chain.id, sibling.id]) expect(stopsOf(id).map((row) => [row.position, row.buyerUserId, Number(row.unitPrice), row.active !== false])).toEqual([[1, stopsOf(id)[0].buyerUserId, 35, true], [2, buyerUserId, 27, true]]);
-    expect(pressed(root)).toEqual(["Alle 2 Sparten:an", "Photovoltaik:an", "Wärmepumpe:an"]);
+    expect(pressed(root)).toEqual(["Alle 2 Kategorien:an", "Photovoltaik:an", "Wärmepumpe:an"]);
     // ausschalten: in beiden
     await until(() => cards(root).length === 2); await click(cards(root)[1].querySelector('button[role="switch"]'), 900); await until(() => stopsOf(sibling.id)[1].active === false);
     expect(stopsOf(chain.id)[1].active).toBe(false); expect(stopsOf(sibling.id)[1].active).toBe(false);
@@ -98,10 +98,10 @@ describe("Version 379", () => {
     for (const id of [chain.id, sibling.id]) expect(stopsOf(id).map((row) => [row.position, Boolean(row.orderStop)])).toEqual([[1, true]]);
   }, 60_000);
 
-  it("Einzelne Sparte: abgewählt folgt sie den Änderungen nicht mehr – dazunehmen ersetzt ihre Kette erst nach einer Nachfrage", async () => {
+  it("Einzelne Kategorie: abgewählt folgt sie den Änderungen nicht mehr – dazunehmen ersetzt ihre Kette erst nach einer Nachfrage", async () => {
     const { order, chain, sibling } = aroundhome(); const root = await open(`page=Bestellungen&orderId=${order.id}&kette=1`); await until(() => cards(root).length > 0);
     await click(chip(root, "Wärmepumpe"), 400);
-    expect(pressed(root)).toEqual(["Alle 2 Sparten:aus", "Photovoltaik:an", "Wärmepumpe:aus"]); expect(root.querySelector(".lk-sparten-head span")!.textContent).toBe("Was du unten festlegst, gilt nur für Photovoltaik.");
+    expect(pressed(root)).toEqual(["Alle 2 Kategorien:aus", "Photovoltaik:an", "Wärmepumpe:aus"]); expect(root.querySelector(".lk-sparten-head span")!.textContent).toBe("Was du unten festlegst, gilt nur für Photovoltaik.");
     // seit v391: erst „Speichern“ übernimmt die Auswahl
     expect(saveBar(root).textContent).toContain("Noch nicht gespeichert – erst mit „Speichern“ gilt die Auswahl."); expect(root.querySelector(".lk-sparten-apart")).toBeNull();
     await saveSparten(root); await until(() => saveBar(root).classList.contains("is-saved")); expect(saveBar(root).textContent).toContain("Gespeichert");
@@ -113,27 +113,27 @@ describe("Version 379", () => {
     expect(root.querySelector(".lk-sparten-apart li span")!.textContent).toBe("eigene Kette: keine weitere Station");
     // wieder dazunehmen: Nachfrage – „Abbrechen“ ändert nichts
     const company = String(table("users").find((row) => row.id === buyerUserId)!.company ?? table("users").find((row) => row.id === buyerUserId)!.name);
-    await click(chip(root, "Wärmepumpe"), 300); expect(pressed(root)).toEqual(["Alle 2 Sparten:an", "Photovoltaik:an", "Wärmepumpe:an"]); expect(document.querySelector(".app-confirm-text")).toBeNull(); // anhaken allein fragt noch nichts
+    await click(chip(root, "Wärmepumpe"), 300); expect(pressed(root)).toEqual(["Alle 2 Kategorien:an", "Photovoltaik:an", "Wärmepumpe:an"]); expect(document.querySelector(".app-confirm-text")).toBeNull(); // anhaken allein fragt noch nichts
     await saveSparten(root, 300); expect(document.querySelector(".app-confirm-text")!.textContent).toBe(`Wärmepumpe bekommt dieselbe Kette wie Photovoltaik (nach Station 1: ${company}). Speichern?`);
     await click(document.querySelector(".app-confirm-cancel"), 500); expect(stopsOf(sibling.id)).toHaveLength(1); expect(saveBar(root).classList.contains("is-dirty")).toBe(true);
-    await click(button(saveBar(root), "Verwerfen"), 300); expect(pressed(root)).toEqual(["Alle 2 Sparten:aus", "Photovoltaik:an", "Wärmepumpe:aus"]); expect(saveBar(root).classList.contains("is-saved")).toBe(true);
+    await click(button(saveBar(root), "Verwerfen"), 300); expect(pressed(root)).toEqual(["Alle 2 Kategorien:aus", "Photovoltaik:an", "Wärmepumpe:aus"]); expect(saveBar(root).classList.contains("is-saved")).toBe(true);
     // „Alle 2 Sparten“ und Speichern: nach der Nachfrage hat Wärmepumpe dieselbe Kette
-    await click(chip(root, "Alle 2 Sparten"), 300); await saveSparten(root, 300); await confirmOk(); await until(() => stopsOf(sibling.id).length === 2);
+    await click(chip(root, "Alle 2 Kategorien"), 300); await saveSparten(root, 300); await confirmOk(); await until(() => stopsOf(sibling.id).length === 2);
     expect(stopsOf(sibling.id).map((row) => [row.position, row.buyerUserId, Number(row.unitPrice)])).toEqual([[1, stopsOf(sibling.id)[0].buyerUserId, 35], [2, buyerUserId, 21.5]]);
-    await until(() => pressed(root).every((item) => item.endsWith(":an"))); expect(pressed(root)).toEqual(["Alle 2 Sparten:an", "Photovoltaik:an", "Wärmepumpe:an"]); await until(() => !root.querySelector(".lk-sparten-apart")); expect(saveBar(root).classList.contains("is-saved")).toBe(true);
+    await until(() => pressed(root).every((item) => item.endsWith(":an"))); expect(pressed(root)).toEqual(["Alle 2 Kategorien:an", "Photovoltaik:an", "Wärmepumpe:an"]); await until(() => !root.querySelector(".lk-sparten-apart")); expect(saveBar(root).classList.contains("is-saved")).toBe(true);
     // „Alle“ noch einmal und Speichern: nur noch die gezeigte Sparte
-    await click(chip(root, "Alle 2 Sparten"), 400); expect(pressed(root)).toEqual(["Alle 2 Sparten:aus", "Photovoltaik:an", "Wärmepumpe:aus"]); await saveSparten(root); expect(document.querySelector(".app-confirm-text")).toBeNull();
+    await click(chip(root, "Alle 2 Kategorien"), 400); expect(pressed(root)).toEqual(["Alle 2 Kategorien:aus", "Photovoltaik:an", "Wärmepumpe:aus"]); await saveSparten(root); expect(document.querySelector(".app-confirm-text")).toBeNull();
     expect(stopsOf(sibling.id)).toHaveLength(2); // abwählen ändert an der Kette nichts
     expect(table("deliveryChains").filter((row) => row.orderId === order.id).map((row) => row.linkGroup === chain.id)).toEqual(table("deliveryChains").filter((row) => row.orderId === order.id).map((row) => row.id === chain.id)); // gespeichert: jede Sparte für sich
   }, 60_000);
 
-  it("Eine Sparte mit eigener Kette lässt sich ansehen – dort gilt zunächst nur sie; ihre Kette ersetzt die andere erst nach einer Nachfrage", async () => {
+  it("Eine Kategorie mit eigener Kette lässt sich ansehen – dort gilt zunächst nur sie; ihre Kette ersetzt die andere erst nach einer Nachfrage", async () => {
     const { order, chain, sibling } = aroundhome(); await callProcedure("leadops.addChainStop", { chainId: sibling.id, buyerName: "Eigener Abnehmer GmbH", unitPrice: 18 });
     const root = await open(`page=Bestellungen&orderId=${order.id}&kette=1`); await until(() => cards(root).length > 0);
     // die Ketten sind verschieden: Nur die gezeigte Sparte ist angehakt, die andere steht mit ihrem Weg darunter
-    expect(pressed(root)).toEqual(["Alle 2 Sparten:aus", "Photovoltaik:an", "Wärmepumpe:aus"]); expect(root.querySelector(".lk-sparten-apart li span")!.textContent).toBe("eigene Kette: nach Station 1 → Eigener Abnehmer GmbH");
+    expect(pressed(root)).toEqual(["Alle 2 Kategorien:aus", "Photovoltaik:an", "Wärmepumpe:aus"]); expect(root.querySelector(".lk-sparten-apart li span")!.textContent).toBe("eigene Kette: nach Station 1 → Eigener Abnehmer GmbH");
     await click(button(root, "Kette von Wärmepumpe ansehen"), 1200); await until(() => cards(root).length === 2);
-    expect(pressed(root)).toEqual(["Alle 2 Sparten:aus", "Wärmepumpe:an", "Photovoltaik:aus"]); expect(root.querySelector(".lk-sparten-head span")!.textContent).toBe("Was du unten festlegst, gilt nur für Wärmepumpe."); expect(root.querySelector(".lk-sparten-apart li span")!.textContent).toBe("eigene Kette: keine weitere Station");
+    expect(pressed(root)).toEqual(["Alle 2 Kategorien:aus", "Wärmepumpe:an", "Photovoltaik:aus"]); expect(root.querySelector(".lk-sparten-head span")!.textContent).toBe("Was du unten festlegst, gilt nur für Wärmepumpe."); expect(root.querySelector(".lk-sparten-apart li span")!.textContent).toBe("eigene Kette: keine weitere Station");
     // Photovoltaik dazunehmen: Die Nachfrage nennt, was ersetzt wird – hier nichts, denn Photovoltaik hat keine weitere Station
     await click(chip(root, "Photovoltaik"), 300); await saveSparten(root, 300); expect(document.querySelector(".app-confirm-text")!.textContent).toBe("Photovoltaik bekommt dieselbe Kette wie Wärmepumpe (nach Station 1: Eigener Abnehmer GmbH). Speichern?");
     await confirmOk(); await until(() => stopsOf(chain.id).length === 2); expect(stopsOf(chain.id).map((row) => [row.position, String(row.buyerName), Number(row.unitPrice)])).toEqual([[1, "Aroundhome GmbH", 35], [2, "Eigener Abnehmer GmbH", 18]]);

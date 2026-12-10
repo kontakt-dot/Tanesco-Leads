@@ -18,7 +18,7 @@ async function settle(ms: number) { await act(async () => { await new Promise((r
 describe("Versprechen halten (Chat-Build): Follow-ups nennen die Test-Leads der E-Mail davor, Posteingang zeigt unsere Mails, Interessent bekommt Kategorie und Stufe der Kampagne", () => {
   beforeAll(() => resetStore());
 
-  it("Hausnotruf (alle Sparten außer PV & WP): Follow-up 20 bleibt 20 (gespeicherter Text oder alte Mail ohne Text), neue Kontakte 10; Freigabe-Liste mit Schritt und E-Mail davor", async () => {
+  it("Hausnotruf (alle Kategorien außer PV & WP): Follow-up 20 bleibt 20 (gespeicherter Text oder alte Mail ohne Text), neue Kontakte 10; Freigabe-Liste mit Schritt und E-Mail davor", async () => {
     const { starterBlocks } = await import("../../../../shared/email-design"); const { TEST_OFFER_CHANGED_AT } = await import("../../../../shared/email-campaigns");
     await call("leadops.importColdList", { listName: "Versprechen-Demo", rows: [{ firstName: "Vera", lastName: "Versprechen", company: "Versprechen Wärme", email: "vera@versprechen-demo.example" }, { firstName: "Nils", lastName: "Neu", company: "Neu Solar", email: "nils@versprechen-demo.example" }, { firstName: "Olga", lastName: "Alt", company: "Alt Heizung", email: "olga@versprechen-demo.example" }] });
     const tree = { start: "m1", nodes: [{ id: "m1", type: "send", label: "Erste", subject: "Erste an {{firma}}", blocks: starterBlocks("kaltakquise"), next: "w1" }, { id: "w1", type: "wait", hours: 1, next: "m2" }, { id: "m2", type: "send", label: "Kurze Nachfrage", subject: "Nachfrage {{firma}}", blocks: starterBlocks("nachfassen"), next: null }] };
@@ -136,7 +136,7 @@ describe("Versprechen halten (Chat-Build): Follow-ups nennen die Test-Leads der 
     await call("leadops.savePipelineStages", { source: "email", stages }); getStore().tables.emailCampaigns.find((row) => row.name === "Dachdecker Hessen – Erstkontakt")!.leadCategoryIds = [pvCat.id];
   });
 
-  it("Gesendet: jede Kampagnen-Mail trägt Kategorie und Sparte der Kampagne – Photovoltaik und Wärmepumpe lassen sich trennen", async () => {
+  it("Gesendet: jede Kampagnen-Mail trägt Kategorie und Kategorie der Kampagne – Photovoltaik und Wärmepumpe lassen sich trennen", async () => {
     const sent = await call("leadops.listSent", {});
     const dach = sent.items.filter((item: any) => item.campaignName === "Dachdecker Hessen – Erstkontakt"); const strom = sent.items.filter((item: any) => item.campaignName === "Elektriker NRW – Frühjahr");
     expect(dach.length).toBeGreaterThan(0); expect(strom.length).toBeGreaterThan(0);
@@ -734,7 +734,7 @@ describe("Pipeline „E-Mail-Kampagne“ ohne „Photovoltaik & Wärmepumpe“ u
 describe("Statistik der Pipeline „E-Mail-Kampagne“ (Chat-Build)", () => {
   beforeEach(() => { resetStore(); try { localStorage.clear(); } catch { /* egal */ } });
   afterEach(() => { cleanup(); });
-  it("Daten: Je Kampagne = echte Kampagnen (gleiche Namen mit Sparte), Geantwortet = echte Antworten, Termine = Karten mit Termin", async () => {
+  it("Daten: Je Kampagne = echte Kampagnen (gleiche Namen mit Kategorie), Geantwortet = echte Antworten, Termine = Karten mit Termin", async () => {
     const { starterBlocks } = await import("../../../../shared/email-design");
     await call("leadops.importColdList", { listName: "Stat-PV", toPipeline: false, rows: [{ firstName: "Anna", lastName: "Stat", company: "Anna Solar", email: "anna@stat-demo.example" }, { firstName: "Bert", lastName: "Stat", company: "Bert Solar", email: "bert@stat-demo.example" }] });
     await call("leadops.importColdList", { listName: "Stat-WP", toPipeline: false, rows: [{ firstName: "Dora", lastName: "Stat", company: "Dora Wärme", email: "dora@stat-demo.example" }] });

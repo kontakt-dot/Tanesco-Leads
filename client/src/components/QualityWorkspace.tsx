@@ -19,10 +19,11 @@ import { TanescoLogo } from "@/components/TanescoLogo";
 import { trpc } from "@/lib/trpc";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../server/routers";
-import { Camera, ChevronDown, ChevronsLeft, ClipboardList, ImageOff, LogOut, Menu, PhoneCall, UserRoundCog, X } from "lucide-react";
+import { Camera, ChevronDown, ChevronsLeft, ClipboardList, EyeOff, ImageOff, LogOut, Menu, PhoneCall, UserRoundCog, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { QUALITY_LABEL } from "../../../shared/quality-role";
+import { HIDE_CONTACTS_NOTE } from "../../../shared/contact-privacy";
 
 type Access = inferRouterOutputs<AppRouter>["leadops"]["customerAccess"];
 export type QualityPage = "Gespräche" | "Leads";
@@ -38,6 +39,8 @@ export default function QualityWorkspace({ access }: { access: Access }) {
   const utils = trpc.useUtils();
   // v444: „Leads“ nur, wenn ein Inhaber oder Admin es für dieses Teammitglied eingeschaltet hat (Standard: aus)
   const leadsOn = Boolean(access.qualityLeads); const pages = PAGES.filter((item) => item.page !== "Leads" || leadsOn);
+  // v483: Kontaktdaten verborgen – der Server schickt sie gar nicht erst; hier nur der Hinweis oben und keine Filter nach Anschrift
+  const contactsHidden = Boolean(access.qualityHideContacts);
   const [page, setPage] = useState<QualityPage>(() => qualityPageOf(window.location.search, leadsOn));
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [passwordDialogOpen, setPasswordDialogOpen] = useState(false);
@@ -77,7 +80,8 @@ export default function QualityWorkspace({ access }: { access: Access }) {
           </div>}
         </div>
       </div></header>
-      <div className="content-area ph-heads" data-page={page}>{page === "Leads" && leadsOn ? <LiveLeads readOnly /> : <CallQaWorkspace quality leads={leadsOn} />}</div>
+      {contactsHidden && <p className="fx-scope qk-privacy-note" role="note"><EyeOff aria-hidden="true" /><span>{HIDE_CONTACTS_NOTE}</span></p>}
+      <div className="content-area ph-heads" data-page={page}>{page === "Leads" && leadsOn ? <LiveLeads readOnly contactsHidden={contactsHidden} /> : <CallQaWorkspace quality leads={leadsOn} />}</div>
       <MobileTabBar items={pages.map(({ page: item, icon }) => ({ page: item, label: item, icon }))} active={page} onSelect={(next) => navigate(next)} onMenu={() => setSidebarOpen(true)} />
     </main>
   </div>;

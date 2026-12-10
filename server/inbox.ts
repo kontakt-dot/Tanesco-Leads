@@ -334,7 +334,7 @@ export async function campaignCategoryFor(db: Db, tenantId: number, campaign: Ca
   const sparte = sparteOf(campaign, campaign.audience ? audienceLists(campaign.audience as never) : []);
   if (found) return (options.separateEnergy ? found.id : isSingleEnergyCategory(found.name) ? (await toVertriebCategory(db, tenantId, rows, found))?.id : found.id) ?? null;
   const single = options.separateEnergy ? singleEnergyKey(sparte) : null; // Pipeline „E-Mail-Kampagne“: eigene Kategorie „Photovoltaik“ bzw. „Wärmepumpe“ (wird angelegt)
-  if (single) { const spec = SINGLE_ENERGY_CATEGORY[single]; return (await createCategoryForSparte(db, tenantId, spec.name, { shortcode: spec.shortcode, emoji: spec.emoji, color: spec.color, detail: "Automatisch: In der Pipeline „E-Mail-Kampagne“ stehen Photovoltaik und Wärmepumpe getrennt – wie die Leadsparte der Kampagne." }))?.id ?? null; } // v437: null, wenn jemand sie gelöscht hat
+  if (single) { const spec = SINGLE_ENERGY_CATEGORY[single]; return (await createCategoryForSparte(db, tenantId, spec.name, { shortcode: spec.shortcode, emoji: spec.emoji, color: spec.color, detail: "Automatisch: In der Pipeline „E-Mail-Kampagne“ stehen Photovoltaik und Wärmepumpe getrennt – wie die Lead-Kategorie der Kampagne." }))?.id ?? null; } // v437: null, wenn jemand sie gelöscht hat
   if (sparte.source === "standard") return (await ensureCombinedEnergyCategory(db, tenantId, rows))?.id ?? null; // Standard-Sparte: nur, wenn der Mandant mit PV/WP arbeitet
   if (isEnergySparte(sparte)) return (await ensureCombinedEnergyCategory(db, tenantId, rows, { force: true }))?.id ?? null;
   return (await createCategoryForSparte(db, tenantId, sparte.label))?.id ?? null; // v437: gelöscht bleibt gelöscht
@@ -408,7 +408,7 @@ export async function splitEnergyCategoriesInEmailPipeline(db: Db): Promise<numb
       if (isCombinedEnergyCategory(wanted.name)) continue; // Kampagne für PV und WP: je Firma (pickEnergyForEmailCards)
       const before = categoryRows.find((row) => row.id === lead.categoryId);
       await db.update(leads).set({ categoryId: wanted.id }).where(eq(leads.id, lead.id));
-      await db.insert(pipelineEvents).values({ tenantId, leadId: lead.id, fromStage: null, toStage: "kategorie", actorUserId: null, note: `${ENERGY_SPLIT_NOTE}: „${wanted.name}“${before ? ` (vorher „${before.name}“)` : ""} – wie die Leadsparte der Kampagne „${campaign.name}“` });
+      await db.insert(pipelineEvents).values({ tenantId, leadId: lead.id, fromStage: null, toStage: "kategorie", actorUserId: null, note: `${ENERGY_SPLIT_NOTE}: „${wanted.name}“${before ? ` (vorher „${before.name}“)` : ""} – wie die Lead-Kategorie der Kampagne „${campaign.name}“` });
       changed += 1;
     }
   }
@@ -455,7 +455,7 @@ export async function pickEnergyForEmailCards(db: Db, tenantId: number, options:
   const leadOfRecipient = new Map(recipientRows.map((row) => [row.id, row.leadId])); const firstSubject = new Map<number, string>(); const recipientIds = recipientRows.map((row) => row.id);
   for (let at = 0; at < recipientIds.length; at += 2000) for (const event of (await db.select({ id: emailCampaignEvents.id, recipientId: emailCampaignEvents.recipientId, subject: emailCampaignEvents.subject }).from(emailCampaignEvents).where(and(eq(emailCampaignEvents.tenantId, tenantId), eq(emailCampaignEvents.kind, "gesendet"), inArray(emailCampaignEvents.recipientId, recipientIds.slice(at, at + 2000))))).sort((a, b) => a.id - b.id)) { const leadId = leadOfRecipient.get(event.recipientId); if (leadId && event.subject && !firstSubject.has(leadId)) firstSubject.set(leadId, event.subject); }
   const created = new Map<string, CategoryRow>();
-  const singleFor = async (key: "photovoltaik" | "waermepumpe") => { const active = categoryRows.filter((row) => row.status !== "inaktiv"); const found = singleEnergyCategory(active, key) ?? created.get(key); if (found) return found; const spec = SINGLE_ENERGY_CATEGORY[key]; const row = await createCategoryForSparte(db, tenantId, spec.name, { shortcode: spec.shortcode, emoji: spec.emoji, color: spec.color, detail: "Automatisch: In der Pipeline „E-Mail-Kampagne“ ist jede Karte Photovoltaik oder Wärmepumpe – wie die Leadsparte der Kampagne bzw. die Firma." }); if (!row) return null; /* v437: von Hand gelöscht – nicht wieder anlegen */ categoryRows = await loadCategories(db, tenantId); const fresh = categoryRows.find((item) => item.id === row.id) ?? { id: row.id, name: row.name, status: "aktiv" }; created.set(key, fresh); return fresh; };
+  const singleFor = async (key: "photovoltaik" | "waermepumpe") => { const active = categoryRows.filter((row) => row.status !== "inaktiv"); const found = singleEnergyCategory(active, key) ?? created.get(key); if (found) return found; const spec = SINGLE_ENERGY_CATEGORY[key]; const row = await createCategoryForSparte(db, tenantId, spec.name, { shortcode: spec.shortcode, emoji: spec.emoji, color: spec.color, detail: "Automatisch: In der Pipeline „E-Mail-Kampagne“ ist jede Karte Photovoltaik oder Wärmepumpe – wie die Lead-Kategorie der Kampagne bzw. die Firma." }); if (!row) return null; /* v437: von Hand gelöscht – nicht wieder anlegen */ categoryRows = await loadCategories(db, tenantId); const fresh = categoryRows.find((item) => item.id === row.id) ?? { id: row.id, name: row.name, status: "aktiv" }; created.set(key, fresh); return fresh; };
   for (const card of cards) {
     const campaignId = campaignOf(card); const campaign = campaigns.find((row) => row.id === campaignId) ?? null;
     const energy = campaign ? campaignEnergyKey(categoryRows, campaign, campaign.audience ? audienceLists(campaign.audience as never) : []) : null;
@@ -468,7 +468,7 @@ export async function pickEnergyForEmailCards(db: Db, tenantId: number, options:
     const before = categoryRows.find((row) => row.id === card.categoryId) ?? null;
     const target = await singleFor(key); if (!target || target.id === card.categoryId) continue;
     await db.update(leads).set({ categoryId: target.id }).where(eq(leads.id, card.id));
-    const why = fromCampaign && campaign ? `wie die Leadsparte der Kampagne „${campaign.name}“` : fromCompany ? "passend zur Firma (Name, Webseite, Liste bzw. Betreff der E-Mail)" : "nicht eindeutig, ob Photovoltaik oder Wärmepumpe (macht wohl beides) – auf der Karte änderbar";
+    const why = fromCampaign && campaign ? `wie die Lead-Kategorie der Kampagne „${campaign.name}“` : fromCompany ? "passend zur Firma (Name, Webseite, Liste bzw. Betreff der E-Mail)" : "nicht eindeutig, ob Photovoltaik oder Wärmepumpe (macht wohl beides) – auf der Karte änderbar";
     await db.insert(pipelineEvents).values({ tenantId, leadId: card.id, fromStage: null, toStage: "kategorie", actorUserId: null, note: `${ENERGY_PICK_NOTE}: „${target.name}“${before ? ` (vorher „${before.name}“)` : ""} – ${why}` });
     result.changed += 1; if (!fromCampaign && !fromCompany) result.unclear += 1;
   }

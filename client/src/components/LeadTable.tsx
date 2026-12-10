@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { Eye, History, Inbox } from "lucide-react";
+import { Eye, EyeOff, History, Inbox } from "lucide-react";
+import { isHiddenContact } from "../../../shared/contact-privacy";
 import { currency } from "@/lib/leadOps";
 import { statusStyle } from "@/lib/colors";
 import { LEAD_COLUMNS, leadGridTemplate, type LeadColumnKey } from "@/lib/leadColumns";
@@ -48,6 +49,7 @@ export default function LeadTable({ rows, visible, wide, loading, selectedIds, a
   const cell = (lead: LeadTableRow, key: LeadColumnKey) => {
     // v392: ohne Kürzel davor – Emoji und ausgeschriebener Name in der Farbe der Kategorie
     if (key === "category") return <span className="lt-cat is-colored" title={lead.categoryName} style={tint(lead.categoryColor)}>{lead.categoryEmoji && <span className="lt-cat-emoji" aria-hidden="true">{lead.categoryEmoji}</span>}<span className="lt-cat-name">{lead.categoryName}</span></span>;
+    if ((key === "email" || key === "phone") && isHiddenContact(lead[key])) return <span className="lt-hidden-value"><EyeOff aria-hidden="true" />verborgen</span>; // v483: Kontaktdaten verborgen – kein Link
     if (key === "email") return lead.email && lead.email !== DASH ? <a className="lt-link" href={`mailto:${lead.email}`} title={lead.email}>{lead.email}</a> : <span className="lt-none">{DASH}</span>;
     if (key === "phone") return lead.phone && lead.phone !== DASH ? <a className="lt-link lt-num" href={`tel:${lead.phone}`}>{lead.phone}</a> : <span className="lt-none">{DASH}</span>;
     // v417 (Wunsch vom 01.12.): nur das Status-Etikett – darunter steht nichts mehr (bis v416 „bei <Käufer>“ unter „Dublette“ und

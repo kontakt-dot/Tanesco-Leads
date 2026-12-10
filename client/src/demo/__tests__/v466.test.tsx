@@ -94,9 +94,9 @@ describe("Version 466 – eine Zeile für alle Filter, „Von Hand freigegeben�
     expect(root.querySelector(".gq-search-line")).toBeNull(); expect((root.querySelector(".cq-list-panel #gq-search") as HTMLInputElement).value).toBe(""); // seit v469 steht die Suche in der Tafel unter den Smileys
   }, 90_000);
 
-  it("Dashboard sagt weiter „Sparten“, die Bestenliste in den Gesprächen „Kategorie“", async () => {
+  it("Dashboard sagt weiter „Kategorien“, die Bestenliste in den Gesprächen „Kategorie“", async () => {
     const dashboard = await open("page=Dashboard", 3000); await until(() => Boolean(dashboard.querySelector(".db-filterbar .cms-text small")));
-    expect(clean(dashboard.querySelector(".db-filterbar .cms-text small")?.textContent)).toBe("Sparten"); expect(clean(dashboard.querySelector(".db-filterbar .db-seg-cats .cms-sum")?.textContent)).toBe("Alle Sparten");
+    expect(clean(dashboard.querySelector(".db-filterbar .cms-text small")?.textContent)).toBe("Kategorie"); /* v483: auch das Dashboard sagt „Kategorie“ (bis v482 „Sparten“) */ expect(clean(dashboard.querySelector(".db-filterbar .db-seg-cats .cms-sum")?.textContent)).toBe("Alle Kategorien");
     cleanup();
     const board = await open("page=Gespräche&view=Agenten", 2600); await until(() => Boolean(board.querySelector(".db-bar-host .cms-text small")));
     expect(clean(board.querySelector(".db-bar-host .cms-text small")?.textContent)).toBe("Kategorie"); expect(clean(board.querySelector(".db-bar-host .cms-sum")?.textContent)).toBe("Alle Kategorien");

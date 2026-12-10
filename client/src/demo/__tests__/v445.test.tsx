@@ -61,7 +61,7 @@ describe("Version 445 – Lieferanten-Filter, Namen in der Lead-Karte, Bedingung
     expect(JSON.parse(window.localStorage.getItem("tanesco.dashboard-suppliers") ?? "[]")).toEqual([key]);
     await until(() => clean(root.querySelector(".pulse-head h2")?.textContent).includes("von Signal Ads"));
     expect(clean(root.querySelector(".pulse-head h2")?.textContent)).toContain("· von Signal Ads"); expect(clean(root.querySelector(".pulse-live")?.textContent)).toContain("von Signal Ads");
-    expect(root.querySelector(".db-reset")).toBeTruthy(); expect(root.querySelector(".db-reset")!.getAttribute("title")).toBe("Zeitraum, Sparten, Kunden, Lieferanten und „Zeitraum nach“ wie am Anfang");
+    expect(root.querySelector(".db-reset")).toBeTruthy(); expect(root.querySelector(".db-reset")!.getAttribute("title")).toBe("Zeitraum, Kategorien, Kunden, Lieferanten und „Zeitraum nach“ wie am Anfang");
     // „Ausgelieferte Leads“ zeigt die Zahl nur dieses Lieferanten
     const stats = await call("leadops.statistics", { from: new Date(0), until: new Date(), suppliers: [key] }); // v447: bis jetzt – wie „Gesamte Zeitspanne“ im Dashboard (Lieferungen der Vorschau, die heute erst später kommen, zählen dort noch nicht)
     await until(() => clean(root.querySelector(".db-rail .db-stat strong")?.textContent) === stats.delivered.toLocaleString("de-DE"));

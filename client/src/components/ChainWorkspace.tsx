@@ -223,8 +223,8 @@ export function ChainDetailPage({ chainId, range, setRange, onBack, embedded = f
   /** Kette auf andere Sparten übertragen – der Reihe nach, damit ein älterer Stand nie einen neueren überschreibt. */
   const copyTo = (toChainIds: number[]) => { const run = copyQueue.current.then(() => copyChain.mutateAsync({ fromChainId: chainId, toChainIds })); copyQueue.current = run.catch(() => undefined); return run; };
   /** Nach jeder Änderung an den Stationen: neu laden – und die angehakten Sparten bekommen dieselbe Kette. */
-  const afterChange = () => { refresh(); const others = scopeRef.current; if (others.length) void copyTo(others).then((result) => { droppedNote(result.dropped); refresh(); }).catch((error: { message?: string }) => { toast.error(`Die anderen Sparten konnten nicht angepasst werden: ${error?.message ?? "unbekannter Fehler"}`); refresh(); }); };
-  const scopeNote = () => (scopeRef.current.length ? ` Gilt für ${scopeRef.current.length + 1} Sparten.` : "");
+  const afterChange = () => { refresh(); const others = scopeRef.current; if (others.length) void copyTo(others).then((result) => { droppedNote(result.dropped); refresh(); }).catch((error: { message?: string }) => { toast.error(`Die anderen Kategorien konnten nicht angepasst werden: ${error?.message ?? "unbekannter Fehler"}`); refresh(); }); };
+  const scopeNote = () => (scopeRef.current.length ? ` Gilt für ${scopeRef.current.length + 1} Kategorien.` : "");
   const updateChain = trpc.leadops.updateDeliveryChain.useMutation({ onSuccess: () => { refresh(); toast.success("Ketten-Einstellungen gespeichert."); }, onError });
   const addStop = trpc.leadops.addChainStop.useMutation({ onSuccess: () => { afterChange(); setAdding(null); toast.success(`Station hinzugefügt.${scopeNote()}`); }, onError });
   const updateStop = trpc.leadops.updateChainStop.useMutation({ onSuccess: afterChange, onError });
@@ -277,13 +277,13 @@ export function ChainDetailPage({ chainId, range, setRange, onBack, embedded = f
     : <header className="page-intro compact"><div><span className="eyebrow">LIEFERKETTE</span><h1>{chain.name}</h1><p>Feste Reihenfolge: Die Kunden kommen von oben nach unten dran – es wird nicht abgewechselt.</p></div><div className="lk-head-tools"><RangeSelect range={range} setRange={setRange} />{status}</div></header>}
 
     {/* Seit v379: Die Kette gilt für alle angehakten Sparten – alle gemeinsam oder einzelne. Was hier geändert wird, bekommen sie alle. */}
-    {order && order.chains.length > 1 && <section className="lk-sparten" aria-label="Leadsparten der Auslieferung">
-      <div className="lk-sparten-head"><b>Für welche Sparten gilt diese Kette?</b><span>{draftIds.length ? `Was du unten festlegst, gilt für ${joinNames(draftNames)}.` : `Was du unten festlegst, gilt nur für ${chain.categoryName}.`}</span></div>
-      <div className="lk-sparten-chips" role="group" aria-label="Sparten dieser Kette">
-        {selectable.length > 0 && <button type="button" className={`lk-sparte is-all ${allDraft ? "is-on" : ""}`} aria-pressed={allDraft} disabled={saveScope.isPending} title={allDraft ? "Nur noch für die gezeigte Sparte festlegen" : "Diese Kette für alle Sparten der Auslieferung festlegen"} onClick={toggleAll}>{allDraft && <Check aria-hidden="true" />}Alle {selectable.length + 1} Sparten</button>}
-        <button type="button" className="lk-sparte is-on is-own" aria-pressed="true" aria-disabled="true" title="Diese Sparte siehst du gerade – ihre Kette steht unten" onClick={(event) => event.preventDefault()}><Check aria-hidden="true" />{chain.categoryName}</button>
+    {order && order.chains.length > 1 && <section className="lk-sparten" aria-label="Lead-Kategorien der Auslieferung">
+      <div className="lk-sparten-head"><b>Für welche Kategorien gilt diese Kette?</b><span>{draftIds.length ? `Was du unten festlegst, gilt für ${joinNames(draftNames)}.` : `Was du unten festlegst, gilt nur für ${chain.categoryName}.`}</span></div>
+      <div className="lk-sparten-chips" role="group" aria-label="Kategorien dieser Kette">
+        {selectable.length > 0 && <button type="button" className={`lk-sparte is-all ${allDraft ? "is-on" : ""}`} aria-pressed={allDraft} disabled={saveScope.isPending} title={allDraft ? "Nur noch für die gezeigte Kategorie festlegen" : "Diese Kette für alle Kategorien der Auslieferung festlegen"} onClick={toggleAll}>{allDraft && <Check aria-hidden="true" />}Alle {selectable.length + 1} Kategorien</button>}
+        <button type="button" className="lk-sparte is-on is-own" aria-pressed="true" aria-disabled="true" title="Diese Kategorie siehst du gerade – ihre Kette steht unten" onClick={(event) => event.preventDefault()}><Check aria-hidden="true" />{chain.categoryName}</button>
         {siblings.map((item) => { const on = draftIds.includes(item.chainId); const off = item.status !== "aktiv";
-          return <button key={item.chainId} type="button" className={`lk-sparte ${on ? "is-on" : ""}`} aria-pressed={on} disabled={off || saveScope.isPending} title={off ? "Diese Kette ist ausgeschaltet" : on ? `${item.categoryName} abwählen – die Sparte behält ihre Kette, folgt nach dem Speichern aber den Änderungen nicht mehr` : item.same ? `${item.categoryName} dazunehmen – die Kette ist schon dieselbe` : `${item.categoryName} dazunehmen – beim Speichern bekommt die Sparte diese Kette`} onClick={() => toggleScope(item)}>{on && <Check aria-hidden="true" />}{item.categoryName}{off ? " (aus)" : ""}</button>; })}
+          return <button key={item.chainId} type="button" className={`lk-sparte ${on ? "is-on" : ""}`} aria-pressed={on} disabled={off || saveScope.isPending} title={off ? "Diese Kette ist ausgeschaltet" : on ? `${item.categoryName} abwählen – die Kategorie behält ihre Kette, folgt nach dem Speichern aber den Änderungen nicht mehr` : item.same ? `${item.categoryName} dazunehmen – die Kette ist schon dieselbe` : `${item.categoryName} dazunehmen – beim Speichern bekommt die Kategorie diese Kette`} onClick={() => toggleScope(item)}>{on && <Check aria-hidden="true" />}{item.categoryName}{off ? " (aus)" : ""}</button>; })}
       </div>
       {/* v391: Die Auswahl gilt erst mit „Speichern“ – und bleibt dann, auch nach dem Neuladen */}
       <div className={`lk-sparten-save ${dirty ? "is-dirty" : "is-saved"}`}>
@@ -291,7 +291,7 @@ export function ChainDetailPage({ chainId, range, setRange, onBack, embedded = f
         {dirty && <button type="button" className="lk-sparten-reset" disabled={saveScope.isPending} onClick={() => setDraft(scopeIds)}>Verwerfen</button>}
         <Button type="button" className="flux-button" disabled={!dirty || saveScope.isPending} onClick={() => void persistScope()}><Save aria-hidden="true" />{saveScope.isPending ? "Speichert …" : "Speichern"}</Button>
       </div>
-      {apart.length > 0 && <ul className="lk-sparten-apart" aria-label="Sparten mit eigener Kette">{apart.map((item) => <li key={item.chainId}><b>{item.categoryName}</b><span>{item.same ? "hat dieselben Stationen, folgt den Änderungen hier aber nicht" : `eigene Kette: ${item.route.length ? `nach Station 1 → ${item.route.join(" → ")}` : "keine weitere Station"}`}</span>{onOpenChain && <button type="button" onClick={() => onOpenChain(item.chainId)}>Kette von {item.categoryName} ansehen</button>}</li>)}</ul>}
+      {apart.length > 0 && <ul className="lk-sparten-apart" aria-label="Kategorien mit eigener Kette">{apart.map((item) => <li key={item.chainId}><b>{item.categoryName}</b><span>{item.same ? "hat dieselben Stationen, folgt den Änderungen hier aber nicht" : `eigene Kette: ${item.route.length ? `nach Station 1 → ${item.route.join(" → ")}` : "keine weitere Station"}`}</span>{onOpenChain && <button type="button" onClick={() => onOpenChain(item.chainId)}>Kette von {item.categoryName} ansehen</button>}</li>)}</ul>}
     </section>}
 
     <section className="fx-scope lk-rule" aria-label="Regel dieser Kette">

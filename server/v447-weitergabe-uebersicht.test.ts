@@ -59,7 +59,7 @@ describe("v447 – die Übersicht unter der Kette", () => {
     expect(lines[2].items[0].title).toBe("Weiter zur nächsten Station, wenn das Gebiet nicht passt (PLZ 53) (Station 2) oder das Gebiet nicht passt (PLZ 80) (Station 3).");
   });
 
-  it("verschiedene Wege je Sparte: die Sparte steht dabei, wenn etwas nicht überall gleich ist", () => {
+  it("verschiedene Wege je Kategorie: die Kategorie steht dabei, wenn etwas nicht überall gleich ist", () => {
     const strict = stopPassOn({ stop: { ...base, maxLeads: 9 }, api: false, reclaim: onlyDuplicate });
     const lines = passOnOverview([{ active: true, stops: chain() }, { active: true, stops: [stop(1, first), stop(2, strict), stop(3, later)] }], ["Wärmepumpe", "Photovoltaik"]);
     expect(view(lines)).toEqual([["Jede Station", ["Käufer hat den Kontakt schon", "Reklamation wegen „Dublette“"]], ["Station 1 zusätzlich", ["kein Liefertag (geliefert wird Mo–Fr)", "Schnittstelle lehnt ab"]], ["Station 2 bei Photovoltaik zusätzlich", ["Höchstmenge erreicht"]]]);

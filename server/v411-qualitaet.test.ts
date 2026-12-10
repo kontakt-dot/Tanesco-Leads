@@ -43,7 +43,7 @@ describe("Version 411 – Qualitätskontrolle", () => {
     const partners = routers.indexOf("if (partnerType === \"käufer\" || partnerType === \"lieferant\") {\n    if (ADMIN_ONLY_QUERIES.has(name))");
     expect(check).toBeGreaterThan(partners); expect(free).toBeGreaterThan(check);
     // Anlegen und Ändern kennen die Rolle; die Datenbank auch
-    expect(routers).toContain('kind: z.enum(["benutzer", "admin", "vertriebler", /* v411 */ "qualitaet", /* v438 */ "agent"]), /** v438: Agent'); // seit v438 auch „Agent“
+    expect(routers).toMatch(/kind: z\.enum\(\["benutzer", "admin", "vertriebler", \/\* v411 \*\/ "qualitaet", \/\* v438 \*\/ "agent"\]\), [^\n]*\/\*\* v438: Agent/); // seit v438 auch „Agent“ (v483: dazwischen „hideContacts“)
     expect(routers).toContain('kind: z.enum(["benutzer", "admin", "vertriebler", /* v411 */ "qualitaet", /* v438 */ "agent"]).optional()');
     expect(read("./member-admin.ts")).toContain('input.kind === "qualitaet" ? "qualitaet" : input.kind === "agent" ? "agent" : "manager"'); // v438: dazu „Agent“
     expect(read("../drizzle/0134_qualitaetskontrolle.sql")).toContain("enum('inhaber','admin','manager','vertrieb','support','viewer','qualitaet') NOT NULL DEFAULT 'viewer'");
@@ -73,7 +73,7 @@ describe("Version 411 – Qualitätskontrolle", () => {
     expect(home).toContain("if (access.data && isQualityRole(access.data)) return <QualityWorkspace access={access.data} />;");
     expect(home.indexOf("<CustomerWorkspace access={access.data} />")).toBeLessThan(home.indexOf("<QualityWorkspace access={access.data} />"));
     const shell = read("../client/src/components/QualityWorkspace.tsx");
-    expect(shell).toContain('{page === "Leads" && leadsOn ? <LiveLeads readOnly /> : <CallQaWorkspace quality leads={leadsOn} />}'); // v444: „Leads“ nur, wenn eingeschaltet
+    expect(shell).toContain('{page === "Leads" && leadsOn ? <LiveLeads readOnly contactsHidden={contactsHidden} /> : <CallQaWorkspace quality leads={leadsOn} />}'); // v483: Kontaktdaten verbergen // v444: „Leads“ nur, wenn eingeschaltet
     expect(shell).not.toContain("AssistantLauncher"); expect(shell).not.toContain("GlobalSearch"); expect(shell).not.toContain("ActivityBell"); // nichts, was über alle Daten sucht
   });
 

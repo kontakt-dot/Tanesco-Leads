@@ -36,7 +36,7 @@ describe("Individueller Vorschlag: wirklich auf die Firma geschrieben – schwac
     const second = invoke.mock.calls[1][0] as { messages: Array<{ content: string }>; outputSchema: { schema: { required: string[] } } };
     expect(second.outputSchema.schema.required).toEqual(["drittanbieter", "frei"]); expect(second.messages[1].content).toContain("Schreibe beide Vorschläge");
   });
-  it("neue Leadsparte: die KI nennt drei passende Punkte als Beispiele (ohne Klammern) – bekannte Sparten haben feste Punkte", async () => {
+  it("neue Lead-Kategorie: die KI nennt drei passende Punkte als Beispiele (ohne Klammern) – bekannte Kategorien haben feste Punkte", async () => {
     const { aiDrafts } = await import("./campaign-review"); const { resolveSparte } = await import("../shared/lead-sparte");
     invoke.mockResolvedValueOnce(answer({ frei: { subject: "Pools in Kassel", text: own, bezuege: ["Kassel", "Webseite"] } }));
     await aiDrafts(template, info, site, { approaches: ["frei"], sparte: resolveSparte("Pool-Bau")! });
@@ -87,6 +87,6 @@ describe("Individueller Vorschlag: wirklich auf die Firma geschrieben – schwac
     invoke.mockResolvedValueOnce(answer({ frei: { subject: "Installation am Tag nach der Bestellung", text: own, bezuege: ["Installation am Tag nach der Bestellung", "Nordhessen"] } }));
     expect((await aiDrafts(template, info, site, { approaches: ["frei"], sparte }))?.[0].fit).toBeNull(); // ohne Prüfung
     const plain = invoke.mock.calls[2][0] as { messages: Array<{ content: string }>; outputSchema: { schema: { required: string[] } } };
-    expect(plain.outputSchema.schema.required).toEqual(["frei"]); expect(plain.messages[1].content).not.toContain("Lead-Kategorie");
+    expect(plain.outputSchema.schema.required).toEqual(["frei"]); expect(plain.messages[1].content).not.toContain("wirklich zur Lead-Kategorie"); // v483: „Lead-Kategorie: …“ (bis v482 „Leadsparte: …“) steht immer im Auftrag – die Prüfung nicht
   });
 });

@@ -31,7 +31,7 @@ describe("Version 406 – eine Sprache für die Seite „Plattformen“", () => 
     // die Anteile im zweiten Block alle von den angenommenen – mit „noch ohne Rückmeldung“ zusammen 100 %
     expect(report).toContain("share(c.confirmed, c.accepted)"); expect(report).toContain("share(c.cancelled, c.accepted)"); expect(report).not.toContain("share(c.confirmed, c.rated)");
     // die alten Wörter stehen nicht mehr auf der Karte
-    for (const old of ['aria-label="Zustellung"', "Bewertung durch den Partner", 'label="Geliefert"', 'label="Qualifiziert"', "Rückkanal", 'title="Kontakte"', "Sparten beim Partner", "Kontakte werden geladen"]) expect(report, old).not.toContain(old);
+    for (const old of ['aria-label="Zustellung"', "Bewertung durch den Partner", 'label="Geliefert"', 'label="Qualifiziert"', "Rückkanal", 'title="Kontakte"', "Kategorien beim Partner", "Kontakte werden geladen"]) expect(report, old).not.toContain(old);
   });
 
   it("oben: in Worten, welche Partner und welcher Zeitraum – keine Kachel „Plattformen 1“ mehr; die Leiste folgt dem Weg der Leads", () => {
@@ -42,11 +42,11 @@ describe("Version 406 – eine Sprache für die Seite „Plattformen“", () => 
     expect(report).toContain('aria-label="Alle Partner zusammen"');
   });
 
-  it("zum Aufklappen in der Reihenfolge des Wegs: Gesendete Leads, ohne Lead bei uns, Stornogründe, Sparten, Kampagnen, Meldungen von WattFox", () => {
+  it("zum Aufklappen in der Reihenfolge des Wegs: Gesendete Leads, ohne Lead bei uns, Stornogründe, Kategorien, Kampagnen, Meldungen von WattFox", () => {
     const report = read("../client/src/components/PartnerReport.tsx"); const folds = report.slice(report.indexOf('<div className="pr-folds">'));
-    const order = ['<Fold title="Gesendete Leads"', "<Fold title={directWord.title}", '<Fold title="Stornogründe"', "<Fold title={`Sparten bei ${who}`}", '<Fold title="Kampagnen (wie auf der Gutschrift)"', "<WattfoxFold "].map((needle) => folds.indexOf(needle));
+    const order = ['<Fold title="Gesendete Leads"', "<Fold title={directWord.title}", '<Fold title="Stornogründe"', "<Fold title={`Kategorien bei ${who}`}", '<Fold title="Kampagnen (wie auf der Gutschrift)"', "<WattfoxFold "].map((needle) => folds.indexOf(needle));
     expect(order.every((at) => at >= 0)).toBe(true); expect(order).toEqual([...order].sort((a, b) => a - b));
-    expect(report).toContain('<th>Lead</th><th>Ort</th><th>Sparte</th><th>Käufer</th><th>Gesendet am</th><th>Stand</th><th>Stornogrund</th>');
+    expect(report).toContain('<th>Lead</th><th>Ort</th><th>Kategorie</th><th>Käufer</th><th>Gesendet am</th><th>Stand</th><th>Stornogrund</th>');
     expect(report).toContain('<Tile label="Anerkannt" value={count(card.direct.qualified)} tone="good">');
   });
 

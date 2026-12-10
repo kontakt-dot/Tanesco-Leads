@@ -268,7 +268,7 @@ export function routeSentence(route: Pick<OrderRoute, "active" | "stops" | "retu
 /** Die Lieferkette kurz für eine Kachel: „Aurora Home → Vektor Klima“; bei mehreren Wegen deren Zahl. */
 export function routeShort(routes: OrderRoute[]): { text: string; title: string } {
   if (!routes.length) return { text: "noch keine", title: "Für diese Auslieferung gibt es noch keine Lieferkette. Sie entsteht, sobald du die Auslieferung speicherst." };
-  if (routes.length > 1) return { text: `${routes.length} Wege – je nach Sparte`, title: routes.map((route) => routeSentence(route)).join(" · ") };
+  if (routes.length > 1) return { text: `${routes.length} Wege – je nach Kategorie`, title: routes.map((route) => routeSentence(route)).join(" · ") };
   const route = routes[0]; const names = route.stops.filter((stop) => stop.active).map((stop) => stop.buyerName);
   return { text: !route.active ? "ausgeschaltet" : names.length ? names.join(" → ") : "keine eingeschaltete Station", title: routeSentence(route) };
 }

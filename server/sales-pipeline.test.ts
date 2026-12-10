@@ -39,7 +39,7 @@ describe("Statistik der Pipeline: Funnel nach Verlauf, Kampagnen-Namen eindeutig
     expect(count(withHistory, "neu")).toBe(4); expect(count(withHistory, "kontaktiert")).toBe(3); expect(count(withHistory, "qualifiziert")).toBe(2); expect(count(withHistory, "angebot")).toBe(1);
     expect(withHistory.lost).toBe(1);
   });
-  it("gleich heißende Kampagnen bekommen ihre Sparte, sonst eine Nummer – einzelne Namen bleiben", async () => {
+  it("gleich heißende Kampagnen bekommen ihre Kategorie, sonst eine Nummer – einzelne Namen bleiben", async () => {
     const { distinctCampaignNames } = await import("../shared/sales-pipeline");
     const names = distinctCampaignNames([{ key: "email-1", name: "Über 100 Bewerungen", sparte: "Photovoltaik", order: 1 }, { key: "email-2", name: "Über 100 Bewerungen", sparte: "Wärmepumpe", order: 2 }, { key: "email-3", name: "Leads Alarmanlagen", sparte: "Alarmanlage", order: 3 }, { key: "email-4", name: "Test", sparte: "Hausnotruf", order: 4 }, { key: "email-5", name: "test", sparte: "Hausnotruf", order: 5 }]);
     expect(names.get("email-1")).toBe("Über 100 Bewerungen · Photovoltaik"); expect(names.get("email-2")).toBe("Über 100 Bewerungen · Wärmepumpe");

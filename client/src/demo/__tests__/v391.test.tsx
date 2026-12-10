@@ -57,43 +57,43 @@ describe("Version 391", () => {
     expect(feet.join(" ")).not.toMatch(/täglich|wöchentlich|monatlich/);
   }, 40_000);
 
-  it("Leadsparten: Anhaken ist ein Entwurf – „Speichern“ übernimmt die Auswahl, und sie bleibt nach dem Neuladen", async () => {
+  it("Lead-Kategorien: Anhaken ist ein Entwurf – „Speichern“ übernimmt die Auswahl, und sie bleibt nach dem Neuladen", async () => {
     const { order, chain, sibling } = aroundhome(); let root = await open(`page=Bestellungen&orderId=${order.id}&kette=1`); await until(() => cards(root).length > 0);
-    expect(pressed(root)).toEqual(["Alle 2 Sparten:an", "Photovoltaik:an", "Wärmepumpe:an"]); expect(saveBar(root).classList.contains("is-saved")).toBe(true);
+    expect(pressed(root)).toEqual(["Alle 2 Kategorien:an", "Photovoltaik:an", "Wärmepumpe:an"]); expect(saveBar(root).classList.contains("is-saved")).toBe(true);
     expect(button(saveBar(root), "Speichern")!.disabled).toBe(true); expect(saveBar(root).textContent).toContain("Gespeichert"); // nichts geändert: nichts zu speichern
     // Wärmepumpe abwählen: noch nicht gespeichert
-    await click(chip(root, "Wärmepumpe"), 300); expect(pressed(root)).toEqual(["Alle 2 Sparten:aus", "Photovoltaik:an", "Wärmepumpe:aus"]);
+    await click(chip(root, "Wärmepumpe"), 300); expect(pressed(root)).toEqual(["Alle 2 Kategorien:aus", "Photovoltaik:an", "Wärmepumpe:aus"]);
     expect(saveBar(root).classList.contains("is-dirty")).toBe(true); expect(saveBar(root).querySelector("[role=status]")!.textContent).toBe("Noch nicht gespeichert – erst mit „Speichern“ gilt die Auswahl.");
     expect(button(saveBar(root), "Speichern")!.disabled).toBe(false); expect(button(saveBar(root), "Verwerfen")).toBeTruthy();
     // ohne Speichern neu laden: Die alte Auswahl ist wieder da (das war der Fehler – jetzt sieht man, dass noch nicht gespeichert ist)
     cleanup(); root = await open(`page=Bestellungen&orderId=${order.id}&kette=1`); await until(() => cards(root).length > 0);
-    expect(pressed(root)).toEqual(["Alle 2 Sparten:an", "Photovoltaik:an", "Wärmepumpe:an"]);
+    expect(pressed(root)).toEqual(["Alle 2 Kategorien:an", "Photovoltaik:an", "Wärmepumpe:an"]);
     // abwählen und speichern
     await click(chip(root, "Wärmepumpe"), 300); await click(button(saveBar(root), "Speichern"), 900); await until(() => saveBar(root).classList.contains("is-saved"));
     expect(document.querySelector(".app-confirm-text")).toBeNull(); expect(texts(root, ".lk-sparten-apart li b")).toEqual(["Wärmepumpe"]);
     expect(table("deliveryChains").find((row) => row.id === chain.id)!.linkGroup).toBe(chain.id); expect(table("deliveryChains").find((row) => row.id === sibling.id)!.linkGroup).toBe(sibling.id);
     // neu laden: Die Auswahl bleibt – obwohl beide Sparten dieselben Stationen haben
     cleanup(); root = await open(`page=Bestellungen&orderId=${order.id}&kette=1`); await until(() => cards(root).length > 0);
-    expect(pressed(root)).toEqual(["Alle 2 Sparten:aus", "Photovoltaik:an", "Wärmepumpe:aus"]); expect(saveBar(root).classList.contains("is-saved")).toBe(true);
+    expect(pressed(root)).toEqual(["Alle 2 Kategorien:aus", "Photovoltaik:an", "Wärmepumpe:aus"]); expect(saveBar(root).classList.contains("is-saved")).toBe(true);
     expect(root.querySelector(".lk-sparten-apart li span")!.textContent).toBe("hat dieselben Stationen, folgt den Änderungen hier aber nicht");
     // eine neue Station gilt jetzt nur für Photovoltaik
     await callProcedure("leadops.addChainStop", { chainId: chain.id, buyerName: "Nur Solar GmbH", unitPrice: 14 });
     expect(table("deliveryStops").filter((row) => row.chainId === sibling.id)).toHaveLength(1);
     // wieder dazunehmen und speichern: Nachfrage, dann hat Wärmepumpe dieselbe Kette – und bleibt verbunden
     cleanup(); root = await open(`page=Bestellungen&orderId=${order.id}&kette=1`); await until(() => cards(root).length === 2);
-    await click(chip(root, "Alle 2 Sparten"), 300); await click(button(saveBar(root), "Speichern"), 300);
+    await click(chip(root, "Alle 2 Kategorien"), 300); await click(button(saveBar(root), "Speichern"), 300);
     expect(document.querySelector(".app-confirm-text")!.textContent).toBe("Wärmepumpe bekommt dieselbe Kette wie Photovoltaik (nach Station 1: Nur Solar GmbH). Speichern?");
     await until(() => Boolean(document.querySelector(".app-confirm-ok"))); await click(document.querySelector(".app-confirm-ok"), 1200);
     await until(() => table("deliveryStops").filter((row) => row.chainId === sibling.id).length === 2); await until(() => saveBar(root).classList.contains("is-saved"));
     cleanup(); root = await open(`page=Bestellungen&orderId=${order.id}&kette=1`); await until(() => cards(root).length === 2);
-    expect(pressed(root)).toEqual(["Alle 2 Sparten:an", "Photovoltaik:an", "Wärmepumpe:an"]); expect(root.querySelector(".lk-sparten-apart")).toBeNull();
+    expect(pressed(root)).toEqual(["Alle 2 Kategorien:an", "Photovoltaik:an", "Wärmepumpe:an"]); expect(root.querySelector(".lk-sparten-apart")).toBeNull();
     expect(new Set(table("deliveryChains").filter((row) => row.orderId === order.id).map((row) => row.linkGroup))).toEqual(new Set([Math.min(chain.id, sibling.id)]));
   }, 90_000);
 
   it("„Verwerfen“ nimmt die Änderung zurück – gespeichert wird nichts", async () => {
     const { order, sibling } = aroundhome(); const root = await open(`page=Bestellungen&orderId=${order.id}&kette=1`); await until(() => cards(root).length > 0);
     await click(chip(root, "Wärmepumpe"), 300); await click(button(saveBar(root), "Verwerfen"), 300);
-    expect(pressed(root)).toEqual(["Alle 2 Sparten:an", "Photovoltaik:an", "Wärmepumpe:an"]); expect(saveBar(root).classList.contains("is-saved")).toBe(true);
+    expect(pressed(root)).toEqual(["Alle 2 Kategorien:an", "Photovoltaik:an", "Wärmepumpe:an"]); expect(saveBar(root).classList.contains("is-saved")).toBe(true);
     expect(table("deliveryChains").find((row) => row.id === sibling.id)!.linkGroup ?? null).toBeNull();
   }, 40_000);
 });

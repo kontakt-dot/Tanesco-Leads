@@ -1732,6 +1732,17 @@ html:not(.dark) .db-stat.is-warn .db-meter i{background:#d97706}
 .db .db-orders .db-supply-tags{display:flex;align-items:center;gap:6px;max-width:100%;min-width:0}
 .db .db-orders .db-supply-tags .dash-pill.cat-strong{max-width:136px}
 .db .db-orders .db-direct{flex:none;font-size:11px;font-weight:600;color:var(--lt-muted)}
+/* v483: Name der Auslieferung unter dem Lieferanten (dort stand bis v482 die Kategorie) */
+.db .db-orders .db-order-name{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:500;color:var(--lt-ink-2)}
+/* v483: Spalte „Ausgeliefert“ mittig – Zahl und Anteil in der Mitte, der Balken hängt links daneben */
+.db .db-orders th.num.db-center{text-align:center}
+.db .db-orders th.num.db-center .db-th{justify-content:center}
+.db .db-orders td.num.db-center{text-align:center}
+.db .db-orders .db-acc{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;column-gap:6px;width:100%}
+.db .db-orders .db-acc>.dash-bar{grid-column:1;justify-self:end;margin-right:0}
+.db .db-orders .db-acc>.db-acc-num{grid-column:2;text-align:center}
+/* v483: links in der Unterzeile die Kategorie */
+.db .db-orders.is-grouped .db-part-cat{display:flex;align-items:center;min-width:0}
 .db .db-orders td.num b.db-dup,.db .db-orders td.num b.db-refused,.db .db-orders td.num b.db-storno{font-weight:650;color:var(--lt-ink)}
 /* v481: Anteil unter der Zahl – in der obersten Zeile eines Kunden und in „Gesamt“ (bei Storno immer) */
 .db .db-orders .db-pct,.db .order-cards .db-pct{display:block;margin-top:2px;font-size:11px;font-weight:600;line-height:1.2;color:var(--lt-muted);font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -5643,3 +5654,11 @@ html:not(.dark) .ab-need{color:#b42318}
 .cb-table td:last-child{text-align:right;white-space:nowrap}
 .cb-table td:nth-child(3) span,.cb-table td:nth-child(3) small{white-space:nowrap} /* „10.12.2026 · Name“ und „unter „Leads“ · Lead …“ je in einer Zeile */
 .cb-total{margin-right:auto;font-size:12.5px;opacity:.7}
+
+/* v483: Qualitätskontrolle – Hinweis „Kontaktdaten sind für dich verborgen“ über dem Inhalt (Farben über die Variablen des Designs, hell und dunkel) */
+.qk-privacy-note{display:flex;align-items:center;gap:8px;margin:0;padding:12px 28px 0;font-size:12.5px;line-height:1.45;color:var(--lt-muted)}
+.qk-privacy-note svg{flex:none;width:15px;height:15px;color:var(--lt-accent)}
+@media (max-width:640px){.qk-privacy-note{padding:10px 16px 0}}
+/* v483: Kontaktdaten verborgen – „verborgen“ ohne Link (kein „Anrufen“, kein „E-Mail schreiben“) */
+.lt-hidden-value,.lp-hidden-value{display:inline-flex;align-items:center;gap:5px;color:var(--lt-muted)}
+.lt-hidden-value svg,.lp-hidden-value svg{width:13px;height:13px}

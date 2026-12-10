@@ -16,11 +16,11 @@ async function settle(ms: number) { await act(async () => { await new Promise((r
 const names = (root: HTMLElement) => Array.from(root.querySelectorAll(".cl-card .cl-name strong")).map((node) => node.textContent ?? "");
 const chips = (root: HTMLElement) => Array.from(root.querySelectorAll(".cl-folder-pick")).map((node) => `${node.querySelector("span")?.textContent} ${node.querySelector("i")?.textContent}`);
 
-describe("Kampagnen-Ordner (z. B. je Leadsparte)", () => {
+describe("Kampagnen-Ordner (z. B. je Lead-Kategorie)", () => {
   beforeEach(() => { resetStore(); try { localStorage.removeItem("kampagnen-ordner"); localStorage.removeItem("kampagnen-kpi"); } catch { /* egal */ } });
   afterEach(() => { cleanup(); document.querySelectorAll(".app-confirm-backdrop").forEach((node) => node.remove()); });
 
-  it("Ordner je Leadsparte (über den Server-Spiegel, der Knopf dafür ist weg); ein Ordner filtert Liste und Kennzahlen und bleibt gemerkt", async () => {
+  it("Ordner je Lead-Kategorie (über den Server-Spiegel, der Knopf dafür ist weg); ein Ordner filtert Liste und Kennzahlen und bleibt gemerkt", async () => {
     window.history.replaceState(null, "", "/?page=E-Mail-Kampagnen&ansicht=kampagnen");
     const first = mount(); await settle(300); await settle(300);
     const bar0 = first.container.querySelector<HTMLElement>(".cl-folders"); expect(bar0).not.toBeNull();

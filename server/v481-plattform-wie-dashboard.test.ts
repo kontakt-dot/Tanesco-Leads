@@ -159,13 +159,13 @@ describe("v481: Auslieferungsverteilung – Prozente oben, ohne Reklamiert, Klic
     ]);
     expect(rows.map((item) => [item.publicId, item.platform, item.reason])).toEqual([["TL-4", "WattFox", "Falsche Nummer"], ["TL-5", "Aroundhome (Konto 2)", null]]);
   });
-  it("Ausgelieferte Leads: hinter jedem Kunden seine Sparten – nicht mehr alle zusammen darunter", () => {
+  it("Ausgelieferte Leads: hinter jedem Kunden seine Kategorien – nicht mehr alle zusammen darunter", () => {
     const delivery = (leadId: number, categoryId: number, buyerName: string) => ({ leadId, result: "angenommen", unitPrice: 0, occurredAt: at(5), categoryId, supplierId: null, buyerName, buyerUserId: null });
     const split = computeRevenueSplit([delivery(1, 1, AH), delivery(2, 1, AH), delivery(3, 2, AH), delivery(4, 2, WF)], { confirmed: 0, confirmedLeads: 0, open: 0, openLeads: 0, byPlatform: [], buyerUserIds: [], buyerNames: [AH, WF] });
     expect(split.platformByBuyer).toEqual([{ name: AH, leads: 3, byCategory: [{ categoryId: 1, leads: 2 }, { categoryId: 2, leads: 1 }] }, { name: WF, leads: 1, byCategory: [{ categoryId: 2, leads: 1 }] }]);
     const source = page();
     expect(source).toContain("{whomCategories(row.byCategory)}"); expect(source).not.toContain("catPills(");
-    expect(source).toContain('return code && code.length <= 4 ? code : category?.name ?? "ohne Sparte";');
+    expect(source).toContain('return code && code.length <= 4 ? code : category?.name ?? "ohne Kategorie";');
   });
   it("Hilfe: Reklamation oder Storno, Abgelehnte korrigieren, Plattformen wie das Dashboard", () => {
     expect(helpAnswer("Was ist der Unterschied zwischen Reklamation und Storno?")).toContain("der Unterschied ist, wer entscheidet");

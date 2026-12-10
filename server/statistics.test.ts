@@ -54,7 +54,7 @@ describe("statistics", () => {
     expect(computeIntegrationStatistics([{ integrationId: 2, eventType: "geliefert" }, { integrationId: 2, eventType: "angenommen" }, { integrationId: 2, eventType: "anerkannt" }, { integrationId: 3, eventType: "geliefert" }, { integrationId: 3, eventType: "abgelehnt" }])).toEqual(expect.arrayContaining([{ integrationId: 2, delivered: 1, rejected: 0, accepted: 1, open: 0, approved: 1, cancelled: 0 }, { integrationId: 3, delivered: 1, rejected: 1, accepted: 0, open: 0, approved: 0, cancelled: 0 }]));
   });
 
-  it("verteilt Lieferant → Kunde je Sparte (Dashboard-Verteilung)", () => {
+  it("verteilt Lieferant → Kunde je Kategorie (Dashboard-Verteilung)", () => {
     const result = computeDeliveryDistribution([
       { occurredAt: new Date("2026-08-17T08:15:00"), result: "angenommen", unitPrice: "40.00", categoryId: 1, categoryName: "Photovoltaik", supplierName: "Flux Ads", buyerName: "Nordlicht Energie" },
       { occurredAt: new Date("2026-08-17T09:15:00"), result: "angenommen", unitPrice: "40.00", categoryId: 1, categoryName: "Photovoltaik", supplierName: "Flux Ads", buyerName: "Nordlicht Energie" },

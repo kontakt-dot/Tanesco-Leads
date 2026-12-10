@@ -108,7 +108,7 @@ describe("Version 397 – Leads nach Bundesland und PLZ-Gebiet", () => {
   it("Leads-Seite und Server: Bundesland und PLZ-Gebiet neben dem Land; Bundesland nur für Deutschland", () => {
     const leads = read("../client/src/components/LiveLeads.tsx");
     expect(leads).toContain('<span>Bundesland</span><select aria-label="Bundesland filtern"'); expect(leads).toContain('<span>PLZ-Gebiet</span><input aria-label="PLZ-Gebiet filtern"');
-    expect(leads).toContain('state: filters.state || undefined, postcodePrefixes:'); expect(leads).toContain('disabled={filters.country === "AT" || filters.country === "CH"}');
+    expect(leads).toContain('state: (!contactsHidden && filters.state) || undefined, postcodePrefixes:'); // v483: ohne Kontaktdaten keine Orts-Filter expect(leads).toContain('disabled={filters.country === "AT" || filters.country === "CH"}');
     const routers = read("./routers.ts"); expect(routers).toContain('state: z.string().trim().max(40).refine((value) => GERMAN_STATE_NAMES.includes(value), "Unbekanntes Bundesland.").optional()');
     expect(routers).toContain("postcodePrefixes: z.array(z.string().regex(/^\\d{1,5}$/)).max(50).optional()");
     expect(routers).toMatch(/input\.state && \(\(lead\.country && lead\.country !== "DE"\) \|\| !postcodeInState\(/);

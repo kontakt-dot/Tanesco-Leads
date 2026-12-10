@@ -39,7 +39,7 @@ describe("Wattfox: Leads im Format von Wattfox", () => {
     expect(wattfoxPayload({ ...byLabel("PV 3"), "custom_data.pv_waermepumpe": "Nein" }).products).toEqual({ main: "pv", extra: null });
   });
 
-  it("Testleads: einer je Sparte (Photovoltaik, Wärmepumpe, beides) – auf Wunsch alle 9", () => {
+  it("Testleads: einer je Kategorie (Photovoltaik, Wärmepumpe, beides) – auf Wunsch alle 9", () => {
     const one = wattfoxTestLeads();
     expect(one.map((item) => item.label)).toEqual(["Photovoltaik", "Wärmepumpe", "PV mit Wärmepumpe"]);
     expect(one.map((item) => wattfoxPayload(item.values).products)).toEqual([{ main: "pv", extra: null }, { main: "wp", extra: null }, { main: "pv", extra: "wp" }]);

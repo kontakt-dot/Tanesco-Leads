@@ -67,7 +67,7 @@ describe("v432 – Kunden: Firmenkunden und Plattformen", () => {
     expect(isAllCustomers({ firms: "alle", platforms: "alle" })).toBe(true);
   });
 
-  it("Anhaken wie bei den Sparten: einer, eine ganze Seite, einen aus der Seite abwählen, zurück zu allen", () => {
+  it("Anhaken wie bei den Kategorien: einer, eine ganze Seite, einen aus der Seite abwählen, zurück zu allen", () => {
     let scope: CustomerScope | null = toggleCustomer(null, options, { kind: "plattform", key: "portalis gmbh" });
     expect(scope).toEqual({ firms: [], platforms: ["portalis gmbh"] });
     scope = toggleCustomer(scope, options, { kind: "firma", key: "alle" }); expect(scope).toEqual({ firms: "alle", platforms: ["portalis gmbh"] });

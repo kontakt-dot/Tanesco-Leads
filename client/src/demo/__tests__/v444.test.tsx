@@ -201,8 +201,8 @@ describe("Version 444 – untereinander, verkaufen auch gegen die KI, Leads für
     await call("auth.stopImpersonation", {});
     // Inhaber: Team → Teammitglied → „Ansicht“ → „Leads“ anhaken
     cleanup(); root = await open(`page=Team&member=${created.membershipId}&tab=ansicht`, 3000); await until(() => Boolean(root.querySelector(".va-areas")));
-    expect(Array.from(root.querySelectorAll(".va-areas li b")).map((node) => clean(node.textContent))).toEqual(["Gespräche", "Leads"]);
-    const leads = Array.from(root.querySelectorAll<HTMLInputElement>(".va-areas input")); expect(leads[0].disabled && leads[0].checked).toBe(true); expect(leads[1].checked).toBe(false);
+    expect(Array.from(root.querySelectorAll('section[aria-label="Sichtbare Bereiche"] .va-areas li b')).map((node) => clean(node.textContent))).toEqual(["Gespräche", "Leads"]); // v483: darunter eigener Abschnitt „Kontaktdaten“
+    const leads = Array.from(root.querySelectorAll<HTMLInputElement>('section[aria-label="Sichtbare Bereiche"] .va-areas input')); expect(leads[0].disabled && leads[0].checked).toBe(true); expect(leads[1].checked).toBe(false);
     await click(leads[1], 1000);
     expect(table("memberOperationalSettings").find((row) => row.membershipId === created.membershipId)!.qualityLeads).toBe(true);
     await call("auth.impersonate", { membershipId: created.membershipId });

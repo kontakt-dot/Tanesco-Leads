@@ -139,12 +139,12 @@ describe("Version 424 – Hilfe", () => {
     expect(helpAnswer("Bekommen Käufer die Gesprächsdaten?")).toContain("Seit Version 424 gilt dasselbe für die Opt-in-Angaben");
     expect(helpAnswer("Wenn ich auf der Lead-Seite zurück gehe, lande ich bei Gespräche")).toContain("„Zurück zum Gespräch“");
     expect(helpAnswer("Wie kommt die Lead-Kategorie zustande?")).toContain("aus den Feldern des Dialers");
-    expect(helpAnswer("Wie kann ich die Leadsparten der Kette speichern?")).toContain("Seit Version 391 gilt die Auswahl erst mit „Speichern“"); // bleibt
+    expect(helpAnswer("Wie kann ich die Lead-Kategorien der Kette speichern?")).toContain("Seit Version 391 gilt die Auswahl erst mit „Speichern“"); // bleibt
   });
 });
 
-describe("Version 424 – Käufer mit Bestellung bekommen die Leads der Sparte nur über die Bestellung", () => {
-  it("erkannt am Käufer-Konto, am Namen der Bestellung oder am Firmennamen – nur für die Sparten der Bestellung, jede Bestellung zählt", () => {
+describe("Version 424 – Käufer mit Bestellung bekommen die Leads der Kategorie nur über die Bestellung", () => {
+  it("erkannt am Käufer-Konto, am Namen der Bestellung oder am Firmennamen – nur für die Kategorien der Bestellung, jede Bestellung zählt", () => {
     const rows = [
       { categoryId: 1, categoryIds: [1, 2], buyerUserId: 7, buyerName: "Sonnenfeld GmbH", company: "Sonnenfeld GmbH" },
       { categoryId: 3, categoryIds: null, buyerUserId: null, buyerName: "Dachwerk Nord", company: null },
@@ -155,7 +155,7 @@ describe("Version 424 – Käufer mit Bestellung bekommen die Leads der Sparte n
     expect(pv.has({ buyerUserId: 9, buyerName: "Dachwerk Nord" })).toBe(false); expect(pv.has({ buyerUserId: null, buyerName: ORDER_WITHOUT_BUYER })).toBe(false);
     expect(wp.has({ buyerUserId: 7, buyerName: "Sonnenfeld GmbH" })).toBe(true); // weitere Sparte der Bestellung
     expect(other.has({ buyerUserId: null, buyerName: "Dachwerk Nord" })).toBe(true); expect(other.has({ buyerUserId: 7, buyerName: "Sonnenfeld GmbH" })).toBe(false);
-    expect(viaOrderReason(["Sonnenfeld GmbH", "Sonnenfeld GmbH"])).toBe("Sonnenfeld GmbH bekommt Leads dieser Sparte nur über die Auslieferung");
+    expect(viaOrderReason(["Sonnenfeld GmbH", "Sonnenfeld GmbH"])).toBe("Sonnenfeld GmbH bekommt Leads dieser Kategorie nur über die Auslieferung");
   });
 
   it("Auslieferung (Server und Vorschau): In einer Kette ohne Bestellung fallen diese Käufer weg; eine zugeordnete alte Kette gibt an die Bestellung ab", () => {
@@ -179,8 +179,8 @@ describe("Version 424 – Käufer mit Bestellung bekommen die Leads der Sparte n
     expect(forOrder).toHaveLength(1); expect(forOrder[0]).toMatchObject({ buyerName: "Sonnenfeld GmbH", pushed: 2, accepted: 1 });
     expect(result.rows.find((row) => row.orderId === null)).toMatchObject({ orderName: "Manuell ausgeliefert" /* seit v428 – vorher „Nicht zugeordnet“ */, orderNumber: "Ohne Nummer", hasChain: true });
     const dashboard = read("../client/src/components/LiveDashboard.tsx");
-    expect(dashboard).toContain("<strong title={row.orderId ? `${row.orderName} · ${row.orderNumber}` : notAssignedHint(row)}>{row.orderName}</strong>"); // seit v469 mit der Nummer beim Drüberfahren (die Zeile selbst zeigt den Namen in bis zu zwei Zeilen)
+    expect(dashboard).toContain("<small className=\"db-order-name\" title={row.orderId ? `Auslieferung „${row.orderName}“ · ${row.orderNumber}` : notAssignedHint(row)}>{row.orderName}</small>"); // v483: der Name der Auslieferung steht beim Lieferanten (links die Kategorie) // seit v469 mit der Nummer beim Drüberfahren (die Zeile selbst zeigt den Namen in bis zu zwei Zeilen)
     expect(dashboard).toContain("diese Kette gehört zu keiner Auslieferung. Seit Version 424 bekommt ein Käufer mit Auslieferung seine Leads nur noch über die Auslieferung.");
-    expect(helpAnswer("Wieso steht in der Bestellverteilung Nicht zugeordnet?")).toContain("Seit Version 424 bekommt ein Käufer, der eine Auslieferung für die Sparte hat, deren Leads nur noch über die Auslieferung");
+    expect(helpAnswer("Wieso steht in der Bestellverteilung Nicht zugeordnet?")).toContain("Seit Version 424 bekommt ein Käufer, der eine Auslieferung für die Kategorie hat, deren Leads nur noch über die Auslieferung");
   });
 });

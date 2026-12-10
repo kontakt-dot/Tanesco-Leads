@@ -7,7 +7,7 @@ import { sameSparteName, sparteColor } from "../client/src/lib/sparteColor";
  * Version 381 – Vertriebspipeline und E-Mail-Kampagnen im Stil der neu gestalteten Seiten.
  * Hier: die Farbe für das Schild der Leadsparte (dieselbe wie die Lead-Kategorie überall) und die Regeln des neuen Stil-Blocks.
  */
-describe("Schild der Leadsparte: Farbe der Lead-Kategorie", () => {
+describe("Schild der Lead-Kategorie: Farbe der Lead-Kategorie", () => {
   const categories = [
     { id: 1, name: "Photovoltaik", color: "#d97706" },
     { id: 2, name: "Wärmepumpe", color: "#ea580c" },
@@ -22,7 +22,7 @@ describe("Schild der Leadsparte: Farbe der Lead-Kategorie", () => {
     expect(sparteColor({ label: "Alarmanlage", source: "eingetragen" }, pick(4), categories)).toBe(CATEGORY_PALETTE[4 % CATEGORY_PALETTE.length]);
     expect(sparteColor({ label: "Irgendwas", source: "eingetragen" }, pick(5), categories)).toBe(categoryColor({ id: 5 }));
   });
-  it("mehrere gewählt: die Kategorie, die so heißt wie die Sparte – sonst die erste gewählte", () => {
+  it("mehrere gewählt: die Kategorie, die so heißt wie die Kategorie – sonst die erste gewählte", () => {
     expect(sparteColor({ label: "Photovoltaik & Wärmepumpe", source: "eingetragen" }, pick(1, 2), categories)).toBe("#b45309");
     expect(sparteColor({ label: "Photovoltaik und Fenster", source: "eingetragen" }, pick(1, 5), categories)).toBe("#d97706");
   });
@@ -31,7 +31,7 @@ describe("Schild der Leadsparte: Farbe der Lead-Kategorie", () => {
     expect(sparteColor({ label: "Wärmepumpe", source: "erkannt" }, [], categories)).toBe("#ea580c");
     expect(sparteColor({ label: "Hausnotruf", source: "erkannt" }, [], categories)).toBeNull(); // keine Kategorie heißt so: das Schild bleibt ruhig
   });
-  it("„Standard“ (nichts gewählt, nichts erkannt) und fehlende Sparte bleiben ohne Farbe", () => {
+  it("„Standard“ (nichts gewählt, nichts erkannt) und fehlende Kategorie bleiben ohne Farbe", () => {
     expect(sparteColor({ label: "Photovoltaik & Wärmepumpe", source: "standard" }, [], categories)).toBeNull();
     expect(sparteColor({ label: "Photovoltaik", source: "standard" }, pick(1), categories)).toBeNull();
     expect(sparteColor(null, pick(1), categories)).toBeNull(); expect(sparteColor(undefined, [], categories)).toBeNull();

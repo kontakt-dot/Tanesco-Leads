@@ -1618,3 +1618,9 @@ html.dark .gq-dev-count{background:#8b7cf6;color:#fff}
 .gs-main .ka-when,.gs-main .ka-author{white-space:normal}
 .gs-main .ka-when{display:inline-block;min-width:9.5ch} /* zwei Zeilen: Tag, darunter die Uhrzeit */
 .gs-main .ka-table td,.gs-main .ka-table th{padding-left:8px;padding-right:8px}
+
+/* v483: Kontaktdaten verborgen (Qualitätskontrolle) – statt des Feldes ein ruhiges „verborgen“; Farben über die Variablen der Gespräche (hell und dunkel) */
+.gq-ld-hidden{display:flex;align-items:center;gap:7px;height:40px;padding:0 12px;border:1px dashed var(--gl-line,#dcd9e6);border-radius:10px;font-size:14px;color:var(--gl-muted,#6b6880)}
+.gq-ld-hidden svg{flex:none;width:15px;height:15px}
+.gq-ld-hidden-note{display:flex;align-items:center;gap:8px;margin:0 0 10px;font-size:12.5px;line-height:1.45;color:var(--gl-muted,#6b6880)}
+.gq-ld-hidden-note svg{flex:none;width:15px;height:15px}

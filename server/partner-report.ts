@@ -87,7 +87,7 @@ export async function setPartnerQuota(db: Db, tenantId: number, input: { account
   const wanted = Array.from(new Set(rules.flatMap((rule) => rule.categoryIds ?? [])));
   if (wanted.length) {
     const known = await db.select({ id: leadCategories.id }).from(leadCategories).where(and(eq(leadCategories.tenantId, tenantId), inArray(leadCategories.id, wanted)));
-    if (known.length !== wanted.length) throw new Error("Eine gewählte Sparte gibt es nicht mehr – bitte die Sparten neu wählen.");
+    if (known.length !== wanted.length) throw new Error("Eine gewählte Kategorie gibt es nicht mehr – bitte die Kategorien neu wählen.");
   }
   const first = rules[0]; const period: QuotaPeriod = first?.period ?? input.period ?? "week";
   const columns = { quotas: rules, quotaAmount: first?.amount ?? null, quotaPeriod: period };

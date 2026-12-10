@@ -128,7 +128,7 @@ describe("Version 396 – Produkte, Lead-Shop und Filter", () => {
     expect(table("tenantSettings")[0].shopManualApproval).toBe(true);
   }, 45_000);
 
-  it("Dashboard: Zeitraum und Sparten als schlanke Auswahl in einer Zeile – mehrere Sparten zugleich, sofort geladen; oben nur Ausgeliefert, Umsatz und Vorab abgelehnt (mit Erklärung)", async () => {
+  it("Dashboard: Zeitraum und Kategorien als schlanke Auswahl in einer Zeile – mehrere Kategorien zugleich, sofort geladen; oben nur Ausgeliefert, Umsatz und Vorab abgelehnt (mit Erklärung)", async () => {
     const root = await open("page=Dashboard", 2500); await until(() => Boolean(root.querySelector(".db-filterbar.is-compact")));
     const bar = root.querySelector<HTMLElement>(".db-filterbar")!; expect(bar.querySelectorAll("select")).toHaveLength(1); expect(bar.querySelector(".cms-trigger")).toBeTruthy(); expect(bar.querySelectorAll(".segment-tab, .dashboard-segments")).toHaveLength(0);
     expect(Array.from(bar.querySelector<HTMLSelectElement>('select[aria-label="Dashboard-Zeitraum"]')!.options).map((option) => option.textContent)).toEqual(["Heute", "Gestern", "Letzte 7 Tage", "Letzte 30 Tage", "Diese Woche", "Letzte Woche", "Letzte 2 Wochen", "Dieser Monat", "Letzter Monat", "Gesamt", "Erstellt ab …", "Erstellt vor …", "Eigener Zeitraum …"] /* seit v400 dieselbe Auswahl wie bei den Plattformen, in Gruppen */);
@@ -145,19 +145,19 @@ describe("Version 396 – Produkte, Lead-Shop und Filter", () => {
     const options = Array.from(root.querySelectorAll<HTMLButtonElement>(".cms-pop .cms-option:not(.is-all)")); expect(options.length).toBeGreaterThan(2);
     const picked = options.slice(0, 2).map((option) => table("leadCategories").find((category) => clean(option.querySelector(".cms-name")?.textContent).endsWith(String(category.name)))!);
     await click(options[0], 500); await click(root.querySelectorAll(".cms-pop .cms-option:not(.is-all)")[1], 1500);
-    expect(bar.querySelector(".cms-trigger")!.getAttribute("aria-label")).toBe(`Sparten wählen: ${picked[0].name}, ${picked[1].name}`);
+    expect(bar.querySelector(".cms-trigger")!.getAttribute("aria-label")).toBe(`Kategorien wählen: ${picked[0].name}, ${picked[1].name}`);
     const expected = (await callProcedure("leadops.dashboard", { categoryIds: picked.map((category) => category.id) })) as { leadTotal: number };
     await until(() => clean(root.querySelector(".pulse-head h2")?.textContent).includes(" · "));
     expect(clean(root.querySelector(".pulse-head h2")?.textContent)).toBe(`Neueste Leads · ${picked[0].name}, ${picked[1].name}`);
-    expect(clean(root.querySelector(".pulse-live")?.textContent)).toMatch(new RegExp(`^${expected.leadTotal.toLocaleString("de-DE").replace(".", "\\.")} Leads? · Gesamte Zeitspanne, nur diese Sparten`));
+    expect(clean(root.querySelector(".pulse-live")?.textContent)).toMatch(new RegExp(`^${expected.leadTotal.toLocaleString("de-DE").replace(".", "\\.")} Leads? · Gesamte Zeitspanne, nur diese Kategorien`));
     expect(JSON.parse(localStorage.getItem("tanesco.dashboard-categories") ?? "[]")).toEqual(picked.map((category) => category.id)); // die Wahl wird gemerkt
     // „Alle Sparten“ hebt die Auswahl auf
-    await click(root.querySelector(".cms-pop .cms-option.is-all"), 1200); expect(bar.querySelector(".cms-trigger")!.getAttribute("aria-label")).toBe("Sparten wählen: Alle Sparten");
+    await click(root.querySelector(".cms-pop .cms-option.is-all"), 1200); expect(bar.querySelector(".cms-trigger")!.getAttribute("aria-label")).toBe("Kategorien wählen: Alle Kategorien");
     // Bestellverteilung: „Lieferweg“ statt „Weg“ (seit v399 zusammen mit dem Lieferanten in einer Spalte)
-    expect(texts(root, "#dashboard-bestellverteilung th")).toContain("Lieferant & Sparte"); // seit v400 kurz – Lieferweg und Erklärung beim ⓘ; v422: mit der Sparte in einer Spalte
+    expect(texts(root, "#dashboard-bestellverteilung th")).toContain("Lieferant & Auslieferung"); // v483: die Kategorie steht links unter dem Kunden // seit v400 kurz – Lieferweg und Erklärung beim ⓘ; v422: mit der Sparte in einer Spalte
   }, 45_000);
 
-  it("Leads: Sparten (mehrere), Käufer und Lieferant stehen in der ersten Zeile – „Filter“ zeigt nur, was oben nicht steht, dazu Preis von/bis", async () => {
+  it("Leads: Kategorien (mehrere), Käufer und Lieferant stehen in der ersten Zeile – „Filter“ zeigt nur, was oben nicht steht, dazu Preis von/bis", async () => {
     const root = await open("page=Leads", 2200); await until(() => Boolean(root.querySelector(".lt-foot-count b")));
     const found = () => Number(clean(root.querySelector(".lt-foot-count b")?.textContent).replace(/\./g, ""));
     const toolbar = root.querySelector<HTMLElement>(".lt-toolbar")!;

@@ -37,10 +37,10 @@ export default function LeadCategoryPicker({ categories, selected, onSelect, fre
         <span className="cat-pick-name">{category.name}</span>
         {on && <Check className="cat-pick-check" aria-hidden="true" />}
       </button>; })}
-      {!freeOpen && <button type="button" className="cat-pick is-other" onClick={() => { onSelect([]); onShowFree(true); }}><PenLine aria-hidden="true" /> Andere Sparte eintragen</button>}
+      {!freeOpen && <button type="button" className="cat-pick is-other" onClick={() => { onSelect([]); onShowFree(true); }}><PenLine aria-hidden="true" /> Andere Kategorie eintragen</button>}
     </div>}
     {freeOpen && <div className="cat-free">
-      <Input ref={input} list="sparte-vorschlaege" aria-label="Leadsparte" placeholder={shown.length ? "Andere Sparte, z. B. Pool-Bau" : "z. B. Hausnotruf, Elektrorollstuhl, Alarmanlage"} value={freeText} maxLength={120} onChange={(event) => onFreeText(event.target.value)} /* freier Eintrag → keine Kategorie (das erledigt onFreeText) */ />
+      <Input ref={input} list="sparte-vorschlaege" aria-label="Lead-Kategorie" placeholder={shown.length ? "Andere Kategorie, z. B. Pool-Bau" : "z. B. Hausnotruf, Elektrorollstuhl, Alarmanlage"} value={freeText} maxLength={120} onChange={(event) => onFreeText(event.target.value)} /* freier Eintrag → keine Kategorie (das erledigt onFreeText) */ />
       <datalist id="sparte-vorschlaege">{SPARTE_SUGGESTIONS.map((label) => <option key={label} value={label} />)}</datalist>
       {shown.length > 0 && <button type="button" className="cat-free-close" onClick={() => { onFreeText(""); onShowFree(false); }} title="Eintrag löschen – dann gilt die Auswahl der Kategorien">Eintrag entfernen</button>}
     </div>}

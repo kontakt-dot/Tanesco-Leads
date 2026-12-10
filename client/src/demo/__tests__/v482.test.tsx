@@ -43,7 +43,7 @@ describe("Version 482", () => {
     const box = root.querySelector<HTMLElement>(".pr-card section.pr-quota")!; expect(box.className).toContain("is-open");
     // Kopf: das Jahr nur einmal
     expect(clean(box.querySelector(".pr-quota-head h4")?.textContent)).toBe("Kontingent diese Woche 16.11. – 22.11.2026 · 25 Leads je Woche");
-    expect(clean(box.querySelector(".pr-quota-sparten")?.textContent)).toBe("Alle Sparten"); expect(clean(box.querySelector(".pr-quota-edit")?.textContent)).toBe("ändern");
+    expect(clean(box.querySelector(".pr-quota-sparten")?.textContent)).toBe("Alle Kategorien"); expect(clean(box.querySelector(".pr-quota-edit")?.textContent)).toBe("ändern");
     // zweite Zeile: nachschieben · Tempo
     const main = box.querySelector<HTMLElement>(".pr-quota-main")!; expect(main.tagName).toBe("P");
     expect(main.querySelector("strong")!.textContent).toBe(count(quota.open)); expect(main.querySelector("span")!.textContent).toBe("noch nachschieben");
@@ -60,7 +60,7 @@ describe("Version 482", () => {
     // kein großer Block mehr: kein Satz darunter, keine vier Spalten
     expect(box.querySelector(".pr-quota-text")).toBeNull(); expect(box.querySelectorAll(".pr-quota-steps > div").length).toBe(quota.pending ? 4 : 3);
     // „Weiteres Kontingent“ kurz – das Beispiel steht beim Drüberfahren
-    const add = root.querySelector<HTMLButtonElement>(".pr-card .pr-quota-add")!; expect(clean(add.textContent)).toBe("Weiteres Kontingent"); expect(add.title).toBe("Zum Beispiel für eine andere Sparte");
+    const add = root.querySelector<HTMLButtonElement>(".pr-card .pr-quota-add")!; expect(clean(add.textContent)).toBe("Weiteres Kontingent"); expect(add.title).toBe("Zum Beispiel für eine andere Kategorie");
   }, 30_000);
 
   it("v482.2 Erfüllt: Haken, „Kontingent erfüllt“ und was darüber hinaus ankam – ohne leere Felder; Karten ohne Kontingent bleiben eine Zeile", async () => {

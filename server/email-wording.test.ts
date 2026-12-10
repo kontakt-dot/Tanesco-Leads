@@ -55,7 +55,7 @@ describe("E-Mail-Texte: online statt Meta, kurze Absätze", () => {
     const text = send.blocks.find((block) => block.type === "text") as { text: string }; expect(text.text.split("\n\n").length).toBeGreaterThan(2);
     expect(modernizeTree(fresh)).toBeNull(); // nichts mehr zu ändern
   });
-  it("Test-Angebot je Leadsparte: PV & WP 20, alle anderen 10 – in festen Vorlagen, gespeicherten Abläufen (auch Betreff), Entwürfen; andere Zahlen bleiben", () => {
+  it("Test-Angebot je Lead-Kategorie: PV & WP 20, alle anderen 10 – in festen Vorlagen, gespeicherten Abläufen (auch Betreff), Entwürfen; andere Zahlen bleiben", () => {
     expect(TEST_LEADS).toBe(10); expect(TEST_LEADS_ENERGY).toBe(20);
     for (const [name, count] of [["Photovoltaik & Wärmepumpe", 20], ["Photovoltaik", 20], ["Wärmepumpe", 20], ["Hausnotruf", 10], ["Treppenlift", 10], ["Alarmanlage", 10], ["Hörgeräte", 10]] as const) expect(testLeadsFor(resolveSparte(name))).toBe(count);
     expect(testLeadsFor(null)).toBe(20); // ohne Sparte = Standard Photovoltaik & Wärmepumpe

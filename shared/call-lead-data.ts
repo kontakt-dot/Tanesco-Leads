@@ -6,7 +6,7 @@
  * Gemeinsame Regeln für Server und Vorschau: welche Felder es gibt, wie sie aus Lead bzw. Kontakt gelesen werden, was gültig ist und was sich
  * geändert hat. Gespeichert wird beim Lead – gibt es noch keinen, beim Kontakt aus dem Dialer (daraus wird bei der Freigabe der Lead).
  */
-export type LeadDataField = { key: string; label: string; kind: "core" | "field"; type: "text" | "email" | "tel" | "select"; options?: string[]; value: string; required?: boolean };
+export type LeadDataField = { key: string; label: string; kind: "core" | "field"; type: "text" | "email" | "tel" | "select"; options?: string[]; value: string; required?: boolean; /** v483: Kontaktdaten für die Qualitätskontrolle verborgen – der Wert ist „verborgen“, ändern geht nicht */ hidden?: boolean };
 
 /** Die Angaben, die jeder Lead hat – in dieser Reihenfolge. Schlüssel = Spalte bzw. (Anrede, Straße) Feld im Lead. */
 export const CORE_LEAD_FIELDS: Array<Omit<LeadDataField, "value" | "kind">> = [

@@ -1040,8 +1040,8 @@ describe("Gespräche – der Dialer schickt den ganzen Kontakt mit", () => {
     window.history.replaceState(null, "", `/?page=Gespräche&callId=${call.id}`); const { view } = mount(); await settle(700); const root = view.container;
     const panel = root.querySelector<HTMLElement>(".gq-dialer")!; expect(panel).toBeTruthy(); expect(panel.querySelector("h2")?.textContent).toBe("Vom Dialer gemeldet");
     const facts = Object.fromEntries(Array.from(panel.querySelectorAll(".gq-dialer-facts > div")).map((node) => [node.querySelector("dt")!.textContent, node.querySelector("dd")!.textContent]));
-    expect(facts).toMatchObject({ "Leadsparte": "PV", "Straße": "Hauptstraße 12", "Kontakt-Nummer im Dialer": "C-88412", "Mitarbeiter": "12" }); expect(facts.Name).toBeTruthy(); expect(facts["PLZ und Ort"]).toBeTruthy();
-    expect(Object.keys(facts)[0]).toBe("Leadsparte"); // die Leadsparte laut Dialer steht vorn
+    expect(facts).toMatchObject({ "Lead-Kategorie": "PV" /* v483: „Kategorie“ statt „Sparte“ */, "Straße": "Hauptstraße 12", "Kontakt-Nummer im Dialer": "C-88412", "Mitarbeiter": "12" }); expect(facts.Name).toBeTruthy(); expect(facts["PLZ und Ort"]).toBeTruthy();
+    expect(Object.keys(facts)[0]).toBe("Lead-Kategorie"); // die Leadsparte laut Dialer steht vorn
     // seit v441 steht die Notiz („Memo des Agenten“) direkt über Freigeben / Zur Prüfung / Zurückweisen – nicht mehr doppelt im Dialer-Block
     expect(panel.querySelector(".gq-dialer-note")).toBeNull(); expect(root.querySelector(".gq-decide .gq-memo")?.textContent).toContain("Preis ist das Thema");
     const stageFacts = Object.fromEntries(Array.from(root.querySelectorAll(".gq-call-facts > div")).map((node) => [node.querySelector("dt")!.textContent, node.querySelector("dd")!.textContent]));
@@ -1051,7 +1051,7 @@ describe("Gespräche – der Dialer schickt den ganzen Kontakt mit", () => {
     // seit v424 steht die Herkunft dahinter („laut Dialer“); hat der Lead eine andere Kategorie, steht die des Gesprächs klein darunter – mit derselben Erklärung
     const categoryFact = Array.from(root.querySelectorAll<HTMLElement>(".gq-call-facts > div")).find((node) => node.querySelector("dt")?.textContent === "Lead-Kategorie")!.querySelector<HTMLElement>("dd")!;
     expect(categoryFact.textContent).toContain("Photovoltaik (laut Dialer)");
-    expect([categoryFact, ...Array.from(categoryFact.querySelectorAll<HTMLElement>("small"))].some((node) => node.title === "Der Dialer nennt die Leadsparte „PV“ – daraus wird die Kategorie.")).toBe(true);
+    expect([categoryFact, ...Array.from(categoryFact.querySelectorAll<HTMLElement>("small"))].some((node) => node.title === "Der Dialer nennt die Lead-Kategorie „PV“ – daraus wird die Kategorie.")).toBe(true);
     // ein Gespräch ohne Kontakt-Daten hat den Bereich nicht
     const other = getStore().tables.callRecords.find((item: any) => !item.payload && item.status === "bewertet")!; expect(other).toBeTruthy(); cleanup();
     window.history.replaceState(null, "", `/?page=Gespräche&callId=${other.id}`); const second = mount(); await settle(700);
@@ -1061,7 +1061,7 @@ describe("Gespräche – der Dialer schickt den ganzen Kontakt mit", () => {
   it("Dialer & Bewertung: Kontakt-Felder lassen sich zuordnen, und Regeln können das Ergebnis im Dialer prüfen", async () => {
     window.history.replaceState(null, "", "/?page=Gespräche&view=Einstellungen"); const { view } = mount(); await settle(600); const root = view.container;
     const labels = Array.from(root.querySelectorAll(".gs-map.is-contact .gs-field")).map((node) => node.childNodes[0].textContent);
-    expect(labels).toEqual(["Kontakt-Nummer des Dialers", "Vorname", "Nachname", "Firma", "Straße mit Hausnummer", "PLZ", "Ort", "Land", "E-Mail", "Weitere Felder (Name-Wert-Paare)", "Leadsparte (PV, WP, PV+WP)", "Ergebnis im Dialer", "Notiz des Agenten", "Rückruf oder Termin"]);
+    expect(labels).toEqual(["Kontakt-Nummer des Dialers", "Vorname", "Nachname", "Firma", "Straße mit Hausnummer", "PLZ", "Ort", "Land", "E-Mail", "Weitere Felder (Name-Wert-Paare)", "Lead-Kategorie (PV, WP, PV+WP)", "Ergebnis im Dialer", "Notiz des Agenten", "Rückruf oder Termin"]);
     const inputs = Array.from(root.querySelectorAll<HTMLInputElement>(".gs-map.is-contact input")); expect(inputs.map((node) => node.value).slice(0, 3)).toEqual(["contact.id", "contact.first_name", "contact.last_name"]);
     await act(async () => { fireEvent.change(inputs[1], { target: { value: "kunde.vorname" } }); }); await settle(150);
     expect(root.querySelector(".gs-save-state")?.textContent).toContain("Anbindung");

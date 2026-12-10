@@ -83,7 +83,7 @@ describe("Version 406 – Plattformen kinderleicht", () => {
     const sent = Array.from(node.querySelectorAll<HTMLDetailsElement>(".pr-fold")).find((item) => clean(item.querySelector("summary span")?.textContent) === "Gesendete Leads")!;
     expect(clean(sent.querySelector(".pr-note")?.textContent)).toBe("Jeder Lead, den wir an WattFox geschickt haben – mit seinem Stand bei WattFox.");
     await act(async () => { sent.open = true; fireEvent(sent, new Event("toggle")); }); await until(() => Boolean(sent.querySelector(".pr-contacts .pr-table tbody tr")));
-    expect(texts(sent, ".pr-contacts .pr-table thead th")).toEqual(["Lead", "Ort", "Sparte", "Käufer", "Gesendet am", "Stand", "Stornogrund", "Provision"]);
+    expect(texts(sent, ".pr-contacts .pr-table thead th")).toEqual(["Lead", "Ort", "Kategorie", "Käufer", "Gesendet am", "Stand", "Stornogrund", "Provision"]);
     for (const status of texts(sent, ".pr-contacts .pr-status")) expect(["Dublette", "Abgelehnt" /* v481: bis v480 „Vorab abgelehnt“ */, "Ohne Rückmeldung", "Offen", "Anerkannt", "Ausgezahlt", "Storniert", "Noch ohne Antwort"]).toContain(status);
     expect(texts(sent, ".pr-contacts .pr-status")).not.toContain("Bestätigt");
   }, 40_000);

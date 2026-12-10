@@ -52,6 +52,6 @@ export function endpointTestLabel(target: EndpointTestTarget, all: EndpointTestT
 export function endpointTestNote(kind: EndpointTestKind): string {
   if (kind === "wattfox-live") return "Diese Schnittstelle zeigt auf das Live-System von Wattfox. Dorthin geht kein erfundener Lead – geprüft wird nur die Anmeldung. Testleads gehen an die Testumgebung: beim Käufer unter „Integration“ umstellen.";
   if (kind === "aroundhome") return "Aroundhome hat keine Testumgebung. Dorthin geht kein erfundener Lead – geprüft wird nur die Projekt-ID, mit einer Anfrage ohne Kunde. Dabei entsteht bei Aroundhome keine Anfrage. Einen echten Testlead (nur nach Absprache mit Aroundhome) schickst du in der Schnittstelle beim Käufer: Endpoint öffnen → „Testlead an Aroundhome“.";
-  if (kind === "wattfox-test") return "Testumgebung von Wattfox: Es geht ein erfundener Lead ohne Kundendaten raus. Die drei Testleads je Sparte sendest du beim Käufer unter „Integration“.";
+  if (kind === "wattfox-test") return "Testumgebung von Wattfox: Es geht ein erfundener Lead ohne Kundendaten raus. Die drei Testleads je Kategorie sendest du beim Käufer unter „Integration“.";
   return "Es geht ein erfundener Lead ohne Kundendaten an diese Schnittstelle – mit den Feldern ihrer Kategorie.";
 }

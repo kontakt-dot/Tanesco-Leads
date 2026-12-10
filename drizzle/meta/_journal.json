@@ -1037,6 +1037,13 @@
       "when": 1799059200000,
       "tag": "0147_sperrliste_leads",
       "breakpoints": true
+    },
+    {
+      "idx": 148,
+      "version": "5",
+      "when": 1799145600000,
+      "tag": "0148_kontaktdaten_verbergen",
+      "breakpoints": true
     }
   ]
 }

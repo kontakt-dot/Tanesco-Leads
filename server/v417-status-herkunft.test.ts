@@ -50,7 +50,7 @@ describe("Version 417 – Woher kennt der Empfänger den Kunden?", () => {
     expect(notes[0].at.getTime()).toBe(at("2026-12-01T17:58:00Z").getTime() + 1); // steht im Lead-Log gleich über der Antwort
   });
 
-  it("ein anderer Lead mit derselben Telefonnummer (andere Schreibweise) ging vorher an Wattfox – auch über die andere Sparte", () => {
+  it("ein anderer Lead mit derselben Telefonnummer (andere Schreibweise) ging vorher an Wattfox – auch über die andere Kategorie", () => {
     const earlier = event({ leadId: twin.id, endpointId: wattfoxPv.id, eventType: "geliefert", responseStatus: 200, responseBody: '{"wf_leadid":4711}', occurredAt: at("2026-11-20T09:05:00Z") });
     const [note] = notesFor([earlier, event({})]);
     expect(note.detail).toBe("Von uns ging dieser Kunde schon vorher an Wattfox: am 20.11.2026 um 10:05 mit Lead L-ALT1 (gleiche Telefonnummer, angenommen). Daher kennt Wattfox ihn.");

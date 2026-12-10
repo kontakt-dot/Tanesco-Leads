@@ -79,7 +79,7 @@ describe("Version 400 – Umsatz aus Firmenkunden und aus Plattformen", () => {
 });
 
 describe("Version 400 – Plattformen mit den Filtern der Leiste", () => {
-  it("mehrere Sparten: die Karten zählen nur Leads dieser Sparten; Haustür (ohne Sparte) fällt dann weg – Server und Vorschau nehmen categoryIds an", () => {
+  it("mehrere Kategorien: die Karten zählen nur Leads dieser Kategorien; Haustür (ohne Kategorie) fällt dann weg – Server und Vorschau nehmen categoryIds an", () => {
     const card = (filter: Record<string, unknown>) => buildPartnerReport({ accounts, deliveries, transactions, filter: { ...range, basis: "delivery", ...filter } }).find((item) => item.account.id === 1)!;
     expect(card({}).counts).toMatchObject({ delivered: 3, confirmed: 1, open: 1, cancelled: 1, commission: 180 }); expect(card({}).unmatched).toBe(1);
     expect(card({ categoryIds: [2] }).counts).toMatchObject({ delivered: 1, confirmed: 0, open: 1, commission: 0 }); expect(card({ categoryIds: [2] }).unmatched).toBe(0);
@@ -103,7 +103,7 @@ describe("Version 400 – eine Leiste für Übersicht und Plattformen, Überschr
     expect(dashboard).not.toContain(": range.label}</span>"); // bis v399 stand der Zeitraum („Heute“) rechts noch einmal
     expect(dashboard).toContain('{(!range.valid || period === "custom" || period === "since" || period === "before") && <span className={`db-range');
     expect(dashboard).toContain('<header className="page-intro"><div>{tab === "statistik"'); expect(dashboard).not.toContain("has-filterbar"); // der Kopf bleibt wie er ist – die Leiste ragt nicht hinein
-    expect(dashboard).toContain('className="db-pick-cats db-seg db-seg-cats" caption={categoryCaption} words={categoryWords} pills />'); expect(dashboard).toContain('categoryCaption = "Sparten"'); /* v466: Die Gespräche nennen das Feld „Kategorie“ – im Dashboard bleibt „Sparten“ */ expect(dashboard).not.toContain("db-picked");
+    expect(dashboard).toContain('className="db-pick-cats db-seg db-seg-cats" caption={categoryCaption} words={categoryWords} pills />'); expect(dashboard).toContain('categoryCaption = "Kategorie"'); /* v483: auch im Dashboard „Kategorie“ (bis v482 „Sparten“) – wie in den Gesprächen seit v466 */ expect(dashboard).not.toContain("db-picked");
     expect(block).toContain(".db .db-filterbar.is-compact.is-hero{position:relative;z-index:6;display:flex;flex-wrap:nowrap;align-items:center;gap:0;width:fit-content;max-width:100%;min-height:48px;margin:0 0 16px;padding:4px;border-radius:14px}"); // links, so breit wie der Inhalt
     expect(block).toContain(".db-seg-text b,.cms-trigger.has-caption .cms-sum{min-width:0;overflow:hidden;font-size:13.5px;font-weight:700;"); // normale Schrift, nicht groß
     expect(block).toContain(".cms-trigger.has-caption .cms-pills{display:none}"); // Handy: statt Schildern „3 Sparten“ – die Zeile bleibt

@@ -42,7 +42,7 @@ describe("Version 400 – Dashboard: eine Leiste für beide Reiter, Umsatz in zw
     expect(Array.from(bar().children).map((node) => node.classList[0]).filter((name) => name !== "db-reset")).toEqual(["db-seg", "db-seg-line", "cms", "db-seg-line", "cms", "db-seg-line", "cms"]); // Felder mit Linie dazwischen – seit v432 dazu „Kunden“, seit v445 „Lieferanten“
     // bis v399 stand „Heute“ rechts noch einmal – jetzt nur im Feld (die Auswahlliste selbst nicht mitgezählt)
     expect(bar().querySelector(".db-range")).toBeNull(); expect(Array.from(bar().querySelectorAll("*")).filter((node) => !node.closest("select") && !node.children.length && clean(node.textContent) === "Heute")).toHaveLength(1);
-    expect(clean(bar().querySelector(".db-seg-cats .cms-text small")?.textContent)).toBe("Sparten"); expect(clean(bar().querySelector(".db-seg-cats .cms-sum")?.textContent)).toBe("Alle Sparten");
+    expect(clean(bar().querySelector(".db-seg-cats .cms-text small")?.textContent)).toBe("Kategorie"); /* v483: wie in den Gesprächen (bis v482 „Sparten“) */ expect(clean(bar().querySelector(".db-seg-cats .cms-sum")?.textContent)).toBe("Alle Kategorien");
     // eine Auswahl für beide Reiter, in Gruppen
     const select = () => bar().querySelector<HTMLSelectElement>('select[aria-label="Dashboard-Zeitraum"]')!;
     expect(Array.from(select().querySelectorAll("optgroup")).map((group) => `${group.label}: ${Array.from(group.querySelectorAll("option")).map((option) => option.textContent).join(", ")}`)).toEqual(["Tage: Heute, Gestern, Letzte 7 Tage, Letzte 30 Tage", "Wochen: Diese Woche, Letzte Woche, Letzte 2 Wochen", "Monate: Dieser Monat, Letzter Monat", "Alles: Gesamt", "Selbst wählen: Erstellt ab …, Erstellt vor …, Eigener Zeitraum …"]);
@@ -72,7 +72,7 @@ describe("Version 400 – Dashboard: eine Leiste für beide Reiter, Umsatz in zw
     await until(() => root.querySelector(".pr-card .pr-tile strong")?.textContent === String(narrowed[0].counts.delivered)); expect(root.querySelector(".pr-card .pr-tile strong")!.textContent).toBe(String(narrowed[0].counts.delivered));
   }, 60_000);
 
-  it("Sparten: die gewählten stehen als farbige Schilder im Feld – höchstens drei, dann „+ n“; die Ansage nennt alle beim Namen", async () => {
+  it("Kategorien: die gewählten stehen als farbige Schilder im Feld – höchstens drei, dann „+ n“; die Ansage nennt alle beim Namen", async () => {
     const root = await open("page=Dashboard&period=all"); await until(() => Boolean(root.querySelector(".db-seg-cats .cms-trigger")));
     const trigger = () => root.querySelector<HTMLButtonElement>(".db-seg-cats .cms-trigger")!;
     await click(trigger(), 300); const options = () => Array.from(root.querySelectorAll<HTMLButtonElement>(".cms-pop .cms-option:not(.is-all)"));
@@ -82,16 +82,16 @@ describe("Version 400 – Dashboard: eine Leiste für beide Reiter, Umsatz in zw
     expect(picked).toHaveLength(4);
     await act(async () => { fireEvent.pointerDown(root.querySelector("h1")!); }); await settle(600); // Klick daneben schließt die Liste
     const shown = picked; // Reihenfolge wie in der Liste
-    expect(root.querySelector(".cms-pop")).toBeNull(); expect(clean(trigger().querySelector(".cms-text small")?.textContent)).toBe("Sparten");
+    expect(root.querySelector(".cms-pop")).toBeNull(); expect(clean(trigger().querySelector(".cms-text small")?.textContent)).toBe("Kategorie"); /* v483 */
     const pills = Array.from(trigger().querySelectorAll(".cms-pills .dash-pill.cat-strong"));
     expect(pills.map((pill) => clean(pill.textContent))).toEqual(shown.slice(0, 3).map((category) => String(category.name)));
     expect(pills.every((pill) => (pill as HTMLElement).style.getPropertyValue("--cat"))).toBe(true); // jede Sparte in ihrer Farbe
     expect(clean(trigger().querySelector(".cms-pills .cms-more")?.textContent)).toBe("+ 1");
-    expect(trigger().getAttribute("aria-label")).toBe(`Sparten wählen: ${shown.map((category) => category.name).join(", ")}`);
-    expect(clean(trigger().querySelector(".cms-sum.has-pills")?.textContent)).toBe("4 Sparten"); // auf dem Handy statt der Schilder
+    expect(trigger().getAttribute("aria-label")).toBe(`Kategorien wählen: ${shown.map((category) => category.name).join(", ")}`);
+    expect(clean(trigger().querySelector(".cms-sum.has-pills")?.textContent)).toBe("4 Kategorien"); // auf dem Handy statt der Schilder
     // „Alle Sparten“: keine Schilder mehr
     await click(trigger(), 300); await click(root.querySelector(".cms-pop .cms-option.is-all"), 800);
-    expect(trigger().querySelector(".cms-pills")).toBeNull(); expect(clean(trigger().querySelector(".cms-sum")?.textContent)).toBe("Alle Sparten"); expect(clean(trigger().querySelector(".cms-text small")?.textContent)).toBe("Sparten");
+    expect(trigger().querySelector(".cms-pills")).toBeNull(); expect(clean(trigger().querySelector(".cms-sum")?.textContent)).toBe("Alle Kategorien"); expect(clean(trigger().querySelector(".cms-text small")?.textContent)).toBe("Kategorie"); /* v483 */
   }, 60_000);
 
   it("Umsatz: Firmenkunden (Lead-Preise) und Plattformen (ihr Geld) – seit v408 je Kunde bzw. Plattform eine Zeile, dazu „Gesamtumsatz“; Erklärung per Klick auf ⓘ", async () => {

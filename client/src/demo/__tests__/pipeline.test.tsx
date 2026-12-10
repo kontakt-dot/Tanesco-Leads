@@ -325,7 +325,7 @@ describe("Haustür-Erfassung im Chat-Build", () => {
     await expect(call("leadops.saveD2dRep", { name: "Falsch", subId: "ab c" })).rejects.toThrow("Sub-ID: nur Buchstaben");
     // Spezifikation: Zuweisung (Sparte + Käufer), iFrame-Prüfung, Vertriebler-Login, Sperren, Kontakt korrigieren
     const settings = await call("leadops.getD2dSettings"); expect(settings.categories.length).toBeGreaterThan(0); expect(settings.embedScriptUrl).toContain("aroundhome.de");
-    await expect(call("leadops.saveD2dSettings", { categoryId: null, buyerUserId: 1 })).rejects.toThrow("Für einen Käufer bitte auch eine Sparte wählen.");
+    await expect(call("leadops.saveD2dSettings", { categoryId: null, buyerUserId: 1 })).rejects.toThrow("Für einen Käufer bitte auch eine Kategorie wählen.");
     await expect(call("leadops.saveD2dEmbed", { raw: "https://boese.example/script.js" })).rejects.toThrow("aroundhome.de");
     expect((await call("leadops.saveD2dEmbed", { raw: '<script src="https://aaa.aroundhome.de/trck/ehtml/abc.js"></script>' })).embedScriptUrl).toBe("https://aaa.aroundhome.de/trck/ehtml/abc.js");
     const withLogin = await call("leadops.saveD2dRep", { name: "Lea Login", email: "lea@haustuer.example", createLogin: true });
@@ -744,7 +744,7 @@ describe("Pipeline-Erweiterungen (Chat-Build): Wiedervorlagen, Termine, Angebots
     const events = getStore().tables.emailCampaignEvents.filter((row) => row.campaignId === saved.id && row.kind === "verzweigt");
     expect(events.find((row) => row.recipientId === recipients[0].id)!.note).toContain("ja → Dann-Zweig"); expect(events.find((row) => row.recipientId === recipients[1].id)!.note).toContain("nein → Sonst-Zweig");
   });
-  it("Leadsparte: eingetragen oder aus dem Namen erkannt – Entwürfe und Vorlage passen zur Sparte (kein Wort zu Wärmepumpen)", async () => {
+  it("Lead-Kategorie: eingetragen oder aus dem Namen erkannt – Entwürfe und Vorlage passen zur Kategorie (kein Wort zu Wärmepumpen)", async () => {
     const { starterBlocks } = await import("../../../../shared/email-design");
     await call("leadops.importColdList", { listName: "Notruf-Demo", rows: [{ firstName: "Nora", lastName: "Notruf", company: "Notruf Süd GmbH", email: "nora@notruf-demo.example" }] });
     const base = { id: null, fromName: "T", fromEmail: "t@t.de", replyTo: null, audience: { source: "liste", listName: "Notruf-Demo" }, tree: { start: "m1", nodes: [{ id: "m1", type: "send", label: "Erste", subject: "Erste", blocks: starterBlocks("kaltakquise"), next: null }] }, design: {}, sendWindow: { enabled: false, weekdays: [1, 2, 3, 4, 5], from: "08:00", to: "18:00", timezone: "Europe/Berlin" }, abSplit: 50, kiModus: "freigabe", kiAnsatz: "frei" };
@@ -774,7 +774,7 @@ describe("Pipeline-Erweiterungen (Chat-Build): Wiedervorlagen, Termine, Angebots
     const pvTree = (await call("leadops.getEmailCampaign", { id: pv.id })).tree;
     expect((await call("leadops.saveEmailCampaign", { ...base, id: pv.id, name: "PV & WP • Erstkontakt", tree: pvTree })).fixedQuestions).toBe(false); // schon angepasst
   });
-  it("Lead-Kategorien wählen: die Leadsparte kommt aus den Kategorien, Kopie behält sie, ungültige fallen weg, ohne Kategorien gilt die eingetragene Sparte", async () => {
+  it("Lead-Kategorien wählen: die Lead-Kategorie kommt aus den Kategorien, Kopie behält sie, ungültige fallen weg, ohne Kategorien gilt die eingetragene Kategorie", async () => {
     const { starterBlocks } = await import("../../../../shared/email-design");
     const categories = (await call("leadops.listCategories")) as Array<{ id: number; name: string }>; const id = (name: string) => categories.find((row) => row.name === name)!.id;
     const base = { fromName: "T", fromEmail: "t@t.de", replyTo: null, audience: { source: "auswahl" }, tree: { start: "m1", nodes: [{ id: "m1", type: "send", label: "Erste", subject: "Erste", blocks: starterBlocks("kaltakquise"), next: null }] }, design: {}, kiModus: "freigabe", kiAnsatz: "frei" };

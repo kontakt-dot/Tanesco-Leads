@@ -18,8 +18,8 @@ const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf
 const at = (day: number, hour = 12) => new Date(Date.UTC(2026, 10, day, hour));
 const range = { from: at(1), until: at(30) };
 
-describe("Version 408 – Gesamtumsatz, Zeilen je Kunde, Sparten je Seite", () => {
-  it("Sparten je Seite: an Firmenkunden und an Plattformen – je Sparte jeder Lead einmal, die meisten zuerst, „ohne Sparte“ zuletzt", () => {
+describe("Version 408 – Gesamtumsatz, Zeilen je Kunde, Kategorien je Seite", () => {
+  it("Kategorien je Seite: an Firmenkunden und an Plattformen – je Kategorie jeder Lead einmal, die meisten zuerst, „ohne Kategorie“ zuletzt", () => {
     const account = (id: number, provider: string, buyerUserId: number | null, buyerName: string | null): ReportAccount => ({ id, provider, label: null, buyerName, mode: "none", hasAccess: true, lastSyncAt: null, lastSyncNote: null, buyerUserId });
     const delivery = (accountId: number, leadId: number, categoryId: number): ReportDelivery => ({ accountId, leadId, buyerName: "Sonnenportal", categoryId, deliveredAt: at(10), result: "accepted" });
     const tx = (id: number, leadId: number, commission: number): ReportTransaction => ({ id, accountId: 1, leadId, status: "confirmed", transactionAt: at(10), processedAt: at(11), paidAt: null, commission, campaignId: null, campaignName: null, partnerCategory: null, subId: null, cancelReason: null });
@@ -43,7 +43,7 @@ describe("Version 408 – Gesamtumsatz, Zeilen je Kunde, Sparten je Seite", () =
     expect(computeRevenueSplit(rows, money, { ...range, categoryIds: [2] })).toMatchObject({ companyByCategory: [{ categoryId: 2, leads: 2 }], platformByCategory: [{ categoryId: 2, leads: 1 }] });
   });
 
-  it("Dashboard: vier Kacheln – „Gesamtumsatz“ neu; Zeilen je Firmenkunde und je Plattform; an wen in Worten; Sparten je Seite", () => {
+  it("Dashboard: vier Kacheln – „Gesamtumsatz“ neu; Zeilen je Firmenkunde und je Plattform; an wen in Worten; Kategorien je Seite", () => {
     const view = read("../client/src/components/LiveDashboard.tsx");
     expect(view).toContain('<Stat icon={<Wallet aria-hidden="true" />} label="Gesamtumsatz" hint={REVENUE_HINTS.total} value={split ? currency(split.total) : "–"}');
     expect(view).toContain('const companyFoot = <MoneyRows rows={companyRows} label="Umsatz je Firmenkunde" />;');
@@ -93,7 +93,7 @@ describe("Version 408 – Aroundhome über die Daten-API (easy Marketing)", () =
     expect(aroundhomeCredentials({ publisherId: "555123", accessToken: "NeuerToken99", exportUrl: maskAroundhomeLink(link) }, { accessToken: token, exportUrl: link })).toEqual({ publisherId: "555123", accessToken: "NeuerToken99", exportUrl: "" });
   });
 
-  it("die Liste der Daten-API verstehen: Status 0–3, Datum TT.MM.JJJJ (deutsche Zeit), „0000-00-00“ = leer, Provision mit Komma, Sparte, Stornogrund mit Semikolon", async () => {
+  it("die Liste der Daten-API verstehen: Status 0–3, Datum TT.MM.JJJJ (deutsche Zeit), „0000-00-00“ = leer, Provision mit Komma, Kategorie, Stornogrund mit Semikolon", async () => {
     const { EASY_STATUS, parseTransactions, transactionStatus } = await import("./partner-accounts");
     expect(EASY_STATUS).toEqual({ "0": "offen", "1": "bestätigt", "2": "storniert", "3": "ausgezahlt" });
     const csv = "﻿" + [
@@ -117,7 +117,7 @@ describe("Version 408 – Aroundhome über die Daten-API (easy Marketing)", () =
     expect(parseTransactions("uuid,status,created_at\nx2,cancelled,2026-11-02 08:00")[0]).toMatchObject({ reference: "x2", status: "cancelled", date: "2026-11-02T07:00:00.000Z" });
   });
 
-  it("direkt bei Aroundhome eingeliefert: Stornogründe und Sparten von Aroundhome stehen auch dort – nicht nur bei unseren Leads", () => {
+  it("direkt bei Aroundhome eingeliefert: Stornogründe und Kategorien von Aroundhome stehen auch dort – nicht nur bei unseren Leads", () => {
     const account: ReportAccount = { id: 3, provider: "aroundhome", label: "Account 1", buyerName: "Aroundhome", mode: "pull", hasAccess: true, lastSyncAt: null, lastSyncNote: null };
     const loose = (id: number, status: ReportTransaction["status"], partnerCategory: string | null, cancelReason: string | null, commission = 0): ReportTransaction => ({ id, accountId: 3, leadId: null, status, transactionAt: at(10), processedAt: status === "open" ? null : at(12), paidAt: null, commission, campaignId: null, campaignName: null, partnerCategory, subId: "D2D-1", cancelReason });
     const transactions = [loose(1, "cancelled", "Alarmanlagen", "Kein Interesse"), loose(2, "cancelled", "Alarmanlagen", "Kein Interesse"), loose(3, "cancelled", "Dachdecker", "Falsche Nummer"), loose(4, "confirmed", "Dachdecker", null, 120), loose(5, "open", null, null), loose(6, "cancelled", null, " ")];
@@ -131,8 +131,8 @@ describe("Version 408 – Aroundhome über die Daten-API (easy Marketing)", () =
     ]);
     expect(card.cancelReasons).toEqual([]); // bei unseren Leads gab es keine Stornos
     const view = read("../client/src/components/PartnerReport.tsx");
-    expect(view).toContain("<caption>Stornogründe</caption>"); expect(view).toContain("<caption>Nach Sparte bei {partner}</caption>");
-    expect(view).toContain("Bekannt sind nur die Nummer bei ${partner}, der Stand, die Provision, die Sparte und der Stornogrund – keine Kontaktdaten.");
+    expect(view).toContain("<caption>Stornogründe</caption>"); expect(view).toContain("<caption>Nach Kategorie bei {partner}</caption>");
+    expect(view).toContain("Bekannt sind nur die Nummer bei ${partner}, der Stand, die Provision, die Kategorie und der Stornogrund – keine Kontaktdaten.");
   });
 
   it("Server: der Abgleich ruft die Daten-API ohne Bearer (der Token steckt im Link) und erkennt die Anmeldeseite; der Zugang geht nur gekürzt an die Oberfläche", () => {

@@ -17,7 +17,7 @@ describe("Ordner der E-Mail-Kampagnen", () => {
   it("Reihenfolge in der Leiste: A–Z, Zahlen natürlich", () => {
     expect(sortFolders([{ name: "Region 10" }, { name: "alarmanlage" }, { name: "Region 2" }, { name: "Hausnotruf" }]).map((folder) => folder.name)).toEqual(["alarmanlage", "Hausnotruf", "Region 2", "Region 10"]);
   });
-  it("passender Ordner zur Sparte: gleicher Name oder ein eigener Ordner, der dieselbe Sparte meint – eigene Sparten nur über den Namen", () => {
+  it("passender Ordner zur Kategorie: gleicher Name oder ein eigener Ordner, der dieselbe Kategorie meint – eigene Kategorien nur über den Namen", () => {
     const folders = [{ id: 1, name: "PV & WP" }, { id: 2, name: "Hausnotruf Bayern" }, { id: 3, name: "Batteriespeicher" }, { id: 4, name: "Alarmanlage" }];
     expect(folderForSparte(folders, sparte("Photovoltaik & Wärmepumpe"))?.id).toBe(1);
     expect(folderForSparte(folders, sparte("Hausnotruf"))?.id).toBe(2);
@@ -26,7 +26,7 @@ describe("Ordner der E-Mail-Kampagnen", () => {
     expect(folderForSparte(folders, sparte("batteriespeicher"))?.id).toBe(3); // eigene Sparte, gleicher Name
     expect(folderForSparte(folders, { key: "eigene", label: "Speicher" })).toBeNull();
   });
-  it("nach Leadsparte einsortieren: nur Kampagnen ohne Ordner, vorhandene Ordner werden genommen, fehlende einmal angelegt", () => {
+  it("nach Lead-Kategorie einsortieren: nur Kampagnen ohne Ordner, vorhandene Ordner werden genommen, fehlende einmal angelegt", () => {
     const folders = [{ id: 7, name: "Hausnotruf" }];
     const campaigns = [
       { id: 1, folderId: null, sparte: sparteOf({ name: "Hausnotruf • Bayern" }) },
