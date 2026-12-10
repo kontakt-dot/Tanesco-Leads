@@ -11069,4 +11069,27 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const count = await owner.leadops.apiErrorCount(); const page = await owner.leadops.apiErrorOverview({ days: 30 });
     expect(count.open).toBe(page.counts.open);
   }, 60000);
+  it("v477. Fehler der Datenbank beim Freigeben (10.12.: „Failed query: update `callRecords` …“): echte Antworten von MySQL werden erkannt, eine kurze Sperre wird von selbst wiederholt, der Satz für den Bildschirm hat keine Werte (Namen erfunden)", async () => {
+    const { dbErrorInfo, friendlyDbMessage, retryOnTransientDb, dbErrorLogLine } = await import("./db-errors");
+    // 1. eine echte Antwort von MySQL (Tabelle gibt es nicht) – erkannt, mit Code, ohne die Abfrage auf dem Bildschirm
+    const missing = await db.execute(sql`select 1 from v477_gibt_es_nicht where 1 = ${"geheim"}`).then(() => null, (error: unknown) => error);
+    expect(dbErrorInfo(missing)).toMatchObject({ database: true, code: "ER_NO_SUCH_TABLE", errno: 1146, kind: "anderer" });
+    expect(friendlyDbMessage(missing)).toContain("(Code: ER_NO_SUCH_TABLE)"); expect(friendlyDbMessage(missing)).not.toContain("geheim"); expect(dbErrorLogLine(missing, "probe")).not.toContain("geheim");
+    // 2. eine echte Sperre: Eine zweite Verbindung hält das Gespräch kurz fest – der erste Versuch läuft in die Wartezeit, der zweite klappt
+    const stamp = Date.now().toString(36).slice(-6);
+    const inserted = await db.insert(callRecords).values({ tenantId: S?.tenantId ?? 1, provider: "test", externalCallId: `v477-${stamp}`, agentName: "Vera Probe", campaign: "V477 Probe", startedAt: new Date(), durationSeconds: 60, status: "bewertet", decision: "offen" } as never);
+    const callId = Number((inserted as unknown as [{ insertId: number }])[0].insertId);
+    const mysql = (await import("mysql2/promise")).default; const connection = await mysql.createConnection(process.env.DATABASE_URL!);
+    try {
+      await connection.query("SET SESSION innodb_lock_wait_timeout = 1"); const waiter = drizzle(connection);
+      let release!: () => void; const held = new Promise<void>((resolve) => { release = resolve; }); let locked!: () => void; const isLocked = new Promise<void>((resolve) => { locked = resolve; });
+      const holder = db.transaction(async (tx) => { await tx.execute(sql`select id from callRecords where id = ${callId} for update`); locked(); await held; });
+      await isLocked; setTimeout(() => release(), 1600);
+      const seen: string[] = []; let attempts = 0;
+      await retryOnTransientDb(async () => { attempts += 1; try { return await waiter.update(callRecords).set({ reviewNote: "v477 zweiter Versuch" }).where(eq(callRecords.id, callId)); } catch (error) { seen.push(dbErrorInfo(error).code ?? "?"); throw error; } }, { tries: 4, pauseMs: 500, label: "Probe" });
+      await holder;
+      expect(seen[0]).toBe("ER_LOCK_WAIT_TIMEOUT"); expect(attempts).toBeGreaterThanOrEqual(2);
+      expect((await db.select({ note: callRecords.reviewNote }).from(callRecords).where(eq(callRecords.id, callId)))[0].note).toBe("v477 zweiter Versuch");
+    } finally { await connection.end(); }
+  }, 60000);
 });

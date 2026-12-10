@@ -10,6 +10,7 @@ import { differsFromAi, disagreementProblem } from "../shared/call-ai-feedback";
 import { recordDecisionFeedback } from "./call-ai-feedback";
 import { PLANNED_RELEASE_NOTE, berlinMoment, planWindowError } from "../shared/call-release";
 import { hasHeard } from "./call-training";
+import { dbErrorInfo, friendlyDbMessage } from "./db-errors";
 import { trainingCovers } from "../shared/call-training";
 import { ensureCallQaConfig, listenerSkips } from "./call-qa";
 import type { Db } from "./lead-pipeline";
@@ -55,7 +56,8 @@ export async function runPlannedReleases(db: Db, now = new Date()): Promise<{ re
       released += 1;
     } catch (error) {
       failed += 1;
-      await db.update(callRecords).set({ plannedReleaseError: `${berlinMoment(row.at!)}: ${error instanceof Error ? error.message : "unbekannter Fehler"}`.slice(0, 300) }).where(eq(callRecords.id, row.id));
+      // v477: ein Fehler der Datenbank als klarer Satz mit Code – nie die Abfrage mit ihren Werten
+      await db.update(callRecords).set({ plannedReleaseError: `${berlinMoment(row.at!)}: ${dbErrorInfo(error).database ? friendlyDbMessage(error) : error instanceof Error ? error.message : "unbekannter Fehler"}`.slice(0, 300) }).where(eq(callRecords.id, row.id));
     }
   }
   return { released, failed };

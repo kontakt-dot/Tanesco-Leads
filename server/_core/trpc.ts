@@ -3,13 +3,17 @@ import { initTRPC, TRPCError } from "@trpc/server";
 import superjson from "superjson";
 import type { TrpcContext } from "./context";
 import { inputErrorMessage, type InputIssue } from "../../shared/input-errors";
+import { dbErrorInfo, dbErrorLogLine, friendlyDbMessage } from "../db-errors";
 
 const t = initTRPC.context<TrpcContext>().create({
   transformer: superjson,
   // Abgelehnte Eingaben als verständlicher deutscher Satz statt der technischen Fehlerliste
-  errorFormatter({ shape, error }) {
+  errorFormatter({ shape, error, path }) {
     const issues = (error.cause as { issues?: InputIssue[] } | undefined)?.issues;
     if (error.code === "BAD_REQUEST" && Array.isArray(issues)) return { ...shape, message: inputErrorMessage(issues) };
+    // v477 (Fehler vom 10.12.: „Failed query: update `callRecords` … params: …“ auf dem Bildschirm): Ein Fehler der Datenbank erscheint als klarer Satz
+    // mit kurzem Code – nie als Abfrage mit ihren Werten. Ins Protokoll des Servers kommen Schritt und Code (ohne Werte).
+    if (dbErrorInfo(error).database) { console.error(dbErrorLogLine(error, path)); return { ...shape, message: friendlyDbMessage(error) }; }
     return shape;
   },
 });

@@ -8,7 +8,9 @@ let _db: ReturnType<typeof drizzle> | null = null;
 export async function getDb() {
   if (!_db && process.env.DATABASE_URL) {
     try {
-      _db = drizzle(process.env.DATABASE_URL);
+      // v477 (Fehler vom 10.12.: „Failed query: update `callRecords` …“ beim Freigeben eines Gesprächs): Die Verbindungen zur Datenbank bleiben wach
+      // (keep-alive) – nach einer Pause brach sonst eine Verbindung ab, und der nächste Klick lief ins Leere. Sonst wie bisher: ein Pool aus der Adresse.
+      _db = drizzle({ connection: { uri: process.env.DATABASE_URL, enableKeepAlive: true, keepAliveInitialDelay: 10_000, connectionLimit: 10, maxIdle: 10, idleTimeout: 60_000 } });
     } catch (error) {
       console.warn("[Database] Failed to connect:", error);
       _db = null;

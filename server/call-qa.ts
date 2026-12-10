@@ -9,6 +9,7 @@
  *     unter Ablehnungs-Schwelle sperren, dazwischen zur manuellen Prüfung.
  */
 import { and, asc, desc, eq, getTableColumns, gt, gte, inArray, isNotNull, isNull, like, lt, ne, or, sql } from "drizzle-orm";
+import { retryOnTransientDb } from "./db-errors";
 import { callAiCapReached, callAiSpentToday, recordTranscriptionUsage } from "./ai-budget";
 import { phoneFragment, searchWords } from "../shared/call-search";
 import { createHash } from "node:crypto";
@@ -1365,7 +1366,10 @@ export async function reviewCall(db: Db, tenantId: number, userId: number, input
   if (call.recordingUrl && !options.mayDecideUnheard && !(await listenerSkips(db, tenantId, userId, call.campaign)) /* v466: Sonderrecht „darf vorspulen“ */ && !(await hasHeard(db, tenantId, call.id, userId))) throw new Error("Bitte das Gespräch erst anhören – die ganze Aufnahme (100 %). Danach kannst du entscheiden.");
   // v444 (Wunsch 06.12.): Wer anders entscheidet als die KI, schreibt in der Einarbeitung dazu, warum – gesammelt unter „KI-Abweichungen“
   if (!options.planned) { const problem = disagreementProblem(input.disagreement, trainingCovers(config, call.campaign) && differsFromAi(call, input.decision)); if (problem) throw new Error(problem); }
-  await db.update(callRecords).set({ decision: input.decision, decidedBy: "manuell", reviewedByUserId: userId, reviewedAt: new Date(), decidedAt: new Date(), /* v441: eine Entscheidung von Hand hebt eine geplante Freigabe auf */ plannedReleaseAt: null, plannedReleaseBy: null, plannedReleaseNote: null, plannedReleaseSell: false, plannedReleaseError: null, reviewNote: input.note?.slice(0, 500) ?? null, recheckFrom: null, /* v444: den Vorschlag der KI festhalten (ältere Gespräche: ihre Entscheidung) – sonst wüsste eine spätere Entscheidung ihn nicht mehr */ ...(!call.aiFirstDecision && aiViewOf(call) ? { aiFirstDecision: aiViewOf(call) } : {}) }).where(eq(callRecords.id, call.id));
+  // v477 (Fehler vom 10.12.: „Failed query: update `callRecords` …“ beim Freigeben): Treffen sich der Klick und ein Hintergrund-Lauf auf demselben Gespräch,
+  // bricht die Datenbank einen der beiden ab – die Entscheidung setzt die Zeile auf denselben Stand und wird deshalb bis zu dreimal versucht.
+  const decisionAt = new Date();
+  await retryOnTransientDb(() => db.update(callRecords).set({ decision: input.decision, decidedBy: "manuell", reviewedByUserId: userId, reviewedAt: decisionAt, decidedAt: decisionAt, /* v441: eine Entscheidung von Hand hebt eine geplante Freigabe auf */ plannedReleaseAt: null, plannedReleaseBy: null, plannedReleaseNote: null, plannedReleaseSell: false, plannedReleaseError: null, reviewNote: input.note?.slice(0, 500) ?? null, recheckFrom: null, /* v444: den Vorschlag der KI festhalten (ältere Gespräche: ihre Entscheidung) – sonst wüsste eine spätere Entscheidung ihn nicht mehr */ ...(!call.aiFirstDecision && aiViewOf(call) ? { aiFirstDecision: aiViewOf(call) } : {}) }).where(eq(callRecords.id, call.id)), { label: `Entscheidung zum Gespräch ${call.id}` });
   let lead = call.leadId ? (await db.select().from(leads).where(eq(leads.id, call.leadId)).limit(1))[0] : undefined; const fresh = { created: false };
   if (!lead && call.rawContactId) {
     if (input.decision === "freigegeben") { const categoryId = await dialerContactCategory(db, tenantId, call.rawContactId, call.id); const converted = await convertRawContact(db, tenantId, call.rawContactId, { actorUserId: userId, initialStatus: "genehmigt", note: `Manuelle Freigabe${input.note ? `: ${input.note}` : ""}`, skipAutomations: true, ...(categoryId ? { categoryId } : {}) }); fresh.created = !converted.alreadyConverted; await db.update(callRecords).set({ leadId: converted.leadId }).where(eq(callRecords.id, call.id)); lead = (await db.select().from(leads).where(eq(leads.id, converted.leadId)).limit(1))[0]; }
