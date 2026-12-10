@@ -40,14 +40,14 @@ describe("Version 471 – Wattfox: das Hinweisfeld ist wieder gefüllt", () => {
     for (const item of result.results) {
       const body = JSON.parse(item.requestBody) as Record<string, unknown>; const lines = String(body.notes).split("\n");
       expect(lines[0], item.label).toBe("TESTLEAD – bitte nicht bearbeiten"); expect(lines.length, item.label).toBeGreaterThan(1); expect(String(body.notes).length).toBeLessThanOrEqual(2000);
-      expect(lines.slice(1).every((line) => /^[^:]{2,60}: .+/.test(line)), item.label).toBe(true); // jede Zeile „Bezeichnung: Wert“
+      expect(lines.slice(1).every((line) => /^(Erreichbarkeit|Eigentümer|Dachmaterial): .+/.test(line)), item.label).toBe(true); // seit v475 nur diese drei Angaben (Mail von Wattfox vom 10.12.)
       expect(/agent|aufnahme|transkript|opt-?in|einwillig|gespräch|telefonat|bewertung|recording/i.test(item.requestBody), item.label).toBe(false);
     }
     const pv = JSON.parse(result.results.find((item) => item.label === "PV 1")!.requestBody) as Record<string, unknown>;
-    expect(String(pv.notes).split("\n")).toEqual(["TESTLEAD – bitte nicht bearbeiten", "Dachalter laut Kunde: Unter 30 Jahre", "Stromverbrauch laut Kunde: 4.000 - 6.000 kWh", "Erreichbarkeit: nachmittags"]);
+    expect(String(pv.notes).split("\n")).toEqual(["TESTLEAD – bitte nicht bearbeiten", "Erreichbarkeit: nachmittags", "Eigentümer: Ja", "Dachmaterial: Unbefestigte Dachziegel / Dachpfannen"]); // seit v475
     expect(pv).toMatchObject({ productId: 2, ph_alterderflaeche: "bis 25 Jahre alt", stromverbrauch: 5000 }); // die Felder von Wattfox bleiben Felder
     const wp = JSON.parse(result.results.find((item) => item.label === "WP 1")!.requestBody) as Record<string, unknown>;
-    expect(String(wp.notes)).toContain("Beheizte Fläche laut Kunde: 141-180 qm"); expect(wp).toMatchObject({ productId: 20, hz_groessederflaeche: 161 });
+    expect(String(wp.notes).split("\n")).toEqual(["TESTLEAD – bitte nicht bearbeiten", "Erreichbarkeit: vormittags", "Eigentümer: Ja"]); expect(wp).toMatchObject({ productId: 20, hz_groessederflaeche: 161, wp_artderpumpe: "Luft-Wärmepumpe", wp_nutzung: ["zum Heizen", "zur Brauchwassererwärmung"] }); // seit v475
   }, 60_000);
 
   it("der Endpoint-Editor sagt, was im Hinweisfeld steht – und was nie dabei ist", async () => {
@@ -58,7 +58,7 @@ describe("Version 471 – Wattfox: das Hinweisfeld ist wieder gefüllt", () => {
     await click(editor.querySelector(".ig-wattfox-template"));
     const text = clean(editor.textContent);
     expect(text).toContain("Wattfox-Vorlage: Die Felder baut die Software selbst.");
-    expect(text).toContain("was nur ungefähr passt, steht zusätzlich im Hinweisfeld – ebenso alles Weitere, was wir beim Kunden abfragen und wofür Wattfox kein eigenes Feld hat.");
+    expect(text).toContain("was nur ungefähr passt, geht mit dem nächstliegenden Wert raus. Im Hinweisfeld steht nur, was die Qualitätskontrolle von Wattfox vor dem Anruf braucht: Erreichbarkeit, Eigentümer und bei Photovoltaik das Dachmaterial."); // seit v475
     expect(text).toContain("Nie dabei: Agent, Aufnahme, Gespräch, Opt-in, Bewertung und Herkunft der Anzeige.");
   }, 60_000);
 });

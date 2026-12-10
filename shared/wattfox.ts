@@ -18,6 +18,13 @@
  *    keinen passenden Wert hat, als „Bezeichnung: Wert“. JEDE Zeile wird vorher geprüft (wattfoxNoteAllowed): nichts zu Agent, Aufnahme,
  *    Abschrift, Gespräch, Opt-in/Einwilligung, Bewertung – dazu wie immer keine Herkunft der Anzeige, kein Lieferant, keine Preise, keine
  *    internen Nummern, keine Links. Gilt für Leads, die ab v471 rausgehen; früher gesendete Leads bleiben, wie sie sind.
+ *  - v475 (Mail von Wattfox vom 10.12., mit ihrer Qualitätskontrolle abgestimmt: „Dadurch ist das ganze deutlich übersichtlicher für den
+ *    Quali-Mitarbeiter, der nur wenige Sekunden hat, um die Infos zu lesen, bevor der Kunde ans Telefon geht.“): Im Hinweisfeld steht nur noch
+ *    Erreichbarkeit, dann Eigentümer, bei Photovoltaik dazu das Dachmaterial – in dieser Reihenfolge. Das geplante Heizsystem geht ins Feld
+ *    wp_artderpumpe (Standard „Luft-Wärmepumpe“, eine andere Art nur, wenn der Kunde ausdrücklich nur sie will), das Warmwasser ins Feld
+ *    wp_nutzung („zum Heizen“ und „zur Brauchwassererwärmung“), der Gasanschluss ins Feld hz_gasanschluss. Kennt Wattfox einen Wert nicht, fällt
+ *    das Feld weg – der Wert kommt nicht mehr ins Hinweisfeld. Alles Übrige (Stromkosten, Dachart, Wallbox, Hauptmotivation, Termin, Kundenalter,
+ *    die genauen Antworten „laut Kunde“ …) geht nicht mehr mit. Gilt für Leads, die ab v475 rausgehen.
  *  - Rückmeldung der Qualitätskontrolle von Wattfox (27.11.2026, zu einer anderen Software) – bei uns ausgeschlossen (v390):
  *    · Telefonnummer immer international („+4917012345678“), nie „49…“ ohne Plus – sonst kann der Dialer von Wattfox nicht automatisch anrufen.
  *    · Alles, was wir wissen, geht mit: wo es ein Feld gibt, im Feld; alles Übrige ging bis v427 als „Bezeichnung: Wert“ ins Hinweisfeld (seit v428 leer).
@@ -332,16 +339,25 @@ export function wattfoxPersons(raw: string | null): string | null {
   return count <= 2 ? "1-2 Personen" : count <= 4 ? "3-4 Personen" : count <= 6 ? "5-6 Personen" : count <= 8 ? "7-8 Personen" : "Mehr als 8 Personen";
 }
 
-/** Art der Wärmepumpe → Sole-/Erd-Wärmepumpe | Grundwasser-Wärmepumpe | Luft-Wärmepumpe | Beratung erwünscht */
-export function wattfoxPumpType(raw: string | null): Mapped | null {
-  if (!raw) return null;
-  const value = plain(raw);
-  if (/beide|beratung|weiss nicht|offen|egal/.test(value)) return { value: "Beratung erwünscht", exact: true };
-  if (/grundwasser|wasser.?wasser/.test(value)) return { value: "Grundwasser-Wärmepumpe", exact: true };
-  if (/sole|erd/.test(value)) return { value: "Sole-/Erd-Wärmepumpe", exact: true };
-  if (/luft/.test(value)) return { value: "Luft-Wärmepumpe", exact: true };
-  return { value: "Beratung erwünscht", exact: false };
+/**
+ * v475 – Art der Wärmepumpe (wp_artderpumpe). Wattfox, Mail vom 10.12.: „Gebt hier am besten immer eine Luft-Wärmepumpe als Standard an. Die
+ * anderen WP-Arten nur angeben, wenn der Kunde explizit nur eine Erd-WP haben will.“ Geschaut wird auf die bevorzugte Wärmepumpe und das
+ * geplante Heizsystem: Nennt der Kunde nur Erd-/Sole-Wärme → „Sole-/Erd-Wärmepumpe“, nur Grundwasser → „Grundwasser-Wärmepumpe“. Sonst immer
+ * „Luft-Wärmepumpe“ – auch bei „Beides interessant“, „Beratung“, „weiß nicht“, „Wärmepumpe“ und ohne Angabe. („Erdgas“ ist keine Erd-Wärmepumpe.)
+ * Bis v474: ohne Angabe kein Wert, bei „beides“ „Beratung erwünscht“; das geplante Heizsystem stand im Hinweisfeld.
+ */
+export function wattfoxPumpType(raw: string | null, planned: string | null = null): string {
+  const said = [raw, planned].filter((value): value is string => Boolean(value && value.trim())).map(plain);
+  const air = said.some((value) => /luft/.test(value)); const open = said.some((value) => /beide|beratung|weiss nicht|offen|egal|\boder\b/.test(value));
+  if (!air && !open) {
+    if (said.some((value) => /grundwasser|wasser.?wasser/.test(value))) return "Grundwasser-Wärmepumpe";
+    if (said.some((value) => /sole|erd(?!gas)/.test(value))) return "Sole-/Erd-Wärmepumpe";
+  }
+  return "Luft-Wärmepumpe";
 }
+/** v475 – Nutzung der Wärmepumpe (wp_nutzung): immer beides. Wattfox, Mail vom 10.12.: „sowohl ‚zum Heizen‘, als auch ‚zur Brauchwassererwärmung‘“.
+ * Bis v474 nur „zum Heizen“; das Warmwasser stand im Hinweisfeld. */
+export const WATTFOX_HEAT_PUMP_USE: readonly string[] = ["zum Heizen", "zur Brauchwassererwärmung"];
 
 /** Wärmeverteilung → Liste aus Heizkörper | Fußbodenheizung | bitte beraten */
 export function wattfoxDistribution(raw: string | null): { values: string[]; exact: boolean } | null {
@@ -415,7 +431,7 @@ function salutationOf(raw: unknown): "Herr" | "Frau" | null {
 
 /**
  * Stromverbrauch als ganze Zahl (kWh im Jahr) – Wattfox prüft auf Ziffern („4034: stromverbrauch: … is not a valid digit“), obwohl die
- * Beschreibung „String“ sagt. Unsere Stufen („4.000 - 6.000 kWh“) gehen mit der Mitte raus, „Über 6.000 kWh“ mit 6000; der genaue Wert steht im Hinweisfeld.
+ * Beschreibung „String“ sagt. Unsere Stufen („4.000 - 6.000 kWh“) gehen mit der Mitte raus, „Über 6.000 kWh“ mit 6000 (der genaue Wert stand von v471 bis v474 im Hinweisfeld).
  */
 export function wattfoxConsumption(raw: string | null): { value: number; exact: boolean } | null {
   if (!raw) return null;
@@ -425,12 +441,6 @@ export function wattfoxConsumption(raw: string | null): { value: number; exact: 
   if (range) { const result = Math.round((number(range[1]) + number(range[3])) / 2); return result > 0 ? { value: result, exact: false } : null; }
   const single = numberIn(value); if (single === null || single <= 0) return null;
   return { value: Math.round(single), exact: /^\s*\d+(?:[.,]\d+)?\s*(kwh)?(\s*(im|pro|\/)\s*jahr)?\s*$/.test(value) };
-}
-
-/** Nur eine Zahl („120“)? Dann mit Einheit – für das Hinweisfeld. */
-function withUnit(raw: string | null, unit: string): string | null {
-  if (!raw) return null;
-  return /^\s*\d+(?:[.,]\d+)?\s*$/.test(raw) ? `${raw.trim()} ${unit}` : raw;
 }
 
 /** Leere Angaben fallen weg (Wattfox prüft vorgegebene Werte – ein leerer Text wäre ein falscher Wert). */
@@ -447,11 +457,9 @@ export function wattfoxPayload(values: Values): { payload: WattfoxPayload; produ
   const withPv = products.main === "pv" || products.extra === "pv"; const withWp = products.main === "wp" || products.extra === "wp";
   // v471: Jede Zeile fürs Hinweisfeld ist geprüft – nichts zu Agent, Aufnahme, Opt-in, Gespräch oder Bewertung (wattfoxNoteAllowed)
   const notes: string[] = []; const note = (label: string, value: string | null | undefined) => { if (value && wattfoxNoteAllowed(label, value)) notes.push(`${label}: ${value}`); };
-  const exactOr = (label: string, raw: string | null, mapped: { exact: boolean } | null) => { if (raw && mapped && !mapped.exact) note(`${label} laut Kunde`, raw); };
 
   const implementationRaw = products.main === "pv" ? fields.get("umsetzung", "pv_umsetzung", "umsetzungszeitraum", "installationszeitraum", "wp_installationszeitraum") : fields.get("installationszeitraum", "wp_installationszeitraum", "umsetzung", "pv_umsetzung", "umsetzungszeitraum");
   const implementation = wattfoxImplementation(implementationRaw);
-  exactOr("Umsetzung", implementationRaw, implementation);
 
   const phone = wattfoxPhone(values, fields);
   const payload: WattfoxPayload = {
@@ -491,14 +499,8 @@ export function wattfoxPayload(values: Values): { payload: WattfoxPayload; produ
       ph_alterderflaeche: age?.value,
       ph_dachflaeche: fields.get("dachflaeche", "pv_dachflaeche", "dachflaeche_m2", "sonnige_flaeche") ?? undefined,
       ph_stromspeicher: storage?.value,
-      stromverbrauch: consumption?.value, // nur als Zahl (kWh im Jahr) – Stromkosten im Monat stehen im Hinweisfeld, als Zahl hielte Wattfox sie für kWh
+      stromverbrauch: consumption?.value, // nur als Zahl (kWh im Jahr) – Stromkosten im Monat gehen nicht mit, als Zahl hielte Wattfox sie für kWh
     });
-    exactOr("Gebäude", buildingRaw, building); exactOr("Dachausrichtung", orientationRaw, orientation); exactOr("Dachalter", ageRaw ?? (older ? `älter als 30 Jahre: ${older}` : null), age); exactOr("Stromspeicher", storageRaw, storage); exactOr("Dachneigung", pitchRaw, pitch);
-    if (acquisitionRaw && !/kauf|miet|pacht|leasing/i.test(plain(acquisitionRaw))) note("Kauf oder Miete laut Kunde", acquisitionRaw);
-    if (consumptionRaw && !consumption) note("Stromverbrauch laut Kunde", consumptionRaw); else exactOr("Stromverbrauch", consumptionRaw, consumption);
-    note("Monatliche Stromkosten", withUnit(fields.get("monatliche_stromkosten", "pv_monatliche_stromkosten"), "€ im Monat"));
-    note("Dachart", fields.get("dachart", "pv_dachart")); note("Dachmaterial", fields.get("dachmaterial", "pv_dachmaterial")); note("Bestandsanlage", fields.get("bestandsanlage", "pv_bestandsanlage"));
-    note("Wallbox", fields.get("wallbox", "pv_wallbox")); note("Finanzierung gewünscht", fields.get("finanzierung", "pv_finanzierung"));
   }
 
   if (withWp) {
@@ -506,7 +508,7 @@ export function wattfoxPayload(values: Values): { payload: WattfoxPayload; produ
     const heatingRaw = fields.get("aktuelles_heizsystem", "wp_aktuelles_heizsystem", "bisherige_heizung"); const heating = wattfoxHeating(heatingRaw);
     const newBuild = yes(fields.get("ist_neubau", "wp_ist_neubau")) || heating.firstInstall;
     const areaRaw = fields.get("beheizte_flaeche", "wp_beheizte_flaeche", "wohnflaeche"); const area = wattfoxArea(areaRaw);
-    const pumpRaw = fields.get("bevorzugte_waermepumpe", "wp_bevorzugte_waermepumpe"); const pump = wattfoxPumpType(pumpRaw);
+    const pumpRaw = fields.get("bevorzugte_waermepumpe", "wp_bevorzugte_waermepumpe"); const plannedRaw = fields.get("geplantes_heizsystem", "wp_geplantes_heizsystem");
     const distributionRaw = fields.get("aktuelle_waermeverteilung", "wp_aktuelle_waermeverteilung"); const distribution = wattfoxDistribution(distributionRaw);
     const yearRaw = fields.get("baujahr", "pv_baujahr", "wp_baujahr", "baujahr_gebaeude"); const year = yearRaw ? numberIn(yearRaw) : null;
     const gasRaw = fields.get("gasanschluss", "wp_gasanschluss", "gas_anschluss");
@@ -516,38 +518,32 @@ export function wattfoxPayload(values: Values): { payload: WattfoxPayload; produ
       hz_gasanschluss: wattfoxGas(gasRaw, heatingRaw) ?? undefined,
       hz_alterderheizung: wattfoxHeatingAge(heatingAgeRaw) ?? undefined,
       hz_artdeserwerbs: wattfoxAcquisition(hzAcquisitionRaw, "wp") ?? undefined,
-      wp_nutzung: heatingRaw || areaRaw || pumpRaw ? ["zum Heizen"] : undefined, // wer eine Wärmepumpe für sein Haus anfragt, will damit heizen
+      wp_nutzung: [...WATTFOX_HEAT_PUMP_USE], // v475: immer beides – Heizen und Warmwasser (Wattfox, Mail vom 10.12.); bis v474 nur „zum Heizen“
       hz_gebaeudetyp: building?.value,
       hz_bisherigeheizung: heating.values.length ? heating.values : undefined,
       hz_taetigkeit: newBuild ? "Neuinstallation" : heatingRaw ? "Austausch / Modernisierung" : undefined,
       hz_groessederflaeche: area?.value,
       hz_personen: wattfoxPersons(fields.get("personen_im_haushalt", "pv_personen_im_haushalt", "personen")) ?? undefined,
       hz_baujahrgebaeude: year && year >= 1800 && year <= 2100 ? Math.round(year) : undefined,
-      wp_artderpumpe: pump?.value,
+      wp_artderpumpe: wattfoxPumpType(pumpRaw, plannedRaw), // v475: Standard Luft-Wärmepumpe; das geplante Heizsystem zählt mit (bis v474 im Hinweisfeld)
       wp_waermeabgabesystem: distribution?.values,
     });
-    exactOr("Gebäude", buildingRaw, building); if (heatingRaw && !heating.exact) note("Heizung laut Kunde", heatingRaw);
-    exactOr("Beheizte Fläche", areaRaw, area); exactOr("Wärmepumpe", pumpRaw, pump); exactOr("Wärmeverteilung", distributionRaw, distribution);
-    note("Geplantes Heizsystem", fields.get("geplantes_heizsystem", "wp_geplantes_heizsystem")); note("Warmwasser", fields.get("warmwasser_system", "wp_warmwasser_system"));
-    note("Termin erwünscht", fields.get("termin_erwuenscht", "wp_termin_erwuenscht"));
   }
 
-  note("Eigentümer/Entscheider", fields.get("entscheider", "pv_entscheider", "ist_eigentuemer", "wp_ist_eigentuemer"));
-  note("Hauptmotivation", fields.get("hauptmotivation", "pv_hauptmotivation", "wp_hauptmotivation"));
+  // v475 (Wattfox, Mail vom 10.12.): Im Hinweisfeld steht nur, was die Qualitätskontrolle von Wattfox in den paar Sekunden vor dem Anruf braucht –
+  // zuerst die Erreichbarkeit („das Wichtigste“), direkt danach der Eigentümer, bei Photovoltaik dazu das Dachmaterial. Alles andere steht im
+  // passenden Feld oder geht nicht mit. Bis v474 standen dort auch Stromkosten, Dachart, Wallbox, Hauptmotivation, Termin, Kundenalter,
+  // die genauen Antworten „laut Kunde“ und weitere Fragen der Lead-Kategorie.
   note("Erreichbarkeit", fields.get("erreichbarkeit", "pv_erreichbarkeit", "wp_erreichbarkeit"));
-  note("Hinweis", fields.get("kommentare", "wp_kommentare", "info", "pv_info", "wp_info"));
+  note("Eigentümer", fields.get("ist_eigentuemer", "wp_ist_eigentuemer", "eigentuemer", "pv_eigentuemer", "entscheider", "pv_entscheider", "wp_entscheider"));
+  if (withPv) note("Dachmaterial", fields.get("dachmaterial", "pv_dachmaterial"));
   // v398: keine „Notiz des Agenten“ mehr – sie stammt aus dem Gespräch und geht nie an Käufer
-  // weitere Rufnummern des Kunden (z. B. Festnetz neben dem Handy) – ebenfalls international
+  // weitere Rufnummern des Kunden (z. B. Festnetz neben dem Handy): ein Handy geht ins Feld „mobile“ (seit v475 keine Zeile „Weitere Rufnummer“ mehr)
   const mainPhone = String(payload.phone ?? ""); const otherPhones: string[] = [];
   for (const name of ["telefon", "telefonnummer", "telefon_2", "telefon2", "mobil", "mobilnummer", "handy", "handynummer", "festnetz", "festnetznummer", "zweitnummer", "weitere_rufnummer"]) { const raw = fields.get(name); const number = raw ? internationalPhone(raw, String(payload.country ?? "DE")) : null; if (number && number !== mainPhone && !otherPhones.includes(number)) otherPhones.push(number); }
   if (!payload.mobile) { const mobile = otherPhones.find(isMobilePhone); if (mobile) { payload.mobile = mobile; otherPhones.splice(otherPhones.indexOf(mobile), 1); } } // zweite Nummer ist ein Handy → ins Feld „mobile“
-  note(otherPhones.length > 1 ? "Weitere Rufnummern" : "Weitere Rufnummer", otherPhones.join(", "));
-  // Alles Übrige, was wir über den Kunden wissen, als „Bezeichnung: Wert“ (Wattfox: „Schickt gerne alle Infos mit“) – ohne Aufnahme, Agent, Herkunft der Anzeige …
-  fields.get("kombi_lead", "wp_kombi_lead", "pv_kombi_lead"); fields.get("waermepumpe", "pv_waermepumpe", "interesse_waermepumpe"); // stecken im Zusatzinteresse
-  fields.get("interesse_photovoltaikanlage", "wp_interesse_photovoltaikanlage", "wp_interesse_photovolatikanalge", "interesse_photovolatikanalge", "interesse_photovoltaik");
-  for (const item of fields.rest()) if (wattfoxExtraAllowed(item.key, item.value)) note(wattfoxLabel(item.key), item.value);
-  // v471 (Wunsch vom 09.12.): Das Hinweisfeld ist wieder gefüllt – mit dem, was wir zusätzlich abfragen und was bei Wattfox kein eigenes Feld
-  // oder keinen passenden Wert hat. Von v428 bis v470 blieb es leer (Wunsch vom 02.12.). Testleads tragen den Vermerk in der ersten Zeile.
+  // Testleads tragen den Vermerk in der ersten Zeile (nur an die Testumgebung von Wattfox). Von v428 bis v470 blieb das Hinweisfeld leer,
+  // von v471 bis v474 stand dort alles, was wir zusätzlich abfragen; seit v475 nur die Zeilen oben.
   const testLead = values.test === true || fields.get("test") === "true";
   payload.notes = wattfoxNotesText(testLead ? [WATTFOX_TEST_NOTE, ...notes] : notes) || undefined;
 
@@ -573,7 +569,7 @@ export function wattfoxMissing(payload: WattfoxPayload, main: Product): string[]
 /**
  * Diese Felder lässt die Software nie weg: Ohne sie nimmt Wattfox den Lead nicht (Produkt, Name, Anschrift, Telefon, E-Mail, Umsetzung),
  * oder wir setzen sie immer selbst (Hinweisfeld, Herkunft). Alles andere sind Zusatzangaben – kennt Wattfox einen Wert dort nicht,
- * geht der Lead ohne dieses Feld raus; der Wert steht dann im Hinweisfeld (bis v427 und wieder seit v471; von v428 bis v470 blieb es leer).
+ * geht der Lead ohne dieses Feld raus. Seit v475 kommt der Wert nicht mehr ins Hinweisfeld (Wunsch von Wattfox, 10.12.).
  */
 export const WATTFOX_KEEP_FIELDS: ReadonlySet<string> = new Set(["productId", "childinterests", "otherinterests", "salutation", "firstname", "lastname", "street", "zip", "city", "country", "phone", "email", "implementation", "notes", "utm_source", "utm_medium", "utm_campaign"]);
 const WATTFOX_FIELD_LABELS: Record<string, string> = {
@@ -600,19 +596,15 @@ export function wattfoxRejectedOption(body: string | null | undefined): { field:
   return match ? { field: match[2], value: match[1] ?? null } : null;
 }
 /**
- * Ein Zusatzfeld weglassen. Der Wert kommt als „Bezeichnung: Wert“ ins Hinweisfeld (bis v427 und wieder seit v471 – Wunsch vom 09.12.; von
- * v428 bis v470 blieb das Hinweisfeld leer). `noted`: Die Zeile steht im Hinweisfeld (nicht, wenn sie die Prüfung nicht besteht oder kein Platz ist).
+ * Ein Zusatzfeld weglassen – das Hinweisfeld bleibt, wie es ist. Seit v475 kommt der Wert nicht mehr als „Bezeichnung: Wert“ ins Hinweisfeld
+ * (Wunsch von Wattfox, 10.12.: dort nur Erreichbarkeit, Eigentümer und Dachmaterial; bis v427 und von v471 bis v474 stand er dort).
  * Pflichtfelder und Felder, die gar nicht drin sind, bleiben – dann null.
  */
-export function wattfoxWithoutField(payload: WattfoxPayload, field: string): { payload: WattfoxPayload; label: string; value: string; noted: boolean } | null {
+export function wattfoxWithoutField(payload: WattfoxPayload, field: string): { payload: WattfoxPayload; label: string; value: string } | null {
   if (WATTFOX_KEEP_FIELDS.has(field) || !(field in payload) || payload[field] === undefined || payload[field] === null || payload[field] === "") return null;
   const raw = payload[field]; const value = Array.isArray(raw) ? raw.map((item) => String(item)).join(", ") : String(raw);
-  const label = wattfoxFieldLabel(field); const line = `${label}: ${value}`;
   const next: WattfoxPayload = { ...payload }; delete next[field];
-  const before = typeof next.notes === "string" && next.notes.trim() ? next.notes.split("\n") : [];
-  const text = wattfoxNoteAllowed(label, value) ? wattfoxNotesText([...before, line]) : wattfoxNotesText(before);
-  if (text) next.notes = text; else delete next.notes;
-  return { payload: next, label, value, noted: text.split("\n").includes(line.replace(/\s+/g, " ").trim()) };
+  return { payload: next, label: wattfoxFieldLabel(field), value };
 }
 
 /** Name eines Wattfox-Produkts in der Oberfläche */
@@ -658,14 +650,14 @@ function wattfoxTestLeadSet(): Array<{ label: string; values: Values }> {
   const wp = (extra: Values = {}) => ({ lead_type: "Wärmepumpe", lead_type_shortcode: "WP", ...extra });
   const c = (data: Record<string, string>) => Object.fromEntries(Object.entries(data).map(([key, value]) => [`custom_data.${key}`, value]));
   return [
-    { label: "PV 1", values: { ...base(1, ["Herr", "Max", "Testmann"], ["Teststraße 1", "79110", "Freiburg"]), ...pv(c({ umsetzung: "1-3 Monate", hausart: "Ein-/Zweifamilienhaus", dachausrichtung: "Süd", dachalter: "Unter 30 Jahre", dachflaeche: "60", stromspeicher: "Ja", stromverbrauch: "4.000 - 6.000 kWh", erreichbarkeit: "nachmittags" })) } },
-    { label: "PV 2", values: { ...base(2, ["Frau", "Erika", "Testfrau"], ["Musterweg 5", "79100", "Freiburg"]), ...pv(c({ umsetzung: "So schnell wie möglich", hausart: "Ein-/Zweifamilienhaus", dachausrichtung: "Südwest", dachalter: "30-70 Jahre", dachflaeche: "45", stromspeicher: "Weiß nicht", stromverbrauch: "3.000 - 4.000 kWh" })) } },
-    { label: "PV 3", values: { ...base(3, ["Herr", "Paul", "Probe"], ["Beispielallee 12", "79102", "Freiburg"]), ...pv(c({ umsetzung: "4-6 Monate", hausart: "Mehrfamilienhaus", dachausrichtung: "Ost", dachalter: "30-70 Jahre", dachflaeche: "120", stromspeicher: "Nein", stromverbrauch: "Über 6.000 kWh" })) } },
-    { label: "WP 1", values: { ...base(4, ["Frau", "Anna", "Testkundin"], ["Probeweg 3", "79104", "Freiburg"]), ...wp(c({ installationszeitraum: "1-3 Monate", gebaeudetyp: "Ein-/Zweifamilienhaus", aktuelles_heizsystem: "Erdgas", beheizte_flaeche: "141-180 qm", aktuelle_waermeverteilung: "Fußbodenheizung", bevorzugte_waermepumpe: "Luftwärmepumpe", ist_neubau: "Nein", personen_im_haushalt: "4" })) } },
-    { label: "WP 2", values: { ...base(5, ["Herr", "Tom", "Mustertest"], ["Testgasse 8", "79106", "Freiburg"]), ...wp(c({ installationszeitraum: "sofort", gebaeudetyp: "Ein-/Zweifamilienhaus", aktuelles_heizsystem: "Heizöl", beheizte_flaeche: "101-140 qm", aktuelle_waermeverteilung: "heizkörper", bevorzugte_waermepumpe: "Erdwärmepumpe", ist_neubau: "Nein", personen_im_haushalt: "2" })) } },
-    { label: "WP 3", values: { ...base(6, ["Frau", "Lisa", "Prüfmann"], ["Probestraße 21", "79108", "Freiburg"]), ...wp(c({ installationszeitraum: "4-6 Monate", gebaeudetyp: "Mehrfamilienhaus", aktuelles_heizsystem: "Holz/Pellets", beheizte_flaeche: "181-250 qm", aktuelle_waermeverteilung: "heizkörper & Fußbodenheizung", bevorzugte_waermepumpe: "Beides Interessant", ist_neubau: "Nein", personen_im_haushalt: "5" })) } },
-    { label: "PV mit Wärmepumpe 1", values: { ...base(7, ["Herr", "Jan", "Kombitest"], ["Testweg 14", "79110", "Freiburg"]), ...pv(c({ umsetzung: "1-3 Monate", hausart: "Ein-/Zweifamilienhaus", dachausrichtung: "Süd", dachalter: "Unter 30 Jahre", dachflaeche: "70", stromspeicher: "Ja", stromverbrauch: "4.000 - 6.000 kWh", waermepumpe: "Ja", aktuelles_heizsystem: "Erdgas", beheizte_flaeche: "141-180 qm", aktuelle_waermeverteilung: "Fußbodenheizung", bevorzugte_waermepumpe: "Luftwärmepumpe" })) } },
-    { label: "PV mit Wärmepumpe 2", values: { ...base(8, ["Frau", "Nina", "Doppeltest"], ["Musterstraße 30", "79100", "Freiburg"]), ...pv(c({ umsetzung: "So schnell wie möglich", hausart: "Ein-/Zweifamilienhaus", dachausrichtung: "Süd-Ost", dachalter: "30-70 Jahre", dachflaeche: "55", stromspeicher: "Weiß nicht", stromverbrauch: "3.000 - 4.000 kWh", waermepumpe: "Ja", aktuelles_heizsystem: "Heizöl", beheizte_flaeche: "101-140 qm", aktuelle_waermeverteilung: "heizkörper", bevorzugte_waermepumpe: "Beides Interessant" })) } },
-    { label: "Wärmepumpe mit PV", values: { ...base(9, ["Herr", "Kai", "Zusatztest"], ["Beispielweg 2", "79102", "Freiburg"]), ...wp(c({ installationszeitraum: "1-3 Monate", gebaeudetyp: "Ein-/Zweifamilienhaus", aktuelles_heizsystem: "Erdgas", beheizte_flaeche: "141-180 qm", aktuelle_waermeverteilung: "Fußbodenheizung", bevorzugte_waermepumpe: "Luftwärmepumpe", ist_neubau: "Nein", interesse_photovoltaikanlage: "Ja", hausart: "Ein-/Zweifamilienhaus", dachausrichtung: "Süd-West", dachalter: "Unter 30 Jahre", dachflaeche: "65", stromspeicher: "Ja", stromverbrauch: "4.000 - 6.000 kWh" })) } },
+    { label: "PV 1", values: { ...base(1, ["Herr", "Max", "Testmann"], ["Teststraße 1", "79110", "Freiburg"]), ...pv(c({ umsetzung: "1-3 Monate", hausart: "Ein-/Zweifamilienhaus", dachausrichtung: "Süd", dachalter: "Unter 30 Jahre", dachflaeche: "60", stromspeicher: "Ja", stromverbrauch: "4.000 - 6.000 kWh", erreichbarkeit: "nachmittags", entscheider: "Ja", dachmaterial: "Unbefestigte Dachziegel / Dachpfannen" })) } },
+    { label: "PV 2", values: { ...base(2, ["Frau", "Erika", "Testfrau"], ["Musterweg 5", "79100", "Freiburg"]), ...pv(c({ umsetzung: "So schnell wie möglich", hausart: "Ein-/Zweifamilienhaus", dachausrichtung: "Südwest", dachalter: "30-70 Jahre", dachflaeche: "45", stromspeicher: "Weiß nicht", stromverbrauch: "3.000 - 4.000 kWh", erreichbarkeit: "ab 17 Uhr", entscheider: "Ja", dachmaterial: "Bitumen / Teerpappe" })) } },
+    { label: "PV 3", values: { ...base(3, ["Herr", "Paul", "Probe"], ["Beispielallee 12", "79102", "Freiburg"]), ...pv(c({ umsetzung: "4-6 Monate", hausart: "Mehrfamilienhaus", dachausrichtung: "Ost", dachalter: "30-70 Jahre", dachflaeche: "120", stromspeicher: "Nein", stromverbrauch: "Über 6.000 kWh", erreichbarkeit: "vormittags", entscheider: "Ja, Eigentümergemeinschaft", dachmaterial: "Blechdach / Metalldach" })) } },
+    { label: "WP 1", values: { ...base(4, ["Frau", "Anna", "Testkundin"], ["Probeweg 3", "79104", "Freiburg"]), ...wp(c({ installationszeitraum: "1-3 Monate", gebaeudetyp: "Ein-/Zweifamilienhaus", aktuelles_heizsystem: "Erdgas", beheizte_flaeche: "141-180 qm", aktuelle_waermeverteilung: "Fußbodenheizung", bevorzugte_waermepumpe: "Luftwärmepumpe", ist_neubau: "Nein", personen_im_haushalt: "4", geplantes_heizsystem: "Wärmepumpe", warmwasser_system: "Zentral über Heizung", erreichbarkeit: "vormittags", ist_eigentuemer: "Ja" })) } },
+    { label: "WP 2", values: { ...base(5, ["Herr", "Tom", "Mustertest"], ["Testgasse 8", "79106", "Freiburg"]), ...wp(c({ installationszeitraum: "sofort", gebaeudetyp: "Ein-/Zweifamilienhaus", aktuelles_heizsystem: "Heizöl", beheizte_flaeche: "101-140 qm", aktuelle_waermeverteilung: "heizkörper", bevorzugte_waermepumpe: "Erdwärmepumpe", ist_neubau: "Nein", personen_im_haushalt: "2", erreichbarkeit: "ab 18 Uhr", ist_eigentuemer: "Ja" })) } },
+    { label: "WP 3", values: { ...base(6, ["Frau", "Lisa", "Prüfmann"], ["Probestraße 21", "79108", "Freiburg"]), ...wp(c({ installationszeitraum: "4-6 Monate", gebaeudetyp: "Mehrfamilienhaus", aktuelles_heizsystem: "Holz/Pellets", beheizte_flaeche: "181-250 qm", aktuelle_waermeverteilung: "heizkörper & Fußbodenheizung", bevorzugte_waermepumpe: "Beides Interessant", ist_neubau: "Nein", personen_im_haushalt: "5", erreichbarkeit: "jederzeit", ist_eigentuemer: "Ja" })) } },
+    { label: "PV mit Wärmepumpe 1", values: { ...base(7, ["Herr", "Jan", "Kombitest"], ["Testweg 14", "79110", "Freiburg"]), ...pv(c({ umsetzung: "1-3 Monate", hausart: "Ein-/Zweifamilienhaus", dachausrichtung: "Süd", dachalter: "Unter 30 Jahre", dachflaeche: "70", stromspeicher: "Ja", stromverbrauch: "4.000 - 6.000 kWh", waermepumpe: "Ja", aktuelles_heizsystem: "Erdgas", beheizte_flaeche: "141-180 qm", aktuelle_waermeverteilung: "Fußbodenheizung", bevorzugte_waermepumpe: "Luftwärmepumpe", erreichbarkeit: "nachmittags", entscheider: "Ja", dachmaterial: "Unbefestigte Dachziegel / Dachpfannen" })) } },
+    { label: "PV mit Wärmepumpe 2", values: { ...base(8, ["Frau", "Nina", "Doppeltest"], ["Musterstraße 30", "79100", "Freiburg"]), ...pv(c({ umsetzung: "So schnell wie möglich", hausart: "Ein-/Zweifamilienhaus", dachausrichtung: "Süd-Ost", dachalter: "30-70 Jahre", dachflaeche: "55", stromspeicher: "Weiß nicht", stromverbrauch: "3.000 - 4.000 kWh", waermepumpe: "Ja", aktuelles_heizsystem: "Heizöl", beheizte_flaeche: "101-140 qm", aktuelle_waermeverteilung: "heizkörper", bevorzugte_waermepumpe: "Beides Interessant", erreichbarkeit: "ab 16 Uhr", entscheider: "Ja", dachmaterial: "Naturschiefer" })) } },
+    { label: "Wärmepumpe mit PV", values: { ...base(9, ["Herr", "Kai", "Zusatztest"], ["Beispielweg 2", "79102", "Freiburg"]), ...wp(c({ installationszeitraum: "1-3 Monate", gebaeudetyp: "Ein-/Zweifamilienhaus", aktuelles_heizsystem: "Erdgas", beheizte_flaeche: "141-180 qm", aktuelle_waermeverteilung: "Fußbodenheizung", bevorzugte_waermepumpe: "Luftwärmepumpe", ist_neubau: "Nein", interesse_photovoltaikanlage: "Ja", hausart: "Ein-/Zweifamilienhaus", dachausrichtung: "Süd-West", dachalter: "Unter 30 Jahre", dachflaeche: "65", stromspeicher: "Ja", stromverbrauch: "4.000 - 6.000 kWh", erreichbarkeit: "vormittags", ist_eigentuemer: "Ja", dachmaterial: "Unbefestigte Dachziegel / Dachpfannen" })) } },
   ];
 }

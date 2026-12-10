@@ -6300,7 +6300,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const sent = outbound.slice(before).find((call) => call.url === WATTFOX.leadsUrl)!;
     expect(sent.body).toMatchObject({ productId: 2, otherinterests: [20], childinterests: [6], salutation: "Frau", firstname: "Laura", lastname: "Stein", street: "Probeweg 9", zip: "79115", implementation: "bis in 1 Monat", ph_artdesgebaeude: "Ein-/Zweifamilienhaus", ph_ausrichtungderflaeche: "Süd", ph_alterderflaeche: "25 bis 75 Jahre alt", ph_stromspeicher: "Ja", hz_bisherigeheizung: ["Gasheizung"], hz_groessederflaeche: 161, utm_source: "Tanesco Digital GbR" });
     // v390 (Qualitätskontrolle von Wattfox): Telefon international ohne Leerzeichen; mehr Angaben direkt in den Feldern; Herkunft genau wie vereinbart
-    expect(sent.body).toMatchObject({ phone: "+497610000010", ph_ausrichtungsued: "Ja", hz_gasanschluss: "Ja, im Haus", wp_nutzung: ["zum Heizen"], utm_medium: "affiliate", utm_campaign: "Hauskompass, Meta vorqualifiziert" });
+    expect(sent.body).toMatchObject({ phone: "+497610000010", ph_ausrichtungsued: "Ja", hz_gasanschluss: "Ja, im Haus", wp_nutzung: ["zum Heizen", "zur Brauchwassererwärmung"], utm_medium: "affiliate", utm_campaign: "Hauskompass, Meta vorqualifiziert" }); // v475: Nutzung immer beides
     expect(String(sent.body.phone)).not.toMatch(/^49/); expect(sent.body.mobile).toBeUndefined(); // Festnetz – kein Handy
     const after = (await db.select().from(leads).where(eq(leads.id, row.id)))[0];
     expect((after.metadata as Record<string, unknown>).partnerReference).toBe(wf.partnerReference);
@@ -6687,7 +6687,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const start = outbound.length;
     expect(await owner.leadops.sendWattfoxTestLeads({ membershipId, id: endpoint.id })).toMatchObject({ sent: 3, ok: 3, total: 3 });
     const pv = outbound.slice(start).find((call) => call.url === WATTFOX.leadsUrl && (call.body as { productId?: number }).productId === 2)!.body as { stromverbrauch?: unknown; notes?: string };
-    expect(pv.stromverbrauch).toBe(5000); expect(String(pv.notes).split("\n")[0]).toBe("TESTLEAD – bitte nicht bearbeiten"); expect(String(pv.notes)).toContain("Stromverbrauch laut Kunde: 4.000 - 6.000 kWh"); // seit v471 wieder im Hinweisfeld (von v428 bis v470 leer)
+    expect(pv.stromverbrauch).toBe(5000); expect(String(pv.notes).split("\n")[0]).toBe("TESTLEAD – bitte nicht bearbeiten"); expect(String(pv.notes).split("\n")).toEqual(["TESTLEAD – bitte nicht bearbeiten", "Erreichbarkeit: nachmittags", "Eigentümer: Ja", "Dachmaterial: Unbefestigte Dachziegel / Dachpfannen"]); // seit v475 nur Erreichbarkeit, Eigentümer, Dachmaterial (Mail von Wattfox vom 10.12.)
     // (b) gespeichert: Benutzername lesbar, Passwort verdeckt; unverändert speichern behält beides
     const listed = async () => (await owner.leadops.getMemberIntegration({ membershipId })).endpoints.find((row) => row.id === endpoint.id)!;
     expect((await listed()).auth?.credentials).toEqual([{ name: "user", value: "testfirma" }, { name: "pass", value: "••••••••" }]);
@@ -8303,7 +8303,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect(mine.categories.every((category) => typeof category.emoji === "string" && category.emoji.length > 0)).toBe(true);
   }, 60000);
 
-  it("v414. Auslieferung: Wattfox kennt einen Wert nicht → gleich noch einmal ohne das Feld (gemerkt; der Wert steht seit v471 wieder im Hinweisfeld); „already know“ = Dublette, nicht unter API-Fehler; Angaben-Fehler ohne automatische Reklamation, eine alte erledigt sich; Aktionen der Leads-Liste setzen den Status", async () => {
+  it("v414. Auslieferung: Wattfox kennt einen Wert nicht → gleich noch einmal ohne das Feld (gemerkt; seit v475 nicht mehr im Hinweisfeld); „already know“ = Dublette, nicht unter API-Fehler; Angaben-Fehler ohne automatische Reklamation, eine alte erledigt sich; Aktionen der Leads-Liste setzen den Status", async () => {
     const { WATTFOX, WATTFOX_TEMPLATE } = await import("../shared/wattfox");
     const { forgetWattfoxRefusals } = await import("./outbound-endpoints");
     const { deliverLeadToBuyer } = await import("./direct-delivery");
@@ -8324,20 +8324,20 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     let ruleName = "";
     S.v414 = true; forgetWattfoxRefusals();
     try {
-      // (a) Wattfox kennt „Ja, im Haus“ beim Gasanschluss nicht → gleich noch einmal ohne das Feld – der Wert steht dann im Hinweisfeld (seit v471 wieder)
+      // (a) Wattfox kennt „Ja, im Haus“ beim Gasanschluss nicht → gleich noch einmal ohne das Feld – seit v475 kommt der Wert nicht mehr ins Hinweisfeld
       const first = await make("A"); const before = outbound.length;
       expect((await deliverLeadToBuyer(db, { tenantId: S.tenantId, actorUserId: ownerUserId, lead: first, buyerUserId: created.userId })).ok).toBe(true);
       const calls = outbound.slice(before).filter((call) => call.url === WATTFOX.leadsUrl);
       expect(calls).toHaveLength(2);
       expect(calls[0].body.hz_gasanschluss).toBe("Ja, im Haus"); expect(calls[1].body.hz_gasanschluss).toBeUndefined();
-      expect(String(calls[0].body.notes)).not.toContain("Gasanschluss"); expect(String(calls[1].body.notes).split("\n")).toContain("Gasanschluss: Ja, im Haus");
+      expect(String(calls[0].body.notes ?? "")).not.toContain("Gasanschluss"); expect(String(calls[1].body.notes ?? "")).not.toContain("Gasanschluss");
       expect((await row(first.id)).status).toBe("zugewiesen");
-      expect(await notesOf(first.id)).toContain("Wattfox kennt den Wert „Ja, im Haus“ für „Gasanschluss“ nicht – ohne dieses Feld gesendet, der Wert steht im Hinweisfeld.");
+      expect(await notesOf(first.id)).toContain("Wattfox kennt den Wert „Ja, im Haus“ für „Gasanschluss“ nicht – ohne dieses Feld gesendet.");
       // (b) gemerkt: der nächste Lead geht gleich ohne das Feld raus – keine Ablehnung vorweg
       const second = await make("B"); const middle = outbound.length;
       expect((await deliverLeadToBuyer(db, { tenantId: S.tenantId, actorUserId: ownerUserId, lead: second, buyerUserId: created.userId })).ok).toBe(true);
       const once = outbound.slice(middle).filter((call) => call.url === WATTFOX.leadsUrl);
-      expect(once).toHaveLength(1); expect(once[0].body.hz_gasanschluss).toBeUndefined(); expect(String(once[0].body.notes).split("\n")).toContain("Gasanschluss: Ja, im Haus");
+      expect(once).toHaveLength(1); expect(once[0].body.hz_gasanschluss).toBeUndefined(); expect(String(once[0].body.notes ?? "")).not.toContain("Gasanschluss");
       // (c) „4032: Sorry, we already know this lead“ → Dublette (Reiter „Dubletten“) – kein Fehler, nicht unter „API-Fehler“
       const known = await make("C", { email: `dublette.${stamp.toLowerCase()}@wf-e2e.example` });
       const refused = await deliverLeadToBuyer(db, { tenantId: S.tenantId, actorUserId: ownerUserId, lead: known, buyerUserId: created.userId });
@@ -10671,8 +10671,8 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const body = calls[0].body as Record<string, unknown>; const lines = String(body.notes).split("\n");
     // die Felder von Wattfox bleiben Felder
     expect(body).toMatchObject({ productId: 20, childinterests: [6], firstname: "Gustav", lastname: "Hinweis", implementation: "1 bis 3 Monate", hz_gebaeudetyp: "Ein- / Zweifamilienhaus", hz_groessederflaeche: 161 }); expect(Array.isArray(body.hz_bisherigeheizung)).toBe(true);
-    // im Hinweisfeld: die genaue Antwort, wo Wattfox nur einen ungefähren Wert kennt – und alles ohne eigenes Feld
-    for (const line of ["Gebäude laut Kunde: Freistehendes Haus", "Beheizte Fläche laut Kunde: 141-180 qm", "Geplantes Heizsystem: Luft-Wasser-Wärmepumpe", "Warmwasser: über die Heizung", "Termin erwünscht: Ja", "Eigentümer/Entscheider: Ja", "Hauptmotivation: Heizkosten senken", "Erreichbarkeit: ab 17 Uhr, bitte nicht vor 10 Uhr anrufen", "Hinweis: Kunde wünscht ein Beratungsgespräch vor Ort", "Weitere Rufnummer: +497614710099", "Kundenalter: 58"]) expect(lines, line).toContain(line);
+    // im Hinweisfeld seit v475 nur Erreichbarkeit und Eigentümer (Mail von Wattfox vom 10.12.) – geplantes Heizsystem und Warmwasser in den Feldern
+    expect(lines).toEqual(["Erreichbarkeit: ab 17 Uhr, bitte nicht vor 10 Uhr anrufen", "Eigentümer: Ja"]); expect(body).toMatchObject({ wp_artderpumpe: "Luft-Wärmepumpe", wp_nutzung: ["zum Heizen", "zur Brauchwassererwärmung"] });
     expect(lines.some((line) => line.startsWith("TESTLEAD"))).toBe(false); expect(String(body.notes).length).toBeLessThanOrEqual(2000);
     // nie dabei – nirgends in der Nachricht an Wattfox
     const sent = JSON.stringify(body);
@@ -11010,4 +11010,39 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       expect((await owner.leadops.contactBlockState({ callId: call.id })).blocked).toBe(false);
     } finally { if (keyBefore === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = keyBefore; }
   }, 180000);
+  it("v475. Wattfox-Freitext wie von Wattfox erbeten (Mail vom 10.12.): nur Erreichbarkeit, Eigentümer und bei Photovoltaik das Dachmaterial – geplantes Heizsystem, Warmwasser und Gasanschluss in ihren Feldern (Namen und Werte erfunden)", async () => {
+    const { WATTFOX, WATTFOX_TEMPLATE } = await import("../shared/wattfox");
+    const { forgetWattfoxRefusals } = await import("./outbound-endpoints");
+    const { deliverLeadToBuyer } = await import("./direct-delivery");
+    const stamp = Date.now().toString(36).slice(-6).toUpperCase(); const company = `Watt Freitext ${stamp}`;
+    const pvCategory = (await owner.leadops.createCategory({ shortcode: `F${stamp}`.slice(0, 12), name: `V475 Photovoltaik ${stamp}`, defaultLeadPrice: "0.00" })).id!;
+    const created = await owner.leadops.createMember({ firstName: "Wiebke", lastName: "Watt", company, email: `wiebke-${stamp.toLowerCase()}@kunde.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
+    const auth = { loginUrl: WATTFOX.loginUrl, credentials: [{ name: "user", value: "testfirma" }, { name: "pass", value: "geheim" }], tokenPath: WATTFOX.tokenPath, headerName: WATTFOX.tokenHeader, prefix: "", ttlMinutes: WATTFOX.tokenMinutes };
+    for (const categoryId of [S.wp.id, pvCategory]) await owner.leadops.saveDeliveryEndpoint({ membershipId: created.membershipId, categoryId, enabled: true, method: "POST", url: WATTFOX.leadsUrl, sourceFilterMode: "alle", sourceSupplierIds: [], fieldFilters: [], headers: [], authEnabled: true, auth, bodyTemplate: WATTFOX_TEMPLATE, omitAutoFields: true, rotate: false, valueMappings: [] });
+    let seq = 0;
+    const make = async (categoryId: number, lastName: string, metadata: Record<string, unknown>) => {
+      seq += 1; const publicId = `WF${stamp}${seq}`.slice(0, 16);
+      await db.insert(leads).values({ tenantId: S.tenantId, publicId, categoryId, kind: "verkauf", firstName: "Greta", lastName, email: `greta.${lastName.toLowerCase()}.${stamp.toLowerCase()}@wf-e2e.example`, phone: `+49 761 4750${String(seq).padStart(3, "0")}`, postcode: "79115", city: "Freiburg", country: "DE", status: "genehmigt", cost: "0.00", metadata: { anrede: "Frau", street: "Probeweg 7", ...metadata } } as never);
+      return (await db.select().from(leads).where(eq(leads.publicId, publicId)))[0];
+    };
+    const send = async (lead: Awaited<ReturnType<typeof make>>) => {
+      const before = outbound.length; expect((await deliverLeadToBuyer(db, { tenantId: S.tenantId, actorUserId: ownerUserId, lead, buyerUserId: created.userId })).ok).toBe(true);
+      const calls = outbound.slice(before).filter((call) => call.url === WATTFOX.leadsUrl); expect(calls).toHaveLength(1); return calls[0].body as Record<string, unknown>;
+    };
+    forgetWattfoxRefusals();
+    // Photovoltaik – mit allem, was bis v474 im Freitext stand
+    const pv = await send(await make(pvCategory, "Freitext", { umsetzung: "1-3 Monate", dachmaterial: "Bitumen / Teerpappe", entscheider: "Ja", monatliche_stromkosten: "110", dachart: "Satteldach", bestandsanlage: "Nein", wallbox: "Nein", finanzierung: "Nein",
+      hauptmotivation: "Stromkosten senken", info: "keine", gebaeudetyp: "Freistehendes Haus", kundenalter: "47", wie_viele_angebote: "2", personen_im_haushalt: "3", erreichbarkeit: "ab 15 Uhr" }));
+    expect(String(pv.notes).split("\n")).toEqual(["Erreichbarkeit: ab 15 Uhr", "Eigentümer: Ja", "Dachmaterial: Bitumen / Teerpappe"]);
+    expect(pv).toMatchObject({ productId: 2, implementation: "1 bis 3 Monate" }); expect(pv.wp_nutzung).toBeUndefined();
+    // Wärmepumpe – Fläche, Heizsystem, Warmwasser und Gas in den Feldern; Termin und Hauptmotivation nicht mehr
+    const wp = await send(await make(S.wp.id, "Heizung", { installationszeitraum: "1-3 Monate", gebaeudetyp: "Ein-/Zweifamilienhaus", aktuelles_heizsystem: "Heizöl", beheizte_flaeche: "181-250 qm", geplantes_heizsystem: "Wärmepumpe",
+      warmwasser_system: "Zentral über Heizung", termin_erwuenscht: "Ja", ist_eigentuemer: "Ja", hauptmotivation: "Unabhängigkeit", erreichbarkeit: "vormittags", gasanschluss: "Nein" }));
+    expect(String(wp.notes).split("\n")).toEqual(["Erreichbarkeit: vormittags", "Eigentümer: Ja"]);
+    expect(wp).toMatchObject({ productId: 20, childinterests: [6], hz_groessederflaeche: 216, wp_artderpumpe: "Luft-Wärmepumpe", wp_nutzung: ["zum Heizen", "zur Brauchwassererwärmung"], hz_gasanschluss: "Nein" });
+    // ausdrücklich nur eine Erd-Wärmepumpe → so geht sie raus
+    const ground = await send(await make(S.wp.id, "Erde", { installationszeitraum: "1-3 Monate", bevorzugte_waermepumpe: "Erdwärmepumpe", ist_eigentuemer: "Ja" }));
+    expect(ground).toMatchObject({ wp_artderpumpe: "Sole-/Erd-Wärmepumpe", wp_nutzung: ["zum Heizen", "zur Brauchwassererwärmung"] }); expect(ground.notes).toBe("Eigentümer: Ja");
+    for (const body of [pv, wp, ground]) for (const label of ["Stromkosten", "Dachart", "Wallbox", "Hauptmotivation", "Termin", "Kundenalter", "Gebäude", "laut Kunde", "Geplantes Heizsystem", "Warmwasser", "Gasanschluss", "Personen"]) expect(String(body.notes ?? ""), label).not.toContain(label);
+  }, 120000);
 });

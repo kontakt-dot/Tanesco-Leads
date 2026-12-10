@@ -12,6 +12,8 @@ import { buildEndpointBody, leadTemplateValues } from "./outbound-templates";
  * Sachen bezüglich Agenten, Aufnahme, Opt-in, Lead-Gespräch … nie weitergeleitet werden dürfen. Vergiss das nicht, beachte das immer.“
  *
  * Das Hinweisfeld (notes) ist wieder gefüllt – von v428 bis v470 blieb es leer. Jede Zeile wird geprüft. Alle Namen sind erfunden.
+ * Seit v475 (Mail von Wattfox vom 10.12.) stehen dort nur noch Erreichbarkeit, Eigentümer und bei Photovoltaik das Dachmaterial – die Prüfung
+ * jeder Zeile bleibt. Die Erwartungen unten sind auf v475 umgestellt; die Regeln von v475 prüft server/v475-wattfox-freitext.test.ts.
  */
 const read = (path: string) => readFileSync(resolve(__dirname, path), "utf8");
 const lines = (payload: Record<string, unknown>) => (typeof payload.notes === "string" ? payload.notes.split("\n") : []);
@@ -26,24 +28,20 @@ const sentFor = (metadata: Record<string, unknown>, category = { name: "Photovol
 };
 
 describe("Version 471 – Wattfox: Das Hinweisfeld ist wieder gefüllt", () => {
-  it("Photovoltaik: Angaben ohne eigenes Feld bei Wattfox und die genaue Antwort bei ungefähren Werten stehen als „Bezeichnung: Wert“ im Hinweisfeld", () => {
+  it("Photovoltaik: die Felder bleiben Felder – im Hinweisfeld seit v475 nur Erreichbarkeit, Eigentümer und Dachmaterial", () => {
     const { payload } = wattfoxPayload({ ...pvBase, ...custom({ umsetzung: "1-3 Monate", hausart: "Freistehendes Haus", dachausrichtung: "Süd", dachalter: "Unter 30 Jahre", dachflaeche: "60", stromspeicher: "Ja", stromverbrauch: "4.000 - 6.000 kWh",
       monatliche_stromkosten: "120", dachart: "Satteldach", dachmaterial: "Ziegel", bestandsanlage: "Nein", wallbox: "Ja", finanzierung: "Nein", entscheider: "Ja", hauptmotivation: "Unabhängigkeit vom Strompreis", erreichbarkeit: "nachmittags", info: "Dach wurde 2019 neu gedeckt", festnetz: "0761 4710099", kundenalter: "58", wie_viele_angebote: "3" }) });
     // die Felder von Wattfox bleiben Felder
     expect(payload).toMatchObject({ productId: 2, implementation: "1 bis 3 Monate", ph_artdesgebaeude: "Ein-/Zweifamilienhaus", ph_ausrichtungderflaeche: "Süd", ph_alterderflaeche: "bis 25 Jahre alt", ph_dachflaeche: "60", ph_stromspeicher: "Ja", stromverbrauch: 5000 });
-    expect(lines(payload)).toEqual([
-      "Gebäude laut Kunde: Freistehendes Haus", "Dachalter laut Kunde: Unter 30 Jahre", "Stromverbrauch laut Kunde: 4.000 - 6.000 kWh", "Monatliche Stromkosten: 120 € im Monat",
-      "Dachart: Satteldach", "Dachmaterial: Ziegel", "Bestandsanlage: Nein", "Wallbox: Ja", "Finanzierung gewünscht: Nein", "Eigentümer/Entscheider: Ja", "Hauptmotivation: Unabhängigkeit vom Strompreis",
-      "Erreichbarkeit: nachmittags", "Hinweis: Dach wurde 2019 neu gedeckt", "Weitere Rufnummer: +497614710099", "Kundenalter: 58", "Wie viele Angebote: 3",
-    ]);
+    expect(lines(payload)).toEqual(["Erreichbarkeit: nachmittags", "Eigentümer: Ja", "Dachmaterial: Ziegel"]); // seit v475 (von v471 bis v474: 16 Zeilen)
     // was schon in einem Feld steht (und genau passt), steht nicht noch einmal im Hinweisfeld
     expect(String(payload.notes)).not.toMatch(/^Dachausrichtung|^Dachfläche|^Stromspeicher|^Umsetzung/m); expect(String(payload.notes)).not.toContain("TESTLEAD");
   });
 
-  it("Wärmepumpe: geplantes Heizsystem, Warmwasser, Termin – und die genaue Antwort zur Fläche", () => {
+  it("Wärmepumpe: geplantes Heizsystem und Warmwasser in den Feldern, Termin und Fläche nicht mehr im Hinweisfeld (seit v475)", () => {
     const { payload } = wattfoxPayload({ ...wpBase, ...custom({ installationszeitraum: "1-3 Monate", gebaeudetyp: "Ein-/Zweifamilienhaus", aktuelles_heizsystem: "Erdgas", beheizte_flaeche: "141-180 qm", geplantes_heizsystem: "Luft-Wasser-Wärmepumpe", warmwasser_system: "über die Heizung", termin_erwuenscht: "Ja", ist_eigentuemer: "Ja" }) });
     expect(payload).toMatchObject({ productId: 20, childinterests: [6], hz_groessederflaeche: 161, hz_bisherigeheizung: ["Gasheizung"] });
-    expect(lines(payload)).toEqual(["Beheizte Fläche laut Kunde: 141-180 qm", "Geplantes Heizsystem: Luft-Wasser-Wärmepumpe", "Warmwasser: über die Heizung", "Termin erwünscht: Ja", "Eigentümer/Entscheider: Ja"]);
+    expect(lines(payload)).toEqual(["Eigentümer: Ja"]); expect(payload).toMatchObject({ wp_artderpumpe: "Luft-Wärmepumpe", wp_nutzung: ["zum Heizen", "zur Brauchwassererwärmung"] });
   });
 
   it("ohne zusätzliche Angaben bleibt das Hinweisfeld weg – Testleads tragen den Vermerk in der ersten Zeile", () => {
@@ -63,7 +61,7 @@ describe("Version 471 – nie im Hinweisfeld: Agent, Aufnahme, Opt-in, Gespräch
       dialerNote: "Kunde war freundlich", dialerResult: "Abschluss", dialerContactId: "C-471", optInNumber: "OPT-2026-000471", optInStatus: "bestätigt", optInKind: "Sprache", optInGivenAt: "2026-12-09T14:00:00Z", optInProofUrl: "https://app.example/api/opt-in/nachweis/v471.pdf", opt_in: "ja",
       einwilligung: "mündlich erteilt", consent: "ja", datenschutz: "akzeptiert", notiz_vom_telefonat: "will schnell umsetzen", gespraechsnotiz: "freundlich", bewertung: "sehr gut", utm_campaign: "Herbstaktion", utm_source: "facebook", lieferant: "Signalquelle Nord", preis: "29,50", partnerReference: "WF-99", assignedOrderNumber: "ORD-1" };
     const { payload, body } = sentFor({ ...customer, ...internal });
-    expect(lines(payload)).toEqual(["Dachart: Satteldach", "Erreichbarkeit: ab 17 Uhr, bitte nicht vor 10 Uhr anrufen", "Hinweis: Kunde wünscht ein Beratungsgespräch vor Ort", "Kundenalter: 58"]);
+    expect(lines(payload)).toEqual(["Erreichbarkeit: ab 17 Uhr, bitte nicht vor 10 Uhr anrufen"]); // seit v475 nur noch diese Zeile von den Angaben des Kunden
     for (const part of ["aufnahme.example", "dialer.example", ".mp3", "Guten Tag", "Kunde will Angebot", "verkaufbar", "freigegeben", "4711", "Beispielagent", "freundlich", "Abschluss", "C-471", "OPT-2026", "bestätigt", "Sprache", "nachweis", "mündlich", "akzeptiert", "will schnell", "sehr gut", "Herbstaktion", "facebook", "Signalquelle", "29,50", "WF-99", "ORD-1"]) expect(body, part).not.toContain(part);
   });
 
@@ -75,7 +73,7 @@ describe("Version 471 – nie im Hinweisfeld: Agent, Aufnahme, Opt-in, Gespräch
       expect(wattfoxNoteAllowed("Hinweis", text), text).toBe(false);
       // als Feld „Kommentare“ am Lead (geht sonst als „Hinweis: …“ ins Hinweisfeld) und als Feld mit beliebigem Namen
       const { payload, body } = sentFor({ ...customer, kommentare: text, sonstiges: text, hauptmotivation: text });
-      expect(lines(payload), text).toEqual(["Dachart: Satteldach", "Erreichbarkeit: ab 17 Uhr, bitte nicht vor 10 Uhr anrufen", "Kundenalter: 58"]); expect(body, text).not.toContain(text);
+      expect(lines(payload), text).toEqual(["Erreichbarkeit: ab 17 Uhr, bitte nicht vor 10 Uhr anrufen"]); expect(body, text).not.toContain(text);
       // und selbst wenn so ein Text die erste Prüfung überspringt (Werte direkt an wattfoxPayload): keine Zeile damit
       const direct = wattfoxPayload({ ...pvBase, ...custom({ ...customer, kommentare: text, erreichbarkeit: text, hauptmotivation: text, dachart: text, freies_feld: text }) }).payload;
       expect(String(direct.notes ?? ""), text).not.toContain(text);
@@ -98,32 +96,28 @@ describe("Version 471 – nie im Hinweisfeld: Agent, Aufnahme, Opt-in, Gespräch
     expect(wattfoxNotesText(["A: 1", "B: 2", "A: 1", "  ", "C:   3 "])).toBe("A: 1\nB: 2\nC: 3"); expect(wattfoxNotesText([])).toBe("");
     const long = Array.from({ length: 60 }, (_, index) => `Angabe ${index + 1}: ${"x".repeat(60)}`); const text = wattfoxNotesText(long);
     expect(text.length).toBeLessThanOrEqual(2000); expect(text.split("\n").every((line) => long.includes(line))).toBe(true); expect(text.split("\n").length).toBeLessThan(60); expect(text.split("\n")[0]).toBe(long[0]);
-    // viele Angaben am Lead: das Hinweisfeld bleibt unter der Grenze und endet mit einer ganzen Zeile
+    // viele weitere Fragen am Lead: seit v475 gehen sie nicht mehr mit (bis v474 bis zur Grenze von 2000 Zeichen)
     const many = wattfoxPayload({ ...pvBase, ...custom(Object.fromEntries(Array.from({ length: 80 }, (_, index) => [`zusatzfrage_${index + 1}`, `Antwort ${index + 1} ${"y".repeat(40)}`]))) }).payload;
-    expect(String(many.notes).length).toBeLessThanOrEqual(2000); expect(lines(many).every((line) => /^Zusatzfrage \d+: Antwort \d+ y{40}$/.test(line))).toBe(true);
+    expect(many.notes).toBeUndefined();
   });
 });
 
-describe("Version 471 – kennt Wattfox einen Wert nicht, steht er im Hinweisfeld", () => {
-  it("das Feld fällt weg, die Zeile kommt dazu – einmal; eine Zeile, die die Prüfung nicht besteht, kommt nicht dazu", () => {
+describe("Version 471 – kennt Wattfox einen Wert nicht (seit v475: nur das Feld fällt weg, der Freitext bleibt)", () => {
+  it("das Feld fällt weg – seit v475 kommt keine Zeile mehr dazu (von v471 bis v474 schon)", () => {
     const without = wattfoxWithoutField({ firstname: "Max", hz_gasanschluss: "Ja, im Haus", notes: "Erreichbarkeit: abends" }, "hz_gasanschluss")!;
-    expect(without).toMatchObject({ label: "Gasanschluss", value: "Ja, im Haus", noted: true }); expect(without.payload).toEqual({ firstname: "Max", notes: "Erreichbarkeit: abends\nGasanschluss: Ja, im Haus" });
-    expect(wattfoxWithoutField({ wp_nutzung: ["zum Heizen"] }, "wp_nutzung")).toMatchObject({ noted: true, payload: { notes: "Nutzung der Wärmepumpe: zum Heizen" } });
-    const blocked = wattfoxWithoutField({ firstname: "Max", ph_dachflaeche: "laut Telefonat 60 qm" }, "ph_dachflaeche")!;
-    expect(blocked.noted).toBe(false); expect(blocked.payload).toEqual({ firstname: "Max" });
-    const full = wattfoxWithoutField({ firstname: "Max", hz_gasanschluss: "Ja, im Haus", notes: Array.from({ length: 40 }, (_, index) => `Angabe ${index + 1}: ${"x".repeat(38)}`).join("\n") }, "hz_gasanschluss")!;
-    expect(full.noted).toBe(false); expect(String(full.payload.notes).length).toBeLessThanOrEqual(2000); expect(full.payload.hz_gasanschluss).toBeUndefined(); // kein Platz mehr – das Feld fällt trotzdem weg
+    expect(without).toMatchObject({ label: "Gasanschluss", value: "Ja, im Haus" }); expect(without.payload).toEqual({ firstname: "Max", notes: "Erreichbarkeit: abends" });
+    expect(wattfoxWithoutField({ wp_nutzung: ["zum Heizen"] }, "wp_nutzung")!.payload).toEqual({});
+    expect(wattfoxWithoutField({ firstname: "Max", ph_dachflaeche: "laut Telefonat 60 qm" }, "ph_dachflaeche")!.payload).toEqual({ firstname: "Max" });
   });
 
-  it("der Sender schreibt es ins Lead-Log; die Seite „API-Fehler“ und die Hilfe sagen es", () => {
+  it("der Sender schreibt es ins Lead-Log; die Seite „API-Fehler“ und die Hilfe sagen es (Stand v475)", () => {
     const sender = read("./outbound-endpoints.ts");
-    expect(sender).toContain("export type DroppedField = { field: string; label: string; value: string; noted?: boolean };");
-    expect(sender.match(/noted: without\.noted/g)).toHaveLength(2);
-    expect(sender).toContain("note: `Wattfox kennt den Wert ${list} nicht – ohne ${one ? \"dieses Feld\" : \"diese Felder\"} gesendet${where}.`.slice(0, 900) });");
-    expect(explainApiError({ status: 400, body: JSON.stringify({ status: "error", error: "4013: Invalid option \"Ja, im Haus\" for field hz_gasanschluss" }) })).toMatchObject({ kind: "daten", fix: "warten", advice: expect.stringContaining("der Wert steht seit Version 471 wieder im Hinweisfeld") });
+    expect(sender).toContain("export type DroppedField = { field: string; label: string; value: string };"); expect(sender).not.toContain("noted: without.noted");
+    expect(sender).toContain("note: `Wattfox kennt den Wert ${list} nicht – ohne ${one ? \"dieses Feld\" : \"diese Felder\"} gesendet.`.slice(0, 900) });");
+    expect(explainApiError({ status: 400, body: JSON.stringify({ status: "error", error: "4013: Invalid option \"Ja, im Haus\" for field hz_gasanschluss" }) })).toMatchObject({ kind: "daten", fix: "warten", advice: "Seit Version 414 geht der Lead dann ohne dieses Feld raus. Einfach noch einmal ausliefern." });
     const help = helpAnswer("Was steht bei Wattfox im Hinweisfeld?");
-    expect(help).toContain("seit Version 471 wieder gefüllt"); expect(help).toContain("Nie im Hinweisfeld (und auch sonst nie bei Wattfox): alles zu Agent, Aufnahme, Abschrift, Gespräch, Opt-in und Einwilligung, Bewertung und Entscheidung");
-    expect(help).toContain("gilt für Leads, die ab Version 471 rausgehen"); expect(helpAnswer("Was kommt bei Wattfox ins Notizfeld?")).toContain("Hinweisfeld (Notizfeld, Freitext");
+    expect(help).toContain("seit Version 475 so, wie Wattfox es am 10.12. mit seiner Qualitätskontrolle abgestimmt hat"); expect(help).toContain("Nie im Hinweisfeld (und auch sonst nie bei Wattfox): alles zu Agent, Aufnahme, Abschrift, Gespräch, Opt-in und Einwilligung, Bewertung und Entscheidung");
+    expect(help).toContain("gilt für Leads, die ab Version 475 rausgehen"); expect(helpAnswer("Was kommt bei Wattfox ins Notizfeld?")).toContain("Hinweisfeld (Notizfeld, Freitext");
   });
 
   it("im Code: jede Zeile läuft durch die Prüfung – und nichts liefert alte Leads nach", () => {

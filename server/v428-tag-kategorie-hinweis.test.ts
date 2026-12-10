@@ -117,21 +117,22 @@ describe("Version 428 – Menge je Kategorie", () => {
   });
 });
 
-describe("Version 428 – Wattfox: Hinweisfeld (von v428 bis v470 leer, seit v471 wieder gefüllt)", () => {
+describe("Version 428 – Wattfox: Hinweisfeld (von v428 bis v470 leer, von v471 bis v474 voll, seit v475 nur Erreichbarkeit, Eigentümer, Dachmaterial)", () => {
   const [pvTest] = wattfoxTestLeads();
   it("echte Leads: ohne Test-Vermerk; Testleads: „TESTLEAD – bitte nicht bearbeiten“ in der ersten Zeile; die Felder von Wattfox bleiben gefüllt", () => {
     const real = wattfoxPayload({ ...pvTest.values, test: false }).payload;
-    expect(String(real.notes)).not.toContain("TESTLEAD"); expect(String(real.notes).split("\n")).toEqual(["Dachalter laut Kunde: Unter 30 Jahre", "Stromverbrauch laut Kunde: 4.000 - 6.000 kWh", "Erreichbarkeit: nachmittags"]); // seit v471 wieder gefüllt
+    expect(String(real.notes)).not.toContain("TESTLEAD"); expect(String(real.notes).split("\n")).toEqual(["Erreichbarkeit: nachmittags", "Eigentümer: Ja", "Dachmaterial: Unbefestigte Dachziegel / Dachpfannen"]); // seit v475 nur diese drei Zeilen
     expect(real).toMatchObject({ productId: 2, ph_ausrichtungderflaeche: "Süd", stromverbrauch: 5000 });
     for (const test of wattfoxTestLeads({ all: true })) expect(String(wattfoxPayload(test.values).payload.notes).split("\n")[0], test.label).toBe("TESTLEAD – bitte nicht bearbeiten");
   });
-  it("kennt Wattfox einen Wert nicht, fällt das Feld weg – der Wert steht seit v471 wieder im Hinweisfeld", () => {
+  it("kennt Wattfox einen Wert nicht, fällt das Feld weg – seit v475 kommt der Wert nicht mehr ins Hinweisfeld", () => {
     const without = wattfoxWithoutField({ firstname: "Max", hz_gasanschluss: "Ja, im Haus" }, "hz_gasanschluss")!;
-    expect(without.payload).toEqual({ firstname: "Max", notes: "Gasanschluss: Ja, im Haus" }); expect(without).toMatchObject({ label: "Gasanschluss", value: "Ja, im Haus", noted: true });
-    expect(read("./outbound-endpoints.ts")).toContain("Wattfox kennt den Wert ${list} nicht – ohne ${one ? \"dieses Feld\" : \"diese Felder\"} gesendet${where}.`");
+    expect(without.payload).toEqual({ firstname: "Max" }); expect(without).toMatchObject({ label: "Gasanschluss", value: "Ja, im Haus" });
+    expect(read("./outbound-endpoints.ts")).toContain("Wattfox kennt den Wert ${list} nicht – ohne ${one ? \"dieses Feld\" : \"diese Felder\"} gesendet.`");
   });
   it("Hilfe sagt es", () => {
-    expect(helpAnswer("Was steht bei Wattfox im Hinweisfeld?")).toContain("Von Version 428 bis 470 blieb das Hinweisfeld leer"); expect(helpAnswer("Was steht bei Wattfox im Hinweisfeld?")).toContain("seit Version 471 wieder gefüllt");
+    const help = helpAnswer("Was steht bei Wattfox im Hinweisfeld?");
+    expect(help).toContain("Von Version 428 bis 470 blieb das Hinweisfeld leer"); expect(help).toContain("von Version 471 bis 474 stand dort alles, was wir zusätzlich abfragen"); expect(help).toContain("seit Version 475 so, wie Wattfox es am 10.12.");
   });
 });
 
