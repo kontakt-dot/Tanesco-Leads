@@ -960,6 +960,13 @@ html:not(.dark) .cq-tool.cq-storage.is-voll .cq-storage-bar b{background:#bc001d
 .af-badge-note{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 14px;margin:12px 20px 0;padding:10px 14px;border:1px solid var(--lt-line-2);border-radius:12px;background:var(--lt-chip)}
 .af-badge-note p{margin:0;font-size:12.5px;line-height:1.5;color:var(--lt-ink-2)}
 .af-badge-note b{font-weight:700;color:var(--lt-ink)}
+/* v481: Auswahl aus dem Dashboard („Abgelehnt“ angeklickt) – oben in der Liste, mit dem Weg zurück zu allen Problemen */
+.af-picked{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 14px;margin:12px 20px 0;padding:10px 14px;border:1px solid var(--lt-accent-strong);border-radius:12px;background:var(--lt-chip)}
+.af-picked>div{display:grid;gap:4px;min-width:0;flex:1 1 320px}
+.af-picked p{margin:0;font-size:12.5px;line-height:1.5;color:var(--lt-ink-2)}
+.af-picked b{font-weight:700;color:var(--lt-ink)}
+.af-picked-done a{font-weight:600;color:var(--lt-ink);text-decoration:underline;text-underline-offset:2px}
+.pr-hints .pr-hint-outside a{font-weight:600;color:var(--lt-ink);text-decoration:underline;text-underline-offset:2px}
 .af-guide li>div{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:0}
 .af-guide li code{font-size:11.5px;color:var(--lt-muted)}
 .af-guide li p{margin:0;font-size:13px;line-height:1.55;color:var(--lt-ink-2)}
@@ -1725,7 +1732,9 @@ html:not(.dark) .db-stat.is-warn .db-meter i{background:#d97706}
 .db .db-orders .db-supply-tags{display:flex;align-items:center;gap:6px;max-width:100%;min-width:0}
 .db .db-orders .db-supply-tags .dash-pill.cat-strong{max-width:136px}
 .db .db-orders .db-direct{flex:none;font-size:11px;font-weight:600;color:var(--lt-muted)}
-.db .db-orders td.num b.db-dup,.db .db-orders td.num b.db-refused{font-weight:650;color:var(--lt-ink)}
+.db .db-orders td.num b.db-dup,.db .db-orders td.num b.db-refused,.db .db-orders td.num b.db-storno{font-weight:650;color:var(--lt-ink)}
+/* v481: Anteil unter der Zahl – in der obersten Zeile eines Kunden und in „Gesamt“ (bei Storno immer) */
+.db .db-orders .db-pct,.db .order-cards .db-pct{display:block;margin-top:2px;font-size:11px;font-weight:600;line-height:1.2;color:var(--lt-muted);font-variant-numeric:tabular-nums;white-space:nowrap}
 .db .db-orders td.num span.db-muted{color:var(--lt-muted)}
 
 .db .db-orders td.num{white-space:nowrap}
@@ -1745,7 +1754,7 @@ html:not(.dark) .db-stat.is-warn .db-meter i{background:#d97706}
 .db .db-orders .db-gh.is-nicht>span{border-bottom-color:var(--fx-warn-line)}
 .db .db-orders .db-g-start{border-left:1px solid var(--lt-line)}
 .db .db-orders thead th.db-g-start,.db .db-orders thead th.db-gh.db-g-start{border-left:1px solid var(--lt-line)}
-.db .db-orders .db-op{margin-right:1px;font-style:normal;font-weight:800;color:var(--lt-muted);white-space:pre}
+
 
 /* Überschriften der Bereiche */
 .db .panel-title h2{font-size:18px;font-weight:720;letter-spacing:-.02em;color:var(--lt-ink)}
@@ -3011,6 +3020,30 @@ html.dark .rd button.border:hover:not(:disabled),html.dark .rk button.border:hov
 .rk-bulk>div{display:flex;flex-wrap:wrap;gap:6px}
 .rk-rows-head,.rk-row{display:grid;grid-template-columns:minmax(200px,1.5fr) minmax(170px,1.25fr) minmax(150px,1.1fr) 128px minmax(150px,.95fr) 24px;align-items:center;gap:4px 16px;padding:12px 18px}
 .rk-rows-head{padding-top:9px;padding-bottom:9px;border-bottom:1px solid var(--lt-line);background:var(--lt-head);font-size:11.5px;font-weight:600;color:var(--lt-muted)}
+/* v481: zwei Ansichten im Menü „Reklamationen“ – Reklamationen (du entscheidest) und Stornos der Plattformen (nur zum Ansehen) */
+.rk-views{display:inline-flex;flex-wrap:wrap;gap:4px;margin:4px 0 12px;padding:4px;border:1px solid var(--lt-line);border-radius:999px;background:var(--tg-card)}
+.rk-views button{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 14px;border:0;border-radius:999px;background:none;color:var(--lt-ink-2);font-family:inherit;font-size:13px;font-weight:650;white-space:nowrap;cursor:pointer}
+.rk-views button em{min-width:22px;padding:1px 7px;border-radius:999px;background:var(--lt-chip);color:var(--lt-ink-2);font-style:normal;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums;text-align:center}
+.rk-views button:hover{background:var(--lt-chip);color:var(--lt-ink)}
+.rk-views button.active{background:var(--lt-accent-strong);color:var(--lt-accent-ink)}
+.rk-views button.active em{background:rgba(255,255,255,.22);color:inherit}
+.rk-views button:focus-visible{outline:2px solid var(--lt-accent);outline-offset:2px}
+.rk-storno-intro{margin:0;padding:14px 18px;border-bottom:1px solid var(--lt-line);font-size:13px;line-height:1.55;color:var(--lt-ink-2)}
+.rk-storno-intro b{color:var(--lt-ink)}
+.rk-storno .af-picked{margin:12px 18px 0}
+.rk-storno .fx-toolrow{padding:12px 18px}
+.rk-storno-count{margin-left:auto;font-size:12.5px;font-weight:600;color:var(--lt-muted);white-space:nowrap}
+.rk-storno-wrap{overflow-x:auto;border-top:1px solid var(--lt-line)}
+.rk-storno-table{width:100%;border-collapse:collapse;font-size:13px}
+.rk-storno-table th{padding:9px 18px;border-bottom:1px solid var(--lt-line);background:var(--lt-head);font-size:11.5px;font-weight:600;color:var(--lt-muted);text-align:left;white-space:nowrap}
+.rk-storno-table td{padding:10px 18px;border-bottom:1px solid var(--lt-line);color:var(--lt-ink-2);vertical-align:top}
+.rk-storno-table tr:last-child td{border-bottom:0}
+.rk-storno-table td b{display:block;font-weight:650;color:var(--lt-ink)}
+.rk-storno-table td small{display:block;margin-top:2px;font-size:11.5px;color:var(--lt-muted)}
+.rk-storno-table td a{color:inherit;text-decoration:none}
+.rk-storno-table td a:hover b{text-decoration:underline;text-underline-offset:2px}
+.rk-storno-table td a:focus-visible{outline:2px solid var(--lt-accent);outline-offset:2px;border-radius:4px}
+@media (max-width:760px){.rk-views{display:flex;border-radius:16px}.rk-views button{flex:1 1 auto;justify-content:center}.rk-storno-table th,.rk-storno-table td{padding-left:12px;padding-right:12px}}
 .rk-rows{margin:0;padding:0;list-style:none}
 .rk-item{position:relative;border-top:1px solid var(--lt-line);scroll-margin-top:90px}
 .rk-item:first-child{border-top:0}
@@ -5433,6 +5466,12 @@ html:not(.dark) .ab-need{color:#b42318}
 .db-split-whom>span{display:flex;align-items:baseline;justify-content:space-between;gap:10px;font-size:13px;line-height:1.35;min-width:0}
 /* v466: Der Name steht ganz da (bricht bei Bedarf um) – die Zahl daneben ist so groß wie der Name, nicht so groß wie die Summe darüber */
 .db-split-whom-name{min-width:0;white-space:normal;overflow-wrap:anywhere;color:var(--lt-ink-2)}
+/* v481: hinter der Zahl eines Kunden seine Sparten („206 PV · 39 WP“) – passt es nicht in die Zeile, steht es rechtsbündig darunter */
+.db-split-whom>span{flex-wrap:wrap;column-gap:8px;row-gap:0}
+.db-split-whom>span .db-split-whom-name{flex:1 1 8em}
+.db-split-whom-cats>span{white-space:nowrap}
+.db-split-whom-count{display:contents}
+.db-split-part .db-split-whom-cats{flex:0 1 auto;margin-left:auto;font-size:12px;font-weight:600;line-height:1.35;color:var(--lt-muted);white-space:normal;text-align:right;font-variant-numeric:tabular-nums}
 .db-split-part .db-split-whom b{flex:none;font-size:13px;font-weight:700;line-height:1.35;letter-spacing:0;color:var(--lt-ink);font-variant-numeric:tabular-nums;white-space:nowrap}
 
 /* ─────────────────────────── v466: Gespräche – eine Zeile für alle Filter ───────────────────────────

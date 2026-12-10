@@ -60,20 +60,20 @@ describe("Version 399 – Produkte anlegen, Kategorien im Dashboard, Menü im Se
     const tile = root.querySelector(".db-rail .db-stat")!; expect(clean(tile.querySelector(".db-stat-label")?.textContent)).toBe("Ausgelieferte Leads");
     const parts = Array.from(tile.querySelectorAll<HTMLElement>(".db-split .db-split-part")); expect(parts).toHaveLength(2);
     const sides = [split.companyByCategory, split.platformByCategory]; expect(sides[0].length).toBeGreaterThan(1); expect(sides[1].length).toBeGreaterThan(0);
+    // v481 (Wunsch vom 10.12.: „Schreib hinter 245 Leads und 127 Leads, wie viele PV und WP – nicht unten alles zusammen“): je Kunde hinter seiner Zahl, keine Schilder mehr darunter
     for (let index = 0; index < 2; index += 1) {
-      const rows = sides[index]; const box = parts[index].querySelector(".db-split-cats")!;
-      expect(box.getAttribute("aria-label")).toBe(index === 0 ? "An Firmenkunden je Sparte" : "An Plattformen je Sparte");
-      const pills = Array.from(box.querySelectorAll(".dash-pill.cat-strong"));
-      expect(pills.map((pill) => pill.getAttribute("aria-label"))).toEqual(rows.slice(0, 3).map((row) => `${nameOf(row.categoryId)}: ${row.leads.toLocaleString("de-DE")} ${row.leads === 1 ? "Lead" : "Leads"}`));
-      expect(pills.map((pill) => clean(pill.querySelector("b")?.textContent))).toEqual(rows.slice(0, 3).map((row) => row.leads.toLocaleString("de-DE")));
-      expect(pills.every((pill) => (pill as HTMLElement).style.getPropertyValue("--cat"))).toBe(true); // jede Kategorie in ihrer eigenen Farbe
-      const more = box.querySelector(".db-cats-more");
-      if (rows.length > 3) expect(clean(more?.textContent)).toBe(`+ ${rows.length - 3} weitere`); else expect(more).toBeNull();
+      const rows = sides[index]; expect(parts[index].querySelector(".db-split-cats")).toBeNull();
       // jeder Lead hat eine Sparte: zusammen genau die Zahl dieser Seite
       expect(rows.reduce((sum, row) => sum + row.leads, 0)).toBe(Number(clean(parts[index].querySelector("b")?.textContent).replace(/\./g, "")));
+      const lines = Array.from(parts[index].querySelectorAll(".db-split-whom > span")); expect(lines.length).toBeGreaterThan(0);
+      for (const line of lines) {
+        const leads = Number(clean(line.querySelector(".db-split-whom-count b")?.textContent).replace(/\D/g, ""));
+        const counts = clean(line.querySelector(".db-split-whom-cats")?.textContent).split(" · ").map((part) => Number(part.replace(/^([\d.]+).*$/, "$1").replace(/\./g, "")));
+        expect(counts.reduce((sum, value) => sum + value, 0), clean(line.textContent)).toBe(leads); // je Kunde: seine Sparten ergeben seine Zahl
+      }
     }
     // die anderen Kacheln bekommen keine Sparten
-    expect(root.querySelectorAll(".db-rail .db-cats")).toHaveLength(2);
+    expect(root.querySelectorAll(".db-rail .db-cats")).toHaveLength(0);
   }, 60_000);
 
   it("Bestellverteilung: Gepusht, vorab abgelehnt, angenommen, Reklamationen, übrig nach Reklamationen, Stornorate, Annahmerate und Umsatz – je Zeile und als Summe", async () => {
@@ -82,18 +82,20 @@ describe("Version 399 – Produkte anlegen, Kategorien im Dashboard, Menü im Se
     const section = root.querySelector("#dashboard-bestellverteilung")!;
     // seit v400 kurz und in einer Zeile – der volle Name und die Erklärung kommen beim Klick auf ⓘ
     // v422: Lieferant und Sparte in einer Spalte; Absagen getrennt in „Dublette“ und „Abgelehnt“
-    expect(Array.from(section.querySelectorAll("thead th")).map((node) => clean(node.textContent))).toEqual(["Kunde", "Lieferant & Sparte", "Beim Käufer angekommen", "Nicht genommen", "Rückmeldung und Geld", "Ausgeliefert", "− Reklamiert", "= Übrig", "Dublette", "Abgelehnt", "Storno", "Umsatz"]); /* v472: ohne Gepusht und Annahme; v476: Dublette und Abgelehnt wieder da; v480: drei Blöcke */ // seit v429; v469: je Kunde
-    expect(Array.from(section.querySelectorAll("thead tr:last-child th")).map((node) => node.querySelector(".info-tip-trigger")?.getAttribute("aria-label"))).toEqual(["Ausgeliefert", "Reklamiert", "Übrig nach Reklamationen", "Dublette", "Abgelehnt (vorab, andere Gründe)", "Stornorate", "Umsatz"].map((name) => `Erklärung: ${name}`)); // v480: in drei Blöcken
+    expect(Array.from(section.querySelectorAll("thead th")).map((node) => clean(node.textContent))).toEqual(["Kunde", "Lieferant & Sparte", "Beim Käufer angekommen", "Nicht genommen", "Rückmeldung und Geld", "Ausgeliefert", "Dublette", "Abgelehnt", "Storno", "Umsatz"]); /* v472: ohne Gepusht und Annahme; v476: Dublette und Abgelehnt wieder da; v480: drei Blöcke; v481: ohne Reklamiert und Übrig */ // seit v429; v469: je Kunde
+    expect(Array.from(section.querySelectorAll("thead tr:last-child th")).map((node) => node.querySelector(".info-tip-trigger")?.getAttribute("aria-label"))).toEqual(["Ausgeliefert", "Dublette", "Abgelehnt (andere Gründe)", "Storno", "Umsatz"].map((name) => `Erklärung: ${name}`)); // v480: in drei Blöcken; v481: ohne Reklamiert und Übrig
     const count = (value: number) => value.toLocaleString("de-DE"); const rate = (part: number, whole: number) => whole > 0 ? `${((part / whole) * 100).toLocaleString("de-DE", { maximumFractionDigits: 1 })} %` : "–";
     const money = (value: number) => value.toLocaleString("de-DE", { style: "currency", currency: "EUR" });
-    /* v472: nur noch, was ankam – Ausgeliefert, Reklamiert, Übrig, Storno, Umsatz; v476: dazu wieder Dublette und Abgelehnt */ const dash = (value: number) => (value > 0 ? count(value) : "–"); const figures = (row: Record<string, number>) => [count(row.accepted), /* v480: Ausgeliefert − Reklamiert = Übrig, dann Dublette und Abgelehnt */ `${count(Math.max(0, row.accepted - row.remaining))}${row.claimsOlder ? `+${count(row.claimsOlder)} zu ${row.claimsOlder === 1 ? "älterem Lead" : "älteren Leads"}` : ""}`, count(row.remaining), dash(Math.min(row.rejected, row.duplicates ?? 0)), dash(Math.max(0, row.rejected - Math.min(row.rejected, row.duplicates ?? 0))), rate(row.cancelled, row.accepted), money(row.revenue)].map(clean); // geschützte Leerzeichen wie im Bild bereinigt
-    const cells = (tr: Element) => Array.from(tr.querySelectorAll("td")).slice(-7).map((td) => clean(td.textContent));
+    /* v472: nur noch, was ankam – Ausgeliefert, Reklamiert, Übrig, Storno, Umsatz; v476: dazu wieder Dublette und Abgelehnt */ const dash = (value: number) => (value > 0 ? count(value) : "–"); // v481: in der obersten Zeile eines Kunden und in „Gesamt“ unter jeder Zahl ihr Anteil (von allem, was an den Kunden ging); Storno: Zahl und Anteil an den ausgelieferten
+    const figures = (row: Record<string, number>, top = false) => { const sent = row.accepted + row.rejected; const pct = (part: number) => (top && sent > 0 ? rate(part, sent) : ""); const dups = Math.min(row.rejected, row.duplicates ?? 0); const refused = Math.max(0, row.rejected - dups);
+      return [`${count(row.accepted)}${pct(row.accepted)}`, dups ? `${count(dups)}${pct(dups)}` : dash(0), refused ? `${count(refused)}${pct(refused)}` : dash(0), row.cancelled ? `${count(row.cancelled)}${rate(row.cancelled, row.accepted)}` : "0", money(row.revenue)].map(clean); }; // geschützte Leerzeichen wie im Bild bereinigt
+    const cells = (tr: Element) => Array.from(tr.querySelectorAll("td")).slice(-5).map((td) => clean(td.textContent));
     // seit v469 je Kunde: die Zeilen stehen unter ihrem Kunden – bei mehreren Zeilen steht darüber die Summe des Kunden
     const groups = groupOrderRows(data.rows as unknown as OrderGroupRow[]).slice(0, 10);
-    const expected = groups.flatMap((group) => group.rows.length > 1 ? [figures(group.totals), ...group.rows.map((row) => figures(row as unknown as Record<string, number>))] : [figures(group.rows[0] as unknown as Record<string, number>)]);
+    const expected = groups.flatMap((group) => group.rows.length > 1 ? [figures(group.totals, true), ...group.rows.map((row) => figures(row as unknown as Record<string, number>))] : [figures(group.rows[0] as unknown as Record<string, number>, true)]);
     const rows = Array.from(section.querySelectorAll("tbody tr")); expect(rows.map(cells)).toEqual(expected); expect(expected.length).toBeGreaterThan(0);
     expect(data.rows.map((row) => row.pushed)).toEqual([...data.rows.map((row) => row.pushed)].sort((a, b) => b - a)); // meiste gepusht zuerst
-    const total = section.querySelector("tfoot tr")!; expect(clean(total.querySelector("th")?.textContent)).toMatch(/^Gesamt/); expect(cells(total)).toEqual(figures(data.totals));
+    const total = section.querySelector("tfoot tr")!; expect(clean(total.querySelector("th")?.textContent)).toMatch(/^Gesamt/); expect(cells(total)).toEqual(figures(data.totals, true));
     expect(data.totals.accepted).toBe(data.rows.reduce((sum, row) => sum + row.accepted, 0)); expect(data.totals.remaining).toBeLessThanOrEqual(data.totals.accepted);
   }, 60_000);
 

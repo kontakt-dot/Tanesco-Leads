@@ -25,7 +25,7 @@ describe("Version 405 – „Ausgelieferte Leads“: an Firmenkunden und an Plat
   it("zählt jeden Lead je Seite einmal – die Plattform-Käufer mit ihrer Zahl, die meisten zuerst; „an beide“ extra", () => {
     const split = computeRevenueSplit(rows, none, range);
     expect(split).toMatchObject({ companyLeads: 5, platformDelivered: 4, bothLeads: 1 });
-    expect(split.platformByBuyer).toEqual([{ name: "Plattform Süd", leads: 3 }, { name: "plattform nord gmbh", leads: 1 }]);
+    expect(split.platformByBuyer.map((item) => ({ name: item.name, leads: item.leads }))).toEqual([{ name: "Plattform Süd", leads: 3 }, { name: "plattform nord gmbh", leads: 1 }]); // v481: dazu je Kunde seine Sparten (byCategory)
     expect(split.byCompany.map((item) => [item.name, item.leads])).toEqual([["Firma Alpha", 4], ["Firma Beta", 1]]);
     // Firmenkunden + Plattformen − an beide = die Zahl der Kachel
     expect(split.companyLeads + split.platformDelivered - split.bothLeads).toBe(computeDeliveryFigures(rows, [], range).delivered);

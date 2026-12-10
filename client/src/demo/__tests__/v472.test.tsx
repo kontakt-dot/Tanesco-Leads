@@ -63,16 +63,16 @@ describe("Version 472 – Dashboard „Ausgeliefert“ (seit v476 mit Dublette u
   it("Dashboard: „Ausgeliefert“ ist die Zahl der Kachel-Logik – seit v476 mit Dublette und Abgelehnt daneben; der Link öffnet „Absagen auswerten“ als Fenster", async () => {
     const root = await open("page=Dashboard&period=all"); await until(() => root.querySelectorAll("#dashboard-bestellverteilung tbody.db-group").length > 0);
     const section = root.querySelector("#dashboard-bestellverteilung")!;
-    expect(Array.from(section.querySelectorAll("thead th")).map((node) => clean(node.textContent))).toEqual(["Kunde", "Lieferant & Sparte", "Beim Käufer angekommen", "Nicht genommen", "Rückmeldung und Geld", "Ausgeliefert", "− Reklamiert", "= Übrig", "Dublette", "Abgelehnt", "Storno", "Umsatz"]); // v480: drei Blöcke
+    expect(Array.from(section.querySelectorAll("thead th")).map((node) => clean(node.textContent))).toEqual(["Kunde", "Lieferant & Sparte", "Beim Käufer angekommen", "Nicht genommen", "Rückmeldung und Geld", "Ausgeliefert", "Dublette", "Abgelehnt", "Storno", "Umsatz"]); // v480: drei Blöcke; v481: ohne Reklamiert und Übrig
     expect(clean(section.querySelector("thead")?.textContent)).not.toMatch(/Gepusht|Annahme/);
     const data = await call("leadops.orderDeliveryStatistics", { from: new Date(0), until: new Date() }) as { rows: OrderGroupRow[]; totals: Record<string, number> };
     const groups = groupOrderRows(data.rows).slice(0, 10);
     // je Kunde die ersten drei Zahlen = Ausgeliefert, Dublette, Abgelehnt; die Kunden stehen nach „Ausgeliefert“ sortiert
     const dash = (value: number) => (value > 0 ? count(value) : "–");
-    const heads = Array.from(section.querySelectorAll("tbody.db-group > tr:first-child")).map((tr) => { const nums = Array.from(tr.querySelectorAll("td.num")).map((td) => clean(td.textContent)); return [nums[0], nums[3], nums[4]]; }); // v480: Dublette und Abgelehnt stehen im zweiten Block
+    const heads = Array.from(section.querySelectorAll("tbody.db-group > tr:first-child")).map((tr) => { const nums = Array.from(tr.querySelectorAll("td.num")).map((td) => clean(td.querySelector("b")?.textContent ?? td.textContent)); return [nums[0], nums[1], nums[2]]; }); // v480: Dublette und Abgelehnt im zweiten Block; v481: die Zahl (darunter ihr Anteil) gleich neben Ausgeliefert
     expect(heads).toEqual(groups.map((group) => { const duplicates = Math.min(group.totals.rejected, group.totals.duplicates ?? 0); return [count(group.totals.accepted), dash(duplicates), dash(Math.max(0, group.totals.rejected - duplicates))]; }));
     expect(groups.map((group) => group.totals.accepted)).toEqual([...groups.map((group) => group.totals.accepted)].sort((a, b) => b - a));
-    expect(clean(section.querySelector("tfoot td.num")?.textContent)).toBe(count(data.totals.accepted));
+    expect(clean(section.querySelector("tfoot td.num b")?.textContent)).toBe(count(data.totals.accepted));
     expect(clean(section.querySelector(".db-push-link")?.textContent)).toBe("Warum abgelehnt? Absagen auswerten");
     await click(section.querySelector(".db-push-link"), 1500);
     await until(() => Boolean(root.querySelector(".af-window")));
@@ -83,9 +83,10 @@ describe("Version 472 – Dashboard „Ausgeliefert“ (seit v476 mit Dublette u
   it("Dashboard: ein Klick auf Dublette oder Abgelehnt zeigt genau so viele Leads und öffnet den Lead (bis v475 unter „Push-Versuche“)", async () => {
     const root = await open("page=Dashboard&period=all", 3000); await until(() => root.querySelectorAll("#dashboard-bestellverteilung tbody.db-group").length > 0);
     const section = root.querySelector("#dashboard-bestellverteilung")!;
-    const first = (section.querySelector<HTMLButtonElement>('button.db-pick[aria-label^="Abgelehnt:"], button.db-pick[aria-label^="Dublette:"]') ?? section.querySelector<HTMLButtonElement>('button.db-pick[aria-label^="Ausgeliefert:"]'))!;
+    // v481: „Abgelehnt“ führt zu „API-Fehler“ (eigener Test) – hier die Dublette (oder Ausgeliefert) im Fenster
+    const first = (section.querySelector<HTMLButtonElement>('button.db-pick[aria-label^="Dublette:"]') ?? section.querySelector<HTMLButtonElement>('button.db-pick[aria-label^="Ausgeliefert:"]'))!;
     const shown = Number(clean(first.textContent).replace(/\D/g, "")); expect(shown).toBeGreaterThan(0);
-    expect(first.getAttribute("aria-label")).toMatch(new RegExp(`^(Abgelehnt|Dublette|Ausgeliefert): ${shown} ${shown === 1 ? "Lead" : "Leads"} ansehen$`));
+    expect(first.getAttribute("aria-label")).toMatch(new RegExp(`^(Dublette|Ausgeliefert): ${shown} ${shown === 1 ? "Lead" : "Leads"} ansehen$`));
     await click(first, 900); await until(() => Boolean(document.querySelector(".db-pick-dialog .db-pick-list li")));
     const dialog = document.querySelector(".db-pick-dialog")!; expect(dialog.querySelectorAll(".db-pick-list li")).toHaveLength(Math.min(500, shown));
     expect(clean(dialog.querySelector(".db-pick-count")?.textContent)).toBe(`· ${shown} ${shown === 1 ? "Lead" : "Leads"}`);

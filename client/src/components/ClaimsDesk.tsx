@@ -1,4 +1,5 @@
 import LeadClaimForm from "@/components/LeadClaimForm";
+import PlatformCancellations, { readStornoPick } from "@/components/PlatformCancellations"; // v481: Stornos der Plattformen – nur zum Ansehen
 import { Button } from "@/components/ui/button";
 import { statusStyle } from "@/lib/colors";
 import { confirmAction } from "@/lib/confirm";
@@ -90,6 +91,12 @@ export default function ClaimsDesk() {
   const [linked] = useState<number | null>(() => Number(new URLSearchParams(window.location.search).get("claimId")) || null);
   const [openId, setOpenId] = useState<number | null>(linked);
   const [creating, setCreating] = useState(false);
+  // v481: zwei Ansichten – die Reklamationen (du entscheidest) und die Stornos der Plattformen (nur zum Ansehen). ?storno=… (aus dem Dashboard) oder
+  // ?ansicht=stornos öffnet die Stornos.
+  const [view, setView] = useState<"claims" | "storno">(() => { try { return readStornoPick() || new URLSearchParams(window.location.search).get("ansicht") === "stornos" ? "storno" : "claims"; } catch { return "claims"; } });
+  const [stornoPick, setStornoPick] = useState<string[] | null>(readStornoPick);
+  const cancellations = trpc.leadops.platformCancellations.useQuery(undefined, { retry: false });
+  const forgetStornoPick = () => { setStornoPick(null); try { const url = new URL(window.location.href); if (url.searchParams.has("storno")) { url.searchParams.delete("storno"); window.history.replaceState(window.history.state, "", url.toString()); } } catch { /* ohne Adresse bleibt nur die Auswahl weg */ } };
   // Die Leiste zählt immer alles; Reiter und Liste folgen Suche und Filtern (ohne den Stand – der ist der Reiter)
   const all = trpc.leadops.listClaims.useQuery({}, { retry: false });
   const input = useMemo(() => ({ query: search.trim() || undefined, reason: filters.reason || undefined, categoryId: Number(filters.categoryId) || undefined, supplierId: Number(filters.supplierId) || undefined, dueState: filters.dueState || undefined, createdFrom: filters.from ? new Date(`${filters.from}T00:00:00`) : undefined, createdTo: filters.to ? new Date(`${filters.to}T23:59:59.999`) : undefined }), [search, filters]);
@@ -125,7 +132,11 @@ export default function ClaimsDesk() {
       <div className="tg-stat"><span><Ban aria-hidden="true" /> Abgelehnt</span><strong>{value(total.abgelehnt)}</strong><small>{!all.data ? "" : total.abgelehnt ? "Lieferung gilt wieder als angenommen" : "noch keine abgelehnt"}</small></div>
     </section>
     {creating && <ClaimCreate onClose={() => setCreating(false)} onCreated={(claimId) => { setCreating(false); refresh(); showAll(); setOpenId(claimId); }} />}
-    <section className="tg-list rk-list" aria-label="Alle Reklamationen">
+    <div className="rk-views" role="tablist" aria-label="Reklamationen oder Stornos der Plattformen">
+      <button type="button" role="tab" aria-selected={view === "claims"} className={view === "claims" ? "active" : ""} onClick={() => setView("claims")}>Reklamationen<em>{all.data ? num(all.data.length) : "…"}</em></button>
+      <button type="button" role="tab" aria-selected={view === "storno"} className={view === "storno" ? "active" : ""} onClick={() => setView("storno")}>Stornos der Plattformen<em>{cancellations.data ? num(cancellations.data.length) : "…"}</em></button>
+    </div>
+    {view === "storno" ? <PlatformCancellations rows={cancellations.data ?? []} loading={cancellations.isLoading} error={cancellations.error?.message ?? null} picked={stornoPick} onShowAll={forgetStornoPick} categoryName={categoryName} /> : <section className="tg-list rk-list" aria-label="Alle Reklamationen">
       <div className="fx-toolrow">
         <div className="fx-tabs" role="tablist" aria-label="Reklamationen nach Stand">{([["alle", "Alle"], ...CLAIM_STATUS] as Array<[Tab, string]>).map(([key, label]) => <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? "active" : ""} onClick={() => setTab(key)}>{label}<span>{scoped.data ? num(key === "alle" ? counts.alle : counts[key]) : ""}</span></button>)}</div>
         <label className="fx-search"><Search aria-hidden="true" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Nummer, Lead, Name, Grund oder Lieferant" aria-label="Reklamationen durchsuchen" />{search && <button type="button" aria-label="Suche leeren" onClick={() => setSearch("")}><X aria-hidden="true" /></button>}</label>
@@ -156,11 +167,11 @@ export default function ClaimsDesk() {
             {on && <ClaimDetail claim={claim} categoryName={categoryName(claim.categoryId)} busy={resolve.isPending} onResolve={(status) => resolve.mutate({ claimId: claim.id, status })} onDeadline={(dueAt) => deadline.mutate({ claimId: claim.id, dueAt })} savingDeadline={deadline.isPending} />}
           </li>; })}</ul>
         </>}
-    </section>
-    <ol className="tg-how" aria-label="So läuft eine Reklamation">
+    </section>}
+    {view === "claims" && <ol className="tg-how" aria-label="So läuft eine Reklamation">
       <li><em>1</em><div><b>Die Reklamation kommt an</b><p>Käufer melden sie in ihrem Bereich oder über die Schnittstelle. Die Gründe zur Auswahl legst du unter Einstellungen → Reklamationen fest.</p></div></li>
       <li><em>2</em><div><b>Du entscheidest</b><p>Zeile anklicken, lesen, dann genehmigen oder ablehnen – am besten vor Ablauf der Prüffrist.</p></div></li>
       <li><em>3</em><div><b>Was danach passiert</b><p>Genehmigt: Der Lead ist reklamiert und geht je nach Regel der Lieferkette an die nächste Station. Abgelehnt: Die Lieferung gilt wieder als angenommen.</p></div></li>
-    </ol>
+    </ol>}
   </div>;
 }

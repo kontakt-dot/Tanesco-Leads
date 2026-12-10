@@ -58,12 +58,12 @@ describe("Version 400 – Umsatz aus Firmenkunden und aus Plattformen", () => {
       row(206, "abgelehnt", 40, 12, 1, "Firma Nord", 3), row(207, "angenommen", 40, 2, 1, "Firma Nord", 3),
     ];
     const money = computePlatformMoney({ accounts, deliveries, transactions, ...range });
-    expect(computeRevenueSplit(rows, money, range)).toEqual({ companies: 70, companyLeads: 3, byCompany: [{ name: "Firma Nord", revenue: 70, leads: 3 }], platforms: 235.5, platformConfirmedLeads: 3, platformOpen: 0, platformOpenLeads: 1, platformDelivered: 2, byPlatform: money.byPlatform, platformByBuyer: [{ name: "Aroundhome GmbH", leads: 1 }, { name: "wattfox käufer", leads: 1 }], bothLeads: 0, companyByCategory: [{ categoryId: 1, leads: 2 }, { categoryId: 2, leads: 1 }], platformByCategory: [{ categoryId: 1, leads: 2 }], total: 305.5 }); // seit v405 mit den Plattform-Käufern und „an beide“, seit v408 mit den Sparten je Seite
+    expect(computeRevenueSplit(rows, money, range)).toEqual({ companies: 70, companyLeads: 3, byCompany: [{ name: "Firma Nord", revenue: 70, leads: 3, byCategory: [{ categoryId: 1, leads: 2 }, { categoryId: 2, leads: 1 }] }], platforms: 235.5, platformConfirmedLeads: 3, platformOpen: 0, platformOpenLeads: 1, platformDelivered: 2, byPlatform: money.byPlatform, platformByBuyer: [{ name: "Aroundhome GmbH", leads: 1, byCategory: [{ categoryId: 1, leads: 1 }] }, { name: "wattfox käufer", leads: 1, byCategory: [{ categoryId: 1, leads: 1 }] }] /* v481: je Kunde seine Sparten */, bothLeads: 0, companyByCategory: [{ categoryId: 1, leads: 2 }, { categoryId: 2, leads: 1 }], platformByCategory: [{ categoryId: 1, leads: 2 }], total: 305.5 }); // seit v405 mit den Plattform-Käufern und „an beide“, seit v408 mit den Sparten je Seite
     expect(computeRevenueSplit(rows, money, { ...range, categoryIds: [1] })).toMatchObject({ companies: 40, companyLeads: 2, platformDelivered: 2 });
     // ohne Plattformen ist jeder Käufer ein Firmenkunde – zusammen genau die alten „Umsatz Leads“
     const none = computePlatformMoney({ accounts: [], deliveries: [], transactions: [], ...range });
     expect(computeRevenueSplit(rows, none, range)).toMatchObject({ companies: 140, companyLeads: 5, platforms: 0, platformDelivered: 0, total: 140 });
-    expect(computeRevenueSplit(rows, none, range).byCompany).toEqual([{ name: "Firma Nord", revenue: 70, leads: 3 }, { name: "Aroundhome GmbH", revenue: 35, leads: 1 }, { name: "wattfox käufer", revenue: 35, leads: 1 }]); // von welchen Kunden der Umsatz kommt – der stärkste zuerst
+    expect(computeRevenueSplit(rows, none, range).byCompany.map((item) => ({ name: item.name, revenue: item.revenue, leads: item.leads }))).toEqual([{ name: "Firma Nord", revenue: 70, leads: 3 }, { name: "Aroundhome GmbH", revenue: 35, leads: 1 }, { name: "wattfox käufer", revenue: 35, leads: 1 }]); /* v481: dazu je Kunde seine Sparten */ // von welchen Kunden der Umsatz kommt – der stärkste zuerst
     // Server: Käufer der Auslieferung = Station mit eigenem Konto, sonst Käufer der Bestellung; nur für interne Zugänge
     const routers = read("./routers.ts");
     expect(routers).toContain("revenueSplit: leadopsProcedure.input(z.object({ from: z.coerce.date().optional(), until: z.coerce.date().optional(), categoryIds: z.array(z.number().int().positive()).max(200).optional(), /** v432 */ customers: customerScopeInput, /** v445 */ suppliers: supplierScopeInput }))"); // seit v445 mit dem Lieferanten-Filter
@@ -116,7 +116,7 @@ describe("Version 400 – eine Leiste für Übersicht und Plattformen, Überschr
   });
 
   it("Bestellverteilung: kurze Überschriften in einer Zeile; ⓘ ist ein Knopf und zeigt die Erklärung beim Klick (Tippen)", () => {
-    for (const label of ["Ausgeliefert", "Reklamiert", "Übrig", "Storno", "Umsatz"]) expect(dashboard).toContain(`label: "${label}", name: "`); /* v472: ohne Gepusht, Abgelehnt und Annahme – „Angenommen“ heißt „Ausgeliefert“ */
+    for (const label of ["Ausgeliefert", "Dublette", "Abgelehnt", "Storno", "Umsatz"]) expect(dashboard).toContain(`label: "${label}", name: "`); /* v472: ohne Gepusht und Annahme – „Angenommen“ heißt „Ausgeliefert“; v481: ohne Reklamiert und Übrig */
     expect(css).toContain(".db .db-orders th{vertical-align:bottom;white-space:nowrap;text-transform:none!important;letter-spacing:0!important;font-size:11.5px;font-weight:600}");
     expect(dashboard).toContain('<InfoTip label={figure.name} text={figure.hint} className="db-th-info" />');
     const tip = read("../client/src/components/InfoTip.tsx");

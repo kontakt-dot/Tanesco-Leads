@@ -129,7 +129,9 @@ describe("Statistik Integrationen – Kontingent", () => {
     const deliveries = [...many(820, "2026-11-24", "accepted", 1), ...many(80, "2026-11-24", "rejected", 1000)];
     const quota = buildQuota({ accountId: 1, amount: 900, period: "week", deliveries, today })!;
     expect(quota).toEqual({ amount: 900, period: "week", categoryIds: null, from: "2026-11-23", to: "2026-11-29", sent: 900, rejected: 80, accepted: 820, pending: 0, open: 80, over: 0, daysLeft: 5, perDay: 16 }); // seit v407 mit Sparten (leer = alle)
-    expect(quotaSentence(quota)).toBe("Du musst diese Woche noch 80 Leads nachschieben. 80 Leads hatte der Partner schon – sie zählen nicht. Das sind 16 am Tag bis Sonntag (noch 5 Tage).");
+    // v481: Ohne Angabe, ob es Dubletten waren, steht „nicht genommen“ – „hatte … schon“ nur noch bei Dubletten (bis v480 bei jeder Absage)
+    expect(quotaSentence(quota)).toBe("Du musst diese Woche noch 80 Leads nachschieben. 80 Leads hat der Partner nicht genommen – sie zählen nicht. Das sind 16 am Tag bis Sonntag (noch 5 Tage).");
+    expect(quotaSentence(buildQuota({ accountId: 1, amount: 900, period: "week", deliveries: deliveries.map((row) => ({ ...row, duplicate: row.result === "rejected" })), today })!)).toBe("Du musst diese Woche noch 80 Leads nachschieben. 80 Leads hatte der Partner schon (Dublette) – sie zählen nicht. Das sind 16 am Tag bis Sonntag (noch 5 Tage).");
   });
 
   it("zählt nur den laufenden Zeitraum und nur dieses Konto – die Woche davor, die nächste Woche und andere Konten bleiben draußen", () => {
@@ -152,14 +154,14 @@ describe("Statistik Integrationen – Kontingent", () => {
 
   it("erfüllt und übererfüllt; ohne Menge gibt es kein Kontingent; unbekannter Zeitraum gilt als Woche", () => {
     const exact = buildQuota({ accountId: 1, amount: 5, period: "week", deliveries: many(5, "2026-11-24", "accepted", 1), today })!;
-    expect(exact).toMatchObject({ open: 0, over: 0, perDay: 0 }); expect(quotaSentence(exact)).toBe("Kontingent erfüllt: 5 von 5 angenommen.");
+    expect(exact).toMatchObject({ open: 0, over: 0, perDay: 0 }); expect(quotaSentence(exact)).toBe("Kontingent erfüllt: 5 von 5 ausgeliefert."); // v481: „ausgeliefert“ wie im Dashboard
     const more = buildQuota({ accountId: 1, amount: 5, period: "week", deliveries: many(8, "2026-11-24", "accepted", 1), today })!;
-    expect(more).toMatchObject({ open: 0, over: 3 }); expect(quotaSentence(more)).toBe("Kontingent erfüllt – 3 Leads mehr angenommen als bestellt.");
+    expect(more).toMatchObject({ open: 0, over: 3 }); expect(quotaSentence(more)).toBe("Kontingent erfüllt – 3 Leads mehr ausgeliefert als bestellt.");
     for (const amount of [null, undefined, 0, -4]) expect(buildQuota({ accountId: 1, amount, period: "week", deliveries: [], today })).toBeNull();
     expect(buildQuota({ accountId: 1, amount: 3.9, period: null, deliveries: [], today })).toMatchObject({ amount: 3, period: "week", open: 3 });
     // Tageskontingent und letzter Tag der Woche: kein „am Tag“-Satz
     const single = buildQuota({ accountId: 1, amount: 4, period: "day", deliveries: [delivery(1, today, "rejected")], today })!;
-    expect(quotaSentence(single)).toBe("Du musst heute noch 4 Leads nachschieben. 1 Lead hatte der Partner schon – er zählt nicht.");
+    expect(quotaSentence(single)).toBe("Du musst heute noch 4 Leads nachschieben. 1 Lead hat der Partner nicht genommen – er zählt nicht."); // v481: „hatte … schon“ nur bei Dubletten
     expect(quotaSentence(buildQuota({ accountId: 1, amount: 1, period: "week", deliveries: [], today: "2026-11-29" })!)).toBe("Du musst diese Woche noch 1 Lead nachschieben.");
   });
 

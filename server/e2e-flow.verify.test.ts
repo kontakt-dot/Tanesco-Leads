@@ -6297,6 +6297,9 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const handed = await handOverToBuyerEndpoints(db, { tenantId: S.tenantId, buyerUserId: inviteeUserId, lead: row });
     const wf = handed.results.find((item) => item.url === WATTFOX.leadsUrl)!;
     expect(wf).toMatchObject({ ok: true, status: 200 });
+    // v481: dazu die Lieferung – so, wie „direkt senden“ sie nach der Übergabe schreibt (die Karten unter „Plattformen“ zählen seit v481 aus den Lieferungen)
+    const inviteeRow = (await db.select({ name: users.name, company: users.company }).from(users).where(eq(users.id, inviteeUserId)))[0];
+    await db.insert(leadDeliveries).values({ tenantId: S.tenantId, leadId: row.id, orderId: null, buyerName: inviteeRow.company ?? inviteeRow.name ?? "Käufer", unitPrice: "0.00", result: "angenommen", acceptedAt: new Date(), occurredAt: new Date() });
     const sent = outbound.slice(before).find((call) => call.url === WATTFOX.leadsUrl)!;
     expect(sent.body).toMatchObject({ productId: 2, otherinterests: [20], childinterests: [6], salutation: "Frau", firstname: "Laura", lastname: "Stein", street: "Probeweg 9", zip: "79115", implementation: "bis in 1 Monat", ph_artdesgebaeude: "Ein-/Zweifamilienhaus", ph_ausrichtungderflaeche: "Süd", ph_alterderflaeche: "25 bis 75 Jahre alt", ph_stromspeicher: "Ja", hz_bisherigeheizung: ["Gasheizung"], hz_groessederflaeche: 161, utm_source: "Tanesco Digital GbR" });
     // v390 (Qualitätskontrolle von Wattfox): Telefon international ohne Leerzeichen; mehr Angaben direkt in den Feldern; Herkunft genau wie vereinbart
@@ -6369,7 +6372,9 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const before373 = await cardNow(); expect(before373.title).toBe("WattFox"); expect(before373.account).toMatchObject({ provider: "wattfox", mode: "push", hasAccess: true });
     expect(before373.counts.delivered).toBeGreaterThanOrEqual(2); expect(before373.counts.rejected).toBeGreaterThanOrEqual(1); expect(before373.counts.rated).toBe(0); expect(before373.counts.silent).toBe(before373.counts.accepted);
     const contactsNow = async (status?: "all" | "rejected" | "none" | "confirmed" | "cancelled") => owner.leadops.partnerContacts({ accountId: wfAccount.id, status });
-    expect((await contactsNow("rejected")).rows.map((item) => item.publicId)).toContain("WF-E2E-002"); expect((await contactsNow("none")).rows.find((item) => item.publicId === row.publicId)).toMatchObject({ status: "none", categoryName: S.pv.name, commission: null });
+    // v481: WF-E2E-002 ging nur über die Schnittstelle (direkt übergeben, ohne Lieferung) – die Karte zählt ihn nicht, sie nennt ihn im Hinweis
+    expect((await contactsNow("rejected")).rows.map((item) => item.publicId)).not.toContain("WF-E2E-002"); expect((before373.outsideLeads ?? []).map((lead) => lead.publicId)).toContain("WF-E2E-002");
+    expect((await contactsNow("none")).rows.find((item) => item.publicId === row.publicId)).toMatchObject({ status: "none", categoryName: S.pv.name, commission: null });
     expect((await handleWattfoxCallback(db, token, { lead_id: row.publicId, order: "WF-ORDER-1", status: "confirmed", amount: "55,50" })).status).toBe(200);
     await handleWattfoxCallback(db, token, { lead_id: row.publicId, order: "WF-ORDER-1", status: "confirmed", amount: "55,50" }); // derselbe Aufruf noch einmal: keine zweite Transaktion
     expect(await db.select().from(txTable).where(eq(txTable.accountId, wfAccount.id))).toMatchObject([{ externalId: "WF-ORDER-1", leadId: row.id, status: "confirmed", commission: "55.50" }]);
@@ -6383,18 +6388,23 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const { quotaWindow, quotaSentence, berlinDay: day378 } = await import("../shared/partner-report"); const today378 = day378(new Date());
     expect(await owner.leadops.setPartnerQuota({ accountId: wfAccount.id, amount: 50, period: "month" })).toEqual({ success: true, quotas: [{ amount: 50, period: "month", categoryIds: null }], amount: 50, period: "month" }); // seit v407 mit der Liste
     const month378 = (await cardNow()).quota!; expect(month378).toMatchObject({ amount: 50, period: "month", ...quotaWindow("month", today378) });
-    expect(month378.sent).toBe(before373.counts.delivered); expect(month378.rejected).toBe(before373.counts.rejected); expect(month378.rejected).toBeGreaterThanOrEqual(1); expect(month378.accepted + month378.rejected + month378.pending).toBe(month378.sent); // heute geliefert – alles liegt im laufenden Monat
-    expect(month378.open).toBe(50 - month378.accepted); expect(month378.over).toBe(0); expect(month378.perDay).toBe(Math.ceil(month378.open / month378.daysLeft)); expect(quotaSentence(month378)).toContain(`noch ${month378.open} Leads nachschieben`); expect(quotaSentence(month378)).toMatch(/hatte der Partner schon/);
+    // v481: aus den Lieferungen – dieselben wie die Karte für den laufenden Monat (Lieferungen mit späterem Datum im Monat zählen dort mit, in „letzte 30 Tage“ nicht)
+    const monthCard = await cardNow(quotaWindow("month", today378));
+    expect(month378.sent).toBe(monthCard.counts.delivered); expect(month378.rejected).toBe(monthCard.counts.rejected); expect(month378.rejected).toBeGreaterThanOrEqual(1); expect(month378.accepted + month378.rejected + month378.pending).toBe(month378.sent);
+    expect(month378.open).toBe(50 - month378.accepted); expect(month378.over).toBe(0); expect(month378.perDay).toBe(Math.ceil(month378.open / month378.daysLeft)); expect(quotaSentence(month378)).toContain(`noch ${month378.open} Leads nachschieben`); expect(quotaSentence(month378)).toMatch(/hatte der Partner schon \(Dublette\)|hat der Partner abgelehnt/); // v481: „hatte … schon“ nur bei Dubletten
     // das Kontingent zählt immer den laufenden Zeitraum – unabhängig davon, welchen Zeitraum die Seite gerade zeigt
     expect((await cardNow({ from: "2020-01-01", to: "2020-01-31" })).quota).toEqual(month378); expect((await cardNow({ basis: "paid" })).quota).toEqual(month378);
     // je Tag und je Woche; erfüllt, sobald so viele angenommen sind wie bestellt; ohne Zahl ist das Kontingent wieder weg
-    await owner.leadops.setPartnerQuota({ accountId: wfAccount.id, amount: month378.accepted, period: "day" }); const day378q = (await cardNow()).quota!; expect(day378q).toMatchObject({ period: "day", from: today378, to: today378, open: 0, over: 0, perDay: 0, daysLeft: 1 }); expect(quotaSentence(day378q)).toMatch(/^Kontingent erfüllt/);
-    await owner.leadops.setPartnerQuota({ accountId: wfAccount.id, amount: 1, period: "week" }); expect((await cardNow()).quota).toMatchObject({ period: "week", ...quotaWindow("week", today378), open: 0, over: month378.accepted - 1 });
+    // v481: aus den Lieferungen – je Zeitraum zählt die Karte desselben Zeitraums (Lieferungen anderer Tage im Monat zählen am Tag nicht mit)
+    const dayAccepted = (await cardNow(quotaWindow("day", today378))).counts.accepted; const weekAccepted = (await cardNow(quotaWindow("week", today378))).counts.accepted; expect(dayAccepted).toBeGreaterThan(0);
+    await owner.leadops.setPartnerQuota({ accountId: wfAccount.id, amount: dayAccepted, period: "day" }); const day378q = (await cardNow()).quota!; expect(day378q).toMatchObject({ period: "day", from: today378, to: today378, open: 0, over: 0, perDay: 0, daysLeft: 1 }); expect(quotaSentence(day378q)).toMatch(/^Kontingent erfüllt/);
+    await owner.leadops.setPartnerQuota({ accountId: wfAccount.id, amount: 1, period: "week" }); expect((await cardNow()).quota).toMatchObject({ period: "week", ...quotaWindow("week", today378), open: 0, over: weekAccepted - 1 });
     // (j) v407: Kontingente je Sparte – mehrere je Karte, jedes zählt nur die Leads seiner Sparten; gespeichert als Liste, die alten Felder spiegeln das erste
     const v407 = await owner.leadops.setPartnerQuota({ accountId: wfAccount.id, quotas: [{ amount: 50, period: "month", categoryIds: [S.pv.id] }, { amount: 5, period: "week", categoryIds: [S.wp.id, S.wp.id] }] });
     expect(v407).toEqual({ success: true, quotas: [{ amount: 50, period: "month", categoryIds: [S.pv.id] }, { amount: 5, period: "week", categoryIds: [S.wp.id] }], amount: 50, period: "month" });
     expect((await db.select().from(accountsTable).where(eq(accountsTable.id, wfAccount.id)))[0]).toMatchObject({ quotaAmount: 50, quotaPeriod: "month", quotas: v407.quotas });
-    const split407 = await cardNow(); const pv407 = (await cardNow({ categoryIds: [S.pv.id] })).counts; const wp407 = (await cardNow({ categoryIds: [S.wp.id] })).counts; // alles heute geliefert – im Monat und in der Woche
+    // v481: aus den Lieferungen – die Karte je Sparte im Zeitraum des Kontingents (Monat bzw. Woche; Lieferungen mit späterem Datum zählen dort mit, in „letzte 30 Tage“ nicht)
+    const split407 = await cardNow(); const pv407 = (await cardNow({ categoryIds: [S.pv.id], ...quotaWindow("month", today378) })).counts; const wp407 = (await cardNow({ categoryIds: [S.wp.id], ...quotaWindow("week", today378) })).counts;
     expect(pv407.delivered).toBeGreaterThan(0); expect(split407.quotas.map((quota) => [quota.categoryIds, quota.sent, quota.accepted])).toEqual([[[S.pv.id], pv407.delivered, pv407.accepted], [[S.wp.id], wp407.delivered, wp407.accepted]]);
     expect(split407.quota).toEqual(split407.quotas[0]); expect(split407.quotas[0].open).toBe(Math.max(0, 50 - pv407.accepted));
     await expect(owner.leadops.setPartnerQuota({ accountId: wfAccount.id, quotas: [{ amount: 3, period: "day", categoryIds: [999_999_999] }] })).rejects.toThrow("Eine gewählte Sparte gibt es nicht mehr"); // eine fremde Sparte
@@ -7235,6 +7245,10 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const leadRows = await db.select({ id: leadsTable.id }).from(leadsTable).where(eq(leadsTable.tenantId, tenantId)).limit(4); expect(leadRows.length).toBeGreaterThanOrEqual(3);
     const now = Date.now(); const event = (endpointId: number, leadId: number, eventType: "geliefert" | "abgelehnt", minutes: number) => ({ tenantId, endpointId, leadId, categoryId: S.pv.id as number, eventType, occurredAt: new Date(now - minutes * 60_000), createdAt: new Date(now - minutes * 60_000) });
     await db.insert(eventsTable).values([event(ownEndpoint.id, leadRows[0].id, "abgelehnt", 6), event(ownEndpoint.id, leadRows[0].id, "geliefert", 2), event(ownEndpoint.id, leadRows[1].id, "geliefert", 5), event(ownEndpoint.id, leadRows[2].id, "abgelehnt", 4), event(foxEndpoint.id, leadRows[0].id, "geliefert", 3), event(foxEndpoint.id, leadRows[1].id, "abgelehnt", 1)]);
+    // v481: die Karten zählen aus den Lieferungen (wie das Dashboard) – je Übergabe die Lieferung dazu, so wie das Ausliefern sie schreibt (direkt gesendet: mit dem Namen des Käufers)
+    const { leadDeliveries: deliveriesTable } = await import("../drizzle/schema"); const ownName = `V383 Haus und Dach ${stamp}`; const foxName = `V383 Sonnenwerk ${stamp}`;
+    const sent = (buyerName: string, leadId: number, result: "angenommen" | "abgelehnt", minutes: number) => ({ tenantId, leadId, orderId: null, buyerName, unitPrice: "0.00", result, occurredAt: new Date(now - minutes * 60_000) });
+    await db.insert(deliveriesTable).values([sent(ownName, leadRows[0].id, "abgelehnt", 6), sent(ownName, leadRows[0].id, "angenommen", 2), sent(ownName, leadRows[1].id, "angenommen", 5), sent(ownName, leadRows[2].id, "abgelehnt", 4), sent(foxName, leadRows[0].id, "angenommen", 3), sent(foxName, leadRows[1].id, "abgelehnt", 1)]);
     const cards = async () => (await owner.leadops.partnerReport({})).cards; const cardOf = async (userId: number) => (await cards()).find((card) => card.account.buyerUserId === userId);
     const rows = async (userId: number) => db.select().from(accountsTable).where(and(eq(accountsTable.tenantId, tenantId), eq(accountsTable.buyerUserId, userId)));
     try {
@@ -7244,15 +7258,15 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       // (a) ohne ein einziges Konto: beide Käufer haben ihre Karte – der Partner wird an der Schnittstelle erkannt; ein Käufer ohne Schnittstelle hat keine
       const first = (await cardOf(own.userId))!; const second = (await cardOf(fox.userId))!;
       expect(first.account).toMatchObject({ id: -own.userId, provider: "api", mode: "none", hasAccess: false, virtual: true, membershipId: own.membershipId, buyerName: `V383 Haus und Dach ${stamp}` }); expect(first.title).toBe(`V383 Haus und Dach ${stamp}`);
-      expect(first.counts).toMatchObject({ delivered: 3, accepted: 2, rejected: 1, rated: 0 }); expect(first.quota).toBeNull(); // je Lead zählt die letzte Übergabe: der zuerst abgelehnte kam danach an
+      expect(first.counts).toMatchObject({ delivered: 4, accepted: 2, rejected: 2, rated: 0 }); expect(first.quota).toBeNull(); // v481: je Versuch wie im Dashboard – der zuerst abgelehnte (dann angekommene) Lead zählt zweimal; bis v480: 3 · 2 · 1
       expect(second.account).toMatchObject({ id: -fox.userId, provider: "wattfox", mode: "push", hasAccess: false, virtual: true, membershipId: fox.membershipId }); expect(second.title).toBe("WattFox"); expect(second.counts).toMatchObject({ delivered: 2, accepted: 1, rejected: 1 });
       expect(await cardOf(quiet.userId)).toBeUndefined(); expect(await rows(own.userId)).toEqual([]); expect(await rows(fox.userId)).toEqual([]); // die Statistik legt beim Lesen nichts an
-      const contacts = await owner.leadops.partnerContacts({ accountId: -own.userId }); expect(contacts.total).toBe(3); expect(contacts.rows.map((row) => row.status).sort()).toEqual(["none", "none", "rejected"]);
+      const contacts = await owner.leadops.partnerContacts({ accountId: -own.userId }); expect(contacts.total).toBe(4); expect(contacts.rows.map((row) => row.status).sort()).toEqual(["none", "none", "rejected", "rejected"]); // v481: je Versuch eine Zeile
       // (b) Kontingent an der Karte ohne Konto: es entsteht die Zeile „api“ für diesen Käufer – die Karte bleibt dieselbe, jetzt mit Kontingent
       expect(await owner.leadops.setPartnerQuota({ accountId: -own.userId, amount: 10, period: "week" })).toEqual({ success: true, quotas: [{ amount: 10, period: "week", categoryIds: null }], amount: 10, period: "week" });
       const holder = await rows(own.userId); expect(holder).toHaveLength(1); expect(holder[0]).toMatchObject({ provider: "api", quotaAmount: 10, quotaPeriod: "week", trackingToken: null, credentialsEncrypted: null });
       const withQuota = (await cardOf(own.userId))!; expect(withQuota.account).toMatchObject({ id: holder[0].id, provider: "api", hasAccess: false }); expect(withQuota.account.virtual).toBeUndefined(); expect(withQuota.title).toBe(`V383 Haus und Dach ${stamp}`);
-      expect(withQuota.quota).toMatchObject({ amount: 10, period: "week", sent: 3, accepted: 2, rejected: 1, open: 8 }); expect(withQuota.counts.delivered).toBe(3);
+      expect(withQuota.quota).toMatchObject({ amount: 10, period: "week", sent: 4, accepted: 2, rejected: 2, open: 8 }); expect(withQuota.counts.delivered).toBe(4);
       await owner.leadops.setPartnerQuota({ accountId: -own.userId, amount: 12, period: "month" }); expect(await rows(own.userId)).toHaveLength(1); expect((await rows(own.userId))[0]).toMatchObject({ quotaAmount: 12, quotaPeriod: "month" }); // die alte Nummer der Karte trifft dieselbe Zeile
       // Kontingent entfernen: die Zeile „api“ hat keinen Zweck mehr und verschwindet – die Karte bleibt
       await owner.leadops.setPartnerQuota({ accountId: holder[0].id, amount: null, period: "week" }); expect(await rows(own.userId)).toEqual([]); expect((await cardOf(own.userId))!.account).toMatchObject({ id: -own.userId, virtual: true });
@@ -7277,7 +7291,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       const around = await owner.leadops.saveAroundhomeAccount({ label: "", publisherId: "p-383", accessToken: "v383-geheim-token", exportUrl: "https://export.aroundhome.example/v383", reclaimOnCancel: false, reclaimReasonId: null, enabled: true, buyerUserId: own.userId });
       expect((await rows(own.userId))[0]).toMatchObject({ id: around.id, provider: "aroundhome", label: "Aroundhome", buyerUserId: own.userId, publisherId: "p-383" });
       const aroundSeen = (await owner.leadops.getBuyerFeedback({ membershipId: own.membershipId })).accounts[0]; expect(aroundSeen).toMatchObject({ provider: "aroundhome", publisherId: "p-383", exportUrl: "https://export.aroundhome.example/v383" }); expect(aroundSeen.accessToken).toBe("••••••••oken"); expect(JSON.stringify(aroundSeen)).not.toContain("v383-geheim-token"); // der Zugang erscheint nur gekürzt
-      expect((await cardOf(own.userId))!.account).toMatchObject({ id: around.id, provider: "aroundhome", mode: "pull", hasAccess: true }); expect((await cardOf(own.userId))!.counts.delivered).toBe(3);
+      expect((await cardOf(own.userId))!.account).toMatchObject({ id: around.id, provider: "aroundhome", mode: "pull", hasAccess: true }); expect((await cardOf(own.userId))!.counts.delivered).toBe(4);
       expect(await owner.leadops.removeBuyerFeedback({ id: around.id })).toEqual({ success: true, keptQuota: false }); expect(await rows(own.userId)).toEqual([]); expect((await cardOf(own.userId))!.account.virtual).toBe(true);
       // (f) ein älteres Konto ohne Käufer zuordnen: Hält der Käufer schon eine Zeile „api“, geht ihr Kontingent auf das Konto über und sie entfällt
       const loose = await owner.leadops.createWattfoxAccount({ label: `V383 alt ${stamp}`, reclaimOnCancel: false, reclaimReasonId: null }); expect((await owner.leadops.getBuyerFeedback({ membershipId: fox.membershipId })).unassigned.some((row) => row.id === loose.id)).toBe(true);
@@ -7286,10 +7300,11 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       expect((await cardOf(fox.userId))!.account).toMatchObject({ id: loose.id, provider: "wattfox", hasAccess: true }); expect((await owner.leadops.getBuyerFeedback({ membershipId: fox.membershipId })).unassigned.some((row) => row.id === loose.id)).toBe(false);
       await expect(owner.leadops.createWattfoxAccount({ label: "", reclaimOnCancel: true, reclaimReasonId: null, buyerUserId: 999_999_999 })).rejects.toThrow("Der Käufer wurde nicht gefunden.");
       // (g) die Schnittstelle ausschalten: ohne Übergaben gäbe es keine Karte – mit Übergaben bleibt sie (die Zahlen gehen nicht verloren)
-      await owner.leadops.saveDeliveryEndpoint({ ...base, id: ownEndpoint.id, enabled: false, membershipId: own.membershipId, url: `https://v383-crm-${stamp}.example/api/leads`, bodyTemplate: "" }); expect((await cardOf(own.userId))!.counts.delivered).toBe(3);
-      await db.delete(eventsTable).where(eq(eventsTable.endpointId, ownEndpoint.id)); expect(await cardOf(own.userId)).toBeUndefined();
+      await owner.leadops.saveDeliveryEndpoint({ ...base, id: ownEndpoint.id, enabled: false, membershipId: own.membershipId, url: `https://v383-crm-${stamp}.example/api/leads`, bodyTemplate: "" }); expect((await cardOf(own.userId))!.counts.delivered).toBe(4);
+      await db.delete(eventsTable).where(eq(eventsTable.endpointId, ownEndpoint.id)); await db.delete(deliveriesTable).where(and(eq(deliveriesTable.tenantId, tenantId), eq(deliveriesTable.buyerName, ownName))); expect(await cardOf(own.userId)).toBeUndefined(); // v481: ohne Lieferungen
     } finally {
       await db.delete(eventsTable).where(inArray(eventsTable.endpointId, [ownEndpoint.id, foxEndpoint.id])); await db.delete(accountsTable).where(and(eq(accountsTable.tenantId, tenantId), inArray(accountsTable.buyerUserId, [own.userId, fox.userId, quiet.userId])));
+      await db.delete(deliveriesTable).where(and(eq(deliveriesTable.tenantId, tenantId), inArray(deliveriesTable.buyerName, [ownName, foxName]))); // v481
       await db.delete(accountsTable).where(and(eq(accountsTable.tenantId, tenantId), like(accountsTable.label, `V383 alt ${stamp}`))); await db.update(endpointsTable).set({ enabled: false }).where(inArray(endpointsTable.id, [ownEndpoint.id, foxEndpoint.id]));
       for (const member of [own, fox, quiet]) await owner.leadops.updateMembership({ membershipId: member.membershipId, status: "deaktiviert" } as never).catch(() => undefined);
     }
@@ -7957,7 +7972,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const window = { from: stepStart, until: new Date(Date.now() + 60_000) };
     const paid = await owner.leadops.revenueSplit(window); // ohne Sparte: das Geld kommt dazu (andere Lieferungen im selben Moment zählen bei den Firmenkunden mit – deshalb deren Prüfung mit Sparte)
     expect(paid).toMatchObject({ platforms: 55.5, platformConfirmedLeads: 1, platformOpenLeads: 0 }); expect(paid.total).toBe(Math.round((paid.companies + 55.5) * 100) / 100);
-    expect(await owner.leadops.revenueSplit({ ...window, categoryIds: [cat] })).toMatchObject({ companies: 40, companyLeads: 2, platformDelivered: 1, platforms: 0 }); // mit Sparte: der Lead ohne Zustellung über die Schnittstelle hat keine Sparte – wie auf der Seite „Plattformen“
+    expect(await owner.leadops.revenueSplit({ ...window, categoryIds: [cat] })).toMatchObject({ companies: 40, companyLeads: 2, platformDelivered: 1, platforms: 55.5 }); // v481: die Lieferung an die Plattform zählt (wie im Dashboard) – mit der Sparte des Leads; bis v480 hatte der Lead ohne Übergabe über die Schnittstelle keine Sparte (0)
     expect(paid.byPlatform).toEqual([{ name: "WattFox", confirmed: 55.5, confirmedLeads: 1, openLeads: 0 }]);
     // dieselbe Summe wie die Kachel „Provision“ der Plattformen-Seite
     const card = (await owner.leadops.partnerReport({})).cards.find((item) => item.account.id === wf.id)!; expect(card.counts.commission).toBe(55.5);
@@ -11164,5 +11179,61 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     for (const row of stats.rows.slice(0, 6)) { const one = await owner.leadops.orderDistributionLeads({ rowKey: row.key, figure: "claimed" }); expect(one.total, row.key).toBe(row.accepted - row.remaining); expect(one.items.every((item) => /^Reklamation /.test(item.note)), row.key).toBe(true); }
     const remaining = await owner.leadops.orderDistributionLeads({ rowKey: null, figure: "remaining" });
     expect(picked.total + remaining.total).toBe(stats.totals.accepted); // Reklamiert + Übrig = Ausgeliefert
+  }, 60000);
+
+  it("v481. Plattformen zählen wie das Dashboard (Frage vom 10.12.: „Aroundhome stimmt nicht – korrigier das“): Karte aus den Auslieferungen je Versuch, Dublette und Abgelehnt getrennt; eine Übergabe ohne Auslieferung steht als Hinweis; Stornos der Plattformen zum Ansehen; Abgelehnt und Storno führen zu genau diesen Leads (Namen erfunden)", async () => {
+    const { leadDeliveries: deliveriesTable, integrationEvents: eventsTable, leads: leadsTable, partnerAccounts: accountsTable, partnerTransactions: txTable, deliveryEndpoints: endpointsTable } = await import("../drizzle/schema");
+    const tenantId: number = S.tenantId ?? (await owner.leadops.dashboard()).tenant.id; const stamp = Date.now().toString(36).slice(-6).toLowerCase();
+    const { leadCategories: categoriesTable } = await import("../drizzle/schema"); let madeCategory = 0;
+    let category = (await owner.leadops.listCategories())[0]; // allein gestartet (-t "v481."): noch keine Sparte – dann eine eigene
+    if (!category) { madeCategory = Number((await db.insert(categoriesTable).values({ tenantId, shortcode: `V481${stamp}`.slice(0, 12).toUpperCase(), name: `V481 Sparte ${stamp}` } as never))[0].insertId); category = (await owner.leadops.listCategories()).find((row) => row.id === madeCategory)!; }
+    expect(category).toBeTruthy();
+    const company = `V481 Rundum Haus ${stamp}`;
+    const member = await owner.leadops.createMember({ firstName: "Rita", lastName: "Rundum", company, email: `v481-${stamp}@kunde.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
+    const buyerUserId = (await owner.leadops.getMemberDetail({ membershipId: member.membershipId })).user.id;
+    const endpoint = await owner.leadops.saveDeliveryEndpoint({ membershipId: member.membershipId, categoryId: category.id, enabled: true, method: "POST", sourceFilterMode: "alle", sourceSupplierIds: [], fieldFilters: [], headers: [], authEnabled: false, auth: null, omitAutoFields: false, rotate: false, valueMappings: [], url: `https://v481-partner-${stamp}.example/leads`, bodyTemplate: "" }); // ohne Partner im Namen: eine eigene Karte des Käufers (ein Aroundhome-Konto ohne Käufer aus früheren Schritten nähme sie sonst zu sich)
+    const publicIds = [1, 2, 3, 4, 5].map((index) => `V481${stamp}${index}`.toUpperCase()); // höchstens 12 Zeichen
+    await db.insert(leadsTable).values(publicIds.map((publicId, index) => ({ tenantId, publicId, categoryId: category.id, kind: "verkauf" as const, firstName: "Erika", lastName: `Beispiel ${index + 1}`, email: `v481-${stamp}-${index}@lead.example`, country: "DE", status: "neu" as const, cost: "0.00" })));
+    const leadRows = await db.select({ id: leadsTable.id, publicId: leadsTable.publicId }).from(leadsTable).where(and(eq(leadsTable.tenantId, tenantId), inArray(leadsTable.publicId, publicIds)));
+    const id = (index: number) => leadRows.find((row) => row.publicId === publicIds[index])!.id;
+    const now = Date.now(); const ago = (minutes: number) => new Date(now - minutes * 60_000);
+    const delivery = (leadIndex: number, result: "angenommen" | "abgelehnt", minutes: number, skipReason: string | null = null) => ({ tenantId, leadId: id(leadIndex), orderId: null, buyerName: company, unitPrice: "0.00", result, skipReason, occurredAt: ago(minutes) });
+    const event = (leadIndex: number, eventType: "geliefert" | "abgelehnt", minutes: number) => ({ tenantId, endpointId: endpoint.id, leadId: id(leadIndex), categoryId: category.id, eventType, occurredAt: ago(minutes), createdAt: ago(minutes) });
+    let accountId = 0;
+    try {
+      // so, wie das Ausliefern es schreibt: je Versuch eine Lieferung und eine Übergabe – Lead 3 erst abgelehnt, korrigiert, dann angekommen
+      await db.insert(deliveriesTable).values([delivery(0, "angenommen", 9), delivery(1, "abgelehnt", 8, `Dublette bei ${company}`), delivery(2, "abgelehnt", 7, "Direkt gesendet: HTTP 422"), delivery(2, "angenommen", 5), delivery(3, "angenommen", 4)]);
+      // Lead 5 ging über die Schnittstelle, steht aber in keiner Auslieferung (wie nach dem Löschen einer Auslieferung)
+      await db.insert(eventsTable).values([event(0, "geliefert", 9), event(1, "abgelehnt", 8), event(2, "abgelehnt", 7), event(2, "geliefert", 5), event(3, "geliefert", 4), event(4, "geliefert", 3)]);
+      const card = (await owner.leadops.partnerReport({})).cards.find((item) => item.account.buyerUserId === buyerUserId)!;
+      expect(card.account).toMatchObject({ id: -buyerUserId, provider: "api", virtual: true });
+      expect(card.counts).toMatchObject({ delivered: 5, rejected: 2, duplicates: 1, accepted: 3 }); // bis v480: 4 gesendet, 0 abgelehnt, 4 angenommen (je Lead die letzte Übergabe, mit Lead 5)
+      expect(card.outside).toEqual({ count: 1, leadIds: [id(4)] }); expect(card.outsideLeads).toEqual([{ publicId: publicIds[4], name: "Erika Beispiel 5" }]);
+      // dieselben Zahlen im Dashboard
+      const range = { from: ago(60 * 24), until: new Date(now + 60_000) };
+      const stats = await owner.leadops.orderDeliveryStatistics(range);
+      const mine = stats.rows.filter((row) => row.buyerName === company).reduce((sum, row) => ({ pushed: sum.pushed + row.pushed, accepted: sum.accepted + row.accepted, rejected: sum.rejected + row.rejected, duplicates: sum.duplicates + row.duplicates }), { pushed: 0, accepted: 0, rejected: 0, duplicates: 0 });
+      expect(mine).toEqual({ pushed: card.counts.delivered, accepted: card.counts.accepted, rejected: card.counts.rejected, duplicates: card.counts.duplicates });
+      // Liste der gesendeten Leads: Dublette und Abgelehnt getrennt, je Versuch eine Zeile
+      expect((await owner.leadops.partnerContacts({ accountId: card.account.id, status: "duplicate" })).rows.map((row) => row.publicId)).toEqual([publicIds[1]]);
+      expect((await owner.leadops.partnerContacts({ accountId: card.account.id, status: "rejected" })).rows.map((row) => row.publicId)).toEqual([publicIds[2]]);
+      const all = await owner.leadops.partnerContacts({ accountId: card.account.id }); expect(all.total).toBe(5); expect(new Set(all.rows.map((row) => row.key)).size).toBe(5);
+      // Klick auf „Abgelehnt“: genau Lead 3 (die Dublette nicht)
+      const refused = await owner.leadops.orderDistributionLeads({ ...range, rowKey: null, buyer: company, figure: "refused" }); expect(refused.items.map((item) => item.publicId)).toEqual([publicIds[2]]);
+      // Storno der Plattform: steht unter „Stornos der Plattformen“ (nur zum Ansehen) und zählt im Dashboard unter „Storno“
+      accountId = Number((await db.insert(accountsTable).values({ tenantId, provider: "aroundhome", buyerUserId, label: `V481 Konto ${stamp}`, enabled: true }))[0].insertId);
+      await db.insert(txTable).values({ tenantId, accountId, externalId: `v481-${stamp}`, leadId: id(3), status: "cancelled", transactionAt: ago(3), processedAt: ago(2), commission: "0.00", cancelReason: "Falsche Nummer" });
+      const cancellations = await owner.leadops.platformCancellations();
+      expect(cancellations.find((row) => row.publicId === publicIds[3])).toMatchObject({ platform: `Aroundhome (V481 Konto ${stamp})`, buyerName: company, reason: "Falsche Nummer", categoryId: category.id });
+      const storno = await owner.leadops.orderDistributionLeads({ ...range, rowKey: null, buyer: company, figure: "cancelled" }); expect(storno.items.map((item) => item.publicId)).toEqual([publicIds[3]]);
+      const withAccount = (await owner.leadops.partnerReport({})).cards.find((item) => item.account.buyerUserId === buyerUserId)!;
+      expect(withAccount.account.id).toBe(accountId); expect(withAccount.counts).toMatchObject({ delivered: 5, accepted: 3, cancelled: 1 }); // dieselben Lieferungen, jetzt am Konto – mit dem Storno
+    } finally {
+      if (accountId) { await db.delete(txTable).where(eq(txTable.accountId, accountId)); await db.delete(accountsTable).where(eq(accountsTable.id, accountId)); }
+      const ids = leadRows.map((row) => row.id);
+      if (ids.length) { await db.delete(eventsTable).where(inArray(eventsTable.leadId, ids)); await db.delete(deliveriesTable).where(inArray(deliveriesTable.leadId, ids)); await db.delete(leadsTable).where(inArray(leadsTable.id, ids)); }
+      await db.delete(endpointsTable).where(eq(endpointsTable.id, endpoint.id));
+      if (madeCategory) await db.delete(categoriesTable).where(eq(categoriesTable.id, madeCategory));
+    }
   }, 60000);
 });

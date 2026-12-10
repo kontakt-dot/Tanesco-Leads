@@ -66,10 +66,10 @@ describe("Version 422 – unbegrenzte Bestellung und Bestellverteilung", () => {
     await until(() => Boolean(root.querySelector(".db-orders tfoot")));
     const heads = Array.from(root.querySelectorAll(".db-orders thead th")).map((node) => clean(node.textContent));
     // v476 (Wunsch vom 10.12.: „Dublette und Abgelehnt sollen wieder ins Dashboard rein“): wieder neben „Ausgeliefert“ – von v472 bis v475 standen sie unter „API-Fehler“ → „Push-Versuche“
-    expect(heads.slice(0, 12)).toEqual(["Kunde" /* seit v469 je Kunde */, "Lieferant & Sparte", "Beim Käufer angekommen", "Nicht genommen", "Rückmeldung und Geld", "Ausgeliefert", "− Reklamiert", "= Übrig", "Dublette", "Abgelehnt", "Storno", "Umsatz"]); /* v480: drei Blöcke */ expect(heads).not.toContain("Kategorie"); expect(heads).not.toContain("Gepusht"); expect(heads).not.toContain("Annahme");
+    expect(heads.slice(0, 10)).toEqual(["Kunde" /* seit v469 je Kunde */, "Lieferant & Sparte", "Beim Käufer angekommen", "Nicht genommen", "Rückmeldung und Geld", "Ausgeliefert", "Dublette", "Abgelehnt", "Storno", "Umsatz"]); /* v480: drei Blöcke; v481: ohne Reklamiert und Übrig */ expect(heads).not.toContain("Kategorie"); expect(heads).not.toContain("Gepusht"); expect(heads).not.toContain("Annahme");
     expect(root.querySelector(".db-orders tbody .db-supply .db-supply-tags .dash-pill")).toBeTruthy();
-    const total = (index: number) => Number(clean(root.querySelectorAll(".db-orders tfoot td")[index]?.textContent).replace(/\D/g, "")) || 0; // Summe: Ausgeliefert, Dublette, Abgelehnt …
+    const total = (index: number) => Number(clean(root.querySelectorAll(".db-orders tfoot td")[index]?.querySelector("b")?.textContent).replace(/\D/g, "")) || 0; // Summe: Ausgeliefert, Dublette, Abgelehnt … (v481: die Zahl – darunter steht ihr Anteil)
     const shown = await call("leadops.orderDeliveryStatistics", { from: new Date(0), until: new Date() }); // „Gesamt“ zählt bis jetzt – Beispiel-Lieferungen von später am Tag noch nicht
-    expect(total(0)).toBe(shown.totals.accepted); expect(total(3)).toBe(shown.totals.duplicates); expect(shown.totals.duplicates).toBe(1); expect(total(4)).toBe(shown.totals.rejected - shown.totals.duplicates); // v480: Dublette und Abgelehnt im zweiten Block
+    expect(total(0)).toBe(shown.totals.accepted); expect(total(1)).toBe(shown.totals.duplicates); expect(shown.totals.duplicates).toBe(1); expect(total(2)).toBe(shown.totals.rejected - shown.totals.duplicates); // v480: Dublette und Abgelehnt im zweiten Block; v481: gleich neben Ausgeliefert
   }, 60_000);
 });

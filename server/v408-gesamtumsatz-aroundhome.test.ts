@@ -35,7 +35,7 @@ describe("Version 408 – Gesamtumsatz, Zeilen je Kunde, Sparten je Seite", () =
     expect(split.companyByCategory).toEqual([{ categoryId: 2, leads: 2 }, { categoryId: 4, leads: 1 }, { categoryId: null, leads: 1 }]);
     expect(split.platformByCategory).toEqual([{ categoryId: 1, leads: 2 }, { categoryId: 2, leads: 1 }]);
     // die Zahl oben ist die Summe der Zeilen darunter: Firmenkunden je Kunde, Plattformen je Plattform, Gesamt = beides
-    expect(split.byCompany).toEqual([{ name: "Firma Süd", revenue: 90, leads: 3 }, { name: "Firma Nord", revenue: 60, leads: 2 }]);
+    expect(split.byCompany.map((item) => ({ name: item.name, revenue: item.revenue, leads: item.leads }))).toEqual([{ name: "Firma Süd", revenue: 90, leads: 3 }, { name: "Firma Nord", revenue: 60, leads: 2 }]); // v481: dazu je Kunde seine Sparten
     expect(split.byCompany.reduce((sum, item) => sum + item.revenue, 0)).toBe(split.companies);
     expect(split.byPlatform.reduce((sum, item) => sum + item.confirmed, 0)).toBe(split.platforms);
     expect(split).toMatchObject({ companies: 150, platforms: 100, total: 250 });
@@ -49,9 +49,8 @@ describe("Version 408 – Gesamtumsatz, Zeilen je Kunde, Sparten je Seite", () =
     expect(view).toContain('const companyFoot = <MoneyRows rows={companyRows} label="Umsatz je Firmenkunde" />;');
     expect(view).toContain('const platformFoot = <MoneyRows rows={platformRows} label="Geld je Plattform" />;');
     expect(view).toContain('const totalFoot = <MoneyRows rows={totalRows} label="Gesamtumsatz aus Firmenkunden und Plattformen" />;');
-    expect(view).toContain('<span className="db-split-whom" role="list">{rows.map((row) => <span key={row.name} role="listitem"><span className="db-split-whom-name">{row.name}</span><b>{row.leads.toLocaleString("de-DE")} {row.leads === 1 ? "Lead" : "Leads"}</b></span>)}</span>'); // seit v464 alle Kunden
-    expect(view).toContain('{catPills(sideCats(split?.companyByCategory), "An Firmenkunden je Sparte")}');
-    expect(view).toContain('{catPills(sideCats(split?.platformByCategory), "An Plattformen je Sparte")}');
+    expect(view).toContain('<span className="db-split-whom" role="list">{rows.map((row) => <span key={row.name} role="listitem"><span className="db-split-whom-name">{row.name}</span><span className="db-split-whom-count"><b>{row.leads.toLocaleString("de-DE")} {row.leads === 1 ? "Lead" : "Leads"}</b>{whomCategories(row.byCategory)}</span></span>)}</span>'); // seit v464 alle Kunden; v481 mit ihren Sparten
+    expect(view).not.toContain("catPills("); // v481 (Wunsch vom 10.12.: „nicht unten alles zusammen“): die Sparten stehen je Kunde hinter seiner Zahl
     expect(view).toContain('"noch nichts anerkannt"'); // Plattformen stehen auch mit 0 € da
     expect(view).not.toContain("const paying ="); // die alten Schilder der zahlenden Plattformen sind durch die Zeilen ersetzt
     const css = read("../client/src/bausteine.css"); const block = css.slice(css.indexOf("Version 408"));

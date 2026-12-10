@@ -40,19 +40,23 @@ describe("Version 405 – „Ausgelieferte Leads“ an Firmenkunden und an Platt
     expect(parts.map((part) => clean(part.querySelector("b")?.textContent))).toEqual([split.companyLeads, split.platformDelivered].map((value: number) => value.toLocaleString("de-DE")));
     // darunter in Worten, an wen (seit v408 – bis v407 stand dort „Name Zahl“): bei einem Käufer sein Name, sonst die Zahl der Käufer und der stärkste; beim Drüberfahren alle mit ihrer Zahl
     // seit v464: alle Kunden mit ihrer Zahl („Name 5 Leads“ untereinander)
-    const toWhom = (rows: Array<{ name: string; leads: number }>, _many: string) => rows.map((row) => `${row.name}${row.leads.toLocaleString("de-DE")} ${row.leads === 1 ? "Lead" : "Leads"}`).join("");
-    const firms = (split.byCompany as Array<{ name: string; leads: number }>).filter((row) => row.leads > 0).sort((a, b) => b.leads - a.leads || a.name.localeCompare(b.name, "de"));
+    // v481: hinter der Zahl je Kunde seine Sparten – mit dem Kürzel der Sparte (PV, WP), sonst ihrem Namen
+    const categories = await call("leadops.listCategories") as Array<{ id: number; name: string; shortcode?: string | null }>;
+    const short = (id: number | null) => { const category = categories.find((item) => item.id === id); const code = category?.shortcode?.trim(); return code && code.length <= 4 ? code : category?.name ?? "ohne Sparte"; };
+    const cats = (rows?: Array<{ categoryId: number | null; leads: number }>) => (rows ?? []).filter((row) => row.leads > 0).map((row) => `${row.leads.toLocaleString("de-DE")} ${short(row.categoryId)}`).join(" · ");
+    const toWhom = (rows: Array<{ name: string; leads: number; byCategory?: Array<{ categoryId: number | null; leads: number }> }>, _many: string) => rows.map((row) => `${row.name}${row.leads.toLocaleString("de-DE")} ${row.leads === 1 ? "Lead" : "Leads"}${cats(row.byCategory)}`).join("");
+    const firms = (split.byCompany as Array<{ name: string; leads: number; byCategory?: Array<{ categoryId: number | null; leads: number }> }>).filter((row) => row.leads > 0).sort((a, b) => b.leads - a.leads || a.name.localeCompare(b.name, "de"));
     expect(clean(parts[0].querySelector(".db-split-who")?.textContent)).toBe(toWhom(firms, "Firmenkunden"));
     for (const firm of firms) expect(parts[0].title).toContain(`${firm.name}: ${firm.leads} ${firm.leads === 1 ? "Lead" : "Leads"}`);
-    const platforms = split.platformByBuyer as Array<{ name: string; leads: number }>; expect(clean(parts[1].querySelector(".db-split-who")?.textContent)).toBe(toWhom(platforms, "Plattformen"));
+    const platforms = split.platformByBuyer as Array<{ name: string; leads: number; byCategory?: Array<{ categoryId: number | null; leads: number }> }>; expect(clean(parts[1].querySelector(".db-split-who")?.textContent)).toBe(toWhom(platforms, "Plattformen"));
     expect(parts[1].title).toBe(`An Plattformen: ${platforms.map((row) => `${row.name}: ${row.leads} ${row.leads === 1 ? "Lead" : "Leads"}`).join(" · ")}`);
     expect(parts.map((part) => part.getAttribute("aria-label"))).toEqual([`An Firmenkunden: ${split.companyLeads} ${split.companyLeads === 1 ? "Lead" : "Leads"}`, `An Plattformen: ${split.platformDelivered} ${split.platformDelivered === 1 ? "Lead" : "Leads"}`]);
     // der Balken: Anteile wie die Zahlen
     const bars = Array.from(tile.querySelectorAll<HTMLElement>(".db-split-bar i")); const sum = split.companyLeads + split.platformDelivered;
     expect(bars.map((bar) => bar.className)).toEqual(["is-firms", "is-platforms"]); expect(parseFloat(bars[0].style.width)).toBeCloseTo((split.companyLeads / sum) * 100, 3);
-    // seit v408: der Balken steht über den beiden Hälften; in jeder Hälfte nach „an wen“ ihre Sparten
+    // seit v408: der Balken steht über den beiden Hälften; v481: die Sparten stehen je Kunde hinter seiner Zahl – nicht mehr zusammen nach „an wen“
     expect(tile.querySelector(".db-split")!.firstElementChild!.className).toBe("db-split-bar");
-    for (const part of parts) expect(part.querySelector(".db-split-who")!.compareDocumentPosition(part.querySelector(".db-split-cats")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    for (const part of parts) { expect(part.querySelector(".db-split-cats")).toBeNull(); expect(part.querySelectorAll(".db-split-whom .db-split-whom-cats").length).toBe(part.querySelectorAll(".db-split-whom > span").length); }
     // ⓘ erklärt die Kachel
     await act(async () => { fireEvent.click(tile.querySelector(".info-tip-trigger")!); }); await settle(300);
     const popover = document.querySelector<HTMLElement>('[data-slot="popover-content"].info-tip'); expect(clean(popover?.querySelector("strong")?.textContent)).toBe("Ausgelieferte Leads"); expect(clean(popover?.querySelector("span")?.textContent)).toBe(REVENUE_HINTS.delivered);

@@ -71,7 +71,7 @@ describe("Version 408 – Dashboard: Gesamtumsatz, Zeilen je Kunde, Sparten je S
     const who = Array.from(tiles[0].querySelectorAll(".db-split-who")).map((node) => clean(node.textContent));
     // seit v464 (Wunsch vom 09.12.: „alle Kunden direkt sehen“): jeder Kunde mit „n Leads“ – nie eine nackte Zahl hinter dem Namen
     const lines = Array.from(tiles[0].querySelectorAll(".db-split-whom > span")).map((node) => clean(node.textContent));
-    expect(who.length).toBe(2); expect(lines.length).toBeGreaterThan(1); expect(lines.every((line) => /\d+ Leads?$/.test(line))).toBe(true);
+    expect(who.length).toBe(2); expect(lines.length).toBeGreaterThan(1); expect(lines.every((line) => /\d+ Leads?\d/.test(line))).toBe(true); // v481: hinter „n Leads“ die Sparten des Kunden („10 PV · 6 WP“)
   }, 60_000);
 
   it("mit Sparte in der Leiste: je Seite nur diese Sparte – und alle Zahlen nur für sie", async () => {
@@ -80,9 +80,12 @@ describe("Version 408 – Dashboard: Gesamtumsatz, Zeilen je Kunde, Sparten je S
     const split = await call("leadops.revenueSplit", { from: new Date(0), until: before, categoryIds: [1] });
     expect(split.companyByCategory.every((row: { categoryId: number }) => row.categoryId === 1)).toBe(true); expect(split.platformByCategory.every((row: { categoryId: number }) => row.categoryId === 1)).toBe(true);
     const tile = root.querySelector(".db-rail .db-stat")!;
-    const pills = Array.from(tile.querySelectorAll(".db-split-cats .dash-pill.cat-strong")).map((pill) => pill.getAttribute("aria-label"));
+    // v481: keine Sparten-Schilder mehr unter den Seiten – je Kunde hinter seiner Zahl nur diese Sparte
+    expect(tile.querySelectorAll(".db-split-cats")).toHaveLength(0);
     const name = table("leadCategories").find((row) => row.id === 1)!.name as string;
-    expect(pills).toEqual([...split.companyByCategory, ...split.platformByCategory].map((row: { leads: number }) => `${name}: ${leadsWord(row.leads)}`));
+    const titles = Array.from(tile.querySelectorAll(".db-split-whom-cats")).map((node) => node.getAttribute("title") ?? "");
+    expect(titles.length).toBeGreaterThan(0); expect(titles.every((title) => title.startsWith(`${name}: `) && !title.includes(" · "))).toBe(true);
+    expect([...split.companyByCategory, ...split.platformByCategory].map((row: { leads: number }) => `${name}: ${leadsWord(row.leads)}`).length).toBeGreaterThan(0);
     expect(Array.from(tile.querySelectorAll(".db-split-part > b")).map((node) => clean(node.textContent))).toEqual([split.companyLeads, split.platformDelivered].map((value: number) => value.toLocaleString("de-DE")));
     expect(clean(root.querySelectorAll(".db-rail .db-stat strong")[3]?.textContent)).toBe(money(split.total));
   }, 60_000);

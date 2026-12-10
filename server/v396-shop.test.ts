@@ -135,7 +135,7 @@ describe("Oberfläche, Rechte und Anbindung", () => {
     expect(dashboard).not.toContain('label="Vorab abgelehnt"'); expect(dashboard).toContain('{ key: "duplicates", group: "nicht", label: "Dublette"'); expect(dashboard).toContain('{ key: "refused", group: "nicht", label: "Abgelehnt"'); /* v480: Block „Nicht genommen“ */ /* v422: Absagen getrennt – Dublette und Abgelehnt; von v472 bis v475 unter „API-Fehler“ → „Push-Versuche“, seit v476 wieder im Dashboard */ // seit v400 ohne eigene Kachel – „Vorab abgelehnt“ steht in der Bestellverteilung
     expect(dashboard).not.toContain('label="Dubletten"'); expect(dashboard).not.toContain('label="Reklamationen"');
     expect(dashboard).not.toContain("PrePing abgelehnt</");
-    expect(read("../shared/partner-report.ts")).toContain('rejected: { label: "Vorab abgelehnt", tone: "bad" }');
+    expect(read("../shared/partner-report.ts")).toContain('rejected: { label: "Abgelehnt", tone: "bad" }, duplicate: { label: "Dublette", tone: "calm" }'); // v481: wie im Dashboard getrennt (bis v480 „Vorab abgelehnt“)
     expect(read("../client/src/components/PartnerReport.tsx")).not.toMatch(/label="PrePing abgelehnt"/);
   });
   it("Dashboard und Karte: Zeitraum und Sparten in einer Zeile, Sparten mehrfach wählbar", () => {

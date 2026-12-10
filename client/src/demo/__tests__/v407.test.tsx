@@ -49,7 +49,7 @@ describe("Version 407 – Kontingent mit Sparten", () => {
     await click(button(node(), "Kontingent eintragen"), 400);
     const form = () => node().querySelector<HTMLElement>("form.pr-quota.is-edit")!;
     expect(form().querySelector(".pr-quota-cats > span")!.textContent).toBe("Sparten"); expect(form().querySelector(".pr-quota-cats .cms-trigger")!.getAttribute("aria-label")).toBe("Sparten des Kontingents: Alle Sparten");
-    expect(clean(form().querySelector(".pr-quota-help")?.textContent)).toBe("So viele Leads soll Nordlicht Energie in jeder Woche annehmen – aus allen Sparten. Gezählt wird nur, was Nordlicht Energie angenommen hat – was Nordlicht Energie beim Senden ablehnt, weil der Kontakt schon da ist, zählt nicht mit.");
+    expect(clean(form().querySelector(".pr-quota-help")?.textContent)).toBe("So viele Leads soll Nordlicht Energie in jeder Woche annehmen – aus allen Sparten. Gezählt wird nur, was bei Nordlicht Energie angekommen ist (ausgeliefert) – was Nordlicht Energie beim Senden nicht nimmt (Dublette oder abgelehnt), zählt nicht mit."); // v481: Wörter des Dashboards
     await change(form().querySelector('input[aria-label="Bestellte Leads"]'), "12");
     await click(form().querySelector(".pr-quota-cats .cms-trigger"), 300); const option = form().querySelector<HTMLButtonElement>(".cms-pop .cms-option:not(.is-all)")!; const optionName = clean(option.querySelector(".cms-name")?.textContent);
     const sparte = categories.find((category) => optionName.endsWith(category.name))!; expect(sparte).toBeTruthy(); await click(option, 300); await click(form().querySelector(".pr-quota-cats .cms-trigger"), 300);

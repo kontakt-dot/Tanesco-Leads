@@ -23,8 +23,8 @@ export function samplePartnerData(leads: Array<{ id: number; categoryId: number 
   const sorted = leads.slice().sort((a, b) => a.id - b.id);
   sorted.forEach((lead, index) => {
     const roll = pick(lead.id); const accountId = index % 5 === 4 ? 9004 : index % 3 === 2 ? 9003 : 9001; const day = Math.floor(pick(lead.id + 7) * 27) + 1;
-    const rejected = roll < 0.16;
-    deliveries.push({ accountId, leadId: lead.id, buyerName: accountId === 9001 ? (index % 7 === 0 ? "Aroundhome Regional" : "Aroundhome GmbH") : accountId === 9003 ? "Sonnenwerk Süd" : "Helios Solar", categoryId: lead.categoryId, deliveredAt: ago(day, Math.floor(roll * 9)), result: rejected ? "rejected" : "accepted" });
+    const rejected = roll < 0.16; const duplicate = rejected && roll < 0.1; // v481: Absagen wie im Dashboard getrennt – die meisten Dubletten, der Rest abgelehnt
+    deliveries.push({ accountId, leadId: lead.id, buyerName: accountId === 9001 ? (index % 7 === 0 ? "Aroundhome Regional" : "Aroundhome GmbH") : accountId === 9003 ? "Sonnenwerk Süd" : "Helios Solar", categoryId: lead.categoryId, deliveredAt: ago(day, Math.floor(roll * 9)), result: rejected ? "rejected" : "accepted", duplicate });
     if (rejected || accountId === 9004 || roll > 0.97) return; // abgelehnt, ohne Rückkanal oder (noch) ohne Rückmeldung
     const state = pick(lead.id + 3); const status: ReportTransaction["status"] = state < 0.3 ? "confirmed" : state < 0.82 ? "cancelled" : "open";
     const decided = status === "open" ? null : ago(Math.max(0, day - 2), 3);

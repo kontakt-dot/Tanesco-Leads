@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import DemoApp from "../App.demo";
 import { localDemoLink } from "../link";
 import { callProcedure, resetStore } from "../backend";
+import { notTakenText } from "@/components/PartnerReport"; // v481
 import { berlinDay, euro, share, type ReportCard } from "../../../../shared/partner-report";
 import { dashboardRange } from "@/lib/dashboardPeriod";
 
@@ -44,13 +45,14 @@ describe("Version 406 – Plattformen kinderleicht", () => {
     expect(clean(root.querySelector(".pr-firms .pr-rail-cap")?.textContent)).toMatch(/^Firmenkunden mit Schnittstelle: Helios Solar und Nordlicht Energie/);
     expect(clean(cap.querySelector("span")?.textContent)).toBe(`${day(range.from)} – ${day(range.to)}`);
     // keine Kachel mit der Zahl der Partner mehr
-    const stats = Array.from(root.querySelectorAll<HTMLElement>(".pr-rail .pr-stat")); expect(stats.map((node) => clean(node.querySelector("span")?.textContent))).toEqual(["Gesendet", "Angenommen", "Anerkannt", "Provision", "Noch nachschieben"]);
+    const stats = Array.from(root.querySelectorAll<HTMLElement>(".pr-rail .pr-stat")); expect(stats.map((node) => clean(node.querySelector("span")?.textContent))).toEqual(["Gesendet", "Ausgeliefert", "Anerkannt", "Provision", "Noch nachschieben"]); /* v481: Wörter des Dashboards */
     const sum = (pick: (item: ReportCard) => number) => cards.reduce((total, item) => total + pick(item), 0);
     const delivered = sum((item) => item.counts.delivered); const accepted = sum((item) => item.counts.accepted); const rejected = sum((item) => item.counts.rejected); const confirmed = sum((item) => item.counts.confirmed); const undecided = sum((item) => item.counts.open);
     const matched = sum((item) => item.counts.commission - item.unmatchedCommission);
     expect(stats.map((node) => clean(node.querySelector("strong")?.firstChild?.textContent))).toEqual([delivered, accepted, confirmed].map((value) => value.toLocaleString("de-DE")).concat(clean(stats[3].querySelector("strong")?.textContent), clean(stats[4].querySelector("strong")?.textContent)));
     expect(clean(stats[0].querySelector("small")?.textContent)).toBe("Leads an alle 3 zusammen");
-    expect(rejected).toBeGreaterThan(0); expect(clean(stats[1].querySelector("small")?.textContent)).toBe(`${rejected} vorab abgelehnt – hatten die Partner schon`);
+    const duplicates = sum((item) => item.counts.duplicates); // v481: nicht genommen – Dubletten und Abgelehnte getrennt (bis v480 „vorab abgelehnt – hatten die Partner schon“)
+    expect(rejected).toBeGreaterThan(0); expect(clean(stats[1].querySelector("small")?.textContent)).toBe(`${rejected} nicht genommen – ${notTakenText(duplicates, rejected - duplicates)}`);
     expect(undecided).toBeGreaterThan(0); expect(clean(stats[2].querySelector("small")?.textContent)).toBe(`${undecided} noch offen – die Partner entscheiden noch`); expect(clean(stats[2].querySelector("strong em")?.textContent)).toBe(share(confirmed, delivered));
     expect(clean(stats[3].querySelector("small")?.textContent)).toBe(`Ø ${clean(euro(matched / confirmed))} je anerkanntem Lead`);
   }, 40_000);
@@ -59,8 +61,8 @@ describe("Version 406 – Plattformen kinderleicht", () => {
     const root = await open(STATS); await until(() => Boolean(card(root, "WattFox")?.querySelector(".wf-fold")));
     const node = card(root, "WattFox"); const fox = (await cardsNow()).find((item) => item.account.provider === "wattfox")!; const c = fox.counts;
     expect(texts(node, ".pr-block h4")[0]).toBe("Was wir an WattFox geschickt haben"); const head = node.querySelector('section[aria-label="Ergebnis beim Partner"] h4')!; expect(clean(head.textContent!.replace(head.querySelector("span")!.textContent!, ""))).toBe("Was WattFox daraus gemacht hat");
-    expect(tiles(node, "Gesendet").map((tile) => tile[0])).toEqual(["Gesendet", "Vorab abgelehnt", "Angenommen", "Gesamtquote"]);
-    expect(tiles(node, "Gesendet")[2]).toEqual(["Angenommen", String(c.accepted), `${share(c.accepted, c.delivered)} · bei WattFox angekommen`]);
+    expect(tiles(node, "Gesendet").map((tile) => tile[0])).toEqual(["Gesendet", "Nicht genommen", "Ausgeliefert", "Gesamtquote"]); // v481: Wörter des Dashboards
+    expect(tiles(node, "Gesendet")[2]).toEqual(["Ausgeliefert", String(c.accepted), `${share(c.accepted, c.delivered)} · bei WattFox angekommen`]);
     expect(tiles(node, "Ergebnis beim Partner").map((tile) => tile[0])).toEqual(["Offen", "Anerkannt", "Storniert", "Provision"]);
     expect(tiles(node, "Ergebnis beim Partner")[0][2]).toBe(`${share(c.open, c.accepted)} · WattFox entscheidet noch`); expect(tiles(node, "Ergebnis beim Partner")[2][2]).toBe(`${share(c.cancelled, c.accepted)} · dafür zahlt WattFox nicht`);
     expect(c.open + c.confirmed + c.cancelled + c.silent).toBe(c.accepted); // zusammen alle angenommenen
@@ -82,7 +84,7 @@ describe("Version 406 – Plattformen kinderleicht", () => {
     expect(clean(sent.querySelector(".pr-note")?.textContent)).toBe("Jeder Lead, den wir an WattFox geschickt haben – mit seinem Stand bei WattFox.");
     await act(async () => { sent.open = true; fireEvent(sent, new Event("toggle")); }); await until(() => Boolean(sent.querySelector(".pr-contacts .pr-table tbody tr")));
     expect(texts(sent, ".pr-contacts .pr-table thead th")).toEqual(["Lead", "Ort", "Sparte", "Käufer", "Gesendet am", "Stand", "Stornogrund", "Provision"]);
-    for (const status of texts(sent, ".pr-contacts .pr-status")) expect(["Vorab abgelehnt", "Ohne Rückmeldung", "Offen", "Anerkannt", "Ausgezahlt", "Storniert", "Noch ohne Antwort"]).toContain(status);
+    for (const status of texts(sent, ".pr-contacts .pr-status")) expect(["Dublette", "Abgelehnt" /* v481: bis v480 „Vorab abgelehnt“ */, "Ohne Rückmeldung", "Offen", "Anerkannt", "Ausgezahlt", "Storniert", "Noch ohne Antwort"]).toContain(status);
     expect(texts(sent, ".pr-contacts .pr-status")).not.toContain("Bestätigt");
   }, 40_000);
 });

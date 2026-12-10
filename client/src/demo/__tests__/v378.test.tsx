@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import DemoApp from "../App.demo";
 import { localDemoLink } from "../link";
 import { callProcedure, getStore, resetStore } from "../backend";
+import { notTakenText } from "@/components/PartnerReport"; // v481
 import { berlinDay, quotaSentence, quotaWindow, type ReportCard } from "../../../../shared/partner-report";
 import { callPeriodSpan, shiftDay } from "../../../../shared/call-period";
 import { dashboardRange } from "@/lib/dashboardPeriod";
@@ -52,9 +53,10 @@ describe("Version 378", () => {
     const root = await open("page=Statistik&view=Integrationen&period=last_30"); await until(() => root.querySelectorAll(".pr-card").length > 0);
     const card = root.querySelector<HTMLElement>(".pr-card")!; const counts = (await cardsNow())[0].counts; expect(counts.rejected).toBeGreaterThan(0);
     const tile = Array.from(card.querySelectorAll('section[aria-label="Gesendet"] .pr-tile')) /* seit v406 „Gesendet“ statt „Zustellung“ */.map((node) => [node.querySelector("span")!.textContent, node.querySelector("strong")!.textContent, node.querySelector("small")?.textContent ?? ""])[1];
-    expect(tile[0]).toBe("Vorab abgelehnt"); expect(tile[1]).toBe(String(counts.rejected)); expect(tile[2]).toContain("hatte Aroundhome schon"); // seit v406 steht der Name des Partners im Satz
-    expect(texts(card, ":scope > .pr-table-wrap thead th").slice(0, 4)).toEqual(["Käufer", "Gesendet", "Vorab abgelehnt", "Angenommen"]);
-    expect(card.textContent).not.toMatch(/(^|[^g ])Abgelehnt/); // das alte Wort steht nirgends mehr allein da
+    // v481: wie im Dashboard – „Nicht genommen“, darin Dubletten („hatte … schon“) und Abgelehnte getrennt; in der Tabelle je eine Spalte
+    expect(tile[0]).toBe("Nicht genommen"); expect(tile[1]).toBe(String(counts.rejected)); expect(tile[2]).toContain(notTakenText(counts.duplicates, counts.rejected - counts.duplicates, "Aroundhome")); // seit v406 steht der Name des Partners im Satz
+    expect(texts(card, ":scope > .pr-table-wrap thead th").slice(0, 5)).toEqual(["Käufer", "Gesendet", "Dublette", "Abgelehnt", "Ausgeliefert"]);
+    expect(card.textContent).not.toMatch(/Vorab abgelehnt|PrePing/);
   }, 40_000);
 
   it("Kontingent: Die Karte rechnet „noch nachschieben“ aus dem laufenden Zeitraum – nur Angenommene zählen, die Leiste oben zählt alle Kontingente zusammen", async () => {
@@ -63,7 +65,7 @@ describe("Version 378", () => {
     expect(quota.sent).toBe(quota.accepted + quota.rejected + quota.pending); expect(quota.open).toBe(Math.max(0, 25 - quota.accepted)); expect(quota.open).toBeGreaterThan(0);
     const box = root.querySelector<HTMLElement>(".pr-card .pr-quota")!; expect(box.className).toContain("is-open");
     expect(box.querySelector(".pr-quota-main strong")!.textContent).toBe(String(quota.open)); expect(box.querySelector(".pr-quota-main")!.textContent).toContain("noch nachschieben");
-    expect(texts(box, ".pr-quota-steps dt")).toEqual(["Bestellt", "Gesendet", "Vorab abgelehnt", "Angenommen"]); expect(texts(box, ".pr-quota-steps dd")).toEqual([25, quota.sent, quota.rejected, quota.accepted].map(String));
+    expect(texts(box, ".pr-quota-steps dt")).toEqual(["Bestellt", "Gesendet", "Nicht genommen", "Ausgeliefert"]); /* v481: Wörter des Dashboards */ expect(texts(box, ".pr-quota-steps dd")).toEqual([25, quota.sent, quota.rejected, quota.accepted].map(String));
     expect(box.querySelector(".pr-quota-text")!.textContent).toBe(quotaSentence(quota, "Aroundhome")); expect(quotaSentence(quota)).toContain(`Du musst diese Woche noch ${quota.open} Leads nachschieben.`); // seit v407 mit dem Namen des Partners
     // unabhängig vom Zeitraum der Seite: Auch mit „Gestern“ zeigt die Karte das Kontingent der laufenden Woche
     expect((await cardsNow({ from: "2020-01-01", to: "2020-01-31" }))[0].quota).toEqual(quota);

@@ -16,8 +16,8 @@ describe("Version 406 – eine Sprache für die Seite „Plattformen“", () => 
   it("dieselben Wörter für den Stand eines Leads – auf der Karte, in der Liste der gesendeten Leads und bei WattFox", () => {
     expect(Object.values(WATTFOX_KIND).map((item) => item.label)).toEqual(["Offen", "Anerkannt", "Ausgezahlt", "Storniert", "Unbekannt – zählt als offen"]);
     expect(WATTFOX_STATUS_LEGEND.map((item) => WATTFOX_KIND[item.kind].label)).toEqual(["Offen", "Anerkannt", "Ausgezahlt", "Storniert"]);
-    expect(CONTACT_STATUS.confirmed.label).toBe("Anerkannt"); expect(CONTACT_STATUS.pending.label).toBe("Noch ohne Antwort"); expect(CONTACT_STATUS.rejected.label).toBe("Vorab abgelehnt");
-    expect(CONTACT_FILTERS.map((item) => item.label)).toEqual(["Alle", "Nur anerkannt", "Nur ausgezahlt", "Nur storniert", "Nur offen", "Ohne Rückmeldung", "Nur vorab abgelehnt"]);
+    expect(CONTACT_STATUS.confirmed.label).toBe("Anerkannt"); expect(CONTACT_STATUS.pending.label).toBe("Noch ohne Antwort"); expect(CONTACT_STATUS.rejected.label).toBe("Abgelehnt"); expect(CONTACT_STATUS.duplicate.label).toBe("Dublette"); // v481: wie im Dashboard getrennt (bis v480 „Vorab abgelehnt“)
+    expect(CONTACT_FILTERS.map((item) => item.label)).toEqual(["Alle", "Nur anerkannt", "Nur ausgezahlt", "Nur storniert", "Nur offen", "Ohne Rückmeldung", "Nur Dubletten", "Nur abgelehnt"]);
     // in den Kurztexten am Konto steht der Stand weiter klein im Satz („Bestell-ID …: Offen → offen“)
     expect(read("./partner-accounts.ts")).toContain("${shown} → ${WATTFOX_KIND[call.kind].label.toLowerCase()}");
   });
@@ -26,8 +26,8 @@ describe("Version 406 – eine Sprache für die Seite „Plattformen“", () => 
     const report = read("../client/src/components/PartnerReport.tsx");
     expect(report).toContain('const who = own ? account.buyerName ?? "den Käufer" : partner;');
     expect(report).toContain('<section className="pr-block" aria-label="Gesendet"><h4>Was wir an {who} geschickt haben</h4>');
-    expect(report).toContain('<section className="pr-block" aria-label="Ergebnis beim Partner"><h4>Was {who} daraus gemacht hat <span>Anteile von {count(c.accepted)} angenommenen');
-    expect(report).toContain("hatte {who} schon – kein Geld dafür"); expect(report).toContain("· dafür zahlt {who}"); expect(report).toContain("· {who} entscheidet noch");
+    expect(report).toContain('<section className="pr-block" aria-label="Ergebnis beim Partner"><h4>Was {who} daraus gemacht hat <span>Anteile von {count(c.accepted)} ausgelieferten'); // v481: „ausgeliefert“ wie im Dashboard
+    expect(report).toContain("(hatte ${who} schon)"); expect(report).not.toContain("hatte {who} schon – kein Geld dafür"); expect(report).toContain("· dafür zahlt {who}"); expect(report).toContain("· {who} entscheidet noch"); // v481: „hatte … schon“ nur bei Dubletten
     // die Anteile im zweiten Block alle von den angenommenen – mit „noch ohne Rückmeldung“ zusammen 100 %
     expect(report).toContain("share(c.confirmed, c.accepted)"); expect(report).toContain("share(c.cancelled, c.accepted)"); expect(report).not.toContain("share(c.confirmed, c.rated)");
     // die alten Wörter stehen nicht mehr auf der Karte
@@ -38,7 +38,7 @@ describe("Version 406 – eine Sprache für die Seite „Plattformen“", () => 
     const report = read("../client/src/components/PartnerReport.tsx");
     expect(report).toContain('<p className="pr-rail-cap">{one ? <b>{partnerNames}</b> : <><b>Alle {count(cards.length)} zusammen:</b> {partnerNames}</>}{" "}<span>{rangeText}</span></p>'); // mit Leerzeichen – Vorleseprogramme lesen „… Energie 01.11.2026“
     expect(report).not.toContain("<Cable aria-hidden=\"true\" /> Plattformen</span>");
-    for (const tile of ["<Send aria-hidden=\"true\" /> Gesendet</span>", "<Inbox aria-hidden=\"true\" /> Angenommen</span>", "<BadgeCheck aria-hidden=\"true\" /> Anerkannt</span>", "<Wallet aria-hidden=\"true\" /> Provision</span>"]) expect(report).toContain(tile);
+    for (const tile of ["<Send aria-hidden=\"true\" /> Gesendet</span>", "<Inbox aria-hidden=\"true\" /> Ausgeliefert</span>" /* v481: wie im Dashboard */, "<BadgeCheck aria-hidden=\"true\" /> Anerkannt</span>", "<Wallet aria-hidden=\"true\" /> Provision</span>"]) expect(report).toContain(tile);
     expect(report).toContain('aria-label="Alle Partner zusammen"');
   });
 

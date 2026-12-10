@@ -136,7 +136,7 @@ describe("Version 396 – Produkte, Lead-Shop und Filter", () => {
     await type(bar.querySelector('select[aria-label="Dashboard-Zeitraum"]'), "all", 1200); await until(() => root.querySelectorAll("#dashboard-bestellverteilung thead th").length > 0);
     const rejectedHead = Array.from(root.querySelectorAll<HTMLElement>("#dashboard-bestellverteilung thead th")).find((th) => clean(th.textContent) === "Ausgeliefert")!; // v472: hier erklärt sich die Spalte „Ausgeliefert“ (seit v476 stehen „Dublette“ und „Abgelehnt“ wieder daneben)
     await click(rejectedHead.querySelector(".info-tip-trigger"), 400); // seit v400 erklärt sich die Spalte per Klick auf ⓘ
-    expect(clean(document.querySelector('[data-slot="popover-content"].info-tip')?.textContent)).toMatch(/^Ausgeliefert\s*Beim Käufer angekommen – auch wenn der Lead später reklamiert wurde\. Dubletten und Absagen stecken nicht darin: Die hat der Käufer nicht genommen, sie stehen rechts unter „Nicht genommen“\./); // v422: Dubletten stehen in der eigenen Spalte daneben (v476: wieder; v480: im Block „Nicht genommen“)
+    expect(clean(document.querySelector('[data-slot="popover-content"].info-tip')?.textContent)).toMatch(/^Ausgeliefert\s*Beim Käufer angekommen\. Dubletten und Absagen stecken nicht darin: Die hat der Käufer nicht genommen, sie stehen rechts unter „Nicht genommen“\./); // v481: ohne „reklamiert“ – die Spalte „Reklamiert“ ist raus // v422: Dubletten stehen in der eigenen Spalte daneben (v476: wieder; v480: im Block „Nicht genommen“)
     await click(rejectedHead.querySelector(".info-tip-trigger"), 300);
     expect(clean(root.querySelector(".db-rail")?.textContent)).not.toContain("PrePing");
     // Gesamt, dann zwei Sparten – es lädt sofort, ohne „Anwenden“
@@ -209,6 +209,6 @@ describe("Version 396 – Produkte, Lead-Shop und Filter", () => {
     const items = texts(root, ".flux-sidebar nav .nav-item span"); expect(items).toContain("Auslieferung"); expect(items).not.toContain("Bestellung"); expect(items).toContain("Produkte"); // seit v429 wieder „Auslieferung“
     expect(root.querySelector(".page-intro h1")!.textContent).toBe("Auslieferung"); // seit v429
     cleanup(); const stats = await open("page=Statistik&view=Integrationen", 2500); await until(() => stats.querySelectorAll(".pr-card").length > 0);
-    const card = stats.querySelector<HTMLElement>(".pr-card")!; expect(texts(card, 'section[aria-label="Gesendet"] .pr-tile span')).toContain("Vorab abgelehnt"); /* seit v406 „Gesendet“ statt „Zustellung“ */ expect(card.textContent).not.toContain("PrePing");
+    const card = stats.querySelector<HTMLElement>(".pr-card")!; expect(texts(card, 'section[aria-label="Gesendet"] .pr-tile span')).toContain("Nicht genommen"); /* v481: wie im Dashboard – bis v480 „Vorab abgelehnt“ */ /* seit v406 „Gesendet“ statt „Zustellung“ */ expect(card.textContent).not.toContain("PrePing");
   }, 40_000);
 });

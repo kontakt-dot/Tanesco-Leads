@@ -1,14 +1,15 @@
 /**
  * Statistik „Integrationen“: Zeilen aus der Datenbank laden und an die gemeinsame Rechnung (shared/partner-report.ts) geben.
- *  - Zustellungen: Übergaben an die Schnittstellen eines Käufers (je Lead und Karte zählt die letzte) – mit oder ohne Partnerkonto.
+ *  - Zustellungen (seit v481): die Auslieferungen – dieselben Zeilen wie im Dashboard (Auslieferungsverteilung), je Versuch eine. Die Übergaben an die
+ *    Schnittstellen zeigen nur noch, was in keiner Auslieferung steht (Hinweis auf der Karte). Bis v480: die Übergaben selbst (je Lead die letzte).
  *  - Transaktionen: was der Partner zum Lead führt – aus dem Abgleich (Aroundhome) oder aus seinen Aufrufen (WattFox).
  * Der Abgleich legt eine Transaktion über Konto + Partner-Nummer an oder aktualisiert sie – er kann beliebig oft laufen.
  */
-import { and, eq, inArray, ne, or, isNull, isNotNull } from "drizzle-orm";
-import { deliveryEndpoints, integrationEvents, leadCategories, leads, memberOperationalSettings, memberships, partnerAccounts, partnerTransactions, users } from "../drizzle/schema";
+import { and, eq, inArray, ne, or, isNull, isNotNull, sql } from "drizzle-orm";
+import { deliveryEndpoints, deliveryStops, integrationEvents, leadCategories, leadDeliveries, leads, memberOperationalSettings, memberships, orderOperationalConfigs, orders, partnerAccounts, partnerTransactions, users } from "../drizzle/schema";
 import { leadDisplayName } from "../shared/lead-fields";
 import { HEALTH_CHECK } from "../shared/api-errors";
-import { assembleReport, berlinBound, berlinDay, buildPartnerReport, cleanQuotaRules, computePlatformMoney, endpointAccount, isDay, listPartnerContacts, quickRange, type ContactStatus, customerKindChoice, type CustomerKindChoice, type RawAccount, type RawEndpoint, type ReportBasis, type ReportFilter, type ReportLead, type ReportTransaction, type QuotaPeriod } from "../shared/partner-report";
+import { assembleReport, berlinBound, berlinDay, buildPartnerReport, buildPlatformCancellations, cleanQuotaRules, computePlatformMoney, endpointAccount, isDay, listPartnerContacts, quickRange, type ContactStatus, customerKindChoice, type CustomerKindChoice, type RawAccount, type RawEndpoint, type ReportBasis, type ReportFilter, type ReportLead, type ReportTransaction, type QuotaPeriod } from "../shared/partner-report";
 import type { Db } from "./lead-pipeline";
 import { onlyLeads } from "../shared/supplier-scope";
 
@@ -42,18 +43,31 @@ export async function loadReportRows(db: Db, tenantId: number) {
   const endpointIds = endpoints.filter((endpoint) => endpoint.buyerUserId || endpointAccount(endpoint, rawAccounts)).map((endpoint) => endpoint.id);
   const events = endpointIds.length ? await db.select({ id: integrationEvents.id, endpointId: integrationEvents.endpointId, leadId: integrationEvents.leadId, categoryId: integrationEvents.categoryId, eventType: integrationEvents.eventType, occurredAt: integrationEvents.occurredAt })
     .from(integrationEvents).where(and(eq(integrationEvents.tenantId, tenantId), inArray(integrationEvents.endpointId, endpointIds), or(isNull(integrationEvents.externalReference), ne(integrationEvents.externalReference, HEALTH_CHECK)))) : [];
-  const { accounts, deliveries } = assembleReport({ accounts: rawAccounts, endpoints, events, buyers: buyerRows.map((row) => ({ userId: row.id, membershipId: row.membershipId ?? null, name: row.company ?? row.name ?? null })) });
+  // v481: die Auslieferungen – wie im Dashboard (orderDistributionData): Sparte des Leads, Käufer der Station bzw. der Auslieferung, Dubletten-Vermerk des Leads
+  const rows = await db.select({ id: leadDeliveries.id, leadId: leadDeliveries.leadId, orderId: leadDeliveries.orderId, orderBuyerName: orders.buyerName, buyerName: leadDeliveries.buyerName, categoryId: leads.categoryId, result: leadDeliveries.result, occurredAt: leadDeliveries.occurredAt, skipReason: leadDeliveries.skipReason, duplicateBuyer: sql<string | null>`JSON_UNQUOTE(JSON_EXTRACT(${leads.metadata}, '$.partnerDuplicate.buyerName'))`, stopBuyerUserId: deliveryStops.buyerUserId, orderBuyerUserId: orderOperationalConfigs.buyerUserId })
+    .from(leadDeliveries).leftJoin(leads, eq(leadDeliveries.leadId, leads.id)).leftJoin(orders, eq(leadDeliveries.orderId, orders.id)).leftJoin(deliveryStops, eq(deliveryStops.id, leadDeliveries.stopId)).leftJoin(orderOperationalConfigs, eq(orderOperationalConfigs.orderId, leadDeliveries.orderId))
+    .where(and(eq(leadDeliveries.tenantId, tenantId), inArray(leadDeliveries.result, ["angeboten", "angenommen", "abgelehnt", "reklamiert"])));
+  // Namen aller Käufer – für direkt gesendete Leads (Lieferung ohne Station und Auslieferung, nur mit dem Namen des Käufers)
+  const allBuyers = await db.select({ id: users.id, name: users.name, company: users.company, membershipId: memberships.id }).from(memberships).innerJoin(users, eq(users.id, memberships.userId)).where(and(eq(memberships.tenantId, tenantId), eq(memberships.partnerType, "käufer")));
+  const buyerList = new Map<number, { userId: number; membershipId: number | null; name: string | null }>();
+  for (const row of [...buyerRows, ...allBuyers]) if (!buyerList.has(row.id)) buyerList.set(row.id, { userId: row.id, membershipId: row.membershipId ?? null, name: row.company ?? row.name ?? null });
+  const { accounts, deliveries, outside } = assembleReport({ accounts: rawAccounts, endpoints, events, buyers: Array.from(buyerList.values()), rows: rows.map((row) => ({ ...row, categoryId: row.categoryId ?? null, result: String(row.result) })) });
   // v434: eigene Wahl unter Kunden → „Art des Kunden“ (Firmenkunde oder Plattform) – schlägt die Erkennung
   const kindRows = await db.select({ userId: memberships.userId, kind: memberOperationalSettings.customerKind, name: users.name, company: users.company }).from(memberOperationalSettings).innerJoin(memberships, eq(memberships.id, memberOperationalSettings.membershipId)).innerJoin(users, eq(users.id, memberships.userId)).where(and(eq(memberOperationalSettings.tenantId, tenantId), eq(memberships.tenantId, tenantId), eq(memberships.partnerType, "käufer"), isNotNull(memberOperationalSettings.customerKind)));
   const kinds = kindRows.map(customerKindChoice).filter((row): row is CustomerKindChoice => row !== null);
   const transactions: ReportTransaction[] = txRows.map((row) => ({ id: row.id, accountId: row.accountId, leadId: row.leadId, status: row.status, transactionAt: row.transactionAt ?? row.createdAt, processedAt: row.processedAt, paidAt: row.paidAt, commission: Number(row.commission) || 0, campaignId: row.campaignId, campaignName: row.campaignName, partnerCategory: row.partnerCategory, subId: row.subId, cancelReason: row.cancelReason }));
-  return { accounts, deliveries, transactions, kinds };
+  return { accounts, deliveries, transactions, kinds, outside };
 }
 
 /** `leadIds` (v445, Lieferanten-Filter des Dashboards): nur Übergaben und Rückmeldungen dieser Leads – ohne Filter alle */
 export async function partnerReport(db: Db, tenantId: number, query: ReportQuery, leadIds: ReadonlySet<number> | null = null) {
   const range = reportFilter(query); const rows = await loadReportRows(db, tenantId);
-  return { from: range.from, to: range.to, today: range.today, basis: range.filter.basis, categoryId: range.filter.categoryId ?? null, cards: buildPartnerReport({ ...rows, deliveries: onlyLeads(rows.deliveries, leadIds), transactions: onlyLeads(rows.transactions, leadIds), filter: range.filter, today: range.today }) };
+  const cards = buildPartnerReport({ ...rows, deliveries: onlyLeads(rows.deliveries, leadIds), transactions: onlyLeads(rows.transactions, leadIds), outside: onlyLeads(rows.outside, leadIds), filter: range.filter, today: range.today });
+  // v481: Nummer und Name der Leads im Hinweis „über die Schnittstelle, aber in keiner Auslieferung“ – damit man sie öffnen kann
+  const wanted = Array.from(new Set(cards.flatMap((card) => card.outside.leadIds)));
+  const found = wanted.length ? await db.select({ id: leads.id, publicId: leads.publicId, firstName: leads.firstName, lastName: leads.lastName, company: leads.company }).from(leads).where(and(eq(leads.tenantId, tenantId), inArray(leads.id, wanted))) : [];
+  const byId = new Map(found.map((lead) => [lead.id, { publicId: lead.publicId, name: leadDisplayName(lead) || lead.company || lead.publicId }]));
+  return { from: range.from, to: range.to, today: range.today, basis: range.filter.basis, categoryId: range.filter.categoryId ?? null, cards: cards.map((card) => ({ ...card, outsideLeads: card.outside.leadIds.map((id) => byId.get(id)).filter((lead): lead is { publicId: string; name: string } => Boolean(lead)) })) };
 }
 
 /** v400: Geld der Plattformen im Zeitraum des Dashboards (Kachel „Umsatz aus Plattformen“) – aus denselben Zeilen wie die Plattformen-Seite. */
@@ -108,6 +122,20 @@ export async function partnerContacts(db: Db, tenantId: number, query: ReportQue
   const categories = await db.select({ id: leadCategories.id, name: leadCategories.name }).from(leadCategories).where(eq(leadCategories.tenantId, tenantId)); const categoryName = new Map(categories.map((row) => [row.id, row.name]));
   const list = listPartnerContacts({ accountId: query.accountId, ...rows, leads: leadRows, filter: range.filter, status: query.status, search: query.search, offset: query.offset, limit: query.limit });
   return { total: list.total, rows: list.rows.map((row) => ({ ...row, categoryName: row.categoryId ? categoryName.get(row.categoryId) ?? null : null })) };
+}
+
+/**
+ * v481: Stornos der Plattformen für das Menü „Reklamationen“ – jede stornierte Transaktion mit Lead, ihr Konto (Plattform) und dessen Käufer.
+ * Nur lesen: Hier wird nichts entschieden und nichts geändert.
+ */
+export async function platformCancellations(db: Db, tenantId: number) {
+  const rows = await db.select({ id: partnerTransactions.id, accountId: partnerTransactions.accountId, leadId: partnerTransactions.leadId, reason: partnerTransactions.cancelReason, processedAt: partnerTransactions.processedAt, transactionAt: partnerTransactions.transactionAt, createdAt: partnerTransactions.createdAt, provider: partnerAccounts.provider, label: partnerAccounts.label, buyerUserId: partnerAccounts.buyerUserId, publicId: leads.publicId, firstName: leads.firstName, lastName: leads.lastName, company: leads.company, city: leads.city, categoryId: leads.categoryId })
+    .from(partnerTransactions).innerJoin(partnerAccounts, eq(partnerAccounts.id, partnerTransactions.accountId)).innerJoin(leads, eq(leads.id, partnerTransactions.leadId))
+    .where(and(eq(partnerTransactions.tenantId, tenantId), eq(partnerTransactions.status, "cancelled"), eq(leads.tenantId, tenantId)));
+  const buyerIds = Array.from(new Set(rows.map((row) => row.buyerUserId).filter((id): id is number => typeof id === "number")));
+  const buyers = buyerIds.length ? await db.select({ id: users.id, name: users.name, company: users.company }).from(users).where(inArray(users.id, buyerIds)) : [];
+  const buyerName = new Map(buyers.map((row) => [row.id, row.company ?? row.name ?? null]));
+  return buildPlatformCancellations(rows.map((row) => ({ id: row.id, accountId: row.accountId, leadId: row.leadId!, provider: row.provider, label: row.label, buyerName: row.buyerUserId ? buyerName.get(row.buyerUserId) ?? null : null, publicId: row.publicId, name: leadDisplayName(row) || row.company || row.publicId, city: row.city, categoryId: row.categoryId, processedAt: row.processedAt, transactionAt: row.transactionAt ?? row.createdAt, reason: row.reason })));
 }
 
 /* ------------------------------------------------------------------ Transaktionen speichern */

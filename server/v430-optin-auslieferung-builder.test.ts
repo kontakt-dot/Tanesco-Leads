@@ -114,7 +114,8 @@ describe("Version 430 – Auslieferungsverteilung: Leads hinter den Zahlen", () 
     const routers = read("./routers.ts"); expect(routers).toContain("orderDistributionLeads: leadopsProcedure.input(z.object({"); expect(routers).toContain("figure: z.enum(ORDER_PICK_FIGURES)"); expect(routers).toContain("async function orderDistributionData(");
     expect(read("../client/src/demo/backend.ts")).toContain('"leadops.orderDistributionLeads": (input) => {');
     const dashboard = component("LiveDashboard.tsx"); expect(dashboard).toContain('className="db-pick"'); expect(dashboard).toContain("function OrderLeadsDialog("); expect(dashboard).toContain("onOpenLead={(publicId) => { setPick(null); setPage(\"Leads\", \"lead\", publicId); }}");
-    expect(dashboard).toContain('onPick={(figure) => setPick({ rowKey: null, figure, context: "Alle Auslieferungen" })}');
+    expect(dashboard).toContain('onPick={(figure) => openFigure({ rowKey: null, figure, context: "Alle Auslieferungen" })}'); // v481: über openFigure – Abgelehnt führt zu „API-Fehler“, Storno zu „Reklamationen“, sonst das Fenster
+    expect(dashboard).toContain('if (state.figure !== "refused" && state.figure !== "cancelled") { setPick(state); return; }');
   });
 });
 

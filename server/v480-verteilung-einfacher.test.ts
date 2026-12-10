@@ -31,10 +31,9 @@ describe("v480: Ausgeliefert − Reklamiert = Übrig – die Rechnung geht immer
     expect(totals).toMatchObject({ accepted: 6, remaining: 4, duplicates: 1, rejected: 2, claimsOlder: 1 });
     expect(totals.accepted - totals.remaining).toBe(2); // Lead 4 und 5 – die abgelehnte Reklamation (Lead 6) zählt nicht
     expect(totals.claims).toBe(4); // so zählte „Reklamiert“ bis v479: nach Eingang – auch die abgelehnte Reklamation und die zum älteren Lead; 6 − 4 ≠ 4
+    // v481 (Wunsch vom 10.12.: „Lass Reklamiert weg“): Die Spalten „Reklamiert“ und „Übrig“ sind aus dem Dashboard raus – gerechnet wird weiter wie oben
     const page = read("../client/src/components/LiveDashboard.tsx");
-    expect(page).toContain("export const claimedOf = (row: OrderFigures) => Math.max(0, row.accepted - row.remaining);");
-    expect(page).toContain('<Pick value={claimed} figure="claimed" onPick={onPick}>'); expect(page).toContain("{olderText(row.claimsOlder)}");
-    expect(page).toContain('const olderText = (older: number) => `+${count(older)} zu ${older === 1 ? "älterem Lead" : "älteren Leads"}`;');
+    expect(page).not.toContain("export const claimedOf"); expect(page).not.toContain('figure="claimed"'); expect(page).not.toContain("olderText(");
   });
   it("Klick auf „Reklamiert“ zeigt genau diese Leads – mit dem Stand der Reklamation, zum Zeitpunkt der Auslieferung", () => {
     const { picked } = computeOrderDistribution(EVENTS, { from: FROM, until: UNTIL, pick: { key: null, figure: "claimed" } });
@@ -48,18 +47,19 @@ describe("v480: Ausgeliefert − Reklamiert = Übrig – die Rechnung geht immer
 });
 
 describe("v480: drei Blöcke in der Tabelle und auf dem Handy", () => {
-  it("Überschriften: Beim Käufer angekommen (3) · Nicht genommen (2) · Rückmeldung und Geld (2) – darunter die Spalten in dieser Reihenfolge, links als Rechnung", () => {
+  it("Überschriften: Beim Käufer angekommen · Nicht genommen (2) · Rückmeldung und Geld (2) – darunter die Spalten in dieser Reihenfolge", () => {
     const page = read("../client/src/components/LiveDashboard.tsx");
-    expect(page).toContain('{ key: "angekommen", label: "Beim Käufer angekommen", span: 3 },'); expect(page).toContain('{ key: "nicht", label: "Nicht genommen", span: 2 },'); expect(page).toContain('{ key: "geld", label: "Rückmeldung und Geld", span: 2 },');
-    const keys = Array.from(page.matchAll(/\{ key: "([a-z]+)", group: "([a-z]+)"(?:, op: "([−=])")?, label: "([^"]+)"/g)).map((match) => [match[1], match[2], match[3] ?? "", match[4]]);
-    expect(keys).toEqual([["accepted", "angekommen", "", "Ausgeliefert"], ["claimed", "angekommen", "−", "Reklamiert"], ["remaining", "angekommen", "=", "Übrig"], ["duplicates", "nicht", "", "Dublette"], ["refused", "nicht", "", "Abgelehnt"], ["storno", "geld", "", "Storno"], ["revenue", "geld", "", "Umsatz"]]);
-    expect(page).toContain('<tr className="db-head-groups">'); expect(page).toContain("<th key={head.label} rowSpan={2}>"); expect(page).toContain('{figure.op ? <i className="db-op" aria-hidden="true">{figure.op} </i> : null}'); // liest sich „− Reklamiert“, „= Übrig“
-    expect(page).toContain('["− Reklamiert", `${count(claimedOf(row))}'); expect(page).toContain('["Nicht genommen: Dublette", count(duplicatesOf(row)), "duplicates", duplicatesOf(row)]');
-    expect(page).toContain("Links, was beim Kunden angekommen ist: Ausgeliefert − Reklamiert = Übrig. Daneben, was er nicht genommen hat (Dublette, Abgelehnt) – das steckt nicht in „Ausgeliefert“.");
+    // v481: „Beim Käufer angekommen“ hat nur noch „Ausgeliefert“ – „Reklamiert“ und „Übrig“ sind raus
+    expect(page).toContain('{ key: "angekommen", label: "Beim Käufer angekommen", span: 1 },'); expect(page).toContain('{ key: "nicht", label: "Nicht genommen", span: 2 },'); expect(page).toContain('{ key: "geld", label: "Rückmeldung und Geld", span: 2 },');
+    const keys = Array.from(page.matchAll(/\{ key: "([a-z]+)", group: "([a-z]+)", label: "([^"]+)"/g)).map((match) => [match[1], match[2], match[3]]);
+    expect(keys).toEqual([["accepted", "angekommen", "Ausgeliefert"], ["duplicates", "nicht", "Dublette"], ["refused", "nicht", "Abgelehnt"], ["storno", "geld", "Storno"], ["revenue", "geld", "Umsatz"]]);
+    expect(page).toContain('<tr className="db-head-groups">'); expect(page).toContain("<th key={head.label} rowSpan={2}>"); expect(page).not.toContain('className="db-op"');
+    expect(page).toContain('["Nicht genommen: Dublette", count(duplicatesOf(row)), "duplicates", duplicatesOf(row)]'); expect(page).not.toContain('["− Reklamiert"');
+    expect(page).toContain("„Ausgeliefert“ ist beim Kunden angekommen; daneben, was er nicht genommen hat (Dublette, Abgelehnt) – das steckt nicht in „Ausgeliefert“.");
   });
   it("Farben nur über die Variablen des Designs; Trennlinie zwischen den Blöcken", () => {
-    const css = read("../client/src/bausteine.css").split("\n").filter((line) => /db-gh|db-g-start|db-op|db-head-groups/.test(line));
-    expect(css.length).toBeGreaterThanOrEqual(6);
+    const css = read("../client/src/bausteine.css").split("\n").filter((line) => /db-gh|db-g-start|db-head-groups/.test(line));
+    expect(css.length).toBeGreaterThanOrEqual(5); // v481: ohne „db-op“ (die Zeichen − und = sind mit „Reklamiert“ und „Übrig“ raus)
     for (const line of css) expect(line, line).not.toMatch(/#[0-9a-f]{3,6}\b|rgba?\(/i);
     expect(css.join("\n")).toContain(".db .db-orders .db-gh.is-angekommen>span{border-bottom-color:var(--lt-good-line)}");
   });
@@ -67,8 +67,8 @@ describe("v480: drei Blöcke in der Tabelle und auf dem Handy", () => {
 
 describe("v480: Hilfe", () => {
   it("beantwortet die Fragen vom 10.12.", () => {
-    for (const question of ["Sind die 83 nach Dubletten und Abgelehnt?", "Ist ausgeliefert gleich wie übrig?", "Wie lese ich die Auslieferungsverteilung?"]) expect(helpAnswer(question), question).toContain("Auslieferungsverteilung lesen (Dashboard, seit Version 480");
-    expect(helpAnswer("Was zeigt das Dashboard?")).toContain("Seit Version 480 stehen die Zahlen in drei Blöcken");
+    for (const question of ["Sind die 83 nach Dubletten und Abgelehnt?", "Ist ausgeliefert gleich wie übrig?", "Wie lese ich die Auslieferungsverteilung?"]) expect(helpAnswer(question), question).toContain("Auslieferungsverteilung lesen (Dashboard – seit Version 480"); // v481: dazu „ohne Reklamiert und Übrig“
+    expect(helpAnswer("Was zeigt das Dashboard?")).toContain("Seit Version 480 stehen die Zahlen in Blöcken");
     expect(HELP_TOPICS.at(-2)!.id).toBe("einstellungen");
   });
 });

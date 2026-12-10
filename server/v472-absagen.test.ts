@@ -206,7 +206,7 @@ describe("v472: Dashboard zeigt nur, was ankam – Push-Versuche stehen unter �
   const dashboard = read("../client/src/components/LiveDashboard.tsx");
   it("Spalten der Auslieferungsverteilung: Ausgeliefert, (seit v476 wieder) Dublette und Abgelehnt, Reklamiert, Übrig, Storno, Umsatz", () => {
     const figures = /const ORDER_FIGURES:[^\n]*?\}> = \[([\s\S]*?)\n\];/.exec(dashboard)![1]; // v480: im Typ steht jetzt auch „op?: "−" | "="“
-    expect(Array.from(figures.matchAll(/key: "(\w+)", group: "\w+"(?:, op: "[−=]")?, label: "([^"]+)"/g)).map((match) => `${match[1]}=${match[2]}`)).toEqual(["accepted=Ausgeliefert", "claimed=Reklamiert", "remaining=Übrig", "duplicates=Dublette", "refused=Abgelehnt", "storno=Storno", "revenue=Umsatz"]); // v480: drei Blöcke – Ausgeliefert − Reklamiert = Übrig, dann Dublette und Abgelehnt
+    expect(Array.from(figures.matchAll(/key: "(\w+)", group: "\w+"(?:, op: "[−=]")?, label: "([^"]+)"/g)).map((match) => `${match[1]}=${match[2]}`)).toEqual(["accepted=Ausgeliefert", "duplicates=Dublette", "refused=Abgelehnt", "storno=Storno", "revenue=Umsatz"]); // v480: drei Blöcke; v481: ohne Reklamiert und Übrig („Lass Reklamiert weg“)
     const cells = /function OrderFigureCells[\s\S]*?\n}\n/.exec(dashboard)![0];
     expect(cells).not.toContain('figure="pushed"'); expect(cells).toContain('figure="duplicates"'); expect(cells).toContain('figure="refused"'); // v476: Dublette und Abgelehnt wieder im Dashboard
     expect(cells).not.toContain("rate(row.accepted, row.pushed)");

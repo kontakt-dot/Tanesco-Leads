@@ -13,6 +13,12 @@
  * Seit v383 braucht es kein Partnerkonto mehr, damit ein Käufer erscheint: Jeder Käufer mit eigener Schnittstelle bekommt von selbst
  * eine Karte (geliefert, PrePing abgelehnt, angenommen). Die Rückmeldung des Partners – und damit der zweite Block – kommt dazu,
  * sobald sie beim Käufer eingerichtet ist (`assembleReport`).
+ *
+ * Seit v481 (Frage vom 10.12.: „Vergleich das mal – stimmt das? … WattFox stimmt, Aroundhome nicht, oder? Korrigier das“) zählen die Karten aus den
+ * Auslieferungen – genau wie das Dashboard (Auslieferungsverteilung): je Versuch eine Zeile, dieselbe Zuordnung zum Kunden, dieselbe Sparte (die des
+ * Leads), dieselbe Zeit. Absagen stehen getrennt als Dublette und Abgelehnt, „Angenommen“ heißt wie im Dashboard „Ausgeliefert“. Bis v480 kamen die
+ * Zahlen aus dem Protokoll der Schnittstelle (je Lead die letzte Übergabe) – dort zählte auch ein Lead mit, der in keiner Auslieferung mehr steht
+ * (zum Beispiel nach dem Löschen einer Auslieferung). So eine Übergabe zählt jetzt nicht mehr; die Karte nennt sie in einem Hinweis (`outside`).
  */
 import { isWattfoxTemplate } from "./wattfox";
 
@@ -33,7 +39,7 @@ export const PARTNER_PROVIDERS: Array<{ key: PartnerProvider; name: string; mode
   { key: "enpal", name: "Enpal", mode: "none", about: "Die Anbindung folgt, sobald Enpal einen Zugang zum Partner-Portal bereitstellt." },
   { key: "gohighlevel", name: "GoHighLevel", mode: "none", about: "Status aus der Pipeline eines GoHighLevel-Kontos – die Anbindung folgt." },
   // „api“ (seit v383): ein Käufer mit eigener Schnittstelle, dessen Partner wir nicht kennen – es gibt keine Rückmeldung zum Lead
-  { key: "api", name: "Eigene Schnittstelle", mode: "none", about: "Der Käufer bekommt die Leads über seine eigene Schnittstelle. Eine Rückmeldung zum Lead gibt es nicht – die Statistik zeigt, was geliefert, abgelehnt und angenommen wurde." },
+  { key: "api", name: "Eigene Schnittstelle", mode: "none", about: "Der Käufer bekommt die Leads über seine eigene Schnittstelle. Eine Rückmeldung zum Lead gibt es nicht – die Statistik zeigt, was gesendet, nicht genommen und ausgeliefert wurde." },
 ];
 export const providerName = (provider: string): string => PARTNER_PROVIDERS.find((item) => item.key === provider)?.name ?? provider;
 export const providerMode = (provider: string): PartnerMode => PARTNER_PROVIDERS.find((item) => item.key === provider)?.mode ?? "none";
@@ -43,7 +49,7 @@ export type FeedbackKind = "wattfox" | "aroundhome" | "plattform";
 export const FEEDBACK_KINDS: Array<{ key: FeedbackKind; title: string; text: string; action: string; next: string }> = [
   { key: "wattfox", title: "WattFox", text: "WattFox ruft unsere Adresse auf, sobald sich bei einem Lead etwas ändert.", action: "Adresse für WattFox erzeugen", next: "Du bekommst eine Adresse, die du im WattFox-Partnerportal unter Integrationen → Webhooks als Tracking-URL einer Ziel-Konfiguration einträgst – die Schritte stehen im Dashboard unter „Plattformen“ auf der Karte von WattFox." },
   { key: "aroundhome", title: "Aroundhome", text: "Wir rufen den Stand der Leads bei Aroundhome ab – alle 15 Minuten.", action: "Zugang speichern", next: "Danach gleicht die Software von selbst ab – alle 15 Minuten, die letzten 180 Tage." },
-  { key: "plattform", title: "Leadnodes, Enpal oder GoHighLevel", text: "Der Zugang wird hinterlegt. Die Rückmeldung selbst folgt, sobald die Anbindung fertig ist.", action: "Zugang speichern", next: "Bis dahin zeigt die Statistik geliefert, abgelehnt und angenommen." },
+  { key: "plattform", title: "Leadnodes, Enpal oder GoHighLevel", text: "Der Zugang wird hinterlegt. Die Rückmeldung selbst folgt, sobald die Anbindung fertig ist.", action: "Zugang speichern", next: "Bis dahin zeigt die Statistik gesendet, nicht genommen und ausgeliefert." },
 ];
 /** Der Weg der Rückmeldung zu einem Partner – „Eigene Schnittstelle“ und Unbekanntes haben keinen. */
 export const feedbackKind = (provider: string | null | undefined): FeedbackKind | null => (provider === "wattfox" || provider === "aroundhome" ? provider : provider === "leadnodes" || provider === "enpal" || provider === "gohighlevel" ? "plattform" : null);
@@ -55,8 +61,13 @@ export type ReportAccount = {
   /** seit v383: der Käufer, über den geliefert wird – mit der Nummer seines Benutzer-Eintrags für den Link „Beim Käufer einrichten“ */ buyerUserId?: number | null; membershipId?: number | null;
   /** seit v383: Karte ohne gespeichertes Konto – der Käufer hat eine Schnittstelle, mehr ist nicht eingerichtet. Ihre Nummer ist die negative Nummer des Käufers. */ virtual?: boolean;
 };
-/** Eine Zustellung: ein Lead an ein Konto (je Lead und Konto zählt die letzte). `pending` = noch kein Ergebnis. */
-export type ReportDelivery = { accountId: number; leadId: number; buyerName: string; categoryId: number | null; deliveredAt: Date | string; result: "accepted" | "rejected" | "pending" };
+/**
+ * Eine Zustellung: ein Lead an ein Konto. `pending` = noch kein Ergebnis. Seit v481 eine Zeile je Versuch aus den Auslieferungen (wie im Dashboard);
+ * `duplicate`: die Absage war eine Dublette (der Käufer hatte den Kontakt schon) – sonst „Abgelehnt“. `key`: eindeutig je Versuch (Liste der Leads).
+ */
+export type ReportDelivery = { accountId: number; leadId: number; buyerName: string; categoryId: number | null; deliveredAt: Date | string; result: "accepted" | "rejected" | "pending"; /** v481 */ duplicate?: boolean; /** v481 */ key?: string };
+/** v481: eine Übergabe an die Schnittstelle eines Käufers, zu der es keine Auslieferung gibt (zum Beispiel nach dem Löschen einer Auslieferung) – zählt nicht, steht im Hinweis der Karte. */
+export type ReportOutside = { accountId: number; leadId: number; categoryId: number | null; at: Date | string; result: "accepted" | "rejected" | "pending" };
 export type ReportTransaction = {
   id: number; accountId: number; leadId: number | null; status: "open" | "confirmed" | "cancelled";
   transactionAt: Date | string | null; processedAt: Date | string | null; paidAt: Date | string | null; commission: number;
@@ -68,19 +79,21 @@ export type ReportFilter = { from: Date; until: Date; basis: ReportBasis; catego
 const inReportCategories = (categoryId: number | null, filter: ReportFilter): boolean => (filter.categoryIds?.length ? categoryId !== null && filter.categoryIds.includes(categoryId) : !filter.categoryId || categoryId === filter.categoryId);
 const hasCategoryFilter = (filter: ReportFilter): boolean => Boolean(filter.categoryIds?.length || filter.categoryId);
 
-export type ContactStatus = "rejected" | "none" | "open" | "confirmed" | "paid" | "cancelled" | "pending";
+export type ContactStatus = "rejected" | "duplicate" | "none" | "open" | "confirmed" | "paid" | "cancelled" | "pending";
 export const CONTACT_STATUS: Record<ContactStatus, { label: string; tone: "good" | "bad" | "calm" }> = {
-  rejected: { label: "Vorab abgelehnt", tone: "bad" }, none: { label: "Ohne Rückmeldung", tone: "calm" }, open: { label: "Offen", tone: "calm" },
+  // v481: Absagen wie im Dashboard getrennt – „Dublette“ (hatte der Käufer schon) und „Abgelehnt“ (anderer Grund); bis v480 beides „Vorab abgelehnt“
+  rejected: { label: "Abgelehnt", tone: "bad" }, duplicate: { label: "Dublette", tone: "calm" }, none: { label: "Ohne Rückmeldung", tone: "calm" }, open: { label: "Offen", tone: "calm" },
   // v406: dieselben Wörter wie auf der Karte – „Anerkannt“ (nicht „Bestätigt“), „Noch ohne Antwort“ (nicht „Ausstehend“)
   confirmed: { label: "Anerkannt", tone: "good" }, paid: { label: "Ausgezahlt", tone: "good" }, cancelled: { label: "Storniert", tone: "bad" }, pending: { label: "Noch ohne Antwort", tone: "calm" },
 };
 export const CONTACT_FILTERS: Array<{ key: "all" | ContactStatus; label: string }> = [
   { key: "all", label: "Alle" }, { key: "confirmed", label: "Nur anerkannt" }, { key: "paid", label: "Nur ausgezahlt" }, { key: "cancelled", label: "Nur storniert" },
-  { key: "open", label: "Nur offen" }, { key: "none", label: "Ohne Rückmeldung" }, { key: "rejected", label: "Nur vorab abgelehnt" },
+  { key: "open", label: "Nur offen" }, { key: "none", label: "Ohne Rückmeldung" }, { key: "duplicate", label: "Nur Dubletten" }, { key: "rejected", label: "Nur abgelehnt" },
 ];
 
 export type ReportCounts = {
-  delivered: number; rejected: number; accepted: number; pending: number;
+  /** gesendet (je Versuch) · nicht genommen (Dublette + Abgelehnt) · davon Dubletten (v481) · ausgeliefert · noch ohne Ergebnis */
+  delivered: number; rejected: number; duplicates: number; accepted: number; pending: number;
   open: number; confirmed: number; paid: number; cancelled: number;
   /** Bewertet = Offen + Anerkannt + Storniert · Ohne Rückmeldung = Angenommen − Bewertet */
   rated: number; silent: number; commission: number;
@@ -105,6 +118,10 @@ export type ReportCard = {
   quotas: ReportQuota[];
   /** Transaktionen ohne Zustellung im Zeitraum – sie zählen in keinem Zähler; ihre Provision steckt in `counts.commission` */
   unmatched: number; unmatchedCommission: number;
+  /** v481: Leads, die über die Schnittstelle an den Käufer gingen, aber in keiner Auslieferung stehen – sie zählen nicht (wie im Dashboard). Höchstens 20 Nummern. */
+  outside: { count: number; leadIds: number[] };
+  /** v481: Nummer und Name dieser Leads – setzt die Abfrage (Server bzw. Vorschau) */
+  outsideLeads?: Array<{ publicId: string; name: string }>;
   buyers: ReportBuyerRow[]; direct: ReportDirect | null;
   categories: Array<{ name: string; accepted: number; confirmed: number; cancelled: number; open: number; commission: number }>;
   campaigns: Array<{ name: string; confirmed: number; paid: number; commission: number }>;
@@ -113,7 +130,7 @@ export type ReportCard = {
 
 const time = (value: Date | string | null | undefined): number => (value ? (value instanceof Date ? value : new Date(value)).getTime() : NaN);
 const inRange = (value: Date | string | null | undefined, filter: ReportFilter): boolean => { const at = time(value); return Number.isFinite(at) && at >= filter.from.getTime() && at <= filter.until.getTime(); };
-const blank = (): ReportCounts => ({ delivered: 0, rejected: 0, accepted: 0, pending: 0, open: 0, confirmed: 0, paid: 0, cancelled: 0, rated: 0, silent: 0, commission: 0 });
+const blank = (): ReportCounts => ({ delivered: 0, rejected: 0, duplicates: 0, accepted: 0, pending: 0, open: 0, confirmed: 0, paid: 0, cancelled: 0, rated: 0, silent: 0, commission: 0 });
 const cents = (value: number) => Math.round(value * 100) / 100;
 
 /** Welches Datum der Transaktion gilt für die Zeitbasis? Für Transaktionen ohne Zustellung gilt bei „Zustelldatum“ ihr Transaktionsdatum (Annahme). */
@@ -128,13 +145,13 @@ function counts(delivery: ReportDelivery, tx: ReportTransaction | undefined, fil
   return tx.status === "confirmed" && inRange(tx.paidAt, filter);
 }
 /** Status eines Kontakts: Ergebnis der Zustellung, dann der Stand beim Partner. */
-export function contactStatus(delivery: Pick<ReportDelivery, "result">, tx: Pick<ReportTransaction, "status" | "paidAt"> | undefined): ContactStatus {
-  if (delivery.result === "rejected") return "rejected"; if (delivery.result === "pending") return "pending"; if (!tx) return "none";
+export function contactStatus(delivery: Pick<ReportDelivery, "result" | "duplicate">, tx: Pick<ReportTransaction, "status" | "paidAt"> | undefined): ContactStatus {
+  if (delivery.result === "rejected") return delivery.duplicate ? "duplicate" : "rejected"; if (delivery.result === "pending") return "pending"; if (!tx) return "none";
   return tx.status === "open" ? "open" : tx.status === "cancelled" ? "cancelled" : tx.paidAt ? "paid" : "confirmed";
 }
 function add(target: ReportCounts, delivery: ReportDelivery, tx: ReportTransaction | undefined) {
   target.delivered += 1;
-  if (delivery.result === "rejected") { target.rejected += 1; return; }
+  if (delivery.result === "rejected") { target.rejected += 1; if (delivery.duplicate) target.duplicates += 1; return; }
   if (delivery.result === "pending") { target.pending += 1; return; }
   target.accepted += 1; if (!tx) return;
   if (tx.status === "open") target.open += 1;
@@ -176,8 +193,10 @@ export type ReportQuota = {
   categoryIds: number[] | null;
   /** der laufende Zeitraum, beide Tage eingeschlossen (JJJJ-MM-TT) */
   from: string; to: string;
-  /** an den Partner geschickt · davon beim Senden abgelehnt (hatte er schon) · angenommen · noch ohne Ergebnis */
+  /** an den Partner geschickt · davon beim Senden nicht genommen · angenommen (ausgeliefert) · noch ohne Ergebnis */
   sent: number; rejected: number; accepted: number; pending: number;
+  /** v481: davon Dubletten (hatte der Partner schon) – der Rest von `rejected` hat er aus einem anderen Grund abgelehnt. Fehlt die Angabe, ist es nicht bekannt. */
+  duplicates?: number;
   /** noch nachschieben = Kontingent − angenommen (nie unter 0) · darüber hinaus angenommen */
   open: number; over: number;
   /** Tage, die im Zeitraum noch bleiben (heute eingeschlossen) – und wie viele Leads je Tag dafür reichen (aufgerundet) */
@@ -192,14 +211,14 @@ export function buildQuota(input: { accountId: number; amount: number | null | u
   const period = quotaPeriod(input.period).key; const window = quotaWindow(period, input.today);
   const from = berlinBound(window.from).getTime(); const until = berlinBound(window.to, true).getTime();
   const categoryIds = input.categoryIds?.length ? Array.from(new Set(input.categoryIds)).sort((a, b) => a - b) : null; const only = categoryIds ? new Set(categoryIds) : null;
-  let sent = 0; let rejected = 0; let accepted = 0; let pending = 0;
+  let sent = 0; let rejected = 0; let duplicates = 0; let known = true; let accepted = 0; let pending = 0;
   for (const delivery of input.deliveries) {
     if (delivery.accountId !== input.accountId) continue; const at = time(delivery.deliveredAt); if (!(at >= from && at <= until)) continue;
     if (only && (delivery.categoryId === null || !only.has(delivery.categoryId))) continue; // v407: nur die Sparten des Kontingents
-    sent += 1; if (delivery.result === "rejected") rejected += 1; else if (delivery.result === "pending") pending += 1; else accepted += 1;
+    sent += 1; if (delivery.result === "rejected") { rejected += 1; if (delivery.duplicate) duplicates += 1; else if (delivery.duplicate === undefined) known = false; } else if (delivery.result === "pending") pending += 1; else accepted += 1;
   }
   const open = Math.max(0, amount - accepted); const daysLeft = Math.max(1, Math.round((Date.UTC(...dayParts(window.to)) - Date.UTC(...dayParts(input.today))) / 86_400_000) + 1);
-  return { amount, period, categoryIds, from: window.from, to: window.to, sent, rejected, accepted, pending, open, over: Math.max(0, accepted - amount), daysLeft, perDay: open ? Math.ceil(open / daysLeft) : 0 };
+  return { amount, period, categoryIds, from: window.from, to: window.to, sent, rejected, ...(known ? { duplicates } : {}), accepted, pending, open, over: Math.max(0, accepted - amount), daysLeft, perDay: open ? Math.ceil(open / daysLeft) : 0 };
 }
 
 /**
@@ -231,9 +250,13 @@ const dayParts = (day: string): [number, number, number] => { const [y, m, d] = 
 /** Der Satz zur Karte: was noch fehlt – in den Worten des Nutzers („noch nachschieben“). `who` (seit v407): der Partner beim Namen. */
 export function quotaSentence(quota: ReportQuota, who = "der Partner"): string {
   const word = quotaPeriod(quota.period); const leads = (count: number) => `${count.toLocaleString("de-DE")} ${count === 1 ? "Lead" : "Leads"}`;
-  if (!quota.open) return quota.over ? `Kontingent erfüllt – ${leads(quota.over)} mehr angenommen als bestellt.` : `Kontingent erfüllt: ${quota.accepted.toLocaleString("de-DE")} von ${quota.amount.toLocaleString("de-DE")} angenommen.`;
+  if (!quota.open) return quota.over ? `Kontingent erfüllt – ${leads(quota.over)} mehr ausgeliefert als bestellt.` : `Kontingent erfüllt: ${quota.accepted.toLocaleString("de-DE")} von ${quota.amount.toLocaleString("de-DE")} ausgeliefert.`;
   const pace = quota.period === "day" || quota.daysLeft <= 1 ? "" : ` Das sind ${quota.perDay.toLocaleString("de-DE")} am Tag ${word.until} (noch ${quota.daysLeft} Tage).`;
-  const why = quota.rejected ? ` ${leads(quota.rejected)} hatte ${who} schon – ${quota.rejected === 1 ? "er zählt" : "sie zählen"} nicht.` : "";
+  // v481: „hatte … schon“ stimmt nur für Dubletten – eine andere Absage heißt „abgelehnt“ (bis v480 stand für jede Absage „hatte … schon“)
+  const counted = quota.rejected === 1 ? "er zählt" : "sie zählen";
+  const dups = quota.duplicates; const refused = dups === undefined ? 0 : Math.max(0, quota.rejected - dups);
+  const parts = dups === undefined ? (quota.rejected ? [`${leads(quota.rejected)} hat ${who} nicht genommen`] : []) : [dups ? `${leads(dups)} hatte ${who} schon (Dublette)` : "", refused ? `${leads(refused)} hat ${who} abgelehnt` : ""].filter(Boolean);
+  const why = parts.length ? ` ${parts.join(", ")} – ${counted} nicht.` : "";
   return `Du musst ${word.now} noch ${leads(quota.open)} nachschieben.${why}${pace}`;
 }
 
@@ -244,6 +267,31 @@ export type RawAccount = { id: number; provider: string; label: string | null; b
 export type RawEndpoint = { id: number; url: string; bodyTemplate: string | null; enabled: boolean; buyerUserId: number | null; membershipId: number | null; buyerName: string | null };
 export type RawEvent = { id: number; endpointId: number | null; leadId: number | null; categoryId: number | null; eventType: string; occurredAt: Date | string };
 export type RawBuyer = { userId: number; membershipId: number | null; name: string | null };
+/**
+ * v481: eine Auslieferung (Tabelle der Lieferungen) – dieselben Angaben, aus denen das Dashboard die Auslieferungsverteilung rechnet.
+ * `categoryId` ist die Sparte des Leads (wie im Dashboard), `stopBuyerUserId`/`orderBuyerUserId` der Käufer der Station bzw. der Auslieferung.
+ */
+export type RawDeliveryRow = { id?: number | null; leadId: number; orderId: number | null; orderBuyerName?: string | null; buyerName: string | null; categoryId: number | null; result: string; occurredAt: Date | string; skipReason?: string | null; duplicateBuyer?: string | null; stopBuyerUserId?: number | null; orderBuyerUserId?: number | null };
+/** v481: Ergebnisse, die als „an den Käufer gesendet“ zählen (im Dashboard „Gepusht“) – und die davon angekommenen („Ausgeliefert“). */
+export const SENT_DELIVERY_RESULTS: ReadonlySet<string> = new Set(["angeboten", "angenommen", "abgelehnt", "reklamiert"]);
+export const SHIPPED_DELIVERY_RESULTS: ReadonlySet<string> = new Set(["angeboten", "angenommen", "reklamiert"]);
+/** Eine Auslieferung ohne gewählten Käufer heißt so – dann zählt der Käufer der Lieferung. */
+export const NO_BUYER_YET = "noch nicht gewählt";
+const orderBuyerOf = (row: { orderId: number | null; orderBuyerName?: string | null }): string | null => { const name = row.orderId ? (row.orderBuyerName ?? "").trim() : ""; return name && name.toLowerCase() !== NO_BUYER_YET ? name : null; };
+/** v481: der Kunde einer Lieferung – wie in der Auslieferungsverteilung: bei einer Auslieferung ihr Käufer, sonst der Käufer der Lieferung. */
+export function deliveryCustomerName(row: { orderId: number | null; orderBuyerName?: string | null; buyerName: string | null }): string {
+  return orderBuyerOf(row) ?? row.buyerName ?? "";
+}
+/**
+ * Eine Absage, weil der Käufer den Kontakt schon hatte (Dublette) – sonst „Abgelehnt“. Dieselbe Regel im Dashboard und auf den Karten (seit v481 hier):
+ * der Grund der Lieferung beginnt mit „Dublette“, oder der Lead ist bei genau diesem Käufer als Dublette vermerkt.
+ */
+export function isDuplicateDelivery(event: { result: string; buyerName: string | null; skipReason?: string | null; duplicateBuyer?: string | null }): boolean {
+  if (event.result !== "abgelehnt") return false;
+  if (event.skipReason && /^dublette\b/i.test(event.skipReason.trim())) return true;
+  return Boolean(event.duplicateBuyer && event.duplicateBuyer.trim().toLowerCase() === String(event.buyerName ?? "").trim().toLowerCase());
+}
+const nameKey = (name: string | null | undefined): string => (name ?? "").replace(/\s+/g, " ").trim().toLowerCase();
 
 /** Den Partner an der Schnittstelle erkennen: an der Vorlage oder an der Adresse (WattFox-Vorlage, „aroundhome“ in der Adresse …) – sonst „api“. */
 export function guessProvider(endpoint: { url: string; bodyTemplate: string | null }): PartnerProvider {
@@ -272,8 +320,10 @@ export function reportTitle(account: Pick<ReportAccount, "provider" | "label" | 
  *  - Jeder Käufer mit Schnittstelle, zu dem es kein Konto gibt, bekommt eine Karte von selbst (`virtual`, Nummer = −Nummer des Käufers) –
  *    sobald eine seiner Schnittstellen eingeschaltet ist oder schon einmal geliefert hat.
  *  - Zustellungen: je Lead und Karte zählt die letzte Übergabe – angekommen = angenommen, abgelehnt oder storniert = abgelehnt.
+ *  - v481: Mit `rows` (den Auslieferungen) zählen die Karten wie das Dashboard – je Versuch, die Karte über den Käufer der Lieferung (Station,
+ *    Auslieferung oder – bei direkt gesendeten Leads – sein Name). Die Übergaben (`events`) zeigen dann nur noch, was in keiner Auslieferung steht (`outside`).
  */
-export function assembleReport(input: { accounts: RawAccount[]; endpoints: RawEndpoint[]; events: RawEvent[]; buyers?: RawBuyer[] }): { accounts: ReportAccount[]; deliveries: ReportDelivery[] } {
+export function assembleReport(input: { accounts: RawAccount[]; endpoints: RawEndpoint[]; events: RawEvent[]; buyers?: RawBuyer[]; /** v481 */ rows?: RawDeliveryRow[] }): { accounts: ReportAccount[]; deliveries: ReportDelivery[]; outside: ReportOutside[] } {
   const buyers = new Map((input.buyers ?? []).map((buyer) => [buyer.userId, buyer]));
   const ofBuyer = new Map<number, RawEndpoint[]>();
   for (const endpoint of input.endpoints) if (endpoint.buyerUserId) ofBuyer.set(endpoint.buyerUserId, [...(ofBuyer.get(endpoint.buyerUserId) ?? []), endpoint]);
@@ -294,7 +344,34 @@ export function assembleReport(input: { accounts: RawAccount[]; endpoints: RawEn
     if (known && (known.at > at || (known.at === at && known.eventId > event.id))) continue;
     latest.set(key, { accountId: card.accountId, leadId: event.leadId, buyerName: card.buyerName, categoryId: event.categoryId ?? null, deliveredAt: event.occurredAt, result: event.eventType === "abgelehnt" || event.eventType === "storniert" ? "rejected" : "accepted", at, eventId: event.id });
   }
-  const deliveries: ReportDelivery[] = Array.from(latest.values()).map(({ at: _at, eventId: _eventId, ...row }) => row);
+  const handedOver: ReportDelivery[] = Array.from(latest.values()).map(({ at: _at, eventId: _eventId, ...row }) => row);
+  let deliveries = handedOver; let outside: ReportOutside[] = [];
+  if (input.rows) {
+    // v481: je Käufer eine Karte – sein Konto (eins mit Rückmeldung vor einer Zeile „api“), sonst die Karte seiner Schnittstelle (auch die eines Käufers ohne Konto)
+    const names = new Map<string, number | null>(); // Name → Käufer (null = mehrdeutig)
+    const addName = (name: string | null | undefined, userId: number | null | undefined) => { const key = nameKey(name); if (!key || !userId) return; const known = names.get(key); names.set(key, known === undefined || known === userId ? userId : null); };
+    for (const buyer of input.buyers ?? []) addName(buyer.name, buyer.userId);
+    for (const endpoint of input.endpoints) addName(endpoint.buyerName, endpoint.buyerUserId);
+    const cardOfBuyer = new Map<number, number | null>();
+    const cardFor = (buyerUserId: number): number | null => {
+      if (cardOfBuyer.has(buyerUserId)) return cardOfBuyer.get(buyerUserId) ?? null;
+      const own = input.accounts.filter((account) => account.buyerUserId === buyerUserId); let card = (own.find((account) => account.provider !== "api") ?? own[0])?.id ?? null;
+      if (card === null) for (const endpoint of ofBuyer.get(buyerUserId) ?? []) { const known = cardOf.get(endpoint.id); if (known) { card = known.accountId; break; } }
+      cardOfBuyer.set(buyerUserId, card); return card;
+    };
+    deliveries = [];
+    for (const row of input.rows) {
+      if (!SENT_DELIVERY_RESULTS.has(row.result)) continue;
+      const customer = deliveryCustomerName(row); const orderBuyer = orderBuyerOf(row) !== null;
+      const byId = orderBuyer ? row.orderBuyerUserId ?? null : row.stopBuyerUserId ?? row.orderBuyerUserId ?? null;
+      const buyerUserId = byId ?? names.get(nameKey(customer)) ?? null; if (!buyerUserId) continue;
+      const accountId = cardFor(buyerUserId); if (!accountId) continue;
+      const refused = row.result === "abgelehnt";
+      deliveries.push({ accountId, leadId: row.leadId, buyerName: customer.trim() || buyerName(buyerUserId) || "Käufer", categoryId: row.categoryId ?? null, deliveredAt: row.occurredAt, result: refused ? "rejected" : "accepted", duplicate: refused ? isDuplicateDelivery(row) : false, ...(typeof row.id === "number" ? { key: `d${row.id}` } : {}) });
+    }
+    const known = new Set(deliveries.map((row) => `${row.accountId}:${row.leadId}`));
+    outside = handedOver.filter((row) => !known.has(`${row.accountId}:${row.leadId}`)).map((row) => ({ accountId: row.accountId, leadId: row.leadId, categoryId: row.categoryId, at: row.deliveredAt, result: row.result }));
+  }
   const delivered = new Set(deliveries.map((row) => row.accountId));
   const accounts: ReportAccount[] = input.accounts.map((row) => {
     const provider = row.provider === "api" ? partnerOf(row.buyerUserId) : row.provider;
@@ -308,18 +385,22 @@ export function assembleReport(input: { accounts: RawAccount[]; endpoints: RawEn
   }
   own.sort((a, b) => (a.buyerName ?? "").localeCompare(b.buyerName ?? "", "de") || b.id - a.id);
   const shown = new Set([...accounts, ...own].map((account) => account.id));
-  return { accounts: [...accounts, ...own], deliveries: deliveries.filter((row) => shown.has(row.accountId)) };
+  return { accounts: [...accounts, ...own], deliveries: deliveries.filter((row) => shown.has(row.accountId)), outside: outside.filter((row) => shown.has(row.accountId)) };
 }
 
 /** Eine Karte je Partnerkonto – jedes Konto erscheint, auch mit lauter Nullen. `today` (deutscher Tag) legt den laufenden Zeitraum der Kontingente fest. */
-export function buildPartnerReport(input: { accounts: ReportAccount[]; deliveries: ReportDelivery[]; transactions: ReportTransaction[]; filter: ReportFilter; today?: string }): ReportCard[] {
+export function buildPartnerReport(input: { accounts: ReportAccount[]; deliveries: ReportDelivery[]; transactions: ReportTransaction[]; filter: ReportFilter; today?: string; /** v481: Übergaben ohne Auslieferung (nur für den Hinweis) */ outside?: ReportOutside[] }): ReportCard[] {
   const { filter } = input; const { txOf, loose } = link(input.deliveries, input.transactions); const today = input.today ?? berlinDay(new Date());
   return input.accounts.map((account) => {
     const total = blank(); const buyers = new Map<string, ReportCounts>();
     const categories = new Map<string, { name: string; accepted: number; confirmed: number; cancelled: number; open: number; commission: number }>();
     const campaigns = new Map<string, { name: string; confirmed: number; paid: number; commission: number }>(); const reasons = new Map<string, number>();
+    // v481: je Versuch eine Zeile – die Rückmeldung des Partners gehört zu einem Lead und zählt nur einmal (beim ersten ausgelieferten Versuch im Zeitraum);
+    // eine Absage hat keine Rückmeldung (sonst stünde sie bei „Transaktionsdatum“ mit dem Datum der späteren Annahme)
+    const used = new Set<number>();
     for (const delivery of input.deliveries) {
-      if (delivery.accountId !== account.id) continue; const tx = txOf(delivery); if (!counts(delivery, tx, filter)) continue;
+      if (delivery.accountId !== account.id) continue; let tx = delivery.result === "accepted" ? txOf(delivery) : undefined; if (tx && used.has(tx.id)) tx = undefined;
+      if (!counts(delivery, tx, filter)) continue; if (tx) used.add(tx.id);
       add(total, delivery, tx); const buyer = buyers.get(delivery.buyerName) ?? blank(); add(buyer, delivery, tx); buyers.set(delivery.buyerName, buyer);
       if (!tx || delivery.result !== "accepted") continue;
       const name = tx.partnerCategory?.trim() || "ohne Angabe"; const category = categories.get(name) ?? { name, accepted: 0, confirmed: 0, cancelled: 0, open: 0, commission: 0 };
@@ -348,10 +429,13 @@ export function buildPartnerReport(input: { accounts: ReportAccount[]; deliverie
     direct.reasons = Array.from(directReasons, ([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason, "de"));
     direct.categories = Array.from(directCategories.values()).map((row) => ({ ...row, commission: cents(row.commission) })).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, "de"));
     const done = finish(total); done.commission = cents(done.commission + direct.commission);
+    // v481: Übergaben an die Schnittstelle, die in keiner Auslieferung stehen – nur nach Zustelldatum, mit den Sparten der Seite
+    const away = filter.basis === "delivery" ? (input.outside ?? []).filter((row) => row.accountId === account.id && inRange(row.at, filter) && inReportCategories(row.categoryId, filter)) : [];
     // v407: jedes Kontingent mit seinen Sparten – das erste bleibt als `quota` (wie bis v406)
     const quotas = (account.quotas ? cleanQuotaRules(account.quotas) : readQuotaRules(account)).map((rule) => buildQuota({ accountId: account.id, amount: rule.amount, period: rule.period, categoryIds: rule.categoryIds, deliveries: input.deliveries, today })).filter((quota): quota is ReportQuota => Boolean(quota));
     return {
       account, title: reportTitle(account), counts: done, unmatched: direct.total, unmatchedCommission: direct.commission,
+      outside: { count: away.length, leadIds: Array.from(new Set(away.map((row) => row.leadId))).slice(0, 20) },
       quota: quotas[0] ?? null, quotas,
       buyers: Array.from(buyers, ([buyerName, row]) => ({ buyerName, ...finish(row) })).sort((a, b) => b.delivered - a.delivered || a.buyerName.localeCompare(b.buyerName, "de")),
       direct: direct.total ? direct : null,
@@ -388,8 +472,9 @@ export function computePlatformMoney(input: { accounts: ReportAccount[]; deliver
   const filter: ReportFilter = { from: input.from, until: input.until, basis: "delivery" }; const picked = input.categoryIds?.length ? new Set(input.categoryIds) : null;
   const deliveries = input.deliveries.filter((row) => platforms.has(row.accountId)); const { txOf, loose } = link(deliveries, input.transactions.filter((tx) => platforms.has(tx.accountId)));
   const total = { confirmed: 0, confirmedLeads: 0, open: 0, openLeads: 0 }; const groups = new Map<string, PlatformMoney["byPlatform"][number]>();
+  const booked = new Set<number>(); // v481: je Versuch eine Zustellung – das Geld eines Leads zählt trotzdem nur einmal
   const book = (accountId: number, tx: ReportTransaction) => {
-    if (tx.status === "cancelled") return; const name = providerName(platforms.get(accountId)!.provider); const group = groups.get(name) ?? { name, confirmed: 0, confirmedLeads: 0, openLeads: 0 };
+    if (tx.status === "cancelled" || booked.has(tx.id)) return; booked.add(tx.id); const name = providerName(platforms.get(accountId)!.provider); const group = groups.get(name) ?? { name, confirmed: 0, confirmedLeads: 0, openLeads: 0 };
     if (tx.status === "confirmed") { total.confirmed += tx.commission; total.confirmedLeads += 1; group.confirmed += tx.commission; group.confirmedLeads += 1; } else { total.open += tx.commission; total.openLeads += 1; group.openLeads += 1; }
     groups.set(name, group);
   };
@@ -439,22 +524,44 @@ export function platformIdentityOf(input: { accounts: ReportAccount[]; deliverie
   };
 }
 
-export type ContactRow = { leadId: number; publicId: string; name: string; city: string | null; categoryId: number | null; buyerName: string; deliveredAt: string; status: ContactStatus; cancelReason: string | null; commission: number | null };
+export type ContactRow = { /** v481: eindeutig je Versuch */ key: string; leadId: number; publicId: string; name: string; city: string | null; categoryId: number | null; buyerName: string; deliveredAt: string; status: ContactStatus; cancelReason: string | null; commission: number | null };
 /** Kontakte eines Kontos: folgen den Filtern der Seite; Statusfilter und Suche (Name, Ort, Lead-Nummer) laufen über alle Zeilen, geladen wird in Portionen. */
 export function listPartnerContacts(input: { accountId: number; deliveries: ReportDelivery[]; transactions: ReportTransaction[]; leads: ReportLead[]; filter: ReportFilter; status?: "all" | ContactStatus; search?: string; offset?: number; limit?: number }): { total: number; rows: ContactRow[] } {
   const { txOf } = link(input.deliveries, input.transactions); const leadById = new Map(input.leads.map((lead) => [lead.id, lead]));
   const words = (input.search ?? "").toLowerCase().split(/\s+/).filter(Boolean);
   const rows: ContactRow[] = [];
   for (const delivery of input.deliveries) {
-    if (delivery.accountId !== input.accountId) continue; const tx = txOf(delivery); if (!counts(delivery, tx, input.filter)) continue;
+    if (delivery.accountId !== input.accountId) continue; const tx = delivery.result === "accepted" ? txOf(delivery) : undefined; if (!counts(delivery, tx, input.filter)) continue; // v481: eine Absage hat keine Rückmeldung
     const status = contactStatus(delivery, tx); if (input.status && input.status !== "all" && status !== input.status) continue;
     const lead = leadById.get(delivery.leadId); const name = lead?.name || "Name unbekannt"; const publicId = lead?.publicId ?? String(delivery.leadId);
     if (words.length && !words.every((word) => `${name} ${lead?.city ?? ""} ${publicId} ${delivery.leadId}`.toLowerCase().includes(word))) continue;
-    rows.push({ leadId: delivery.leadId, publicId, name, city: lead?.city ?? null, categoryId: delivery.categoryId, buyerName: delivery.buyerName, deliveredAt: new Date(time(delivery.deliveredAt)).toISOString(), status, cancelReason: tx?.status === "cancelled" ? tx.cancelReason?.trim() || null : null, commission: tx?.status === "confirmed" ? tx.commission : null });
+    rows.push({ key: delivery.key ?? `${delivery.leadId}-${time(delivery.deliveredAt)}-${rows.length}`, leadId: delivery.leadId, publicId, name, city: lead?.city ?? null, categoryId: delivery.categoryId, buyerName: delivery.buyerName, deliveredAt: new Date(time(delivery.deliveredAt)).toISOString(), status, cancelReason: tx?.status === "cancelled" ? tx.cancelReason?.trim() || null : null, commission: tx?.status === "confirmed" ? tx.commission : null });
   }
   rows.sort((a, b) => b.deliveredAt.localeCompare(a.deliveredAt) || b.leadId - a.leadId);
   const offset = Math.max(0, input.offset ?? 0); const limit = Math.min(5000, Math.max(1, input.limit ?? 50));
   return { total: rows.length, rows: rows.slice(offset, offset + limit) };
+}
+
+/* ------------------------------------------------------------------ Stornos der Plattformen (seit v481, Menü „Reklamationen“) */
+
+/**
+ * v481 (Wunsch vom 10.12.: „Lass Reklamiert raus … ich will nicht Ja oder Nein sagen fürs Erste … mach die Stornos = Reklamation im Menü bei uns auch“):
+ * die Leads, die eine Plattform nach der Auslieferung storniert hat – im Menü „Reklamationen“ unter „Stornos der Plattformen“. Nur zum Ansehen: Es wird nichts
+ * entschieden und nichts geändert. Je Lead und Konto steht der neueste Storno; die neuesten zuerst. Dieselben Leads zählt das Dashboard unter „Storno“.
+ */
+export type PlatformCancellation = { key: string; leadId: number; publicId: string; name: string; city: string | null; categoryId: number | null; platform: string; buyerName: string | null; cancelledAt: string; reason: string | null };
+export type RawCancellation = { id: number; accountId: number; leadId: number; provider: string; label: string | null; buyerName: string | null; publicId: string; name: string; city: string | null; categoryId: number | null; processedAt: Date | string | null; transactionAt: Date | string | null; reason: string | null };
+export const MAX_CANCELLATIONS = 2000;
+export function buildPlatformCancellations(rows: RawCancellation[]): PlatformCancellation[] {
+  const newest = new Map<string, RawCancellation & { at: number }>();
+  for (const row of rows) {
+    const at = time(row.processedAt) || time(row.transactionAt) || 0; const key = `${row.accountId}:${row.leadId}`; const known = newest.get(key);
+    if (!known || at > known.at || (at === known.at && row.id > known.id)) newest.set(key, { ...row, at });
+  }
+  return Array.from(newest.values()).sort((a, b) => b.at - a.at || b.id - a.id).slice(0, MAX_CANCELLATIONS).map((row) => {
+    const name = providerName(row.provider === "api" ? "api" : row.provider); const label = row.label?.trim();
+    return { key: `${row.accountId}-${row.leadId}`, leadId: row.leadId, publicId: row.publicId, name: row.name || row.publicId, city: row.city, categoryId: row.categoryId, platform: row.provider === "api" ? row.buyerName ?? "Käufer" : `${name}${label && label.toLowerCase() !== name.toLowerCase() ? ` (${label})` : ""}`, buyerName: row.buyerName, cancelledAt: new Date(row.at || Date.now()).toISOString(), reason: row.reason?.trim() || null };
+  });
 }
 
 /* ------------------------------------------------------------------ Darstellung: Quoten, Geld, Zeitraum */

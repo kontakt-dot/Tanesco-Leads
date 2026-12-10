@@ -1,4 +1,4 @@
-import type { PlatformMoney } from "../shared/partner-report";
+import { deliveryCustomerName, isDuplicateDelivery, type PlatformMoney } from "../shared/partner-report";
 import type { LeadStatus } from "../shared/lead-status";
 import { buyerGroupKey } from "../shared/order-groups";
 import { berlinHour } from "../shared/berlin-time";
@@ -110,12 +110,12 @@ export type RevenueSplit = {
   /** Firmenkunden: Lead-Preise der Auslieferungen an Käufer, die keine Plattform sind – ohne Reklamierte (wie bisher „Umsatz Leads“) · Leads dazu */
   companies: number; companyLeads: number;
   /** von welchen Firmenkunden der Umsatz kommt (Name wie in der Auslieferung) – der mit dem meisten Umsatz zuerst */
-  byCompany: Array<{ name: string; revenue: number; leads: number }>;
+  byCompany: Array<{ name: string; revenue: number; leads: number; /** v481: je Sparte jeder Lead einmal – die meisten zuerst */ byCategory?: Array<{ categoryId: number | null; leads: number }> }>;
   /** Plattformen: das Geld, das sie zahlen (anerkannte Leads mit Provision) – dazu offene Leads und wie viele Leads an sie gingen */
   platforms: number; platformConfirmedLeads: number; platformOpen: number; platformOpenLeads: number; platformDelivered: number;
   byPlatform: PlatformMoney["byPlatform"];
   /** v405: an welche Plattform-Käufer die Leads gingen (Name wie in der Auslieferung) – für die Kachel „Ausgelieferte Leads“; die meisten zuerst */
-  platformByBuyer: Array<{ name: string; leads: number }>;
+  platformByBuyer: Array<{ name: string; leads: number; /** v481 (Wunsch vom 10.12.: „Schreib hinter 245 Leads und hinter 127 Leads, wie viele PV und wie viele WP es sind – nicht unten alles zusammen“) */ byCategory?: Array<{ categoryId: number | null; leads: number }> }>;
   /** v405: Leads, die im Zeitraum an einen Firmenkunden UND an eine Plattform gingen – sie stehen auf beiden Seiten */
   bothLeads: number;
   /** v408: welche Sparten an Firmenkunden bzw. an Plattformen gingen – je Sparte jeder Lead einmal, die meisten zuerst (null = ohne Sparte) */
@@ -134,23 +134,23 @@ export function computeRevenueSplit(deliveries: RevenueDeliveryEvent[], platform
   const inRange = (at: Date) => (!filter.from || at >= filter.from) && (!filter.until || at <= filter.until);
   const ids = new Set(platform.buyerUserIds); const names = new Set(platform.buyerNames.map(buyerKey).filter(Boolean));
   const isPlatform = (row: RevenueDeliveryEvent) => (row.buyerUserId !== null && ids.has(row.buyerUserId)) || names.has(buyerKey(row.buyerName));
-  let companies = 0; const companyLeads = new Set<number>(); const platformLeads = new Set<number>(); const perCompany = new Map<string, { name: string; revenue: number; leads: Set<number> }>();
-  const perPlatformBuyer = new Map<string, { name: string; leads: Set<number> }>();
+  let companies = 0; const companyLeads = new Set<number>(); const platformLeads = new Set<number>(); const perCompany = new Map<string, { name: string; revenue: number; leads: Set<number>; sparten: Map<number | null, Set<number>> }>();
+  const perPlatformBuyer = new Map<string, { name: string; leads: Set<number>; sparten: Map<number | null, Set<number>> }>();
   // v408: Sparten je Seite – je Sparte jeder Lead einmal
   const sparten = { company: new Map<number | null, Set<number>>(), platform: new Map<number | null, Set<number>>() };
   const note = (side: Map<number | null, Set<number>>, row: RevenueDeliveryEvent) => { const key = row.categoryId ?? null; const leads = side.get(key) ?? new Set<number>(); leads.add(row.leadId); side.set(key, leads); };
   for (const row of deliveries) {
     if (!SHIPPED_RESULTS.has(row.result) || !inRange(row.occurredAt) || !inCategories(row.categoryId, filter) || (filter.supplierId && row.supplierId !== filter.supplierId)) continue;
-    if (isPlatform(row)) { platformLeads.add(row.leadId); note(sparten.platform, row); const name = (row.buyerName ?? "").trim() || "Ohne Namen"; const buyer = perPlatformBuyer.get(buyerKey(name)) ?? { name, leads: new Set<number>() }; buyer.leads.add(row.leadId); perPlatformBuyer.set(buyerKey(name), buyer); continue; }
+    if (isPlatform(row)) { platformLeads.add(row.leadId); note(sparten.platform, row); const name = (row.buyerName ?? "").trim() || "Ohne Namen"; const buyer = perPlatformBuyer.get(buyerKey(name)) ?? { name, leads: new Set<number>(), sparten: new Map<number | null, Set<number>>() }; buyer.leads.add(row.leadId); note(buyer.sparten, row); perPlatformBuyer.set(buyerKey(name), buyer); continue; }
     const price = row.result === "angeboten" || row.result === "angenommen" ? Number(row.unitPrice ?? 0) || 0 : 0;
     companyLeads.add(row.leadId); companies += price; note(sparten.company, row);
-    const name = (row.buyerName ?? "").trim() || "Ohne Namen"; const company = perCompany.get(buyerKey(name)) ?? { name, revenue: 0, leads: new Set<number>() }; company.revenue += price; company.leads.add(row.leadId); perCompany.set(buyerKey(name), company);
+    const name = (row.buyerName ?? "").trim() || "Ohne Namen"; const company = perCompany.get(buyerKey(name)) ?? { name, revenue: 0, leads: new Set<number>(), sparten: new Map<number | null, Set<number>>() }; company.revenue += price; company.leads.add(row.leadId); note(company.sparten, row); perCompany.set(buyerKey(name), company);
   }
   const round = (value: number) => Math.round(value * 100) / 100;
-  const byCompany = Array.from(perCompany.values()).map((row) => ({ name: row.name, revenue: round(row.revenue), leads: row.leads.size })).sort((a, b) => b.revenue - a.revenue || b.leads - a.leads || a.name.localeCompare(b.name, "de"));
-  const platformByBuyer = Array.from(perPlatformBuyer.values()).map((row) => ({ name: row.name, leads: row.leads.size })).sort((a, b) => b.leads - a.leads || a.name.localeCompare(b.name, "de"));
-  const bothLeads = Array.from(companyLeads).filter((leadId) => platformLeads.has(leadId)).length;
   const bySparte = (side: Map<number | null, Set<number>>) => Array.from(side.entries()).map(([categoryId, leads]) => ({ categoryId, leads: leads.size })).sort((a, b) => b.leads - a.leads || (a.categoryId ?? Number.MAX_SAFE_INTEGER) - (b.categoryId ?? Number.MAX_SAFE_INTEGER));
+  const byCompany = Array.from(perCompany.values()).map((row) => ({ name: row.name, revenue: round(row.revenue), leads: row.leads.size, byCategory: bySparte(row.sparten) })).sort((a, b) => b.revenue - a.revenue || b.leads - a.leads || a.name.localeCompare(b.name, "de"));
+  const platformByBuyer = Array.from(perPlatformBuyer.values()).map((row) => ({ name: row.name, leads: row.leads.size, byCategory: bySparte(row.sparten) })).sort((a, b) => b.leads - a.leads || a.name.localeCompare(b.name, "de"));
+  const bothLeads = Array.from(companyLeads).filter((leadId) => platformLeads.has(leadId)).length;
   return { companies: round(companies), companyLeads: companyLeads.size, byCompany, platforms: platform.confirmed, platformConfirmedLeads: platform.confirmedLeads, platformOpen: platform.open, platformOpenLeads: platform.openLeads, platformDelivered: platformLeads.size, byPlatform: platform.byPlatform, platformByBuyer, bothLeads, companyByCategory: bySparte(sparten.company), platformByCategory: bySparte(sparten.platform), total: round(companies + platform.confirmed) };
 }
 
@@ -240,9 +240,7 @@ export type OrderDistributionEvent = {
  * Lieferung („Dublette bei …“). Alle anderen Absagen (Gebiet, Angaben, Sperrliste …) bleiben „Abgelehnt“.
  */
 export function isDuplicateRefusal(event: Pick<OrderDistributionEvent, "result" | "buyerName" | "skipReason" | "duplicateBuyer">): boolean {
-  if (event.result !== "abgelehnt") return false;
-  if (event.skipReason && /^dublette\b/i.test(event.skipReason.trim())) return true;
-  return Boolean(event.duplicateBuyer && event.duplicateBuyer.trim().toLowerCase() === String(event.buyerName ?? "").trim().toLowerCase());
+  return isDuplicateDelivery(event); // v481: dieselbe Regel wie auf den Karten unter „Plattformen“ (shared/partner-report.ts)
 }
 export type OrderDistributionRow = {
   /** v430: Schlüssel der Zeile (Auslieferung, Käufer, Lieferant, Kette, Sparte) – damit lassen sich die Leads hinter einer Zahl abfragen */ key: string;
@@ -286,7 +284,7 @@ export function computeOrderDistribution(events: OrderDistributionEvent[], optio
   const grouped = new Map<string, OrderDistributionRow & { claimIds: Set<number> }>();
   const picked: OrderPick[] = []; const pickFigure = options.pick?.figure ?? null; const pickBuyer = options.pick?.buyer ? buyerGroupKey(options.pick.buyer) : null; // v469
   const rowOf = (event: OrderDistributionEvent) => {
-    const buyerName = event.orderId && event.orderBuyerName?.trim() && event.orderBuyerName.trim() !== "Noch nicht gewählt" ? event.orderBuyerName.trim() : event.buyerName;
+    const buyerName = deliveryCustomerName(event) || event.buyerName; // v481: derselbe Kunde wie auf den Karten unter „Plattformen“
     const key = `${event.orderId ?? "none"}|${buyerName}|${event.supplierName ?? "Ohne Lieferant"}|${event.chainName ?? ""}|${event.categoryId ?? "x"}`;
     let row = grouped.get(key);
     if (!row) { row = { key, orderId: event.orderId, orderNumber: event.orderNumber ?? "Ohne Nummer", orderName: event.orderName ?? UNORDERED_NAME, buyerName, supplierName: event.supplierName ?? "Ohne Lieferant", categoryId: event.categoryId ?? null, categoryName: event.categoryName ?? "Ohne Sparte", categoryColor: event.categoryColor ?? null, chainName: event.chainName ?? null, hasChain: Boolean(event.chainName), pushed: 0, rejected: 0, duplicates: 0, accepted: 0, claims: 0, claimsOlder: 0, cancelled: 0, remaining: 0, revenue: 0, delivered: 0, open: 0, claimIds: new Set() }; grouped.set(key, row); }

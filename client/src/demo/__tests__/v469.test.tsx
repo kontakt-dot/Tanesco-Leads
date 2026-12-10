@@ -27,8 +27,10 @@ const call = (path: string, input?: unknown) => callProcedure(path, input) as Pr
 type Row = OrderGroupRow & { orderName: string; orderNumber: string };
 const count = (value: number) => value.toLocaleString("de-DE"); const rate = (part: number, whole: number) => whole > 0 ? `${((part / whole) * 100).toLocaleString("de-DE", { maximumFractionDigits: 1 })} %` : "–";
 const money = (value: number) => value.toLocaleString("de-DE", { style: "currency", currency: "EUR" });
-/* v472: nur noch, was ankam – Ausgeliefert, Reklamiert, Übrig, Storno, Umsatz; v476: dazu wieder Dublette und Abgelehnt */ const dash = (value: number) => (value > 0 ? count(value) : "–"); const figures = (row: Record<string, number>) => [count(row.accepted), /* v480: Ausgeliefert − Reklamiert = Übrig, dann Dublette und Abgelehnt */ `${count(Math.max(0, row.accepted - row.remaining))}${row.claimsOlder ? `+${count(row.claimsOlder)} zu ${row.claimsOlder === 1 ? "älterem Lead" : "älteren Leads"}` : ""}`, count(row.remaining), dash(Math.min(row.rejected, row.duplicates ?? 0)), dash(Math.max(0, row.rejected - Math.min(row.rejected, row.duplicates ?? 0))), rate(row.cancelled, row.accepted), money(row.revenue)].map(clean);
-const cells = (tr: Element) => Array.from(tr.querySelectorAll("td")).slice(-7).map((td) => clean(td.textContent));
+/* v472: nur noch, was ankam; v476: dazu wieder Dublette und Abgelehnt; v481: ohne Reklamiert und Übrig – in der obersten Zeile eines Kunden unter jeder Zahl ihr Anteil, Storno mit Zahl und Anteil */ const dash = (value: number) => (value > 0 ? count(value) : "–");
+const figures = (row: Record<string, number>, top = false) => { const sent = row.accepted + row.rejected; const pct = (part: number) => (top && sent > 0 ? rate(part, sent) : ""); const dups = Math.min(row.rejected, row.duplicates ?? 0); const refused = Math.max(0, row.rejected - dups);
+  return [`${count(row.accepted)}${pct(row.accepted)}`, dups ? `${count(dups)}${pct(dups)}` : dash(0), refused ? `${count(refused)}${pct(refused)}` : dash(0), row.cancelled ? `${count(row.cancelled)}${rate(row.cancelled, row.accepted)}` : "0", money(row.revenue)].map(clean); };
+const cells = (tr: Element) => Array.from(tr.querySelectorAll("td")).slice(-5).map((td) => clean(td.textContent));
 const table = (name: string) => (getStore().tables as unknown as Record<string, Array<Record<string, any>>>)[name];
 /** Ein Kunde mit genau einer Zeile – direkt beliefert (ohne Auslieferung) und so stark, dass er in der Tabelle ganz oben steht. */
 const singleCustomer = async (name = "V469 Einzelkunde GmbH") => {
@@ -59,10 +61,10 @@ describe("Version 469 – Dashboard: Kunden stehen zusammen, Filter direkt in de
     blocks.forEach((block, index) => {
       const group = shown[index]; const rows = Array.from(block.querySelectorAll("tr")); expect(block.getAttribute("aria-label")).toBe(`Kunde: ${group.buyerName}`);
       if (group.rows.length === 1) { // eine Zeile: alles in einer Zeile – Kunde, darunter die Auslieferung
-        expect(rows).toHaveLength(1); expect(rows[0].className).toBe("db-group-head db-group-only"); expect(cells(rows[0])).toEqual(figures(group.rows[0] as unknown as Record<string, number>));
+        expect(rows).toHaveLength(1); expect(rows[0].className).toBe("db-group-head db-group-only"); expect(cells(rows[0])).toEqual(figures(group.rows[0] as unknown as Record<string, number>, true));
         expect(clean(rows[0].querySelector(".db-customer small")?.textContent)).toBe(`${group.rows[0].supplierName} · ${group.rows[0].orderName}${(group.rows[0] as unknown as { hasChain: boolean }).hasChain ? "" : " · direkt"}`); expect(clean(rows[0].querySelector(".db-only-line .dash-pill")?.textContent)).toBe(group.rows[0].categoryName); expect(rows[0].querySelector("td")?.getAttribute("colspan")).toBe("2");
       } else { // mehrere Zeilen: oben die Summe des Kunden, darunter jede Zeile
-        expect(rows).toHaveLength(group.rows.length + 1); expect(rows[0].className).toBe("db-group-head"); expect(cells(rows[0])).toEqual(figures(group.totals));
+        expect(rows).toHaveLength(group.rows.length + 1); expect(rows[0].className).toBe("db-group-head"); expect(cells(rows[0])).toEqual(figures(group.totals, true));
         expect(clean(rows[0].querySelector(".db-customer small")?.textContent)).toBe(`${orderGroupLine(group)} · ${orderGroupParts(group)}`); expect(rows[0].querySelector("td")?.getAttribute("colspan")).toBe("2"); // die Zeile des Kunden geht über beide Textspalten
         rows.slice(1).forEach((tr, position) => { expect(tr.className).toBe("db-group-row"); expect(cells(tr)).toEqual(figures(group.rows[position] as unknown as Record<string, number>)); expect(clean(tr.querySelector(".db-part strong")?.textContent)).toBe(group.rows[position].orderName); expect(tr.querySelector(".db-customer")).toBeNull(); expect(clean(tr.querySelector(".db-supply .dash-pill")?.textContent)).toBe(group.rows[position].categoryName); });
       }
@@ -71,8 +73,8 @@ describe("Version 469 – Dashboard: Kunden stehen zusammen, Filter direkt in de
     expect(section.querySelector("tbody tr[style]")).toBeNull(); expect(section.querySelector(".db-customer em[style]")).toBeNull(); expect(section.querySelector("tbody .dash-pill.cat-strong[style]")).toBeTruthy();
     expect(clean(section.querySelector("thead th")?.textContent)).toBe("Kunde");
     expect(clean(section.querySelector(".db-count")?.textContent)).toBe(groups.length > 10 ? `10 von ${groups.length} Kunden` : `${groups.length} ${groups.length === 1 ? "Kunde" : "Kunden"}`);
-    const total = section.querySelector("tfoot tr")!; expect(clean(total.querySelector("th")?.textContent)).toMatch(/^Gesamt/); expect(cells(total)).toEqual(figures(data.totals));
-    expect(clean(section.querySelector(".panel-title p")?.textContent)).toBe("Je Kunde seine Auslieferungen, Lieferanten und Sparten – bei mehreren Zeilen mit Summe. Links, was beim Kunden angekommen ist: Ausgeliefert − Reklamiert = Übrig. Daneben, was er nicht genommen hat (Dublette, Abgelehnt) – das steckt nicht in „Ausgeliefert“. Der Kunde mit den meisten ausgelieferten Leads steht oben. Warum abgelehnt? Absagen auswerten"); // v476; v480: drei Blöcke
+    const total = section.querySelector("tfoot tr")!; expect(clean(total.querySelector("th")?.textContent)).toMatch(/^Gesamt/); expect(cells(total)).toEqual(figures(data.totals, true)); // v481: in „Gesamt“ unter jeder Zahl ihr Anteil
+    expect(clean(section.querySelector(".panel-title p")?.textContent)).toBe("Je Kunde seine Auslieferungen, Lieferanten und Sparten – bei mehreren Zeilen mit Summe. „Ausgeliefert“ ist beim Kunden angekommen; daneben, was er nicht genommen hat (Dublette, Abgelehnt) – das steckt nicht in „Ausgeliefert“. In der obersten Zeile je Kunde und in „Gesamt“ steht unter jeder Zahl ihr Anteil. Ein Klick auf „Abgelehnt“ führt zu „API-Fehler“ zum Korrigieren, ein Klick auf „Storno“ zu den Stornos unter „Reklamationen“. Warum abgelehnt? Absagen auswerten"); // v476; v480: drei Blöcke; v481: ohne Reklamiert, mit Prozenten und Klicks
   }, 60_000);
 
   it("ein Klick auf die Summe eines Kunden zeigt die Leads aller seiner Zeilen – so viele, wie die Summe sagt", async () => {
