@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { helpAnswer } from "../shared/help-knowledge";
-import { answerQuestionsHeuristically, applyDataOriginRule, DATA_ORIGIN_KEY, DATA_ORIGIN_QUESTION, dataOriginQuote, decideByQuestions, questionFulfilment, withDataOriginCheck, type QualificationQuestion } from "../shared/call-qualification";
+import { answerQuestionsHeuristically, applyBuiltInRules, applyDataOriginRule, CONTACT_KEY, DATA_ORIGIN_KEY, MOOD_KEY, THATCH_KEY, DATA_ORIGIN_QUESTION, dataOriginQuote, decideByQuestions, questionFulfilment, withDataOriginCheck, type QualificationQuestion } from "../shared/call-qualification";
 
 /**
  * v433 (Wunsch vom 03.12.): „Eine Kontrolle: Wenn jemand den Satz nennt ‚Woher haben Sie meine Daten?‘ oder ‚Ich weiß nicht, woher Sie das haben,
@@ -49,19 +49,20 @@ describe("v433 – K.-o.: Kunde fragt, woher wir seine Daten haben", () => {
     const guessed = applyDataOriginRule({ [DATA_ORIGIN_KEY]: { answer: "nein", note: "Es wird nicht erklärt, woher die Daten stammen." } }, "Agent: Guten Tag. Kunde: Ja, gerne, ich bin Eigentümer.");
     expect(guessed[DATA_ORIGIN_KEY]).toEqual({ answer: "unklar", note: "Die KI meint Nein („Es wird nicht erklärt, woher die Daten stammen.“), ein passender Satz des Kunden fehlt aber – bitte reinhören." });
     expect(applyDataOriginRule({ [DATA_ORIGIN_KEY]: { answer: "unklar" } }, "Kunde: Ja, gerne.")[DATA_ORIGIN_KEY]).toEqual({ answer: "ja", note: "Der Kunde hat nicht gefragt, woher wir seine Daten haben." });
-    expect(applyDataOriginRule({ [DATA_ORIGIN_KEY]: { answer: "unklar" } }, "Kunde: Woher kennen Sie mich eigentlich?")[DATA_ORIGIN_KEY].answer).toBe("unklar"); // Hinweis da: bitte reinhören
+    expect(applyDataOriginRule({ [DATA_ORIGIN_KEY]: { answer: "unklar" } }, "Kunde: Und woher kommt das mit meiner Nummer?")[DATA_ORIGIN_KEY].answer).toBe("unklar"); // Hinweis da: bitte reinhören
+    expect(applyDataOriginRule({ [DATA_ORIGIN_KEY]: { answer: "unklar" } }, "Kunde: Woher kennen Sie mich eigentlich?")[DATA_ORIGIN_KEY].answer).toBe("nein"); // v484: ein klarer Satz (Wattfox streng)
     expect(applyDataOriginRule({}, "Kunde: Ja, gerne.")[DATA_ORIGIN_KEY].answer).toBe("ja");
     expect(applyDataOriginRule({ andere: { answer: "nein" } }, "Kunde: Ja.").andere).toEqual({ answer: "nein" }); // andere Antworten bleiben
   });
 
   it("als K.-o.-Kriterium: Nein weist das Gespräch zurück und steht bei den Fragen mit Nein", () => {
     const campaign: QualificationQuestion[] = [{ key: "interesse", label: "Hat der Kunde Interesse?", rule: "ko" }];
-    const questions = withDataOriginCheck(campaign); expect(questions.map((question) => question.key)).toEqual(["interesse", DATA_ORIGIN_KEY]);
+    const questions = withDataOriginCheck(campaign); expect(questions.map((question) => question.key)).toEqual(["interesse", DATA_ORIGIN_KEY, CONTACT_KEY, THATCH_KEY, MOOD_KEY]); // v484: dazu Kontakt, Reetdach, Stimmung
     expect(DATA_ORIGIN_QUESTION.rule).toBe("ko");
     const answers = applyDataOriginRule({ interesse: { answer: "ja" } }, "Kunde: Woher haben Sie meine Daten? Ja, Interesse habe ich.");
     expect(decideByQuestions(questions, answers)).toEqual({ decision: "zurueckgewiesen", reason: "K.-o.: „Weiß der Kunde, woher wir seine Daten haben?“ = Nein" });
     expect(questionFulfilment(questions, answers)?.failed).toEqual(["Weiß der Kunde, woher wir seine Daten haben?"]);
-    expect(decideByQuestions(questions, applyDataOriginRule({ interesse: { answer: "ja" } }, "Kunde: Ja, Interesse habe ich."))?.decision).toBe("freigegeben");
+    expect(decideByQuestions(questions, applyBuiltInRules(questions, { interesse: { answer: "ja" } }, "Kunde: Ja, Interesse habe ich."))?.decision).toBe("freigegeben"); // v484: alle eingebauten Regeln
     expect(decideByQuestions(questions, { interesse: { answer: "ja" }, [DATA_ORIGIN_KEY]: { answer: "unklar" } })).toEqual({ decision: "pruefen", reason: "„Weiß der Kunde, woher wir seine Daten haben?“ ist unklar – bitte reinhören" });
   });
 
@@ -73,7 +74,7 @@ describe("v433 – K.-o.: Kunde fragt, woher wir seine Daten haben", () => {
     expect(decideByQuestions(questions, { notiz: { answer: "ja" }, [DATA_ORIGIN_KEY]: { answer: "nein" } })).toEqual({ decision: "zurueckgewiesen", reason: "K.-o.: „Weiß der Kunde, woher wir seine Daten haben?“ = Nein" });
     expect(decideByQuestions(withDataOriginCheck([]), { [DATA_ORIGIN_KEY]: { answer: "ja" } })).toBeNull();
     // die Erfüllung zählt dann alle Fragen – mit Hinweis auf das Nein
-    expect(questionFulfilment(questions, { notiz: { answer: "ja" }, [DATA_ORIGIN_KEY]: { answer: "nein" } })).toMatchObject({ yes: 1, no: 1, total: 2, percent: 50, failed: ["Weiß der Kunde, woher wir seine Daten haben?"] });
+    expect(questionFulfilment(questions, { notiz: { answer: "ja" }, [DATA_ORIGIN_KEY]: { answer: "nein" }, [CONTACT_KEY]: { answer: "ja" }, [THATCH_KEY]: { answer: "ja" }, [MOOD_KEY]: { answer: "ja" } })).toMatchObject({ yes: 4, no: 1, total: 5, percent: 80, failed: ["Weiß der Kunde, woher wir seine Daten haben?"] }); // v484: mit Kontakt, Reetdach, Stimmung
     // Stichwort-Regel „Alle Fragen gestellt?“ zählt die eingebaute Frage nicht mit
     const campaign: QualificationQuestion[] = [{ key: "eigentuemer", label: "Ist der Kunde Eigentümer?", rule: "ko" }, { key: "termin", label: "Termin vor Ort vereinbart?", rule: "required" }, { key: "budget", label: "Ist ein Budget vorhanden?", rule: "info" }, { key: "alle", label: "Wurden alle Fragen gestellt?", rule: "info" }];
     const transcript = "Kunde: Ja gerne, ich bin Eigentümer. Agent: Passt ein Termin vor Ort nächste Woche? Kunde: Ja gerne.";
@@ -99,7 +100,7 @@ describe("v433 – K.-o.: Kunde fragt, woher wir seine Daten haben", () => {
     expect(missing.length).toBeGreaterThan(200); expect(missing).not.toContain("withDataOriginCheck"); // die Nachprüfung kennt die eingebaute Frage nicht
     // neue Gespräche bekommen die Frage; ein schon bewertetes Gespräch ohne sie bleibt auch beim „Neu bewerten“ ohne
     expect(qa).toContain("const questions = withDataOriginCheck(await questionsForCampaign(db, call.tenantId, call.campaign), storedAnswers(call.qualificationAnswers), { followUp, createdAt: call.createdAt });"); // seit v454 mit der Einstellung der Kampagne, seit v459 mit dem Alter des Gesprächs
-    expect(qa).toContain("const qualificationAnswers = questions.some((question) => question.key === DATA_ORIGIN_KEY) ? applyDataOriginRule(answered, transcript, { followUp }) : answered;");
+    expect(qa).toContain("const qualificationAnswers = applyBuiltInRules(questions, answered, judged, { followUp }); // v484: Herkunft der Daten, Kontakt, Reetdach"); // nur die Fragen, die das Gespräch hat
     // die Fragen einer Kampagne (zum Bearbeiten) enthalten sie nicht – sonst würde sie gespeichert und für ältere Gespräche nachgeholt
     const summary = qa.slice(qa.indexOf("export async function campaignSummary"), qa.indexOf("export async function setQualificationAnswer")); expect(summary).not.toContain("withDataOriginCheck");
   });

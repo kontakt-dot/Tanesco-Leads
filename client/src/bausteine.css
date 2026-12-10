@@ -1706,6 +1706,10 @@ html.dark .db .surface-panel{background:var(--db-card)}
 .db-meter i{display:block;height:100%;border-radius:inherit;background:var(--lt-accent-strong)}
 .db-stat.is-warn .db-meter i{background:#f59e0b}.db-stat.is-bad .db-meter i{background:var(--fx-bad)}
 html:not(.dark) .db-stat.is-warn .db-meter i{background:#d97706}
+/* v484: gewählte Kategorien unter dem Namen der Kachel „Ausgelieferte Leads“ – links, damit sie den kleinen Verlauf oben rechts nicht berühren */
+.db-stat-scope{display:flex;flex-wrap:wrap;gap:5px;max-width:56%;min-width:0}
+.db-stat-scope .dash-pill{max-width:100%;overflow:hidden;font-size:11px}
+.db-stat-scope .db-scope-more{border-color:var(--lt-line);background:transparent;color:var(--lt-ink-2);font-weight:650}
 .db-spark{position:absolute;right:18px;top:18px;display:flex;align-items:flex-end;gap:2px;width:42%;max-width:190px;height:46px;pointer-events:none}
 .db-spark i{flex:1 1 0;min-width:2px;border-radius:2px 2px 0 0;background:linear-gradient(180deg,var(--lt-accent),color-mix(in srgb,var(--lt-accent-strong) 55%,transparent))}
 .db-spark i.is-none{background:var(--lt-chip)}
@@ -1743,6 +1747,8 @@ html:not(.dark) .db-stat.is-warn .db-meter i{background:#d97706}
 .db .db-orders .db-acc>.db-acc-num{grid-column:2;text-align:center}
 /* v483: links in der Unterzeile die Kategorie */
 .db .db-orders.is-grouped .db-part-cat{display:flex;align-items:center;min-width:0}
+/* v484: das Schild bleibt ein Schild – „.db-order>span“ (Raster) setzte Zeichen und Namen untereinander, der Name war abgeschnitten */
+.db .db-orders.is-grouped .db-part-cat>.dash-pill{display:inline-flex;align-items:center}
 .db .db-orders td.num b.db-dup,.db .db-orders td.num b.db-refused,.db .db-orders td.num b.db-storno{font-weight:650;color:var(--lt-ink)}
 /* v481: Anteil unter der Zahl – in der obersten Zeile eines Kunden und in „Gesamt“ (bei Storno immer) */
 .db .db-orders .db-pct,.db .order-cards .db-pct{display:block;margin-top:2px;font-size:11px;font-weight:600;line-height:1.2;color:var(--lt-muted);font-variant-numeric:tabular-nums;white-space:nowrap}

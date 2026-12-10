@@ -1044,6 +1044,13 @@
       "when": 1799145600000,
       "tag": "0148_kontaktdaten_verbergen",
       "breakpoints": true
+    },
+    {
+      "idx": 149,
+      "version": "5",
+      "when": 1799232000000,
+      "tag": "0149_ki_begruendung",
+      "breakpoints": true
     }
   ]
 }

@@ -33,7 +33,7 @@ describe("Version 444 – der eigene Vorschlag der KI", () => {
     expect(disagreementProblem(null, false)).toBeNull();
     expect(disagreementProblem({ reason: "erfunden" }, false)).toBe("Diesen Grund gibt es nicht.");
     expect(NOTE_MIN).toBe(5);
-    expect(FEEDBACK_REASONS.map((item) => item.key)).toEqual(["interesse", "prueffrage", "einwilligung", "daten", "entscheider", "aufnahme", "sonstiges"]);
+    expect(FEEDBACK_REASONS.map((item) => item.key)).toEqual(["name", "zeitrahmen", "interesse", "eigentuemer", "vor_ort", "einwilligung", "woher", "kontakt", "geteilt", "prueffrage", "daten", "entscheider", "aufnahme", "sonstiges"]); // v484: 14 feste Gründe
     expect(isFeedbackReason("aufnahme")).toBe(true); expect(reasonLabel("daten")).toBe("Kontaktdaten falsch oder fehlen");
   });
 });
@@ -65,9 +65,9 @@ describe("Version 444 – Zahlen, Filter, Herunterladen", () => {
   });
 
   it("Herunterladen: eine Zeile je Notiz, deutsche Zeit, Semikolon – Formeln werden entschärft", () => {
-    expect(FEEDBACK_COLUMNS).toEqual(["Datum", "Gespräch", "Art", "Prüffrage", "KI", "Mensch", "Richtung", "Grund", "Notiz", "Agent", "Kampagne", "Kategorie", "Von", "Status"]);
+    expect(FEEDBACK_COLUMNS).toEqual(["Datum", "Gespräch", "Art", "Prüffrage", "KI", "Mensch", "Richtung", "Begründung der KI" /* v484 */, "Grund", "Notiz", "Agent", "Kampagne", "Kategorie", "Von", "Status"]);
     const [first] = feedbackTable([row()]);
-    expect(first).toEqual(["06.12.2026 14:32", "41", "Entscheidung", "", "Freigeben", "Zurückweisen", "KI zu locker", "Interesse falsch eingeschätzt", "Kunde wollte nur Infos.", "Mara Lindner", "PV Herbst", "Photovoltaik", "Jonas Keller", "offen"]);
+    expect(first).toEqual(["06.12.2026 14:32", "41", "Entscheidung", "", "Freigeben", "Zurückweisen", "KI zu locker", "", "Interesse falsch eingeschätzt", "Kunde wollte nur Infos.", "Mara Lindner", "PV Herbst", "Photovoltaik", "Jonas Keller", "offen"]);
     const csv = feedbackCsv([row({ note: "=HYPERLINK(\"x\"); sagt \"nein\"" })]);
     expect(csv.split("\r\n")[0]).toBe(FEEDBACK_COLUMNS.join(";"));
     expect(csv).toContain(`"'=HYPERLINK(""x""); sagt ""nein"""`);
@@ -102,7 +102,7 @@ describe("Version 444 – Rechte, Schnittstelle und Oberfläche", () => {
 
   it("Oberfläche: Kasten unter den Knöpfen, Notizen am Gespräch, „Siehst du das anders?“, Reiter „KI-Abweichungen“ und der Weg von der Karte „Einarbeitung“", () => {
     const page = read("client/src/components/CallQaWorkspace.tsx"); const parts = read("client/src/components/CallAiFeedback.tsx"); const card = read("client/src/components/CallTraining.tsx"); const css = read("client/src/gespraeche.css");
-    expect(page).toContain("if (training && aiView && aiView !== decision) { setPending(key); return; }"); // Einarbeitung: erst Grund und Notiz
+    expect(page).toContain("if (aiView && aiView !== decision && (training || (decision === \"freigegeben\" && phoneMissing))) { setPending(key); return; }"); // Einarbeitung: erst Grund und Notiz (v484: auch beim Freigeben ohne Aroundhome-Satz)
     expect(page).toContain("<DisagreementBox key={pending}"); expect(page).toContain("<CallAiNotes items={aiNotes} canEdit");
     expect(page).toContain("<DisagreementBox key={`f${followUp.id}`} after"); // sonst: gleich gespeichert, die Notiz danach freiwillig
     expect(page).toContain("<AgentObjection callId={callId}");

@@ -17,8 +17,8 @@ import type { AppRouter } from "../../../server/routers";
 import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
 import { downloadCsv, downloadXlsx } from "@/lib/table-download";
-import { ArrowRight, Check, Download, FileSpreadsheet, MessageSquareWarning, Search, Undo2, X } from "lucide-react";
-import { DIRECTION_TEXT, FEEDBACK_COLUMNS, FEEDBACK_REASONS, KIND_LABEL, NOTE_MIN, directionOf, feedbackTable, reasonLabel, valueText, type CallChoice, type FeedbackKind } from "../../../shared/call-ai-feedback";
+import { ArrowRight, Check, Download, FileSpreadsheet, MessageSquareWarning, Search, TriangleAlert, Undo2, X } from "lucide-react";
+import { DIRECTION_TEXT, FEEDBACK_COLUMNS, FEEDBACK_REASONS, KIND_LABEL, NOTE_MIN, directionOf, feedbackTable, reasonLabel, stornoText, valueText, type CallChoice, type FeedbackKind } from "../../../shared/call-ai-feedback";
 
 type CallData = inferRouterOutputs<AppRouter>["leadops"]["getCall"];
 export type CallNote = CallData["aiFeedback"][number];
@@ -67,7 +67,12 @@ export function DisagreementFields({ value, onChange, reasonRequired, noteRequir
  * v446 (Frage vom 06.12.: „Wieso ist „Freigeben & verkaufen“ zweimal da?“): Der Knopf im Kasten hieß wie die Wahl in der Reihe darüber – deshalb
  * stand sie zweimal da. Jetzt heißt er „Mit Notiz bestätigen“ (`label`), und oben im Kasten steht die Wahl mit ihrem Namen am Knopf (`humanLabel`).
  */
-export function DisagreementBox({ ai, decision, label, humanLabel, training, after = false, busy, initialNote = "", onSubmit, onCancel }: { ai: CallChoice; decision: CallChoice; label: string; /** v446: die Wahl, wie sie am Knopf heißt */ humanLabel?: string; training: boolean; /** schon gespeichert – nur noch die freiwillige Notiz */ after?: boolean; busy: boolean; initialNote?: string; onSubmit: (value: Disagreement | null) => void; onCancel: () => void }) {
+/**
+ * v484 – zwei Regeln für die Prüferin (Auswertung der KI-Abweichungen vom 10.12., Go des Nutzers):
+ *  - `warning`: „Aroundhome-Satz vergessen → nicht freigeben, Agent schulen“ – steht da, wenn jemand freigibt, obwohl laut KI der Satz mit „telefonisch“ fehlt.
+ *  - `questions`: „Bei einer Abweichung auch die falsche Prüffrage korrigieren“ – die Fragen, bei denen die KI Nein oder unklar sagt (noch nicht von Hand geändert).
+ */
+export function DisagreementBox({ ai, decision, label, humanLabel, training, after = false, busy, initialNote = "", warning = null, questions = [], onSubmit, onCancel }: { ai: CallChoice; decision: CallChoice; label: string; /** v446: die Wahl, wie sie am Knopf heißt */ humanLabel?: string; training: boolean; /** schon gespeichert – nur noch die freiwillige Notiz */ after?: boolean; busy: boolean; initialNote?: string; /** v484 */ warning?: string | null; /** v484 */ questions?: string[]; onSubmit: (value: Disagreement | null) => void; onCancel: () => void }) {
   const [value, setValue] = useState<Disagreement>(() => ({ reason: null, note: initialNote }));
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => { box.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" }); }, []);
@@ -76,6 +81,8 @@ export function DisagreementBox({ ai, decision, label, humanLabel, training, aft
   const title = after ? "Gespeichert – du hast anders entschieden als die KI" : "Du entscheidest anders als die KI";
   return <div ref={box} className={`ka-box ${after ? "is-after" : ""}`} role="group" aria-label={title} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); onCancel(); } }}>
     <div className="ka-box-head"><MessageSquareWarning aria-hidden="true" /><div><b>{title}</b><Versus ai={ai} human={decision} who="Du" humanLabel={humanLabel} /></div></div>
+    {warning ? <p className="ka-warn" role="alert"><TriangleAlert aria-hidden="true" /><span>{warning}</span></p> : null}
+    {questions.length ? <p className="ka-fix-hint">Lag die KI bei einer Prüffrage falsch? Dann korrigier bitte auch die Prüffrage – {questions.map((item) => `„${item}“`).join(", ")}. So sieht die Auswertung, welche Frage falsch war.</p> : null}
     <DisagreementFields value={value} onChange={setValue} reasonRequired={training} noteRequired={training || after} />
     <div className="ka-box-actions">
       <Button size="sm" className="flux-button" disabled={busy || missing.length > 0} onClick={() => onSubmit(filled ? { reason: value.reason, note: value.note.trim() } : null)}>{label}</Button>
@@ -177,6 +184,8 @@ export function CallAiDeviations({ onOpenCall }: { onOpenCall: (callId: number) 
       <div><dt>Abweichungen</dt><dd>{de(stats?.total ?? 0)}</dd><small>{de(stats?.withNote ?? 0)} mit Notiz</small></div>
       <div><dt>Offen</dt><dd>{de(stats?.open ?? 0)}</dd><small>noch nicht angesehen</small></div>
       <div><dt>Richtung</dt><dd className="ka-direction"><span><b>{de(stats?.direction?.zu_streng ?? 0)}</b> KI zu streng</span><span><b>{de(stats?.direction?.zu_locker ?? 0)}</b> KI zu locker</span></dd><small>bei Entscheidungen und Einsprüchen</small></div>
+      {/* v484 (Auswertung vom 10.12., Punkt 15): Wie oft stornieren die Plattformen Leads, die gegen die KI freigegeben wurden? */}
+      <div className="ka-storno"><dt>Storno gegen die KI</dt><dd>{stats?.storno?.againstAi.released ? `${((stats.storno.againstAi.cancelled / stats.storno.againstAi.released) * 100).toLocaleString("de-DE", { maximumFractionDigits: 1 })} %` : "–"}</dd><small title="Freigegeben im Zeitraum. Stornos der Plattformen kommen oft erst Wochen später – die Zahl wächst mit der Zeit.">{stats?.storno ? <>Gegen die KI freigegeben: {stornoText(stats.storno.againstAi)} · mit der KI: {stornoText(stats.storno.withAi)}</> : "wird geladen …"}</small></div>
     </dl>
     {(reasons.length > 0 || (stats?.topQuestions.length ?? 0) > 0) && <div className="ka-insights">
       <div className="ka-insight"><h3>Häufigste Gründe</h3>{reasons.length ? <ul className="ka-bars">{reasons.map((item) => <li key={item.key}><button type="button" className={reason === item.key ? "is-on" : ""} aria-pressed={reason === item.key} title={reason === item.key ? "Filter aufheben" : `Nur „${item.label}“ zeigen`} onClick={() => setReason(reason === item.key ? "" : item.key)}><span className="ka-bar-label">{item.label}</span><span className="ka-bar" aria-hidden="true"><i style={{ width: `${Math.max(6, Math.round((item.count / most) * 100))}%` }} /></span><b>{de(item.count)}</b></button></li>)}</ul> : <p className="ka-quiet">Noch kein Grund angegeben.</p>}</div>
@@ -206,7 +215,7 @@ function DeviationRow({ row, busy, onOpenCall, onMark }: { row: OverviewRow; bus
     <td data-label="Wann"><span className="ka-when">{shortMoment(row.createdAt)}</span></td>
     <td data-label="Gespräch"><div className="ka-call"><b>{row.agentName ?? "Agent unbekannt"}</b><small>{[row.campaign, row.categoryName].filter(Boolean).join(" · ") || "ohne Kampagne"}</small><button type="button" className="gq-link" onClick={() => onOpenCall(row.callId)}>Gespräch öffnen</button></div></td>
     <td data-label="Was"><div className="ka-what"><span>{KIND_LABEL[row.kind as FeedbackKind] ?? row.kind}</span>{row.kind === "prueffrage" && row.questionLabel ? <small>{row.questionLabel}</small> : null}</div></td>
-    <td data-label="KI und Mensch"><div className="ka-cell-versus"><Versus ai={row.aiValue} human={row.humanValue} who={row.kind === "agent" ? "Agent" : "Mensch"} small />{direction ? <small className={`ka-dir is-${direction}`}>{DIRECTION_TEXT[direction]}</small> : null}{row.kind === "agent" && row.callDecision ? <small className="ka-dir">Bewertet: {DONE_TEXT[row.callDecision] ?? row.callDecision}</small> : null}</div></td>
+    <td data-label="KI und Mensch"><div className="ka-cell-versus"><Versus ai={row.aiValue} human={row.humanValue} who={row.kind === "agent" ? "Agent" : "Mensch"} small />{direction ? <small className={`ka-dir is-${direction}`}>{DIRECTION_TEXT[direction]}</small> : null}{row.kind === "agent" && row.callDecision ? <small className="ka-dir">Bewertet: {DONE_TEXT[row.callDecision] ?? row.callDecision}</small> : null}{row.aiNote ? <small className="ka-ai-note" title={row.aiNote}>KI: {row.aiNote}</small> : null /* v484: die Begründung der KI */}</div></td>
     <td data-label="Grund und Notiz"><div className="ka-reason">{row.reason ? <b>{reasonLabel(row.reason)}</b> : null}{row.note ? <span title={row.note.length > 160 ? row.note : undefined}>{row.note}</span> : !row.reason ? <i>ohne Notiz</i> : null}</div></td>
     <td data-label="Von"><span className="ka-author">{row.author ?? "–"}</span></td>
     <td data-label=""><div className="ka-status">{done ? <><span className="ka-done"><Check aria-hidden="true" />erledigt</span><button type="button" className="gq-link" disabled={busy} title="Wieder auf „offen“ setzen" onClick={() => onMark("offen")}><Undo2 aria-hidden="true" />wieder öffnen</button></> : <button type="button" className="ka-mark" disabled={busy} onClick={() => onMark("erledigt")}><Check aria-hidden="true" />Erledigt</button>}</div></td>

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { AROUNDHOME_PRESET, PV_HAUSKOMPASS_PRESET, WATTFOX_PRESET, dataOriginFollowUpOf } from "../shared/call-qa-presets";
-import { DATA_ORIGIN_FOLLOW_UP_QUESTION, DATA_ORIGIN_KEY, DATA_ORIGIN_QUESTION, applyDataOriginRule, decideByQuestions, withDataOriginCheck, type QualificationAnswer } from "../shared/call-qualification";
+import { DATA_ORIGIN_FOLLOW_UP_QUESTION, DATA_ORIGIN_KEY, DATA_ORIGIN_QUESTION, applyBuiltInRules, applyDataOriginRule, decideByQuestions, withDataOriginCheck, type QualificationAnswer } from "../shared/call-qualification";
 import { helpAnswer } from "../shared/help-knowledge";
 
 /**
@@ -33,14 +33,16 @@ describe("v454: welche Kampagne einmal nachhaken darf", () => {
 describe("v454: dieselbe Frage – nur der Hinweis für die KI ist anders", () => {
   it("gleicher Schlüssel, gleiche Regel, gleicher Text; der Hinweis erlaubt genau einmal nachhaken", () => {
     expect(DATA_ORIGIN_FOLLOW_UP_QUESTION).toMatchObject({ key: DATA_ORIGIN_KEY, rule: "ko", label: DATA_ORIGIN_QUESTION.label });
-    expect(DATA_ORIGIN_FOLLOW_UP_QUESTION.hint).toContain("EINMAL nachhaken");
-    expect(DATA_ORIGIN_FOLLOW_UP_QUESTION.hint).toContain("mehr als einmal nachhaken muss");
+    // v484 (Wunsch vom 10.12.: „bei Aroundhome können wir etwas lockerer sein“): nachhaken ist erlaubt – macht der Kunde danach mit Interesse weiter, gilt Ja
+    expect(DATA_ORIGIN_FOLLOW_UP_QUESTION.hint).toContain("darf der Mitarbeiter in dieser Kampagne nachhaken");
+    expect(DATA_ORIGIN_FOLLOW_UP_QUESTION.hint).toContain("oder einfach mit Interesse weitermacht");
     expect(DATA_ORIGIN_QUESTION.hint).not.toContain("nachhaken");
   });
   it("neues Gespräch: mit dem passenden Hinweis – ältere Gespräche bekommen die Frage weiter nicht", () => {
     const own = AROUNDHOME_PRESET.questions;
-    expect(withDataOriginCheck(own, undefined, { followUp: true }).at(-1)).toBe(DATA_ORIGIN_FOLLOW_UP_QUESTION);
-    expect(withDataOriginCheck(own, undefined).at(-1)).toBe(DATA_ORIGIN_QUESTION);
+    const origin = (questions: ReturnType<typeof withDataOriginCheck>) => questions.find((question) => question.key === DATA_ORIGIN_KEY); // v484: danach kommen Kontakt, Reetdach, Stimmung
+    expect(origin(withDataOriginCheck(own, undefined, { followUp: true }))).toBe(DATA_ORIGIN_FOLLOW_UP_QUESTION);
+    expect(origin(withDataOriginCheck(own, undefined))).toBe(DATA_ORIGIN_QUESTION);
     expect(withDataOriginCheck(own, {}, { followUp: true }).some((question) => question.key === DATA_ORIGIN_KEY)).toBe(false); // nie rückwirkend
   });
 });
@@ -66,7 +68,7 @@ describe("v454: Antwort festlegen", () => {
   it("Entscheidung: Ja lässt die anderen Punkte entscheiden, Nein weist zurück, unklar → zur Prüfung", () => {
     const questions = withDataOriginCheck(AROUNDHOME_PRESET.questions, undefined, { followUp: true });
     const allYes = Object.fromEntries(AROUNDHOME_PRESET.questions.map((question) => [question.key, { answer: "ja" as const }]));
-    const decide = (answer: QualificationAnswer["answer"]) => decideByQuestions(questions, applyDataOriginRule({ ...allYes, ...ai(answer) }, ASKED, { followUp: true }));
+    const decide = (answer: QualificationAnswer["answer"]) => decideByQuestions(questions, applyBuiltInRules(questions, { ...allYes, ...ai(answer) }, ASKED, { followUp: true })); // v484: alle eingebauten Regeln
     expect(decide("ja")?.decision).toBe("freigegeben");
     expect(decide("nein")).toMatchObject({ decision: "zurueckgewiesen", reason: "K.-o.: „Weiß der Kunde, woher wir seine Daten haben?“ = Nein" });
     expect(decide("unklar")?.decision).toBe("pruefen");
@@ -81,7 +83,7 @@ describe("v454: Server, Speicher, Oberfläche, Hilfe", () => {
     const server = read("./call-qa.ts");
     expect(server).toContain("const followUp = await dataOriginFollowUpFor(db, call.tenantId, call.campaign);");
     expect(server).toContain("withDataOriginCheck(await questionsForCampaign(db, call.tenantId, call.campaign), storedAnswers(call.qualificationAnswers), { followUp, createdAt: call.createdAt })"); // v459: mit dem Alter des Gesprächs
-    expect(server).toContain("applyDataOriginRule(answered, transcript, { followUp })");
+    expect(server).toContain("applyBuiltInRules(questions, answered, judged, { followUp })"); // v484: darin applyDataOriginRule
     expect(server).toContain("presetKey: preset.key, dataOriginFollowUp: null /* v454: wieder wie die Vorlage */");
     expect(server).toContain("const followUp = input.dataOriginFollowUp === undefined ? {} : { dataOriginFollowUp: input.dataOriginFollowUp };");
     expect(read("./routers.ts")).toContain("dataOriginFollowUp: z.boolean().nullable().optional() })).mutation(async ({ ctx, input }) => { const tenant = await requireTenant(ctx.user.id); const db = await getDb(); if (!db) throw new Error(\"Die Datenbank ist nicht verfügbar.\"); return callQa.saveCampaign(db, tenant.id, input); })");

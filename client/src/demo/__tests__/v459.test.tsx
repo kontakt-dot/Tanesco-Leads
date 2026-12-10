@@ -54,7 +54,7 @@ describe("Version 459 – Aroundhome nach den Wünschen vom 08.12., Liste in Wor
     expect(answer(good, "anruf_aroundhome")).toEqual({ answer: "ja", note: "Angekündigt: Aroundhome meldet sich telefonisch" });
     const noWord = await evaluated(GOOD.replace("telefonisch ", ""));
     expect(answer(noWord, "anruf_aroundhome")).toEqual({ answer: "nein", note: "Aroundhome wurde angekündigt, aber ohne das Wort „telefonisch“" });
-    expect(noWord.decision).toBe("zurueckgewiesen"); expect(String(noWord.nextStep)).toContain("Pflichtfrage „Hat der Mitarbeiter am Ende gesagt, dass sich Aroundhome telefonisch meldet – und ist der Kunde einverstanden?“ = Nein");
+    expect(noWord.decision).toBe("zurueckgewiesen"); expect(String(noWord.nextStep)).toContain("Pflichtfrage „Hat der Mitarbeiter gesagt, dass sich Aroundhome telefonisch meldet – und ist der Kunde einverstanden?“ = Nein");
     const asbestos = await evaluated(GOOD.replace("das Dach hat Ziegel.", "das Dach ist aus Asbest."));
     expect(answer(asbestos, "kein_asbest").answer).toBe("nein"); expect(asbestos.decision).toBe("zurueckgewiesen");
     expect(String(asbestos.nextStep)).toContain("K.-o.: „Photovoltaik: Ist das Dach frei von Asbest (kein Asbest-Dach)?“ = Nein");
@@ -93,11 +93,11 @@ describe("Version 459 – Aroundhome nach den Wünschen vom 08.12., Liste in Wor
     await evaluated(GOOD.replace("Wir tragen Ihre Anfrage im System ein und Aroundhome wird sich telefonisch bei Ihnen melden.", "Aroundhome ruft Sie dann an."));
     const root = await open("page=Gespräche", 3200);
     const cells = Array.from(root.querySelectorAll("tr.gq-call .cq-mood.is-row")).map((cell) => ({ mood: ["is-gruen", "is-gelb", "is-rot"].find((name) => cell.classList.contains(name)) ?? "", head: clean(cell.querySelector(".cq-reason")?.textContent), sub: clean(cell.querySelector(".cq-fraction")?.textContent) }));
-    // seit v461: alle zwölf Fragen zählen (elf der Kampagne und die eingebaute zur Herkunft der Daten) – ohne Prozentzahl
-    expect(cells).toContainEqual({ mood: "is-gruen", head: "Alles erfüllt", sub: "12 von 12 erfüllt" });
-    expect(cells).toContainEqual({ mood: "is-rot", head: "Asbest-Dach", sub: "11 von 12 erfüllt" });
-    expect(cells).toContainEqual({ mood: "is-rot", head: "Aroundhome meldet sich telefonisch: Nein", sub: "11 von 12 erfüllt" });
-    expect(cells).toContainEqual({ mood: "is-gelb", head: "Aroundhome meldet sich telefonisch unklar", sub: "11 von 12 erfüllt" });
+    // seit v461: alle Fragen zählen (elf der Kampagne und die eingebauten – seit v484 vier: Herkunft der Daten, Kontakt, Reetdach, Stimmung) – ohne Prozentzahl
+    expect(cells).toContainEqual({ mood: "is-gruen", head: "Alles erfüllt", sub: "15 von 15 erfüllt" });
+    expect(cells).toContainEqual({ mood: "is-rot", head: "Asbest-Dach", sub: "14 von 15 erfüllt" });
+    expect(cells).toContainEqual({ mood: "is-rot", head: "Aroundhome meldet sich telefonisch: Nein", sub: "14 von 15 erfüllt" });
+    expect(cells).toContainEqual({ mood: "is-gelb", head: "Aroundhome meldet sich telefonisch unklar", sub: "14 von 15 erfüllt" });
     expect(root.querySelector("tr.gq-call .cq-percent")).toBeNull();
     // jede bewertete Zeile hat ihre Begründung; die Spalte erklärt sich im Kopf
     const scored = Array.from(root.querySelectorAll("tr.gq-call")).filter((row) => row.querySelector(".cq-reason"));
@@ -116,7 +116,7 @@ describe("Version 459 – Aroundhome nach den Wünschen vom 08.12., Liste in Wor
     expect(rows).toHaveLength(11);
     const labels = rows.map((row) => (row.querySelector("input[type=text], textarea, input:not([type])") as HTMLInputElement | null)?.value ?? clean(row.textContent));
     expect(labels.join(" | ")).toContain("Photovoltaik: Ist das Dach frei von Asbest (kein Asbest-Dach)?");
-    expect(labels.join(" | ")).toContain("Hat der Mitarbeiter am Ende gesagt, dass sich Aroundhome telefonisch meldet – und ist der Kunde einverstanden?");
+    expect(labels.join(" | ")).toContain("Hat der Mitarbeiter gesagt, dass sich Aroundhome telefonisch meldet – und ist der Kunde einverstanden?");
     expect(labels.join(" | ")).toContain("Hat der Mitarbeiter gefragt, ob noch Interesse an einer Photovoltaikanlage besteht?");
     expect(Array.from(dialog.querySelectorAll(".cq-fact small")).map((node) => clean(node.textContent)).join(" | ")).toContain("3 K.-o. · 4 Pflicht · 2 Prüfen · 2 Info");
   }, 60_000);

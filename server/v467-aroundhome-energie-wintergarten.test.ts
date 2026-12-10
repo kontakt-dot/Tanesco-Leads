@@ -89,7 +89,7 @@ describe("v467 – Vorlage „Aroundhome – Energieberatung & Wintergarten“",
     expect(lines.filter((line) => /^\d+\) /.test(line)).map((line) => Number(line.split(")")[0]))).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
     for (const line of lines.filter((item) => /^\d+\) /.test(item))) expect(line.replace(/^\d+\) /, "").length, line.slice(0, 40)).toBeGreaterThan(40); // keine Nummer ohne Text
     const base = AROUNDHOME_PRESET.instructions.split("\n").map((line) => line.replace(/^\d+\) /, ""));
-    for (const start of ["HausKompass genannt:", "Eigentümer:", "Umsetzung:", "Termin vor Ort:", "Am Ende – Aroundhome meldet sich telefonisch:", "Am Ende fragt der Mitarbeiter", "Der Mitarbeiter darf sagen", "Der Service ist", "Schreibe die Belege"]) {
+    for (const start of ["HausKompass genannt:", "Eigentümer:", "Umsetzung:", "Termin vor Ort:", "Aroundhome meldet sich telefonisch:" /* v484: Stelle egal */, "Am Ende fragt der Mitarbeiter", "Der Mitarbeiter darf sagen", "Der Service ist", "Schreibe die Belege"]) {
       const wanted = base.find((line) => line.startsWith(start)); expect(wanted, start).toBeTruthy(); expect(EW.instructions, start).toContain(wanted!);
     }
     expect(lines[0]).toContain("Energieberatung, Wintergarten oder beides"); expect(EW.instructions).toContain("Pflicht ist das Wort „telefonisch“");

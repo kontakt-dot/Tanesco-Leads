@@ -3,23 +3,25 @@
  * (bei Prüffragen je Frage): Entscheidet jemand später noch einmal, wird die Zeile angepasst; stimmt er der KI wieder zu, verschwindet sie.
  */
 import { and, desc, eq, gte, inArray, isNotNull, sql } from "drizzle-orm";
-import { callAiFeedback, callRecords, leadCategories, users } from "../drizzle/schema";
-import { CHOICE_TEXT, FEEDBACK_REASONS, NOTE_MIN, aiViewOf, filterFeedback, isFeedbackReason, summarizeFeedback, type AiViewSource, type CallChoice, type FeedbackKind } from "../shared/call-ai-feedback";
+import { callAiFeedback, callRecords, leadCategories, partnerTransactions, users } from "../drizzle/schema";
+import { CHOICE_TEXT, FEEDBACK_REASONS, NOTE_MIN, aiViewOf, filterFeedback, isFeedbackReason, reasonForQuestion, stornoCompare, summarizeFeedback, type AiViewSource, type CallChoice, type FeedbackKind } from "../shared/call-ai-feedback";
 import { agreementPercent } from "../shared/call-training";
 import type { CallRecord } from "../drizzle/schema";
 import type { Db } from "./lead-pipeline";
 
-type Snapshot = Pick<CallRecord, "id" | "agentName" | "campaign"> & { leadCategoryId?: number | null };
+type Snapshot = Pick<CallRecord, "id" | "agentName" | "campaign"> & { leadCategoryId?: number | null; /** v484: Grund der KI („K.-o.: … = Nein“) – für die Spalte „Begründung der KI“ */ nextStep?: string | null };
+const aiReasonOf = (call: Snapshot) => call.nextStep?.trim().slice(0, 1000) || null;
 const snapshotOf = (call: Snapshot) => ({ agentName: call.agentName?.slice(0, 160) ?? null, campaign: call.campaign?.slice(0, 160) ?? null, categoryId: call.leadCategoryId ?? null });
 
-async function upsert(db: Db, tenantId: number, where: { callId: number; kind: FeedbackKind; questionKey?: string | null; userId?: number | null }, values: Record<string, unknown> | null) {
+/** `firstOnly`: nur beim ersten Eintrag (v484: Begründung der KI und der Grund von selbst – später nicht überschreiben) */
+async function upsert(db: Db, tenantId: number, where: { callId: number; kind: FeedbackKind; questionKey?: string | null; userId?: number | null }, values: Record<string, unknown> | null, firstOnly: Record<string, unknown> = {}) {
   const conditions = [eq(callAiFeedback.tenantId, tenantId), eq(callAiFeedback.callId, where.callId), eq(callAiFeedback.kind, where.kind)];
   if (where.questionKey) conditions.push(eq(callAiFeedback.questionKey, where.questionKey));
   if (where.userId) conditions.push(eq(callAiFeedback.userId, where.userId));
   const existing = (await db.select({ id: callAiFeedback.id }).from(callAiFeedback).where(and(...conditions)).orderBy(desc(callAiFeedback.id)).limit(1))[0];
   if (!values) { if (existing) await db.delete(callAiFeedback).where(eq(callAiFeedback.id, existing.id)); return null; }
   if (existing) { await db.update(callAiFeedback).set({ ...values, status: "offen", handledAt: null, handledByUserId: null }).where(eq(callAiFeedback.id, existing.id)); return existing.id; }
-  const inserted = await db.insert(callAiFeedback).values({ tenantId, callId: where.callId, kind: where.kind, questionKey: where.questionKey ?? null, ...values } as never);
+  const inserted = await db.insert(callAiFeedback).values({ tenantId, callId: where.callId, kind: where.kind, questionKey: where.questionKey ?? null, ...firstOnly, ...values } as never);
   return Number((inserted as unknown as [{ insertId?: number }])[0]?.insertId ?? 0) || null;
 }
 
@@ -27,13 +29,14 @@ async function upsert(db: Db, tenantId: number, where: { callId: number; kind: F
 export async function recordDecisionFeedback(db: Db, tenantId: number, call: Snapshot & AiViewSource, userId: number | null, decision: CallChoice, input?: { reason?: string | null; note?: string | null } | null) {
   const ai = aiViewOf(call);
   if (!ai || ai === decision) return upsert(db, tenantId, { callId: call.id, kind: "entscheidung" }, null);
-  return upsert(db, tenantId, { callId: call.id, kind: "entscheidung" }, { userId, aiValue: ai, humanValue: decision, reason: isFeedbackReason(input?.reason) ? input!.reason : null, note: input?.note?.trim().slice(0, 1000) || null, ...snapshotOf(call) });
+  return upsert(db, tenantId, { callId: call.id, kind: "entscheidung" }, { userId, aiValue: ai, humanValue: decision, reason: isFeedbackReason(input?.reason) ? input!.reason : null, note: input?.note?.trim().slice(0, 1000) || null, ...snapshotOf(call) }, { aiNote: aiReasonOf(call) });
 }
 
 /** Prüffrage von Hand geändert: Antwort der KI → Antwort des Menschen (die Antwort der KI bleibt so erhalten). Wieder wie die KI → Zeile weg. */
-export async function recordAnswerFeedback(db: Db, tenantId: number, call: Snapshot, userId: number | null, question: { key: string; label: string }, aiAnswer: string | null, answer: string, note?: string | null) {
+export async function recordAnswerFeedback(db: Db, tenantId: number, call: Snapshot, userId: number | null, question: { key: string; label: string }, aiAnswer: string | null, answer: string, note?: string | null, /** v484: Beleg der KI zu dieser Frage */ aiNote?: string | null) {
   if ((aiAnswer ?? "keine") === answer) return upsert(db, tenantId, { callId: call.id, kind: "prueffrage", questionKey: question.key }, null);
-  return upsert(db, tenantId, { callId: call.id, kind: "prueffrage", questionKey: question.key }, { userId, questionLabel: question.label.slice(0, 300), aiValue: aiAnswer ?? "keine", humanValue: answer, note: note?.trim().slice(0, 1000) || null, ...snapshotOf(call) });
+  // v484: Grund von selbst aus der Frage (z. B. „Firmenname nicht erkannt“) und der Beleg der KI – beides nur beim ersten Eintrag
+  return upsert(db, tenantId, { callId: call.id, kind: "prueffrage", questionKey: question.key }, { userId, questionLabel: question.label.slice(0, 300), aiValue: aiAnswer ?? "keine", humanValue: answer, note: note?.trim().slice(0, 1000) || null, ...snapshotOf(call) }, { reason: reasonForQuestion(question), aiNote: aiNote?.trim().slice(0, 1000) || null });
 }
 /** Die Antwort der KI zu einer Frage – auch nachdem sie von Hand geändert wurde (aus der Sammlung). */
 export async function aiAnswerOf(db: Db, tenantId: number, callId: number, key: string): Promise<string | null | undefined> {
@@ -46,7 +49,7 @@ export async function addAgentFeedback(db: Db, tenantId: number, userId: number,
   if (!isFeedbackReason(input.reason)) throw new Error("Bitte wähle, woran die KI falsch lag.");
   if (input.note.trim().length < NOTE_MIN) throw new Error("Bitte schreib kurz dazu, warum (ein Satz reicht).");
   const ai = aiViewOf(call) ?? ((call.decision as CallChoice | null) ?? null);
-  await upsert(db, tenantId, { callId: call.id, kind: "agent", userId }, { userId, aiValue: ai, humanValue: input.opinion, reason: input.reason, note: input.note.trim().slice(0, 1000), ...snapshotOf(call) });
+  await upsert(db, tenantId, { callId: call.id, kind: "agent", userId }, { userId, aiValue: ai, humanValue: input.opinion, reason: input.reason, note: input.note.trim().slice(0, 1000), ...snapshotOf(call) }, { aiNote: aiReasonOf(call) });
   return { success: true as const };
 }
 
@@ -69,16 +72,23 @@ export type FeedbackFilter = { days?: number | null; kind?: FeedbackKind | null;
  */
 export async function feedbackOverview(db: Db, tenantId: number, filter: FeedbackFilter = {}, now = new Date()) {
   const since = filter.days ? new Date(now.getTime() - filter.days * 86_400_000) : null;
-  const rows = await db.select({ row: callAiFeedback, author: users.name, categoryName: leadCategories.name, phone: callRecords.phone, startedAt: callRecords.startedAt, decision: callRecords.decision })
+  const rows = await db.select({ row: callAiFeedback, author: users.name, categoryName: leadCategories.name, phone: callRecords.phone, startedAt: callRecords.startedAt, decision: callRecords.decision, nextStep: callRecords.nextStep })
     .from(callAiFeedback).leftJoin(users, eq(users.id, callAiFeedback.userId)).leftJoin(leadCategories, eq(leadCategories.id, callAiFeedback.categoryId)).leftJoin(callRecords, eq(callRecords.id, callAiFeedback.callId))
     .where(and(eq(callAiFeedback.tenantId, tenantId), ...(since ? [gte(callAiFeedback.createdAt, since)] : []))).orderBy(desc(callAiFeedback.createdAt), desc(callAiFeedback.id)).limit(5000);
-  const all = rows.map(({ row, author, categoryName, phone, startedAt, decision }) => ({ ...row, author: author ?? null, categoryName: categoryName ?? null, phone: phone ?? null, startedAt: startedAt ?? null, callDecision: decision ?? null }));
+  // v484: ältere Zeilen ohne gemerkte Begründung – bei Entscheidungen der Grund am Gespräch (den ändert eine Entscheidung von Hand nicht)
+  const all = rows.map(({ row, author, categoryName, phone, startedAt, decision, nextStep }) => ({ ...row, aiNote: row.aiNote ?? (row.kind !== "prueffrage" ? nextStep ?? null : null), author: author ?? null, categoryName: categoryName ?? null, phone: phone ?? null, startedAt: startedAt ?? null, callDecision: decision ?? null }));
   const list = filterFeedback(all, filter).slice(0, 500);
   // Entscheidungen von Hand im Zeitraum: einig mit dem Vorschlag der KI?
   const decided = await db.select({ ai: sql<string | null>`coalesce(${callRecords.aiFirstDecision}, ${callRecords.aiDecision})`, decision: callRecords.decision }).from(callRecords)
     .where(and(eq(callRecords.tenantId, tenantId), eq(callRecords.decidedBy, "manuell"), isNotNull(callRecords.reviewedAt), ...(since ? [gte(callRecords.reviewedAt, since)] : [])));
   const compared = decided.filter((row) => row.ai); const agreed = compared.filter((row) => row.ai === row.decision).length;
-  return { rows: list, matching: filterFeedback(all, filter).length, stats: { ...summarizeFeedback(all), decided: compared.length, agreed, agreement: agreementPercent(agreed, compared.length) }, reasons: FEEDBACK_REASONS, choices: CHOICE_TEXT };
+  // v484: Storno-Quote – gegen die KI freigegebene Leads im Vergleich zu denen, die die KI selbst freigegeben hätte (freigegeben im Zeitraum)
+  const [released, cancelled] = await Promise.all([
+    db.select({ ai: sql<string | null>`coalesce(${callRecords.aiFirstDecision}, ${callRecords.aiDecision})`, decision: callRecords.decision, leadId: callRecords.leadId }).from(callRecords).where(and(eq(callRecords.tenantId, tenantId), eq(callRecords.decision, "freigegeben"), isNotNull(callRecords.leadId), ...(since ? [gte(callRecords.decidedAt, since)] : []))),
+    db.select({ leadId: partnerTransactions.leadId }).from(partnerTransactions).where(and(eq(partnerTransactions.tenantId, tenantId), eq(partnerTransactions.status, "cancelled"))),
+  ]);
+  const storno = stornoCompare(released, new Set(cancelled.map((row) => row.leadId).filter((id): id is number => typeof id === "number")));
+  return { rows: list, matching: filterFeedback(all, filter).length, stats: { ...summarizeFeedback(all), decided: compared.length, agreed, agreement: agreementPercent(agreed, compared.length), storno }, reasons: FEEDBACK_REASONS, choices: CHOICE_TEXT };
 }
 
 export async function setFeedbackStatus(db: Db, tenantId: number, userId: number, ids: number[], status: "offen" | "erledigt") {

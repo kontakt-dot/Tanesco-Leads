@@ -83,8 +83,8 @@ describe("Version 408 – Dashboard: Gesamtumsatz, Zeilen je Kunde, Kategorien j
     // v481: keine Sparten-Schilder mehr unter den Seiten – je Kunde hinter seiner Zahl nur diese Sparte
     expect(tile.querySelectorAll(".db-split-cats")).toHaveLength(0);
     const name = table("leadCategories").find((row) => row.id === 1)!.name as string;
-    const titles = Array.from(tile.querySelectorAll(".db-split-whom-cats")).map((node) => node.getAttribute("title") ?? "");
-    expect(titles.length).toBeGreaterThan(0); expect(titles.every((title) => title.startsWith(`${name}: `) && !title.includes(" · "))).toBe(true);
+    // v484: bei genau einer Kategorie steht sie oben in der Kachel – hinter den Kunden nicht noch einmal („151 PV“ wäre dieselbe Zahl)
+    expect(tile.querySelectorAll(".db-split-whom-cats")).toHaveLength(0); expect(clean(tile.querySelector(".db-stat-scope")?.textContent)).toBe(name);
     expect([...split.companyByCategory, ...split.platformByCategory].map((row: { leads: number }) => `${name}: ${leadsWord(row.leads)}`).length).toBeGreaterThan(0);
     expect(Array.from(tile.querySelectorAll(".db-split-part > b")).map((node) => clean(node.textContent))).toEqual([split.companyLeads, split.platformDelivered].map((value: number) => value.toLocaleString("de-DE")));
     expect(clean(root.querySelectorAll(".db-rail .db-stat strong")[3]?.textContent)).toBe(money(split.total));

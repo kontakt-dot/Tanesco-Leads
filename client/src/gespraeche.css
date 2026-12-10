@@ -1438,6 +1438,11 @@ html:not(.dark) .gq-plan-error{color:#b42318}
 .ka-box-actions small{flex-basis:100%;font-size:12px;line-height:1.45;color:var(--gl-dim)}
 .ka-box-actions small.is-missing,.ka-box-actions small.is-missing~small{color:var(--gl-warn)}
 .ka-box.is-agent{margin:0}
+/* v484: Regeln für die Prüferin – ohne farbigen Hintergrund, nur Linie und Zeichen in der Warnfarbe */
+.ka-warn{display:flex;gap:8px;align-items:flex-start;margin:0;padding:2px 0 2px 10px;border-left:3px solid var(--gl-warn);font-size:13px;line-height:1.45;font-weight:600;color:var(--gl-ink)}
+.ka-warn>svg{flex:none;width:16px;height:16px;margin-top:2px;color:var(--gl-warn)}
+.ka-fix-hint{margin:0;font-size:12.5px;line-height:1.45;color:var(--gl-dim)}
+.ka-ai-note{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;max-width:46ch;font-size:12px;line-height:1.4;color:var(--gl-dim)}
 .gq-choice.is-pending{border-color:var(--c);box-shadow:0 0 0 3px color-mix(in srgb,var(--c) 30%,transparent)}
 /* beim Planen: die KI schlägt etwas anderes vor */
 .ka-plan-why{display:grid;gap:10px;flex-basis:100%;padding:12px 14px;border:1px solid var(--gl-line);border-left:3px solid var(--gl-accent);border-radius:12px;background:var(--gl-softer)}
@@ -1486,7 +1491,7 @@ html:not(.dark) .gq-plan-error{color:#b42318}
 .ka-periods button{height:30px;padding:0 13px;border:0;border-radius:9px;background:none;color:var(--gl-dim);font:inherit;font-size:13px;font-weight:600;cursor:pointer}
 .ka-periods button:hover{color:var(--gl-ink)}
 .ka-periods button.is-on{background:var(--gq-on-bg);color:var(--gq-on-ink);box-shadow:var(--gq-on-shadow)}
-.ka-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0}
+.ka-stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:0} /* v484: fünf Kacheln (dazu „Storno gegen die KI“) */
 .ka-stats>div{display:grid;align-content:start;gap:4px;padding:14px 16px;border:1px solid var(--gl-line);border-radius:14px;background:var(--gl-card)}
 .ka-stats dt{font-size:12px;font-weight:600;color:var(--gl-dim)}
 .ka-stats dd{margin:0;font-size:28px;line-height:1.1;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:var(--gl-ink)}
@@ -1551,7 +1556,7 @@ html:not(.dark) .gq-plan-error{color:#b42318}
 .ka-empty b{color:var(--gl-ink)}
 .ka-empty.is-error{color:var(--gl-warn)}
 .ka-more{margin:0;font-size:12px;color:var(--gl-dim)}
-@media(max-width:1100px){.ka-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.ka-insights{grid-template-columns:1fr}}
+@media(max-width:1100px){.ka-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.ka-stats>div.ka-storno{grid-column:1/-1}.ka-insights{grid-template-columns:1fr}}
 @media(max-width:760px){
   .ka-page{padding:16px 14px}
   .ka-stats{gap:8px}.ka-stats>div{padding:12px}.ka-stats dd{font-size:22px}

@@ -1,4 +1,5 @@
 import { soundsLike } from "./sounds-like";
+import { brandSoundSpots } from "./brand-sound";
 /** Qualifizierungsfragen je Kampagne (Gesprächsbewertung): Standardfragen + regelbasierte Auswertung eines Transkripts. */
 /**
  * Regel je Frage: „ko“ = Nein führt zur Zurückweisung, „required“ = Ja ist Pflicht für die Freigabe, „info“ = nur zur Auswertung.
@@ -61,6 +62,8 @@ export function normalizeQuestions(input: Array<Partial<QualificationQuestion>> 
   return out;
 }
 
+/** v484: Der Kunde wirkt genervt – Sätze aus dem Gesprächstext (den Tonfall hört die Software nicht). */
+const ANNOYED = /[^.?!\n]{0,40}(?:keine zeit (?:für so ?was|dafür|für sowas)|schon (?:der|das) (?:zweite|dritte|vierte|fünfte|x-te|zigste|\d+\.?) ?(?:mal|anruf)|ständig (?:an)?ruf|dauernd (?:an)?ruf|zum (?:x-ten|zigsten|dritten|vierten) mal|lassen sie mich (?:bitte )?in ruhe|das nervt|nervt mich|sie nerven|nervig|kommen sie (?:bitte )?(?:endlich )?zum punkt|ich hab(?:e)? (?:doch |ihnen )?(?:schon|bereits) (?:gesagt|mehrfach)|belästig)[^.?!\n]{0,30}/i;
 const NEG = /(kein interesse|nicht interessiert|nein danke|keinen bedarf|nicht anrufen|nicht mehr anrufen|nicht angerufen|keine anrufe|keine weitergabe|daten löschen|löschen sie meine daten|nicht gewünscht|nicht erwünscht|kein termin|keinen termin)/i;
 const OFFERS_LABEL = /bis zu (3|drei)|(3|drei) angebote|fachpartner/; const HANDOVER_LABEL = /angebotsvergleich|meldet sich|übergabe/;
 /** Regelbasierte Antworten aus dem Transkript (ohne KI): Stichworte je Frage; „unklar“, wenn nichts Belastbares gefunden wird. */
@@ -97,16 +100,23 @@ export function answerQuestionsHeuristically(questions: QualificationQuestion[],
   };
   /** v459 – „Im Endeffekt entscheiden Sie, ob Sie eine PV-Anlage besitzen wollen oder nicht“: nötig nur bei einem unsicheren Kunden */
   const decideSentenceAnswer = (): QualificationAnswer => saysDecideSentence(text) ? { answer: "ja", note: "Der Satz ist gefallen" } : UNSURE_CUSTOMER.test(customer) ? { answer: "nein", note: "Der Kunde wirkt unsicher, der Satz „Im Endeffekt entscheiden Sie …“ fehlt" } : { answer: "ja", note: "Entfällt – der Kunde wirkt nicht unsicher" };
+  /** v484 – eingebaute Fragen: Kontakt, Reetdach, Stimmung */
+  const contactAnswer = (): QualificationAnswer => { const found = contactRefusal(transcript); return found ? { answer: "nein", note: found.deletion ? `Der Kunde will, dass seine Daten gelöscht werden: „${found.quote}“` : `Der Kunde will keine Anrufe: „${found.quote}“` } : { answer: "ja", note: "Der Kunde hat keine Anrufe abgelehnt und keine Löschung verlangt" }; };
+  const thatchAnswer = (): QualificationAnswer => { const said = thatchQuote(transcript); return said ? { answer: "nein", note: `Der Kunde nennt ein Reetdach: „${said}“` } : { answer: "ja", note: "Im Gespräch ist von einem Reetdach keine Rede" }; };
+  const moodAnswer = (): QualificationAnswer => { const hit = ANNOYED.exec(withoutAgent(transcript)); return hit ? { answer: "nein", note: `Der Kunde wirkt genervt: „${hit[0].replace(/^[\s\S]*?\b(?:kunde|kundin|interessent\w*|anrufer\w*)\s*:\s*/i, "").replace(/\s+/g, " ").trim()}“` } : { answer: "ja", note: "Kein Hinweis, dass der Kunde genervt ist" }; };
   for (const question of questions) {
     const label = question.label.toLowerCase(); const key = question.key;
     let answer: QualificationAnswer = { answer: "unklar" };
     const frame = /6 monate|sechs monate|monaten/.test(label) ? timeframeFacts(transcript, timeframeLimit(question.label), options.callDate) : null;
-    if (isPhoneHandoverQuestion(question)) answer = phoneHandoverAnswer();
+    if (key === CONTACT_KEY) answer = contactAnswer();
+    else if (key === THATCH_KEY) answer = thatchAnswer();
+    else if (key === MOOD_KEY) answer = moodAnswer();
+    else if (isPhoneHandoverQuestion(question)) answer = phoneHandoverAnswer();
     // v462: Stichwort-Regel fürs Nachhaken (ohne KI und in der Vorschau): dreimal oder öfter „wirklich/sicher/doch“ vom Mitarbeiter nach einem Nein = Nein, sonst Ja
     else if (/nachgehakt|nachhak/.test(label)) { const pushes = (transcript.match(/(?:agent|mitarbeiter)\s*:[^\n]{0,160}?\b(?:wirklich|ganz sicher|doch nicht|nochmal überlegen|noch mal überlegen)\b/gi) ?? []).length; answer = pushes > 2 ? { answer: "nein", note: `Der Mitarbeiter hakt ${pushes}-mal nach` } : { answer: "ja", note: pushes ? `${pushes}-mal nachgehakt – in Ordnung` : "Kein wiederholtes Nachhaken" }; }
     else if (isAsbestosQuestion(question)) answer = asbestosAnswer();
     else if (isDecideSentenceQuestion(question)) answer = decideSentenceAnswer();
-    else if (/hauskompass/.test(label)) answer = mentions(/hauskompass|haus-kompass|haus kompass/) || soundsLike(transcript, "HausKompass") ? { answer: "ja", note: "HausKompass (oder ein gleich klingender Name) wurde genannt" } : isCallback(transcript) ? { answer: "ja", note: "Rückruf – der Firmenname muss nicht noch einmal genannt werden" } : { answer: "nein", note: "HausKompass kommt im Gespräch nicht vor" };
+    else if (/hauskompass/.test(label)) answer = mentions(/hauskompass|haus-kompass|haus kompass/) || soundsLike(transcript, "HausKompass") || hausKompassMentions(transcript).length > 0 /* v484: nach dem Klang */ ? { answer: "ja", note: "HausKompass (oder ein gleich klingender Name) wurde genannt" } : isCallback(transcript) ? { answer: "ja", note: "Rückruf – der Firmenname muss nicht noch einmal genannt werden" } : { answer: "nein", note: "HausKompass kommt im Gespräch nicht vor" };
     else if (/eigentümer|eigentuemer|entscheider/.test(label)) answer = mentions(/(bin|sind) (nicht|kein) (der )?eigentümer|mieter|gehört (mir )?nicht|muss (ich )?(erst )?(meine|meinen|mit)/) ? { answer: "nein", note: "Kunde ist nicht Eigentümer/Entscheider oder muss Rücksprache halten" } : mentions(/eigentümer|eigentuemer|gehört (uns|mir)|unser haus|mein haus|entscheide/) ? { answer: "ja", note: "Eigentum/Entscheidung wurde angesprochen" } : { answer: "unklar" };
     // v459: Fristen des Kunden zuerst – „in sechs Wochen“ liegt innerhalb von 6 Monaten, „in zwei Jahren“ nicht
     else if (frame && frame.within.length && !frame.beyond.length && !frame.later.length) answer = { answer: "ja", note: `Kunde nennt „${frame.within[0]}“ – das liegt innerhalb der Frist (ein genauer Termin ist nicht nötig)` };
@@ -126,7 +136,7 @@ export function answerQuestionsHeuristically(questions: QualificationQuestion[],
     else if (/wintergarten/.test(label)) answer = { answer: mentions(/wintergarten|glashaus|terrassenüberdachung/) ? "ja" : "nein", note: mentions(/wintergarten/) ? "Wintergarten wurde angesprochen" : "Kein Hinweis auf Wintergarten" };
     else if (/vor-ort|vor ort|termin/.test(label)) answer = mentions(/kein termin|keinen termin|nicht vor ort/) ? { answer: "nein", note: "Kunde lehnt Termin ab" } : mentions(/termin|vor ort|vorbeikommen|besichtigung|aufmaß/) && mentions(/monat|woche|tage|nächste|kommende|zeitnah|bald|ja,? gerne|passt/) ? { answer: "ja", note: "Termin innerhalb eines Monats zugesagt" } : mentions(/termin|vor ort/) ? { answer: "unklar", note: "Termin angesprochen, Zeitraum unklar" } : { answer: "unklar" };
     else if (/telefon|kontaktaufnahme|rückruf|anruf/.test(label)) answer = mentions(/nicht anrufen|nicht mehr anrufen|nicht angerufen|keine anrufe|nicht telefonisch|keine weitergabe/) ? { answer: "nein", note: "Kunde möchte nicht angerufen werden" } : mentions(/anrufen|rückruf|telefonisch|erreichbar|melden sie sich|kontakt aufnehmen/) ? { answer: "ja", note: "Telefonische Kontaktaufnahme gewünscht" } : { answer: "unklar" };
-    else if (/alle fragen/.test(label)) { const pool = questions.filter((item) => item.key !== DATA_ORIGIN_KEY); /* v433: die eingebaute Frage zählt hier nicht mit */ const asked = pool.filter((item) => item.key !== key && answers[item.key]?.answer !== "unklar" && answers[item.key]?.answer !== undefined).length; answer = asked >= Math.max(1, pool.length - 2) ? { answer: "ja", note: `${asked} von ${pool.length - 1} Fragen belegt` } : { answer: "nein", note: `${asked} von ${pool.length - 1} Fragen belegt` }; }
+    else if (/alle fragen/.test(label)) { const pool = questions.filter((item) => !BUILT_IN_KEYS.has(item.key)); /* v433: die eingebauten Fragen zählen hier nicht mit (seit v484 auch Kontakt, Reetdach, Stimmung) */ const asked = pool.filter((item) => item.key !== key && answers[item.key]?.answer !== "unklar" && answers[item.key]?.answer !== undefined).length; answer = asked >= Math.max(1, pool.length - 2) ? { answer: "ja", note: `${asked} von ${pool.length - 1} Fragen belegt` } : { answer: "nein", note: `${asked} von ${pool.length - 1} Fragen belegt` }; }
     answers[key] = answer;
   }
   return applyQuestionScope(questions, answers, transcript);
@@ -165,7 +175,7 @@ export function recheckReasonLabel(nextStep: string | null | undefined): string 
  */
 function decisiveQuestions(questions: QualificationQuestion[]): QualificationQuestion[] {
   const isDecisive = (question: QualificationQuestion) => question.rule === "ko" || question.rule === "required";
-  return questions.some((question) => isDecisive(question) && question.key !== DATA_ORIGIN_KEY) ? questions.filter(isDecisive) : [];
+  return questions.some((question) => isDecisive(question) && !BUILT_IN_KEYS.has(question.key)) ? questions.filter(isDecisive) : []; // v484: alle eingebauten Fragen wie die zur Herkunft der Daten
 }
 export function decideByQuestions(questions: QualificationQuestion[], answers: Record<string, QualificationAnswer> | null | undefined): QuestionDecision {
   const value = (key: string) => answers?.[key]?.answer ?? "unklar";
@@ -173,7 +183,7 @@ export function decideByQuestions(questions: QualificationQuestion[], answers: R
   // v452: „Prüfen“ = Nein → zur Prüfung (nach Zurückweisungen, damit ein K.-o. oder eine Pflichtfrage immer zuerst zählt)
   const reviewNo = questions.find((question) => question.rule === "review" && value(question.key) === "nein");
   const review = reviewNo ? { decision: "pruefen" as const, reason: `Prüffrage „${reviewNo.label}“ = Nein – bitte reinhören` } : null;
-  if (!decisive.length) { const builtIn = questions.find((question) => question.key === DATA_ORIGIN_KEY); return builtIn && value(builtIn.key) === "nein" ? { decision: "zurueckgewiesen", reason: `K.-o.: „${builtIn.label}“ = Nein` } : review; }
+  if (!decisive.length) { const builtIn = questions.find((question) => BUILT_IN_KEYS.has(question.key) && question.rule === "ko" && value(question.key) === "nein"); return builtIn ? { decision: "zurueckgewiesen", reason: `K.-o.: „${builtIn.label}“ = Nein` } : review; }
   const koNo = decisive.find((question) => question.rule === "ko" && value(question.key) === "nein");
   if (koNo) return { decision: "zurueckgewiesen", reason: `K.-o.: „${koNo.label}“ = Nein` };
   const requiredNo = decisive.find((question) => question.rule === "required" && value(question.key) === "nein");
@@ -225,7 +235,10 @@ const AROUNDHOME_SOUND = new RegExp(
 export function aroundhomeMentions(transcript: string): Array<{ index: number; said: string }> {
   const text = String(transcript ?? ""); const out: Array<{ index: number; said: string }> = []; const scan = new RegExp(AROUNDHOME_SOUND.source, "gi"); let match: RegExpExecArray | null;
   while ((match = scan.exec(text))) { if (!match[0].length) { scan.lastIndex += 1; continue; } out.push({ index: match.index, said: match[0].replace(/\s+/g, " ").trim() }); }
-  return out;
+  // v484 (Wunsch vom 10.12.: „baut es so um, dass es anhand des Wortklangs erkannt wird“): dazu alles, was nach dem KLANG „Aroundhome“ ist – „Auer und Horn“,
+  // „Ahornthon“, „Oranthon“, „Euronorm“, „eurem Home“ … (Kölner Phonetik, shared/brand-sound.ts). Ähnlich klingende Wörter nur an der Stelle des Namens („… wird sich telefonisch melden“).
+  for (const spot of brandSoundSpots(text, "aroundhome")) if (!out.some((item) => spot.index < item.index + item.said.length && item.index < spot.index + spot.said.length)) out.push({ index: spot.index, said: spot.said });
+  return out.sort((a, b) => a.index - b.index);
 }
 /** Klingt etwas in der Abschrift nach „Aroundhome“? Gibt die Stelle im Wortlaut zurück, sonst null. */
 export const soundsLikeAroundhome = (transcript: string): string | null => aroundhomeMentions(transcript)[0]?.said ?? null;
@@ -259,6 +272,34 @@ export function applyAroundhomeSound(questions: QualificationQuestion[], answers
     const also = phone ? ", und das Wort „telefonisch“ fällt" : ""; const view = note ? ` Einschätzung der KI: ${note.slice(0, 200)}` : "";
     if (NAME_MISSED.test(note)) out[question.key] = { answer: "ja", note: `Im Gesprächstext steht ${how}${also}. Es reicht, wenn vermutlich diese Firma gemeint ist.${view}` };
     else if (phone && current.answer === "nein") out[question.key] = { answer: "unklar", note: `Im Gesprächstext steht ${how}${also} – die KI meint trotzdem Nein. Bitte reinhören.${view}` }; // nur beim Satz am Ende: Er ist belegt
+  }
+  return out;
+}
+/* ───────── v484: „HausKompass“ nach dem Klang (Wunsch vom 10.12.: „beim Wort HausKompass war es genau das gleiche“) ─────────
+ * Der Mitarbeiter ruft im Namen von HausKompass an (Aroundhome und die Vorlage „Photovoltaik & Wärmepumpe – HausKompass“). Die Abschrift macht daraus
+ * „Haus Campus“, „House Compass“, „Hauskompas“ oder „Auskompass“. Gegenprüfung wie bei Aroundhome: Meint die KI, der Name fehle, im Gesprächstext steht
+ * aber etwas, das nach HausKompass klingt (Kölner Phonetik), gilt Ja. Nennt die KI einen anderen Grund, bleibt ihre Antwort.
+ */
+const HAUSKOMPASS_WORD = /haus[\s-]?kompa(?:ss|ß|s)/i;
+export const isHausKompassQuestion = (question: Pick<QualificationQuestion, "label">) => /haus\s?kompass/i.test(question.label);
+/** Wo in der Abschrift vermutlich „HausKompass“ gesagt wird – im Wortlaut der Abschrift. */
+export function hausKompassMentions(transcript: string): Array<{ index: number; said: string }> {
+  const text = String(transcript ?? ""); const out: Array<{ index: number; said: string }> = []; const scan = new RegExp(HAUSKOMPASS_WORD.source, "gi"); let match: RegExpExecArray | null;
+  while ((match = scan.exec(text))) out.push({ index: match.index, said: match[0].replace(/\s+/g, " ").trim() });
+  for (const spot of brandSoundSpots(text, "hauskompass")) if (!out.some((item) => spot.index < item.index + item.said.length && item.index < spot.index + spot.said.length)) out.push({ index: spot.index, said: spot.said });
+  return out.sort((a, b) => a.index - b.index);
+}
+const HK_ABOUT = "(?:hauskompass|haus\\s?kompass|firma|firmennamen?|namen?|unternehmen|vorstellung|vorgestellt)";
+const HK_NAME_MISSED = new RegExp(`${HK_ABOUT}[^.!?]{0,90}(?:nicht|fehlt|kein|unverständlich|unklar|ander)|(?:nicht|kein(?:e|en|er)?|fehlt|ohne|ander(?:e|er|en|es))[^.!?]{0,70}${HK_ABOUT}`, "i");
+export function applyHausKompassSound(questions: QualificationQuestion[], answers: Record<string, QualificationAnswer>, transcript: string): Record<string, QualificationAnswer> {
+  const mentions = hausKompassMentions(transcript); if (!mentions.length) return answers;
+  const out = { ...answers };
+  for (const question of questions) {
+    const current = out[question.key];
+    if (!isHausKompassQuestion(question) || !current || current.answer === "ja" || /^Entfällt/i.test(current.note ?? "")) continue;
+    const note = current.note ?? ""; if (note && !HK_NAME_MISSED.test(note)) continue; // die KI nennt einen anderen Grund – der bleibt
+    const heard = mentions[0]; const how = HAUSKOMPASS_WORD.test(heard.said) ? `„${heard.said}“` : `„${heard.said}“ – das klingt nach HausKompass (von der Abschrift verzerrt)`;
+    out[question.key] = { answer: "ja", note: `Im Gesprächstext steht ${how}. Es reicht, wenn vermutlich diese Firma gemeint ist.${note ? ` Einschätzung der KI: ${note.slice(0, 200)}` : ""}` };
   }
   return out;
 }
@@ -352,6 +393,12 @@ const unitMonths = (unit: string): number => (/^tag/.test(unit) ? 1 / 30 : /^woc
 const TIME_SPAN = new RegExp(`\\b(?:in|innerhalb(?: von den| von| der)?|binnen)\\s+(?:(?:den|der|die)\\s+)?(?:(?:nächsten|naechsten|kommenden)\\s+)?(?:(?:etwa|circa|ca\\.?|ungefähr|ungefaehr|rund|so|spätestens|spaetestens|frühestens|fruehestens|maximal|höchstens|hoechstens)\\s+)?(${TIME_NUMBER})(?:\\s*(?:bis|-|–|oder)\\s*(${TIME_NUMBER}))?\\s+(tag(?:e|en)?|wochen?|monat(?:e|en|s)?|jahr(?:e|en|es)?)\\b`, "gi");
 const TIME_PART_YEAR = /\b(?:in|innerhalb von|binnen)\s+(?:(?:etwa|circa|ca\.?|ungefähr|rund|so|spätestens|frühestens)\s+)?(?:einem\s+|nem\s+)?(halben|viertel|dreiviertel)\s?jahr\b/gi;
 const TIME_NEXT = /\b(?:nächste[nr]?|naechste[nr]?|kommende[nr]?)\s+(wochen?|monat|tage)\b/gi;
+/** v484: Spannen ohne „in“ – „so 4 bis 6 Monate“, „zwischen vier und sechs Monaten“ (es zählt das Ende der Spanne) */
+const TIME_RANGE = new RegExp(`(?<![a-zäöüß\\d])(?:zwischen\\s+)?(${TIME_NUMBER})\\s*(?:bis|-|–|und)\\s*(${TIME_NUMBER})\\s+(wochen?|monat(?:e|en|s)?)\\b`, "gi");
+/** v484 (Wunsch vom 10.12.): „nach der Heizperiode“ = April */
+const TIME_HEATING = /\b(?:(?:nach|ende|zum ende|am ende|außerhalb)\s+(?:der|dieser|von der)\s+heiz(?:periode|saison|phase|zeit)|heiz(?:periode|saison|phase|zeit)\s+(?:ist\s+)?(?:vorbei|vorüber|zu ende|rum|durch)|wenn (?:nicht mehr|keiner mehr|man nicht mehr) (?:ge)?heiz\w*)/gi;
+/** v484: „Mitte nächsten Jahres“ = Juni des nächsten Jahres (es zählt der Beginn) */
+const TIME_YEAR_MID = /\bmitte\s+(?:des\s+)?(?:nächsten|naechsten|kommenden)\s+jahr(?:es)?\b|\bmitte\s+(?:nächstes|naechstes|kommendes)\s+jahr\b/gi;
 const TIME_SOON = /so schnell wie möglich|so schnell wie moeglich|schnellstmöglich|schnellstmoeglich|möglichst (?:schnell|bald|zeitnah)|baldmöglichst|zeitnah|demnächst|demnaechst|in kürze|in kuerze|kurzfristig|\bsofort\b|\bumgehend\b|am liebsten (?:gleich|sofort|direkt)|\bbald\b/gi;
 const TIME_LATER = /übernächstes jahr|uebernaechstes jahr|in ein paar jahren|\birgendwann\b|erst ?mal nicht|vorerst nicht|nicht in absehbarer zeit/gi;
 const TIME_NEXT_YEAR = /(?:nächstes|naechstes|kommendes) jahr|im (?:nächsten|naechsten|kommenden) jahr/gi;
@@ -407,6 +454,7 @@ export function timeframeFacts(transcript: string, limitMonths = 6, callDate?: D
   each(TIME_SPAN, (match) => { const factor = unitMonths(match[3].toLowerCase()); const low = timeNumber(match[1].toLowerCase()) * factor; const high = match[2] ? timeNumber(match[2].toLowerCase()) * factor : low; sort(Math.min(low, high), Math.max(low, high), match[0]); });
   each(TIME_PART_YEAR, (match) => { const months = match[1] === "halben" ? 6 : match[1] === "viertel" ? 3 : 9; sort(months, months, match[0]); });
   each(TIME_NEXT, (match) => { const months = unitMonths(match[1].toLowerCase()); sort(months, months, match[0]); });
+  each(TIME_RANGE, (match) => { if (/\b(?:in|innerhalb|binnen)\s+(?:\S+\s+){0,3}$/.test(text.slice(Math.max(0, match.index - 30), match.index))) return; /* „in 4 bis 6 Monaten“ zählt schon oben */ const factor = unitMonths(match[3].toLowerCase()); const low = timeNumber(match[1].toLowerCase()) * factor; const high = timeNumber(match[2].toLowerCase()) * factor; sort(Math.min(low, high), Math.max(low, high), match[0]); });
   each(TIME_SOON, (match) => { within.push(quote(match[0])); });
   each(TIME_LATER, (match) => { later.push(quote(match[0])); });
   const day = callDate === null || callDate === undefined ? null : new Date(callDate);
@@ -439,6 +487,9 @@ export function timeframeFacts(transcript: string, limitMonths = 6, callDate?: D
       sort(ahead, ahead, match[0], later);
     });
     each(TIME_YEAR_START, (match) => { if (past(match)) return; const ahead = match[1] || match[2] ? 12 - now : (12 - now) % 12; sort(ahead, ahead, match[0], later); });
+    // v484: „Mitte nächsten Jahres“ beginnt im Juni; „nach der Heizperiode“ ist April
+    each(TIME_YEAR_MID, (match) => { if (past(match)) return; const ahead = 12 - now + 5; sort(ahead, ahead, match[0], later); });
+    each(TIME_HEATING, (match) => { if (past(match)) return; calendar(3, match); });
     each(TIME_YEAR_END, (match) => {
       // „dieses Jahr nicht mehr“ heißt später
       if (/^\s*(?:wird (?:das|es) |geht (?:das|es) |klappt (?:das|es) |schaffen wir (?:das|es) )?(?:nicht|nichts|nix|kein)/.test(text.slice(match.index + match[0].length, match.index + match[0].length + 34))) { later.push(quote(match[0])); return; }
@@ -456,7 +507,7 @@ export function timeframeFacts(transcript: string, limitMonths = 6, callDate?: D
       const pre = (match[1] ?? "").toLowerCase(); const stated = Number(match[2]); if (stated < year || past(match)) return;
       if (stated === year) { sort(0, 11 - now, match[0], later); return; } // noch in diesem Jahr
       const base = (stated - year) * 12 - now; // Januar des genannten Jahres
-      const low = base + (pre === "mitte" ? 5 : pre === "ende" ? 9 : 0); const high = pre === "anfang" ? base + 2 : pre === "mitte" ? base + 7 : base + 11;
+      const low = base + (pre === "mitte" ? 5 : pre === "ende" ? 9 : 0); const high = pre === "anfang" ? base + 2 : pre === "mitte" ? base + 5 /* v484: es zählt der Beginn (Juni) */ : base + 11;
       // ausdrücklich später („erst 2028“, „Ende 2027“) → eindeutig; „ab 2028 gilt ja …“ kann auch ein Gesetz meinen → nur vage
       sort(low, high, match[0], /^(?:erst|frühestens|fruehestens|anfang|mitte|ende)$/.test(pre) ? beyond : later);
     });
@@ -489,8 +540,11 @@ export function citedTimeframe(note: string | null | undefined, limitMonths = 6,
     const said = match[0].replace(/\s+/g, " ").trim();
     if (Math.max(first, second) <= limitMonths) within.push(said); else if (Math.min(first, second) > limitMonths) beyond.push(said);
   }
-  return { within: Array.from(new Set(within)), beyond: Array.from(new Set(beyond)), later: facts.later };
+  const unique = (list: string[]) => list.filter((item, index) => list.findIndex((other) => other.toLowerCase() === item.toLowerCase()) === index); // v484: „2 bis 3 Monate“ nicht zweimal (Spanne und Dauer)
+  return { within: unique(within), beyond: unique(beyond), later: facts.later };
 }
+/** v484 (Wunsch vom 10.12.): „Kommt auf das Angebot / den Preis an“ – ohne späteren Zeitpunkt zählt das als Ja (der Kunde setzt um, wenn das Angebot passt). */
+const OFFER_DEPENDS = /kommt (?:ganz )?(?:drauf|darauf) an,? (?:wie|was|ob|welches)?[^.?!]{0,30}(?:angebot|preis|kosten)|kommt (?:ganz )?(?:auf|aufs) (?:das |den |die )?(?:angebot|preis|kosten)(?:\s+an)?|h(?:ä|ae)ngt (?:vom|von dem|von den|von der) (?:angebot|preis|kosten)(?:\s+ab)?|wenn (?:das |der |die )?(?:angebot|preis|kosten) (?:passt|stimmt|gut ist|stimmen|passen)/i;
 /** Der Beleg der KI sagt, dass der Kunde unsicher ist oder gar nicht über den Zeitpunkt gesprochen wurde – dann bleibt ein „unklar“. */
 const UNSURE_NOTE = /unsicher|wei(?:ß|ss)[^.]{0,24}nicht|mal sehen|überleg|ueberleg|unentschlossen|vielleicht|eventuell|abwarten|kommt darauf an|hängt[^.]{0,40}\bab\b|nicht (?:danach |nach dem zeitpunkt |nach der umsetzung )?gefragt|nicht (?:besprochen|thematisiert|angesprochen)|kein(?:e|en)? (?:angabe|aussage|zeitangabe)/i;
 /** v473: Kalender zum Nachrechnen für die KI – vom Tag des Gesprächs aus: welcher Monat in 1, 3, 6 und 12 Monaten ist und wann die Jahreszeiten beginnen. */
@@ -531,6 +585,8 @@ export function applyTimeframeRule(questions: QualificationQuestion[], answers: 
       : { answer: "unklar", note: `Die KI meint Nein, der Kunde nennt aber „${facts.within[0]}“ – das liegt innerhalb von ${months}. Bitte reinhören.${view}` };
     else if (current.answer === "unklar" && citedWithin && !UNSURE_NOTE.test(current.note ?? "")) out[question.key] = { answer: "ja", note: `${counted}; ein genauer Termin ist nicht nötig.${view}` };
     else if (current.answer === "ja" && facts.beyond.length && !facts.within.length) out[question.key] = { answer: "unklar", note: `Die KI meint Ja, der Kunde nennt aber „${facts.beyond[0]}“ – das liegt nicht innerhalb von ${months}. Bitte reinhören.${view}` };
+    // v484: „kommt auf das Angebot an“ ohne späteren Zeitpunkt = Ja (bis v483 blieb die KI oft bei „unklar“ – 35 von 384 Abweichungen am 10.12.)
+    else if (current.answer === "unklar" && !facts.beyond.length && !facts.later.length) { const depends = OFFER_DEPENDS.exec(withoutAgent(transcript)); if (depends) out[question.key] = { answer: "ja", note: `Der Kunde sagt „${depends[0].replace(/\s+/g, " ").trim()}“ – ohne späteren Zeitpunkt zählt das als Ja.${view}` }; }
   }
   return out;
 }
@@ -543,6 +599,9 @@ export function applyTimeframeRule(questions: QualificationQuestion[], answers: 
 export function questionTopic(label: string): string {
   const text = String(label ?? "").trim(); const low = text.toLowerCase(); const has = (pattern: RegExp) => pattern.test(low);
   if (has(/woher/) && has(/daten|nummer|adresse/)) return "Herkunft der Daten";
+  if (has(/weiterem kontakt/)) return "Kontakt erwünscht"; // v484
+  if (has(/reetdach/)) return "Reetdach"; // v484
+  if (has(/genervt/)) return "Stimmung des Kunden"; // v484
   if (has(/asbest/)) return "Asbest-Dach";
   if (has(/entscheiden sie/)) return "Satz bei unsicherem Kunden";
   if (AROUNDHOME_WORD.test(low)) return has(/telefonisch/) ? "Aroundhome meldet sich telefonisch" : "Aroundhome meldet sich";
@@ -572,6 +631,9 @@ export function questionTopic(label: string): string {
 export function questionIssue(label: string, answer: "nein" | "unklar"): string {
   const low = String(label ?? "").toLowerCase(); const no = answer === "nein";
   if (/woher/.test(low) && /daten|nummer|adresse/.test(low)) return no ? "Kunde fragt, woher die Daten sind" : "Herkunft der Daten unklar";
+  if (/weiterem kontakt/.test(low)) return no ? "Kunde will keine Anrufe oder gelöscht werden" : "Kontakt erwünscht? unklar"; // v484
+  if (/reetdach/.test(low)) return no ? "Reetdach" : "Reetdach unklar"; // v484
+  if (/genervt/.test(low)) return no ? "Kunde wirkt genervt" : "Stimmung unklar"; // v484
   if (/asbest/.test(low)) return no ? "Asbest-Dach" : "Asbest im Dach unklar";
   if (/entscheiden sie/.test(low)) return no ? "Satz bei unsicherem Kunden fehlt" : "Satz bei unsicherem Kunden unklar";
   if (/erdgas|gas-?\s?wärmepumpe/.test(low)) return no ? "Erdgas-Wärmepumpe" : "Erdgas-Wärmepumpe unklar";
@@ -622,7 +684,8 @@ export function ampelText(call: { mood: string; fulfilment?: Fulfilment | null; 
 export const DATA_ORIGIN_KEY = "_datenherkunft";
 export const DATA_ORIGIN_QUESTION: QualificationQuestion = {
   key: DATA_ORIGIN_KEY, rule: "ko", label: "Weiß der Kunde, woher wir seine Daten haben?",
-  hint: "Nein, wenn der Kunde fragt, woher wir seine Daten, seine Nummer oder seine Adresse haben – z. B. „Woher haben Sie meine Daten?“ – oder sagt, er wisse nicht, woher wir sie haben. Fragt er nicht danach, ist die Antwort Ja.",
+  // v484 (Wunsch vom 10.12.: „Wattfox soll strenger sein mit ‚Woher haben Sie meine Daten?‘“): auch „Woher kennen Sie mich?“ und „Ich habe mich nirgends eingetragen“ – und es bleibt Nein
+  hint: "Nein, wenn der Kunde fragt, woher wir seine Daten, seine Nummer, seine Adresse oder seinen Namen haben – z. B. „Woher haben Sie meine Daten?“, „Woher kennen Sie mich?“, „Wie kommen Sie auf mich?“ – oder sagt, er habe sich nirgends eingetragen oder wisse nicht, woher wir sie haben. Das bleibt Nein, auch wenn er sich nach einer Erklärung doch erinnert. Fragt er nicht danach, ist die Antwort Ja.",
 };
 /**
  * v454 – Wunsch 08.12.: „Bei Aroundhome darf der Agent einmal nachhaken, wenn er fragt, woher die Daten sind – bei Wattfox nicht.“ Dieselbe Frage (gleicher
@@ -631,17 +694,44 @@ export const DATA_ORIGIN_QUESTION: QualificationQuestion = {
  */
 export const DATA_ORIGIN_FOLLOW_UP_QUESTION: QualificationQuestion = {
   ...DATA_ORIGIN_QUESTION,
-  hint: "Fragt der Kunde, woher wir seine Daten, seine Nummer oder seine Adresse haben (z. B. „Woher haben Sie meine Daten?“), oder sagt er, er wisse es nicht, darf der Mitarbeiter in dieser Kampagne EINMAL nachhaken – z. B. erklären, wo der Kunde sich für ein Angebot interessiert hat, und fragen, ob er sich erinnert. Ja, wenn der Kunde nach diesem einen Nachhaken Bescheid weiß oder einverstanden ist (z. B. „Ach ja, stimmt“). Nein, wenn er es danach immer noch nicht weiß, es abstreitet oder nicht einverstanden ist – oder wenn der Mitarbeiter mehr als einmal nachhaken muss. Fragt der Kunde gar nicht danach, ist die Antwort Ja.",
+  // v484 (Wunsch vom 10.12.: „bei Aroundhome können wir etwas lockerer sein“): Ja auch, wenn der Kunde nach der Erklärung einfach mit Interesse weitermacht
+  hint: "Fragt der Kunde, woher wir seine Daten, seine Nummer oder seine Adresse haben (z. B. „Woher haben Sie meine Daten?“), oder sagt er, er wisse es nicht, darf der Mitarbeiter in dieser Kampagne nachhaken – z. B. erklären, wo der Kunde sich für ein Angebot interessiert hat. Ja, wenn der Kunde danach Bescheid weiß oder einverstanden ist („Ach ja, stimmt“) – oder einfach mit Interesse weitermacht (Fragen beantwortet, einem Termin oder Anruf zustimmt); er muss nicht ausdrücklich sagen, dass er sich erinnert. Nein, wenn er danach ablehnt, abstreitet, sich beschwert oder gelöscht werden will. Fragt der Kunde gar nicht danach, ist die Antwort Ja.",
 };
+/*
+ * v484 – drei neue eingebaute Fragen (Wunsch vom 10.12. nach der Auswertung der KI-Abweichungen: „Neue Nein-Gründe: lehnt Anrufe ab · will gelöscht werden ·
+ * Reetdach bei PV“ und „Kannst du erkennen, ob jemand genervt ist?“ – als Hinweis). Wie die Frage zur Herkunft der Daten stehen sie in keiner Kampagne und
+ * gelten für jedes Gespräch, das ab jetzt zum ersten Mal bewertet wird – ältere Gespräche bekommen sie nicht (auch nicht beim „Neu bewerten“).
+ *  - Kontakt (K.-o.): Will der Kunde keine Anrufe mehr oder seine Daten gelöscht haben, geht der Lead nicht raus.
+ *  - Reetdach (K.-o., nur Photovoltaik): Auf ein Reetdach kommt keine Photovoltaik.
+ *  - Stimmung (nur Hinweis): Wirkt der Kunde genervt? Entscheidet nichts – die KI liest es aus dem Text, den Tonfall hört sie nicht.
+ */
+export const CONTACT_KEY = "_kontakt"; export const THATCH_KEY = "_reetdach"; export const MOOD_KEY = "_genervt";
+export const CONTACT_QUESTION: QualificationQuestion = {
+  key: CONTACT_KEY, rule: "ko", label: "Ist der Kunde mit weiterem Kontakt einverstanden?",
+  hint: "Nein, wenn der Kunde keine Anrufe mehr will (z. B. „Rufen Sie mich nicht mehr an“, „Bitte nur per E-Mail“) oder verlangt, dass seine Daten gelöscht werden („Löschen Sie meine Daten“). Nimmt er eine Absage an Anrufe später ausdrücklich zurück, zählt seine letzte Aussage – eine verlangte Löschung bleibt Nein. Sonst Ja.",
+};
+export const THATCH_QUESTION: QualificationQuestion = {
+  key: THATCH_KEY, rule: "ko", onlyFor: "photovoltaik", label: "Photovoltaik: Ist das Dach kein Reetdach?",
+  hint: "Nur bei Photovoltaik. Nein, wenn der Kunde sagt, dass sein Dach mit Reet oder Stroh gedeckt ist („Reetdach“, „Strohdach“, „reetgedeckt“) – darauf kommt keine Photovoltaik. Sonst Ja – auch wenn über das Dach nicht gesprochen wurde.",
+};
+export const MOOD_QUESTION: QualificationQuestion = {
+  key: MOOD_KEY, rule: "info", label: "Wirkt der Kunde entspannt (nicht genervt)?",
+  hint: "Nur ein Hinweis, entscheidet nichts. Nein, wenn der Kunde genervt, gereizt oder ungeduldig wirkt – z. B. „Ich habe keine Zeit für so was“, „Das ist schon der dritte Anruf“, „Kommen Sie zum Punkt“, „Lassen Sie mich in Ruhe“ – oder das Gespräch schnell beenden will. Im Beleg den Satz des Kunden nennen. Den Tonfall hört die KI nicht, es zählt der Gesprächstext. Sonst Ja.",
+};
+/** Alle eingebauten Fragen (stehen in keiner Kampagne). */
+export const BUILT_IN_KEYS: ReadonlySet<string> = new Set([DATA_ORIGIN_KEY, CONTACT_KEY, THATCH_KEY, MOOD_KEY]);
 /**
  * Für ein neues Gespräch immer; für ein bewertetes nur, wenn es die Antwort schon hat (ältere Gespräche bleiben, wie sie waren).
  * v454: `followUp` – in dieser Kampagne darf der Mitarbeiter einmal nachhaken (anderer Hinweis für die KI, gleiche Frage).
  */
 export function withDataOriginCheck(questions: QualificationQuestion[], answers?: Record<string, QualificationAnswer> | null, options: { followUp?: boolean; /** v459: wann das Gespräch angelegt wurde – Fragen mit „seit“ (QUESTION_SINCE) gelten dann nur für Gespräche ab diesem Zeitpunkt */ createdAt?: Date | string | number | null } = {}): QualificationQuestion[] {
-  const own = questions.filter((question) => question.key !== DATA_ORIGIN_KEY && (options.createdAt === undefined || questionAppliesTo(question, { createdAt: options.createdAt, answers })));
-  return answers === undefined || (answers && answers[DATA_ORIGIN_KEY]) ? [...own, options.followUp ? DATA_ORIGIN_FOLLOW_UP_QUESTION : DATA_ORIGIN_QUESTION] : own;
+  const own = questions.filter((question) => !BUILT_IN_KEYS.has(question.key) && (options.createdAt === undefined || questionAppliesTo(question, { createdAt: options.createdAt, answers })));
+  // v484: dazu die neuen eingebauten Fragen – bei einem neuen Gespräch alle, bei einem bewerteten nur die, deren Antwort es schon hat (nichts wirkt rückwirkend)
+  const has = (key: string) => answers === undefined || Boolean(answers && answers[key]);
+  const builtIn = [has(DATA_ORIGIN_KEY) ? (options.followUp ? DATA_ORIGIN_FOLLOW_UP_QUESTION : DATA_ORIGIN_QUESTION) : null, has(CONTACT_KEY) ? CONTACT_QUESTION : null, has(THATCH_KEY) ? THATCH_QUESTION : null, has(MOOD_KEY) ? MOOD_QUESTION : null];
+  return [...own, ...builtIn.filter((question): question is QualificationQuestion => Boolean(question))];
 }
-const DATA_NOUN = "(?:daten|kontaktdaten|telefonnummer|handynummer|handy-?nummer|rufnummer|nummer|adresse|anschrift|e-?mail(?:-?adresse)?)";
+const DATA_NOUN = "(?:daten|kontaktdaten|telefonnummer|handynummer|handy-?nummer|rufnummer|nummer|adresse|anschrift|e-?mail(?:-?adresse)?|namen)"; // v484: auch „meinen Namen“
 const FILLER = "(?:\\s+(?:denn|eigentlich|überhaupt|ueberhaupt|bitte|jetzt|nochmal|noch mal|genau|bloß|bloss|nur|so))*";
 const WHO = "(?:sie|ihr|du|die|man|ihre firma|die firma)";
 const MINE = "(?:meine|meinen|meiner|meines|die|diese)";
@@ -660,6 +750,13 @@ const DATA_ORIGIN_PATTERNS: RegExp[] = [
   new RegExp(`\\bwie${FILLER}\\s+(?:kommen|kommt|kommst|sind|seid|bist|ist)${FILLER}\\s+${WHO}${FILLER}\\s+(?:an|zu)\\s+${MINE}\\s+${DATA_NOUN}\\b`, "i"),
   // „Woher stammen meine Daten?“
   new RegExp(`\\bwoher${FILLER}\\s+(?:stammen|kommen)${FILLER}\\s+(?:meine|meinen|meiner)\\s+${DATA_NOUN}\\b`, "i"),
+  // v484 (Wattfox strenger): „Woher kennen Sie mich?“ · „Woher wissen Sie von mir / wer ich bin?“
+  new RegExp(`\\bwoher${FILLER}\\s+(?:kennen|kennt|kennst|wissen|wisst|weißt|weisst)${FILLER}\\s+${WHO}${FILLER}\\s+(?:mich|uns|von\\s+mir|von\\s+uns|meinen\\s+namen|wer\\s+ich\\s+bin)\\b`, "i"),
+  // „Wie kommen Sie (denn) auf mich?“ · „Wie sind Sie auf mich gekommen?“
+  new RegExp(`\\bwie${FILLER}\\s+(?:kommen|kommt|kommst|sind|seid|bist)${FILLER}\\s+${WHO}${FILLER}\\s+(?:auf|zu)\\s+(?:mich|uns)\\b`, "i"),
+  // „Ich habe mich nirgends eingetragen“ · „Ich habe keine Anfrage gestellt“ · „Ich habe nichts angefragt“
+  /\bich\s+(?:habe|hab)\s+(?:mich\s+)?(?:doch\s+|aber\s+|echt\s+)?(?:nirgends|nirgendwo|nie|niemals)\s+(?:\w+\s+){0,2}?(?:eingetragen|angemeldet|registriert|gemeldet)\b/i,
+  /\bich\s+(?:habe|hab)\s+(?:doch\s+|gar\s+|überhaupt\s+|da\s+|aber\s+)?(?:keine\s+anfrage|nichts)\s+(?:\w+\s+){0,2}?(?:gestellt|angefragt|ausgefüllt|angefordert)\b/i,
 ];
 /** „Ich weiß nicht, woher Sie das haben“ – zählt, wenn in der Nähe von Daten, Nummer oder Adresse die Rede ist (davor oder danach). */
 const DONT_KNOW = /\bich\s+wei(?:ß|ss|s)\s+(?:gar\s+|überhaupt\s+|ueberhaupt\s+|auch\s+|echt\s+)?nicht,?\s+(?:mehr\s+)?woher\s+(?:sie|ihr|du|die)\s+(?:das|die|diese|meine|meinen|meiner)\b[^.?!]{0,40}?\b(?:haben|habt|hast|hat|bekommen)\b/i;
@@ -682,7 +779,7 @@ export function dataOriginQuote(transcript: string): string | null {
   return null;
 }
 /** Hinweise, dass es um die Herkunft der Daten gehen könnte – dann gilt ein „Nein“ der KI, ein „unklar“ bleibt stehen (bitte reinhören). */
-const DATA_ORIGIN_SOFT = new RegExp(`\\bwoher\\b[^.?!]{0,40}\\b(?:${DATA_NOUN}|mich)\\b|\\bvon\\s+wem\\b[^.?!]{0,40}\\b${DATA_NOUN}\\b|\\bwer\\b[^.?!]{0,30}\\b(?:ihnen|euch)\\b[^.?!]{0,30}\\b${DATA_NOUN}\\b|\\bwie\\s+(?:kommen|kommt|sind|seid)\\s+(?:sie|ihr)\\b[^.?!]{0,30}\\b(?:${DATA_NOUN}|mich)\\b|\\bwoher\\s+(?:kennen|wissen)\\s+sie\\b`, "i");
+const DATA_ORIGIN_SOFT = new RegExp(`\\bwoher\\b(?!\\s+(?:rufen|ruft|rufst)\\b)[^.?!]{0,40}\\b(?:${DATA_NOUN}|mich)\\b|\\bvon\\s+wem\\b[^.?!]{0,40}\\b${DATA_NOUN}\\b|\\bwer\\b[^.?!]{0,30}\\b(?:ihnen|euch)\\b[^.?!]{0,30}\\b${DATA_NOUN}\\b|\\bwie\\s+(?:kommen|kommt|sind|seid)\\s+(?:sie|ihr)\\b[^.?!]{0,30}\\b(?:${DATA_NOUN}|mich)\\b|\\bwoher\\s+(?:kennen|wissen)\\s+sie\\b`, "i");
 /**
  * Antwort auf die eingebaute Frage festlegen: Sagt der Kunde einen der Sätze, gilt Nein (mit der Stelle als Beleg). Sonst bleibt die Antwort der KI –
  * ein „unklar“ nur, wenn das Gespräch Hinweise darauf enthält; ohne Hinweis gilt Ja (sonst ginge jedes Gespräch zur Prüfung).
@@ -701,5 +798,77 @@ export function applyDataOriginRule(answers: Record<string, QualificationAnswer>
   const current = answers[DATA_ORIGIN_KEY]; const hinted = DATA_ORIGIN_SOFT.test(withoutAgent(transcript));
   if (current?.answer === "nein") return hinted ? answers /* die KI hat es sinngemäß erkannt */ : { ...answers, [DATA_ORIGIN_KEY]: { answer: "unklar", note: `Die KI meint Nein${current.note ? ` („${current.note.slice(0, 140)}“)` : ""}, ein passender Satz des Kunden fehlt aber – bitte reinhören.` } };
   if (current?.answer === "unklar" && hinted) return answers;
+  // v484 – ohne Nachhaken (z. B. Wattfox) strenger: Deutet im Gespräch etwas darauf hin, dass der Kunde nach der Herkunft seiner Daten fragt, und die KI meint
+  // trotzdem Ja, hört ein Mensch rein (so waren die zwei Wattfox-Gespräche, die die KI freigegeben hatte)
+  if (!options.followUp && current?.answer === "ja" && hinted) return { ...answers, [DATA_ORIGIN_KEY]: { answer: "unklar", note: `Der Kunde fragt womöglich, woher wir seine Daten haben – in dieser Kampagne ist das ein K.-o. Bitte reinhören.${current.note ? ` Einschätzung der KI: ${current.note.slice(0, 200)}` : ""}` } };
   return { ...answers, [DATA_ORIGIN_KEY]: current?.answer === "ja" ? current : { answer: "ja", note: "Der Kunde hat nicht gefragt, woher wir seine Daten haben." } };
+}
+
+/* ───────── v484: Kontakt und Reetdach – Gegenprüfung wie bei der Herkunft der Daten ───────── */
+/** Der Kunde will keine Anrufe mehr („Rufen Sie mich nicht mehr an“, „Bitte nur per E-Mail“). */
+const CALL_REFUSAL: RegExp[] = [
+  /\b(?:rufen|ruf)\s+sie\s+mich\s+(?:bitte\s+)?(?:nie\s+wieder|nie\s+mehr|nicht\s+mehr|nicht\s+wieder|bloß\s+nicht|bitte\s+nicht|nicht)\s+an\b/i,
+  /\b(?:bitte\s+)?(?:nicht|nie)\s+(?:mehr|wieder)\s+an(?:zu)?rufen\b/i,
+  /\b(?:ich\s+)?(?:will|möchte|wünsche)\s+(?:bitte\s+)?(?:keine|keinen)\s+(?:weiteren\s+)?(?:anrufe?|telefonate?|rückruf)\b/i,
+  /\bkeine\s+(?:anrufe|telefonate|werbeanrufe)\s+mehr\b/i,
+  /\b(?:nur|ausschließlich|lieber\s+nur)\s+(?:noch\s+)?(?:per|über|via|als)\s+(?:e-?mail|mail|post|brief|whatsapp|sms)\b/i,
+  /\b(?:bitte\s+)?nicht\s+(?:mehr\s+)?telefonisch\s+(?:kontaktier\w*|melden|anrufen)\b/i,
+];
+/** Der Kunde will, dass seine Daten gelöscht werden. */
+const DELETION_WISH: RegExp[] = [
+  /\blöschen\s+sie\s+(?:\S+\s+){0,3}?(?:meine|meinen|die|alle)\b[^.?!]{0,20}?\b(?:daten|nummer|kontaktdaten|telefonnummer|adresse|eintrag|e-?mail)/i,
+  /\b(?:meine|die)\s+(?:daten|nummer|kontaktdaten|telefonnummer|adresse)\s+(?:bitte\s+)?(?:sofort\s+|umgehend\s+)?(?:löschen|entfernen|sperren)\b/i,
+  /\b(?:will|möchte|wollte|würde)\s+(?:gerne\s+|gern\s+|bitte\s+)?(?:gelöscht\s+werden|dass\s+(?:sie\s+)?meine\s+daten\s+gelöscht)/i,
+  /\b(?:streichen|nehmen|löschen)\s+sie\s+mich\s+(?:bitte\s+)?(?:aus|von)\s+(?:ihrer|der|ihren)\s+(?:liste|datenbank|kartei|verteiler)/i,
+  /\bwiderspreche\b[^.?!]{0,40}\b(?:daten|verwendung|nutzung|speicherung|weitergabe)/i,
+  /\bwiderrufe\b[^.?!]{0,40}\b(?:einwilligung|zustimmung|einverständnis)/i,
+];
+const CONTACT_SOFT = /nicht\s+(?:mehr\s+)?an(?:ge)?ruf|keine\s+anrufe|lösch|nur\s+(?:per\s+)?(?:e-?mail|mail|post)|schriftlich|in\s+ruhe|belästig|widersp|widerruf/i;
+/** Will der Kunde keine Anrufe mehr oder seine Daten gelöscht haben? Gibt die Stelle im Gespräch zurück (nur was der Kunde sagt), sonst null. */
+export function contactRefusal(transcript: string): { quote: string; deletion: boolean } | null {
+  const text = withoutAgent(transcript);
+  for (const pattern of DELETION_WISH) { const hit = pattern.exec(text); if (hit) return { quote: hit[0].replace(/\s+/g, " ").trim(), deletion: true }; }
+  for (const pattern of CALL_REFUSAL) { const hit = pattern.exec(text); if (hit) return { quote: hit[0].replace(/\s+/g, " ").trim(), deletion: false }; }
+  return null;
+}
+/**
+ * Antwort auf die eingebaute Frage „Ist der Kunde mit weiterem Kontakt einverstanden?“: Eine verlangte Löschung ist immer Nein. Lehnt der Kunde Anrufe
+ * ausdrücklich ab, gilt Nein – meint die KI trotzdem Ja (er hat es sich z. B. anders überlegt), hört ein Mensch rein. Ohne einen solchen Satz bleibt die KI –
+ * ein Nein ohne jeden Hinweis im Gespräch geht zur Prüfung, sonst gilt Ja.
+ */
+export function applyContactRule(answers: Record<string, QualificationAnswer>, transcript: string): Record<string, QualificationAnswer> {
+  const found = contactRefusal(transcript); const current = answers[CONTACT_KEY]; const view = current?.note ? ` Einschätzung der KI: ${current.note.slice(0, 200)}` : "";
+  if (found?.deletion) return { ...answers, [CONTACT_KEY]: { answer: "nein", note: `Der Kunde will, dass seine Daten gelöscht werden: „${found.quote.slice(0, 160)}“.` } };
+  if (found) return { ...answers, [CONTACT_KEY]: current?.answer === "ja" ? { answer: "unklar", note: `Der Kunde sagt: „${found.quote.slice(0, 160)}“ – die KI meint trotzdem Ja. Bitte reinhören.${view}` } : { answer: "nein", note: `Der Kunde will keine Anrufe: „${found.quote.slice(0, 160)}“.` } };
+  const hinted = CONTACT_SOFT.test(withoutAgent(transcript));
+  if (current?.answer === "nein") return hinted ? answers : { ...answers, [CONTACT_KEY]: { answer: "unklar", note: `Die KI meint Nein${current.note ? ` („${current.note.slice(0, 140)}“)` : ""}, ein passender Satz des Kunden fehlt aber – bitte reinhören.` } };
+  if (current?.answer === "unklar" && hinted) return answers;
+  return { ...answers, [CONTACT_KEY]: current?.answer === "ja" ? current : { answer: "ja", note: "Der Kunde hat keine Anrufe abgelehnt und keine Löschung verlangt." } };
+}
+/** „Reetdach“, „reetgedeckt“, „Strohdach“, „Rieddach“ */
+const THATCH_WORD = /\breet\w*|\bstroh\s?(?:dach|gedeckt)\w*|\bried\s?dach\w*/i;
+const THATCH_NEGATED = /\b(?:kein|keine|keinen|keinem|nicht|ohne)\b[^.?!,;\n]{0,25}(?:reet|stroh|ried)\w*|(?:reet|stroh|ried)\w*[^.?!,;\n]{0,25}\b(?:nicht|kein|keins)\b/gi;
+/** Nennt der Kunde ein Reetdach (nicht „kein Reetdach“, keine Frage)? Gibt die Stelle zurück, sonst null. */
+export function thatchQuote(transcript: string): string | null {
+  const statements = withoutAgent(transcript).replace(/[^.?!\n,]*\?/g, " ").replace(THATCH_NEGATED, " "); // nur der fragende Teil fällt weg: „Wir haben ein Reetdach, geht das?“ bleibt eine Aussage
+  const hit = new RegExp(`[^.?!\\n]{0,60}(?:${THATCH_WORD.source})[^.?!\\n]{0,40}`, "i").exec(statements);
+  return hit ? hit[0].replace(/\s+/g, " ").trim() : null;
+}
+/** Reetdach: ohne ein Wort über Reet oder Stroh gilt Ja (wie beim Asbest-Dach); nennt der Kunde ein Reetdach und die KI meint trotzdem Ja, hört ein Mensch rein. */
+export function applyThatchRule(answers: Record<string, QualificationAnswer>, transcript: string): Record<string, QualificationAnswer> {
+  const current = answers[THATCH_KEY];
+  if (!current) return THATCH_WORD.test(String(transcript ?? "")) ? answers : { ...answers, [THATCH_KEY]: { answer: "ja", note: "Im Gespräch ist von einem Reetdach keine Rede." } }; // keine Antwort der KI: ohne ein Wort über Reet oder Stroh gilt Ja
+  if (/^Entfällt/i.test(current.note ?? "")) return answers;
+  if (!THATCH_WORD.test(String(transcript ?? ""))) return current.answer === "ja" ? answers : { ...answers, [THATCH_KEY]: current.answer === "nein" ? { answer: "unklar", note: `Die KI meint Nein${current.note ? ` („${current.note.slice(0, 140)}“)` : ""}, im Gesprächstext ist von Reet oder Stroh aber keine Rede – bitte reinhören.` } : { answer: "ja", note: "Im Gespräch ist von einem Reetdach keine Rede." } };
+  const said = thatchQuote(transcript);
+  if (said && current.answer === "ja") return { ...answers, [THATCH_KEY]: { answer: "unklar", note: `Im Gesprächstext steht „${said.slice(0, 140)}“ – die KI meint trotzdem Ja. Bitte reinhören.${current.note ? ` Einschätzung der KI: ${current.note.slice(0, 200)}` : ""}` } };
+  return answers;
+}
+/** v484: alle Regeln der eingebauten Fragen in einem Zug – nur für die Fragen, die das Gespräch hat. */
+export function applyBuiltInRules(questions: QualificationQuestion[], answers: Record<string, QualificationAnswer>, transcript: string, options: { followUp?: boolean } = {}): Record<string, QualificationAnswer> {
+  let out = answers; const has = (key: string) => questions.some((question) => question.key === key);
+  if (has(DATA_ORIGIN_KEY)) out = applyDataOriginRule(out, transcript, options);
+  if (has(CONTACT_KEY)) out = applyContactRule(out, transcript);
+  if (has(THATCH_KEY)) out = applyThatchRule(out, transcript);
+  return out;
 }

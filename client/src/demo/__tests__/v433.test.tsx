@@ -29,7 +29,7 @@ describe("Version 433 – K.-o. „Woher haben Sie meine Daten?“", () => {
     const asked = await call("leadops.simulateCall", { transcript: "Agent: Guten Tag, es geht um Ihre Photovoltaik-Anfrage. Kunde: Moment, woher haben Sie meine Daten? Ich bin Eigentümer und habe Interesse.", publicId: null });
     expect(asked.decision).toBe("zurueckgewiesen");
     const detail = await call("leadops.getCall", { callId: asked.callId });
-    expect(detail.questions.at(-1)).toMatchObject({ key: "_datenherkunft", rule: "ko", label: LABEL });
+    expect(detail.questions.find((question: { key: string }) => question.key === "_datenherkunft")).toMatchObject({ key: "_datenherkunft", rule: "ko", label: LABEL }); // v484: danach Kontakt, Reetdach, Stimmung
     expect(detail.qualificationAnswers._datenherkunft).toEqual({ answer: "nein", note: "Der Kunde fragt, woher wir seine Daten haben: „woher haben Sie meine Daten“." });
     const doubt = await call("leadops.simulateCall", { transcript: "Agent: Hallo. Kunde: Ich habe Interesse, aber ich weiß nicht woher sie das haben meine daten.", publicId: null });
     expect(doubt.decision).toBe("zurueckgewiesen");

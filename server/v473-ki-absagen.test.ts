@@ -80,7 +80,7 @@ describe("v473: „Aroundhome“ mit Akzent – es reicht, wenn vermutlich diese
     for (const example of ["„Arend Ome“", "„Ar Home“", "„Araund Hom“", "„A Round Home“"]) expect(AROUNDHOME_SOUND_RULE).toContain(example);
     expect(AROUNDHOME_SOUND_RULE).toContain("Es reicht, wenn vermutlich diese Firma gemeint ist – dann gilt „Aroundhome“ als genannt");
     expect(source).toContain("applyBrandRule(questions, applyAroundhomeSound(questions, requirePhoneWord(questions, applyTimeframeRule(");
-    expect(byKey("anruf_aroundhome").hint).toContain("Der Name zählt auch mit Akzent („Arend Ome“, „Ar Home“)."); expect(AROUNDHOME_PRESET.instructions).toContain("Auch mit Akzent oder verzerrt („Around Home“, „Arend Ome“) ist Aroundhome gemeint – KEIN Mangel.");
+    expect(byKey("anruf_aroundhome").hint).toContain("Den Namen nach dem Klang werten („Arend Ome“, „Auer und Horn“, „Euronorm“)."); expect(AROUNDHOME_PRESET.instructions).toContain("Den Namen nach dem Klang werten („Around Home“, „Arend Ome“, „Auer und Horn“) – KEIN Mangel."); // v484: nach dem Klang
     // die Grenzen der Eingabefelder bleiben eingehalten (sonst ließe sich „Kampagne einstellen“ nicht mehr speichern)
     for (const preset of CALL_QA_PRESETS) { expect(preset.instructions.length, preset.key).toBeLessThanOrEqual(4000); for (const question of preset.questions) { expect((question.hint ?? "").length, `${preset.key}/${question.key}`).toBeLessThanOrEqual(500); expect(question.label.length).toBeLessThanOrEqual(200); } for (const criterion of preset.criteria) expect(criterion.description.length).toBeLessThanOrEqual(2000); }
     expect(AROUNDHOME_EW_PRESET.questions.find((question) => question.key === "anruf_aroundhome")?.hint).toBe(byKey("anruf_aroundhome").hint);
@@ -95,7 +95,8 @@ describe("v473: 6 Monate – Jahreszeiten, Feste und Jahreszahlen zählen vom Ta
     for (const text of ["Erst 2028.", "Ende 2027.", "Im März 2028.", "Frühjahr 2028."]) { const found = facts(text); expect(found.within, text).toEqual([]); expect(found.beyond.length, text).toBe(1); }
     expect(facts("Frühjahr 2028.").beyond).toEqual(["Frühjahr 2028"]); expect(facts("Im März 2028.").beyond).toEqual(["Im März 2028"]);
     // weder noch – die KI entscheidet
-    for (const text of ["Mitte 2027.", "Nächstes Jahr.", "Dieses Jahr nicht mehr."]) expect(facts(text), text).toEqual({ within: [], beyond: [], later: [] });
+    for (const text of ["Nächstes Jahr.", "Dieses Jahr nicht mehr."]) expect(facts(text), text).toEqual({ within: [], beyond: [], later: [] });
+    expect(facts("Mitte 2027.")).toEqual({ within: ["Mitte 2027"], beyond: [], later: [] }); // v484: die Mitte des Jahres beginnt im Juni – im Dezember innerhalb von 6 Monaten
   });
   it("gerechnet wird vom Tag des Gesprächs: März, August, Januar", () => {
     expect(facts("Im Frühjahr.", march).within).toEqual(["Im Frühjahr"]); // läuft gerade
@@ -117,7 +118,7 @@ describe("v473: 6 Monate – Jahreszeiten, Feste und Jahreszahlen zählen vom Ta
     expect(citedTimeframe("Der Kunde plant die Umsetzung nicht innerhalb von 6 Monaten.", 6, december)).toEqual({ within: [], beyond: [], later: [] });
     expect(citedTimeframe("Die 6-Monats-Frist wird nicht eingehalten.", 6, december)).toEqual({ within: [], beyond: [], later: [] });
     expect(citedTimeframe("Der Kunde will frühestens in einem Jahr.", 6, december).beyond.length).toBeGreaterThan(0);
-    expect(citedTimeframe("Der Kunde will kein Jahr warten, eher 2 bis 3 Monate.", 6, december)).toEqual({ within: ["2 bis 3 monate"], beyond: [], later: [] });
+    expect(citedTimeframe("Der Kunde will kein Jahr warten, eher 2 bis 3 Monate.", 6, december)).toEqual({ within: ["2 bis 3 Monate"], beyond: [], later: [] }); // v484: Spannen ohne „in“ (einmal, im Wortlaut)
     expect(citedTimeframe("Der Kunde sagt irgendwann.", 6, december).later).toEqual(["irgendwann"]);
   });
   it("Rechenfehler der KI: Nein oder unklar, der Kunde nennt aber eine Frist innerhalb → Ja", () => {

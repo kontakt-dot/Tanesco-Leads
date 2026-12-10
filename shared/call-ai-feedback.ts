@@ -14,11 +14,22 @@ import { tableCsv } from "./table-export";
 export type CallChoice = "freigegeben" | "pruefen" | "zurueckgewiesen";
 export type FeedbackKind = "entscheidung" | "prueffrage" | "agent";
 
-/** Woran lag die KI falsch? Feste Gründe – damit sich die Notizen zählen und sortieren lassen. */
+/**
+ * Woran lag die KI falsch? Feste Gründe – damit sich die Notizen zählen und sortieren lassen.
+ * v484 (Auswertung vom 10.12.: 210 von 236 Notizen standen unter „Sonstiges“): dazu die häufigsten Gründe aus der Auswertung – Firmenname nicht erkannt,
+ * Zeitrahmen, Eigentümer, Vor-Ort-Termin, „Woher haben Sie meine Daten?“, keine Anrufe oder Löschung, geteiltes Gespräch. Die bisherigen bleiben.
+ */
 export const FEEDBACK_REASONS = [
+  { key: "name", label: "Firmenname nicht erkannt (Aroundhome, HausKompass)" },
+  { key: "zeitrahmen", label: "Zeitrahmen falsch erkannt (6 Monate)" },
   { key: "interesse", label: "Interesse falsch eingeschätzt" },
-  { key: "prueffrage", label: "Prüffrage falsch beantwortet" },
+  { key: "eigentuemer", label: "Eigentümer oder Entscheider falsch erkannt" },
+  { key: "vor_ort", label: "Vor-Ort-Termin falsch erkannt" },
   { key: "einwilligung", label: "Einwilligung falsch erkannt" },
+  { key: "woher", label: "„Woher haben Sie meine Daten?“ falsch erkannt" },
+  { key: "kontakt", label: "Kunde will keine Anrufe oder Löschung" },
+  { key: "geteilt", label: "Gespräch geteilt (ein Teil fehlt)" },
+  { key: "prueffrage", label: "Prüffrage falsch beantwortet" },
   { key: "daten", label: "Kontaktdaten falsch oder fehlen" },
   { key: "entscheider", label: "Falsche Person oder nicht der Entscheider" },
   { key: "aufnahme", label: "Aufnahme schlecht verständlich" },
@@ -27,6 +38,18 @@ export const FEEDBACK_REASONS = [
 export type FeedbackReason = (typeof FEEDBACK_REASONS)[number]["key"];
 export const reasonLabel = (key: string | null | undefined) => FEEDBACK_REASONS.find((item) => item.key === key)?.label ?? null;
 export const isFeedbackReason = (key: unknown): key is FeedbackReason => FEEDBACK_REASONS.some((item) => item.key === key);
+/** v484: Grund einer geänderten Prüffrage – von selbst aus der Frage (wer will, ändert ihn). So steht weniger unter „Sonstiges“. */
+export function reasonForQuestion(question: { key?: string | null; label?: string | null }): FeedbackReason {
+  const key = question.key ?? ""; const label = String(question.label ?? "").toLowerCase();
+  if (key === "_datenherkunft" || (/woher/.test(label) && /daten|nummer|adresse/.test(label))) return "woher";
+  if (key === "_kontakt" || /weiterem kontakt/.test(label)) return "kontakt";
+  if (/ar+ound\s?hom|haus\s?kompass/.test(label)) return "name";
+  if (/\bmonat|zeitrahmen|umsetzung/.test(label)) return "zeitrahmen";
+  if (/eigentümer|eigentuemer|entscheider/.test(label)) return "eigentuemer";
+  if (/vor-ort|vor ort|termin/.test(label)) return "vor_ort";
+  if (/interesse/.test(label)) return "interesse";
+  return "prueffrage";
+}
 
 export const KIND_LABEL: Record<FeedbackKind, string> = { entscheidung: "Entscheidung", prueffrage: "Prüffrage", agent: "Einspruch des Agenten" };
 export const CHOICE_TEXT: Record<CallChoice, string> = { freigegeben: "Freigeben", pruefen: "Zur Prüfung", zurueckgewiesen: "Zurückweisen" };
@@ -92,11 +115,27 @@ export function filterFeedback<T extends FeedbackRowLike & { agentName?: string 
 }
 
 /** Herunterladen für die Verbesserung der KI: eine Zeile je Notiz (Zeit in deutscher Zeit). Als CSV (Semikolon, wie Excel in Deutschland es öffnet) oder Excel. */
-export const FEEDBACK_COLUMNS = ["Datum", "Gespräch", "Art", "Prüffrage", "KI", "Mensch", "Richtung", "Grund", "Notiz", "Agent", "Kampagne", "Kategorie", "Von", "Status"];
+// v484 (Wunsch vom 10.12.: „Excel mit der Begründung der KI“): Spalte „Begründung der KI“ – bei einer Prüffrage ihr Beleg, bei einer Entscheidung ihr Grund
+export const FEEDBACK_COLUMNS = ["Datum", "Gespräch", "Art", "Prüffrage", "KI", "Mensch", "Richtung", "Begründung der KI", "Grund", "Notiz", "Agent", "Kampagne", "Kategorie", "Von", "Status"];
 const BERLIN = new Intl.DateTimeFormat("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" });
-export type FeedbackExportRow = FeedbackRowLike & { createdAt: Date | string; callId: number; agentName?: string | null; campaign?: string | null; author?: string | null; categoryName?: string | null };
+export type FeedbackExportRow = FeedbackRowLike & { createdAt: Date | string; callId: number; agentName?: string | null; campaign?: string | null; author?: string | null; categoryName?: string | null; /** v484 */ aiNote?: string | null };
 export function feedbackTable(rows: FeedbackExportRow[]): string[][] {
   return rows.map((row) => { const direction = directionOf(row.aiValue, row.humanValue);
-    return [BERLIN.format(new Date(row.createdAt)).replace(",", ""), String(row.callId), KIND_LABEL[row.kind as FeedbackKind] ?? String(row.kind), row.questionLabel ?? "", valueText(row.aiValue), valueText(row.humanValue), direction ? DIRECTION_TEXT[direction] : "", reasonLabel(row.reason) ?? "", row.note ?? "", row.agentName ?? "", row.campaign ?? "", row.categoryName ?? "", row.author ?? "", row.status === "erledigt" ? "erledigt" : "offen"]; });
+    return [BERLIN.format(new Date(row.createdAt)).replace(",", ""), String(row.callId), KIND_LABEL[row.kind as FeedbackKind] ?? String(row.kind), row.questionLabel ?? "", valueText(row.aiValue), valueText(row.humanValue), direction ? DIRECTION_TEXT[direction] : "", row.aiNote ?? "", reasonLabel(row.reason) ?? "", row.note ?? "", row.agentName ?? "", row.campaign ?? "", row.categoryName ?? "", row.author ?? "", row.status === "erledigt" ? "erledigt" : "offen"]; });
 }
 export const feedbackCsv = (rows: FeedbackExportRow[]): string => tableCsv(FEEDBACK_COLUMNS, feedbackTable(rows));
+/**
+ * v484 (Auswertung vom 10.12., Punkt 15: „nach ein paar Wochen: Storno-Quote der gegen die KI freigegebenen Leads“): Wie oft stornieren die Plattformen
+ * Leads, die ein Mensch gegen die KI freigegeben hat – im Vergleich zu Leads, die die KI selbst freigegeben hätte? Stornos kommen oft erst Wochen später.
+ */
+export type StornoCompare = { againstAi: { released: number; cancelled: number }; withAi: { released: number; cancelled: number } };
+export function stornoCompare(rows: Array<{ ai: string | null; decision: string | null; leadId: number | null }>, cancelledLeadIds: ReadonlySet<number>): StornoCompare {
+  const out: StornoCompare = { againstAi: { released: 0, cancelled: 0 }, withAi: { released: 0, cancelled: 0 } }; const seen = new Set<number>();
+  for (const row of rows) {
+    if (row.decision !== "freigegeben" || !row.leadId || seen.has(row.leadId)) continue; seen.add(row.leadId);
+    const side = row.ai && row.ai !== "freigegeben" ? out.againstAi : out.withAi; side.released += 1; if (cancelledLeadIds.has(row.leadId)) side.cancelled += 1;
+  }
+  return out;
+}
+/** „8 von 120 storniert (6,7 %)“ */
+export const stornoText = (side: { released: number; cancelled: number }) => side.released ? `${side.cancelled.toLocaleString("de-DE")} von ${side.released.toLocaleString("de-DE")} storniert (${((side.cancelled / side.released) * 100).toLocaleString("de-DE", { maximumFractionDigits: 1 })} %)` : "noch keine";

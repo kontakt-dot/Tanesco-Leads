@@ -52,7 +52,7 @@ describe("Version 467 – Aroundhome: Energieberatung und Wintergarten", () => {
     expect(cards().map((card) => clean(card.querySelector(".gs-preset-text > b")?.textContent))).toEqual(["Photovoltaik & Wärmepumpe – HausKompass", "Wattfox – Photovoltaik & Wärmepumpe", "Aroundhome – Photovoltaik & Wärmepumpe", LABEL]);
     const text = clean(cards()[3].textContent);
     expect(text).toContain("Für eine eigene Kampagne – die Leads gehen an Aroundhome.");
-    for (const point of ["HausKompass genannt", "Eigentümer", "Interesse an einer Energieberatung oder einem Wintergarten (eines reicht, K.-o.)", "Energieberatung: Anlass geklärt", "Wintergarten: Vorhaben geklärt", "Umsetzung in höchstens 6 Monaten, am besten in 1 bis 3", "Einverstanden mit einem Vor-Ort-Termin", "Am Ende: Aroundhome meldet sich telefonisch (Pflichtwort „telefonisch“)", "„Liegt Ihnen noch etwas am Herzen?“", "Nach einem Nein höchstens zweimal nachgehakt"]) expect(text, point).toContain(point);
+    for (const point of ["HausKompass genannt", "Eigentümer", "Interesse an einer Energieberatung oder einem Wintergarten (eines reicht, K.-o.)", "Energieberatung: Anlass geklärt", "Wintergarten: Vorhaben geklärt", "Umsetzung in höchstens 6 Monaten, am besten in 1 bis 3", "Einverstanden mit einem Vor-Ort-Termin", "Aroundhome meldet sich telefonisch (Pflichtwort „telefonisch“, Stelle egal)" /* v484 */, "„Liegt Ihnen noch etwas am Herzen?“", "Nach einem Nein höchstens zweimal nachgehakt"]) expect(text, point).toContain(point);
     expect(text).toContain("11 Kriterien, 11 Prüffragen");
     expect(byText(cards()[3], "button", "Vorlage übernehmen")).toBeUndefined(); // nie für alles – nur als eigene Kampagne
     expect(clean(cards()[3].querySelector(".gs-preset-campaign")?.textContent)).toBe("Als Kampagne anlegen");
@@ -123,7 +123,7 @@ describe("Version 467 – Aroundhome: Energieberatung und Wintergarten", () => {
     expect(noWord.qualificationAnswers.anruf_aroundhome.answer).not.toBe("ja"); expect(noWord.decision).not.toBe("freigegeben");
     // das Gespräch zeigt bei den zwei Fragen, für welches Produkt sie gelten
     const detail = await callProcedure("leadops.getCall", { callId: winter.id }) as { questions?: Array<{ key: string; onlyFor?: string | null }> };
-    expect((detail.questions ?? []).filter((item) => item.onlyFor).map((item) => [item.key, item.onlyFor])).toEqual([["bedarf_energieberatung", "energieberatung"], ["bedarf_wintergarten", "wintergarten"]]);
+    expect((detail.questions ?? []).filter((item) => item.onlyFor).map((item) => [item.key, item.onlyFor])).toEqual([["bedarf_energieberatung", "energieberatung"], ["bedarf_wintergarten", "wintergarten"], ["_reetdach", "photovoltaik"] /* v484: eingebaute Frage, entfällt ohne Photovoltaik */]);
   }, 60_000);
 
   it("Schnittstelle: Unter „Produkt bei Aroundhome“ steht für die Kategorie, was die Software nimmt – Wintergärten als Wintergarten (538); kennt sie kein Produkt, sagt sie es", async () => {

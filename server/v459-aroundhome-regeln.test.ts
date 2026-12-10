@@ -42,10 +42,10 @@ describe("v459: Aroundhome – die Vorlage mit elf Punkten", () => {
   });
   it("1. der Satz am Ende – Pflicht ist das Wort „telefonisch“ (dieselbe Frage wie bisher, nur strenger)", () => {
     const question = byKey("anruf_aroundhome");
-    expect(question.label).toBe("Hat der Mitarbeiter am Ende gesagt, dass sich Aroundhome telefonisch meldet – und ist der Kunde einverstanden?");
-    expect(question.hint).toContain("„Wir tragen Ihre Anfrage im System ein und Aroundhome wird sich telefonisch bei Ihnen melden.“");
+    expect(question.label).toBe("Hat der Mitarbeiter gesagt, dass sich Aroundhome telefonisch meldet – und ist der Kunde einverstanden?"); // v484: Stelle egal (bis v483 „am Ende“)
+    expect(question.hint).toContain("„Wir tragen Ihre Anfrage ein und Aroundhome wird sich telefonisch bei Ihnen melden“"); expect(question.hint).toContain("Stelle und Wortlaut egal");
     expect(question.hint).toContain("Pflicht ist das Wort „telefonisch“"); expect(question.hint).toContain("Nein, wenn „telefonisch“ fehlt oder der Kunde ablehnt");
-    expect(AROUNDHOME_PRESET.instructions).toContain("Fehlt „telefonisch“ oder lehnt der Kunde ab, ist der Lead nicht verkaufbar.");
+    expect(AROUNDHOME_PRESET.instructions).toContain("Fehlt „telefonisch“ oder lehnt der Kunde ab: nicht verkaufbar.");
     expect(AROUNDHOME_PRESET.criteria.find((criterion) => criterion.key === "anruf_aroundhome")!.description).toContain("Volle Punktzahl nur mit „telefonisch“");
     expect(isPhoneHandoverQuestion(question)).toBe(true);
     expect(isPhoneHandoverQuestion({ label: "Ist eine telefonische Kontaktaufnahme erwünscht?" })).toBe(false); // andere Vorlagen bleiben, wie sie sind
@@ -89,7 +89,7 @@ describe("v459: Aroundhome – die Vorlage mit elf Punkten", () => {
 describe("v459: Entscheidung nach den neuen Regeln", () => {
   it("alles erfüllt → freigegeben; fehlt „telefonisch“ → zurückgewiesen; Asbest-Dach → K.-o.", () => {
     expect(decideByQuestions(q, all())).toEqual({ decision: "freigegeben", reason: "Alle 7 entscheidenden Fragen erfüllt" });
-    expect(decideByQuestions(q, { ...all(), anruf_aroundhome: { answer: "nein" } })).toEqual({ decision: "zurueckgewiesen", reason: "Pflichtfrage „Hat der Mitarbeiter am Ende gesagt, dass sich Aroundhome telefonisch meldet – und ist der Kunde einverstanden?“ = Nein" });
+    expect(decideByQuestions(q, { ...all(), anruf_aroundhome: { answer: "nein" } })).toEqual({ decision: "zurueckgewiesen", reason: "Pflichtfrage „Hat der Mitarbeiter gesagt, dass sich Aroundhome telefonisch meldet – und ist der Kunde einverstanden?“ = Nein" });
     expect(decideByQuestions(q, { ...all(), kein_asbest: { answer: "nein" } })).toEqual({ decision: "zurueckgewiesen", reason: "K.-o.: „Photovoltaik: Ist das Dach frei von Asbest (kein Asbest-Dach)?“ = Nein" });
     expect(decideByQuestions(q, { ...all(), anruf_aroundhome: { answer: "unklar" } })?.decision).toBe("pruefen");
   });
@@ -227,7 +227,7 @@ describe("v459: nichts wirkt rückwirkend – die zwei neuen Fragen gelten nur f
     expect(decideByQuestions(old, nine)?.decision).toBe("freigegeben"); expect(decideByQuestions(fresh, nine)?.decision).toBe("pruefen"); // fehlende K.-o.-Antwort = unklar
     expect(questionFulfilment(old, nine)).toMatchObject({ yes: 6, total: 6, percent: 100 }); expect(questionFulfilment(fresh, nine)).toMatchObject({ yes: 6, unclear: 1, total: 7 });
     // ein neues Gespräch (noch keine Antworten) bekommt alle elf – und die eingebaute Frage zur Herkunft der Daten
-    expect(withDataOriginCheck(q, undefined, { createdAt: before }).map((question) => question.key)).toEqual([...q.map((question) => question.key), "_datenherkunft"]);
+    expect(withDataOriginCheck(q, undefined, { createdAt: before }).map((question) => question.key)).toEqual([...q.map((question) => question.key), "_datenherkunft", "_kontakt", "_reetdach", "_genervt"]); // v484: dazu Kontakt, Reetdach, Stimmung
   });
   it("Server und Vorschau geben das Alter des Gesprächs überall mit; die Nachprüfung lässt ältere Gespräche in Ruhe", () => {
     const server = read("./call-qa.ts");
@@ -314,13 +314,13 @@ describe("v459: Hilfe", () => {
 describe("v461 – „x von y erfüllt“ zählt alle Fragen, keine Prozentzahl", () => {
   it("alle Fragen des Gesprächs zählen – die Farbe kommt weiter nur von den entscheidenden", () => {
     const q = withDataOriginCheck(AROUNDHOME_PRESET.questions); const yes = Object.fromEntries(q.map((item) => [item.key, { answer: "ja" as const }]));
-    const all = questionFulfilment(q, yes)!; expect(all).toMatchObject({ allYes: 12, allTotal: 12, yes: 8, total: 8 });
-    expect(ampelText({ mood: "gruen", fulfilment: all })).toEqual({ head: "Alles erfüllt", sub: "12 von 12 erfüllt" });
+    const all = questionFulfilment(q, yes)!; expect(all).toMatchObject({ allYes: 15, allTotal: 15, yes: 10, total: 10 }); // v484: dazu Kontakt und Reetdach (K.-o.) und die Stimmung (Info)
+    expect(ampelText({ mood: "gruen", fulfilment: all })).toEqual({ head: "Alles erfüllt", sub: "15 von 15 erfüllt" });
     const info = questionFulfilment(q, { ...yes, herzensfrage: { answer: "nein" } })!; // Info-Frage mit Nein: bleibt grün, aber nicht „Alles erfüllt“
     expect(decideByQuestions(q, { ...yes, herzensfrage: { answer: "nein" } })?.decision).toBe("freigegeben");
-    expect(ampelText({ mood: "gruen", fulfilment: info })).toEqual({ head: "Freigegeben", sub: "11 von 12 erfüllt" });
+    expect(ampelText({ mood: "gruen", fulfilment: info })).toEqual({ head: "Freigegeben", sub: "14 von 15 erfüllt" });
     const red = questionFulfilment(q, { ...yes, eigentuemer: { answer: "nein" } })!;
-    expect(ampelText({ mood: "rot", fulfilment: red })).toEqual({ head: "Eigentümer: Nein", sub: "11 von 12 erfüllt" });
+    expect(ampelText({ mood: "rot", fulfilment: red })).toEqual({ head: "Eigentümer: Nein", sub: "14 von 15 erfüllt" });
   });
   it("die Liste zeigt keine Prozentzahl mehr", () => {
     const mood = read("../client/src/components/CallMood.tsx");
