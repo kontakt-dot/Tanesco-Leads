@@ -19,6 +19,7 @@ import { categoryEmoji } from "../../../shared/category-emoji";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { confirmAction } from "@/lib/confirm";
+import { BlockContactButton } from "@/components/ContactBlocks"; // v474: Sperrliste für Leads
 import { openInApp } from "@/lib/navigate";
 
 const money = (value: string | number | null | undefined) => value === null || value === undefined ? "–" : `${Number(value).toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
@@ -97,7 +98,7 @@ export default function LeadDetailPage({ publicId, onBack, onOpenLog, readOnly =
             </p>
           </div>
         </div>
-        {!readOnly && <div className="lp-actions"><Button variant="outline" onClick={() => setClaimOpen(true)}><AlertTriangle /> Reklamation erfassen</Button><Button variant="outline" disabled={deactivate.isPending || lead.status === "deaktiviert"} onClick={async () => { if (await confirmAction("Lead wirklich deaktivieren?")) deactivate.mutate({ publicIds: [lead.publicId] }); }}><Ban /> Deaktivieren</Button><Button className="flux-button" disabled={deliver.isPending} onClick={() => deliver.mutate({ publicId: lead.publicId })}><Send /> Jetzt ausliefern</Button></div>}
+        {!readOnly && <div className="lp-actions"><Button variant="outline" onClick={() => setClaimOpen(true)}><AlertTriangle /> Reklamation erfassen</Button><Button variant="outline" disabled={deactivate.isPending || lead.status === "deaktiviert"} onClick={async () => { if (await confirmAction("Lead wirklich deaktivieren?")) deactivate.mutate({ publicIds: [lead.publicId] }); }}><Ban /> Deaktivieren</Button><BlockContactButton publicId={lead.publicId} source="Leads" size="default" /><Button className="flux-button" disabled={deliver.isPending} onClick={() => deliver.mutate({ publicId: lead.publicId })}><Send /> Jetzt ausliefern</Button></div>}
       </div>
       <div className="lp-quick" role="group" aria-label="Kunden erreichen">
         {lead.phone ? <a className="lp-quick-btn is-call" href={`tel:${lead.phone}`}><i aria-hidden="true"><Phone /></i><span><small>Anrufen</small><b>{formatPhone(lead.phone)}</b></span></a> : <span className="lp-quick-btn is-empty"><i aria-hidden="true"><Phone /></i><span><small>Anrufen</small><b>keine Rufnummer</b></span></span>}

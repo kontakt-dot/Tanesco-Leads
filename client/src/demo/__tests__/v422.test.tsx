@@ -58,7 +58,9 @@ describe("Version 422 – unbegrenzte Bestellung und Bestellverteilung", () => {
 
   it("Bestellverteilung: Spalten „Dublette“ und „Abgelehnt“, Lieferant & Sparte in einer Spalte; die Summe trennt richtig", async () => {
     setup();
-    const stats = await call("leadops.orderDeliveryStatistics", { from: new Date(0), until: new Date() }); // wie „Gesamt“ im Dashboard (bis jetzt)
+    // v474: ohne Grenzen – genau so fragt die Seite „API-Fehler“ mit „Gesamter Zeitraum“. Bis v473 hieß es hier „bis jetzt“: Morgens lagen
+    // Beispiel-Lieferungen von später am selben Tag noch in der Zukunft – die Seite zählte sie mit, die Abfrage hier nicht (63 statt 62).
+    const stats = await call("leadops.orderDeliveryStatistics", {});
     expect(stats.totals.duplicates).toBe(1); expect(stats.totals.rejected).toBeGreaterThanOrEqual(2);
     const root = await open("page=Dashboard&period=all", 3500); // „Gesamt“ – wie die Abfrage oben ohne Zeitraum
     await until(() => Boolean(root.querySelector(".db-orders tfoot")));

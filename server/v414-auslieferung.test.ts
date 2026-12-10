@@ -111,7 +111,7 @@ describe("Version 414 – Aktionen in der Leads-Liste", () => {
   it("Käufer zuordnen → „Zugewiesen“ (neu, freigegeben, hängend); Teammitglieder ändern den Status nicht", () => {
     expect(routers).toContain('export const ASSIGNABLE_TO_BUYER = new Set(["neu", "genehmigt", "hängend", "dublette", "vorab_abgelehnt"]);');
     expect(routers).toContain('const nextStatus = buyer && ASSIGNABLE_TO_BUYER.has(lead.status) ? "zugewiesen" as const : lead.status;');
-    expect(routers).toContain("return { updated: rows.length, assigned };");
+    expect(routers).toContain("return { updated: open.length, assigned, "); // seit v474: ohne die Leads, deren Kontakt auf der Sperrliste steht (die Antwort nennt sie dann als „blocked“)
   });
   it("Lieferkette zuordnen liefert gleich aus; Automatisierung zuordnen lässt die Regel laufen", () => {
     expect(routers).toContain("const result = await deliverLeadNow(db, { tenantId: tenant.id, actorUserId: ctx.user.id, lead: fresh, preferChainId: chain.id });");

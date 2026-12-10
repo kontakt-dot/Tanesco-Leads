@@ -33,6 +33,7 @@ import { aiViewOf, differsFromAi, disagreementProblem } from "../shared/call-ai-
 import { decryptIntegrationSecret, encryptIntegrationSecret } from "./integration-secrets";
 import { deliverLeadNow, triggerLeadAutomations, type Db } from "./lead-pipeline";
 import { NO_RETRY_NOTE, isFinalRefusal } from "../shared/api-errors"; // v473
+import { isBlockRefusal } from "../shared/lead-contact-blocks"; // v474: Sperrliste
 import { readPath } from "./outbound-templates";
 import { describeShape, fieldNames, looseItems, looseStrings, readAnswers, readCriteriaScores } from "./llm-shape";
 
@@ -1229,6 +1230,7 @@ export async function deliverAfterApproval(db: Db, tenantId: number, leadId: num
     await queueForOrder(db, tenantId, leadId, result.orderId ?? null, actorUserId);
     return "abgelehnt";
   } catch (error) {
+    if (isBlockRefusal(error instanceof Error ? error.message : "")) return "übersprungen"; // v474: Der Kontakt ist gesperrt – der Vermerk steht schon am Lead, er wartet auf nichts
     await db.insert(leadStatusEvents).values({ tenantId, leadId, previousStatus: lead.status, nextStatus: lead.status, actorUserId, note: `Auslieferung nach der Freigabe nicht möglich: ${error instanceof Error ? error.message : "unbekannt"}`.slice(0, 900) });
     await queueForOrder(db, tenantId, leadId, null, actorUserId);
     return "abgelehnt";

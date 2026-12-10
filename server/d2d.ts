@@ -11,6 +11,8 @@ import { d2dAgencies, d2dCaptures, d2dDailyStats, d2dReps, d2dSettings, leadCate
 import { createMember } from "./member-admin";
 import { scheduleOnboardingEmails } from "./email-onboarding";
 import { deliverLeadNow, triggerLeadAutomations, type Db } from "./lead-pipeline";
+import { BLOCKED_FOR_PARTNER, isBlockRefusal } from "../shared/lead-contact-blocks"; // v474: Sperrliste
+import { catchBlockedLead, findLeadBlock } from "./lead-contact-blocks";
 import { normalizeRawPhone } from "./raw-data";
 import { logActivity } from "./activity";
 import { berlinBound, berlinDay } from "../shared/partner-report";
@@ -186,11 +188,15 @@ export async function createCapture(db: Db, tenantId: number, userId: number | n
   await triggerLeadAutomations(db, { tenantId, actorUserId: userId, leadId, triggerType: "status_geändert" });
   let lead = (await db.select().from(leads).where(eq(leads.id, leadId)).limit(1))[0];
   let deliveryNote: string | null = null;
-  if (settings.buyerUserId && lead.status !== "zugewiesen") {
+  // v474: Sperrliste – auch an der Haustür geht ein gesperrter Kontakt an keinen Käufer (weder an den festen Käufer noch über die Auslieferung).
+  // Der Vertriebler sieht an seiner Erfassung nur, DASS der Kontakt gesperrt ist – Grund und Notiz bleiben intern.
+  const blockedBy = lead.status === "zugewiesen" ? null : await findLeadBlock(db, tenantId, lead);
+  if (blockedBy) { await catchBlockedLead(db, tenantId, lead, blockedBy, userId); lead = (await db.select().from(leads).where(eq(leads.id, leadId)).limit(1))[0]; deliveryNote = BLOCKED_FOR_PARTNER; }
+  if (!blockedBy && settings.buyerUserId && lead.status !== "zugewiesen") {
     const buyer = (await db.select({ id: users.id, name: users.name, company: users.company }).from(users).where(eq(users.id, settings.buyerUserId)).limit(1))[0];
     if (buyer) { await db.insert(leadDeliveries).values({ tenantId, leadId, buyerName: buyer.company || buyer.name || "Käufer", unitPrice: "0.00", result: "angenommen", acceptedAt: new Date(), skipReason: null }); await db.update(leads).set({ status: "zugewiesen", assignedUserId: buyer.id, assignedAt: new Date(), metadata: { ...metadata, assignedBuyerUserId: buyer.id, d2d_direct_sale: true } }).where(eq(leads.id, leadId)); await db.insert(leadStatusEvents).values({ tenantId, leadId, previousStatus: "genehmigt", nextStatus: "zugewiesen", actorUserId: userId, note: `Direkt verkauft an ${buyer.company || buyer.name} (Haustür-Zuweisung, ohne Auslieferung/Abrechnung/API)` }); lead = (await db.select().from(leads).where(eq(leads.id, leadId)).limit(1))[0]; deliveryNote = `Direkt verkauft an ${buyer.company || buyer.name}`; await logActivity(db, tenantId, { kind: "lead_verkauft", title: `Haustür-Lead ${lead?.publicId ?? publicId} direkt an ${buyer.company || buyer.name} verkauft`, detail: "Haustür-Erfassung, ohne Auslieferung", leadId, actorUserId: userId, refType: "lead", refId: leadId }); }
   }
-  if (settings.orderId && lead.status !== "zugewiesen") {
+  if (!blockedBy && settings.orderId && lead.status !== "zugewiesen") {
     // Direkte Zuordnung zur hinterlegten Aroundhome-Bestellung, wenn keine Regel gegriffen hat
     const order = (await db.select().from(orders).where(and(eq(orders.id, settings.orderId), eq(orders.tenantId, tenantId))).limit(1))[0];
     if (order) {
@@ -225,7 +231,12 @@ export async function retryCapture(db: Db, tenantId: number, userId: number | nu
     const note = result.result === "abgelehnt" ? `Aroundhome hat abgelehnt: ${result.attempts.map((attempt) => attempt.reason).filter(Boolean).join("; ")}` : `Übermittelt an ${result.buyerName}`;
     await db.update(d2dCaptures).set({ status, partnerReference: typeof meta.partnerReference === "string" ? meta.partnerReference : capture.partnerReference, deliveryNote: note.slice(0, 320) }).where(eq(d2dCaptures.id, captureId));
     return { status, note };
-  } catch (error) { const note = error instanceof Error ? error.message : "Zustellung fehlgeschlagen"; await db.update(d2dCaptures).set({ status: "fehler", deliveryNote: note.slice(0, 320) }).where(eq(d2dCaptures.id, captureId)); return { status: "fehler" as const, note }; }
+  } catch (error) {
+    const note = error instanceof Error ? error.message : "Zustellung fehlgeschlagen";
+    // v474: an der Sperrliste gescheitert – kein Fehler der Übermittlung; Grund und Notiz bleiben intern
+    if (isBlockRefusal(note)) { await db.update(d2dCaptures).set({ status: "vorerfasst", deliveryNote: BLOCKED_FOR_PARTNER }).where(eq(d2dCaptures.id, captureId)); return { status: "vorerfasst" as const, note: BLOCKED_FOR_PARTNER }; }
+    await db.update(d2dCaptures).set({ status: "fehler", deliveryNote: note.slice(0, 320) }).where(eq(d2dCaptures.id, captureId)); return { status: "fehler" as const, note };
+  }
 }
 
 export type RangeFilter = { repId?: number | null; agencyId?: number | null; from?: Date | null; until?: Date | null };

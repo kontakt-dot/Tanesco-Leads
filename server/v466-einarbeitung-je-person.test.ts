@@ -75,7 +75,7 @@ describe("v466 – „Wer hört?“ und „darf vorspulen“", () => {
     expect(sql.trim()).toBe("ALTER TABLE `callQaCampaigns` ADD `trainingListeners` json;");
     expect(sql).not.toMatch(/UPDATE|DELETE|DROP/i);
     const journal = JSON.parse(read("../drizzle/meta/_journal.json")) as { entries: Array<{ idx: number; tag: string }> };
-    expect(journal.entries[journal.entries.length - 1]).toMatchObject({ idx: 146, tag: "0146_einarbeitung_je_person" });
+    expect(journal.entries.find((entry) => entry.idx === 146)).toMatchObject({ idx: 146, tag: "0146_einarbeitung_je_person" }); // v474: danach kam 0147 (Sperrliste)
     const schema = read("../drizzle/schema.ts");
     expect(schema).toContain("trainingListeners: json(\"trainingListeners\")");
   });

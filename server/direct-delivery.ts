@@ -13,6 +13,8 @@ import { isPartnerDuplicate } from "../shared/partner-duplicate";
 import { logActivity } from "./activity";
 import { closeAutomaticRefusalClaims, leadCampaignRules, type Db, type LeadRow } from "./lead-pipeline";
 import { handOverToBuyerEndpoints } from "./outbound-endpoints";
+import { blockRefusal } from "../shared/lead-contact-blocks"; // v474: Sperrliste
+import { catchBlockedLead, findLeadBlock } from "./lead-contact-blocks";
 
 export type DirectDeliveryResult = { publicId: string; ok: boolean; buyerName: string; message: string; partnerReference: string | null; unitPrice: string };
 /** Status, in denen ein Lead direkt an einen Käufer gehen darf (v416: auch nach einer Absage – „Dublette“, „PrePing abgelehnt“) */
@@ -34,6 +36,9 @@ export async function deliverLeadToBuyer(db: Db, input: { tenantId: number; acto
   const buyerName = buyer.company ?? buyer.name ?? "Käufer";
   const fail = (message: string): DirectDeliveryResult => ({ publicId: lead.publicId, ok: false, buyerName, message, partnerReference: null, unitPrice: "0.00" });
   if (buyer.status !== "aktiv") return fail(`${buyerName} ist nicht aktiv.`);
+  // v474: Sperrliste – ein gesperrter Kontakt geht an keinen Käufer, auch nicht direkt
+  const blockedBy = await findLeadBlock(db, tenantId, lead);
+  if (blockedBy) { await catchBlockedLead(db, tenantId, lead, blockedBy, input.actorUserId); return fail(blockRefusal(blockedBy)); }
   // v415: „Käufer zuordnen“ setzt seit v414 „Zugewiesen“ (seit v418 „Ausgeliefert“), ohne etwas zu senden – an genau diesen Käufer darf der Lead danach noch raus.
   // Der Schutz vor doppelter Lieferung gleich darunter bleibt: Ging er schon an jemanden, wird er nicht noch einmal gesendet.
   const assignedToThisBuyer = lead.status === "zugewiesen" && lead.assignedUserId === buyer.userId;

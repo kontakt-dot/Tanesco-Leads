@@ -389,6 +389,12 @@ export type TimeframeFacts = {
   /** ausdrückliche Dauern jenseits der Grenze („in 9 Monaten“, „in zwei Jahren“) – nur sie machen aus einem „Ja“ der KI ein „unklar“ */ beyond: string[];
   /** vage oder mehrdeutige Hinweise auf später („irgendwann“, ein ferner Monatsname, „nächstes Jahr“) – sie lassen ein „Nein“ der KI stehen, mehr nicht */ later: string[];
 };
+/** Monat (0 = Januar) und Jahr eines Zeitpunkts in deutscher Zeit. */
+export function berlinMonthYear(day: Date): { month: number; year: number } {
+  const parts = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Berlin", year: "numeric", month: "numeric" }).formatToParts(day);
+  const month = Number(parts.find((part) => part.type === "month")?.value) - 1; const year = Number(parts.find((part) => part.type === "year")?.value);
+  return Number.isFinite(month) && Number.isFinite(year) ? { month, year } : { month: day.getUTCMonth(), year: day.getUTCFullYear() };
+}
 /** Welche Fristen nennt der Kunde? `callDate` (Tag des Gesprächs) wird für Monatsnamen, Jahreszeiten, Feste, Jahreszahlen und „nächstes Jahr“ gebraucht – ohne ihn zählen nur Dauern und Worte wie „zeitnah“. */
 export function timeframeFacts(transcript: string, limitMonths = 6, callDate?: Date | string | number | null): TimeframeFacts {
   // „Bis bald“ ist ein Abschied, keine Frist (gleich lange Lücke – die Stellen in beiden Texten bleiben dieselben)
@@ -405,7 +411,9 @@ export function timeframeFacts(transcript: string, limitMonths = 6, callDate?: D
   each(TIME_LATER, (match) => { later.push(quote(match[0])); });
   const day = callDate === null || callDate === undefined ? null : new Date(callDate);
   if (day && Number.isFinite(day.getTime())) {
-    const now = day.getUTCMonth(); const year = day.getUTCFullYear();
+    // v474: Monat und Jahr des Gesprächs in deutscher Zeit – wie im Kalender für die KI (callCalendarText). Bis v473 nach Weltzeit: Ein Gespräch
+    // in der ersten Stunde eines Monats (0 bis 1 Uhr, im Sommer bis 2 Uhr) zählte noch zum Monat davor.
+    const { month: now, year } = berlinMonthYear(day);
     const past = (match: RegExpExecArray) => PAST_BEFORE.test(text.slice(Math.max(0, match.index - 28), match.index)) || PAST_AFTER.test(text.slice(match.index + match[0].length, match.index + match[0].length + 60));
     const yearAfter = (match: RegExpExecArray): number | null => { const hit = /^\s*(?:des jahres\s+)?(20\d{2})\b/.exec(text.slice(match.index + match[0].length, match.index + match[0].length + 16)); return hit ? Number(hit[1]) : null; };
     const nextYearNear = (match: RegExpExecArray) => NEXT_YEAR_NEAR.test(text.slice(Math.max(0, match.index - 40), match.index + match[0].length + 30));

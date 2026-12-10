@@ -15,7 +15,7 @@ export const QUALITY_QUERIES: ReadonlySet<string> = new Set([
   // Zugang und Kopf der Seite
   "customerAccess", "avatarDirectory",
   // Gespräche: Liste, Zahlen, Filter, ein Gespräch, Einarbeitung, Nachprüfung
-  "listCalls", "getCall", "callLeadData" /* v464 */, "callStatistics", "callTraining", "callCategoryOptions", "callAgentNames", "listCallQaCampaigns", "callRecheckStatus",
+  "listCalls", "getCall", "contactBlockState" /* v474: Ist der Kontakt des Gesprächs gesperrt? */, "callLeadData" /* v464 */, "callStatistics", "callTraining", "callCategoryOptions", "callAgentNames", "listCallQaCampaigns", "callRecheckStatus",
   // Leads: Liste, Kacheln, Lead-Seite, Lead-Log, Kategorien, Lieferanten (Filter), Tags des Leads
   "listLeadsPaged", "leadsOverview", "leadsPeriod", "getLeadDetail", "getLeadAuditLog", "listCategories", "listSuppliers", "listLeadTags",
 ]);
@@ -28,7 +28,7 @@ export const QUALITY_QUERIES: ReadonlySet<string> = new Set([
 export const QUALITY_LEAD_QUERIES: ReadonlySet<string> = new Set(["listLeadsPaged", "leadsOverview", "leadsPeriod", "getLeadDetail", "getLeadAuditLog", "listSuppliers", "listLeadTags"]);
 
 /** Aktionen der Qualitätskontrolle: entscheiden, Prüffragen beantworten, Anhören melden, Zeitmarken einer Aufnahme nachholen. */
-export const QUALITY_MUTATIONS: ReadonlySet<string> = new Set(["reviewCall", "planCallRelease", "cancelCallRelease" /* v441: Freigabe planen */, "addCallAiFeedback", "noteCallAiFeedback" /* v444: Notiz zur KI (ohne Entscheidung, zu einer geänderten Prüffrage) */, "setCallQualificationAnswer", "saveCallLeadData" /* v464: Lead-Daten im Gespräch verbessern */, "reportCallListening", "markCallListened", "fetchCallTimeline"]);
+export const QUALITY_MUTATIONS: ReadonlySet<string> = new Set(["blockContacts" /* v474: Kontakt im Gespräch sperren – nur dort, siehe routers.ts */, "reviewCall", "planCallRelease", "cancelCallRelease" /* v441: Freigabe planen */, "addCallAiFeedback", "noteCallAiFeedback" /* v444: Notiz zur KI (ohne Entscheidung, zu einer geänderten Prüffrage) */, "setCallQualificationAnswer", "saveCallLeadData" /* v464: Lead-Daten im Gespräch verbessern */, "reportCallListening", "markCallListened", "fetchCallTimeline"]);
 
 /** Ist dieser Zugang die Qualitätskontrolle? (immer ein interner Zugang – nie Käufer oder Lieferant) */
 export function isQualityRole(member: { role?: string | null; partnerType?: string | null } | null | undefined): boolean {

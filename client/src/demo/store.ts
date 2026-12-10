@@ -19,6 +19,7 @@ export const TABLES = [
   "invoiceItems", "invoicePayments", "invoiceEvents", "productBuyers", "shopOrders",
   "callListens", /* v410: Einarbeitung – wer welches Gespräch angehört hat */
   "callAiFeedback", /* v444: wo Mensch und KI nicht übereinstimmen – mit Notiz */
+  "leadContactBlocks", /* v474: Sperrliste für Leads – gesperrte Kontakte (Rufnummer, E-Mail-Adresse) */
 ] as const;
 
 export type TableName = (typeof TABLES)[number];

@@ -10879,4 +10879,135 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       for (const name of [campaign, own, `V473 Neu ${stamp}`]) await owner.leadops.deleteCallCampaign({ name }).catch(() => undefined);
     }
   }, 240000);
+  it("v474. Sperrliste für Leads (Wunsch vom 09.12.: „Bau eine Sperrliste ein – bei API-Fehler und bei Leads soll es möglich sein und auch bei Gespräche“): Ein gesperrter Kontakt geht an keinen Käufer – weder von selbst noch von Hand; seine offenen Leads werden „Deaktiviert“, ausgelieferte bleiben; „Sperre aufheben“ gibt den Status von vorher zurück (Namen und Nummern erfunden)", async () => {
+    const { runScheduledDeliveries } = await import("./delivery-scheduler");
+    const { AROUNDHOME, AROUNDHOME_TEMPLATE, aroundhomeTemplateWith } = await import("../shared/aroundhome");
+    const { BLOCKED_FOR_PARTNER, BLOCK_REFUSAL_PREFIX, UNBLOCK_NOTE } = await import("../shared/lead-contact-blocks");
+    const { leadContactBlocks, callRecords: callsTable, automationExecutionLogs } = await import("../drizzle/schema");
+    const tenantId = S.tenantId; const stamp = Date.now().toString(36).slice(-6).toLowerCase(); const company = `V474 Beispielkäufer ${stamp}`;
+    // Käufer mit der Schnittstelle von Aroundhome (erfundene Projekt-ID der Test-Gegenstelle) und eine Auslieferung für eine eigene Kategorie
+    const cat = (await owner.leadops.createCategory({ shortcode: `S${stamp}`.toUpperCase().slice(0, 12), name: `V474 Photovoltaik ${stamp}`, defaultLeadPrice: "0.00" })).id!;
+    const created = await owner.leadops.createMember({ firstName: "Bea", lastName: "Beispiel", company, email: `v474-test-${stamp}@beispiel.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
+    await owner.leadops.saveDeliveryEndpoint({ membershipId: created.membershipId, categoryId: cat, enabled: true, method: "POST", url: AROUNDHOME.inquiriesUrl, sourceFilterMode: "alle", sourceSupplierIds: [], fieldFilters: [], headers: [], authEnabled: false, auth: null, bodyTemplate: aroundhomeTemplateWith(AROUNDHOME_TEMPLATE, { partner_id: "98765", product_id: "30" }), omitAutoFields: true, rotate: false, valueMappings: [] });
+    const order = await owner.leadops.createOrder({ name: `V474 ${stamp}`, buyerName: company, categoryId: cat, quantity: 50, unitPrice: 30, status: "aktiv" });
+    await owner.leadops.saveOrderWorkspace({ orderId: order.orderId, name: `V474 ${stamp}`, buyerName: company, buyerUserId: created.userId, categoryId: cat, categoryIds: [cat], quantity: 50, unitPrice: 30, supplierId: null, supplierMode: "alle", supplierIds: [], deliveryInterval: "sofort", compensateClaims: true, priority: 1, realtimeDelivery: true, startsAt: null, endsAt: null, ongoing: true, deliveryDays: ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"], deliveryArea: "landesweit", pauses: [], advancedFilters: { minAgeDays: null, maxLeadPrice: null, postcodes: null } });
+    let digit = 0; const six = String(Date.now()).slice(-6); const tail = `47${six.slice(0, 2)} ${six.slice(2)}`; // dieselbe Rufnummer in drei Schreibweisen
+    const make = async (lastName: string, phone: string, extra: Record<string, unknown> = {}) => {
+      digit += 1; const publicId = `S${stamp}${digit}`.toUpperCase().slice(0, 16);
+      await db.insert(leads).values({ tenantId, publicId, categoryId: cat, kind: "verkauf", firstName: "Lea", lastName, email: `${lastName.toLowerCase()}.${stamp}@ah-e2e.example`, phone, postcode: "48249", city: "Musterstadt", country: "DE", status: "genehmigt", cost: "0.00", metadata: { anrede: "Frau", street: "Probeweg 4", hausart: "Ein-/Zweifamilienhaus", stromverbrauch: "4.000 - 6.000 kWh", entscheider: "Ja" }, ...extra } as never);
+      return (await db.select().from(leads).where(eq(leads.publicId, publicId)))[0];
+    };
+    const leadNow = async (id: number) => (await db.select().from(leads).where(eq(leads.id, id)))[0];
+    const notesOf = async (leadId: number) => (await db.select().from(leadStatusEvents).where(eq(leadStatusEvents.leadId, leadId))).map((item) => item.note ?? "");
+    const sentTo = (lead: { email: string | null }) => outbound.filter((call) => call.url === AROUNDHOME.inquiriesUrl && JSON.stringify(call.body).includes(String(lead.email))).length;
+    const later = async (minutes: number) => (await runScheduledDeliveries(db as never, { tenantId, now: new Date(Date.now() + minutes * 60_000) }))[0];
+    const assign = (publicId: string) => owner.leadops.assignLeadsToOrder({ publicIds: [publicId], orderId: order.orderId });
+
+    // ───────── 1) Vier Leads: drei gehören zu demselben Kontakt (dieselbe Rufnummer, anders geschrieben), einer davon ist schon ausgeliefert ─────────
+    const delivered = await make("Geliefert474", `0049 170 ${tail}`);
+    expect(await assign(delivered.publicId)).toMatchObject({ updated: 1, delivered: 1 }); expect((await leadNow(delivered.id)).status).toBe("zugewiesen"); expect(sentTo(delivered)).toBe(1);
+    const first = await make("Sperre474", `0170 ${tail}`);
+    const second = await make("Zweite474", `+49 170 ${tail.replace(" ", "")}`, { status: "neu" });
+    const other = await make("Fremd474", `0171 ${tail}`); // ein anderer Kontakt
+    // ───────── 2) Sperren (unter „Leads“): Der Kontakt kommt auf die Liste, seine offenen Leads werden „Deaktiviert“ – der ausgelieferte bleibt ─────────
+    const blocked = await owner.leadops.blockContacts({ publicIds: [first.publicId], reason: "kein_kontakt", note: "Möchte nicht mehr angerufen werden", source: "Leads" });
+    expect(blocked).toMatchObject({ blocked: 1, already: 0, skipped: 0, deactivated: 2, names: ["Lea Sperre474"] });
+    expect((await leadNow(first.id)).status).toBe("deaktiviert"); expect((await leadNow(second.id)).status).toBe("deaktiviert"); expect((await leadNow(delivered.id)).status).toBe("zugewiesen"); expect((await leadNow(other.id)).status).toBe("genehmigt");
+    expect((await notesOf(first.id)).some((note) => note === "Sperrliste: Kontakt gesperrt (unter „Leads“) – Möchte keinen Kontakt mehr – Möchte nicht mehr angerufen werden. Er geht an keinen Käufer mehr.")).toBe(true);
+    expect((await notesOf(delivered.id)).some((note) => note.startsWith("Sperrliste: Kontakt gesperrt") && note.endsWith("Dieser Lead ist schon ausgeliefert und bleibt, wie er ist."))).toBe(true);
+    expect((await notesOf(other.id)).some((note) => note.startsWith("Sperrliste"))).toBe(false);
+    const entry = (await db.select().from(leadContactBlocks).where(eq(leadContactBlocks.leadId, first.id)))[0];
+    expect(entry).toMatchObject({ tenantId, phone: `+49170${tail.replace(" ", "")}`, email: `sperre474.${stamp}@ah-e2e.example`, reason: "kein_kontakt", source: "Leads", name: "Lea Sperre474", createdByUserId: ownerUserId });
+    // noch einmal sperren: steht schon da – nichts doppelt
+    expect(await owner.leadops.blockContacts({ publicIds: [first.publicId, second.publicId], reason: "sonstiges", source: "API-Fehler" })).toMatchObject({ blocked: 1, already: 1, deactivated: 0 }); // neu ist nur die E-Mail-Adresse des zweiten Leads
+    expect((await db.select().from(leadContactBlocks).where(eq(leadContactBlocks.tenantId, tenantId))).filter((row) => row.phone === entry.phone)).toHaveLength(1);
+    // ───────── 3) Liste und Stand ─────────
+    const list = await owner.leadops.listContactBlocks();
+    expect(list.find((row) => row.id === entry.id)).toMatchObject({ name: "Lea Sperre474", reason: "kein_kontakt", reasonText: "Möchte keinen Kontakt mehr – Möchte nicht mehr angerufen werden", source: "Leads", leadPublicId: first.publicId });
+    const state = await owner.leadops.contactBlockState({ publicIds: [second.publicId] }); expect(state.blocked).toBe(true); expect(state.entries[0].text).toContain("Möchte keinen Kontakt mehr");
+    expect((await owner.leadops.contactBlockState({ publicIds: [other.publicId] })).blocked).toBe(false);
+    // ───────── 4) Nichts geht raus: weder von selbst noch von Hand – und es steht nicht unter „API-Fehler“ ─────────
+    const retried = await owner.leadops.retryLeadDeliveries({ publicIds: [first.publicId] }); expect(retried.results[0]).toMatchObject({ ok: false }); expect(retried.results[0].message.startsWith(BLOCK_REFUSAL_PREFIX)).toBe(true);
+    const direct = await owner.leadops.deliverLeadsToBuyer({ publicIds: [first.publicId], buyerUserId: created.userId }); expect(direct).toMatchObject({ sent: 0, failed: 1 }); expect(direct.results[0].message.startsWith(BLOCK_REFUSAL_PREFIX)).toBe(true);
+    await expect(owner.leadops.deliverLead({ publicId: second.publicId })).rejects.toThrow(/Sperrliste/);
+    expect(sentTo(first)).toBe(0); expect(sentTo(second)).toBe(0);
+    // ein neuer Lead desselben Kontakts kommt später herein (dieselbe Rufnummer, neue E-Mail-Adresse) → bleibt beim ersten Versuch hängen
+    const again = await make("Wieder474", `(0170) ${tail.replace(" ", "-")}`);
+    expect(await assign(again.publicId)).toMatchObject({ updated: 1, delivered: 0 });
+    expect((await leadNow(again.id)).status).toBe("deaktiviert"); expect(sentTo(again)).toBe(0);
+    expect((await notesOf(again.id)).some((note) => note.startsWith("Sperrliste: nicht ausgeliefert – der Kontakt ist gesperrt (seit "))).toBe(true);
+    expect((await notesOf(again.id)).some((note) => note.startsWith("Auslieferung nicht möglich"))).toBe(false);
+    for (const minutes of [31, 180]) await later(minutes); expect(sentTo(again)).toBe(0); expect(sentTo(first)).toBe(0);
+    // „Käufer zuordnen“ sendet nichts, der Lead gälte aber als an diesen Käufer ausgeliefert – auch das lässt die Sperrliste nicht zu; ein freier Lead daneben wird zugeordnet
+    const forBuyer = await make("Zuordnen474", `0170 / ${tail}`); const freeLead = await make("Frei474", `0173 ${tail}`);
+    expect(await owner.leadops.assignLeadsToMember({ publicIds: [forBuyer.publicId, freeLead.publicId], userId: created.userId })).toEqual({ updated: 1, assigned: 1, blocked: 1 });
+    expect(await leadNow(forBuyer.id)).toMatchObject({ status: "deaktiviert", assignedUserId: null }); expect(await leadNow(freeLead.id)).toMatchObject({ status: "zugewiesen", assignedUserId: created.userId });
+    expect((await notesOf(forBuyer.id)).some((note) => note.startsWith("Sperrliste: nicht ausgeliefert"))).toBe(true); expect((await notesOf(forBuyer.id)).some((note) => note.startsWith("Käufer zugeordnet"))).toBe(false);
+    // Auch Regeln geben den Kontakt nicht weiter: „Webhook auslösen“ und „Integration ausführen“ lassen ihn aus (im Protokoll der Regel steht, warum); „Integration testen“ mit seinem Lead geht nicht. Ein freier Lead läuft durch beide Regeln.
+    const hookUrl = `https://crm.partner-solar.example/api/v474-hook-${stamp}`; const crmUrl = `https://crm.partner-solar.example/api/v474-crm-${stamp}`;
+    const crm = await owner.leadops.createPartnerIntegration({ provider: "custom_api", name: `V474 CRM ${stamp}`, callbackUrl: crmUrl, config: { authMethod: "ohne", direction: "ausgehend" } }); await owner.leadops.updatePartnerIntegration({ id: crm.integrationId!, status: "aktiv" });
+    await owner.leadops.createAutomationRule({ name: `V474 Webhook ${stamp}`, triggerType: "nach_webhook_update", sourceCategoryId: cat, targetCategoryId: cat, conditions: [], actionType: "webhook_ausloesen", actionConfig: { url: hookUrl }, status: "aktiv" });
+    await owner.leadops.createAutomationRule({ name: `V474 Schnittstelle ${stamp}`, triggerType: "nach_webhook_update", sourceCategoryId: cat, targetCategoryId: cat, conditions: [], actionType: "integration_ausfuehren", actionConfig: { integrationId: crm.integrationId }, status: "aktiv" });
+    const outTo = (url: string, lead: { publicId: string }) => outbound.filter((call) => call.url === url && call.headers["x-tanesco-lead-reference"] === lead.publicId).length;
+    const viaRule = await make("Regel474", `0170${tail.replace(" ", "")}`); const freeRule = await make("RegelFrei474", `0174 ${tail}`);
+    expect(await owner.leadops.runLeadAutomation({ publicId: viaRule.publicId, triggerType: "nach_webhook_update" })).toMatchObject({ executed: 0 });
+    expect(await owner.leadops.runLeadAutomation({ publicId: freeRule.publicId, triggerType: "nach_webhook_update" })).toMatchObject({ executed: 2 });
+    expect(outTo(hookUrl, viaRule)).toBe(0); expect(outTo(crmUrl, viaRule)).toBe(0); expect(outTo(hookUrl, freeRule)).toBe(1); expect(outTo(crmUrl, freeRule)).toBe(1);
+    expect((await leadNow(viaRule.id)).status).toBe("deaktiviert"); expect((await leadNow(freeRule.id)).status).toBe("genehmigt");
+    const ruleLog = (await db.select().from(automationExecutionLogs).where(eq(automationExecutionLogs.sourceLeadId, viaRule.id))).map((row) => `${row.result}: ${row.summary}`);
+    expect(ruleLog).toHaveLength(2); for (const line of ruleLog) expect(line.startsWith(`übersprungen: ${BLOCK_REFUSAL_PREFIX}`), line).toBe(true);
+    await expect(owner.leadops.exportLeadToPartnerIntegration({ integrationId: crm.integrationId!, publicId: viaRule.publicId })).rejects.toThrow(/Sperrliste/); expect(outTo(crmUrl, viaRule)).toBe(0);
+    expect(await owner.leadops.exportLeadToPartnerIntegration({ integrationId: crm.integrationId!, publicId: freeRule.publicId })).toMatchObject({ eventType: "geliefert" });
+    // Haustür mit festem Käufer („sofort als verkauft“): Ein gesperrter Kontakt wird auch dort nicht verkauft. Der Vertriebler sieht nur, DASS er gesperrt ist – nicht warum.
+    const doorBefore = await owner.leadops.getD2dSettings(); const doorRep = await owner.leadops.saveD2dRep({ name: `Vera Vertrieb ${stamp}` });
+    await owner.leadops.saveD2dSettings({ categoryId: cat, buyerUserId: created.userId });
+    try {
+      const door = await owner.leadops.createD2dCapture({ repId: doorRep.id, categoryId: cat, firstName: "Lea", lastName: "Haustuer474", phone: `0170 ${tail}`, consentGiven: true });
+      expect(door).toMatchObject({ status: "vorerfasst", leadStatus: "deaktiviert", deliveryNote: BLOCKED_FOR_PARTNER });
+      const doorLead = (await db.select().from(leads).where(eq(leads.id, door.leadId)))[0]; expect(doorLead).toMatchObject({ status: "deaktiviert", assignedUserId: null });
+      expect((await notesOf(door.leadId)).some((note) => note.startsWith("Direkt verkauft an"))).toBe(false); expect((await notesOf(door.leadId)).some((note) => note.startsWith("Sperrliste: nicht ausgeliefert"))).toBe(true);
+      expect(await owner.leadops.retryD2dCapture({ captureId: door.captureId })).toEqual({ status: "vorerfasst", note: BLOCKED_FOR_PARTNER });
+      const seen = JSON.stringify((await owner.leadops.listD2dCaptures({ repId: doorRep.id }))); expect(seen).toContain(BLOCKED_FOR_PARTNER); expect(seen).not.toContain("Möchte nicht mehr angerufen werden"); expect(seen).not.toContain("Möchte keinen Kontakt mehr");
+      const doorFree = await owner.leadops.createD2dCapture({ repId: doorRep.id, categoryId: cat, firstName: "Lea", lastName: "HaustuerFrei474", phone: `0175 ${tail}`, consentGiven: true });
+      expect(doorFree).toMatchObject({ status: "uebermittelt", leadStatus: "zugewiesen" }); expect((await notesOf(doorFree.leadId)).some((note) => note.startsWith("Direkt verkauft an"))).toBe(true);
+    } finally { await owner.leadops.saveD2dSettings({ categoryId: doorBefore.categoryId ?? null, buyerUserId: doorBefore.buyerUserId ?? null }); }
+    const problems = (await owner.leadops.apiErrorOverview({ days: 1 })).problems.map((problem) => problem.publicId);
+    for (const lead of [first, second, again]) expect(problems, lead.lastName ?? "").not.toContain(lead.publicId);
+    // der fremde Kontakt geht ganz normal raus
+    expect(await assign(other.publicId)).toMatchObject({ updated: 1, delivered: 1 }); expect(sentTo(other)).toBe(1);
+    // ───────── 5) Sperre aufheben: Die Leads bekommen ihren Status von vorher zurück – und dürfen wieder raus ─────────
+    const secondEntry = (await db.select().from(leadContactBlocks).where(eq(leadContactBlocks.leadId, second.id)))[0]; expect(secondEntry).toMatchObject({ phone: null, email: `zweite474.${stamp}@ah-e2e.example` });
+    expect(await owner.leadops.unblockContact({ id: secondEntry.id })).toEqual({ restored: 0 }); // die Rufnummer sperrt ihn weiter
+    expect((await leadNow(second.id)).status).toBe("deaktiviert");
+    expect(await owner.leadops.unblockContact({ id: entry.id })).toEqual({ restored: 6 }); // die zwei von Anfang, der spätere, „Käufer zuordnen“, die Regel und die Haustür
+    expect((await leadNow(first.id)).status).toBe("genehmigt"); expect((await leadNow(second.id)).status).toBe("neu"); expect((await leadNow(again.id)).status).toBe("genehmigt"); expect((await leadNow(forBuyer.id)).status).toBe("genehmigt"); expect((await leadNow(viaRule.id)).status).toBe("genehmigt"); expect((await leadNow(delivered.id)).status).toBe("zugewiesen");
+    expect((await notesOf(first.id)).filter((note) => note === UNBLOCK_NOTE)).toHaveLength(1);
+    await expect(owner.leadops.unblockContact({ id: entry.id })).rejects.toThrow(/nicht mehr auf der Sperrliste/);
+    expect((await owner.leadops.contactBlockState({ publicIds: [first.publicId] })).blocked).toBe(false);
+    const free = await owner.leadops.retryLeadDeliveries({ publicIds: [first.publicId] }); expect(free.results[0]).toMatchObject({ ok: true }); expect(sentTo(first)).toBe(1);
+    await later(10); expect(sentTo(again)).toBe(1); expect((await leadNow(again.id)).status).toBe("zugewiesen"); // er war der Auslieferung zugeordnet – der Zeitplaner holt ihn nach
+    // von Hand deaktiviert bleibt deaktiviert: Eine Sperre und ihr Aufheben ändern daran nichts
+    const manual = await make("VonHand474", `0172 ${tail}`); await owner.leadops.deactivateLeads({ publicIds: [manual.publicId] });
+    const manualBlock = await owner.leadops.blockContacts({ publicIds: [manual.publicId], reason: "test", source: "Leads" }); expect(manualBlock).toMatchObject({ blocked: 1, deactivated: 0 });
+    const manualEntry = (await db.select().from(leadContactBlocks).where(eq(leadContactBlocks.leadId, manual.id)))[0];
+    expect(await owner.leadops.unblockContact({ id: manualEntry.id })).toEqual({ restored: 0 }); expect((await leadNow(manual.id)).status).toBe("deaktiviert");
+
+    // ───────── 6) Im Gespräch sperren: Die Rufnummer des Gesprächs kommt auf die Liste ─────────
+    const settings = await owner.leadops.getCallQaSettings(); const dialerUrl = settings.webhookUrl.replace(/^https?:\/\/[^/]+/, apiBase).replace("/api/partner/dialer/", "/api/partner/ondialer/");
+    const keyBefore = process.env.ANTHROPIC_API_KEY; delete process.env.ANTHROPIC_API_KEY;
+    try {
+      const callPhone = `+49 6151 ${six}`;
+      const response = await fetch(dialerUrl, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ call_id: `v474-${stamp}-1`, phone: callPhone, consent: true, transcript: "Agent: Guten Tag. Kunde: Bitte rufen Sie mich nicht mehr an.", campaign: `V474 Dialer ${stamp}` }) });
+      expect(response.status).toBeLessThan(300);
+      const call = (await db.select().from(callsTable).where(eq(callsTable.externalCallId, `v474-${stamp}-1`)))[0]; expect(call).toBeTruthy();
+      expect((await owner.leadops.contactBlockState({ callId: call.id })).blocked).toBe(false);
+      const viaCall = await owner.leadops.blockContacts({ callId: call.id, reason: "kein_kontakt", source: "Gespräche" }); expect(viaCall.blocked).toBeGreaterThanOrEqual(1);
+      const callState = await owner.leadops.contactBlockState({ callId: call.id }); expect(callState.blocked).toBe(true);
+      const callEntries = (await db.select().from(leadContactBlocks).where(eq(leadContactBlocks.callId, call.id))); expect(callEntries.length).toBeGreaterThanOrEqual(1);
+      expect(callEntries.some((row) => row.phone === `+496151${six}` && row.source === "Gespräche")).toBe(true);
+      await expect(owner.leadops.blockContacts({ reason: "test", source: "Leads" })).rejects.toThrow(/zuerst einen Lead oder ein Gespräch/);
+      for (const row of callEntries) await owner.leadops.unblockContact({ id: row.id });
+      expect((await owner.leadops.contactBlockState({ callId: call.id })).blocked).toBe(false);
+    } finally { if (keyBefore === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = keyBefore; }
+  }, 180000);
 });

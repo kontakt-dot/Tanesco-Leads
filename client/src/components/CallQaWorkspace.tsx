@@ -38,6 +38,7 @@ import { CHOICE_DONE, CHOICE_LABEL, heldByTraining, shownDecision, trainingCampa
 import { berlinMoment, berlinWallToDate, decisionMoment, defaultPlanInputs, planWindowError, untilText } from "../../../shared/call-release";
 import { AgentObjection, CallAiDeviations, CallAiNotes, DisagreementBox, DisagreementFields, disagreementMissing, type Disagreement } from "@/components/CallAiFeedback";
 import { aiViewOf, type CallChoice } from "../../../shared/call-ai-feedback";
+import { BlockContactButton } from "@/components/ContactBlocks"; // v474: Sperrliste für Leads
 /**
  * v411: Rolle „Qualitätskontrolle“ – anhören, Prüffragen beantworten und entscheiden. Ohne Agenten-Seite, „Dialer & Bewertung“, Einstellen,
  * Aufnahmen testen, KI-Kosten, Auswählen, Löschen, Neu bewerten, Opt-in und Lead-Zuordnung (der Server sperrt das ohnehin).
@@ -738,6 +739,7 @@ function CallDetail({ callId, onBack, onOpenCall }: { callId: number; onBack: ()
         {/* v449 (Frage vom 07.12.: „Wo sind die Opt-ins hin?“): ob es einen Opt-in-Nachweis gibt – gleich oben; „ansehen“ springt zu den Nachweisen */}
         {!quality && <div className="gq-optin-fact"><dt>Opt-in</dt><dd><CallOptInFact callId={data.id} publicId={data.leadPublicId ?? null} decision={data.decision} status={data.status} /></dd></div>}
         {data.leadPublicId ? <div className="gq-lead-fact"><dt>Lead</dt><dd className="gq-lead-line"><span className="gq-lead-id">{data.leadPublicId}</span>{data.leadStatus ? <span className="gq-chip">{data.leadStatus}</span> : null}{leadsAllowed && <button type="button" className="gq-link" title={`Lead ${data.leadPublicId} auf der Lead-Seite öffnen`} onClick={() => openInApp(leadUrl(data.leadPublicId!))}>Lead öffnen</button>}</dd></div> : null}
+        {!agentView && <div className="gq-block-fact"><dt>Sperrliste</dt><dd><BlockContactButton callId={data.id} source="Gespräche" variant="ghost" canUnblock={!quality} /></dd></div>}
         {dialer?.result ? <div><dt>Ergebnis im Dialer</dt><dd>{dialer.result}</dd></div> : null}
       </dl>
       </div>

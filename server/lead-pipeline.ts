@@ -30,6 +30,8 @@ import { normalizePostcode } from "../shared/postcode";
 import { restoredLeadStatus } from "../shared/claim-view";
 import { isPartnerDuplicate } from "../shared/partner-duplicate";
 import { memberLabel } from "../shared/member-label";
+import { blockRefusal, isBlockRefusal } from "../shared/lead-contact-blocks"; // v474: Sperrliste
+import { catchBlockedLead, findLeadBlock } from "./lead-contact-blocks";
 
 export type Db = NonNullable<Awaited<ReturnType<typeof getDb>>>;
 export type LeadRow = typeof leads.$inferSelect;
@@ -327,7 +329,8 @@ export async function deliverLeadNow(db: Db, input: DeliverLeadInput): Promise<D
   catch (error) {
     const message = error instanceof Error ? error.message : "";
     // „Bereits ausgeliefert“ ist ein Schutz vor doppelter Auslieferung, kein Problem des Leads
-    if (message && !message.startsWith("Lead wurde bereits")) await noteDeliveryFailure(db, input.tenantId, input.lead, message, input.actorUserId).catch(() => undefined);
+    // v474: Auch die Sperrliste ist kein Problem der Auslieferung – der Vermerk dazu steht schon am Lead (catchBlockedLead), unter „API-Fehler“ erscheint nichts
+    if (message && !message.startsWith("Lead wurde bereits") && !isBlockRefusal(message)) await noteDeliveryFailure(db, input.tenantId, input.lead, message, input.actorUserId).catch(() => undefined);
     throw error;
   }
 }
@@ -341,6 +344,9 @@ async function noteDeliveryFailure(db: Db, tenantId: number, lead: LeadRow, mess
 
 async function deliverLeadCore(db: Db, input: DeliverLeadInput): Promise<DeliveryResult> {
   const { tenantId, lead } = input; const now = input.now ?? new Date();
+  // v474: Sperrliste – ein gesperrter Kontakt geht an keinen Käufer, weder von selbst noch von Hand. Der Lead wird dabei „Deaktiviert“ (wenn er bei keinem Käufer liegt).
+  const blockedBy = await findLeadBlock(db, tenantId, lead);
+  if (blockedBy) { await catchBlockedLead(db, tenantId, lead, blockedBy, input.actorUserId); throw new Error(blockRefusal(blockedBy)); }
   const settings = input.settings ?? await loadDeliverySettings(db, tenantId);
   const metadata = metadataOf(lead);
   const preferChainId = input.ignoreAssignment ? null : input.preferChainId ?? (Number(metadata.assignedDeliveryChainId) || null);
@@ -611,6 +617,8 @@ export async function runAutomationsForLead(db: Db, input: { tenantId: number; a
   const sourceData = { ...metadata, firstName: source.firstName ?? "", lastName: source.lastName ?? "", email: source.email ?? "", phone: source.phone ?? "", postcode: source.postcode ?? "", city: source.city ?? "", status: source.status, supplierName: source.supplierName ?? "" };
   const log = (ruleId: number, result: "ausgeführt" | "übersprungen", summary: string, createdLeadId?: number) => db.insert(automationExecutionLogs).values({ tenantId, ruleId, sourceLeadId: source.id, createdLeadId, result, summary: summary.slice(0, 320) });
   const currentLead = async () => (await db.select().from(leads).where(eq(leads.id, source.id)).limit(1))[0] ?? source;
+  /** v474: Sperrliste – auch eine Regel gibt einen gesperrten Kontakt nicht weiter (Schnittstelle oder Webhook). Die Meldung steht dann im Protokoll der Regel. */
+  const blockedNow = async () => { const now = await currentLead(); const entry = await findLeadBlock(db, tenantId, now); if (!entry) return null; await catchBlockedLead(db, tenantId, now, entry, input.actorUserId); return blockRefusal(entry); };
 
   for (const rule of rules) {
     try {
@@ -689,10 +697,12 @@ export async function runAutomationsForLead(db: Db, input: { tenantId: number; a
         const integrationId = numericConfig("integrationId");
         const integration = integrationId ? (await db.select().from(partnerIntegrations).where(and(eq(partnerIntegrations.tenantId, tenantId), eq(partnerIntegrations.id, integrationId), eq(partnerIntegrations.status, "aktiv"))).limit(1))[0] : undefined;
         if (!integration?.callbackUrl) { await log(rule.id, "übersprungen", "Aktive Partnerintegration mit HTTPS-Rückrufadresse fehlt."); continue; }
+        { const blocked = await blockedNow(); if (blocked) { await log(rule.id, "übersprungen", blocked); continue; } } // v474: Sperrliste
         const exported = await exportLeadToIntegration(db, { tenantId, integration, lead: await currentLead(), externalReference: source.publicId });
         summary = `Integration ${integration.name}: ${exported.eventType} (HTTP ${exported.responseStatus ?? "–"})`;
       } else if (actionType === "webhook_ausloesen") {
         const url = textConfig("url"); if (!url) { await log(rule.id, "übersprungen", "Webhook-URL fehlt."); continue; }
+        { const blocked = await blockedNow(); if (blocked) { await log(rule.id, "übersprungen", blocked); continue; } } // v474: Sperrliste
         const hookLead = await currentLead(); const exported = await dispatchLeadExport({ callbackUrl: url, lead: { ...hookLead, conversationKeys: await conversationKeysOf(db, hookLead.categoryId) }, externalReference: source.publicId, authMethod: (textConfig("authMethod") || "ohne") as "api_key" | "bearer" | "basic" | "ohne", credential: textConfig("credential") || undefined });
         summary = `Webhook ausgelöst: HTTP ${exported.responseStatus}`;
       } else if (actionType === "nachricht_senden") {

@@ -8,6 +8,7 @@ import PushAttemptsPanel from "@/components/PushAttemptsPanel";
 import RefusalPanel from "@/components/RefusalPanel";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { BlockContactButton, ContactBlockListButton } from "@/components/ContactBlocks"; // v474: Sperrliste für Leads
 import { LEAD_STATUS_LABEL } from "../../../shared/lead-status";
 import { API_ERROR_GUIDE, API_ERROR_KIND_LABEL, LEAD_FIELD_LABEL, emailProblem, phoneProblem, postcodeProblem, postcodeSuggestion, suggestEmail, type ApiErrorKind, type ApiHealthRow, type ApiProblem, type LeadContactField } from "../../../shared/api-errors";
 
@@ -99,6 +100,7 @@ export default function ApiErrorsWorkspace() {
       </div>}
       <CategoryMultiSelect categories={categories.data ?? []} value={categoryIds} onChange={setCategoryIds} allLabel="Alle Lead-Kategorien" label="Lead-Kategorien wählen" className="af-cms" />
       {!range.valid && <small className="af-range-note" role="status">{range.label === "Eigener Zeitraum" ? "Bitte Von und Bis wählen (Von vor Bis)." : "Bitte einen Tag wählen."}</small>}
+      <ContactBlockListButton />
     </section>
 
     <section className="af-tiles" aria-label="Offene Probleme nach Art">
@@ -170,6 +172,7 @@ function ProblemRow({ problem, selected, onToggle, expanded, onExpand, editing, 
         {primary !== "korrigieren" && <Button size="sm" variant="outline" onClick={onEdit}><Pencil className="h-4 w-4" /> {editing ? "Schließen" : "Korrigieren"}</Button>}
         {primary !== "ausliefern" && <Button size="sm" variant="outline" disabled={busy} onClick={onRetry}><Send className="h-4 w-4" /> Erneut ausliefern</Button>}
         {primary !== "erledigt" && <Button size="sm" variant="ghost" disabled={busy} onClick={onDismiss} title="Aus der Liste nehmen – scheitert der Lead wieder, steht er wieder da"><Check className="h-4 w-4" /> Erledigt</Button>}
+        <BlockContactButton publicId={problem.publicId} source="API-Fehler" variant="ghost" label={problem.name} checkState={false} />
         {(problem.reasons.length > 0 || problem.detail) && <button type="button" className="af-more" aria-expanded={expanded} onClick={onExpand}><ChevronDown aria-hidden="true" /> {expanded ? "Weniger" : "Antwort und Verlauf"}</button>}
       </div>
       {expanded && <div className="af-detail">

@@ -58,7 +58,7 @@ describe("v468 – der Server lässt nichts anderes zu", () => {
   it("jede Abfrage und Aktion der Qualitätskontrolle zu EINEM Gespräch steht auf der Liste – die Prüfung sitzt an einer Stelle, vor allen Rollen", () => {
     const withCallId = (name: string) => new RegExp(`\\n    ${name}: leadopsProcedure\\.input\\(z\\.object\\(\\{ callId: z\\.number\\(`).test(routers);
     const quality = [...QUALITY_QUERIES, ...QUALITY_MUTATIONS].filter(withCallId).sort();
-    expect(quality).toEqual(["addCallAiFeedback", "callLeadData", "cancelCallRelease", "fetchCallTimeline", "getCall", "markCallListened", "planCallRelease", "reportCallListening", "reviewCall", "saveCallLeadData", "setCallQualificationAnswer"]);
+    expect(quality).toEqual(["addCallAiFeedback", "blockContacts" /* v474: Sperrliste – im Gespräch sperren */, "callLeadData", "cancelCallRelease", "contactBlockState" /* v474 */, "fetchCallTimeline", "getCall", "markCallListened", "planCallRelease", "reportCallListening", "reviewCall", "saveCallLeadData", "setCallQualificationAnswer"]);
     for (const name of quality) expect(CALL_SCOPED_PROCEDURES.has(name), name).toBe(true);
     for (const name of CALL_SCOPED_PROCEDURES) expect(withCallId(name), name).toBe(true); // nur, was wirklich eine Gesprächs-Nummer bekommt
     expect(routers).toContain("const leadopsProcedure = protectedProcedure.use(async ({ ctx, next, type, path, getRawInput }) => {");
