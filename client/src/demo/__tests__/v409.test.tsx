@@ -92,7 +92,7 @@ describe("Version 409 – Graphen statt Balken in der Übersicht", () => {
     expect(Array.from(graph.querySelectorAll(".lg-ticks span")).map((node) => node.textContent)).toEqual(["00:00", "03:00", "06:00", "09:00", "12:00", "15:00", "18:00", "21:00"]);
     expect(Array.from(graph.querySelectorAll(".lg-key span")).map((node) => clean(node.textContent))).toEqual(["geliefert", "vorab abgelehnt"].slice(0, graph.querySelector(".lg-line.is-second") ? 2 : 1));
     const series = await call("leadops.hourlyDeliverySeries", { from: new Date(0), until: new Date() });
-    const values = (series as Array<{ hour: number; offered: number; accepted: number }>).map((bucket) => bucket.offered + bucket.accepted); const peak = Math.max(...values);
+    const values = (series as Array<{ hour: number; delivered: number }>).map((bucket) => bucket.delivered); const peak = Math.max(...values); // v476: „geliefert“ zählt wie „Ausgeliefert“ (auch später reklamierte)
     expect(clean(graph.querySelector(".lg-mark")?.textContent)).toBe(String(peak)); // nur der höchste Punkt trägt seine Zahl
     const hour = values.findIndex((value, index) => value > 0 && value < peak && index !== values.indexOf(peak));
     await click(hits[hour], 400); expect(hits[hour].getAttribute("aria-pressed")).toBe("true");

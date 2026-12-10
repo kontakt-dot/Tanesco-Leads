@@ -96,7 +96,7 @@ describe("Version 469 – Auslieferungsverteilung: je Kunde zusammen", () => {
     expect(dashboard).toContain("rowKey: pick.rowKey, buyer: pick.buyer, figure: pick.figure");
     expect(dashboard).toContain("{ label: \"Kunde\", hint: \"Jeder Kunde steht einmal da, darunter seine Auslieferungen mit Nummer.");
     expect(dashboard).toContain("if (single) return <tr key={row.key} className=\"db-group-head db-group-only\"><td colSpan={2}><span className=\"db-order db-customer\"><em aria-hidden=\"true\">{index + 1}</em><span><strong title={group.buyerName}>{group.buyerName}</strong><span className=\"db-only-line\"");
-    expect(dashboard).toContain("<p>Je Kunde seine Auslieferungen, Lieferanten und Sparten – bei mehreren Zeilen mit Summe. Gezählt wird nur, was beim Kunden angekommen ist; der Kunde mit den meisten ausgelieferten Leads steht oben. "); // v472: nur noch „Ausgeliefert“
+    expect(dashboard).toContain("<p>Je Kunde seine Auslieferungen, Lieferanten und Sparten – bei mehreren Zeilen mit Summe. „Ausgeliefert“ zählt, was beim Kunden angekommen ist, daneben stehen Dubletten und Absagen; der Kunde mit den meisten ausgelieferten Leads steht oben. "); // v472: „Ausgeliefert“; v476: Dublette und Abgelehnt wieder daneben
     // Die Zeilen der Tabelle bekommen keine Kategorie-Farbe mehr – farbig ist nur das Schild der Sparte
     const section = dashboard.slice(dashboard.indexOf("<section id=\"dashboard-bestellverteilung\""), dashboard.indexOf("<section id=\"dashboard-stundenverlauf\""));
     expect(section).not.toContain("\"--cat\""); expect(section).toContain("style={catPill(color)}>{row.categoryName}</span>");
@@ -119,7 +119,7 @@ describe("Version 469 – Lead-Karte: die Filter des Dashboards direkt in der Ka
     expect(dashboard).toContain("filters={mapBar} ready={range.valid && filtersReady}");
     expect(dashboard).not.toContain("{range.valid && filtersReady && <LeadMap"); // die Karte steht immer da – sonst verschwände die Leiste beim Tippen eines Tages
     expect(map).toContain("{filters ? <div className=\"lead-map-filters\">{filters}</div> : null}"); expect(map).not.toContain("lead-map-controls");
-    expect(map).toContain("customers, suppliers }, { retry: false, enabled: ready });"); expect(map).toContain("{!ready ? <p className=\"lead-map-wait\" role=\"status\">{wait ?? \"Wähle einen vollständigen Zeitraum.\"}</p> : <div className=\"lead-map-grid\">");
+    expect(map).toContain("customers, suppliers }, { retry: false, enabled: ready, placeholderData: (previous) => previous });"); // v476: die Karte bleibt stehen, während die Uhr des Dashboards weitergeht expect(map).toContain("{!ready ? <p className=\"lead-map-wait\" role=\"status\">{wait ?? \"Wähle einen vollständigen Zeitraum.\"}</p> : <div className=\"lead-map-grid\">");
     expect(bar).toContain("export const MAP_BAR_LABELS: PeriodBarLabels = { period: \"Lead-Karte: Zeitraum\""); expect(bar).toContain("<section className=\"db-filterbar is-compact is-hero\" aria-label={ariaLabel}>"); expect(bar).toContain("ariaLabel = \"Filter\" }: {");
   });
 

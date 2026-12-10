@@ -56,42 +56,36 @@ async function refusals() {
   return { company: "V472 Haus Portal GmbH", criteria, available };
 }
 
-describe("Version 472 – Dashboard nur „Ausgeliefert“, Push-Versuche und Absagen unter „API-Fehler“", () => {
+describe("Version 472 – Dashboard „Ausgeliefert“ (seit v476 mit Dublette und Abgelehnt), Absagen unter „API-Fehler“", () => {
   beforeEach(() => { cleanup(); resetStore(); vi.spyOn(console, "error").mockImplementation(() => {}); try { window.localStorage.clear(); } catch { /* egal */ } });
   afterEach(() => { cleanup(); vi.restoreAllMocks(); resetStore(); });
 
-  it("Dashboard: die Tabelle zeigt nur, was ankam – „Ausgeliefert“ ist die Zahl der Kachel-Logik; ein Klick führt zu den Push-Versuchen", async () => {
+  it("Dashboard: „Ausgeliefert“ ist die Zahl der Kachel-Logik – seit v476 mit Dublette und Abgelehnt daneben; der Link öffnet „Absagen auswerten“ als Fenster", async () => {
     const root = await open("page=Dashboard&period=all"); await until(() => root.querySelectorAll("#dashboard-bestellverteilung tbody.db-group").length > 0);
     const section = root.querySelector("#dashboard-bestellverteilung")!;
-    expect(Array.from(section.querySelectorAll("thead th")).map((node) => clean(node.textContent))).toEqual(["Kunde", "Lieferant & Sparte", "Ausgeliefert", "Reklamiert", "Übrig", "Storno", "Umsatz"]);
-    expect(clean(section.querySelector("table")?.textContent)).not.toMatch(/Gepusht|Dublette|Abgelehnt|Annahme/); expect(section.querySelector(".db-dup, .db-refused")).toBeNull();
+    expect(Array.from(section.querySelectorAll("thead th")).map((node) => clean(node.textContent))).toEqual(["Kunde", "Lieferant & Sparte", "Ausgeliefert", "Dublette", "Abgelehnt", "Reklamiert", "Übrig", "Storno", "Umsatz"]);
+    expect(clean(section.querySelector("thead")?.textContent)).not.toMatch(/Gepusht|Annahme/);
     const data = await call("leadops.orderDeliveryStatistics", { from: new Date(0), until: new Date() }) as { rows: OrderGroupRow[]; totals: Record<string, number> };
     const groups = groupOrderRows(data.rows).slice(0, 10);
-    // je Kunde die erste Zahl = seine ausgelieferten Leads; die Kunden stehen danach sortiert
-    const heads = Array.from(section.querySelectorAll("tbody.db-group > tr:first-child")).map((tr) => clean(tr.querySelector("td.num")?.textContent));
-    expect(heads).toEqual(groups.map((group) => count(group.totals.accepted)));
+    // je Kunde die ersten drei Zahlen = Ausgeliefert, Dublette, Abgelehnt; die Kunden stehen nach „Ausgeliefert“ sortiert
+    const dash = (value: number) => (value > 0 ? count(value) : "–");
+    const heads = Array.from(section.querySelectorAll("tbody.db-group > tr:first-child")).map((tr) => Array.from(tr.querySelectorAll("td.num")).slice(0, 3).map((td) => clean(td.textContent)));
+    expect(heads).toEqual(groups.map((group) => { const duplicates = Math.min(group.totals.rejected, group.totals.duplicates ?? 0); return [count(group.totals.accepted), dash(duplicates), dash(Math.max(0, group.totals.rejected - duplicates))]; }));
     expect(groups.map((group) => group.totals.accepted)).toEqual([...groups.map((group) => group.totals.accepted)].sort((a, b) => b - a));
     expect(clean(section.querySelector("tfoot td.num")?.textContent)).toBe(count(data.totals.accepted));
+    expect(clean(section.querySelector(".db-push-link")?.textContent)).toBe("Warum abgelehnt? Absagen auswerten");
     await click(section.querySelector(".db-push-link"), 1500);
-    await until(() => Boolean(root.querySelector(".af-push")));
-    expect(clean(root.querySelector(".af h1")?.textContent)).toBe("API-Fehler"); expect(root.querySelector('section[aria-label="Push-Versuche"]')).toBeTruthy();
+    await until(() => Boolean(root.querySelector(".af-window")));
+    expect(clean(root.querySelector(".af h1")?.textContent)).toBe("API-Fehler"); expect(root.querySelector('.af-window[role="dialog"] section[aria-label="Absagen auswerten"]')).toBeTruthy();
+    expect(root.querySelector('section[aria-label="Push-Versuche"]')).toBeNull(); expect(root.querySelector(".af-push")).toBeNull(); // v476: die Push-Versuche sind wieder raus
   }, 60_000);
 
-  it("API-Fehler → „Push-Versuche“: dieselben Zahlen wie bisher im Dashboard; ein Klick zeigt genau so viele Leads und öffnet den Lead", async () => {
-    const root = await open("page=API-Fehler", 3000); await until(() => root.querySelectorAll(".af-push-table tbody tr").length > 0);
-    const data = await call("leadops.orderDeliveryStatistics", {}) as { rows: OrderGroupRow[]; totals: Record<string, number> };
-    const groups = groupOrderRows(data.rows); expect(groups.length).toBeGreaterThan(0);
-    const panel = root.querySelector('section[aria-label="Push-Versuche"]')!;
-    expect(Array.from(panel.querySelectorAll("thead th")).map((node) => clean(node.textContent))).toEqual(["Kunde", "Gepusht", "Ausgeliefert", "Dublette", "Abgelehnt", "Annahme"]);
-    const figures = (row: Record<string, number>) => { const duplicates = Math.min(row.rejected, row.duplicates ?? 0); const refused = Math.max(0, row.rejected - duplicates); return [count(row.pushed), count(row.accepted), duplicates ? count(duplicates) : "–", refused ? count(refused) : "–", rate(row.accepted, row.pushed)].map(clean); };
-    const headRows = Array.from(panel.querySelectorAll("tr.af-push-head"));
-    expect(headRows.map((tr) => clean(tr.querySelector("th strong")?.textContent))).toEqual(groups.map((group) => group.buyerName));
-    expect(headRows.map((tr) => Array.from(tr.querySelectorAll("td")).map((td) => clean(td.textContent)))).toEqual(groups.map((group) => figures(group.totals as unknown as Record<string, number>)));
-    if (groups.length > 1) expect(Array.from(panel.querySelectorAll("tfoot td")).map((td) => clean(td.textContent))).toEqual(figures(data.totals));
-    // „Ausgeliefert“ ist dieselbe Zahl wie im Dashboard (dieselbe Abfrage)
-    expect(groups.reduce((sum, group) => sum + group.totals.accepted, 0)).toBe(data.totals.accepted);
-    const first = panel.querySelector<HTMLButtonElement>("tr.af-push-head .db-pick")!; const shown = Number(clean(first.textContent).replace(/\D/g, ""));
-    expect(first.getAttribute("aria-label")).toBe(`Gepusht: ${shown} ${shown === 1 ? "Lead" : "Leads"} ansehen`);
+  it("Dashboard: ein Klick auf Dublette oder Abgelehnt zeigt genau so viele Leads und öffnet den Lead (bis v475 unter „Push-Versuche“)", async () => {
+    const root = await open("page=Dashboard&period=all", 3000); await until(() => root.querySelectorAll("#dashboard-bestellverteilung tbody.db-group").length > 0);
+    const section = root.querySelector("#dashboard-bestellverteilung")!;
+    const first = (section.querySelector<HTMLButtonElement>('button.db-pick[aria-label^="Abgelehnt:"], button.db-pick[aria-label^="Dublette:"]') ?? section.querySelector<HTMLButtonElement>('button.db-pick[aria-label^="Ausgeliefert:"]'))!;
+    const shown = Number(clean(first.textContent).replace(/\D/g, "")); expect(shown).toBeGreaterThan(0);
+    expect(first.getAttribute("aria-label")).toMatch(new RegExp(`^(Abgelehnt|Dublette|Ausgeliefert): ${shown} ${shown === 1 ? "Lead" : "Leads"} ansehen$`));
     await click(first, 900); await until(() => Boolean(document.querySelector(".db-pick-dialog .db-pick-list li")));
     const dialog = document.querySelector(".db-pick-dialog")!; expect(dialog.querySelectorAll(".db-pick-list li")).toHaveLength(Math.min(500, shown));
     expect(clean(dialog.querySelector(".db-pick-count")?.textContent)).toBe(`· ${shown} ${shown === 1 ? "Lead" : "Leads"}`);
@@ -112,7 +106,9 @@ describe("Version 472 – Dashboard nur „Ausgeliefert“, Push-Versuche und Ab
     expect(overview.problems.find((problem) => problem.publicId === setup.criteria.publicId)!.advice).toContain("Später noch einmal senden hilft nicht");
     expect(overview.problems.find((problem) => problem.publicId === setup.available.publicId)).toMatchObject({ title: "Der Empfänger hat gerade keinen Platz für diesen Lead." });
 
-    const root = await open("page=API-Fehler", 3000); await until(() => root.querySelectorAll(".af-rf-buyer").length > 0);
+    const root = await open("page=API-Fehler", 3000); await until(() => Boolean(root.querySelector(".af .page-intro")));
+    expect(root.querySelector(".af-rf-buyer")).toBeNull(); // v476: „Absagen auswerten“ ist ein eigenes Fenster – erst der Knopf oben öffnet es
+    await click(Array.from(root.querySelectorAll<HTMLButtonElement>(".af .page-intro button")).find((node) => clean(node.textContent) === "Absagen auswerten"), 900); await until(() => root.querySelectorAll(".af-window .af-rf-buyer").length > 0);
     const card = Array.from(root.querySelectorAll<HTMLElement>(".af-rf-buyer")).find((node) => clean(node.querySelector("header strong")?.textContent) === setup.company)!; expect(card).toBeTruthy();
     expect(clean(card.querySelector("header span")?.textContent)).toBe("13 Leads: 6 angenommen · 1 Dublette · 6 abgelehnt – abgelehnt wurden 50 % (ohne Dubletten)"); // v473: jeder Lead zählt einmal (hieß „13 Übergaben“)
     expect(card.querySelector(".af-rf-attempts")).toBeNull(); // jeder Lead ging hier genau einmal raus – dann steht keine Zeile „Gesendet wurde …“ da

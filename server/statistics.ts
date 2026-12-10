@@ -1,6 +1,7 @@
 import type { PlatformMoney } from "../shared/partner-report";
 import type { LeadStatus } from "../shared/lead-status";
 import { buyerGroupKey } from "../shared/order-groups";
+import { berlinHour } from "../shared/berlin-time";
 
 export type StatisticsLead = {
   status: LeadStatus;
@@ -181,25 +182,44 @@ export function computeIntegrationStatistics(events: StatisticsIntegrationEvent[
   return Object.values(grouped);
 }
 
-export type HourlyDeliveryEvent = { occurredAt: Date; result: "angeboten" | "angenommen" | "abgelehnt" | "übersprungen" | "reklamiert"; categoryId: number | null };
-export type HourlyBreakdown = { category: string; buyer: string; count: number; result: "geliefert" | "abgelehnt" };
-/** Stundenverlauf: je Stunde Angebote/Annahmen – plus Aufschlüsselung „welche Sparte an welchen Kunden“. */
-export function computeHourlyDeliverySeries(events: Array<HourlyDeliveryEvent & { categoryName?: string | null; buyerName?: string | null }>, from: Date, categoryId?: number, until?: Date) {
-  const buckets = Array.from({ length: 24 }, (_, hour) => ({ hour, offered: 0, accepted: 0, rejected: 0, breakdown: [] as HourlyBreakdown[] }));
+export type HourlyDeliveryEvent = { occurredAt: Date; result: string; categoryId: number | null };
+/** v476: „dublette“ – der Käufer kannte den Kontakt schon (wie die Spalte „Dublette“ der Auslieferungsverteilung); „abgelehnt“ – alle anderen Gründe */
+export type HourlyBreakdown = { category: string; buyer: string; count: number; result: "geliefert" | "abgelehnt" | "dublette" };
+export type HourlyBucket = {
+  hour: number;
+  /** v476: an den Käufer gegangen – angeboten, angenommen oder später reklamiert; dieselbe Zählung wie „Ausgeliefert“ in der Auslieferungsverteilung */ delivered: number;
+  offered: number; accepted: number; /** v476: später reklamiert (zählt bei „geliefert“ mit – ausgeliefert wurde er ja) */ claimed: number;
+  /** vorab abgelehnt (alle Gründe) = „Dublette“ + „Abgelehnt“ der Auslieferungsverteilung */ rejected: number; /** v476: davon Dubletten */ duplicates: number;
+  breakdown: HourlyBreakdown[];
+};
+/**
+ * Stundenverlauf: je Stunde, was an Käufer ging – plus Aufschlüsselung „welche Sparte an welchen Kunden“.
+ * v476 (Wunsch vom 10.12.: „der Stundenverlauf ist auch nicht akkurat mit dem, was wir tatsächlich ausliefern“):
+ *  - Stunden in deutscher Zeit (berlinHour) – bis v475 in der Zeit des Servers (UTC), also eine Stunde zu früh;
+ *  - gezählt wie die Auslieferungsverteilung: später reklamierte Lieferungen zählen bei „geliefert“ mit (bis v475 fehlten sie), Käufer wie in der
+ *    Zeile der Tabelle (der Käufer laut Bestellung), Dubletten getrennt – die Summe aller Stunden ist „Ausgeliefert“ bzw. „Dublette“ + „Abgelehnt“.
+ */
+export function computeHourlyDeliverySeries(events: Array<HourlyDeliveryEvent & { categoryName?: string | null; buyerName?: string | null; orderId?: number | null; orderBuyerName?: string | null; skipReason?: string | null; duplicateBuyer?: string | null }>, from: Date, categoryId?: number, until?: Date): HourlyBucket[] {
+  const buckets: HourlyBucket[] = Array.from({ length: 24 }, (_, hour) => ({ hour, delivered: 0, offered: 0, accepted: 0, claimed: 0, rejected: 0, duplicates: 0, breakdown: [] as HourlyBreakdown[] }));
   for (const event of events) {
     if (event.occurredAt < from || (until && event.occurredAt > until) || (categoryId && event.categoryId !== categoryId)) continue; // „Bis“ zählt für eigene Zeiträume und abgeschlossene Wochen
-    const bucket = buckets[event.occurredAt.getHours()];
+    const bucket = buckets[berlinHour(event.occurredAt)];
     if (!bucket) continue;
+    const shipped = SHIPPED_RESULTS.has(event.result); const refused = event.result === "abgelehnt"; // PrePing / Käufer-Ablehnung
+    if (!shipped && !refused) continue; // übersprungen: nicht an den Käufer gegangen
+    const duplicate = refused && isDuplicateRefusal({ result: event.result, buyerName: event.buyerName ?? "", skipReason: event.skipReason ?? null, duplicateBuyer: event.duplicateBuyer ?? null });
+    if (shipped) bucket.delivered += 1;
     if (event.result === "angeboten") bucket.offered += 1;
     if (event.result === "angenommen") bucket.accepted += 1;
-    if (event.result === "abgelehnt") bucket.rejected += 1; // PrePing / Käufer-Ablehnung
-    if (event.result === "angeboten" || event.result === "angenommen" || event.result === "abgelehnt") {
-      const category = event.categoryName ?? "Ohne Kategorie"; const buyer = event.buyerName ?? "Unbekannt"; const result = event.result === "abgelehnt" ? "abgelehnt" : "geliefert";
-      const entry = bucket.breakdown.find((item) => item.category === category && item.buyer === buyer && item.result === result);
-      if (entry) entry.count += 1; else bucket.breakdown.push({ category, buyer, count: 1, result });
-    }
+    if (event.result === "reklamiert") bucket.claimed += 1;
+    if (refused) { bucket.rejected += 1; if (duplicate) bucket.duplicates += 1; }
+    const orderBuyer = event.orderId && event.orderBuyerName?.trim() && event.orderBuyerName.trim() !== "Noch nicht gewählt" ? event.orderBuyerName.trim() : null; // wie die Zeile der Auslieferungsverteilung
+    const category = event.categoryName ?? "Ohne Kategorie"; const buyer = orderBuyer ?? (event.buyerName?.trim() || "Unbekannt"); const result = shipped ? "geliefert" : duplicate ? "dublette" : "abgelehnt";
+    const entry = bucket.breakdown.find((item) => item.category === category && item.buyer === buyer && item.result === result);
+    if (entry) entry.count += 1; else bucket.breakdown.push({ category, buyer, count: 1, result });
   }
-  for (const bucket of buckets) bucket.breakdown.sort((a, b) => b.count - a.count);
+  const rank = { geliefert: 0, dublette: 1, abgelehnt: 2 } as const;
+  for (const bucket of buckets) bucket.breakdown.sort((a, b) => rank[a.result] - rank[b.result] || b.count - a.count);
   return buckets;
 }
 

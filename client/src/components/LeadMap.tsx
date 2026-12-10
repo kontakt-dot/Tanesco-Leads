@@ -45,7 +45,7 @@ export default function LeadMap({ from, until, categoryId, categoryIds, customer
   // v400: Die Karte folgt der Leiste oben im Dashboard (Zeitraum und Sparten) – eigene Filter hatte sie bis v399 zusätzlich (doppelt)
   const effectiveCategories = categoryIds?.length ? categoryIds : categoryId ? [categoryId] : [];
   const range = { from, until };
-  const geo = trpc.leadops.deliveryGeo.useQuery({ from: range.from, until: range.until, categoryIds: effectiveCategories.length ? effectiveCategories : undefined, customers, suppliers }, { retry: false, enabled: ready });
+  const geo = trpc.leadops.deliveryGeo.useQuery({ from: range.from, until: range.until, categoryIds: effectiveCategories.length ? effectiveCategories : undefined, customers, suppliers }, { retry: false, enabled: ready, placeholderData: (previous) => previous }); // v476: läuft die Uhr des Dashboards weiter, bleibt die Karte stehen, bis die neuen Zahlen da sind
   const [selected, setSelected] = useState<string | null>(null);
   // v445: die Leads des gewählten Gebiets – erst beim Klick geladen (dieselben Filter wie die Karte)
   const areaLeads = trpc.leadops.deliveryGeoLeads.useQuery({ from: range.from, until: range.until, categoryIds: effectiveCategories.length ? effectiveCategories : undefined, customers, suppliers, plz2: selected ?? "--" }, { retry: false, enabled: Boolean(selected) });

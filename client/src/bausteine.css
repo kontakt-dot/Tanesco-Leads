@@ -900,6 +900,17 @@ html:not(.dark) .fx-scope{--fx-warn:#b54708;--fx-warn-line:#fedf89;--fx-warn-bg:
 .af-guide ul{list-style:none;margin:0;padding:6px 20px 16px;overflow:auto}
 .af-guide li{display:grid;grid-template-columns:170px minmax(0,1fr);gap:6px 16px;padding:13px 0;border-bottom:1px solid var(--lt-line)}
 .af-guide li:last-child{border-bottom:0}
+/* v476: „Absagen auswerten“ als eigenes Fenster (Knopf oben auf „API-Fehler“, aus dem Dashboard „Warum abgelehnt?“) */
+.af-window{display:flex;flex-direction:column;width:min(1040px,100%);max-height:min(90vh,940px);border:1px solid var(--lt-line-2);border-radius:20px;background:var(--lt-pop);box-shadow:var(--lt-pop-shadow);overflow:auto;overscroll-behavior:contain}
+.af-window>.af-panel{margin:0;border:0;border-radius:0;background:transparent;overflow:visible}
+.af-window .af-head{flex-wrap:nowrap;align-items:flex-start;position:sticky;top:0;z-index:2;background:var(--lt-pop)}
+.af-window-close{display:grid;place-items:center;flex:none;width:32px;height:32px;border:0;border-radius:9px;background:var(--lt-chip);color:var(--lt-ink-2);cursor:pointer}
+.af-window-close svg{width:16px;height:16px}
+.af-window-close:focus-visible{outline:2px solid var(--lt-accent);outline-offset:2px}
+/* v476: Ist ein Filter gesetzt, sagt der Hinweis über der Liste, wie viele offene Probleme die Zahl am Menüpunkt zählt */
+.af-badge-note{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 14px;margin:12px 20px 0;padding:10px 14px;border:1px solid var(--lt-line-2);border-radius:12px;background:var(--lt-chip)}
+.af-badge-note p{margin:0;font-size:12.5px;line-height:1.5;color:var(--lt-ink-2)}
+.af-badge-note b{font-weight:700;color:var(--lt-ink)}
 .af-guide li>div{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:0}
 .af-guide li code{font-size:11.5px;color:var(--lt-muted)}
 .af-guide li p{margin:0;font-size:13px;line-height:1.55;color:var(--lt-ink-2)}
@@ -5057,6 +5068,10 @@ html:not(.dark) .lg,html:not(.dark) .lg-spark{--lg-ring:#ffffff;--lg-tip-bg:#fff
 .lg-hits{position:absolute;inset:0;display:flex}
 .lg-hit{flex:1 1 0;min-width:0;padding:0;border:0;border-radius:8px;background:transparent;cursor:pointer}
 .lg-hit:focus-visible{outline:2px solid var(--lt-accent);outline-offset:-2px}
+/* v476: Stunden, die heute noch kommen – keine Linie, nur eine leise Schraffur mit „kommt noch“ */
+.lg-hit.is-pending{cursor:default}
+.lg-future{position:absolute;top:0;bottom:0;right:0;border-left:1px dashed var(--lt-line-2);background:repeating-linear-gradient(135deg,transparent 0 7px,color-mix(in srgb,var(--lt-line) 55%,transparent) 7px 8px);pointer-events:none}
+.lg-future em{position:absolute;top:4px;left:8px;font-size:10.5px;font-style:normal;color:var(--lt-faint);white-space:nowrap}
 .lg-tip{position:absolute;top:-4px;z-index:5;display:grid;gap:2px;min-width:180px;max-width:300px;padding:10px 12px;transform:translateX(14px);border:1px solid var(--lt-line-2);border-radius:12px;background:var(--lg-tip-bg);box-shadow:0 18px 40px -18px rgba(0,0,0,.55);font-size:12px;color:var(--lt-ink-2);pointer-events:none}
 .lg-tip.is-left{transform:translateX(calc(-100% - 14px))}
 .lg-tip strong{font-size:12.5px;color:var(--lt-ink)}
@@ -5068,6 +5083,9 @@ html:not(.dark) .lg,html:not(.dark) .lg-spark{--lg-ring:#ffffff;--lg-tip-bg:#fff
 .lg-key i{display:inline-block;width:18px;height:0;border-top:2.5px solid var(--lt-accent);border-radius:2px}
 .lg-key i.is-second{border-top:2px dashed var(--lt-muted)}
 .db .hourly-graph .lg-plot{height:180px}
+/* v476: Summe unter dem Stundenverlauf – dieselben Zahlen wie „Ausgeliefert“, „Dublette“ und „Abgelehnt“ oben */
+.hourly-sum{margin:0;font-size:12.5px;color:var(--lt-muted)}
+.hourly-sum b{font-weight:650;color:var(--lt-ink);font-variant-numeric:tabular-nums}
 /* kleiner Verlauf oben rechts in „Ausgelieferte Leads“ (bis v408 kleine Balken) */
 .lg-spark{position:relative;display:block}
 .lg-spark svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
@@ -5439,25 +5457,7 @@ html:not(.dark) .ab-need{color:#b42318}
 .gs-setup-pending svg{flex:none;width:16px;height:16px;margin-top:1px;color:var(--gq-orange)}
 .gs-setup-pending b{font-weight:650}
 
-/* v472: API-Fehler – „Push-Versuche“ (bis v471 im Dashboard: Gepusht, Dublette, Abgelehnt, Annahme) und „Absagen auswerten“ */
-.af-push-wrap{overflow-x:auto;padding:4px 20px 16px}
-.af-push-table{width:100%;border-collapse:collapse;font-size:13px;color:var(--lt-ink-2)}
-.af-push-table th,.af-push-table td{padding:9px 10px;border-bottom:1px solid var(--lt-line);text-align:left;vertical-align:middle}
-.af-push-table thead th{font-size:11.5px;font-weight:700;color:var(--lt-muted);white-space:nowrap}
-.af-push-table .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-.af-push-table tbody th{font-weight:400}
-.af-push-head th strong{display:block;font-size:13.5px;font-weight:700;color:var(--lt-ink)}
-.af-push-head th small,.af-push-row th small{display:block;font-size:11.5px;color:var(--lt-muted)}
-.af-push-head td{font-weight:650;color:var(--lt-ink)}
-.af-push-row th{padding-left:26px}
-.af-push-row th span{display:block;color:var(--lt-ink-2)}
-.af-push-table tbody+tbody tr:first-child>*{border-top:2px solid var(--lt-faint)}
-.af-push-table tbody tr:last-child>*{border-bottom:0}
-.af-push-table tfoot th,.af-push-table tfoot td{border-top:2px solid var(--lt-faint);border-bottom:0;font-weight:750;color:var(--lt-ink)}
-.af-push-none{color:var(--lt-faint)}
-.af-push .db-pick{display:inline;padding:0 2px;margin:0 -2px;border:0;border-radius:5px;background:none;font:inherit;color:inherit;cursor:pointer;text-decoration:underline dotted;text-decoration-thickness:1px;text-underline-offset:3px;text-decoration-color:color-mix(in srgb,currentColor 50%,transparent)}
-.af-push .db-pick:hover,.af-push .db-pick:hover b{color:var(--lt-accent);text-decoration-style:solid;text-decoration-color:var(--lt-accent)}
-.af-push .db-pick:focus-visible{outline:2px solid var(--lt-accent);outline-offset:2px}
+/* v472: API-Fehler – „Absagen auswerten“ (v476: als eigenes Fenster; die „Push-Versuche“ von v472 bis v475 sind wieder raus) */
 .af-rf-list{list-style:none;display:grid;gap:12px;margin:0;padding:16px 20px 18px}
 .af-rf-buyer{display:grid;gap:12px;min-width:0;padding:14px 16px;border:1px solid var(--lt-line);border-radius:14px;background:var(--lt-head)}
 .af-rf-buyer>header{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px}
@@ -5499,7 +5499,7 @@ html:not(.dark) .ab-need{color:#b42318}
 .af-rf-share i{display:block;width:84px;height:6px;border-radius:999px;background:var(--lt-line);overflow:hidden}
 .af-rf-share i b{display:block;height:100%;border-radius:999px;background:var(--lt-muted)}
 .af-rf-share span{min-width:40px;text-align:right}
-@media (max-width:720px){.af-rf-reasons li{grid-template-columns:48px minmax(0,1fr)}.af-rf-notable li{grid-template-columns:1fr}.af-rf-share i{width:48px}.af-push-wrap{padding:4px 12px 14px}.af-rf-list{padding:12px}}
+@media (max-width:720px){.af-rf-reasons li{grid-template-columns:48px minmax(0,1fr)}.af-rf-notable li{grid-template-columns:1fr}.af-rf-share i{width:48px}.af-rf-list{padding:12px}}
 /* v473: „Absagen auswerten“ – Hinweis, wenn Leads mehrmals gesendet wurden (jeder zählt einmal) */
 .af-rf .af-rf-buyer>header .af-rf-attempts{flex-basis:100%;font-size:12.5px;font-weight:600;color:var(--lt-ink)}
 

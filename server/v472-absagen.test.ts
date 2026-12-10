@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildApiErrorOverview, explainApiError, refusalCause, type ApiEventRow, type ApiLeadRow } from "../shared/api-errors";
@@ -204,15 +204,15 @@ describe("v472: Antworten für den Fragebogen – wie beim Senden", () => {
 
 describe("v472: Dashboard zeigt nur, was ankam – Push-Versuche stehen unter „API-Fehler“", () => {
   const dashboard = read("../client/src/components/LiveDashboard.tsx");
-  it("Spalten der Auslieferungsverteilung: Ausgeliefert, Reklamiert, Übrig, Storno, Umsatz", () => {
+  it("Spalten der Auslieferungsverteilung: Ausgeliefert, (seit v476 wieder) Dublette und Abgelehnt, Reklamiert, Übrig, Storno, Umsatz", () => {
     const figures = /const ORDER_FIGURES[^=]*= \[([\s\S]*?)\n\];/.exec(dashboard)![1];
-    expect(Array.from(figures.matchAll(/key: "(\w+)", label: "([^"]+)"/g)).map((match) => `${match[1]}=${match[2]}`)).toEqual(["accepted=Ausgeliefert", "claims=Reklamiert", "remaining=Übrig", "storno=Storno", "revenue=Umsatz"]);
+    expect(Array.from(figures.matchAll(/key: "(\w+)", label: "([^"]+)"/g)).map((match) => `${match[1]}=${match[2]}`)).toEqual(["accepted=Ausgeliefert", "duplicates=Dublette", "refused=Abgelehnt", "claims=Reklamiert", "remaining=Übrig", "storno=Storno", "revenue=Umsatz"]);
     const cells = /function OrderFigureCells[\s\S]*?\n}\n/.exec(dashboard)![0];
-    expect(cells).not.toContain('figure="pushed"'); expect(cells).not.toContain('figure="duplicates"'); expect(cells).not.toContain('figure="refused"');
+    expect(cells).not.toContain('figure="pushed"'); expect(cells).toContain('figure="duplicates"'); expect(cells).toContain('figure="refused"'); // v476: Dublette und Abgelehnt wieder im Dashboard
     expect(cells).not.toContain("rate(row.accepted, row.pushed)");
     expect(dashboard).not.toContain("gepusht ·"); expect(dashboard).toContain("<span>ausgeliefert</span>");
     expect(dashboard).toContain('accepted: "Ausgeliefert"');
-    expect(dashboard).toContain('setPage("API-Fehler")');
+    expect(dashboard).toContain('setPage("API-Fehler", "fenster", "absagen")'); // v476: öffnet „Absagen auswerten“ als Fenster
   });
   it("Kunden stehen nach dem, was ankam – nicht mehr nach den Push-Versuchen", () => {
     const figures = { rejected: 0, duplicates: 0, claims: 0, claimsOlder: 0, cancelled: 0, remaining: 0, revenue: 0 };
@@ -222,13 +222,10 @@ describe("v472: Dashboard zeigt nur, was ankam – Push-Versuche stehen unter �
     expect(groups[0].rows.map((item) => item.key)).toEqual(["c", "b"]);
     expect(groups[0].totals).toMatchObject({ pushed: 50, accepted: 33 });
   });
-  it("„API-Fehler“ zeigt die Push-Versuche (dieselbe Abfrage wie das Dashboard) und die Auswertung der Absagen", () => {
-    const page = read("../client/src/components/ApiErrorsWorkspace.tsx"); const push = read("../client/src/components/PushAttemptsPanel.tsx"); const refusals = read("../client/src/components/RefusalPanel.tsx");
-    expect(page).toContain("<PushAttemptsPanel "); expect(page).toContain("<RefusalPanel analysis={data?.refusals}");
-    expect(page.indexOf("<PushAttemptsPanel ")).toBeLessThan(page.indexOf('aria-label="Leads, die nicht rausgegangen sind"'));
-    expect(push).toContain("trpc.leadops.orderDeliveryStatistics.useQuery");
-    for (const head of [">Gepusht<", ">Ausgeliefert<", ">Dublette<", ">Abgelehnt<", ">Annahme<"]) expect(push).toContain(head);
-    expect(push).toContain("<OrderLeadsDialog ");
+  it("„API-Fehler“ zeigt die Auswertung der Absagen – seit v476 als eigenes Fenster; die Push-Versuche (v472 bis v475) sind wieder raus", () => {
+    const page = read("../client/src/components/ApiErrorsWorkspace.tsx"); const refusals = read("../client/src/components/RefusalPanel.tsx");
+    expect(page).not.toContain("PushAttemptsPanel"); expect(existsSync(new URL("../client/src/components/PushAttemptsPanel.tsx", import.meta.url))).toBe(false);
+    expect(page).toContain("<RefusalPanel analysis={data?.refusals} loading={overview.isLoading} periodText={periodText} onClose={closeRefusals} />");
     for (const part of ["Warum abgelehnt?", "Auffällig oft abgelehnt", "Nach Bundesland", "Nach Uhrzeit", "Nach den Antworten des Kunden", "Wortlaut des Käufers"]) expect(refusals).toContain(part);
   });
   it("klare Trennlinie zwischen den Kunden – in der Tabelle und auf dem Handy", () => {

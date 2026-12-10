@@ -66,15 +66,16 @@ describe("statistics", () => {
     expect(result.totals).toMatchObject({ delivered: 2, offered: 1, revenue: 80, suppliers: 1, buyers: 2 });
   });
   it("aggregiert den Dashboard-Stundenverlauf nach Zeit und Kategorie", () => {
-    const series = computeHourlyDeliverySeries([{ occurredAt: new Date("2026-08-17T08:15:00"), result: "angeboten", categoryId: 1 }, { occurredAt: new Date("2026-08-17T08:45:00"), result: "angenommen", categoryId: 1 }, { occurredAt: new Date("2026-08-17T09:00:00"), result: "angeboten", categoryId: 2 }, { occurredAt: new Date("2026-08-16T09:00:00"), result: "angeboten", categoryId: 1 }], new Date("2026-08-17T00:00:00"), 1);
-    expect(series[8]).toMatchObject({ hour: 8, offered: 1, accepted: 1 });
+    // v476: Uhrzeiten in deutscher Zeit (im August: UTC+2) – egal, in welcher Zeitzone der Server läuft
+    const series = computeHourlyDeliverySeries([{ occurredAt: new Date("2026-08-17T08:15:00+02:00"), result: "angeboten", categoryId: 1 }, { occurredAt: new Date("2026-08-17T08:45:00+02:00"), result: "angenommen", categoryId: 1 }, { occurredAt: new Date("2026-08-17T09:00:00+02:00"), result: "angeboten", categoryId: 2 }, { occurredAt: new Date("2026-08-16T09:00:00+02:00"), result: "angeboten", categoryId: 1 }], new Date("2026-08-17T00:00:00+02:00"), 1);
+    expect(series[8]).toMatchObject({ hour: 8, offered: 1, accepted: 1, delivered: 2 });
     expect(series[8].breakdown).toEqual([{ category: "Ohne Kategorie", buyer: "Unbekannt", count: 2, result: "geliefert" }]); // Aufschlüsselung Sparte → Kunde
     expect(series[9]).toMatchObject({ hour: 9, offered: 0, accepted: 0, rejected: 0, breakdown: [] });
   });
   it("beachtet im Stundenverlauf auch das Enddatum (eigener Zeitraum)", () => {
-    const events = [{ occurredAt: new Date("2026-08-15T10:00:00"), result: "angenommen" as const, categoryId: 1 }, { occurredAt: new Date("2026-08-16T10:00:00"), result: "angenommen" as const, categoryId: 1 }, { occurredAt: new Date("2026-08-17T10:00:00"), result: "angenommen" as const, categoryId: 1 }];
-    const series = computeHourlyDeliverySeries(events, new Date("2026-08-15T00:00:00"), undefined, new Date("2026-08-16T23:59:59.999"));
+    const events = [{ occurredAt: new Date("2026-08-15T10:00:00+02:00"), result: "angenommen" as const, categoryId: 1 }, { occurredAt: new Date("2026-08-16T10:00:00+02:00"), result: "angenommen" as const, categoryId: 1 }, { occurredAt: new Date("2026-08-17T10:00:00+02:00"), result: "angenommen" as const, categoryId: 1 }];
+    const series = computeHourlyDeliverySeries(events, new Date("2026-08-15T00:00:00+02:00"), undefined, new Date("2026-08-16T23:59:59.999+02:00"));
     expect(series[10].accepted).toBe(2); // der 17.8. liegt nach „Bis“
-    expect(computeHourlyDeliverySeries(events, new Date("2026-08-15T00:00:00"))[10].accepted).toBe(3); // ohne „Bis“ wie bisher
+    expect(computeHourlyDeliverySeries(events, new Date("2026-08-15T00:00:00+02:00"))[10].accepted).toBe(3); // ohne „Bis“ wie bisher
   });
 });

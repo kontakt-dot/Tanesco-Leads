@@ -92,13 +92,13 @@ describe("Version 473 – KI-Abweichungen unter „Dialer & Bewertung“, Dialer
     const overview = await call("leadops.apiErrorOverview", { days: 30 }) as { refusals: RefusalAnalysis };
     const mine = overview.refusals.buyers.find((buyer) => buyer.buyerName === "V473 Haus Portal GmbH")!;
     expect(mine).toMatchObject({ sent: 3, attempts: 6, accepted: 2, refused: 1, duplicates: 0, faults: 0, percent: 33 }); expect(mine.reasons).toMatchObject([{ cause: "antworten", count: 1 }]);
-    const root = await open("page=API-Fehler", 3000); await until(() => Boolean(root.querySelector('li[aria-label="Absagen: V473 Haus Portal GmbH"]')));
+    const root = await open("page=API-Fehler&fenster=absagen", 3000); await until(() => Boolean(root.querySelector('li[aria-label="Absagen: V473 Haus Portal GmbH"]'))); // v476: „Absagen auswerten“ ist ein Fenster – so öffnet es auch der Link im Dashboard
     const card = root.querySelector('li[aria-label="Absagen: V473 Haus Portal GmbH"]')!;
     expect(clean(card.querySelector("header span")?.textContent)).toBe("3 Leads: 2 angenommen · 1 abgelehnt – abgelehnt wurden 33 % (ohne Dubletten)");
     expect(clean(card.querySelector(".af-rf-attempts")?.textContent)).toBe("Gesendet wurde 6-mal: Manche Leads gingen mehrmals raus. Hier zählt jeder Lead einmal – mit seiner letzten Antwort.");
     expect(clean(card.querySelector(".af-rf-reasons li b")?.textContent)).toBe("1 ×");
     expect(clean(root.querySelector('section[aria-label="Absagen auswerten"] .af-head p')?.textContent)).toContain("Jeder Lead zählt einmal, auch wenn er mehrmals gesendet wurde.");
-    expect(clean(root.querySelector('section[aria-label="Push-Versuche"] .af-head p')?.textContent)).toContain("Gezählt wird jeder Versuch: Ein Lead, der dreimal gesendet wurde, steht hier dreimal.");
+    expect(root.querySelector('section[aria-label="Push-Versuche"]')).toBeNull(); // v476: die Push-Versuche (jeder Versuch gezählt) sind wieder raus
   }, 60_000);
 
   it("Zeitplaner: Nach einem Nein des Käufers kein neuer Versuch – ein zurückgehaltener Lead wird weiter versucht", async () => {

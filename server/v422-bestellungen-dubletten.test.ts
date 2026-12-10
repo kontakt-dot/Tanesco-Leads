@@ -97,15 +97,13 @@ describe("Version 422 – Bestellverteilung: Dublette und Abgelehnt getrennt", (
     expect(routers).toContain("skipReason: leadDeliveries.skipReason, duplicateBuyer: sql<string | null>`JSON_UNQUOTE(JSON_EXTRACT(${leads.metadata}, '$.partnerDuplicate.buyerName'))`");
     expect(read("../client/src/demo/" + "back" + "end.ts")).toContain("duplicateBuyer: partnerDuplicateOf(lead?.metadata)?.buyerName ?? null");
     const board = read("../client/src/components/LiveDashboard.tsx");
-    // v472: Die beiden Spalten stehen nicht mehr im Dashboard, sondern unter „API-Fehler“ → „Push-Versuche“ – gezählt wird wie bisher
-    const push = read("../client/src/components/PushAttemptsPanel.tsx");
-    expect(board).not.toContain('{ key: "duplicates", label: "Dublette"'); expect(push).toContain(">Dublette</th>"); expect(push).toContain(">Abgelehnt</th>");
-    expect(push).toContain("const duplicates = duplicatesOf(row); const refused = refusedOf(row);");
+    // v472: Die beiden Spalten standen von v472 bis v475 unter „API-Fehler“ → „Push-Versuche“ – seit v476 wieder im Dashboard (Wunsch vom 10.12.), gezählt wie bisher
+    expect(board).toContain('{ key: "duplicates", label: "Dublette"'); expect(board).toContain('{ key: "refused", label: "Abgelehnt"');
     expect(board).toContain('{ label: "Lieferant & Sparte"'); expect(board).not.toContain('{ label: "Kategorie" }');
     expect(board).toContain('<tfoot><tr><th scope="row" colSpan={2}>Gesamt');
-    expect(board).not.toContain('["Dublette", count(duplicatesOf(row))'); expect(push).toContain('<Pick value={duplicates} figure="duplicates" onPick={onPick}>'); expect(push).toContain('<Pick value={refused} figure="refused" onPick={onPick}>'); // seit v430 mit der Zahl dahinter (anklickbar)
+    expect(board).toContain('["Dublette", count(duplicatesOf(row)), "duplicates", duplicatesOf(row)]'); expect(board).toContain('<Pick value={duplicatesOf(row)} figure="duplicates" onPick={onPick}>'); expect(board).toContain('<Pick value={refusedOf(row)} figure="refused" onPick={onPick}>'); // seit v430 mit der Zahl dahinter (anklickbar), seit v476 wieder im Dashboard
     const help = read("../shared/help-knowledge.ts");
-    expect(help).toContain("Gepusht, Dublette, Abgelehnt und Annahme stehen seitdem unter API-Fehler → „Push-Versuche“ („Dublette“ – der Käufer kannte den Kontakt schon; „Abgelehnt“ – alle anderen Gründe"); // v472: die Spalten stehen nicht mehr im Dashboard
+    expect(help).toContain("Seit Version 476 stehen daneben wieder „Dublette“ (der Käufer kannte den Kontakt schon) und „Abgelehnt“ (alle anderen Gründe"); // v476: die Spalten stehen wieder im Dashboard
     expect(help).toContain("seit Version 422 bei unbegrenzter Menge der Verlauf der Lieferungen der letzten 14 Tage als Linie"); expect(help).not.toContain("unbegrenzt gestreift");
   });
 });

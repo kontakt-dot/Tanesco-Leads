@@ -73,7 +73,7 @@ describe("Version 400 – Umsatz aus Firmenkunden und aus Plattformen", () => {
     const dashboard = read("../client/src/components/LiveDashboard.tsx");
     expect(dashboard).toContain('label="Umsatz aus Firmenkunden" hint={REVENUE_HINTS.companies}'); expect(dashboard).toContain('label="Umsatz aus Plattformen" hint={REVENUE_HINTS.platforms}');
     expect(dashboard).toContain('<MoneyRows rows={companyRows} label="Umsatz je Firmenkunde" />'); // seit v408 jeder Firmenkunde als eigene Zeile (vorher drei Schilder) expect(dashboard).not.toContain('label="Vorab abgelehnt"'); // „Vorab abgelehnt“ steht nur noch in der Bestellverteilung
-    expect(dashboard).not.toContain('label="Umsatz Leads"'); expect(dashboard).toContain("const revenue = trpc.leadops.revenueSplit.useQuery(input, { retry: false, enabled: overview && range.valid && filtersReady });"); // seit v432: wartet auf die gemerkten Kunden (seit v445 auch auf die gemerkten Lieferanten: filtersReady); seit v436 nur in der Übersicht
+    expect(dashboard).not.toContain('label="Umsatz Leads"'); expect(dashboard).toContain("const revenue = trpc.leadops.revenueSplit.useQuery(input, { retry: false, enabled: overview && range.valid && filtersReady, placeholderData: keepOnTick ? (previous) => previous : undefined });"); // v476: läuft nur die Uhr weiter, bleiben die Zahlen stehen; seit v432: wartet auf die gemerkten Kunden (seit v445 auch auf die gemerkten Lieferanten: filtersReady); seit v436 nur in der Übersicht
     expect(read("../client/src/bausteine.css")).toContain("/* Kacheln: Ausgelieferte Leads, Umsatz aus Firmenkunden, Umsatz aus Plattformen („Vorab abgelehnt“ steht seit v400 nur noch in der Bestellverteilung) */\n.db-rail{grid-template-columns:1.3fr repeat(2,minmax(0,1fr))}");
   });
 });

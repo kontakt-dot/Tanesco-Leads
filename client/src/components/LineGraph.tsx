@@ -6,7 +6,7 @@ import { useId, useState } from "react";
  * Beschriftungen und die Klickflächen liegen als HTML darüber – so bleiben die Punkte rund und die Schrift scharf.
  * Jeder Abschnitt ist ein Knopf: Drüberfahren zeigt Linie und Karte mit den Zahlen, Klick wählt ihn (z. B. eine Stunde im Stundenverlauf).
  */
-export type GraphPoint = { key: string | number; tick?: string; value: number; second?: number; title: string };
+export type GraphPoint = { key: string | number; tick?: string; value: number; second?: number; title: string; /** v476: liegt noch in der Zukunft (z. B. die Stunden nach jetzt bei „Heute“) – keine Linie, kein Punkt, keine „0“ */ pending?: boolean };
 
 const W = 1000; const H = 200; const TOP = 14;
 const fixed = (value: number) => String(Math.round(value * 10) / 10);
@@ -60,16 +60,18 @@ export function Sparkline({ values, className = "", title }: { values: number[];
 export function LineGraph({ points, label, mainName, secondName, selected = null, onSelect, className = "", format = (value: number) => value.toLocaleString("de-DE") }: { points: GraphPoint[]; label: string; mainName: string; secondName?: string; selected?: string | number | null; onSelect?: (key: string | number) => void; className?: string; format?: (value: number) => string }) {
   const gradient = useId().replace(/:/g, ""); const [hover, setHover] = useState<number | null>(null);
   const n = points.length; if (!n) return null;
-  const max = Math.max(...points.map((point) => Math.max(point.value, point.second ?? 0)));
+  // v476: Punkte, die noch in der Zukunft liegen, stehen hinten – die Linie endet beim letzten Punkt, der schon war
+  const firstPending = points.findIndex((point) => point.pending); const shown = firstPending < 0 ? points : points.slice(0, firstPending); const last = shown.length - 1;
+  const max = Math.max(0, ...shown.map((point) => Math.max(point.value, point.second ?? 0)));
   const { top, step } = graphScale(max);
   const x = (index: number) => ((index + 0.5) / n) * W; const y = (value: number) => H - (value / top) * (H - TOP);
   const left = (index: number) => `${((index + 0.5) / n) * 100}%`; const height = (value: number) => `${(y(value) / H) * 100}%`;
-  const line = smoothPath(points.map((point, index) => [x(index), y(point.value)]));
-  const hasSecond = points.some((point) => (point.second ?? 0) > 0);
-  const second = hasSecond ? smoothPath(points.map((point, index) => [x(index), y(point.second ?? 0)])) : "";
-  const peak = max > 0 ? points.findIndex((point) => point.value === Math.max(...points.map((item) => item.value))) : -1;
-  const chosen = points.findIndex((point) => point.key === selected); const active = hover ?? (chosen >= 0 ? chosen : null);
-  const marks = Array.from(new Set([peak, active].filter((index): index is number => index !== null && index >= 0 && points[index].value > 0)));
+  const line = smoothPath(shown.map((point, index) => [x(index), y(point.value)]));
+  const hasSecond = shown.some((point) => (point.second ?? 0) > 0);
+  const second = hasSecond ? smoothPath(shown.map((point, index) => [x(index), y(point.second ?? 0)])) : "";
+  const peak = max > 0 ? shown.findIndex((point) => point.value === Math.max(...shown.map((item) => item.value))) : -1;
+  const chosen = points.findIndex((point) => point.key === selected && !point.pending); const active = hover ?? (chosen >= 0 ? chosen : null);
+  const marks = Array.from(new Set([peak, active].filter((index): index is number => index !== null && index >= 0 && !points[index].pending && points[index].value > 0)));
   const ticks: number[] = []; for (let value = step; value <= top; value += step) ticks.push(value);
   const tip = hover !== null ? points[hover] : null; const tipLines = tip ? tip.title.split("\n") : [];
   return <div className={`lg ${className}`} role="group" aria-label={label}>
@@ -77,17 +79,18 @@ export function LineGraph({ points, label, mainName, secondName, selected = null
       <div className="lg-grid" aria-hidden="true">{ticks.map((value) => <span key={value} style={{ top: height(value) }}><em>{format(value)}</em></span>)}<span className="is-base" style={{ top: "100%" }} /></div>
       <svg className="lg-svg" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
         <defs><linearGradient id={gradient} x1="0" y1="0" x2="0" y2="1"><stop offset="0%" className="lg-area-top" /><stop offset="100%" className="lg-area-bottom" /></linearGradient></defs>
-        <path className="lg-area" d={`${line}L${fixed(x(n - 1))},${H}L${fixed(x(0))},${H}Z`} fill={`url(#${gradient})`} />
+        {last >= 0 && <path className="lg-area" d={`${line}L${fixed(x(last))},${H}L${fixed(x(0))},${H}Z`} fill={`url(#${gradient})`} />}
         {hasSecond && <path className="lg-line is-second" d={second} vectorEffect="non-scaling-stroke" />}
         <path className="lg-line" d={line} vectorEffect="non-scaling-stroke" />
       </svg>
+      {firstPending >= 0 && <span className="lg-future" style={{ left: `${(firstPending / n) * 100}%` }} aria-hidden="true"><em>kommt noch</em></span>}
       {active !== null && <span className="lg-cross" style={{ left: left(active) }} aria-hidden="true" />}
       <div className="lg-dots" aria-hidden="true">
-        {hasSecond && points.map((point, index) => (point.second ?? 0) > 0 ? <i key={`second-${point.key}`} className="lg-dot is-second" style={{ left: left(index), top: height(point.second ?? 0) }} /> : null)}
-        {points.map((point, index) => point.value > 0 || index === active ? <i key={point.key} className={`lg-dot${index === active ? " is-active" : ""}${index === peak ? " is-peak" : ""}`} style={{ left: left(index), top: height(point.value) }} /> : null)}
+        {hasSecond && shown.map((point, index) => (point.second ?? 0) > 0 ? <i key={`second-${point.key}`} className="lg-dot is-second" style={{ left: left(index), top: height(point.second ?? 0) }} /> : null)}
+        {shown.map((point, index) => point.value > 0 || index === active ? <i key={point.key} className={`lg-dot${index === active ? " is-active" : ""}${index === peak ? " is-peak" : ""}`} style={{ left: left(index), top: height(point.value) }} /> : null)}
         {marks.map((index) => <b key={`mark-${points[index].key}`} className={`lg-mark${index === active ? " is-active" : ""}`} style={{ left: left(index), top: height(points[index].value) }}>{format(points[index].value)}</b>)}
       </div>
-      <div className="lg-hits">{points.map((point, index) => <button key={point.key} type="button" className={`lg-hit${index === chosen ? " is-selected" : ""}`} aria-label={point.title} aria-pressed={onSelect ? index === chosen : undefined} onMouseEnter={() => setHover(index)} onFocus={() => setHover(index)} onBlur={() => setHover(null)} onClick={() => onSelect?.(point.key)} />)}</div>
+      <div className="lg-hits">{points.map((point, index) => <button key={point.key} type="button" className={`lg-hit${index === chosen ? " is-selected" : ""}${point.pending ? " is-pending" : ""}`} aria-label={point.title} aria-pressed={onSelect && !point.pending ? index === chosen : undefined} aria-disabled={point.pending || undefined} onMouseEnter={() => setHover(index)} onFocus={() => setHover(index)} onBlur={() => setHover(null)} onClick={() => { if (!point.pending) onSelect?.(point.key); }} />)}</div>
       {tip && hover !== null && <div className={`lg-tip${(hover + 0.5) / n > 0.62 ? " is-left" : ""}`} style={{ left: left(hover) }} role="status"><strong>{tipLines[0]}</strong>{tipLines.slice(1, 7).map((text, index) => <span key={index}>{text}</span>)}{tipLines.length > 7 && <span>+ {tipLines.length - 7} weitere</span>}</div>}
     </div>
     <div className="lg-ticks" aria-hidden="true">{points.map((point, index) => point.tick ? <span key={point.key} style={{ left: left(index) }}>{point.tick}</span> : null)}</div>

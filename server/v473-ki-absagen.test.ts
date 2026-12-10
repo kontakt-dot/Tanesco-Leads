@@ -215,12 +215,11 @@ describe("v473: „Absagen auswerten“ zählt jeden Lead einmal", () => {
     // derselbe Lead bei zwei Käufern: je Käufer einmal
     expect(buildRefusalAnalysis([row(1, "abgelehnt", 0), { ...row(1, "abgelehnt", 5), buyerKey: "m8", buyerName: "Zweiter Käufer GmbH", membershipId: 8 }]).buyers.map((item) => item.sent)).toEqual([1, 1]);
   });
-  it("die Seite sagt es dazu – und „Push-Versuche“ zählt weiter jeden Versuch", () => {
+  it("die Seite sagt es dazu (die „Push-Versuche“, die jeden Versuch zählten, gibt es seit v476 nicht mehr)", () => {
     expect(read("../shared/api-errors.ts")).toContain("leadId: event.leadId /* v473: jeder Lead einmal */, outcome,");
     const panel = read("../client/src/components/RefusalPanel.tsx");
     expect(panel).toContain('{words(buyer.sent, "Lead", "Leads")}:'); expect(panel).toContain("Jeder Lead zählt einmal, auch wenn er mehrmals gesendet wurde.");
     expect(panel).toContain('{buyer.attempts > buyer.sent && <span className="af-rf-attempts">Gesendet wurde {count(buyer.attempts)}-mal: Manche Leads gingen mehrmals raus. Hier zählt jeder Lead einmal – mit seiner letzten Antwort.</span>}');
-    expect(read("../client/src/components/PushAttemptsPanel.tsx")).toContain("Gezählt wird jeder Versuch: Ein Lead, der dreimal gesendet wurde, steht hier dreimal.");
     expect(read("../client/src/bausteine.css")).toContain(".af-rf .af-rf-buyer>header .af-rf-attempts{flex-basis:100%;");
   });
 });

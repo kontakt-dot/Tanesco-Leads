@@ -1,10 +1,9 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { trpc } from "@/lib/trpc";
-import { BookOpen, CalendarDays, Check, ChevronDown, ExternalLink, Pencil, RefreshCw, Search, Send, X } from "lucide-react";
+import { BarChart3, BookOpen, CalendarDays, Check, ChevronDown, ExternalLink, Pencil, RefreshCw, Search, Send, X } from "lucide-react";
 import { dashboardRange, type DashboardPeriod } from "@/lib/dashboardPeriod";
 import CategoryMultiSelect, { categorySummary } from "@/components/CategoryMultiSelect";
-import PushAttemptsPanel from "@/components/PushAttemptsPanel";
 import RefusalPanel from "@/components/RefusalPanel";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -12,9 +11,13 @@ import { BlockContactButton, ContactBlockListButton } from "@/components/Contact
 import { LEAD_STATUS_LABEL } from "../../../shared/lead-status";
 import { API_ERROR_GUIDE, API_ERROR_KIND_LABEL, LEAD_FIELD_LABEL, emailProblem, phoneProblem, postcodeProblem, postcodeSuggestion, suggestEmail, type ApiErrorKind, type ApiHealthRow, type ApiProblem, type LeadContactField } from "../../../shared/api-errors";
 
-/** v396: Zeitraum wie auf der Leads-Seite („" = gesamter Zeitraum) – dazu die Lead-Kategorie. */
-type Period = "" | Exclude<DashboardPeriod, "all">;
-const PERIODS: Array<[Period, string]> = [["", "Gesamter Zeitraum"], ["today", "Heute"], ["yesterday", "Gestern"], ["week", "Diese Woche"], ["last_week", "Letzte Woche"], ["last_two_weeks", "Letzte 2 Wochen"], ["month", "Dieser Monat"], ["last_month", "Letzter Monat"], ["custom", "Zwischen …"], ["since", "Ab …"], ["before", "Vor …"]];
+/**
+ * v396: Zeitraum wie auf der Leads-Seite – dazu die Lead-Kategorie.
+ * v476 (Wunsch vom 10.12.: „Hier steht 19, ich kann die aber nicht bearbeiten – kümmer dich drum, dass es passt“): „" sind jetzt die letzten 30 Tage – genau das,
+ * was die Zahl am Menüpunkt zählt (bis v475 hieß „" „Gesamter Zeitraum“ und zählte auch ältere Leads mit). „Gesamter Zeitraum“ ist „all“.
+ */
+type Period = "" | Exclude<DashboardPeriod, "last_30">;
+const PERIODS: Array<[Period, string]> = [["", "Letzte 30 Tage"], ["today", "Heute"], ["yesterday", "Gestern"], ["week", "Diese Woche"], ["last_week", "Letzte Woche"], ["last_two_weeks", "Letzte 2 Wochen"], ["month", "Dieser Monat"], ["last_month", "Letzter Monat"], ["all", "Gesamter Zeitraum"], ["custom", "Zwischen …"], ["since", "Ab …"], ["before", "Vor …"]];
 const OPEN_PERIODS: Period[] = ["custom", "since", "before"];
 /** Laufende Zeiträume reichen bis jetzt – oben offen, damit neue Fehler sofort dazukommen. */
 const RUNNING: Period[] = ["today", "week", "month", "since"];
@@ -55,16 +58,27 @@ export default function ApiErrorsWorkspace() {
   const [filter, setFilter] = useState<Filter>("alle"); const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<string[]>([]); const [editing, setEditing] = useState<string | null>(null); const [open, setOpen] = useState<Record<string, boolean>>({});
   const [guideOpen, setGuideOpen] = useState(false); const [results, setResults] = useState<RetryResult[] | null>(null);
+  // v476 (Wunsch vom 10.12.: „das als extra Fenster bei API-Fehler“): „Absagen auswerten“ ist ein eigenes Fenster – über den Knopf oben oder aus dem Dashboard (?fenster=absagen)
+  const [refusalsOpen, setRefusalsOpen] = useState(() => { try { return new URLSearchParams(window.location.search).get("fenster") === "absagen"; } catch { return false; } });
+  const closeRefusals = () => { setRefusalsOpen(false); try { const url = new URL(window.location.href); if (url.searchParams.has("fenster")) { url.searchParams.delete("fenster"); window.history.replaceState(window.history.state, "", url.toString()); } } catch { /* ohne Adresse bleibt nur das Fenster zu */ } };
+  useEffect(() => { if (!refusalsOpen) return; const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") closeRefusals(); }; window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown", onKey); }, [refusalsOpen]); // eslint-disable-line react-hooks/exhaustive-deps
   const [limit, setLimit] = useState(PAGE); // lange Listen in Portionen – die Seite bleibt auch bei vielen Einträgen schnell
   const range = useMemo(() => {
-    if (!period) return { from: null as Date | null, until: null as Date | null, valid: true, label: "Gesamter Zeitraum" };
+    // v476: „Letzte 30 Tage“ ohne Von/Bis – der Server rechnet dann genau wie für die Zahl am Menüpunkt
+    if (!period) return { from: undefined as Date | null | undefined, until: undefined as Date | null | undefined, valid: true, label: "Letzte 30 Tage" };
+    if (period === "all") return { from: null, until: null, valid: true, label: "Gesamter Zeitraum" };
     const value = dashboardRange(period, rangeFrom, rangeTo);
     return { from: value.open === "before" ? null : value.from, until: RUNNING.includes(period) ? null : value.until, valid: value.valid, label: value.label };
   }, [period, rangeFrom, rangeTo]);
   const categories = trpc.leadops.listCategories.useQuery(undefined, { retry: false });
   const overview = trpc.leadops.apiErrorOverview.useQuery({ from: range.from, until: range.until, categoryIds: categoryIds.length ? categoryIds : undefined }, { enabled: range.valid, retry: false, refetchInterval: 60_000, placeholderData: (previous) => previous });
   const choosePeriod = (value: Period) => { setPeriod(value); if (!OPEN_PERIODS.includes(value)) { setRangeFrom(""); setRangeTo(""); } };
-  const periodText = !period ? "seit Beginn" : range.valid ? `im Zeitraum „${range.label}“` : "im gewählten Zeitraum";
+  const periodText = !period ? "in den letzten 30 Tagen" : period === "all" ? "seit Beginn" : range.valid ? `im Zeitraum „${range.label}“` : "im gewählten Zeitraum";
+  // v476: die Zahl am Menüpunkt – offene Probleme der letzten 30 Tage, alle Kategorien. Zeigt die Seite genau das, übernimmt der Menüpunkt die Zahl der Seite (nie zwei verschiedene Zahlen).
+  const badge = trpc.leadops.apiErrorCount.useQuery(undefined, { retry: false, staleTime: 30_000 });
+  const filtered = Boolean(period || categoryIds.length || filter !== "alle" || search.trim());
+  useEffect(() => { const counts = overview.data?.counts; if (!counts || period || categoryIds.length || overview.isPlaceholderData) return; utils.leadops.apiErrorCount.setData(undefined, { open: counts.open, broken: counts.schnittstellenGestoert }); }, [overview.data, overview.isPlaceholderData, period, categoryIds, utils]);
+  const showAll = () => { setFilter("alle"); setSearch(""); choosePeriod(""); setCategoryIds([]); };
   const refresh = () => { utils.leadops.apiErrorOverview.invalidate(); utils.leadops.apiErrorCount.invalidate(); utils.leadops.listLeadsPaged.invalidate(); };
   const onError = (error: { message: string }) => toast.error(error.message);
   const retry = trpc.leadops.retryLeadDeliveries.useMutation({ onSuccess: (result) => { refresh(); setResults(result.results); setSelected([]); if (result.failed === 0) toast.success(result.delivered === 1 ? `${result.results[0].name}: ${result.results[0].message}` : `${result.delivered} Leads ausgeliefert.`); else if (result.delivered === 0) toast.error(result.results.length === 1 ? `Noch nicht ausgeliefert: ${result.results[0].message}` : `Keiner der ${result.results.length} Leads ist rausgegangen – die Gründe stehen über der Liste.`); else toast.message(`${result.delivered} ausgeliefert, ${result.failed} nicht – die Gründe stehen über der Liste.`); }, onError });
@@ -87,7 +101,7 @@ export default function ApiErrorsWorkspace() {
 
   return <div className="fx-scope af">
     <header className="page-intro compact"><div><span className="eyebrow">ANALYSE</span><h1>API-Fehler</h1><p>Alles, was beim Ausliefern hakt. Du siehst den Grund in einfachen Worten, korrigierst den Lead und schickst ihn noch einmal los.</p></div>
-      <div className="flex flex-wrap items-center gap-3"><Button variant="outline" onClick={() => setGuideOpen(true)}><BookOpen className="h-4 w-4" /> Welche Fehler gibt es?</Button></div></header>
+      <div className="flex flex-wrap items-center gap-3"><Button variant="outline" onClick={() => setRefusalsOpen(true)}><BarChart3 className="h-4 w-4" /> Absagen auswerten</Button><Button variant="outline" onClick={() => setGuideOpen(true)}><BookOpen className="h-4 w-4" /> Welche Fehler gibt es?</Button></div></header>
 
     {/* v396: Suche, Zeitraum und Lead-Kategorie wie auf der Leads-Seite – gelten für Kacheln, API-Gesundheit und Liste */}
     <section className="af-toolbar" aria-label="Probleme filtern">
@@ -110,6 +124,20 @@ export default function ApiErrorsWorkspace() {
       {tile("kein_abnehmer", data?.counts.keinAbnehmer, "Kein Abnehmer", "kein Käufer, keine Kette")}
     </section>
 
+    <section className="af-panel" aria-label="Leads, die nicht rausgegangen sind">
+      <header className="af-head"><div><h2>Leads, die nicht rausgegangen sind</h2><p>{!data ? "Wird geladen …" : !problems.length ? "Im Moment hakt nichts." : `${count(shown.length, "Lead", "Leads")}${shown.length !== problems.length ? ` von ${problems.length}` : ""} – der neueste Fehler steht oben.`}</p></div>
+</header>
+      {/* v476: Die Zahl am Menüpunkt zählt alle offenen Probleme der letzten 30 Tage. Ist hier ein Filter gesetzt, steht hier, wie viele es ohne Filter sind. */}
+      {filtered && typeof badge.data?.open === "number" && badge.data.open !== shown.length ? <div className="af-badge-note" role="status"><p>Am Menüpunkt „API-Fehler“ steht <b>{badge.data.open.toLocaleString("de-DE")}</b> – alle offenen Probleme der letzten 30 Tage. Hier {shown.length === 1 ? "steht" : "stehen"} <b>{shown.length.toLocaleString("de-DE")}</b>, weil ein Filter gesetzt ist.</p><Button size="sm" variant="outline" onClick={showAll}>Alle {badge.data.open.toLocaleString("de-DE")} anzeigen</Button></div> : null}
+      {results && <div className="af-results" role="status"><header><strong>Ergebnis des letzten Versuchs</strong><button type="button" aria-label="Ergebnis schließen" onClick={() => setResults(null)}><X /></button></header><ul>{results.map((row) => <li key={row.publicId} className={row.ok ? "is-ok" : "is-bad"}><b>{row.ok ? "Ausgeliefert" : "Nicht ausgeliefert"}</b><span>{row.name}</span><em>{row.message}</em></li>)}</ul></div>}
+      {shown.length > 0 && <div className="af-bulk"><label><input type="checkbox" checked={allSelected} onChange={() => setSelected(allSelected ? selected.filter((id) => !visible.some((problem) => problem.publicId === id)) : Array.from(new Set([...selected, ...visible.map((problem) => problem.publicId)])))} /> {selected.length ? `${selected.length} ausgewählt` : visible.length < shown.length ? `Alle ${visible.length} angezeigten auswählen` : "Alle auswählen"}</label>
+        {selected.length > 0 && <span><Button size="sm" className="flux-button" disabled={retry.isPending || selected.length > 50} onClick={() => retry.mutate({ publicIds: selected })}><Send className="h-4 w-4" /> {retry.isPending ? "Wird ausgeliefert …" : "Erneut ausliefern"}</Button><Button size="sm" variant="outline" disabled={dismiss.isPending} onClick={() => dismiss.mutate({ publicIds: selected })}><Check className="h-4 w-4" /> Als erledigt abhaken</Button>{selected.length > 50 && <small>Höchstens 50 auf einmal ausliefern.</small>}</span>}</div>}
+      {overview.error ? <p className="af-empty is-error">{overview.error.message}</p> : !data ? <p className="af-empty">Wird geladen …</p> : !shown.length ? <div className="af-clear"><Check aria-hidden="true" /><strong>{problems.length ? "Kein Problem passt zu dieser Auswahl." : "Keine offenen Probleme."}</strong><p>{problems.length ? "Filter oder Suche ändern, um die anderen zu sehen." : "Alles, was rausgehen sollte, ist rausgegangen. Leads mit fehlenden oder falschen Angaben stehen hier, sobald es welche gibt."}</p>{filtered && <Button variant="outline" size="sm" onClick={showAll}>Alle anzeigen</Button>}</div> :
+        <><ul className="af-list">{visible.map((problem) => <ProblemRow key={problem.publicId} problem={problem} selected={selected.includes(problem.publicId)} onToggle={() => toggle(problem.publicId)} expanded={Boolean(open[problem.publicId])} onExpand={() => setOpen({ ...open, [problem.publicId]: !open[problem.publicId] })} editing={editing === problem.publicId} onEdit={() => setEditing(editing === problem.publicId ? null : problem.publicId)}
+          busy={retry.isPending || dismiss.isPending} onRetry={() => retry.mutate({ publicIds: [problem.publicId] })} onDismiss={() => dismiss.mutate({ publicIds: [problem.publicId] })} onSaved={(result) => { refresh(); setEditing(null); if (result) setResults([result]); }} />)}</ul>
+          {visible.length < shown.length && <div className="af-more-rows"><Button variant="outline" onClick={() => setLimit(limit + PAGE)}>Weitere {Math.min(PAGE, shown.length - visible.length)} anzeigen</Button><small>{visible.length} von {shown.length} angezeigt</small></div>}</>}
+    </section>
+
     <section className="af-panel" aria-label="API-Gesundheit">
       <header className="af-head"><div><h2>API-Gesundheit</h2><p>{!health.length ? "Zustand jeder Schnittstelle, über die Leads rausgehen." : broken ? `${count(broken, "Schnittstelle ist", "Schnittstellen sind")} gestört.` : shaky ? `${count(shaky, "Schnittstelle wackelt", "Schnittstellen wackeln")} – der Rest läuft.` : "Alle Schnittstellen laufen."} Gezählt werden die Übergaben {periodText}{categoryIds.length ? ` in „${categorySummary(categories.data ?? [], categoryIds)}“` : ""}.</p></div>
         <Button variant="outline" disabled={check.isPending} onClick={() => check.mutate()} title="Prüft, ob jeder Empfänger erreichbar ist – es werden keine Leads verschickt"><RefreshCw className={`h-4 w-4 ${check.isPending ? "animate-spin" : ""}`} /> {check.isPending ? "Wird geprüft …" : "Jetzt prüfen"}</Button></header>
@@ -126,23 +154,11 @@ export default function ApiErrorsWorkspace() {
         </li>)}</ul>}
     </section>
 
-    {/* v472: Push-Versuche (bis v471 im Dashboard) und die Auswertung der Absagen – beide im gewählten Zeitraum und mit den gewählten Lead-Kategorien */}
-    <PushAttemptsPanel from={range.from} until={range.until} categoryIds={categoryIds.length ? categoryIds : undefined} periodLabel={range.label} periodText={periodText} enabled={range.valid} />
-    <RefusalPanel analysis={data?.refusals} loading={overview.isLoading} periodText={periodText} />
-
-    <section className="af-panel" aria-label="Leads, die nicht rausgegangen sind">
-      <header className="af-head"><div><h2>Leads, die nicht rausgegangen sind</h2><p>{!data ? "Wird geladen …" : !problems.length ? "Im Moment hakt nichts." : `${count(shown.length, "Lead", "Leads")}${shown.length !== problems.length ? ` von ${problems.length}` : ""} – der neueste Fehler steht oben.`}</p></div>
-</header>
-      {results && <div className="af-results" role="status"><header><strong>Ergebnis des letzten Versuchs</strong><button type="button" aria-label="Ergebnis schließen" onClick={() => setResults(null)}><X /></button></header><ul>{results.map((row) => <li key={row.publicId} className={row.ok ? "is-ok" : "is-bad"}><b>{row.ok ? "Ausgeliefert" : "Nicht ausgeliefert"}</b><span>{row.name}</span><em>{row.message}</em></li>)}</ul></div>}
-      {shown.length > 0 && <div className="af-bulk"><label><input type="checkbox" checked={allSelected} onChange={() => setSelected(allSelected ? selected.filter((id) => !visible.some((problem) => problem.publicId === id)) : Array.from(new Set([...selected, ...visible.map((problem) => problem.publicId)])))} /> {selected.length ? `${selected.length} ausgewählt` : visible.length < shown.length ? `Alle ${visible.length} angezeigten auswählen` : "Alle auswählen"}</label>
-        {selected.length > 0 && <span><Button size="sm" className="flux-button" disabled={retry.isPending || selected.length > 50} onClick={() => retry.mutate({ publicIds: selected })}><Send className="h-4 w-4" /> {retry.isPending ? "Wird ausgeliefert …" : "Erneut ausliefern"}</Button><Button size="sm" variant="outline" disabled={dismiss.isPending} onClick={() => dismiss.mutate({ publicIds: selected })}><Check className="h-4 w-4" /> Als erledigt abhaken</Button>{selected.length > 50 && <small>Höchstens 50 auf einmal ausliefern.</small>}</span>}</div>}
-      {overview.error ? <p className="af-empty is-error">{overview.error.message}</p> : !data ? <p className="af-empty">Wird geladen …</p> : !shown.length ? <div className="af-clear"><Check aria-hidden="true" /><strong>{problems.length ? "Kein Problem passt zu dieser Auswahl." : "Keine offenen Probleme."}</strong><p>{problems.length ? "Filter oder Suche ändern, um die anderen zu sehen." : "Alles, was rausgehen sollte, ist rausgegangen. Leads mit fehlenden oder falschen Angaben stehen hier, sobald es welche gibt."}</p>{(filter !== "alle" || search || period || categoryIds.length > 0) && <Button variant="outline" size="sm" onClick={() => { setFilter("alle"); setSearch(""); choosePeriod(""); setCategoryIds([]); }}>Alle anzeigen</Button>}</div> :
-        <><ul className="af-list">{visible.map((problem) => <ProblemRow key={problem.publicId} problem={problem} selected={selected.includes(problem.publicId)} onToggle={() => toggle(problem.publicId)} expanded={Boolean(open[problem.publicId])} onExpand={() => setOpen({ ...open, [problem.publicId]: !open[problem.publicId] })} editing={editing === problem.publicId} onEdit={() => setEditing(editing === problem.publicId ? null : problem.publicId)}
-          busy={retry.isPending || dismiss.isPending} onRetry={() => retry.mutate({ publicIds: [problem.publicId] })} onDismiss={() => dismiss.mutate({ publicIds: [problem.publicId] })} onSaved={(result) => { refresh(); setEditing(null); if (result) setResults([result]); }} />)}</ul>
-          {visible.length < shown.length && <div className="af-more-rows"><Button variant="outline" onClick={() => setLimit(limit + PAGE)}>Weitere {Math.min(PAGE, shown.length - visible.length)} anzeigen</Button><small>{visible.length} von {shown.length} angezeigt</small></div>}</>}
-    </section>
-
     {(data?.resolved.length ?? 0) > 0 && <details className="af-panel af-resolved"><summary><ChevronDown aria-hidden="true" /> Zuletzt gelöst <span>{data!.resolved.length}</span></summary><ul>{data!.resolved.map((row) => <li key={`${row.publicId}-${row.solvedAt}`}><Check aria-hidden="true" /><a href={`/?page=Leads&lead=${encodeURIComponent(row.publicId)}`}>{row.name}</a><span>{row.categoryName}</span><em>{row.title}</em><small title={stamp(row.solvedAt)}>{row.buyerName ? `angekommen bei ${row.buyerName}` : "angekommen"} · {ago(row.solvedAt)}</small></li>)}</ul></details>}
+
+    {refusalsOpen && <div className="af-overlay" role="presentation" onClick={closeRefusals}><div className="af-window" role="dialog" aria-modal="true" aria-label="Absagen auswerten" onClick={(event) => event.stopPropagation()}>
+      <RefusalPanel analysis={data?.refusals} loading={overview.isLoading} periodText={periodText} onClose={closeRefusals} />
+    </div></div>}
 
     {guideOpen && <div className="af-overlay" role="presentation" onClick={() => setGuideOpen(false)}><section className="af-guide" role="dialog" aria-modal="true" aria-label="Welche Fehler gibt es?" onClick={(event) => event.stopPropagation()}>
       <header><div><h2>Welche Fehler gibt es?</h2><p>Jede Art von Problem beim Ausliefern – was sie bedeutet und was zu tun ist. Die Zahl ist der Code, mit dem der Empfänger antwortet.</p></div><button type="button" aria-label="Schließen" onClick={() => setGuideOpen(false)}><X /></button></header>

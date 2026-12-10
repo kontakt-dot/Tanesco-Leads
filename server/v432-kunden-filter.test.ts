@@ -128,7 +128,7 @@ describe("v432 – jede Zahl des Dashboards folgt dem Kunden-Filter", () => {
     for (const question of ["wieso bleiben die auf freigegeben liegt es daran dass ich kein startdatum bei der ausleiferungg habe?", "Warum liegen die Leads auf Freigegeben?"]) { const answer = helpAnswer(question); expect(answer, question).toContain("„Sofort ausliefern“"); expect(answer, question).toContain("Ein fehlendes Startdatum der Auslieferung ist kein Grund"); }
     for (const question of ["Wie filtere ich im Dashboard nur Firmenkunden?", "ich will einen Filter haben, sodass man Firmenkunden und Plattformen auswählen kann", "Ich will nur Aroundhome sehen – wie filtern?"]) expect(helpAnswer(question), question).toContain("Kunden-Filter im Dashboard (seit Version 432)");
     expect(routers).toContain("if (!db || partnerScopeOf(tenant)) return { customers: [] as Array<{ key: string; kind: CustomerKind; name: string }> };"); // Partner sehen keine anderen Kunden
-    expect(routers.match(/byCustomers\(fromSupplier \? deliveryRows\.filter\(fromSupplier\) : deliveryRows, customers\.match, \{ orderRows: true \}\)/g)).toHaveLength(2); // Auslieferungsverteilung: Käufer der Zeile (v445: vorher die Lieferanten)
+    expect(routers.match(/byCustomers\(fromSupplier \? deliveryRows\.filter\(fromSupplier\) : deliveryRows, customers\.match, \{ orderRows: true \}\)/g)).toHaveLength(3); // Auslieferungsverteilung: Käufer der Zeile (v445: vorher die Lieferanten); v476: der Stundenverlauf zählt genauso
   });
   it("das Dashboard reicht die Wahl an jede Kachel, Tabelle, Karte und die Reiter weiter", () => {
     // v445: dahinter kommen jeweils noch die Lieferanten („suppliers“) – siehe v445-lieferanten-filter.test.ts

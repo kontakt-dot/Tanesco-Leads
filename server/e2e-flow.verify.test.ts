@@ -11045,4 +11045,28 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect(ground).toMatchObject({ wp_artderpumpe: "Sole-/Erd-Wärmepumpe", wp_nutzung: ["zum Heizen", "zur Brauchwassererwärmung"] }); expect(ground.notes).toBe("Eigentümer: Ja");
     for (const body of [pv, wp, ground]) for (const label of ["Stromkosten", "Dachart", "Wallbox", "Hauptmotivation", "Termin", "Kundenalter", "Gebäude", "laut Kunde", "Geplantes Heizsystem", "Warmwasser", "Gasanschluss", "Personen"]) expect(String(body.notes ?? ""), label).not.toContain(label);
   }, 120000);
+  it("v476. Stundenverlauf (Wunsch vom 10.12.: „nicht akkurat mit dem, was wir tatsächlich ausliefern“): deutsche Zeit, gezählt wie die Auslieferungsverteilung – auch später reklamierte Lieferungen, Dubletten getrennt (Namen erfunden)", async () => {
+    const stamp = Date.now().toString(36).slice(-6).toUpperCase();
+    const cat = (await owner.leadops.createCategory({ shortcode: `S${stamp}`.slice(0, 12), name: `V476 Stunden ${stamp}`, defaultLeadPrice: "0.00" })).id!;
+    const lead = async (index: number) => { const result = await db.insert(leads).values({ tenantId: S.tenantId, publicId: `ST${stamp}${index}`.slice(0, 16), categoryId: cat, kind: "verkauf", firstName: "Stina", lastName: `Stunde${index}`, email: `stina${index}.${stamp.toLowerCase()}@st-e2e.example`, phone: `+49 40 4760${index}0`, postcode: "20095", city: "Hamburg", country: "DE", status: "zugewiesen", cost: "0.00" } as never); return Number((result as unknown as [{ insertId: number }])[0].insertId); };
+    const ids = [await lead(1), await lead(2), await lead(3), await lead(4), await lead(5)]; const buyer = `V476 Käufer ${stamp}`;
+    await db.insert(leadDeliveries).values([
+      { tenantId: S.tenantId, leadId: ids[0], buyerName: buyer, unitPrice: "30.00", result: "angenommen", occurredAt: new Date("2026-12-03T08:20:00Z") }, // 9:20 Uhr deutscher Zeit
+      { tenantId: S.tenantId, leadId: ids[1], buyerName: buyer, unitPrice: "30.00", result: "reklamiert", occurredAt: new Date("2026-12-03T08:40:00Z") }, // 9:40 Uhr – später reklamiert
+      { tenantId: S.tenantId, leadId: ids[2], buyerName: buyer, unitPrice: "30.00", result: "abgelehnt", skipReason: `Dublette bei ${buyer}`, occurredAt: new Date("2026-12-03T10:05:00Z") }, // 11:05 Uhr
+      { tenantId: S.tenantId, leadId: ids[3], buyerName: buyer, unitPrice: "30.00", result: "abgelehnt", skipReason: "Gebiet passt nicht", occurredAt: new Date("2026-12-03T10:10:00Z") },
+      { tenantId: S.tenantId, leadId: ids[4], buyerName: buyer, unitPrice: "30.00", result: "übersprungen", occurredAt: new Date("2026-12-03T08:50:00Z") },
+    ]);
+    const scope = { from: new Date("2026-12-02T23:00:00Z"), until: new Date("2026-12-03T22:59:59.999Z"), categoryIds: [cat] }; // der 03.12. in deutscher Zeit
+    const hourly = await owner.leadops.hourlyDeliverySeries(scope);
+    expect(hourly[9]).toMatchObject({ hour: 9, delivered: 2, accepted: 1, claimed: 1, rejected: 0 }); expect(hourly[8]).toMatchObject({ delivered: 0, rejected: 0 }); // bis v475: 8 Uhr (Zeit des Servers) und ohne die Reklamierte
+    expect(hourly[11]).toMatchObject({ delivered: 0, rejected: 2, duplicates: 1 }); expect(hourly[11].breakdown.map((item) => item.result)).toEqual(["dublette", "abgelehnt"]);
+    const { totals } = await owner.leadops.orderDeliveryStatistics(scope);
+    const sum = (key: "delivered" | "rejected" | "duplicates") => hourly.reduce((total, bucket) => total + bucket[key], 0);
+    expect(totals).toMatchObject({ accepted: 2, rejected: 2, duplicates: 1 }); expect(sum("delivered")).toBe(totals.accepted); expect(sum("rejected")).toBe(totals.rejected); expect(sum("duplicates")).toBe(totals.duplicates);
+    // die Zahl am Menüpunkt „API-Fehler“ ist die Seite ohne Von/Bis (letzte 30 Tage, alle Kategorien)
+    const { forgetApiErrorCount } = await import("./api-errors"); forgetApiErrorCount(); // frisch gerechnet, nicht aus dem Zwischenspeicher
+    const count = await owner.leadops.apiErrorCount(); const page = await owner.leadops.apiErrorOverview({ days: 30 });
+    expect(count.open).toBe(page.counts.open);
+  }, 60000);
 });

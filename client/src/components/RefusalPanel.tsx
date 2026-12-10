@@ -1,4 +1,4 @@
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, X } from "lucide-react";
 import type { BuyerRefusals, RefusalAnalysis, RefusalSplit } from "../../../shared/refusal-analysis";
 
 /**
@@ -7,6 +7,7 @@ import type { BuyerRefusals, RefusalAnalysis, RefusalSplit } from "../../../shar
  * was auffällig oft abgelehnt wird, und aufklappbar der Anteil der Absagen nach Bundesland, Uhrzeit, Lead-Kategorie und (bei Aroundhome)
  * nach den Antworten des Kunden im Fragebogen. Gerechnet aus den gespeicherten Antworten der Käufer – auch für frühere Übergaben.
  * v473: Jeder Lead zählt einmal (letzte Antwort) – die Zahl aller Versuche steht dabei, wenn Leads mehrmals rausgingen.
+ * v476 (Wunsch vom 10.12.: „das als extra Fenster bei API-Fehler“): ein eigenes Fenster – oben auf „API-Fehler“ der Knopf „Absagen auswerten“ (`onClose` schließt es).
  */
 const count = (value: number) => value.toLocaleString("de-DE");
 const words = (value: number, one: string, many: string) => `${count(value)} ${value === 1 ? one : many}`;
@@ -48,10 +49,10 @@ function BuyerCard({ buyer }: { buyer: BuyerRefusals }) {
   </li>;
 }
 
-export default function RefusalPanel({ analysis, loading, periodText }: { analysis: RefusalAnalysis | undefined; loading: boolean; periodText: string }) {
+export default function RefusalPanel({ analysis, loading, periodText, onClose }: { analysis: RefusalAnalysis | undefined; loading: boolean; periodText: string; onClose?: () => void }) {
   const buyers = (analysis?.buyers ?? []).filter((buyer) => buyer.refused + buyer.duplicates > 0);
   return <section className="af-panel af-rf" aria-label="Absagen auswerten">
-    <header className="af-head"><div><h2>Absagen auswerten</h2><p>Warum ein Käufer Leads nicht genommen hat – {periodText}. Gerechnet aus den Antworten der Käufer. Jeder Lead zählt einmal, auch wenn er mehrmals gesendet wurde.</p></div></header>
+    <header className="af-head"><div><h2>Absagen auswerten</h2><p>Warum ein Käufer Leads nicht genommen hat – {periodText}. Gerechnet aus den Antworten der Käufer. Jeder Lead zählt einmal, auch wenn er mehrmals gesendet wurde. Zeitraum und Lead-Kategorien kommen aus der Leiste der Seite „API-Fehler“.</p></div>{onClose && <button type="button" className="af-window-close" aria-label="Schließen" onClick={onClose}><X /></button>}</header>
     {loading ? <p className="af-empty">Wird geladen …</p> : !buyers.length ? <p className="af-empty">{analysis?.sent ? "Kein Käufer hat in diesem Zeitraum einen Lead abgelehnt." : "In diesem Zeitraum ging kein Lead über eine Schnittstelle an einen Käufer."}</p>
       : <ul className="af-rf-list">{buyers.map((buyer) => <BuyerCard key={buyer.key} buyer={buyer} />)}</ul>}
   </section>;

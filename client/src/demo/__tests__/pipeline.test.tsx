@@ -423,7 +423,7 @@ describe("Kategorie Hörgeräte und eigener Zeitraum im Chat-Build", () => {
 
   it("beachtet im Stundenverlauf das Enddatum des eigenen Zeitraums", async () => {
     const all = await call("leadops.hourlyDeliverySeries", { from: new Date(0) });
-    const total = (series: any[]) => series.reduce((sum, bucket) => sum + bucket.offered + bucket.accepted + bucket.rejected, 0);
+    const total = (series: any[]) => series.reduce((sum, bucket) => sum + bucket.delivered + bucket.rejected, 0); // v476: geliefert (wie „Ausgeliefert“) + vorab abgelehnt
     expect(total(all)).toBeGreaterThan(0);
     const cutoff = new Date(Date.now() - 5 * 86_400_000);
     const older = await call("leadops.hourlyDeliverySeries", { from: new Date(0), until: cutoff });

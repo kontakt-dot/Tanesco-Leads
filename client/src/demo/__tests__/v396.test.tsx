@@ -134,9 +134,9 @@ describe("Version 396 – Produkte, Lead-Shop und Filter", () => {
     expect(Array.from(bar.querySelector<HTMLSelectElement>('select[aria-label="Dashboard-Zeitraum"]')!.options).map((option) => option.textContent)).toEqual(["Heute", "Gestern", "Letzte 7 Tage", "Letzte 30 Tage", "Diese Woche", "Letzte Woche", "Letzte 2 Wochen", "Dieser Monat", "Letzter Monat", "Gesamt", "Erstellt ab …", "Erstellt vor …", "Eigener Zeitraum …"] /* seit v400 dieselbe Auswahl wie bei den Plattformen, in Gruppen */);
     expect(texts(root, ".db-rail .db-stat-label")).toEqual(["Ausgelieferte Leads", "Umsatz aus Firmenkunden", "Umsatz aus Plattformen", "Gesamtumsatz"]); // seit v400 Umsatz in zwei Kacheln, „Vorab abgelehnt“ nur noch in der Bestellverteilung; seit v408 dazu „Gesamtumsatz“
     await type(bar.querySelector('select[aria-label="Dashboard-Zeitraum"]'), "all", 1200); await until(() => root.querySelectorAll("#dashboard-bestellverteilung thead th").length > 0);
-    const rejectedHead = Array.from(root.querySelectorAll<HTMLElement>("#dashboard-bestellverteilung thead th")).find((th) => clean(th.textContent) === "Ausgeliefert")!; // v472: „Abgelehnt“ steht unter „API-Fehler“ → „Push-Versuche“ – hier erklärt sich die Spalte „Ausgeliefert“
+    const rejectedHead = Array.from(root.querySelectorAll<HTMLElement>("#dashboard-bestellverteilung thead th")).find((th) => clean(th.textContent) === "Ausgeliefert")!; // v472: hier erklärt sich die Spalte „Ausgeliefert“ (seit v476 stehen „Dublette“ und „Abgelehnt“ wieder daneben)
     await click(rejectedHead.querySelector(".info-tip-trigger"), 400); // seit v400 erklärt sich die Spalte per Klick auf ⓘ
-    expect(clean(document.querySelector('[data-slot="popover-content"].info-tip')?.textContent)).toMatch(/^Ausgeliefert\s*Beim Käufer angekommen – auch wenn der Lead später reklamiert wurde\. Push-Versuche, Dubletten und Absagen stehen unter „API-Fehler“/); // v422: Dubletten stehen in der eigenen Spalte daneben
+    expect(clean(document.querySelector('[data-slot="popover-content"].info-tip')?.textContent)).toMatch(/^Ausgeliefert\s*Beim Käufer angekommen – auch wenn der Lead später reklamiert wurde\. Dubletten und Absagen stehen daneben; warum Käufer ablehnen, zeigt „API-Fehler“ → „Absagen auswerten“\./); // v422: Dubletten stehen in der eigenen Spalte daneben (v476: wieder)
     await click(rejectedHead.querySelector(".info-tip-trigger"), 300);
     expect(clean(root.querySelector(".db-rail")?.textContent)).not.toContain("PrePing");
     // Gesamt, dann zwei Sparten – es lädt sofort, ohne „Anwenden“
@@ -190,7 +190,7 @@ describe("Version 396 – Produkte, Lead-Shop und Filter", () => {
     expect(all.problems.length).toBeGreaterThan(0);
     const root = await open("page=API-Fehler", 2200); await until(() => Boolean(root.querySelector(".af-toolbar")));
     const bar = root.querySelector<HTMLElement>('.af-toolbar[aria-label="Probleme filtern"]')!;
-    expect(Array.from(bar.querySelector<HTMLSelectElement>('select[aria-label="Zeitraum auswählen"]')!.options).map((option) => option.textContent)).toEqual(["Gesamter Zeitraum", "Heute", "Gestern", "Diese Woche", "Letzte Woche", "Letzte 2 Wochen", "Dieser Monat", "Letzter Monat", "Zwischen …", "Ab …", "Vor …"]);
+    expect(Array.from(bar.querySelector<HTMLSelectElement>('select[aria-label="Zeitraum auswählen"]')!.options).map((option) => option.textContent)).toEqual(["Letzte 30 Tage", "Heute", "Gestern", "Diese Woche", "Letzte Woche", "Letzte 2 Wochen", "Dieser Monat", "Letzter Monat", "Gesamter Zeitraum", "Zwischen …", "Ab …", "Vor …"]); // v476: vorgewählt sind die letzten 30 Tage – wie die Zahl am Menüpunkt
     expect(bar.querySelector(".cms-trigger")!.getAttribute("aria-label")).toBe("Lead-Kategorien wählen: Alle Lead-Kategorien");
     const target = all.problems[0].categoryName; const count = all.problems.filter((problem) => problem.categoryName === target).length;
     await click(bar.querySelector(".cms-trigger"), 300);
