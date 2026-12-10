@@ -98,10 +98,10 @@ describe("Version 422 – Bestellverteilung: Dublette und Abgelehnt getrennt", (
     expect(read("../client/src/demo/" + "back" + "end.ts")).toContain("duplicateBuyer: partnerDuplicateOf(lead?.metadata)?.buyerName ?? null");
     const board = read("../client/src/components/LiveDashboard.tsx");
     // v472: Die beiden Spalten standen von v472 bis v475 unter „API-Fehler“ → „Push-Versuche“ – seit v476 wieder im Dashboard (Wunsch vom 10.12.), gezählt wie bisher
-    expect(board).toContain('{ key: "duplicates", label: "Dublette"'); expect(board).toContain('{ key: "refused", label: "Abgelehnt"');
+    expect(board).toContain('{ key: "duplicates", group: "nicht", label: "Dublette"'); expect(board).toContain('{ key: "refused", group: "nicht", label: "Abgelehnt"'); // v480: Block „Nicht genommen"
     expect(board).toContain('{ label: "Lieferant & Sparte"'); expect(board).not.toContain('{ label: "Kategorie" }');
     expect(board).toContain('<tfoot><tr><th scope="row" colSpan={2}>Gesamt');
-    expect(board).toContain('["Dublette", count(duplicatesOf(row)), "duplicates", duplicatesOf(row)]'); expect(board).toContain('<Pick value={duplicatesOf(row)} figure="duplicates" onPick={onPick}>'); expect(board).toContain('<Pick value={refusedOf(row)} figure="refused" onPick={onPick}>'); // seit v430 mit der Zahl dahinter (anklickbar), seit v476 wieder im Dashboard
+    expect(board).toContain('["Nicht genommen: Dublette", count(duplicatesOf(row)), "duplicates", duplicatesOf(row)]'); /* v480: am Handy mit dem Block davor */ expect(board).toContain('<Pick value={duplicatesOf(row)} figure="duplicates" onPick={onPick}>'); expect(board).toContain('<Pick value={refusedOf(row)} figure="refused" onPick={onPick}>'); // seit v430 mit der Zahl dahinter (anklickbar), seit v476 wieder im Dashboard
     const help = read("../shared/help-knowledge.ts");
     expect(help).toContain("Seit Version 476 stehen daneben wieder „Dublette“ (der Käufer kannte den Kontakt schon) und „Abgelehnt“ (alle anderen Gründe"); // v476: die Spalten stehen wieder im Dashboard
     expect(help).toContain("seit Version 422 bei unbegrenzter Menge der Verlauf der Lieferungen der letzten 14 Tage als Linie"); expect(help).not.toContain("unbegrenzt gestreift");

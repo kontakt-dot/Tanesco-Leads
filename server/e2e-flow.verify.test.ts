@@ -11156,4 +11156,13 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await db.update(configsTable).set({ trainingMode: before?.trainingMode ?? false, trainingSince: before?.trainingSince ?? null, trainingCampaigns: before?.trainingCampaigns ?? null }).where(eq(configsTable.tenantId, tenantId));
     }
   }, 60000);
+
+  it("v480. Auslieferungsverteilung in drei Blöcken (Frage vom 10.12.: „Ist Ausgeliefert gleich Übrig?“): „Reklamiert“ = Ausgeliefert − Übrig – je Zeile und in „Gesamt“; die Leads dahinter über die Schnittstelle", async () => {
+    const stats = await owner.leadops.orderDeliveryStatistics({});
+    const picked = await owner.leadops.orderDistributionLeads({ rowKey: null, figure: "claimed" });
+    expect(picked.total).toBe(stats.totals.accepted - stats.totals.remaining);
+    for (const row of stats.rows.slice(0, 6)) { const one = await owner.leadops.orderDistributionLeads({ rowKey: row.key, figure: "claimed" }); expect(one.total, row.key).toBe(row.accepted - row.remaining); expect(one.items.every((item) => /^Reklamation /.test(item.note)), row.key).toBe(true); }
+    const remaining = await owner.leadops.orderDistributionLeads({ rowKey: null, figure: "remaining" });
+    expect(picked.total + remaining.total).toBe(stats.totals.accepted); // Reklamiert + Übrig = Ausgeliefert
+  }, 60000);
 });

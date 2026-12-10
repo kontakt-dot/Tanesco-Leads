@@ -63,13 +63,13 @@ describe("Version 472 – Dashboard „Ausgeliefert“ (seit v476 mit Dublette u
   it("Dashboard: „Ausgeliefert“ ist die Zahl der Kachel-Logik – seit v476 mit Dublette und Abgelehnt daneben; der Link öffnet „Absagen auswerten“ als Fenster", async () => {
     const root = await open("page=Dashboard&period=all"); await until(() => root.querySelectorAll("#dashboard-bestellverteilung tbody.db-group").length > 0);
     const section = root.querySelector("#dashboard-bestellverteilung")!;
-    expect(Array.from(section.querySelectorAll("thead th")).map((node) => clean(node.textContent))).toEqual(["Kunde", "Lieferant & Sparte", "Ausgeliefert", "Dublette", "Abgelehnt", "Reklamiert", "Übrig", "Storno", "Umsatz"]);
+    expect(Array.from(section.querySelectorAll("thead th")).map((node) => clean(node.textContent))).toEqual(["Kunde", "Lieferant & Sparte", "Beim Käufer angekommen", "Nicht genommen", "Rückmeldung und Geld", "Ausgeliefert", "− Reklamiert", "= Übrig", "Dublette", "Abgelehnt", "Storno", "Umsatz"]); // v480: drei Blöcke
     expect(clean(section.querySelector("thead")?.textContent)).not.toMatch(/Gepusht|Annahme/);
     const data = await call("leadops.orderDeliveryStatistics", { from: new Date(0), until: new Date() }) as { rows: OrderGroupRow[]; totals: Record<string, number> };
     const groups = groupOrderRows(data.rows).slice(0, 10);
     // je Kunde die ersten drei Zahlen = Ausgeliefert, Dublette, Abgelehnt; die Kunden stehen nach „Ausgeliefert“ sortiert
     const dash = (value: number) => (value > 0 ? count(value) : "–");
-    const heads = Array.from(section.querySelectorAll("tbody.db-group > tr:first-child")).map((tr) => Array.from(tr.querySelectorAll("td.num")).slice(0, 3).map((td) => clean(td.textContent)));
+    const heads = Array.from(section.querySelectorAll("tbody.db-group > tr:first-child")).map((tr) => { const nums = Array.from(tr.querySelectorAll("td.num")).map((td) => clean(td.textContent)); return [nums[0], nums[3], nums[4]]; }); // v480: Dublette und Abgelehnt stehen im zweiten Block
     expect(heads).toEqual(groups.map((group) => { const duplicates = Math.min(group.totals.rejected, group.totals.duplicates ?? 0); return [count(group.totals.accepted), dash(duplicates), dash(Math.max(0, group.totals.rejected - duplicates))]; }));
     expect(groups.map((group) => group.totals.accepted)).toEqual([...groups.map((group) => group.totals.accepted)].sort((a, b) => b - a));
     expect(clean(section.querySelector("tfoot td.num")?.textContent)).toBe(count(data.totals.accepted));

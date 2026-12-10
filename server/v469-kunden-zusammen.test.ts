@@ -73,7 +73,7 @@ describe("Version 469 – Auslieferungsverteilung: je Kunde zusammen", () => {
     expect(byBuyer.map((group) => [group.buyerName, group.rows.length])).toEqual([["Sonnenfeld GmbH", 3], ["Windkraft Nord AG", 1]]);
     const picked = (buyer: string | null, figure: (typeof ORDER_PICK_FIGURES)[number], key: string | null = null) => computeOrderDistribution(events, { pick: { key, figure, buyer } }).picked;
     for (const group of byBuyer) {
-      const shown = { pushed: group.totals.pushed, duplicates: group.totals.duplicates, refused: group.totals.rejected - group.totals.duplicates, accepted: group.totals.accepted, claims: group.totals.claims, remaining: group.totals.remaining, cancelled: group.totals.cancelled };
+      const shown = { pushed: group.totals.pushed, duplicates: group.totals.duplicates, refused: group.totals.rejected - group.totals.duplicates, accepted: group.totals.accepted, claims: group.totals.claims, /* v480 */ claimed: group.totals.accepted - group.totals.remaining, remaining: group.totals.remaining, cancelled: group.totals.cancelled };
       for (const figure of ORDER_PICK_FIGURES) expect(picked(group.buyerName, figure).length, `${group.buyerName} ${figure}`).toBe(shown[figure]);
       expect(picked(group.buyerName, "pushed").every((item) => item.buyerName === group.buyerName)).toBe(true);
     }
@@ -96,7 +96,7 @@ describe("Version 469 – Auslieferungsverteilung: je Kunde zusammen", () => {
     expect(dashboard).toContain("rowKey: pick.rowKey, buyer: pick.buyer, figure: pick.figure");
     expect(dashboard).toContain("{ label: \"Kunde\", hint: \"Jeder Kunde steht einmal da, darunter seine Auslieferungen mit Nummer.");
     expect(dashboard).toContain("if (single) return <tr key={row.key} className=\"db-group-head db-group-only\"><td colSpan={2}><span className=\"db-order db-customer\"><em aria-hidden=\"true\">{index + 1}</em><span><strong title={group.buyerName}>{group.buyerName}</strong><span className=\"db-only-line\"");
-    expect(dashboard).toContain("<p>Je Kunde seine Auslieferungen, Lieferanten und Sparten – bei mehreren Zeilen mit Summe. „Ausgeliefert“ zählt, was beim Kunden angekommen ist, daneben stehen Dubletten und Absagen; der Kunde mit den meisten ausgelieferten Leads steht oben. "); // v472: „Ausgeliefert“; v476: Dublette und Abgelehnt wieder daneben
+    expect(dashboard).toContain("<p>Je Kunde seine Auslieferungen, Lieferanten und Sparten – bei mehreren Zeilen mit Summe. Links, was beim Kunden angekommen ist: Ausgeliefert − Reklamiert = Übrig. Daneben, was er nicht genommen hat (Dublette, Abgelehnt) – das steckt nicht in „Ausgeliefert“. Der Kunde mit den meisten ausgelieferten Leads steht oben. "); // v472: „Ausgeliefert“; v476: Dublette und Abgelehnt wieder daneben; v480: drei Blöcke
     // Die Zeilen der Tabelle bekommen keine Kategorie-Farbe mehr – farbig ist nur das Schild der Sparte
     const section = dashboard.slice(dashboard.indexOf("<section id=\"dashboard-bestellverteilung\""), dashboard.indexOf("<section id=\"dashboard-stundenverlauf\""));
     expect(section).not.toContain("\"--cat\""); expect(section).toContain("style={catPill(color)}>{row.categoryName}</span>");

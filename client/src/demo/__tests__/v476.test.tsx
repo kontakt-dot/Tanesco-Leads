@@ -32,8 +32,8 @@ describe("Version 476 – Stundenverlauf und API-Fehler", () => {
   it("Stundenverlauf: die Summe unter dem Graphen ist „Ausgeliefert“ bzw. „Dublette“ + „Abgelehnt“ aus „Gesamt“ der Auslieferungsverteilung", async () => {
     const root = await open("page=Dashboard&period=all", 3500); await until(() => Boolean(root.querySelector("#dashboard-stundenverlauf .hourly-sum")) && Boolean(root.querySelector(".db-orders tfoot")));
     const sum = Array.from(root.querySelectorAll("#dashboard-stundenverlauf .hourly-sum b")).map((node) => number(node.textContent));
-    const total = Array.from(root.querySelectorAll(".db-orders tfoot td")).map((node) => number(node.textContent)); // Ausgeliefert, Dublette, Abgelehnt …
-    expect(sum[0]).toBeGreaterThan(0); expect(sum[0]).toBe(total[0]); expect(sum[1] ?? 0).toBe(total[1] + total[2]);
+    const total = Array.from(root.querySelectorAll(".db-orders tfoot td")).map((node) => number(node.textContent)); // seit v480: Ausgeliefert, Reklamiert, Übrig, Dublette, Abgelehnt …
+    expect(sum[0]).toBeGreaterThan(0); expect(sum[0]).toBe(total[0]); expect(sum[1] ?? 0).toBe(total[3] + total[4]);
     expect(clean(root.querySelector("#dashboard-stundenverlauf .panel-title p")?.textContent)).toContain("in deutscher Zeit und gezählt wie „Ausgeliefert“, „Dublette“ und „Abgelehnt“ in der Auslieferungsverteilung oben.");
     const detail = clean(root.querySelector("#dashboard-stundenverlauf .hourly-detail strong")?.textContent); expect(detail).toMatch(/^\d{2}:00–\d{2}:00 Uhr · \d+ geliefert/); expect(detail).not.toMatch(/ Leads?\b/); // nicht mehr „12 Leads“ samt Absagen
     expect(root.querySelector("#dashboard-stundenverlauf .lg-future")).toBeNull(); // über mehrere Tage kommt keine Stunde „noch“

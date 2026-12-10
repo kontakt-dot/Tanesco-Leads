@@ -135,12 +135,12 @@ describe("Version 400 – Dashboard: eine Leiste für beide Reiter, Umsatz in zw
   it("Bestellverteilung: kurze Überschriften; Klick auf ⓘ zeigt den vollen Namen und die Erklärung, ein zweiter Klick schließt sie", async () => {
     const root = await open("page=Dashboard&period=all", 2500); await until(() => root.querySelectorAll("#dashboard-bestellverteilung thead th").length > 0);
     const heads = Array.from(root.querySelectorAll<HTMLElement>("#dashboard-bestellverteilung thead th"));
-    const left = heads.find((th) => clean(th.textContent) === "Übrig")!; expect(left).toBeTruthy();
+    const left = heads.find((th) => clean(th.textContent) === "= Übrig")!; expect(left).toBeTruthy(); // v480: Ausgeliefert − Reklamiert = Übrig
     await click(left.querySelector(".info-tip-trigger"), 400);
-    expect(clean(popover()?.querySelector("strong")?.textContent)).toBe("Übrig nach Reklamationen"); expect(clean(popover()?.querySelector("span")?.textContent)).toMatch(/^Angenommene Leads aus dem Zeitraum, die nicht reklamiert wurden/);
+    expect(clean(popover()?.querySelector("strong")?.textContent)).toBe("Übrig nach Reklamationen"); expect(clean(popover()?.querySelector("span")?.textContent)).toMatch(/^Ausgeliefert minus Reklamiert – die Leads, die beim Käufer bleiben\./); // v480
     await click(left.querySelector(".info-tip-trigger"), 400); expect(popover()).toBeNull();
     const revenue = heads.find((th) => clean(th.textContent) === "Umsatz")!; await click(revenue.querySelector(".info-tip-trigger"), 400);
-    expect(clean(popover()?.querySelector("span")?.textContent)).toBe("Preise der angenommenen Leads laut Auslieferung, ohne reklamierte. Was Plattformen wirklich zahlen, steht oben in der Kachel „Umsatz aus Plattformen“.");
+    expect(clean(popover()?.querySelector("span")?.textContent)).toBe("Preise der ausgelieferten Leads laut Auslieferung, ohne reklamierte. Was Plattformen wirklich zahlen, steht oben in der Kachel „Umsatz aus Plattformen“."); // v480: „ausgeliefert“ statt „angenommen“
     await click(revenue.querySelector(".info-tip-trigger"), 400); expect(popover()).toBeNull();
   }, 60_000);
 });

@@ -117,15 +117,33 @@ export const refusedOf = (row: OrderFigures) => Math.max(0, row.rejected - dupli
  * v476 (Wunsch vom 10.12.: „Dublette und Abgelehnt sollen wieder ins Dashboard rein“ – die Push-Versuche bei „API-Fehler“ sind wieder raus): „Dublette“ und
  * „Abgelehnt“ stehen wieder neben „Ausgeliefert“, wie bis v471; „Gepusht“ und „Annahme“ bleiben draußen.
  */
-const ORDER_FIGURES: Array<{ key: string; label: string; name: string; hint: string }> = [
-  { key: "accepted", label: "Ausgeliefert", name: "Ausgeliefert", hint: "Beim Käufer angekommen – auch wenn der Lead später reklamiert wurde. Dubletten und Absagen stehen daneben; warum Käufer ablehnen, zeigt „API-Fehler“ → „Absagen auswerten“." },
-  { key: "duplicates", label: "Dublette", name: "Dublette", hint: "Der Käufer kannte den Kontakt schon und hat den Lead bei der Übergabe abgelehnt. Er kostet ihn nichts und ist frei für andere Käufer." },
-  { key: "refused", label: "Abgelehnt", name: "Abgelehnt (vorab, andere Gründe)", hint: "Der Käufer hat den Lead bei der Übergabe aus einem anderen Grund abgelehnt – zum Beispiel passt das Gebiet nicht oder eine Angabe fehlt. Er kostet ihn nichts. Die Gründe stehen unter „API-Fehler“ → „Absagen auswerten“." },
-  { key: "claims", label: "Reklamiert", name: "Reklamationen", hint: "Reklamationen, die im Zeitraum eingegangen sind. „davon ältere“: Der Lead wurde vor dem Zeitraum ausgeliefert." },
-  { key: "remaining", label: "Übrig", name: "Übrig nach Reklamationen", hint: "Angenommene Leads aus dem Zeitraum, die nicht reklamiert wurden. Eine abgelehnte Reklamation zählt nicht – der Lead bleibt übrig." },
-  { key: "storno", label: "Storno", name: "Stornorate", hint: "Anteil der angenommenen Leads, die der Käufer storniert hat – aus der Rückmeldung des Käufers (z. B. Wattfox oder Aroundhome). Ohne Rückmeldung 0 %." },
-  { key: "revenue", label: "Umsatz", name: "Umsatz", hint: "Preise der angenommenen Leads laut Auslieferung, ohne reklamierte. Was Plattformen wirklich zahlen, steht oben in der Kachel „Umsatz aus Plattformen“." },
+/**
+ * v480 (Frage vom 10.12.: „Sind die 83 nach Dubletten und Abgelehnt? … Ausgeliefert ist gleich wie immer mit Übrig, oder? … Das ist irgendwie verwirrend –
+ * wie kann man das einfacher darstellen?“): Die Zahlen stehen in drei Blöcken mit eigener Überschrift. Links, was beim Käufer angekommen ist – als Rechnung
+ * Ausgeliefert − Reklamiert = Übrig; daneben, was er nicht genommen hat (Dublette, Abgelehnt – nicht in „Ausgeliefert“); rechts Storno und Umsatz.
+ * „Reklamiert“ zählt dafür die Reklamationen zu den ausgelieferten Leads des Zeitraums (bis v479: nach Eingang, auch zu älteren Leads) – so geht die
+ * Rechnung immer auf. Reklamationen, die im Zeitraum zu älteren Leads eingingen, stehen klein darunter.
+ */
+type FigureGroup = "angekommen" | "nicht" | "geld";
+export const ORDER_FIGURE_GROUPS: Array<{ key: FigureGroup; label: string; span: number }> = [
+  { key: "angekommen", label: "Beim Käufer angekommen", span: 3 },
+  { key: "nicht", label: "Nicht genommen", span: 2 },
+  { key: "geld", label: "Rückmeldung und Geld", span: 2 },
 ];
+const ORDER_FIGURES: Array<{ key: string; group: FigureGroup; op?: "−" | "="; label: string; name: string; hint: string }> = [
+  { key: "accepted", group: "angekommen", label: "Ausgeliefert", name: "Ausgeliefert", hint: "Beim Käufer angekommen – auch wenn der Lead später reklamiert wurde. Dubletten und Absagen stecken nicht darin: Die hat der Käufer nicht genommen, sie stehen rechts unter „Nicht genommen“." },
+  { key: "claimed", group: "angekommen", op: "−", label: "Reklamiert", name: "Reklamiert", hint: "So viele der ausgelieferten Leads aus dem Zeitraum hat der Käufer reklamiert. Eine abgelehnte Reklamation zählt nicht. Klein darunter: Reklamationen, die im Zeitraum zu älteren Leads eingingen – die zählen hier nicht mit." },
+  { key: "remaining", group: "angekommen", op: "=", label: "Übrig", name: "Übrig nach Reklamationen", hint: "Ausgeliefert minus Reklamiert – die Leads, die beim Käufer bleiben. Ohne Reklamation ist „Übrig“ gleich „Ausgeliefert“." },
+  { key: "duplicates", group: "nicht", label: "Dublette", name: "Dublette", hint: "Der Käufer kannte den Kontakt schon und hat den Lead bei der Übergabe nicht genommen. Er steckt nicht in „Ausgeliefert“, kostet nichts und ist frei für andere Käufer." },
+  { key: "refused", group: "nicht", label: "Abgelehnt", name: "Abgelehnt (vorab, andere Gründe)", hint: "Der Käufer hat den Lead bei der Übergabe aus einem anderen Grund nicht genommen – zum Beispiel passt das Gebiet nicht oder eine Angabe fehlt. Er steckt nicht in „Ausgeliefert“ und kostet nichts. Die Gründe stehen unter „API-Fehler“ → „Absagen auswerten“." },
+  { key: "storno", group: "geld", label: "Storno", name: "Stornorate", hint: "Anteil der ausgelieferten Leads, die der Käufer später storniert hat – aus seiner Rückmeldung (z. B. Wattfox oder Aroundhome). Ohne Rückmeldung 0 %. Das ist keine Reklamation und ändert „Übrig“ nicht." },
+  { key: "revenue", group: "geld", label: "Umsatz", name: "Umsatz", hint: "Preise der ausgelieferten Leads laut Auslieferung, ohne reklamierte. Was Plattformen wirklich zahlen, steht oben in der Kachel „Umsatz aus Plattformen“." },
+];
+/** v480: erste Spalte eines Blocks – dort steht die Trennlinie */
+const startsGroup = (index: number) => index > 0 && ORDER_FIGURES[index - 1].group !== ORDER_FIGURES[index].group;
+/** v480: Reklamiert = die ausgelieferten Leads des Zeitraums mit Reklamation (Ausgeliefert − Übrig) – so geht die Rechnung immer auf */
+export const claimedOf = (row: OrderFigures) => Math.max(0, row.accepted - row.remaining);
+const olderText = (older: number) => `+${count(older)} zu ${older === 1 ? "älterem Lead" : "älteren Leads"}`;
 /** v400: Erklärungen zu den Spalten links – die Überschriften sind kurz, darunter steht mehr. */
 /**
  * v424 (Frage vom 02.12.: „Wieso kommt hier ‚Nicht zugeordnet‘?“ – seit v428 heißt die Zeile „Manuell ausgeliefert“): Beim Drüberfahren sagt die Zeile, warum der Lead zu keiner Bestellung zählt –
@@ -145,8 +163,8 @@ const count = (value: number) => value.toLocaleString("de-DE");
  * v430 (Wunsch vom 02.12.: „ich will, dass man hier die gepushten Leads, die Dubletten – also alle Szenarien, die hier auftreten – anklicken kann, damit ich sehe, um welche
  * Leads es sich handelt“): Zahlen mit Leads dahinter sind Knöpfe – Klick zeigt die Leads (dieselbe Zählung wie in der Tabelle, neueste zuerst, Klick öffnet den Lead).
  */
-export type PickFigure = "pushed" | "duplicates" | "refused" | "accepted" | "claims" | "remaining" | "cancelled";
-export const PICK_LABEL: Record<PickFigure, string> = { pushed: "Gepusht", duplicates: "Dublette", refused: "Abgelehnt", accepted: "Ausgeliefert", claims: "Reklamiert", remaining: "Übrig nach Reklamationen", cancelled: "Storniert" };
+export type PickFigure = "pushed" | "duplicates" | "refused" | "accepted" | "claims" | "claimed" | "remaining" | "cancelled";
+export const PICK_LABEL: Record<PickFigure, string> = { pushed: "Gepusht", duplicates: "Dublette", refused: "Abgelehnt", accepted: "Ausgeliefert", claims: "Reklamationen im Zeitraum", claimed: "Reklamiert", remaining: "Übrig nach Reklamationen", cancelled: "Storniert" };
 export type OrderPickState = { rowKey: string | null; figure: PickFigure; context: string; /** v469: die Summe eines Kunden – alle seine Zeilen */ buyer?: string };
 /** v469: so viele Kunden zeigt die Auslieferungsverteilung zuerst – jeder Kunde ganz, mit allen seinen Zeilen (am Handy weniger, dort ist jede Zeile eine Karte) */
 const ORDER_GROUP_LIMIT = 10; const ORDER_GROUP_LIMIT_MOBILE = 3;
@@ -155,22 +173,25 @@ export function Pick({ value, figure, onPick, children }: { value: number; figur
   const what = `${count(value)} ${value === 1 ? "Lead" : "Leads"}`;
   return <button type="button" className="db-pick" title={`${PICK_LABEL[figure]}: ${what} ansehen`} aria-label={`${PICK_LABEL[figure]}: ${what} ansehen`} onClick={() => onPick(figure)}>{children}</button>;
 }
+/** v480: in drei Blöcken – angekommen (Ausgeliefert − Reklamiert = Übrig) · nicht genommen (Dublette, Abgelehnt) · Rückmeldung und Geld (Storno, Umsatz) */
 function OrderFigureCells({ row, money, max, onPick }: { row: OrderFigures; money: (value: number) => string; max?: number; onPick?: (figure: PickFigure) => void }) {
+  const claimed = claimedOf(row);
   return <>
     <td className="num">{max ? <span className="dash-bar"><i style={{ width: `${Math.max(6, (row.accepted / max) * 100)}%` }} /></span> : null}<Pick value={row.accepted} figure="accepted" onPick={onPick}><b className="db-good">{count(row.accepted)}</b></Pick></td>
-    <td className="num">{duplicatesOf(row) ? <Pick value={duplicatesOf(row)} figure="duplicates" onPick={onPick}><b className="db-dup">{count(duplicatesOf(row))}</b></Pick> : <span className="db-muted">–</span>}</td>
-    <td className="num">{refusedOf(row) ? <Pick value={refusedOf(row)} figure="refused" onPick={onPick}><b className="db-refused">{count(refusedOf(row))}</b></Pick> : <span className="db-muted">–</span>}</td>
-    <td className="num"><Pick value={row.claims} figure="claims" onPick={onPick}><b className={row.claims ? "db-bad" : "db-muted"}>{count(row.claims)}</b></Pick>{row.claimsOlder ? <small className="db-older">davon {count(row.claimsOlder)} {row.claimsOlder === 1 ? "älterer" : "ältere"}</small> : null}</td>
+    <td className="num"><Pick value={claimed} figure="claimed" onPick={onPick}><b className={claimed ? "db-bad" : "db-muted"}>{count(claimed)}</b></Pick>{row.claimsOlder ? <small className="db-older" title="Reklamationen, die im Zeitraum eingingen – zu Leads, die vorher ausgeliefert wurden. Sie zählen hier nicht mit.">{olderText(row.claimsOlder)}</small> : null}</td>
     <td className="num"><Pick value={row.remaining} figure="remaining" onPick={onPick}><b>{count(row.remaining)}</b></Pick></td>
-    <td className="num"><Pick value={row.cancelled} figure="cancelled" onPick={onPick}>{rate(row.cancelled, row.accepted)}</Pick></td>
+    <td className="num db-g-start">{duplicatesOf(row) ? <Pick value={duplicatesOf(row)} figure="duplicates" onPick={onPick}><b className="db-dup">{count(duplicatesOf(row))}</b></Pick> : <span className="db-muted">–</span>}</td>
+    <td className="num">{refusedOf(row) ? <Pick value={refusedOf(row)} figure="refused" onPick={onPick}><b className="db-refused">{count(refusedOf(row))}</b></Pick> : <span className="db-muted">–</span>}</td>
+    <td className="num db-g-start"><Pick value={row.cancelled} figure="cancelled" onPick={onPick}>{rate(row.cancelled, row.accepted)}</Pick></td>
     <td className="num">{money(row.revenue)}</td>
   </>;
 }
 /** Dieselben Zahlen als Paare für die Karten auf dem Handy – mit der Zahl dahinter (v430: anklickbar wie in der Tabelle). */
 const orderFigureFacts = (row: OrderFigures, money: (value: number) => string): Array<[string, string, PickFigure?, number?]> => [
-  ["Dublette", count(duplicatesOf(row)), "duplicates", duplicatesOf(row)], ["Abgelehnt", count(refusedOf(row)), "refused", refusedOf(row)], // v476: wieder da
-  ["Reklamationen", `${count(row.claims)}${row.claimsOlder ? ` (davon ${count(row.claimsOlder)} ${row.claimsOlder === 1 ? "älterer" : "ältere"})` : ""}`, "claims", row.claims],
-  ["Übrig nach Reklamationen", count(row.remaining), "remaining", row.remaining], ["Stornorate", rate(row.cancelled, row.accepted), "cancelled", row.cancelled], ["Umsatz", money(row.revenue)],
+  // v480: dieselbe Reihenfolge wie in der Tabelle – erst die Rechnung (Ausgeliefert steht groß oben auf der Karte), dann was nicht genommen wurde
+  ["− Reklamiert", `${count(claimedOf(row))}${row.claimsOlder ? ` (${olderText(row.claimsOlder)})` : ""}`, "claimed", claimedOf(row)], ["= Übrig", count(row.remaining), "remaining", row.remaining],
+  ["Nicht genommen: Dublette", count(duplicatesOf(row)), "duplicates", duplicatesOf(row)], ["Nicht genommen: Abgelehnt", count(refusedOf(row)), "refused", refusedOf(row)],
+  ["Stornorate", rate(row.cancelled, row.accepted), "cancelled", row.cancelled], ["Umsatz", money(row.revenue)],
 ];
 
 /** v476: Zeiträume, die bis „jetzt“ reichen – sie gehen mit der Zeit (siehe `clock` im Dashboard) */
@@ -353,13 +374,13 @@ export default function LiveDashboard({ setPage, initialTab = "uebersicht" }: { 
     {/* v469 (Wunsch vom 09.12.: „Ich will, dass hier die Kunden zusammenstehen“ – „dass man sieht, welche Kategorien zu welchen Kunden gehören“):
         Jeder Kunde steht einmal da, darunter seine Zeilen (Auslieferung, Lieferant, Sparte); bei mehreren Zeilen steht in der Zeile des Kunden die Summe.
         Die Nummer zählt die Kunden und hat keine Kategorie-Farbe mehr – die Farbe gehört nur noch zum Schild der Sparte. */}
-    <section id="dashboard-bestellverteilung" className="surface-panel recent-panel mt-4"><div className="panel-title"><div><span className="eyebrow has-icon"><PackageCheck className="eyebrow-icon" aria-hidden="true" /> AUSLIEFERUNGSVERTEILUNG</span><h2>Welche Auslieferung bekommt welche Leads?</h2><p>Je Kunde seine Auslieferungen, Lieferanten und Sparten – bei mehreren Zeilen mit Summe. „Ausgeliefert“ zählt, was beim Kunden angekommen ist, daneben stehen Dubletten und Absagen; der Kunde mit den meisten ausgelieferten Leads steht oben. <button type="button" className="db-push-link" onClick={() => setPage("API-Fehler", "fenster", "absagen")}>Warum abgelehnt? Absagen auswerten</button></p></div>{orderGroups.length ? <span className="db-count" title={`${count(orderRowCount)} ${orderRowCount === 1 ? "Zeile" : "Zeilen"}`}>{shownGroups.length < orderGroups.length ? `${shownGroups.length} von ${orderGroups.length} Kunden` : `${orderGroups.length} ${orderGroups.length === 1 ? "Kunde" : "Kunden"}`}</span> : null}</div>
+    <section id="dashboard-bestellverteilung" className="surface-panel recent-panel mt-4"><div className="panel-title"><div><span className="eyebrow has-icon"><PackageCheck className="eyebrow-icon" aria-hidden="true" /> AUSLIEFERUNGSVERTEILUNG</span><h2>Welche Auslieferung bekommt welche Leads?</h2><p>Je Kunde seine Auslieferungen, Lieferanten und Sparten – bei mehreren Zeilen mit Summe. Links, was beim Kunden angekommen ist: Ausgeliefert − Reklamiert = Übrig. Daneben, was er nicht genommen hat (Dublette, Abgelehnt) – das steckt nicht in „Ausgeliefert“. Der Kunde mit den meisten ausgelieferten Leads steht oben. <button type="button" className="db-push-link" onClick={() => setPage("API-Fehler", "fenster", "absagen")}>Warum abgelehnt? Absagen auswerten</button></p></div>{orderGroups.length ? <span className="db-count" title={`${count(orderRowCount)} ${orderRowCount === 1 ? "Zeile" : "Zeilen"}`}>{shownGroups.length < orderGroups.length ? `${shownGroups.length} von ${orderGroups.length} Kunden` : `${orderGroups.length} ${orderGroups.length === 1 ? "Kunde" : "Kunden"}`}</span> : null}</div>
       {orderGroups.length && orderDistribution.data ? mobile
         ? <ul className="order-cards mt-4">{shownGroups.map((group, index) => <Fragment key={group.key}>
             <li className="order-group-head"><span className="db-order db-customer"><em aria-hidden="true">{index + 1}</em><span><strong>{group.buyerName}</strong><small>{group.rows.length > 1 ? `${orderGroupLine(group)} · ` : ""}{count(group.totals.accepted)} ausgeliefert</small></span></span></li>
             {group.rows.map((row) => { const color = categoryColor({ id: row.categoryId ?? 0, color: row.categoryColor }); return <li key={row.key} className="order-card"><div className="order-card-head"><div className="min-w-0"><strong>{row.orderName}</strong><small>{row.orderId ? row.orderNumber : "ohne Auslieferung"}</small></div><div className="order-card-count"><b>{row.accepted}</b><span>ausgeliefert</span></div></div><div className="order-card-meta"><span>Käufer</span><b>{row.buyerName}</b><span>Lieferant</span><b>{row.supplierName}</b>{orderFigureFacts(row, money).map(([label, value, figure, amount]) => <Fragment key={label}><span>{label}</span><b>{figure && amount ? <Pick value={amount} figure={figure} onPick={(next) => setPick({ rowKey: row.key, figure: next, context: rowContext(row) })}>{value}</Pick> : value}</b></Fragment>)}</div><div className="order-card-tags"><span className="dash-pill cat-strong" data-emoji={look(row.categoryId).emoji || undefined} style={catPill(color)}>{row.categoryName}</span>{row.hasChain ? <span className="dash-pill dash-pill-clip">Kette · {row.chainName}</span> : <span className="dash-pill muted" title="Ohne Lieferkette: von Hand an den Käufer ausgeliefert oder direkt der Auslieferung zugeordnet">Direkt (ohne Kette)</span>}</div></li>; })}
           </Fragment>)}{moreGroups ? <li className="order-cards-more"><button type="button" className="segment-tab" onClick={() => setShowAllOrders((value) => !value)}>{showAllOrders ? "Weniger anzeigen" : `Alle ${orderGroups.length} Kunden anzeigen`}</button></li> : null}</ul>
-        : <div className="dash-table-wrap mt-4"><table className="dash-table db-orders is-grouped"><thead><tr>{ORDER_TEXT_HEADS.map((head) => <th key={head.label}><span className="db-th">{head.label}{head.hint ? <InfoTip label={head.label} text={head.hint} className="db-th-info" /> : null}</span></th>)}{ORDER_FIGURES.map((figure) => <th key={figure.key} className="num"><span className="db-th">{figure.label}<InfoTip label={figure.name} text={figure.hint} className="db-th-info" /></span></th>)}</tr></thead>
+        : <div className="dash-table-wrap mt-4"><table className="dash-table db-orders is-grouped"><thead><tr className="db-head-groups">{ORDER_TEXT_HEADS.map((head) => <th key={head.label} rowSpan={2}><span className="db-th">{head.label}{head.hint ? <InfoTip label={head.label} text={head.hint} className="db-th-info" /> : null}</span></th>)}{ORDER_FIGURE_GROUPS.map((group, index) => <th key={group.key} colSpan={group.span} scope="colgroup" className={`db-gh is-${group.key}${index > 0 ? " db-g-start" : ""}`}><span>{group.label}</span></th>)}</tr>{/* v480: drei Blöcke – darunter die Spalten, links als Rechnung */}<tr>{ORDER_FIGURES.map((figure, index) => <th key={figure.key} className={`num${startsGroup(index) ? " db-g-start" : ""}`}><span className="db-th">{figure.op ? <i className="db-op" aria-hidden="true">{figure.op} </i> : null}{figure.label}<InfoTip label={figure.name} text={figure.hint} className="db-th-info" /></span></th>)}</tr></thead>
           {(() => { const max = Math.max(1, ...shownGroups.map((group) => group.totals.accepted)); return shownGroups.map((group, index) => { const single = group.rows.length === 1;
             return <tbody key={group.key} className={`db-group${single ? " is-single" : ""}`} aria-label={`Kunde: ${group.buyerName}`}>
               {/* Kunde mit mehreren Zeilen: seine Zeile trägt die Summe – ein Klick auf eine Zahl zeigt die Leads aller seiner Zeilen */}

@@ -76,8 +76,8 @@ describe("v476: Stundenverlauf in deutscher Zeit", () => {
 describe("v476: Dashboard – Dublette und Abgelehnt wieder da, Push-Versuche raus, „Absagen auswerten“ als Fenster", () => {
   it("die Auslieferungsverteilung hat wieder „Dublette“ und „Abgelehnt“ neben „Ausgeliefert“ – „Gepusht“ und „Annahme“ bleiben draußen", () => {
     const dashboard = read("../client/src/components/LiveDashboard.tsx");
-    const figures = /const ORDER_FIGURES[^=]*= \[([\s\S]*?)\n\];/.exec(dashboard)![1];
-    expect(Array.from(figures.matchAll(/key: "(\w+)", label: "([^"]+)"/g)).map((match) => match[2])).toEqual(["Ausgeliefert", "Dublette", "Abgelehnt", "Reklamiert", "Übrig", "Storno", "Umsatz"]);
+    const figures = /const ORDER_FIGURES:[^\n]*?\}> = \[([\s\S]*?)\n\];/.exec(dashboard)![1]; // v480: im Typ steht jetzt auch „op?: "−" | "="“
+    expect(Array.from(figures.matchAll(/key: "(\w+)", group: "\w+"(?:, op: "[−=]")?, label: "([^"]+)"/g)).map((match) => match[2])).toEqual(["Ausgeliefert", "Reklamiert", "Übrig", "Dublette", "Abgelehnt", "Storno", "Umsatz"]); // v480: drei Blöcke
     expect(dashboard).toContain('<button type="button" className="db-push-link" onClick={() => setPage("API-Fehler", "fenster", "absagen")}>Warum abgelehnt? Absagen auswerten</button>');
     expect(dashboard).not.toContain("Push-Versuche, Dubletten und Absagen ansehen");
   });

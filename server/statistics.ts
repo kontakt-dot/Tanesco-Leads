@@ -259,14 +259,14 @@ export const orderRowKey = (row: { orderId: number | null; buyerName: string; su
  * v430 (Wunsch vom 02.12.: „ich will, dass man hier die gepushten Leads, die Dubletten – also alle Szenarien, die hier auftreten – anklicken kann, damit ich sehe,
  * um welche Leads es sich handelt“): die Zahlen der Auslieferungsverteilung, hinter denen Leads stehen. „Abgelehnt“ heißt hier ohne Dubletten (wie in der Tabelle).
  */
-export const ORDER_PICK_FIGURES = ["pushed", "duplicates", "refused", "accepted", "claims", "remaining", "cancelled"] as const;
+export const ORDER_PICK_FIGURES = ["pushed", "duplicates", "refused", "accepted", "claims", /* v480: die ausgelieferten Leads des Zeitraums mit Reklamation (Ausgeliefert − Übrig) */ "claimed", "remaining", "cancelled"] as const;
 export type OrderPickFigure = (typeof ORDER_PICK_FIGURES)[number];
 /** Ein Lead hinter einer Zahl: die Auslieferung (bzw. Reklamation), die mitgezählt wurde. */
 export type OrderPick = { leadId: number; at: Date; result: string; buyerName: string; skipReason: string | null; claimStatus: string | null; duplicate: boolean; rowKey: string };
 const CLAIM_STATUS_WORD: Record<string, string> = { offen: "offen", "in_prüfung": "in Prüfung", genehmigt: "anerkannt", abgelehnt: "abgelehnt" };
 /** Kurzer Grund je Lead in der Liste: Dublette bei …, Grund der Absage, Stand der Reklamation, Ergebnis. */
 export function orderPickNote(pick: OrderPick, figure: OrderPickFigure): string {
-  if (figure === "claims") return `Reklamation ${CLAIM_STATUS_WORD[pick.claimStatus ?? ""] ?? pick.claimStatus ?? "eingegangen"}`;
+  if (figure === "claims" || figure === "claimed") return `Reklamation ${CLAIM_STATUS_WORD[pick.claimStatus ?? ""] ?? pick.claimStatus ?? "eingegangen"}`;
   if (figure === "cancelled") return "vom Käufer storniert";
   if (pick.result === "abgelehnt") return pick.duplicate ? (pick.skipReason?.trim() && /^dublette\b/i.test(pick.skipReason.trim()) ? pick.skipReason.trim() : `Dublette bei ${pick.buyerName}`) : pick.skipReason?.trim() ? `abgelehnt: ${pick.skipReason.trim()}` : "abgelehnt";
   if (pick.result === "reklamiert") return pick.claimStatus === "abgelehnt" ? "angenommen (Reklamation abgelehnt)" : "angenommen, reklamiert";
@@ -306,7 +306,7 @@ export function computeOrderDistribution(events: OrderDistributionEvent[], optio
     if (picking && delivered) {
       const shipped = SHIPPED_RESULTS.has(event.result); const claimed = event.claimId ? event.claimStatus !== "abgelehnt" : event.result === "reklamiert";
       if ((pickFigure === "pushed" && SENT_RESULTS.has(event.result)) || (pickFigure === "duplicates" && event.result === "abgelehnt" && duplicate) || (pickFigure === "refused" && event.result === "abgelehnt" && !duplicate)
-        || (pickFigure === "accepted" && shipped) || (pickFigure === "remaining" && shipped && !claimed) || (pickFigure === "cancelled" && shipped && Boolean(options.cancelledLeadIds?.has(event.leadId)))) take(event.occurredAt);
+        || (pickFigure === "accepted" && shipped) || (pickFigure === "remaining" && shipped && !claimed) || (pickFigure === "claimed" && shipped && claimed) || (pickFigure === "cancelled" && shipped && Boolean(options.cancelledLeadIds?.has(event.leadId)))) take(event.occurredAt);
     }
     if (picking && pickFigure === "claims") { if (claimIn && !row.claimIds.has(event.claimId!)) take(event.claimCreatedAt ?? event.occurredAt); else if (delivered && !event.claimId && event.result === "reklamiert") take(event.occurredAt); }
     if (delivered) {

@@ -205,8 +205,8 @@ describe("v472: Antworten für den Fragebogen – wie beim Senden", () => {
 describe("v472: Dashboard zeigt nur, was ankam – Push-Versuche stehen unter „API-Fehler“", () => {
   const dashboard = read("../client/src/components/LiveDashboard.tsx");
   it("Spalten der Auslieferungsverteilung: Ausgeliefert, (seit v476 wieder) Dublette und Abgelehnt, Reklamiert, Übrig, Storno, Umsatz", () => {
-    const figures = /const ORDER_FIGURES[^=]*= \[([\s\S]*?)\n\];/.exec(dashboard)![1];
-    expect(Array.from(figures.matchAll(/key: "(\w+)", label: "([^"]+)"/g)).map((match) => `${match[1]}=${match[2]}`)).toEqual(["accepted=Ausgeliefert", "duplicates=Dublette", "refused=Abgelehnt", "claims=Reklamiert", "remaining=Übrig", "storno=Storno", "revenue=Umsatz"]);
+    const figures = /const ORDER_FIGURES:[^\n]*?\}> = \[([\s\S]*?)\n\];/.exec(dashboard)![1]; // v480: im Typ steht jetzt auch „op?: "−" | "="“
+    expect(Array.from(figures.matchAll(/key: "(\w+)", group: "\w+"(?:, op: "[−=]")?, label: "([^"]+)"/g)).map((match) => `${match[1]}=${match[2]}`)).toEqual(["accepted=Ausgeliefert", "claimed=Reklamiert", "remaining=Übrig", "duplicates=Dublette", "refused=Abgelehnt", "storno=Storno", "revenue=Umsatz"]); // v480: drei Blöcke – Ausgeliefert − Reklamiert = Übrig, dann Dublette und Abgelehnt
     const cells = /function OrderFigureCells[\s\S]*?\n}\n/.exec(dashboard)![0];
     expect(cells).not.toContain('figure="pushed"'); expect(cells).toContain('figure="duplicates"'); expect(cells).toContain('figure="refused"'); // v476: Dublette und Abgelehnt wieder im Dashboard
     expect(cells).not.toContain("rate(row.accepted, row.pushed)");

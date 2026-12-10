@@ -136,7 +136,7 @@ describe("Version 396 – Produkte, Lead-Shop und Filter", () => {
     await type(bar.querySelector('select[aria-label="Dashboard-Zeitraum"]'), "all", 1200); await until(() => root.querySelectorAll("#dashboard-bestellverteilung thead th").length > 0);
     const rejectedHead = Array.from(root.querySelectorAll<HTMLElement>("#dashboard-bestellverteilung thead th")).find((th) => clean(th.textContent) === "Ausgeliefert")!; // v472: hier erklärt sich die Spalte „Ausgeliefert“ (seit v476 stehen „Dublette“ und „Abgelehnt“ wieder daneben)
     await click(rejectedHead.querySelector(".info-tip-trigger"), 400); // seit v400 erklärt sich die Spalte per Klick auf ⓘ
-    expect(clean(document.querySelector('[data-slot="popover-content"].info-tip')?.textContent)).toMatch(/^Ausgeliefert\s*Beim Käufer angekommen – auch wenn der Lead später reklamiert wurde\. Dubletten und Absagen stehen daneben; warum Käufer ablehnen, zeigt „API-Fehler“ → „Absagen auswerten“\./); // v422: Dubletten stehen in der eigenen Spalte daneben (v476: wieder)
+    expect(clean(document.querySelector('[data-slot="popover-content"].info-tip')?.textContent)).toMatch(/^Ausgeliefert\s*Beim Käufer angekommen – auch wenn der Lead später reklamiert wurde\. Dubletten und Absagen stecken nicht darin: Die hat der Käufer nicht genommen, sie stehen rechts unter „Nicht genommen“\./); // v422: Dubletten stehen in der eigenen Spalte daneben (v476: wieder; v480: im Block „Nicht genommen“)
     await click(rejectedHead.querySelector(".info-tip-trigger"), 300);
     expect(clean(root.querySelector(".db-rail")?.textContent)).not.toContain("PrePing");
     // Gesamt, dann zwei Sparten – es lädt sofort, ohne „Anwenden“

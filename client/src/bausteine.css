@@ -1736,6 +1736,16 @@ html:not(.dark) .db-stat.is-warn .db-meter i{background:#d97706}
 .db .db-orders tfoot th,.db .db-orders tfoot td{border-top:1px solid var(--lt-line-2);border-bottom:0;background:var(--lt-head);font-weight:700;color:var(--lt-ink)}
 .db .db-orders tfoot th{text-align:left;border-bottom-color:transparent!important}
 .db .db-orders tfoot small{font-weight:500;color:var(--lt-muted)}
+/* v480: drei Blöcke – „Beim Käufer angekommen“ (Ausgeliefert − Reklamiert = Übrig), „Nicht genommen“ (Dublette, Abgelehnt), „Rückmeldung und Geld“.
+   Über jedem Block seine Überschrift mit einer Linie in der Farbe seiner Bedeutung (gut · Warnung · neutral); zwischen den Blöcken eine feine Trennlinie. */
+.db .db-orders thead tr.db-head-groups th{vertical-align:bottom}
+.db .db-orders thead tr.db-head-groups th.db-gh{padding:8px 0 0;border-bottom:0!important;text-align:center}
+.db .db-orders .db-gh>span{display:block;margin:0 8px;padding-bottom:5px;border-bottom:2px solid var(--lt-line-2);font-size:11px;font-weight:700;color:var(--lt-ink-2);white-space:nowrap}
+.db .db-orders .db-gh.is-angekommen>span{border-bottom-color:var(--lt-good-line)}
+.db .db-orders .db-gh.is-nicht>span{border-bottom-color:var(--fx-warn-line)}
+.db .db-orders .db-g-start{border-left:1px solid var(--lt-line)}
+.db .db-orders thead th.db-g-start,.db .db-orders thead th.db-gh.db-g-start{border-left:1px solid var(--lt-line)}
+.db .db-orders .db-op{margin-right:1px;font-style:normal;font-weight:800;color:var(--lt-muted);white-space:pre}
 
 /* Überschriften der Bereiche */
 .db .panel-title h2{font-size:18px;font-weight:720;letter-spacing:-.02em;color:var(--lt-ink)}

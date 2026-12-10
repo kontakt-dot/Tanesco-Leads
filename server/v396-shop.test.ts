@@ -132,7 +132,7 @@ describe("Oberfläche, Rechte und Anbindung", () => {
   });
   it("„PrePing abgelehnt“ heißt „Vorab abgelehnt“ – mit Erklärung; Dashboard ohne Dubletten und Reklamationen", () => {
     const dashboard = read("../client/src/components/LiveDashboard.tsx");
-    expect(dashboard).not.toContain('label="Vorab abgelehnt"'); expect(dashboard).toContain('{ key: "duplicates", label: "Dublette"'); expect(dashboard).toContain('{ key: "refused", label: "Abgelehnt"'); /* v422: Absagen getrennt – Dublette und Abgelehnt; von v472 bis v475 unter „API-Fehler“ → „Push-Versuche“, seit v476 wieder im Dashboard */ // seit v400 ohne eigene Kachel – „Vorab abgelehnt“ steht in der Bestellverteilung
+    expect(dashboard).not.toContain('label="Vorab abgelehnt"'); expect(dashboard).toContain('{ key: "duplicates", group: "nicht", label: "Dublette"'); expect(dashboard).toContain('{ key: "refused", group: "nicht", label: "Abgelehnt"'); /* v480: Block „Nicht genommen“ */ /* v422: Absagen getrennt – Dublette und Abgelehnt; von v472 bis v475 unter „API-Fehler“ → „Push-Versuche“, seit v476 wieder im Dashboard */ // seit v400 ohne eigene Kachel – „Vorab abgelehnt“ steht in der Bestellverteilung
     expect(dashboard).not.toContain('label="Dubletten"'); expect(dashboard).not.toContain('label="Reklamationen"');
     expect(dashboard).not.toContain("PrePing abgelehnt</");
     expect(read("../shared/partner-report.ts")).toContain('rejected: { label: "Vorab abgelehnt", tone: "bad" }');

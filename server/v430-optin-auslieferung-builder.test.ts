@@ -94,8 +94,8 @@ describe("Version 430 – Auslieferungsverteilung: Leads hinter den Zahlen", () 
     const { rows, totals } = computeOrderDistribution(events, options); const row = rows.find((item) => item.orderId === 7)!;
     expect(row.key).toBe(orderRowKey(row)); expect(row.key).toBe("7|Sonnenfeld GmbH|Dialer|Auslieferung ORD-430|1");
     const count = (key: string | null, figure: (typeof ORDER_PICK_FIGURES)[number]) => computeOrderDistribution(events, { ...options, pick: { key, figure } }).picked.length;
-    const shown = { pushed: row.pushed, duplicates: row.duplicates, refused: row.rejected - row.duplicates, accepted: row.accepted, claims: row.claims, remaining: row.remaining, cancelled: row.cancelled };
-    expect(shown).toEqual({ pushed: 6, duplicates: 2, refused: 1, accepted: 3, claims: 2, remaining: 1, cancelled: 1 });
+    const shown = { pushed: row.pushed, duplicates: row.duplicates, refused: row.rejected - row.duplicates, accepted: row.accepted, claims: row.claims, /* v480: „Reklamiert“ = Ausgeliefert − Übrig */ claimed: row.accepted - row.remaining, remaining: row.remaining, cancelled: row.cancelled };
+    expect(shown).toEqual({ pushed: 6, duplicates: 2, refused: 1, accepted: 3, claims: 2, claimed: 2, remaining: 1, cancelled: 1 });
     for (const figure of ORDER_PICK_FIGURES) expect(count(row.key, figure), figure).toBe(shown[figure]);
     expect(count(null, "accepted")).toBe(totals.accepted); expect(count(null, "pushed")).toBe(totals.pushed);
     expect(computeOrderDistribution(events, { ...options, pick: { key: row.key, figure: "duplicates" } }).picked.map((item) => item.leadId).sort()).toEqual([3, 5]);
