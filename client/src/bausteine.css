@@ -900,6 +900,55 @@ html:not(.dark) .fx-scope{--fx-warn:#b54708;--fx-warn-line:#fedf89;--fx-warn-bg:
 .af-guide ul{list-style:none;margin:0;padding:6px 20px 16px;overflow:auto}
 .af-guide li{display:grid;grid-template-columns:170px minmax(0,1fr);gap:6px 16px;padding:13px 0;border-bottom:1px solid var(--lt-line)}
 .af-guide li:last-child{border-bottom:0}
+/* v478: Speicher der Datenbank (Fenster aus Gespräche und aus der Warnung im Dashboard) – Farben aus dem Design (Akzent, gut, Warnung) */
+.af-storage-body{display:grid;gap:14px}
+.af-storage-meter{display:grid;gap:8px}
+.af-storage-top{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 14px}
+.af-storage-top strong{font-size:15px;font-weight:750;color:var(--lt-ink);font-variant-numeric:tabular-nums}
+.af-storage-top span{font-size:12.5px;font-weight:650;color:var(--lt-muted)}
+.af-storage-meter i{display:block;height:10px;border-radius:999px;background:var(--lt-chip);overflow:hidden}
+.af-storage-meter i b{display:block;height:100%;border-radius:999px;background:var(--lt-good)}
+.af-storage-meter.is-knapp i b{background:var(--gq-orange,#d97706)}
+.af-storage-meter.is-voll i b{background:var(--lt-accent)}
+.af-storage-meter.is-knapp .af-storage-top span,.af-storage-meter.is-voll .af-storage-top span{color:var(--lt-ink)}
+.af-storage-full{display:flex;align-items:center;gap:8px;margin:0;padding:9px 12px;border:1px solid var(--lt-line-2);border-radius:11px;background:var(--lt-chip);font-size:12.5px;font-weight:600;color:var(--lt-ink)}
+.af-storage-full svg{flex:none;width:16px;height:16px;color:var(--lt-accent)}
+.af-storage-parts{list-style:none;display:grid;gap:0;margin:0;padding:0}
+.af-storage-parts li{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--lt-line)}
+.af-storage-parts li:last-child{border-bottom:0}
+.af-storage-parts span{display:grid;gap:2px;font-size:13px;color:var(--lt-ink-2)}
+.af-storage-parts small{font-size:11.5px;color:var(--lt-faint)}
+.af-storage-parts b{flex:none;font-size:13px;font-weight:700;color:var(--lt-ink);font-variant-numeric:tabular-nums}
+.af-storage-advice{display:grid;gap:6px;margin:0;padding:0 0 0 18px;font-size:12.5px;line-height:1.5;color:var(--lt-ink-2)}
+.af-storage-note{font-size:11.5px;color:var(--lt-faint)}
+.db-storage-warning{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin:0 0 14px;padding:12px 16px;border:1px solid var(--lt-line-2);border-radius:14px;background:var(--lt-tile);box-shadow:inset 4px 0 0 var(--gq-orange,#d97706)}
+.db-storage-warning.is-voll{box-shadow:inset 4px 0 0 var(--lt-accent)}
+.db-storage-warning svg{flex:none;width:18px;height:18px;color:var(--lt-ink-2)}
+.db-storage-warning p{flex:1 1 320px;margin:0;font-size:13px;line-height:1.5;color:var(--lt-ink-2)}
+.db-storage-warning strong{color:var(--lt-ink)}
+/* v478 (Wunsch vom 10.12.: „da, wo wir auch die Kosten von den Gesprächen sehen“): Speicher als Knopf in der Werkzeugzeile der Gespräche,
+   direkt neben „KI heute“ – mit kleinem Balken. Grün = genug Platz, bernstein = wird knapp (ab 80 %), voll = Akzentfarbe; daneben steht immer das Wort. */
+.cq-tool.cq-storage b{font-weight:700;color:inherit;font-variant-numeric:tabular-nums}
+.cq-tool.cq-storage em{font-style:normal}
+.cq-storage-bar{display:inline-block;flex:none;width:30px;height:4px;border-radius:999px;background:rgba(255,255,255,.14);overflow:hidden}
+.cq-storage-bar b{display:block;height:100%;border-radius:999px;background:#8ff0c6}
+html.dark .cq-tool.cq-storage.is-knapp{color:#fcd34d;border-color:rgba(251,191,36,.4)}
+html.dark .cq-tool.cq-storage.is-knapp .cq-storage-bar b{background:#fbbf24}
+html.dark .cq-tool.cq-storage.is-voll{color:#c4b5fd;border-color:rgba(163,155,255,.5)}
+html.dark .cq-tool.cq-storage.is-voll .cq-storage-bar b{background:#a39bff}
+html:not(.dark) .cq-storage-bar{background:#e4e7ec}
+html:not(.dark) .cq-storage-bar b{background:#067647}
+html:not(.dark) .cq-tool.cq-storage.is-knapp{color:#b54708!important;border-color:#fedf89!important}
+html:not(.dark) .cq-tool.cq-storage.is-knapp .cq-storage-bar b{background:#d97706}
+html:not(.dark) .cq-tool.cq-storage.is-voll{color:#bc001d!important;border-color:rgba(188,0,29,.35)!important}
+html:not(.dark) .cq-tool.cq-storage.is-voll .cq-storage-bar b{background:#bc001d}
+/* Fenster „Speicher der Datenbank“ (Klick auf den Knopf oder „Ansehen“ in der Warnung im Dashboard) */
+.db-storage-dialog{width:min(640px,94vw)!important;max-width:min(640px,94vw)!important;max-height:min(88vh,820px);overflow:auto;gap:14px!important;border:1px solid var(--lt-line-2);background:var(--lt-pop)!important;color:var(--lt-ink)}
+.db-storage-dialog [data-slot="dialog-title"]{color:var(--lt-ink)}
+.db-storage-dialog [data-slot="dialog-description"]{color:var(--lt-muted)}
+.db-storage-dialog .af-empty{padding:18px 0}
+.af-storage-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px}
+.af-storage-foot .af-storage-note{flex:1 1 280px}
 /* v476: „Absagen auswerten“ als eigenes Fenster (Knopf oben auf „API-Fehler“, aus dem Dashboard „Warum abgelehnt?“) */
 .af-window{display:flex;flex-direction:column;width:min(1040px,100%);max-height:min(90vh,940px);border:1px solid var(--lt-line-2);border-radius:20px;background:var(--lt-pop);box-shadow:var(--lt-pop-shadow);overflow:auto;overscroll-behavior:contain}
 .af-window>.af-panel{margin:0;border:0;border-radius:0;background:transparent;overflow:visible}

@@ -332,7 +332,7 @@ describe("Version 382 – Gespräche", () => {
     const root = await open("page=Gespräche"); await until(() => root.querySelectorAll(".gq-call").length > 0 && (root.querySelector<HTMLSelectElement>(".db-bar-host select[aria-label='Kampagne']")?.options.length ?? 0) > 1);
     expect(root.querySelector(".cq-campaign-row")).toBeNull(); expect(root.querySelectorAll(".gq-toolbar .gq-tools")).toHaveLength(1);
     const row = root.querySelector(".gq-tools-row")!; const tools = row.querySelector(".gq-tools")!; expect(tools).toBeTruthy();
-    const labels = texts(tools, ".cq-tool"); expect(labels).toHaveLength(3); expect(labels[0]).toMatch(/^KI heute/); expect(labels.slice(1)).toEqual(["Einstellen", "Aufnahmen testen"]);
+    const labels = texts(tools, ".cq-tool"); expect(labels).toHaveLength(4); expect(labels[0]).toMatch(/^KI heute/); expect(labels[1]).toMatch(/^Speicher /); /* v478: Speicher der Datenbank direkt neben „KI heute“ */ expect(labels.slice(2)).toEqual(["Einstellen", "Aufnahmen testen"]);
     expect(before(root.querySelector(".db-bar-host .gq-agents")!, tools)).toBe(true); expect(row.querySelector(".gq-agents")).toBeNull(); expect(row.querySelector(".gq-category")).toBeNull(); // seit v429 stehen die Sparten in der Leiste wie im Dashboard – seit v466 auch der Agent
     expect(root.querySelector(".db-bar-host .cms-trigger small")?.textContent).toBe("Kategorie");
     // „Einstellen“ öffnet weiter das Fenster der Kampagne

@@ -65,7 +65,7 @@ describe("Version 466 – eine Zeile für alle Filter, „Von Hand freigegeben�
     expect(panel.querySelector(".gq-tally-row")!.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(panel.querySelector(".cq-campaign-row")).toBeNull(); expect(panel.querySelector(".gq-pick")).toBeNull(); expect(panel.querySelector(".gq-search-row")).toBeNull();
     expect(texts(panel, ".gq-toolbar .gq-label")).toEqual(["Ergebnis"]);
-    expect(texts(panel, ".gq-tools-row .cq-tool").map((text) => text.replace(/^KI heute.*$/, "KI heute"))).toEqual(["KI heute", "Einstellen", "Aufnahmen testen"]);
+    expect(texts(panel, ".gq-tools-row .cq-tool").map((text) => text.replace(/^KI heute.*$/, "KI heute").replace(/^Speicher .*$/, "Speicher"))).toEqual(["KI heute", "Speicher", /* v478: Speicher der Datenbank */ "Einstellen", "Aufnahmen testen"]);
     expect(texts(panel, ".gq-tally-item b")).toEqual(["Freigegeben", "Zur Prüfung", "Zurückgewiesen", "Offen", "Von Hand freigegeben"]);
     expect(bar.querySelector(".db-reset")).toBeNull();
     // Kampagne wählen: Auswahl wie beim Zeitraum – die Liste zeigt nur noch diese Kampagne

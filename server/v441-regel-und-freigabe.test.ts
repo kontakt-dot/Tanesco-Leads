@@ -118,7 +118,7 @@ describe("Version 441 – Zeitpunkt der Entscheidung und Freigabe planen", () =>
 
   it("Server, Takt, Rollen und Oberfläche", () => {
     expect(read("drizzle/0142_freigabe_geplant.sql")).toContain("ALTER TABLE `callRecords` ADD `plannedReleaseAt` timestamp NULL;");
-    expect(read("server/call-qa.ts")).toContain("decidedAt: new Date(), /* v441: eine Entscheidung von Hand hebt eine geplante Freigabe auf */ plannedReleaseAt: null,");
+    expect(read("server/call-qa.ts")).toContain("decidedAt: decisionAt, /* v441: eine Entscheidung von Hand hebt eine geplante Freigabe auf */ plannedReleaseAt: null,"); // v477: ein Zeitpunkt für beide, weil der Schritt wiederholt werden kann
     expect(read("server/delivery-scheduler.ts")).toContain("runPlannedReleases(db)");
     expect(QUALITY_MUTATIONS.has("planCallRelease")).toBe(true); expect(agentMay("planCallRelease", true)).toBe(false);
     const calls = read("client/src/components/CallQaWorkspace.tsx");

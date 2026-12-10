@@ -6,6 +6,7 @@
  * Kategorievorlagen) werden direkt aus /server wiederverwendet.
  */
 import { websiteLinkOf, websiteOf } from "../../../shared/website";
+import { storageReport } from "../../../shared/db-storage";
 import { isQualityRole, leadDetailWithoutMoney, leadRowWithoutMoney, QUALITY_FORBIDDEN, QUALITY_LEAD_QUERIES, QUALITY_LEADS_OFF, qualityMay } from "../../../shared/quality-role";
 import { AGENT_FORBIDDEN, AGENT_NOT_OWN, agentMay, isAgentRole, isOwnCall } from "../../../shared/agent-role";
 import { DEFAULT_TEMPLATES as DEFAULT_MAIL_TEMPLATES, defaultTemplateFor, onboardingTemplatesFor } from "../../../shared/onboarding-mails";
@@ -2990,6 +2991,8 @@ const procedures: Record<string, Handler> = {
   "leadops.deliverLead": (input) => deliverLeadNow(requireSalesLead(input.publicId), { chainId: input.chainId, orderId: input.orderId, allowRepeat: input.allowRepeat }),
   /* ---- API-Fehler (Spiegel von server/api-errors.ts): Übersicht, korrigieren, noch einmal ausliefern, abhaken, Schnittstellen prüfen */
   "leadops.apiErrorOverview": (input) => apiErrorOverviewNow(input ?? { days: 30 }),
+  /* v478: Speicher der Datenbank – in der Vorschau aus den Tabellen im Speicher des Browsers (Größe als Text), Binärprotokolle gibt es hier nicht */
+  "leadops.databaseStorage": () => storageReport({ now: new Date(), volumeGb: 50, tables: Object.entries(store.tables as unknown as Record<string, Row[]>).filter(([, rows]) => Array.isArray(rows)).map(([name, rows]) => ({ name, bytes: new TextEncoder().encode(JSON.stringify(rows)).length, rows: rows.length })), innodbFilesBytes: null, binlogBytes: null, binlogFiles: null, redoBytes: null, settings: { logBin: false, expireSeconds: null, rowImage: null }, lastFullAt: null }),
   "leadops.apiErrorCount": () => { const overview = apiErrorOverviewNow(30); return { open: overview.counts.open, broken: overview.counts.schnittstellenGestoert }; },
   "leadops.correctLead": (input) => { const lead = requireSalesLead(input.publicId); const changed = correctLeadNow(lead, input.changes ?? {}); const delivery = input.deliver ? retryDeliveriesNow([requireSalesLead(input.publicId)], input.allowRepeat)[0] : null; return { publicId: String(lead.publicId), changed, delivery }; },
   /* v474: Sperrliste für Leads (Spiegel von server/lead-contact-blocks.ts) */

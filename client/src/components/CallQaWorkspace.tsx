@@ -1,6 +1,7 @@
 import AgentAliasSettings from "@/components/AgentAliasSettings";
 import { leadUrl, openInApp } from "@/lib/navigate";
 import CallAiChip from "@/components/CallAiChip";
+import StorageChip from "@/components/DatabaseStorage"; // v478: Speicher der Datenbank direkt neben „KI heute“
 import CallRecheckNotice from "@/components/CallRecheckNotice";
 import DialerIntake from "@/components/DialerIntake";
 import { Badge } from "@/components/ui/badge";
@@ -265,7 +266,7 @@ function CallList({ onOpen, agent, onAgent, campaign, onCampaign, range, bar, on
           {/* v469 (Wunsch vom 09.12.: „Bau die Suche doch wieder unter den Smileys ein“): Von v466 bis v468 stand sie rechts neben der Filterzeile. */}
           <div className="gq-tools-search" role="search"><CallSearchBox key={searchKey} initial={searchTerm} onTerm={onSearchTerm} /></div>
           <div className="gq-sum"><span>{overviewSummary(overview)}</span></div>
-          {!quality && <div className="gq-tools"><CallAiChip /><button type="button" className="cq-tool" title={`Kampagne einstellen: Kriterien, Prüffragen, Auswertung${campaign ? ` für „${campaign}“` : ""}`} onClick={() => setShowSettings(true)}><Settings2 aria-hidden="true" /><span>Einstellen</span></button><button type="button" className="cq-tool" title="Aufnahmen testen – Datei hochladen oder Links einfügen" onClick={() => setShowImport(true)}><Upload aria-hidden="true" /><span>Aufnahmen testen</span></button></div>}
+          {!quality && <div className="gq-tools"><CallAiChip /><StorageChip /><button type="button" className="cq-tool" title={`Kampagne einstellen: Kriterien, Prüffragen, Auswertung${campaign ? ` für „${campaign}“` : ""}`} onClick={() => setShowSettings(true)}><Settings2 aria-hidden="true" /><span>Einstellen</span></button><button type="button" className="cq-tool" title="Aufnahmen testen – Datei hochladen oder Links einfügen" onClick={() => setShowImport(true)}><Upload aria-hidden="true" /><span>Aufnahmen testen</span></button></div>}
         </div>
       </div>
       {!agentView && <CallRecheckNotice active={rechecked} onShow={setRechecked} />}

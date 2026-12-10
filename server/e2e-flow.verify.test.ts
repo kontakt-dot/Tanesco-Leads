@@ -11092,4 +11092,19 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       expect((await db.select({ note: callRecords.reviewNote }).from(callRecords).where(eq(callRecords.id, callId)))[0].note).toBe("v477 zweiter Versuch");
     } finally { await connection.end(); }
   }, 60000);
+  it("v478. Speicher der Datenbank (nach dem 10.12.: Speicher voll): echte Zahlen aus MySQL – Tabellen, Dateien, Binärprotokolle; nur lesen, nur für Inhaber und Admins", async () => {
+    const { databaseStorage, noteStorageFull, forgetStorageReport, clearStorageFull } = await import("./db-storage");
+    forgetStorageReport();
+    const report = await databaseStorage(db, { force: true, volumeGb: 50 });
+    expect(report.volumeGb).toBe(50); expect(report.usedBytes).toBeGreaterThan(0); expect(report.dataBytes).toBeGreaterThan(0); expect(report.usedBytes).toBeGreaterThanOrEqual(report.dataBytes);
+    expect(report.percent).toBeGreaterThanOrEqual(0); expect(report.percent).toBeLessThan(100); expect(report.state).toBe("gut");
+    expect(report.parts.some((part) => part.label.startsWith("Gespräche") || part.label === "Leads" || part.label.startsWith("Weitere"))).toBe(true);
+    expect(report.binlogBytes === null || report.binlogBytes >= 0).toBe(true); expect(report.settings.rowImage === null || typeof report.settings.rowImage === "string").toBe(true);
+    // zweimal hintereinander: aus dem Zwischenspeicher (gleicher Zeitpunkt), „force“ misst neu
+    expect((await databaseStorage(db)).checkedAt).toBe(report.checkedAt);
+    // „Speicher voll“ gemeldet → sofort „voll“
+    noteStorageFull(new Date()); expect((await databaseStorage(db, { volumeGb: 50 })).state).toBe("voll"); clearStorageFull();
+    // über die Schnittstelle: der Inhaber bekommt die Zahlen
+    if (owner) { const viaApi = await owner.leadops.databaseStorage({ force: true }); expect(viaApi.volumeBytes).toBe(50 * 1024 ** 3); }
+  }, 60000);
 });
