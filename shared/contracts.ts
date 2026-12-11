@@ -99,7 +99,7 @@ export type ContractStarterKind = "leadliefervertrag" | "testphase" | "waermekra
 export const CONTRACT_STARTERS: Array<{ kind: ContractStarterKind; label: string; hint: string }> = [
   { kind: "leadliefervertrag", label: "Leadliefervertrag", hint: "Vollständiger Vertrag in einfacher Sprache: was ein Lead ist, Liefergebiet, Menge, Preis, Reklamation, Datenschutz, Haftung, Kündigung – du trägst die Eckdaten ein, der Kunde unterschreibt nur" },
   { kind: "testphase", label: "Testphase", hint: "Vereinbarung für eine Testphase: Leistung, Dauer, Umfang, Konditionen, was danach gilt – mit Datenschutz und Haftung" },
-  { kind: "waermekraft", label: "Wärmekraft – Wärmepumpen-Leads", hint: "Rahmenvertrag für Wärmekraft (seit Version 486): Wärmekraft holt die Wärmepumpen-Leads per Schnittstelle ab (seit Version 487), 45 € netto je Lead, Dubletten nur über die Schnittstelle und sofort, wöchentliche Abrechnung mit 7 Tagen Zahlungsziel, Liefergebiete mit groben Richtmengen, jeder Lead exklusiv – Einwilligung und Nachweis bleiben bei dir" },
+  { kind: "waermekraft", label: "Wärmekraft – Wärmepumpen-Leads", hint: "Rahmenvertrag für Wärmekraft (seit Version 486): Wärmekraft holt die Wärmepumpen-Leads per Schnittstelle ab (seit Version 487), 45 € netto je Lead, Dubletten nur über die Schnittstelle und sofort, Abrechnung alle zwei Wochen mit 7 Tagen Zahlungsziel, Liefergebiete mit groben Richtmengen, jeder Lead exklusiv – Einwilligung und Nachweis bleiben bei dir" },
   { kind: "leer", label: "Leerer Vertrag", hint: "Logo, Vertragsparteien, ein Textabschnitt, Datum und Unterschriften – den Rest baust du selbst oder lässt ihn von der KI schreiben" },
 ];
 const detail = (key: string, label: string, hint: string, value = ""): ContractBlock => ({ id: newBlockId(), type: "detail", key, label, value, hint });
@@ -129,7 +129,7 @@ export const CONTRACT_CLAUSES = {
 };
 /**
  * v486: Rahmenvertrag für Wärmekraft – Wärmepumpen-Leads per Schnittstelle (Wunsch vom 11.12.2026): 45 € netto je Lead, Dubletten nur in
- * Echtzeit über die Schnittstelle zurück, wöchentliche Abrechnung mit 7 Tagen Zahlungsziel, Liefergebiete mit groben Richtmengen. Einwilligung
+ * Echtzeit über die Schnittstelle zurück, Abrechnung alle zwei Wochen (seit v489, vorher wöchentlich) mit 7 Tagen Zahlungsziel, Liefergebiete mit groben Richtmengen. Einwilligung
  * und Nachweis bleiben beim Anbieter – an den Kunden gehen nie Nachweis, Aufnahmen, Gesprächsinhalte oder Angaben zu Mitarbeitern.
  * Kein Rechtsrat: vor dem Einsatz prüfen (lassen).
  */
@@ -176,8 +176,8 @@ function waermekraftStarter(): { title: string; blocks: ContractBlock[] } {
     heading("§ 5 Vergütung und Abrechnung"),
     text("(1) Der Kunde zahlt für jeden gelieferten Lead {{preis}} zuzüglich der gesetzlichen Umsatzsteuer.",
       "(2) Nicht berechnet werden Dubletten nach § 4.",
-      "(3) Der Anbieter rechnet wöchentlich ab: jeden Montag für die Leads der Vorwoche (Montag bis Sonntag). Die Rechnung nennt jeden Lead mit Lead-Nummer und Zeitpunkt der Lieferung.",
-      "(4) Zahlungsziel: {{zahlungsziel}} nach Zugang der Wochenrechnung, ohne Abzug. Ist der Kunde im Verzug, darf der Anbieter die Lieferung pausieren, bis alle fälligen Rechnungen bezahlt sind.",
+      "(3) Der Anbieter rechnet alle zwei Wochen ab: jeden zweiten Montag für die Leads der beiden Vorwochen (jeweils Montag bis Sonntag). Die Rechnung nennt jeden Lead mit Lead-Nummer und Zeitpunkt der Lieferung.",
+      "(4) Zahlungsziel: {{zahlungsziel}} nach Zugang der Rechnung, ohne Abzug. Ist der Kunde im Verzug, darf der Anbieter die Lieferung pausieren, bis alle fälligen Rechnungen bezahlt sind.",
       "(5) Preisänderungen gelten nur, wenn beide Parteien sie in Textform vereinbaren."),
     detail("preis", "Preis je Lead (netto)", "z. B. 45,00 €", "45,00 €"),
     detail("zahlungsziel", "Zahlungsziel", "z. B. 7 Tage", "7 Tage"),

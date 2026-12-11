@@ -35,12 +35,12 @@ describe("v486 – Vertragsvorlage „Wärmekraft – Wärmepumpen-Leads“", ()
     expect(detailValues(blocks)).toEqual({ abholtakt: "15 Minuten", dublettenfrist: "90 Tage", dublettenmeldung: "60 Minuten", preis: "45,00 €", zahlungsziel: "7 Tage", herkunft: "Tanesco Digital, Marke HausKompass", exklusivitaet: "Der Anbieter liefert jeden Lead nur an den Kunden.", kuendigungsfrist: "4 Wochen", abholadresse: "https://tanesco-leads-production.up.railway.app/api/v1/buyer/leads" }); /* v487: Abholen */
     for (const must of [
       "Der Kunde meldet eine Dublette ausschließlich über die Schnittstelle zurück – spätestens {{dublettenmeldung}} nach der Bereitstellung des Leads (Anlage 2).", "Später oder auf anderem Weg gemeldete Dubletten – z. B. per E-Mail oder Telefon – werden nicht berücksichtigt. Der Lead wird voll berechnet.",
-      "Der Anbieter rechnet wöchentlich ab: jeden Montag für die Leads der Vorwoche (Montag bis Sonntag).", "(4) Zahlungsziel: {{zahlungsziel}} nach Zugang der Wochenrechnung, ohne Abzug.",
+      "Der Anbieter rechnet alle zwei Wochen ab: jeden zweiten Montag für die Leads der beiden Vorwochen (jeweils Montag bis Sonntag).", "(4) Zahlungsziel: {{zahlungsziel}} nach Zugang der Rechnung, ohne Abzug.", // v489: alle zwei Wochen statt wöchentlich
       "Außer Dubletten nach § 4 kann der Kunde keinen Lead reklamieren.", "Ein Lead gilt als geliefert, sobald er zum Abholen bereitsteht.", "Der Kunde holt die Leads mit seinem persönlichen Zugang (Token) ab.",
     ]) expect(all).toContain(must);
     const html = renderContractHtml(starter(), { mode: "unterschreiben", values: {} });
     expect(html).toContain("Der Kunde zahlt für jeden gelieferten Lead 45,00 € zuzüglich der gesetzlichen Umsatzsteuer.");
-    expect(html).toContain("Zahlungsziel: 7 Tage nach Zugang der Wochenrechnung, ohne Abzug.");
+    expect(html).toContain("Zahlungsziel: 7 Tage nach Zugang der Rechnung, ohne Abzug."); expect(html).not.toContain("wöchentlich");
     expect(html).toContain("höchstens 90 Tage vor der Bereitstellung"); expect(html).toContain("spätestens 60 Minuten nach der Bereitstellung des Leads"); expect(html).toContain("mindestens alle 15 Minuten");
     expect(html).toContain("Die Kündigungsfrist beträgt 4 Wochen.");
   });

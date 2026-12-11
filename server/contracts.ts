@@ -4,7 +4,7 @@
  * Vorlagen liegen in contractTemplates, jeder Vorgang wird in contractEvents protokolliert.
  */
 import crypto from "node:crypto";
-import { and, asc, desc, eq, gte, inArray, like, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, like, ne, or, sql } from "drizzle-orm";
 import { contractEvents, contractTemplates, contracts, leads, memberships, tenantSettings, users } from "../drizzle/schema";
 import { isNull } from "drizzle-orm";
 import { type ContractStarterKind } from "../shared/contracts";
@@ -80,6 +80,25 @@ export async function contractLeadOptions(db: Db, tenantId: number, query: strin
   const where = needle ? and(eq(leads.tenantId, tenantId), or(like(leads.company, pattern), like(leads.firstName, pattern), like(leads.lastName, pattern), like(leads.email, pattern), like(leads.city, pattern), like(sql`concat_ws(' ', ${leads.firstName}, ${leads.lastName})`, pattern))) : eq(leads.tenantId, tenantId);
   const rows = await db.select({ id: leads.id, company: leads.company, firstName: leads.firstName, lastName: leads.lastName, email: leads.email, postcode: leads.postcode, city: leads.city }).from(leads).where(where).orderBy(desc(leads.id)).limit(20);
   return rows.map((row) => ({ id: row.id, company: row.company ?? "", name: [row.firstName, row.lastName].filter(Boolean).join(" "), email: row.email ?? "", place: [row.postcode, row.city].filter(Boolean).join(" ") }));
+}
+/**
+ * v489 (Wunsch vom 11.12.: „Wenn ich Kunden auswähle, dass es nicht nur die Leads sind, sondern auch die Kunden, die tatsächlich bei uns als Kunden
+ * angelegt sind“): Kunden (Käufer-Zugänge) als Vertragspartner – Suche nach Firma, Name, E-Mail oder Ort der Rechnungsanschrift (max. 20 Treffer).
+ * Deaktivierte Kunden stehen nicht in der Liste.
+ */
+export async function contractCustomerOptions(db: Db, tenantId: number, query: string) {
+  const needle = query.trim().slice(0, 80); const pattern = `%${needle.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
+  const base = and(eq(memberships.tenantId, tenantId), eq(memberships.partnerType, "käufer"), ne(memberships.status, "deaktiviert"));
+  const where = needle ? and(base, or(like(users.company, pattern), like(users.name, pattern), like(users.firstName, pattern), like(users.lastName, pattern), like(users.email, pattern), like(users.billingCity, pattern), like(sql`concat_ws(' ', ${users.firstName}, ${users.lastName})`, pattern))) : base;
+  const rows = await db.select({ id: memberships.id, company: users.company, name: users.name, firstName: users.firstName, lastName: users.lastName, email: users.email, postcode: users.billingPostalCode, city: users.billingCity }).from(memberships).innerJoin(users, eq(users.id, memberships.userId)).where(where).orderBy(asc(users.company), asc(memberships.id)).limit(20);
+  return rows.map((row) => ({ id: row.id, company: row.company ?? "", name: [row.firstName, row.lastName].filter(Boolean).join(" ") || row.name || "", email: row.email ?? "", place: [row.postcode, row.city].filter(Boolean).join(" ") }));
+}
+/** v489: Kunde (Käufer-Zugang) als Vertragspartner übernehmen – Firma, Ansprechpartner, E-Mail und Rechnungsanschrift aus seinem Konto. */
+export async function contractValuesFromCustomer(db: Db, tenantId: number, membershipId: number): Promise<ContractValues> {
+  const row = (await db.select({ user: users }).from(memberships).innerJoin(users, eq(users.id, memberships.userId)).where(and(eq(memberships.id, membershipId), eq(memberships.tenantId, tenantId), eq(memberships.partnerType, "käufer"))).limit(1))[0];
+  if (!row) throw new Error("Kunde nicht gefunden.");
+  const user = row.user; const name = [user.firstName, user.lastName].filter(Boolean).join(" ").trim() || user.name || "";
+  return { firma: user.company ?? "", name, email: user.email ?? "", strasse: user.billingStreet ?? "", plzOrt: [user.billingPostalCode, user.billingCity].filter(Boolean).join(" ") };
 }
 /** Lead aus der Pipeline als Kunde übernehmen (Firma, Name, E-Mail, Anschrift). */
 export async function contractValuesFromLead(db: Db, tenantId: number, leadId: number): Promise<ContractValues> {

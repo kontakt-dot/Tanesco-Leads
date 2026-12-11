@@ -19,16 +19,30 @@ export async function readImage(file: File): Promise<string> {
 }
 export const CUSTOMER_FIELDS: Array<[string, string, string]> = [["firma", "Firma", "z. B. Sonnenstrom Müller GmbH"], ["name", "Ansprechpartner", "Vor- und Nachname"], ["email", "E-Mail", "name@firma.de"], ["strasse", "Straße und Nr.", ""], ["plzOrt", "PLZ und Ort", ""]];
 
-export function CustomerPicker({ leadId, onPick, onClear }: { leadId: number | null; onPick: (leadId: number, values: ContractValues) => void; onClear: () => void }) {
+/**
+ * Kunde für den Vertrag wählen. Seit v489 (Wunsch vom 11.12.) oben die angelegten Kunden (Käufer, mit Rechnungsanschrift aus ihrem Konto),
+ * darunter die Kontakte aus den Leads. Ein Kontakt bleibt mit dem Vertrag verknüpft; ein Kunde füllt nur die Angaben aus.
+ */
+export function CustomerPicker({ leadId, onPick, onClear }: { leadId: number | null; onPick: (leadId: number | null, values: ContractValues) => void; onClear: () => void }) {
   const [query, setQuery] = useState(""); const [open, setOpen] = useState(false); const [debounced, setDebounced] = useState("");
   useEffect(() => { const timer = window.setTimeout(() => setDebounced(query), 220); return () => window.clearTimeout(timer); }, [query]);
+  const customers = trpc.leadops.contractCustomerOptions.useQuery({ query: debounced }, { enabled: open, staleTime: 10_000 });
   const options = trpc.leadops.contractLeadOptions.useQuery({ query: debounced }, { enabled: open, staleTime: 10_000 });
   const utils = trpc.useUtils();
-  const pick = async (id: number) => { try { const values = await utils.leadops.contractValuesFromLead.fetch({ leadId: id }); onPick(id, Object.fromEntries(Object.entries(values).filter(([, value]) => value)) as ContractValues); setOpen(false); setQuery(""); toast.success("Kunde übernommen."); } catch (error) { toast.error(error instanceof Error ? error.message : "Kontakt konnte nicht geladen werden."); } };
+  const filled = (values: ContractValues) => Object.fromEntries(Object.entries(values).filter(([, value]) => value)) as ContractValues;
+  const pick = async (id: number) => { try { const values = await utils.leadops.contractValuesFromLead.fetch({ leadId: id }); onPick(id, filled(values)); setOpen(false); setQuery(""); toast.success("Kunde übernommen."); } catch (error) { toast.error(error instanceof Error ? error.message : "Kontakt konnte nicht geladen werden."); } };
+  const pickCustomer = async (membershipId: number) => { try { const values = await utils.leadops.contractValuesFromCustomer.fetch({ membershipId }); onPick(null, filled(values)); setOpen(false); setQuery(""); toast.success("Kunde übernommen."); } catch (error) { toast.error(error instanceof Error ? error.message : "Kunde konnte nicht geladen werden."); } };
+  const customerRows = customers.data ?? []; const leadRows = options.data ?? []; const loading = customers.isLoading || options.isLoading;
+  const row = (option: { company: string; name: string; email: string; place: string }) => <><strong>{option.company || option.name || option.email}</strong><small>{[option.company ? option.name : "", option.email, option.place].filter(Boolean).join(" · ")}</small></>;
   return <div className="ct-picker">
-    <div className="ct-picker-input"><Search className="h-4 w-4" aria-hidden="true" /><input value={query} placeholder="Kunde aus den Kontakten suchen – Firma, Name, E-Mail, Ort …" aria-label="Kunde aus den Kontakten suchen" onFocus={() => setOpen(true)} onBlur={() => window.setTimeout(() => setOpen(false), 180)} onChange={(event) => { setQuery(event.target.value); setOpen(true); }} /></div>
+    <div className="ct-picker-input"><Search className="h-4 w-4" aria-hidden="true" /><input value={query} placeholder="Kunde suchen – Kunden und Kontakte: Firma, Name, E-Mail, Ort …" aria-label="Kunde suchen – Kunden und Kontakte" onFocus={() => setOpen(true)} onBlur={() => window.setTimeout(() => setOpen(false), 180)} onChange={(event) => { setQuery(event.target.value); setOpen(true); }} /></div>
     {leadId ? <div className="ct-picker-linked"><UserCheck className="h-3.5 w-3.5" aria-hidden="true" /> Mit Kontakt verknüpft<button type="button" onClick={onClear}>Verknüpfung lösen</button></div> : null}
-    {open && <ul className="ct-picker-list" role="listbox">{options.isLoading ? <li className="is-empty">Wird gesucht …</li> : !(options.data ?? []).length ? <li className="is-empty">Kein Kontakt gefunden{query ? ` für „${query}“` : ""}.</li> : (options.data ?? []).map((option) => <li key={option.id}><button type="button" role="option" aria-selected={option.id === leadId} onMouseDown={(event) => event.preventDefault()} onClick={() => void pick(option.id)}><strong>{option.company || option.name || option.email}</strong><small>{[option.company ? option.name : "", option.email, option.place].filter(Boolean).join(" · ")}</small></button></li>)}</ul>}
+    {open && <ul className="ct-picker-list" role="listbox" aria-label="Kunden und Kontakte">{loading && !customerRows.length && !leadRows.length ? <li className="is-empty">Wird gesucht …</li> : !customerRows.length && !leadRows.length ? <li className="is-empty">Kein Kunde und kein Kontakt gefunden{query ? ` für „${query}“` : ""}.</li> : <>
+      {customerRows.length > 0 && <li className="ct-picker-group" role="presentation">Kunden</li>}
+      {customerRows.map((option) => <li key={`kunde-${option.id}`} className="is-customer"><button type="button" role="option" aria-selected={false} onMouseDown={(event) => event.preventDefault()} onClick={() => void pickCustomer(option.id)}>{row(option)}</button></li>)}
+      {leadRows.length > 0 && <li className="ct-picker-group" role="presentation">Kontakte aus den Leads</li>}
+      {leadRows.map((option) => <li key={`kontakt-${option.id}`}><button type="button" role="option" aria-selected={option.id === leadId} onMouseDown={(event) => event.preventDefault()} onClick={() => void pick(option.id)}>{row(option)}</button></li>)}
+    </>}</ul>}
   </div>;
 }
 

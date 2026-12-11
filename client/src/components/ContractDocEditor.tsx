@@ -29,8 +29,10 @@ function InsertMenu({ onAdd }: { onAdd: (type: ContractBlockType) => void }) {
   return <div className="vd-menu" role="menu" aria-label="Baustein einfügen" onClick={stop}>{CONTRACT_BLOCK_TYPES.map((item) => { const Icon = BLOCK_ICON[item.type]; return <button key={item.type} type="button" role="menuitem" title={item.hint} onClick={() => onAdd(item.type)}><Icon aria-hidden="true" /><span>{item.label}</span></button>; })}</div>;
 }
 
+/** v489: Was sich geändert hat – „edit“ (Tippen in einem Baustein) fasst der Verlauf zusammen; Entfernen, Verschieben und Einfügen sind je ein Schritt. */
+export type BlockChange = { kind: "edit"; id: string } | { kind: "remove"; block: ContractBlock; index: number; label: string } | { kind: "move" } | { kind: "insert" };
 export type DocEditorProps = {
-  blocks: ContractBlock[]; onBlocks: (blocks: ContractBlock[]) => void;
+  blocks: ContractBlock[]; onBlocks: (blocks: ContractBlock[], change?: BlockChange) => void;
   /** eigene Werte des Vertrags: Kunde und „vertreten durch“ */
   values: ContractValues; onValue: (key: string, value: string) => void;
   /** alles zusammen für die Anzeige: Anbieter aus den Einstellungen plus die eigenen Werte */
@@ -48,10 +50,10 @@ export default function ContractDocEditor({ blocks, onBlocks, values, onValue, s
   const all: ContractValues = { ...detailValues(blocks), ...shownValues };
   const fill = (text: string) => fillContract(text, all, true);
   const logoSrc = (src?: string | null) => { const value = (src ?? DEFAULT_CONTRACT_DESIGN.logoUrl) || ""; return value.startsWith("/") ? `${window.location.origin}${value}` : value; };
-  const set = (index: number, next: ContractBlock) => onBlocks(blocks.map((block, i) => (i === index ? next : block)));
-  const move = (index: number, delta: number) => { const target = index + delta; if (target < 0 || target >= blocks.length) return; const copy = [...blocks]; const [item] = copy.splice(index, 1); copy.splice(target, 0, item); onBlocks(copy); };
-  const removeAt = (index: number) => { onBlocks(blocks.filter((_, i) => i !== index)); onActive(null); };
-  const insert = (index: number, type: ContractBlockType) => { const block = newContractBlock(type); const copy = [...blocks]; copy.splice(index, 0, block); onBlocks(copy); setInsertAt(null); onActive(type === "divider" || type === "pagebreak" ? null : block.id); };
+  const set = (index: number, next: ContractBlock) => onBlocks(blocks.map((block, i) => (i === index ? next : block)), { kind: "edit", id: next.id });
+  const move = (index: number, delta: number) => { const target = index + delta; if (target < 0 || target >= blocks.length) return; const copy = [...blocks]; const [item] = copy.splice(index, 1); copy.splice(target, 0, item); onBlocks(copy, { kind: "move" }); };
+  const removeAt = (index: number) => { const block = blocks[index]; onBlocks(blocks.filter((_, i) => i !== index), { kind: "remove", block, index, label: labelOf(block.type) }); onActive(null); };
+  const insert = (index: number, type: ContractBlockType) => { const block = newContractBlock(type); const copy = [...blocks]; copy.splice(index, 0, block); onBlocks(copy, { kind: "insert" }); setInsertAt(null); onActive(type === "divider" || type === "pagebreak" ? null : block.id); };
   const pickImage = (index: number) => { setPickFor(index); fileRef.current?.click(); };
   const onFile = async (event: ChangeEvent<HTMLInputElement>) => { const file = event.target.files?.[0]; event.target.value = ""; if (!file || pickFor === null) return; try { const src = await readImage(file); const block = blocks[pickFor]; if (block?.type === "image") set(pickFor, { ...block, src, alt: block.alt || file.name }); if (block?.type === "logo") set(pickFor, { ...block, src }); } catch (error) { toast.error(error instanceof Error ? error.message : "Bild konnte nicht geladen werden."); } };
   const customerLines = [values.firma, values.name, values.strasse, values.plzOrt, values.email].filter(Boolean);

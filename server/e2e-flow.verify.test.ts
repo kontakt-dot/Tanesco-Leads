@@ -5371,6 +5371,16 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const leadOptions = await owner.leadops.contractLeadOptions({ query: "" }); expect(leadOptions.length).toBeGreaterThan(0);
     const probe = leadOptions.find((row) => row.name) ?? leadOptions[0]; expect((await owner.leadops.contractLeadOptions({ query: (probe.name || probe.email).slice(0, 4) })).some((row) => row.id === probe.id)).toBe(true);
     expect(await owner.leadops.contractLeadOptions({ query: "%_kein_treffer_%" })).toEqual([]);
+    // v489: angelegte Kunden (Käufer) als Vertragspartner – mit Rechnungsanschrift aus dem Konto; deaktivierte Kunden nicht
+    const heizwerk = await owner.leadops.createMember({ firstName: "Klara", lastName: "Vorlage", email: "klara.vorlage@e2e-vertrag.example", password: "Vertrag-2026!x", kind: "benutzer", status: "aktiv", company: "E2E Heizwerk GmbH", billingStreet: "Musterweg 5", billingPostalCode: "60311", billingCity: "Frankfurt am Main" });
+    const heizwerkAlt = await owner.leadops.createMember({ firstName: "Otto", lastName: "Alt", email: "otto.alt@e2e-vertrag.example", password: "Vertrag-2026!y", kind: "benutzer", status: "inaktiv", company: "E2E Heizwerk Alt GmbH" });
+    const customerOptions = await owner.leadops.contractCustomerOptions({ query: "E2E Heizwerk" });
+    expect(customerOptions).toEqual([{ id: heizwerk.membershipId, company: "E2E Heizwerk GmbH", name: "Klara Vorlage", email: "klara.vorlage@e2e-vertrag.example", place: "60311 Frankfurt am Main" }]);
+    expect(customerOptions.some((row) => row.id === heizwerkAlt.membershipId)).toBe(false);
+    expect((await owner.leadops.contractCustomerOptions({ query: "" })).every((row) => typeof row.company === "string")).toBe(true);
+    expect(await owner.leadops.contractValuesFromCustomer({ membershipId: heizwerk.membershipId })).toEqual({ firma: "E2E Heizwerk GmbH", name: "Klara Vorlage", email: "klara.vorlage@e2e-vertrag.example", strasse: "Musterweg 5", plzOrt: "60311 Frankfurt am Main" });
+    const ownMembership = (await db.select({ id: memberships.id }).from(memberships).where(and(eq(memberships.tenantId, S.tenantId), eq(memberships.partnerType, "intern"))).limit(1))[0];
+    await expect(owner.leadops.contractValuesFromCustomer({ membershipId: ownMembership.id })).rejects.toThrow("Kunde nicht gefunden."); // nur Käufer, keine internen Zugänge
     const defaults = await owner.leadops.contractDefaults(); expect(defaults.starter.blocks.some((block) => block.type === "signature" && block.party === "kunde")).toBe(true);
     const blocks = [...defaults.starter.blocks.map((block) => block.type === "detail" ? { ...block, value: block.key === "preis" ? "" : block.value || "Hessen" } : block), { id: "bUst", type: "field" as const, key: "ustid", label: "USt-IdNr.", required: true }];
     const saved = await owner.leadops.saveContract({ title: "Leadliefervertrag E2E", blocks, values: { firma: "E2E Solar GmbH", name: "Erika E2E", email: "erika@e2e-vertrag.example", anbieterVertreter: "Taner" }, recipientEmail: "erika@e2e-vertrag.example", recipientName: "Erika E2E" });

@@ -13,11 +13,11 @@ import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../server/routers";
 import { CONTRACT_PLACEHOLDERS, CONTRACT_STATUS_LABEL, contractDetails, formatContractStamp, missingDetails, unsignedProviderBlocks, newContractBlock, renderContractHtml, type ContractBlock, type ContractStatus, type ContractValues } from "../../../shared/contracts";
 import { buildContractPdf } from "../../../shared/contract-pdf";
-import { ArrowLeft, Ban, BookMarked, Building2, Check, Copy, Download, ExternalLink, Eye, Link2, PenLine, Pencil, Plus, RefreshCw, Search, Send, ShieldCheck, Sparkles, Trash2, UserCheck } from "lucide-react";
+import { ArrowLeft, Ban, BookMarked, Building2, Check, Copy, Download, ExternalLink, Eye, Link2, PenLine, Pencil, Plus, Redo2, RefreshCw, Search, Send, ShieldCheck, Sparkles, Trash2, Undo2, UserCheck } from "lucide-react";
 import { toast } from "sonner";
 import { ContractStand, ContractTimeline, MiniTrack, TrackerSteps } from "@/components/ContractTracking";
 import ContractTemplates, { type ContractSeed, type TemplateTarget } from "@/components/ContractTemplates";
-import ContractDocEditor from "@/components/ContractDocEditor";
+import ContractDocEditor, { type BlockChange } from "@/components/ContractDocEditor";
 import { EMPTY_TRACKING, trackingHint, trackingLine, whenText } from "../../../shared/contract-tracking";
 
 type ContractRow = inferRouterOutputs<AppRouter>["leadops"]["listContracts"][number];
@@ -82,8 +82,42 @@ function ContractEditor({ id, seed, template = null, defaults, onClose, onSaved 
   const existing = trpc.leadops.getContract.useQuery({ id: id ?? 0 }, { enabled: id !== null, retry: false });
   const [form, setForm] = useState<EditorForm | null>(null); const [dirty, setDirty] = useState(false); const [saveAsTemplate, setSaveAsTemplate] = useState(false); const [templateName, setTemplateName] = useState(template?.name ?? ""); const [aiOpen, setAiOpen] = useState(false); const [signOpen, setSignOpen] = useState(false); const [activeId, setActiveId] = useState<string | null>(null); const [previewOpen, setPreviewOpen] = useState(false);
   useEffect(() => { if (form) return; if (id !== null && existing.data) setForm({ title: existing.data.title, blocks: existing.data.blocks, values: { ...existing.data.ownValues }, templateId: existing.data.templateId ?? null, leadId: existing.data.leadId ?? null }); else if (id === null && seed) setForm({ title: seed.title, blocks: seed.blocks, values: {}, templateId: seed.templateId ?? null, leadId: null }); }, [id, existing.data, seed, form]);
-  const update = (patch: Partial<EditorForm>) => { setForm((current) => current ? { ...current, ...patch } : current); setDirty(true); };
-  const setValue = (key: string, value: string) => form && update({ values: { ...form.values, [key]: value } });
+  /*
+   * v489 (Wunsch vom 11.12.: „Ich komme beim Vertrag gar nicht mehr zurück, wenn ich etwas rückgängig machen will … auch Sachen, die man löscht“):
+   * Verlauf im Editor – „Rückgängig“ und „Wiederholen“ (auch Strg+Z / Strg+Umschalt+Z außerhalb von Textfeldern). Tippen im selben Feld zählt als
+   * ein Schritt (bis 1,2 Sekunden Pause); Entfernen, Verschieben und Einfügen sind je ein eigener Schritt. Gilt bis zum Verlassen des Editors.
+   */
+  const formRef = useRef<EditorForm | null>(form); formRef.current = form;
+  const history = useRef<{ past: EditorForm[]; future: EditorForm[]; lastKey: string | null; lastAt: number }>({ past: [], future: [], lastKey: null, lastAt: 0 });
+  const [, setSteps] = useState(0); const bump = () => setSteps((count) => count + 1);
+  const update = (patch: Partial<EditorForm>, key: string | null = null) => {
+    const current = formRef.current; if (!current) return;
+    const steps = history.current; const now = Date.now();
+    if (!(key !== null && key === steps.lastKey && now - steps.lastAt < 1200)) { steps.past.push(current); if (steps.past.length > 200) steps.past.shift(); }
+    steps.future = []; steps.lastKey = key; steps.lastAt = now;
+    const next = { ...current, ...patch }; formRef.current = next; setForm(next); setDirty(true); bump();
+  };
+  const undo = () => { const steps = history.current; const current = formRef.current; const previous = steps.past.pop(); if (!current || !previous) return; steps.future.push(current); steps.lastKey = null; formRef.current = previous; setForm(previous); setDirty(true); bump(); };
+  const redo = () => { const steps = history.current; const current = formRef.current; const next = steps.future.pop(); if (!current || !next) return; steps.past.push(current); steps.lastKey = null; formRef.current = next; setForm(next); setDirty(true); bump(); };
+  const canUndo = history.current.past.length > 0; const canRedo = history.current.future.length > 0;
+  /** Gelöschten Baustein an seine alte Stelle zurück (aus der Meldung „… entfernt“) – auch, wenn danach schon weiter bearbeitet wurde. */
+  const restoreBlock = (block: ContractBlock, index: number) => { const current = formRef.current; if (!current) return; if (current.blocks.some((item) => item.id === block.id)) { toast("Der Baustein ist schon wieder da."); return; } const blocks = [...current.blocks]; blocks.splice(Math.min(index, blocks.length), 0, block); update({ blocks }); toast.success("Baustein ist wieder da."); };
+  const onBlocks = (blocks: ContractBlock[], change?: BlockChange) => {
+    update({ blocks }, change?.kind === "edit" ? `baustein:${change.id}` : null);
+    if (change?.kind === "remove") toast(`${change.label} entfernt.`, { duration: 8000, action: { label: "Rückgängig", onClick: () => restoreBlock(change.block, change.index) } });
+  };
+  const setValue = (key: string, value: string) => form && update({ values: { ...form.values, [key]: value } }, `wert:${key}`);
+  const lockedNow = Boolean(existing.data && existing.data.status !== "entwurf" && existing.data.status !== "abgelehnt" && existing.data.status !== "storniert");
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || lockedNow) return;
+      const key = event.key.toLowerCase(); if (key !== "z" && key !== "y") return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest?.("input, textarea, select, [contenteditable='true'], [role='dialog'], [role='alertdialog']")) return; // im Textfeld gilt sein eigenes Rückgängig
+      event.preventDefault(); if (key === "y" || event.shiftKey) redo(); else undo();
+    };
+    window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown", onKey);
+  });
   const save = trpc.leadops.saveContract.useMutation({ onError: (error) => toast.error(error.message) });
   const saveTemplate = trpc.leadops.saveContractTemplate.useMutation({ onSuccess: () => { toast.success("Als Vorlage gespeichert – steht unter „Neuer Vertrag“."); setSaveAsTemplate(false); }, onError: (error) => toast.error(error.message) });
   const saveOwnTemplate = trpc.leadops.saveContractTemplate.useMutation({ onError: (error) => toast.error(error.message) });
@@ -106,12 +140,12 @@ function ContractEditor({ id, seed, template = null, defaults, onClose, onSaved 
   ];
   const locked = Boolean(existing.data && existing.data.status !== "entwurf" && existing.data.status !== "abgelehnt" && existing.data.status !== "storniert");
   return <div className="ct-editor vt">
-    <header className="page-intro compact"><div><button type="button" className="mb-2 flex items-center gap-1 text-sm text-slate-400 hover:text-slate-100" onClick={close}><ArrowLeft className="h-4 w-4" /> {template ? "Vorlagen" : "Verträge"}</button><h1>{template ? (template.starterKind ? `Vorlage „${template.name}“ anpassen` : template.id ? "Vorlage bearbeiten" : "Neue Vorlage") : id ? `${existing.data?.number ?? ""} bearbeiten` : "Neuer Vertrag"}</h1><p>{template ? "Klick in der Vorlage auf eine Stelle, um sie zu ändern. Kundendaten und Unterschriften gehören nicht in die Vorlage – die kommen erst im Vertrag dazu." : "Klick im Vertrag auf eine Stelle, um sie genau dort zu ändern. Unter „Noch offen“ siehst du, was noch fehlt."}</p></div><div className="flex flex-wrap gap-2"><Button variant="outline" className="vd-preview-open" onClick={() => setPreviewOpen(true)}><Eye /> Kundenansicht</Button><Button variant="outline" disabled={locked} onClick={() => setAiOpen(true)}><Sparkles /> Mit KI schreiben</Button>{template ? <Button className="flux-button vt-save-template" disabled={saveOwnTemplate.isPending} onClick={submitTemplate}>{saveOwnTemplate.isPending ? "Speichert …" : "Vorlage speichern"}</Button> : <><Button variant="outline" onClick={() => setSaveAsTemplate(true)}><BookMarked /> Als Vorlage</Button><Button variant="outline" disabled={save.isPending || locked} onClick={() => submit(false)}>{save.isPending ? "Speichert …" : "Speichern"}</Button><Button className="flux-button" disabled={save.isPending || locked} onClick={() => submit(true)}><Send /> Speichern & senden</Button></>}</div></header>
+    <header className="page-intro compact"><div><button type="button" className="mb-2 flex items-center gap-1 text-sm text-slate-400 hover:text-slate-100" onClick={close}><ArrowLeft className="h-4 w-4" /> {template ? "Vorlagen" : "Verträge"}</button><h1>{template ? (template.starterKind ? `Vorlage „${template.name}“ anpassen` : template.id ? "Vorlage bearbeiten" : "Neue Vorlage") : id ? `${existing.data?.number ?? ""} bearbeiten` : "Neuer Vertrag"}</h1><p>{template ? "Klick in der Vorlage auf eine Stelle, um sie zu ändern. Kundendaten und Unterschriften gehören nicht in die Vorlage – die kommen erst im Vertrag dazu." : "Klick im Vertrag auf eine Stelle, um sie genau dort zu ändern. Unter „Noch offen“ siehst du, was noch fehlt."}</p></div><div className="flex flex-wrap gap-2">{!locked && <div className="vd-history" role="group" aria-label="Verlauf"><Button variant="outline" className="vd-undo" disabled={!canUndo} title="Letzte Änderung zurücknehmen (Strg+Z)" onClick={undo}><Undo2 /> Rückgängig</Button><Button variant="outline" className="vd-redo" disabled={!canRedo} title="Wiederholen (Strg+Umschalt+Z)" aria-label="Wiederholen" onClick={redo}><Redo2 /></Button></div>}<Button variant="outline" className="vd-preview-open" onClick={() => setPreviewOpen(true)}><Eye /> Kundenansicht</Button><Button variant="outline" disabled={locked} onClick={() => setAiOpen(true)}><Sparkles /> Mit KI schreiben</Button>{template ? <Button className="flux-button vt-save-template" disabled={saveOwnTemplate.isPending} onClick={submitTemplate}>{saveOwnTemplate.isPending ? "Speichert …" : "Vorlage speichern"}</Button> : <><Button variant="outline" onClick={() => setSaveAsTemplate(true)}><BookMarked /> Als Vorlage</Button><Button variant="outline" disabled={save.isPending || locked} onClick={() => submit(false)}>{save.isPending ? "Speichert …" : "Speichern"}</Button><Button className="flux-button" disabled={save.isPending || locked} onClick={() => submit(true)}><Send /> Speichern & senden</Button></>}</div></header>
     {locked && <p className="cl-archive-hint">Dieser Vertrag ist schon beim Kunden – Änderungen sind nicht mehr möglich. Lege eine Kopie an, wenn du etwas ändern möchtest.</p>}
     <div className="vd-layout">
-      <div className="vd-stage"><ContractDocEditor blocks={form.blocks} onBlocks={(blocks) => update({ blocks })} values={form.values} onValue={setValue} shownValues={providerValues} leadId={form.leadId} onLead={(leadId, picked) => update(picked ? { leadId, values: { ...form.values, ...picked } } : { leadId })} template={Boolean(template)} locked={locked} active={activeId} onActive={setActiveId} onSign={() => setSignOpen(true)} /></div>
+      <div className="vd-stage"><ContractDocEditor blocks={form.blocks} onBlocks={onBlocks} values={form.values} onValue={setValue} shownValues={providerValues} leadId={form.leadId} onLead={(leadId, picked) => update(picked ? { leadId, values: { ...form.values, ...picked } } : { leadId })} template={Boolean(template)} locked={locked} active={activeId} onActive={setActiveId} onSign={() => setSignOpen(true)} /></div>
       <aside className="vd-rail" aria-label="Vertrag: Titel, offene Punkte und Gliederung">
-        <section className="vd-card"><h2>{template ? "Vorlage" : "Vertrag"}</h2>{template && (template.starterKind ? <p className="vd-help">Mitgelieferte Vorlage „{template.name}“. Deine Fassung ersetzt sie unter „Neuer Vertrag“ – zurücksetzen geht jederzeit bei den Vorlagen.</p> : <label className="ct-field"><span>Name der Vorlage</span><Input className="vt-template-name" value={templateName} placeholder="z. B. Leadliefervertrag PV" onChange={(event) => { setTemplateName(event.target.value); setDirty(true); }} /></label>)}<label className="ct-field"><span>{template ? "Titel des Vertrags" : "Titel"}</span><Input value={form.title} disabled={locked} onChange={(event) => update({ title: event.target.value })} /></label></section>
+        <section className="vd-card"><h2>{template ? "Vorlage" : "Vertrag"}</h2>{template && (template.starterKind ? <p className="vd-help">Mitgelieferte Vorlage „{template.name}“. Deine Fassung ersetzt sie unter „Neuer Vertrag“ – zurücksetzen geht jederzeit bei den Vorlagen.</p> : <label className="ct-field"><span>Name der Vorlage</span><Input className="vt-template-name" value={templateName} placeholder="z. B. Leadliefervertrag PV" onChange={(event) => { setTemplateName(event.target.value); setDirty(true); }} /></label>)}<label className="ct-field"><span>{template ? "Titel des Vertrags" : "Titel"}</span><Input value={form.title} disabled={locked} onChange={(event) => update({ title: event.target.value }, "titel")} /></label></section>
         {!template && <section className="vd-card vd-todo"><h2>Noch offen</h2>{todo.length ? <ul>{todo.map((item) => <li key={item.key}><button type="button" onClick={item.run}><i aria-hidden="true" />{item.text}</button></li>)}</ul> : <p className="vd-done"><Check aria-hidden="true" /> Alles ausgefüllt – der Vertrag kann raus.</p>}</section>}
         {template && <section className="vd-card"><h2>Gut zu wissen</h2><p className="vd-help">Angaben wie Liefergebiet oder Preis darfst du leer lassen – sie werden im Vertrag ausgefüllt. Was du hier einträgst, steht in jedem neuen Vertrag schon drin.</p></section>}
         {outline.length > 0 && <section className="vd-card vd-outline"><h2>Gliederung</h2><ol>{outline.map((block) => <li key={block.id}><button type="button" onClick={() => jump(block.id, false)}>{block.text || "Ohne Titel"}</button></li>)}</ol></section>}

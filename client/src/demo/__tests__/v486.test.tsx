@@ -50,7 +50,7 @@ describe("Version 486 – Vertragsvorlage „Wärmekraft – Wärmepumpen-Leads�
     const card = root.querySelector<HTMLElement>('.vt-tpl[data-kind="waermekraft"]')!;
     expect(clean(card.querySelector(".vt-tpl-name strong")?.textContent)).toBe("Wärmekraft – Wärmepumpen-Leads");
     expect(clean(card.querySelector(".vt-tag")?.textContent)).toBe("mitgeliefert");
-    expect(clean(card.querySelector(".vt-tpl-hint")?.textContent)).toContain("Wärmekraft holt die Wärmepumpen-Leads per Schnittstelle ab (seit Version 487), 45 € netto je Lead, Dubletten nur über die Schnittstelle und sofort, wöchentliche Abrechnung mit 7 Tagen Zahlungsziel"); /* v487 */
+    expect(clean(card.querySelector(".vt-tpl-hint")?.textContent)).toContain("Wärmekraft holt die Wärmepumpen-Leads per Schnittstelle ab (seit Version 487), 45 € netto je Lead, Dubletten nur über die Schnittstelle und sofort, Abrechnung alle zwei Wochen mit 7 Tagen Zahlungsziel"); /* v487, v489: alle zwei Wochen */
     await click(byText(card, "button", "Vertrag daraus"), 1200);
     expect(clean(root.querySelector("h1")?.textContent)).toBe("Neuer Vertrag");
     const title = Array.from(root.querySelectorAll<HTMLLabelElement>(".ct-field")).find((node) => clean(node.querySelector("span")?.textContent) === "Titel")?.querySelector("input");
