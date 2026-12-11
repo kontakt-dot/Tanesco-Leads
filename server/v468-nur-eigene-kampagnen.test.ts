@@ -94,7 +94,7 @@ describe("v468 – Vorschau, Einstellungen, Hilfe", () => {
   it("unter „Wer hört welche Kampagne?“ steht, was das für die Person bedeutet", () => {
     const panel = read("../client/src/components/CallTrainingSetup.tsx");
     expect(panel).toContain("<li>Wer eingetragen ist und kein Inhaber oder Admin ist, sieht unter „Gespräche“ nur seine Kampagnen – in der Liste, in den Zahlen und in der Auswahl „Kampagne“. Andere Gespräche kann er nicht öffnen. Inhaber und Admins sehen immer alles.</li>");
-    expect((panel.match(/<ul className="gs-setup-rules">(.*?)<\/ul>/s)?.[1].match(/<li>/g) ?? []).length).toBe(4);
+    expect((panel.match(/<ul className="gs-setup-rules">(.*?)<\/ul>/s)?.[1].match(/<li>/g) ?? []).length).toBe(5); // v493: Stufe 1 und Stufe 2 statt „Jedes Gespräch wartet“
   });
   it("Hilfe: „Einarbeitung zuordnen“ nennt die neue Regel", async () => {
     const { HELP_TOPICS, helpAnswer } = await import("../shared/help-knowledge");

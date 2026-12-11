@@ -131,7 +131,7 @@ describe("Version 466 – eine Zeile für alle Filter, „Von Hand freigegeben�
     expect(clean(section(ONE).querySelector(".gs-setup-state")?.textContent)).toBe("in der Einarbeitung – jedes Gespräch wartet auf einen Menschen"); expect(section(ONE).className).toContain("is-covered");
     // es gibt keine Automatik für Grün mehr: keine Wahlknöpfe, keine Rückfrage
     expect(box.querySelector(".gs-mode")).toBeNull(); expect(clean(box.textContent)).not.toContain("Nur Orange und Rot");
-    expect(clean(box.querySelector(".gs-setup-rules li")?.textContent)).toBe("In der Einarbeitung wartet jedes Gespräch auf einen Menschen – auch die grünen. Freigegeben und verkauft wird erst, wenn ein Mensch entschieden hat.");
+    expect(clean(box.querySelector(".gs-setup-rules li")?.textContent)).toBe("Stufe 1: Jedes Gespräch wartet auf einen Menschen – auch die grünen. Freigegeben und verkauft wird erst, wenn ein Mensch entschieden hat."); // v493: Stufe 1 (Standard) – Stufe 2 nur mit Rückfrage
     // die zweite Kampagne ist nicht ausgewählt: nur eine Zeile, ohne Auswahl
     expect(section(TWO).className).toContain("is-idle"); expect(clean(section(TWO).querySelector(".gs-setup-state")?.textContent)).toBe("nicht ausgewählt – hier entscheidet die KI selbst");
     expect(section(TWO).querySelector(".gs-setup-people")).toBeNull(); expect(clean(section(TWO).querySelector(".gs-setup-note")?.textContent)).toBe("Oben unter „Gilt für“ anklicken – dann trägst du hier ein, wer hört.");
@@ -172,7 +172,7 @@ describe("Version 466 – eine Zeile für alle Filter, „Von Hand freigegeben�
     expect(await call("leadops.saveCallTrainingSetup", { campaign: TWO, listeners: [quinn.userId, 999_999] })).toEqual({ campaign: TWO, listeners: [quinn.userId], skippers: [] });
     await expect(call("leadops.saveCallTrainingSetup", { campaign: "Gibt es nicht", listeners: [] })).rejects.toThrow("Diese Kampagne gibt es nicht (mehr).");
     const setups = await call("leadops.callTrainingSetups");
-    expect(setups.campaigns.find((item: Row) => item.name === ONE)).toEqual({ name: ONE, listeners: [ownerId()], skippers: [] });
+    expect(setups.campaigns.find((item: Row) => item.name === ONE)).toEqual({ name: ONE, listeners: [ownerId()], skippers: [], level: 1, levelSince: null }); // v493: mit Stufe (Standard 1)
     expect(setups.people.find((person: Row) => person.userId === quinn.userId)).toMatchObject({ role: "qualitaet", alwaysSkips: false }); expect(setups.people.find((person: Row) => person.userId === ownerId())).toMatchObject({ role: "inhaber", alwaysSkips: true });
     expect(setups.people.some((person: Row) => (table("memberships").find((row) => row.userId === person.userId)?.partnerType ?? "intern") !== "intern")).toBe(false); // keine Kunden-Zugänge
     // ein gutes Gespräch: Die KI schlägt „freigeben“ vor – es wartet trotzdem, am Lead geschieht nichts, nichts geht raus (obwohl „Sofort ausliefern“ an ist)

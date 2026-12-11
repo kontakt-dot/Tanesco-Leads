@@ -3,7 +3,8 @@ import { Award, Check, Crown, Gem, Headphones, Medal, MessageSquareWarning, Play
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
-import { HEARD_PERCENT, heardPercent, heardSeconds, isHeard, mergeRanges, listenerScopeText, milestoneBadges, milestoneMessage, milestoneTier, nextListenMilestone, rewardOf, TIER_LABEL, toNextMilestone, trainingScopeText, isTeamPeriod, TEAM_PERIOD_TITLE, TEAM_PERIODS, type HeardRange, type MilestoneTier, type TeamPeriod } from "../../../shared/call-training";
+import { HEARD_PERCENT, heardPercent, heardSeconds, isHeard, listenNeedMet, mergeRanges, passageHeard, passagesDone, listenerScopeText, milestoneBadges, milestoneMessage, milestoneTier, nextListenMilestone, rewardOf, TIER_LABEL, toNextMilestone, trainingScopeText, isTeamPeriod, TEAM_PERIOD_TITLE, TEAM_PERIODS, type HeardRange, type ListenNeed, type MilestoneTier, type TeamPeriod } from "../../../shared/call-training";
+import { clock } from "../../../shared/call-timeline";
 
 /**
  * Einarbeitung (v410) auf der Seite „Gespräche“:
@@ -36,34 +37,35 @@ export function waitedText(at: Date | string | null | undefined, now: number = D
 
 /* ─────────────── Mithören: was gelaufen ist, wird gesammelt und gemeldet ─────────────── */
 
-export type ListenSnapshot = { percent: number; heard: boolean };
+export type ListenSnapshot = { percent: number; heard: boolean; /** v493: Stufe 2 – wie viele der roten und orangen Stellen schon gelaufen sind */ passages: number };
 export type ListenStart = { ranges: HeardRange[]; heard: boolean; percent: number; durationSeconds: number | null } | null | undefined;
-export type ListenTracker = { onHeard: (from: number, to: number, length: number) => void; subscribe: (listener: (snapshot: ListenSnapshot) => void) => () => void; snapshot: () => ListenSnapshot };
+export type ListenTracker = { onHeard: (from: number, to: number, length: number) => void; subscribe: (listener: (snapshot: ListenSnapshot) => void) => () => void; snapshot: () => ListenSnapshot; /** v493: was gelaufen ist (für die Haken an den Stellen) */ heardRanges: () => { ranges: HeardRange[]; length: number } };
 /**
  * Sammelt, welche Stellen der Aufnahme gelaufen sind, und meldet sie: alle 10 % (mindestens alle 5 Sekunden), sofort beim Erreichen von
  * 100 % (die ganze Aufnahme) und beim Verlassen des Gesprächs. Die Seite wird dafür nicht neu gezeichnet – nur die kleine Anzeige darunter.
  * `loud`: in der Einarbeitung gibt es nach jedem angehörten Gespräch einen Haken und bei den Marken eine Erfolgsmeldung.
  */
-export function useListenTracker(callId: number, start: ListenStart, loud: boolean, /** v438: false = nichts melden (Agenten hören nur nach) */ report = true) {
-  const reportRef = useRef(report); reportRef.current = report;
+export function useListenTracker(callId: number, start: ListenStart, loud: boolean, /** v438: false = nichts melden (Agenten hören nur nach) */ report = true, /** v493: was reicht – ohne Angabe die ganze Aufnahme, in Stufe 2 die roten und orangen Stellen */ need: ListenNeed | null = null) {
+  const reportRef = useRef(report); reportRef.current = report; const needRef = useRef(need); needRef.current = need;
   const utils = trpc.useUtils(); const utilsRef = useRef(utils); utilsRef.current = utils;
   const ranges = useRef<HeardRange[]>([]); const length = useRef(0); const sent = useRef(0); const percent = useRef(0); const heardRef = useRef(false); const askedHeard = useRef(false);
   const busy = useRef(false); const again = useRef(false); const loudRef = useRef(loud); loudRef.current = loud;
   const listeners = useRef(new Set<(snapshot: ListenSnapshot) => void>());
   const [heard, setHeard] = useState(false); const [party, setParty] = useState<number | null>(null);
-  const notify = useCallback(() => { const snapshot = { percent: percent.current, heard: heardRef.current }; listeners.current.forEach((listener) => listener(snapshot)); }, []);
+  const done = useRef(0);
+  const notify = useCallback(() => { const snapshot = { percent: percent.current, heard: heardRef.current, passages: done.current }; listeners.current.forEach((listener) => listener(snapshot)); }, []);
   // Stand vom Server (auch von einem früheren Besuch) – einmal übernehmen
   const seeded = useRef(false);
   useEffect(() => {
     if (seeded.current || !start) return; seeded.current = true;
     if (start.durationSeconds && !length.current) length.current = start.durationSeconds;
     ranges.current = mergeRanges([...start.ranges, ...ranges.current], length.current || null); sent.current = Math.max(sent.current, heardSeconds(start.ranges));
-    percent.current = Math.max(percent.current, start.percent, heardPercent(ranges.current, length.current)); if (start.heard) { heardRef.current = true; setHeard(true); }
+    percent.current = Math.max(percent.current, start.percent, heardPercent(ranges.current, length.current)); done.current = passagesDone(needRef.current, ranges.current, length.current || start.durationSeconds); if (start.heard) { heardRef.current = true; setHeard(true); }
     notify();
   }, [start, notify]);
   const flush = useCallback((force = false) => {
     if (!reportRef.current) return; // v438: Agent – nichts melden
-    const covered = heardSeconds(ranges.current); const reached = !heardRef.current && !askedHeard.current && isHeard(ranges.current, length.current); // ganz gehört: sofort melden (einmal)
+    const covered = heardSeconds(ranges.current); const reached = !heardRef.current && !askedHeard.current && (needRef.current ? listenNeedMet(needRef.current, ranges.current, length.current) : isHeard(ranges.current, length.current)); // ganz gehört (v493: in Stufe 2 die roten und orangen Stellen): sofort melden (einmal)
     if (covered - sent.current < (force ? 1 : Math.max(5, length.current * 0.1)) && !reached) return;
     if (busy.current) { again.current = true; return; }
     busy.current = true; sent.current = covered; if (reached) askedHeard.current = true;
@@ -84,18 +86,28 @@ export function useListenTracker(callId: number, start: ListenStart, loud: boole
   const onHeard = useCallback((from: number, to: number, total: number) => {
     if (total > 0) length.current = total;
     ranges.current = mergeRanges([...ranges.current, [from, to]], length.current || null);
-    const next = heardPercent(ranges.current, length.current); if (next > percent.current) { percent.current = next; notify(); }
+    const next = heardPercent(ranges.current, length.current); const passages = passagesDone(needRef.current, ranges.current, length.current); if (next > percent.current || passages !== done.current) { percent.current = Math.max(percent.current, next); done.current = passages; notify(); }
     flush();
   }, [flush, notify]);
   useEffect(() => () => flush(true), [flush]); // beim Verlassen: den Rest noch melden
-  const tracker = useMemo<ListenTracker>(() => ({ onHeard, subscribe: (listener) => { listeners.current.add(listener); return () => { listeners.current.delete(listener); }; }, snapshot: () => ({ percent: percent.current, heard: heardRef.current }) }), [onHeard]);
+  const tracker = useMemo<ListenTracker>(() => ({ onHeard, subscribe: (listener) => { listeners.current.add(listener); return () => { listeners.current.delete(listener); }; }, snapshot: () => ({ percent: percent.current, heard: heardRef.current, passages: done.current }), heardRanges: () => ({ ranges: ranges.current, length: length.current }) }), [onHeard]);
   return { tracker, heard, party, closeParty: useCallback(() => setParty(null), []) };
 }
 
 /** Anzeige unter dem Abspieler: wie weit angehört (seit v413 bis 100 %, vorher mit der Marke bei 80 %). Zeichnet nur sich selbst neu. */
-export function ListenMeter({ tracker, locked, training = true }: { tracker: ListenTracker; locked: boolean; /** v413: ohne Einarbeitung gibt es keine Erfolge – dann heißt es „du kannst entscheiden“ */ training?: boolean }) {
+export function ListenMeter({ tracker, locked, training = true, need = null, onJump = null }: { tracker: ListenTracker; locked: boolean; /** v413: ohne Einarbeitung gibt es keine Erfolge – dann heißt es „du kannst entscheiden“ */ training?: boolean; /** v493: Stufe 2 – nur die roten und orangen Stellen */ need?: ListenNeed | null; /** v493: zu einer Stelle springen */ onJump?: ((seconds: number) => void) | null }) {
   const [snap, setSnap] = useState<ListenSnapshot>(() => tracker.snapshot());
   useEffect(() => { setSnap(tracker.snapshot()); return tracker.subscribe(setSnap); }, [tracker]);
+  if (need?.kind === "keine") return <div className="tr-meter is-heard is-level2"><span className="tr-meter-text"><Check aria-hidden="true" />Stufe 2: Die KI sagt grün, nichts ist rot oder orange – du kannst gleich entscheiden.</span></div>;
+  if (need?.kind === "stellen") {
+    const { ranges, length } = tracker.heardRanges(); const total = need.passages.length;
+    return <div className={`tr-meter is-level2 ${snap.heard ? "is-heard" : ""}`}>
+      <span className="tr-meter-bar" aria-hidden="true"><i style={{ width: `${Math.round((Math.min(snap.passages, total) / Math.max(1, total)) * 100)}%` }} /></span>
+      <span className="tr-meter-text">{snap.heard ? <><Check aria-hidden="true" />{training ? "Rote und orange Stellen angehört – zählt für deine Erfolge" : "Rote und orange Stellen angehört – du kannst jetzt entscheiden"}</> : <>Stufe 2: <b>{Math.min(snap.passages, total)} von {total}</b> {total === 1 ? "roten oder orangen Stelle" : "roten und orangen Stellen"} angehört · danach {locked ? "kannst du entscheiden" : "zählt es"}</>}</span>
+      <ul className="tr-passages" aria-label="Rote und orange Stellen">{need.passages.map((passage) => { const heard = passageHeard(ranges, passage.at, length || null); return <li key={passage.id} className={`is-${passage.tone} ${heard ? "is-heard" : ""}`}><button type="button" disabled={!onJump} title={`${passage.label} – ${passage.result}. Hier anhören.`} onClick={() => onJump?.(Math.max(0, passage.at - 3))}><i aria-hidden="true" /><b>{clock(passage.at)}</b><span>{passage.label}</span><small>{passage.result}</small>{heard ? <Check aria-label="angehört" /> : null}</button></li>; })}</ul>
+      <span className="sr-only" role="status">{snap.heard ? "Rote und orange Stellen angehört." : ""}</span>
+    </div>;
+  }
   const shown = snap.heard ? HEARD_PERCENT : Math.min(snap.percent, HEARD_PERCENT - 1); // 100 % erst, wenn es wirklich gezählt hat
   return <div className={`tr-meter ${snap.heard ? "is-heard" : ""}`}>
     <span className="tr-meter-bar" aria-hidden="true"><i style={{ width: `${shown}%` }} /></span>

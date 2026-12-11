@@ -19,7 +19,9 @@ const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf
 describe("v466 – in der Einarbeitung wartet weiter jedes Gespräch – auch die grünen", () => {
   it("die Bewertung hält alles an, was in einer Kampagne der Einarbeitung liegt – nichts wird von selbst freigegeben oder verkauft", () => {
     const server = read("./call-qa.ts");
-    expect(server).toContain("const aiDecision = decision; if (trainingCovers(config, call.campaign)) decision = \"pruefen\";");
+    // v493 (Wunsch vom 11.12.: „ein neues Level in der Einarbeitung … die grünen sollen dann automatisch freigegeben werden“): in Stufe 1 wartet weiter jedes Gespräch (wie seit dem 09.12.);
+    // nur in Stufe 2 – je Kampagne, mit Rückfrage eingeschaltet – gibt die KI grüne Gespräche selbst frei, die nach dem Umschalten ankommen
+    expect(server).toContain('const aiDecision = decision; if (trainingCovers(config, call.campaign)) { const stage = await trainingLevelOf(db, call.tenantId, call.campaign); if (!(decision === "freigegeben" && greenGoesAlone(stage.level, stage.since, call.createdAt))) decision = "pruefen"; }');
     expect(server).toContain("await applyDecision(db, config, callId, target, decision, evaluation, null);");
     expect(server).toContain("if (decision === \"freigegeben\" && config.autoDeliver) await deliverAfterApproval(db, call.tenantId, target.id, null, decidedAt);");
     // die zwischenzeitlich gebaute Automatik („Grün gibt die KI selbst frei“) ist wieder ganz heraus – Wunsch vom 09.12.: „Die Grünen müssen auch erst kontrolliert werden“

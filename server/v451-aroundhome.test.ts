@@ -85,7 +85,7 @@ describe("v451: Einarbeitung für beide Kampagnen oder nur eine", () => {
   });
   it("gilt überall, wo die Einarbeitung entscheidet – Bewertung, Prüffrage, Entscheidung, geplante Freigabe, Nachprüfung, Warteschlange", () => {
     const server = read("./call-qa.ts");
-    expect(server).toContain('if (trainingCovers(config, call.campaign)) decision = "pruefen";');
+    expect(server).toContain('if (trainingCovers(config, call.campaign)) { const stage = await trainingLevelOf(db, call.tenantId, call.campaign);'); // v493: Stufe 2 lässt Grün durch
     expect(server).toContain("trainingCovers(await ensureCallQaConfig(db, tenantId), record.campaign)");
     expect(server).toContain("trainingCovers(config, call.campaign) && differsFromAi(call, input.decision)");
     expect(server).toContain("training: trainingCovers(config, row.call.campaign)");

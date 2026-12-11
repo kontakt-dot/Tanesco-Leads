@@ -7355,15 +7355,15 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       // (a) ohne ein einziges Konto: beide Käufer haben ihre Karte – der Partner wird an der Schnittstelle erkannt; ein Käufer ohne Schnittstelle hat keine
       const first = (await cardOf(own.userId))!; const second = (await cardOf(fox.userId))!;
       expect(first.account).toMatchObject({ id: -own.userId, provider: "api", mode: "none", hasAccess: false, virtual: true, membershipId: own.membershipId, buyerName: `V383 Haus und Dach ${stamp}` }); expect(first.title).toBe(`V383 Haus und Dach ${stamp}`);
-      expect(first.counts).toMatchObject({ delivered: 4, accepted: 2, rejected: 2, rated: 0 }); expect(first.quota).toBeNull(); // v481: je Versuch wie im Dashboard – der zuerst abgelehnte (dann angekommene) Lead zählt zweimal; bis v480: 3 · 2 · 1
+      expect(first.counts).toMatchObject({ delivered: 3, accepted: 2, rejected: 1, rated: 0 }); expect(first.quota).toBeNull(); // v493: jeder Lead einmal wie im Dashboard – der zuerst abgelehnte (dann angekommene) Lead zählt nur als angekommen; v481–v492: 4 · 2 · 2 (je Versuch); bis v480: 3 · 2 · 1
       expect(second.account).toMatchObject({ id: -fox.userId, provider: "wattfox", mode: "push", hasAccess: false, virtual: true, membershipId: fox.membershipId }); expect(second.title).toBe("WattFox"); expect(second.counts).toMatchObject({ delivered: 2, accepted: 1, rejected: 1 });
       expect(await cardOf(quiet.userId)).toBeUndefined(); expect(await rows(own.userId)).toEqual([]); expect(await rows(fox.userId)).toEqual([]); // die Statistik legt beim Lesen nichts an
-      const contacts = await owner.leadops.partnerContacts({ accountId: -own.userId }); expect(contacts.total).toBe(4); expect(contacts.rows.map((row) => row.status).sort()).toEqual(["none", "none", "rejected", "rejected"]); // v481: je Versuch eine Zeile
+      const contacts = await owner.leadops.partnerContacts({ accountId: -own.userId }); expect(contacts.total).toBe(3); expect(contacts.rows.map((row) => row.status).sort()).toEqual(["none", "none", "rejected"]); // v493: jeder Lead einmal (v481–v492: je Versuch eine Zeile)
       // (b) Kontingent an der Karte ohne Konto: es entsteht die Zeile „api“ für diesen Käufer – die Karte bleibt dieselbe, jetzt mit Kontingent
       expect(await owner.leadops.setPartnerQuota({ accountId: -own.userId, amount: 10, period: "week" })).toEqual({ success: true, quotas: [{ amount: 10, period: "week", categoryIds: null }], amount: 10, period: "week" });
       const holder = await rows(own.userId); expect(holder).toHaveLength(1); expect(holder[0]).toMatchObject({ provider: "api", quotaAmount: 10, quotaPeriod: "week", trackingToken: null, credentialsEncrypted: null });
       const withQuota = (await cardOf(own.userId))!; expect(withQuota.account).toMatchObject({ id: holder[0].id, provider: "api", hasAccess: false }); expect(withQuota.account.virtual).toBeUndefined(); expect(withQuota.title).toBe(`V383 Haus und Dach ${stamp}`);
-      expect(withQuota.quota).toMatchObject({ amount: 10, period: "week", sent: 4, accepted: 2, rejected: 2, open: 8 }); expect(withQuota.counts.delivered).toBe(4);
+      expect(withQuota.quota).toMatchObject({ amount: 10, period: "week", sent: 3, accepted: 2, rejected: 1, open: 8 }); expect(withQuota.counts.delivered).toBe(3); // v493: jeder Lead einmal
       await owner.leadops.setPartnerQuota({ accountId: -own.userId, amount: 12, period: "month" }); expect(await rows(own.userId)).toHaveLength(1); expect((await rows(own.userId))[0]).toMatchObject({ quotaAmount: 12, quotaPeriod: "month" }); // die alte Nummer der Karte trifft dieselbe Zeile
       // Kontingent entfernen: die Zeile „api“ hat keinen Zweck mehr und verschwindet – die Karte bleibt
       await owner.leadops.setPartnerQuota({ accountId: holder[0].id, amount: null, period: "week" }); expect(await rows(own.userId)).toEqual([]); expect((await cardOf(own.userId))!.account).toMatchObject({ id: -own.userId, virtual: true });
@@ -7388,7 +7388,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       const around = await owner.leadops.saveAroundhomeAccount({ label: "", publisherId: "p-383", accessToken: "v383-geheim-token", exportUrl: "https://export.aroundhome.example/v383", reclaimOnCancel: false, reclaimReasonId: null, enabled: true, buyerUserId: own.userId });
       expect((await rows(own.userId))[0]).toMatchObject({ id: around.id, provider: "aroundhome", label: "Aroundhome", buyerUserId: own.userId, publisherId: "p-383" });
       const aroundSeen = (await owner.leadops.getBuyerFeedback({ membershipId: own.membershipId })).accounts[0]; expect(aroundSeen).toMatchObject({ provider: "aroundhome", publisherId: "p-383", exportUrl: "https://export.aroundhome.example/v383" }); expect(aroundSeen.accessToken).toBe("••••••••oken"); expect(JSON.stringify(aroundSeen)).not.toContain("v383-geheim-token"); // der Zugang erscheint nur gekürzt
-      expect((await cardOf(own.userId))!.account).toMatchObject({ id: around.id, provider: "aroundhome", mode: "pull", hasAccess: true }); expect((await cardOf(own.userId))!.counts.delivered).toBe(4);
+      expect((await cardOf(own.userId))!.account).toMatchObject({ id: around.id, provider: "aroundhome", mode: "pull", hasAccess: true }); expect((await cardOf(own.userId))!.counts.delivered).toBe(3); // v493: jeder Lead einmal
       expect(await owner.leadops.removeBuyerFeedback({ id: around.id })).toEqual({ success: true, keptQuota: false }); expect(await rows(own.userId)).toEqual([]); expect((await cardOf(own.userId))!.account.virtual).toBe(true);
       // (f) ein älteres Konto ohne Käufer zuordnen: Hält der Käufer schon eine Zeile „api“, geht ihr Kontingent auf das Konto über und sie entfällt
       const loose = await owner.leadops.createWattfoxAccount({ label: `V383 alt ${stamp}`, reclaimOnCancel: false, reclaimReasonId: null }); expect((await owner.leadops.getBuyerFeedback({ membershipId: fox.membershipId })).unassigned.some((row) => row.id === loose.id)).toBe(true);
@@ -7397,7 +7397,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       expect((await cardOf(fox.userId))!.account).toMatchObject({ id: loose.id, provider: "wattfox", hasAccess: true }); expect((await owner.leadops.getBuyerFeedback({ membershipId: fox.membershipId })).unassigned.some((row) => row.id === loose.id)).toBe(false);
       await expect(owner.leadops.createWattfoxAccount({ label: "", reclaimOnCancel: true, reclaimReasonId: null, buyerUserId: 999_999_999 })).rejects.toThrow("Der Käufer wurde nicht gefunden.");
       // (g) die Schnittstelle ausschalten: ohne Übergaben gäbe es keine Karte – mit Übergaben bleibt sie (die Zahlen gehen nicht verloren)
-      await owner.leadops.saveDeliveryEndpoint({ ...base, id: ownEndpoint.id, enabled: false, membershipId: own.membershipId, url: `https://v383-crm-${stamp}.example/api/leads`, bodyTemplate: "" }); expect((await cardOf(own.userId))!.counts.delivered).toBe(4);
+      await owner.leadops.saveDeliveryEndpoint({ ...base, id: ownEndpoint.id, enabled: false, membershipId: own.membershipId, url: `https://v383-crm-${stamp}.example/api/leads`, bodyTemplate: "" }); expect((await cardOf(own.userId))!.counts.delivered).toBe(3);
       await db.delete(eventsTable).where(eq(eventsTable.endpointId, ownEndpoint.id)); await db.delete(deliveriesTable).where(and(eq(deliveriesTable.tenantId, tenantId), eq(deliveriesTable.buyerName, ownName))); expect(await cardOf(own.userId)).toBeUndefined(); // v481: ohne Lieferungen
     } finally {
       await db.delete(eventsTable).where(inArray(eventsTable.endpointId, [ownEndpoint.id, foxEndpoint.id])); await db.delete(accountsTable).where(and(eq(accountsTable.tenantId, tenantId), inArray(accountsTable.buyerUserId, [own.userId, fox.userId, quiet.userId])));
@@ -8857,8 +8857,11 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const listed = (await owner.leadops.listOrders({})).find((item) => item.id === order.orderId)!;
     expect(listed.recentDaily).toHaveLength(14); expect(listed.recentDaily[13]).toBe(1); expect(listed.recentDaily.reduce((sum, value) => sum + value, 0)).toBe(2);
     const stats = await owner.leadops.orderDeliveryStatistics({ orderId: order.orderId });
-    expect(stats.rows.reduce((sum, item) => sum + item.rejected, 0)).toBe(2); expect(stats.rows.reduce((sum, item) => sum + item.duplicates, 0)).toBe(1);
-    expect(stats.totals).toMatchObject({ rejected: 2, duplicates: 1 });
+    // v493: jeder Lead einmal – „other“ kam bei dieser Auslieferung schon einmal an (vor 20 Tagen) und zählt über die ganze Zeit nur dort
+    expect(stats.rows.reduce((sum, item) => sum + item.rejected, 0)).toBe(1); expect(stats.rows.reduce((sum, item) => sum + item.duplicates, 0)).toBe(1);
+    expect(stats.totals).toMatchObject({ rejected: 1, duplicates: 1 });
+    const recent = await owner.leadops.orderDeliveryStatistics({ orderId: order.orderId, from: new Date(now - 86_400_000), until: new Date(now + 60_000) });
+    expect(recent.totals).toMatchObject({ rejected: 2, duplicates: 1 }); // im Zeitraum ohne die alte Annahme zählt die Absage – getrennt von der Dublette
   }, 60000);
 
   it("v423. Bestellung mit Käufer-Konto heißt wie der Käufer (Firmenname) – beim Speichern und in Station 1; bestehende Bestellungen und Stationen mit dem Personennamen bekommen beim Start den Firmennamen, frühere Auslieferungen nicht", async () => {
@@ -10351,8 +10354,8 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     try {
       // 1) Am Anfang ist bei keiner Kampagne jemand eingetragen. Zur Auswahl steht das eigene Team – ohne Kunden-Zugänge
       const start = await owner.leadops.callTrainingSetups();
-      expect(start.campaigns.find((item) => item.name === campaignA)).toEqual({ name: campaignA, listeners: [], skippers: [] });
-      expect(start.campaigns.find((item) => item.name === campaignB)).toEqual({ name: campaignB, listeners: [], skippers: [] });
+      expect(start.campaigns.find((item) => item.name === campaignA)).toEqual({ name: campaignA, listeners: [], skippers: [], level: 1, levelSince: null }); // v493: mit Stufe (Standard 1)
+      expect(start.campaigns.find((item) => item.name === campaignB)).toEqual({ name: campaignB, listeners: [], skippers: [], level: 1, levelSince: null });
       expect(start.people.find((person) => person.userId === checker.userId)).toMatchObject({ role: "qualitaet", alwaysSkips: false });
       expect(start.people.find((person) => person.userId === adminMember.userId)).toMatchObject({ role: "admin", alwaysSkips: true });
       expect(start.people.some((person) => person.role === "inhaber" && person.alwaysSkips)).toBe(true);
@@ -10406,7 +10409,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await save({ trainingMode: true, trainingCampaigns: [campaignA, campaignB], autoDeliver: false });
       //    Sonderrecht für die Qualitätskontrolle bei ihrer Kampagne: Sie entscheidet jetzt auch, ohne alles gehört zu haben
       expect(await owner.leadops.saveCallTrainingSetup({ campaign: campaignB, listeners: [checker.userId], skippers: [checker.userId] })).toEqual({ campaign: campaignB, listeners: [checker.userId], skippers: [checker.userId] });
-      expect((await owner.leadops.callTrainingSetups()).campaigns.find((item) => item.name === campaignB)).toEqual({ name: campaignB, listeners: [checker.userId], skippers: [checker.userId] });
+      expect((await owner.leadops.callTrainingSetups()).campaigns.find((item) => item.name === campaignB)).toEqual({ name: campaignB, listeners: [checker.userId], skippers: [checker.userId], level: 1, levelSince: null });
       expect((await qk.leadops.getCall({ callId: heldB.id })).mayDecideUnheard).toBe(true);
       //    das Recht gilt nur für ihre Kampagne. Seit v468 sieht sie die Gespräche von Kampagne A (dort ist sie nicht eingetragen) gar nicht mehr
       await expect(qk.leadops.getCall({ callId: orange.id })).rejects.toThrow("Dieses Gespräch gehört zu einer Kampagne, die dir nicht zugeordnet ist.");
@@ -10444,7 +10447,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await save({ trainingMode: false, autoDeliver: false });
       const off = await evaluated(campaignB);
       expect(off.decision).toBe("freigegeben"); expect(await leadStatus(off.leadId)).toBe("genehmigt");
-      expect((await owner.leadops.callTrainingSetups()).campaigns.find((item) => item.name === campaignA)).toEqual({ name: campaignA, listeners: [adminMember.userId], skippers: [] });
+      expect((await owner.leadops.callTrainingSetups()).campaigns.find((item) => item.name === campaignA)).toEqual({ name: campaignA, listeners: [adminMember.userId], skippers: [], level: 1, levelSince: null });
     } finally {
       stub.__answers = undefined; if (keyBefore === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = keyBefore;
       await owner.leadops.saveCallQaSettings({ ...settings, instructions: settings.instructions ?? "" } as never).catch(() => undefined);
@@ -11304,7 +11307,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await db.insert(eventsTable).values([event(0, "geliefert", 9), event(1, "abgelehnt", 8), event(2, "abgelehnt", 7), event(2, "geliefert", 5), event(3, "geliefert", 4), event(4, "geliefert", 3)]);
       const card = (await owner.leadops.partnerReport({})).cards.find((item) => item.account.buyerUserId === buyerUserId)!;
       expect(card.account).toMatchObject({ id: -buyerUserId, provider: "api", virtual: true });
-      expect(card.counts).toMatchObject({ delivered: 5, rejected: 2, duplicates: 1, accepted: 3 }); // bis v480: 4 gesendet, 0 abgelehnt, 4 angenommen (je Lead die letzte Übergabe, mit Lead 5)
+      expect(card.counts).toMatchObject({ delivered: 4, rejected: 1, duplicates: 1, accepted: 3 }); // v493: jeder Lead einmal – Lead 3 kam nach der Absage doch noch an; v481–v492: 5 · 2 · 1 · 3 (je Versuch); bis v480: 4 gesendet, 0 abgelehnt, 4 angenommen
       expect(card.outside).toEqual({ count: 1, leadIds: [id(4)] }); expect(card.outsideLeads).toEqual([{ publicId: publicIds[4], name: "Erika Beispiel 5" }]);
       // dieselben Zahlen im Dashboard
       const range = { from: ago(60 * 24), until: new Date(now + 60_000) };
@@ -11313,10 +11316,11 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       expect(mine).toEqual({ pushed: card.counts.delivered, accepted: card.counts.accepted, rejected: card.counts.rejected, duplicates: card.counts.duplicates });
       // Liste der gesendeten Leads: Dublette und Abgelehnt getrennt, je Versuch eine Zeile
       expect((await owner.leadops.partnerContacts({ accountId: card.account.id, status: "duplicate" })).rows.map((row) => row.publicId)).toEqual([publicIds[1]]);
-      expect((await owner.leadops.partnerContacts({ accountId: card.account.id, status: "rejected" })).rows.map((row) => row.publicId)).toEqual([publicIds[2]]);
-      const all = await owner.leadops.partnerContacts({ accountId: card.account.id }); expect(all.total).toBe(5); expect(new Set(all.rows.map((row) => row.key)).size).toBe(5);
-      // Klick auf „Abgelehnt“: genau Lead 3 (die Dublette nicht)
-      const refused = await owner.leadops.orderDistributionLeads({ ...range, rowKey: null, buyer: company, figure: "refused" }); expect(refused.items.map((item) => item.publicId)).toEqual([publicIds[2]]);
+      expect((await owner.leadops.partnerContacts({ accountId: card.account.id, status: "rejected" })).rows.map((row) => row.publicId)).toEqual([]); // v493: Lead 3 kam nach der Absage doch noch an
+      const all = await owner.leadops.partnerContacts({ accountId: card.account.id }); expect(all.total).toBe(4); expect(new Set(all.rows.map((row) => row.key)).size).toBe(4); // v493: jeder Lead einmal
+      // Klick auf „Abgelehnt“: niemand – Lead 3 kam doch noch an, die Dublette steht bei „Dublette“ (v481–v492: Lead 3)
+      const refused = await owner.leadops.orderDistributionLeads({ ...range, rowKey: null, buyer: company, figure: "refused" }); expect(refused.items.map((item) => item.publicId)).toEqual([]);
+      const duplicates = await owner.leadops.orderDistributionLeads({ ...range, rowKey: null, buyer: company, figure: "duplicates" }); expect(duplicates.items.map((item) => item.publicId)).toEqual([publicIds[1]]);
       // Storno der Plattform: steht unter „Stornos der Plattformen“ (nur zum Ansehen) und zählt im Dashboard unter „Storno“
       accountId = Number((await db.insert(accountsTable).values({ tenantId, provider: "aroundhome", buyerUserId, label: `V481 Konto ${stamp}`, enabled: true }))[0].insertId);
       await db.insert(txTable).values({ tenantId, accountId, externalId: `v481-${stamp}`, leadId: id(3), status: "cancelled", transactionAt: ago(3), processedAt: ago(2), commission: "0.00", cancelReason: "Falsche Nummer" });
@@ -11324,7 +11328,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       expect(cancellations.find((row) => row.publicId === publicIds[3])).toMatchObject({ platform: `Aroundhome (V481 Konto ${stamp})`, buyerName: company, reason: "Falsche Nummer", categoryId: category.id });
       const storno = await owner.leadops.orderDistributionLeads({ ...range, rowKey: null, buyer: company, figure: "cancelled" }); expect(storno.items.map((item) => item.publicId)).toEqual([publicIds[3]]);
       const withAccount = (await owner.leadops.partnerReport({})).cards.find((item) => item.account.buyerUserId === buyerUserId)!;
-      expect(withAccount.account.id).toBe(accountId); expect(withAccount.counts).toMatchObject({ delivered: 5, accepted: 3, cancelled: 1 }); // dieselben Lieferungen, jetzt am Konto – mit dem Storno
+      expect(withAccount.account.id).toBe(accountId); expect(withAccount.counts).toMatchObject({ delivered: 4, accepted: 3, cancelled: 1 }); // dieselben Lieferungen, jetzt am Konto – mit dem Storno (v493: jeder Lead einmal)
     } finally {
       if (accountId) { await db.delete(txTable).where(eq(txTable.accountId, accountId)); await db.delete(accountsTable).where(eq(accountsTable.id, accountId)); }
       const ids = leadRows.map((row) => row.id);
@@ -11434,4 +11438,64 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await db.delete(feedbackTable).where(inArray(feedbackTable.callId, ids)); await db.delete(callsTable).where(inArray(callsTable.id, ids));
     }
   }, 60000);
+  it("v493. Einarbeitung in zwei Stufen (Wunsch vom 11.12.): Stufe ändern nur Inhaber und Admins; in Stufe 2 gibt die KI grüne neue Gespräche selbst frei (was vorher wartete, bleibt); orange und rote prüft ein Mensch und hört nur die markierten Stellen; zurück auf Stufe 1 wartet wieder alles (Namen und Nummern erfunden)", async () => {
+    const { processCall } = await import("./call-qa");
+    const { QUALITY_FORBIDDEN } = await import("../shared/quality-role");
+    const { callRecords: callsTable, callQaCampaigns: campaignsTable } = await import("../drizzle/schema");
+    const tenantId = S.tenantId; const stamp = Date.now().toString(36).slice(-6).toLowerCase(); const campaign = `V493 Kampagne ${stamp}`;
+    const stub = globalThis as { __answers?: Record<string, string> }; const keyBefore = process.env.ANTHROPIC_API_KEY;
+    const settings = await owner.leadops.getCallQaSettings(); const save = (changes: Record<string, unknown>) => owner.leadops.saveCallQaSettings({ ...settings, instructions: settings.instructions ?? "", ...changes } as never);
+    await owner.leadops.applyPresetToCampaign({ preset: "aroundhome-pv-wp", campaign });
+    const checker = await owner.leadops.createMember({ firstName: "Quinn", lastName: "Beispiel", email: `v493-qk-${stamp}@beispiel.example`, password: "Pruefen-Hoeren-2026!", kind: "qualitaet", status: "aktiv" });
+    const qk = appRouter.createCaller({ user: { id: checker.userId } } as never);
+    const good = "Mitarbeiter: Guten Tag, hier ist HausKompass. Besteht noch Interesse an einer Photovoltaikanlage? Kunde: Ja. Ich bin Eigentümer, das Dach hat Ziegel. Mitarbeiter: Wann möchten Sie umsetzen? Kunde: In zwei Monaten. Mitarbeiter: Haben Sie auch Interesse an einer Wärmepumpe? Kunde: Nein. Mitarbeiter: Passt ein Termin vor Ort? Kunde: Ja, gerne. Mitarbeiter: Wir tragen Ihre Anfrage im System ein und Aroundhome wird sich telefonisch bei Ihnen melden. Kunde: Passt.";
+    const row = async (id: number) => (await db.select().from(callsTable).where(eq(callsTable.id, id)))[0];
+    const tail = String(Date.now()).slice(-5); let seq = 0; const phoneFor = (index: number) => `+49 30 67${tail}${String(index).padStart(2, "0")}`;
+    const newLead = async () => { seq += 1; const publicId = `AS${stamp}${seq}`.toUpperCase().slice(0, 16); await db.insert(leads).values({ tenantId, publicId, categoryId: S.pv.id, kind: "verkauf", firstName: "Erika", lastName: "Beispiel", email: `v493-kunde-${seq}-${stamp}@beispiel.example`, phone: phoneFor(seq), postcode: "10115", city: "Berlin", country: "DE", status: "neu", cost: "0.00", metadata: { anrede: "Frau", street: "Beispielweg 4" } }); return (await db.select().from(leads).where(eq(leads.publicId, publicId)))[0]; };
+    const evaluated = async (answers: Record<string, string> = {}) => { const lead = await newLead(); stub.__answers = answers; const id = Number((await db.insert(callsTable).values({ tenantId, provider: "ondialer", externalCallId: `v493-${stamp}-${seq}`, campaign, phone: lead.phone, leadId: lead.id, startedAt: new Date(), durationSeconds: 200, consent: true, status: "transkribiert", transcript: good, recordingUrl: `https://player.e2e.example/v493/${seq}.mp3` } as never))[0].insertId); const result = await processCall(db, id); stub.__answers = {}; return { id, leadId: lead.id, decision: result.decision, aiDecision: result.aiDecision }; };
+    const leadStatus = async (id: number) => (await db.select().from(leads).where(eq(leads.id, id)))[0].status;
+    process.env.ANTHROPIC_API_KEY = "test-key"; stub.__answers = {};
+    try {
+      await save({ trainingMode: false }); await save({ trainingMode: true, trainingCampaigns: [campaign], autoDeliver: false, trainingRestart: true });
+      await owner.leadops.saveCallTrainingSetup({ campaign, listeners: [checker.userId] });
+      // 1) Stufe 1 ist der Standard: auch das grüne Gespräch wartet auf einen Menschen
+      expect((await owner.leadops.callTrainingSetups()).campaigns.find((item) => item.name === campaign)).toMatchObject({ level: 1, levelSince: null });
+      const waiting = await evaluated();
+      expect(waiting).toMatchObject({ decision: "pruefen", aiDecision: "freigegeben" }); expect(await leadStatus(waiting.leadId)).not.toBe("genehmigt");
+      // 2) die Stufe ändern nur Inhaber und Admins
+      await expect(qk.leadops.saveCallTrainingLevel({ campaign, level: 2 })).rejects.toThrow(QUALITY_FORBIDDEN);
+      await expect(owner.leadops.saveCallTrainingLevel({ campaign: `Gibt es nicht ${stamp}`, level: 2 })).rejects.toThrow("Diese Kampagne gibt es nicht (mehr).");
+      const switched = await owner.leadops.saveCallTrainingLevel({ campaign, level: 2 });
+      expect(switched).toMatchObject({ campaign, level: 2, changed: true }); expect(switched.since).toBeTruthy();
+      expect((await db.select().from(campaignsTable).where(and(eq(campaignsTable.tenantId, tenantId), eq(campaignsTable.name, campaign))))[0]).toMatchObject({ trainingLevel: 2 });
+      expect((await owner.leadops.saveCallTrainingLevel({ campaign, level: 2 })).changed).toBe(false); // noch einmal Stufe 2: „seit“ bleibt
+      // 3) Stufe 2: ein neues grünes Gespräch gibt die KI selbst frei („Nur empfangen“: der Lead ist freigegeben) …
+      const green = await evaluated();
+      expect(green).toMatchObject({ decision: "freigegeben", aiDecision: "freigegeben" }); expect(await leadStatus(green.leadId)).toBe("genehmigt");
+      // … das grüne von vorher wartet weiter (nichts rückwirkend) – anhören muss man es nicht, es gibt keine rote oder orange Stelle
+      expect(await row(waiting.id)).toMatchObject({ decision: "pruefen" });
+      expect((await qk.leadops.getCall({ callId: waiting.id })).listenNeed).toEqual({ kind: "keine" });
+      await qk.leadops.reviewCall({ callId: waiting.id, decision: "freigegeben" });
+      expect(await row(waiting.id)).toMatchObject({ decision: "freigegeben", decidedBy: "manuell", reviewedByUserId: checker.userId });
+      // 4) ein rotes Gespräch mit Zeitmarke: nur diese Stelle anhören (3 Sekunden davor bis 22 danach)
+      const red = await evaluated({ eigentuemer: "nein" });
+      expect(red).toMatchObject({ decision: "pruefen", aiDecision: "zurueckgewiesen" });
+      await db.update(callsTable).set({ timeline: { segments: [], marks: { "q:eigentuemer": 40 } } } as never).where(eq(callsTable.id, red.id));
+      expect((await qk.leadops.getCall({ callId: red.id })).listenNeed).toMatchObject({ kind: "stellen", passages: [{ id: "q:eigentuemer", at: 40, tone: "rot", result: "Nein" }] });
+      await expect(qk.leadops.reviewCall({ callId: red.id, decision: "zurueckgewiesen" })).rejects.toThrow("Bitte erst die roten und orangen Stellen anhören (eine Stelle). Danach kannst du entscheiden.");
+      expect(await qk.leadops.reportCallListening({ callId: red.id, ranges: [[37, 50]], duration: 200 })).toMatchObject({ heard: false });
+      expect(await qk.leadops.reportCallListening({ callId: red.id, ranges: [[50, 62]], duration: 200 })).toMatchObject({ heard: true, justHeard: true });
+      await qk.leadops.reviewCall({ callId: red.id, decision: "zurueckgewiesen" });
+      expect(await row(red.id)).toMatchObject({ decision: "zurueckgewiesen", decidedBy: "manuell" }); expect(await leadStatus(red.leadId)).toBe("fehlerhaft");
+      // 5) zurück auf Stufe 1: das nächste grüne wartet wieder – und es gilt wieder die ganze Aufnahme
+      expect(await owner.leadops.saveCallTrainingLevel({ campaign, level: 1 })).toMatchObject({ level: 1, since: null, changed: true });
+      const again = await evaluated();
+      expect(again).toMatchObject({ decision: "pruefen", aiDecision: "freigegeben" });
+      await expect(qk.leadops.reviewCall({ callId: again.id, decision: "freigegeben" })).rejects.toThrow("Bitte das Gespräch erst anhören – die ganze Aufnahme (100 %). Danach kannst du entscheiden.");
+    } finally {
+      stub.__answers = undefined; if (keyBefore === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = keyBefore;
+      await owner.leadops.saveCallQaSettings({ ...settings, instructions: settings.instructions ?? "" } as never).catch(() => undefined);
+      await owner.leadops.deleteCallCampaign({ name: campaign }).catch(() => undefined);
+    }
+  }, 240000);
 });

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { HELP_TOPICS, helpAnswer } from "../shared/help-knowledge";
-import { agreementPercent, CHOICE_DONE, CHOICE_LABEL, HEARD_SHARE, heardPercent, heldByTraining, isHeard, isListenMilestone, mergeRanges, milestoneBadges, milestoneMessage, nextListenMilestone, previousListenMilestone, readRanges, shownDecision, toNextMilestone, waitsForDecision } from "../shared/call-training";
+import { agreementPercent, CHOICE_DONE, CHOICE_LABEL, FULL_LISTEN, listenMissingText, HEARD_SHARE, heardPercent, heldByTraining, isHeard, isListenMilestone, mergeRanges, milestoneBadges, milestoneMessage, nextListenMilestone, previousListenMilestone, readRanges, shownDecision, toNextMilestone, waitsForDecision } from "../shared/call-training";
 
 /**
  * Version 410 (Wunsch vom 30.11.): Eine neue Mitarbeiterin soll alle Gespräche anhören und selbst freigeben – „Einarbeitung“.
@@ -70,11 +70,13 @@ describe("Version 410 – Einarbeitung", () => {
 
   it("Server: In der Einarbeitung wird nichts von selbst entschieden – weder bei der Bewertung noch bei geänderten Antworten oder der Nachprüfung; Freigeben erst nach dem Anhören", () => {
     const qa = read("./call-qa.ts");
-    expect(qa).toContain('const aiDecision = decision; if (trainingCovers(config, call.campaign)) decision = "pruefen";'); // v451: nur in den Kampagnen der Einarbeitung (ohne Auswahl: alle)
+    expect(qa).toContain('const aiDecision = decision; if (trainingCovers(config, call.campaign)) { const stage = await trainingLevelOf(db, call.tenantId, call.campaign); if (!(decision === "freigegeben" && greenGoesAlone(stage.level, stage.since, call.createdAt))) decision = "pruefen"; }'); // v451: nur in den Kampagnen der Einarbeitung (ohne Auswahl: alle) – v493: in Stufe 2 geht Grün (nach dem Umschalten angekommen) von selbst
     expect(qa).toContain("training ? { aiDecision: byQuestions.decision, nextStep: byQuestions.reason.slice(0, 320) }");
     expect(qa).toContain("die Nachprüfung ändert nur den Vorschlag der KI");
     // seit v413 immer (auch ohne Einarbeitung) und für alle drei Entscheidungen – Inhaber und Admins ausgenommen (Test v413)
-    expect(qa).toContain('if (call.recordingUrl && !options.mayDecideUnheard && !(await listenerSkips(db, tenantId, userId, call.campaign)) /* v466: Sonderrecht „darf vorspulen“ */ && !(await hasHeard(db, tenantId, call.id, userId))) throw new Error("Bitte das Gespräch erst anhören – die ganze Aufnahme (100 %). Danach kannst du entscheiden.");');
+    // v493: die Sperre fragt listenGate – in Stufe 1 (und ohne Einarbeitung) die ganze Aufnahme mit demselben Satz wie bisher, in Stufe 2 die roten und orangen Stellen
+    expect(qa).toContain('if (call.recordingUrl && !options.mayDecideUnheard && !(await listenerSkips(db, tenantId, userId, call.campaign)) /* v466: Sonderrecht „darf vorspulen“ */) { const missing = await listenGate(db, tenantId, call, userId, "entscheiden"); if (missing) throw new Error(missing); }');
+    expect(listenMissingText(FULL_LISTEN, "entscheiden")).toBe("Bitte das Gespräch erst anhören – die ganze Aufnahme (100 %). Danach kannst du entscheiden.");
     const routers = read("./routers.ts");
     expect(routers).toContain('return context?.membership.role === "inhaber" || context?.membership.role === "admin";'); // Inhaber und Admins dürfen ohne Anhören entscheiden
     expect(routers).toContain('const LISTEN_MUTATIONS = new Set(["reportCallListening", "markCallListened"]);'); // Anhören melden: jeder interne Zugang
@@ -82,7 +84,7 @@ describe("Version 410 – Einarbeitung", () => {
     expect(routers).toMatch(/const INTERNAL_QUERIES = new Set\(\[[^\]]*"callTraining"/); // Käufer und Lieferanten sehen davon nichts
     // die Vorschau rechnet genauso
     const demo = read("../client/src/demo/" + "back" + "end.ts");
-    expect(demo).toContain('const aiDecision = decision; if (trainingCovers(config, (row.campaign ?? null) as string | null)) decision = "pruefen";'); // v451 expect(demo).toContain('"leadops.callTraining"'); expect(demo).toContain('"leadops.reportCallListening"');
+    expect(demo).toContain('const aiDecision = decision; if (trainingCovers(config, (row.campaign ?? null) as string | null)) { const stage = demoTrainingLevel((row.campaign ?? null) as string | null); if (!(decision === "freigegeben" && greenGoesAlone(stage.level, stage.since, row.createdAt as Date))) decision = "pruefen"; }'); // v451 – v493: Stufe 2 expect(demo).toContain('"leadops.callTraining"'); expect(demo).toContain('"leadops.reportCallListening"');
   });
 
   it("Oberfläche: Karte über der Liste, Anzeige unter dem Abspieler, gesperrte Knöpfe, Erfolgsmeldung – der Abspieler meldet nur, was wirklich lief", () => {

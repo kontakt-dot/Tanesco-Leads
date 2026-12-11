@@ -284,3 +284,95 @@ export function nextTrainingSince(input: { trainingMode: boolean; startDay?: str
   if (current) return current;
   return input.trainingMode ? now : null;
 }
+
+/* ─────────────── v493: Stufen der Einarbeitung ─────────────── */
+/**
+ * v493 (Wunsch vom 11.12.: „In der Einarbeitung ein neues Level: Stufe 1 – 100 % abhören wie jetzt bei der Qualitätskontrolle. Stufe 2 – nicht alles
+ * abhören, sondern nur noch die roten und orangen Stellen, damit man die Prüfung und die Zurückweisung noch einmal überprüft. Die grünen sollen dann
+ * automatisch freigegeben werden.“) – je Kampagne der Einarbeitung:
+ * - Stufe 1 (wie bisher): Jedes Gespräch wartet auf einen Menschen, auch die grünen. Wer nicht vorspulen darf, hört die ganze Aufnahme.
+ * - Stufe 2: Grüne Gespräche gibt die KI selbst frei – nur Gespräche, die nach dem Umschalten ankommen (nichts rückwirkend). Orange und rote warten
+ *   weiter; wer sie prüft, hört nur die roten und orangen Stellen an (je Stelle kurz davor bis gut 20 Sekunden danach).
+ */
+export type TrainingLevel = 1 | 2;
+export const TRAINING_LEVELS: TrainingLevel[] = [1, 2];
+export const TRAINING_LEVEL_TITLE: Record<TrainingLevel, string> = { 1: "Stufe 1 – alles anhören", 2: "Stufe 2 – nur rote und orange Stellen" };
+export const TRAINING_LEVEL_HINT: Record<TrainingLevel, string> = {
+  1: "Jedes Gespräch wartet auf einen Menschen, auch die grünen. Wer nicht vorspulen darf, hört die ganze Aufnahme.",
+  2: "Grüne Gespräche gibt die KI selbst frei. Orange und rote prüft ein Mensch – dafür hört er nur die roten und orangen Stellen an.",
+};
+export const readTrainingLevel = (value: unknown): TrainingLevel => (Number(value) === 2 ? 2 : 1);
+/** Geht ein grünes Gespräch dieser Kampagne in Stufe 2 von selbst raus? Nur, wenn es nach dem Umschalten auf Stufe 2 angekommen ist. */
+export function greenGoesAlone(level: TrainingLevel, since: Date | string | null | undefined, arrived: Date | string | null | undefined): boolean {
+  if (level !== 2 || !since) return false;
+  const from = new Date(since).getTime(); const at = arrived ? new Date(arrived).getTime() : Number.NaN;
+  return Number.isFinite(from) && Number.isFinite(at) && at >= from;
+}
+
+/** Eine Stelle, die in Stufe 2 angehört werden muss: Zeit in der Aufnahme (Sekunden), Farbe und wofür. */
+export type FlaggedPassage = { id: string; at: number; tone: "rot" | "gelb"; label: string; result: string };
+/** Um eine Stelle herum wird angehört: kurz davor bis gut 20 Sekunden danach – der Satz und die Antwort darauf. */
+export const PASSAGE_BEFORE = 3;
+export const PASSAGE_AFTER = 22;
+/** Ab diesem Anteil gilt eine Stelle als angehört (eine kleine Lücke beim Hineinspringen zählt nicht dagegen). */
+export const PASSAGE_SHARE = 0.9;
+/** Das Fenster einer Stelle: von 3 Sekunden davor bis 22 Sekunden danach, auf die Aufnahme begrenzt. */
+export function passageWindow(at: number, duration?: number | null): HeardRange {
+  const end = duration && duration > 0 ? duration : Number.POSITIVE_INFINITY; const from = Math.max(0, Math.min(at, end) - PASSAGE_BEFORE);
+  return [from, Math.max(from, Math.min(end, at + PASSAGE_AFTER))];
+}
+/** Ist die Stelle angehört? Mindestens 90 % ihres Fensters sind gelaufen. */
+export function passageHeard(ranges: ReadonlyArray<readonly [number, number]>, at: number, duration?: number | null): boolean {
+  const [from, to] = passageWindow(at, duration); const length = to - from; if (length <= 0) return true;
+  const covered = ranges.reduce((sum, [a, b]) => sum + Math.max(0, Math.min(b, to) - Math.max(a, from)), 0);
+  return covered >= length * PASSAGE_SHARE - 0.05;
+}
+/**
+ * Die roten und orangen Stellen eines Gesprächs: entscheidende Prüffragen (nicht „nur Info“) mit Nein (rot) oder unklar (orange) und Kriterien unter
+ * 7 von 10 Punkten (unter 4 rot, sonst orange) – so färbt sie auch der Balken des Abspielers. Nur mit einer Zeit in der Aufnahme; gleiche Zeiten zählen einmal.
+ */
+export function flaggedPassages(input: { questions: ReadonlyArray<{ key: string; label: string; rule?: string | null }>; answers: Record<string, { answer: string; note?: string | null }> | null | undefined; criteria: ReadonlyArray<{ key: string; label: string }>; scores: ReadonlyArray<{ key: string; score: number | null }>; marks: Record<string, number> | null | undefined }): FlaggedPassage[] {
+  const marks = input.marks ?? {}; const out: FlaggedPassage[] = []; const seen = new Set<number>();
+  const add = (passage: FlaggedPassage) => { const second = Math.round(passage.at); if (seen.has(second)) return; seen.add(second); out.push(passage); };
+  for (const question of input.questions) {
+    const rule = question.rule ?? "info"; const given = input.answers?.[question.key]; const at = marks[`q:${question.key}`];
+    if (rule === "info" || !given || given.answer === "ja" || /^Entfällt/i.test(given.note ?? "") || typeof at !== "number" || !Number.isFinite(at)) continue;
+    add({ id: `q:${question.key}`, at, tone: given.answer === "nein" ? "rot" : "gelb", label: question.label, result: given.answer === "nein" ? "Nein" : "Unklar" });
+  }
+  for (const criterion of input.criteria) {
+    const score = input.scores.find((item) => item.key === criterion.key)?.score; const at = marks[`c:${criterion.key}`];
+    if (typeof score !== "number" || score >= 7 || typeof at !== "number" || !Number.isFinite(at)) continue;
+    add({ id: `c:${criterion.key}`, at, tone: score < 4 ? "rot" : "gelb", label: criterion.label, result: `${score} von 10 Punkten` });
+  }
+  return out.sort((a, b) => a.at - b.at);
+}
+/**
+ * Was angehört werden muss, bevor jemand (nicht Inhaber/Admin, ohne „darf vorspulen“) entscheidet:
+ * - „voll“: die ganze Aufnahme (Stufe 1, außerhalb der Einarbeitung – und in Stufe 2, wenn die KI nicht grün sagt, das Gespräch aber keine Zeiten hat).
+ * - „stellen“: nur die roten und orangen Stellen (Stufe 2).
+ * - „keine“: Stufe 2 und die KI sagt grün, nichts ist rot oder orange – z. B. ein grünes Gespräch, das schon vor dem Umschalten wartete.
+ */
+export type ListenNeed = { kind: "voll" } | { kind: "stellen"; passages: FlaggedPassage[] } | { kind: "keine" };
+export const FULL_LISTEN: ListenNeed = { kind: "voll" };
+export function listenNeedOf(level: TrainingLevel, passages: FlaggedPassage[], aiChoice: CallChoice | null | undefined): ListenNeed {
+  if (level !== 2) return FULL_LISTEN;
+  if (passages.length) return { kind: "stellen", passages };
+  return aiChoice === "freigegeben" ? { kind: "keine" } : FULL_LISTEN;
+}
+/** Ist genug angehört, um zu entscheiden? */
+export function listenNeedMet(need: ListenNeed | null | undefined, ranges: ReadonlyArray<readonly [number, number]>, duration: number | null | undefined): boolean {
+  if (!need || need.kind === "voll") return isHeard(ranges, duration);
+  if (need.kind === "keine") return true;
+  return need.passages.every((passage) => passageHeard(ranges, passage.at, duration));
+}
+/** Wie viele der roten und orangen Stellen schon angehört sind. */
+export function passagesDone(need: ListenNeed | null | undefined, ranges: ReadonlyArray<readonly [number, number]>, duration: number | null | undefined): number {
+  return need?.kind === "stellen" ? need.passages.filter((passage) => passageHeard(ranges, passage.at, duration)).length : 0;
+}
+/** Zählt das Gespräch für die Erfolge („Angehört ✓“)? Nur, wenn wirklich etwas angehört werden musste und es geschafft ist. */
+export const listenCounts = (need: ListenNeed | null | undefined, ranges: ReadonlyArray<readonly [number, number]>, duration: number | null | undefined) => need?.kind !== "keine" && listenNeedMet(need, ranges, duration);
+/** v493: Was noch fehlt, bevor jemand entscheidet – ganz anhören (wie seit v413) oder in Stufe 2 die roten und orangen Stellen. */
+export function listenMissingText(need: ListenNeed | null | undefined, what: string): string {
+  if (need?.kind === "stellen") return `Bitte erst die roten und orangen Stellen anhören (${need.passages.length === 1 ? "eine Stelle" : `${need.passages.length} Stellen`}). Danach kannst du ${what}.`;
+  return `Bitte das Gespräch erst anhören – die ganze Aufnahme (100 %). Danach kannst du ${what}.`;
+}

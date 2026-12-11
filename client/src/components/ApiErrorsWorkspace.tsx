@@ -9,7 +9,7 @@ import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { BlockContactButton, ContactBlockListButton } from "@/components/ContactBlocks"; // v474: Sperrliste für Leads
 import { LEAD_STATUS_LABEL } from "../../../shared/lead-status";
-import { API_ERROR_GUIDE, API_ERROR_KIND_LABEL, LEAD_FIELD_LABEL, emailProblem, phoneProblem, postcodeProblem, postcodeSuggestion, suggestEmail, type ApiErrorKind, type ApiHealthRow, type ApiProblem, type LeadContactField } from "../../../shared/api-errors";
+import { API_ERROR_GUIDE, API_ERROR_KIND_LABEL, LEAD_FIELD_LABEL, apiReasonLabel as reasonLabel, emailProblem, phoneProblem, postcodeProblem, postcodeSuggestion, suggestEmail, type ApiErrorKind, type ApiHealthRow, type ApiProblem, type LeadContactField } from "../../../shared/api-errors";
 
 /**
  * v396: Zeitraum wie auf der Leads-Seite – dazu die Lead-Kategorie.
@@ -37,6 +37,7 @@ function readPicked(): string[] | null {
   try { const raw = new URLSearchParams(window.location.search).get("abgelehnt"); const ids = raw ? Array.from(new Set(raw.split(",").map((id) => id.trim()).filter(Boolean))).slice(0, 1000) : []; return ids.length ? ids : null; } catch { return null; }
 }
 const STATUS_LABEL: Record<string, string> = LEAD_STATUS_LABEL; // v416: mit „Dublette“ und „PrePing abgelehnt“
+
 const HEALTH_LABEL: Record<ApiHealthRow["state"], string> = { gut: "Läuft", warnung: "Wackelt", gestoert: "Gestört", unbekannt: "Noch keine Daten" };
 const CONTACT_FIELDS: LeadContactField[] = ["salutation", "firstName", "lastName", "phone", "email", "street", "postcode", "city"];
 /** „Angaben fehlen“, wenn nichts falsch ist, sondern nur etwas fehlt (E-Mail-Adresse, Anrede …) – sonst der Name der Art. */
@@ -84,10 +85,12 @@ export default function ApiErrorsWorkspace() {
   const periodText = !period ? "in den letzten 30 Tagen" : period === "all" ? "seit Beginn" : range.valid ? `im Zeitraum „${range.label}“` : "im gewählten Zeitraum";
   // v476: die Zahl am Menüpunkt – offene Probleme der letzten 30 Tage, alle Kategorien. Zeigt die Seite genau das, übernimmt der Menüpunkt die Zahl der Seite (nie zwei verschiedene Zahlen).
   const badge = trpc.leadops.apiErrorCount.useQuery(undefined, { retry: false, staleTime: 30_000 });
-  const filtered = Boolean(period || categoryIds.length || filter !== "alle" || search.trim() || picked);
+  // v493 (Wunsch vom 11.12.: „Ich will außerdem hier, dass man auch nach Fehler filtern kann“): ein Fehler in Worten – genau der Satz, der über dem Lead steht
+  const [reason, setReason] = useState("");
+  const filtered = Boolean(period || categoryIds.length || filter !== "alle" || search.trim() || picked || reason);
   useEffect(() => { const counts = overview.data?.counts; if (!counts || period || categoryIds.length || overview.isPlaceholderData) return; utils.leadops.apiErrorCount.setData(undefined, { open: counts.open, broken: counts.schnittstellenGestoert }); }, [overview.data, overview.isPlaceholderData, period, categoryIds, utils]);
   const forgetPicked = () => { setPicked(null); try { const url = new URL(window.location.href); if (url.searchParams.has("abgelehnt")) { url.searchParams.delete("abgelehnt"); window.history.replaceState(window.history.state, "", url.toString()); } } catch { /* ohne Adresse bleibt nur die Auswahl weg */ } };
-  const showAll = () => { setFilter("alle"); setSearch(""); choosePeriod(""); setCategoryIds([]); forgetPicked(); };
+  const showAll = () => { setFilter("alle"); setSearch(""); choosePeriod(""); setCategoryIds([]); setReason(""); forgetPicked(); };
   const refresh = () => { utils.leadops.apiErrorOverview.invalidate(); utils.leadops.apiErrorCount.invalidate(); utils.leadops.listLeadsPaged.invalidate(); };
   const onError = (error: { message: string }) => toast.error(error.message);
   const retry = trpc.leadops.retryLeadDeliveries.useMutation({ onSuccess: (result) => { refresh(); setResults(result.results); setSelected([]); if (result.failed === 0) toast.success(result.delivered === 1 ? `${result.results[0].name}: ${result.results[0].message}` : `${result.delivered} Leads ausgeliefert.`); else if (result.delivered === 0) toast.error(result.results.length === 1 ? `Noch nicht ausgeliefert: ${result.results[0].message}` : `Keiner der ${result.results.length} Leads ist rausgegangen – die Gründe stehen über der Liste.`); else toast.message(`${result.delivered} ausgeliefert, ${result.failed} nicht – die Gründe stehen über der Liste.`); }, onError });
@@ -95,16 +98,23 @@ export default function ApiErrorsWorkspace() {
   const check = trpc.leadops.checkInterfacesNow.useMutation({ onSuccess: (result) => { refresh(); toast.success(result.checked ? `${count(result.checked, "Schnittstelle", "Schnittstellen")} geprüft: ${result.healthy} erreichbar${result.warnings ? `, ${result.warnings} nicht` : ""}.` : "Es ist noch keine Schnittstelle eingerichtet."); }, onError });
 
   const data = overview.data; const problems = data?.problems ?? NO_PROBLEMS;
+  // v493: die Fehler zur Auswahl – aus den Problemen, die Kachel und Auswahl aus dem Dashboard übrig lassen; der häufigste zuerst, je mit seiner Zahl
+  const reasons = useMemo(() => {
+    const counted = new Map<string, number>();
+    for (const problem of problems) if ((!pickedSet || pickedSet.has(problem.publicId)) && (filter === "alle" || groupOf(problem.kind) === filter)) counted.set(problem.title, (counted.get(problem.title) ?? 0) + 1);
+    return Array.from(counted, ([title, amount]) => ({ title, amount })).sort((a, b) => b.amount - a.amount || a.title.localeCompare(b.title, "de"));
+  }, [problems, filter, pickedSet]);
+  const reasonGone = Boolean(reason) && Boolean(overview.data) && !reasons.some((item) => item.title === reason);
   const shown = useMemo(() => {
     const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    return problems.filter((problem) => (!pickedSet || pickedSet.has(problem.publicId)) && (filter === "alle" || groupOf(problem.kind) === filter) && words.every((word) => `${problem.name} ${problem.publicId} ${problem.categoryName} ${problem.target ?? ""} ${problem.title} ${problem.lead.email} ${problem.lead.phone} ${problem.lead.city}`.toLowerCase().includes(word)));
-  }, [problems, filter, search, pickedSet]);
+    return problems.filter((problem) => (!pickedSet || pickedSet.has(problem.publicId)) && (filter === "alle" || groupOf(problem.kind) === filter) && (!reason || problem.title === reason) && words.every((word) => `${problem.name} ${problem.publicId} ${problem.categoryName} ${problem.target ?? ""} ${problem.title} ${problem.lead.email} ${problem.lead.phone} ${problem.lead.city}`.toLowerCase().includes(word)));
+  }, [problems, filter, search, pickedSet, reason]);
   // v481: welche der Leads aus dem Dashboard hier noch offen sind – die anderen sind schon erledigt (später ausgeliefert oder abgehakt)
   const pickedOpen = useMemo(() => (pickedSet ? problems.filter((problem) => pickedSet.has(problem.publicId)).length : 0), [problems, pickedSet]);
   const pickedDone = useMemo(() => (picked && overview.data ? picked.filter((id) => !problems.some((problem) => problem.publicId === id)) : []), [picked, problems, overview.data]);
   // Auswahl aufräumen, wenn ein Lead nicht mehr in der Liste steht. Ändert sich nichts, bleibt die Auswahl dieselbe (sonst würde die Seite sich im Kreis neu zeichnen).
   useEffect(() => { setSelected((current) => { const next = current.filter((id) => problems.some((problem) => problem.publicId === id)); return next.length === current.length ? current : next; }); }, [problems]);
-  useEffect(() => { setLimit(PAGE); }, [filter, search, period, rangeFrom, rangeTo, categoryIds]);
+  useEffect(() => { setLimit(PAGE); }, [filter, search, period, rangeFrom, rangeTo, categoryIds, reason]);
   const visible = shown.length > limit ? shown.slice(0, limit) : shown;
   const allSelected = visible.length > 0 && visible.every((problem) => selected.includes(problem.publicId));
   const toggle = (publicId: string) => setSelected((current) => current.includes(publicId) ? current.filter((id) => id !== publicId) : [...current, publicId]);
@@ -125,6 +135,12 @@ export default function ApiErrorsWorkspace() {
         : <><input type="date" aria-label="Von" value={rangeFrom} onChange={(event) => setRangeFrom(event.target.value)} /><span aria-hidden="true">–</span><input type="date" aria-label="Bis" value={rangeTo} onChange={(event) => setRangeTo(event.target.value)} /></>}
       </div>}
       <CategoryMultiSelect categories={categories.data ?? []} value={categoryIds} onChange={setCategoryIds} allLabel="Alle Lead-Kategorien" label="Lead-Kategorien wählen" className="af-cms" />
+      {/* v493: nach Fehler filtern – die Sätze, die über den Leads stehen, mit ihrer Zahl */}
+      <select aria-label="Nach Fehler filtern" className={`filter-select af-control af-reason${reason ? " is-set" : ""}`} value={reason} onChange={(event) => setReason(event.target.value)} title={reason || "Alle Fehler"}>
+        <option value="">Alle Fehler{reasons.length ? ` (${reasons.length})` : ""}</option>
+        {reasons.map((item) => <option key={item.title} value={item.title}>{reasonLabel(item.title)} · {item.amount.toLocaleString("de-DE")}</option>)}
+        {reasonGone && <option value={reason}>{reasonLabel(reason)} · 0</option>}
+      </select>
       {!range.valid && <small className="af-range-note" role="status">{range.label === "Eigener Zeitraum" ? "Bitte Von und Bis wählen (Von vor Bis)." : "Bitte einen Tag wählen."}</small>}
       <ContactBlockListButton />
     </section>

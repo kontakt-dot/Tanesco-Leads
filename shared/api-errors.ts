@@ -23,6 +23,8 @@ export const API_ERROR_KIND_LABEL: Record<ApiErrorKind, string> = {
   daten: "Angaben falsch", abgelehnt: "Abgelehnt", dublette: "Schon bekannt", zugang: "Zugang", adresse: "Adresse falsch", limit: "Zu viele Anfragen",
   stoerung: "Störung beim Empfänger", zeit: "Keine Antwort", verbindung: "Keine Verbindung", einrichtung: "Nicht eingerichtet", kein_abnehmer: "Kein Abnehmer", unbekannt: "Unklar",
 };
+/** v493 (Wunsch vom 11.12.: „dass man auch nach Fehler filtern kann“): der Fehler als Eintrag im Filter auf „API-Fehler“ – ohne Punkt am Ende, sehr lange Sätze gekürzt. */
+export const apiReasonLabel = (title: string): string => { const text = title.trim().replace(/[.!]+$/, ""); return text.length > 70 ? `${text.slice(0, 68).trimEnd()} …` : text; };
 export const LEAD_FIELD_LABEL: Record<LeadContactField, string> = { salutation: "Anrede", firstName: "Vorname", lastName: "Nachname", email: "E-Mail-Adresse", phone: "Rufnummer", street: "Straße", postcode: "PLZ", city: "Ort" };
 
 /** Welche Angabe des Leads meint der Empfänger? Sucht im Text der Antwort nach den üblichen Feldnamen (deutsch und englisch). */

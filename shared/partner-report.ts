@@ -158,6 +158,23 @@ function add(target: ReportCounts, delivery: ReportDelivery, tx: ReportTransacti
   else if (tx.status === "cancelled") target.cancelled += 1;
   else { target.confirmed += 1; if (tx.paidAt) target.paid += 1; target.commission += tx.commission; }
 }
+/**
+ * v493 (Frage vom 11.12.: „Hier steht, dass wir 84 Leads abgelehnt haben, aber bei API-Fehler steht 26 – wo ist der Bruch?“): je Konto, Kunde und Lead zählt eine
+ * Absage nur einmal – die letzte im Zeitraum – und gar nicht, wenn der Lead bei diesem Kunden im Zeitraum doch noch ankam (angenommen oder angeboten).
+ * Dieselbe Regel wie die Auslieferungsverteilung (server/statistics.ts) und „API-Fehler“. Bis v492 zählte jeder Versuch.
+ */
+export function supersededRefusals(deliveries: ReportDelivery[], inWindow: (delivery: ReportDelivery) => boolean): Set<ReportDelivery> {
+  const keyOf = (row: ReportDelivery) => `${row.accountId}|${(row.buyerName ?? "").replace(/\s+/g, " ").trim().toLowerCase()}|${row.leadId}`;
+  const arrived = new Set<string>(); const last = new Map<string, ReportDelivery>();
+  for (const row of deliveries) {
+    if (!inWindow(row)) continue; const key = keyOf(row);
+    if (row.result !== "rejected") { arrived.add(key); continue; }
+    const before = last.get(key); if (!before || time(before.deliveredAt) <= time(row.deliveredAt)) last.set(key, row);
+  }
+  const skip = new Set<ReportDelivery>();
+  for (const row of deliveries) if (row.result === "rejected" && inWindow(row)) { const key = keyOf(row); if (arrived.has(key) || last.get(key) !== row) skip.add(row); }
+  return skip;
+}
 const finish = (target: ReportCounts): ReportCounts => ({ ...target, rated: target.open + target.confirmed + target.cancelled, silent: Math.max(0, target.accepted - (target.open + target.confirmed + target.cancelled)), commission: cents(target.commission) });
 
 /** Die Zuordnung Transaktion ↔ Zustellung: über den Lead im selben Konto. Je Lead und Konto gilt die neueste Transaktion. */
@@ -212,9 +229,10 @@ export function buildQuota(input: { accountId: number; amount: number | null | u
   const from = berlinBound(window.from).getTime(); const until = berlinBound(window.to, true).getTime();
   const categoryIds = input.categoryIds?.length ? Array.from(new Set(input.categoryIds)).sort((a, b) => a - b) : null; const only = categoryIds ? new Set(categoryIds) : null;
   let sent = 0; let rejected = 0; let duplicates = 0; let known = true; let accepted = 0; let pending = 0;
+  const inQuota = (delivery: ReportDelivery) => { const at = time(delivery.deliveredAt); return delivery.accountId === input.accountId && at >= from && at <= until && !(only && (delivery.categoryId === null || !only.has(delivery.categoryId))); };
+  const skip = supersededRefusals(input.deliveries, inQuota); // v493: je Lead eine Absage
   for (const delivery of input.deliveries) {
-    if (delivery.accountId !== input.accountId) continue; const at = time(delivery.deliveredAt); if (!(at >= from && at <= until)) continue;
-    if (only && (delivery.categoryId === null || !only.has(delivery.categoryId))) continue; // v407: nur die Sparten des Kontingents
+    if (!inQuota(delivery) || skip.has(delivery)) continue; // v407: nur die Sparten des Kontingents
     sent += 1; if (delivery.result === "rejected") { rejected += 1; if (delivery.duplicate) duplicates += 1; else if (delivery.duplicate === undefined) known = false; } else if (delivery.result === "pending") pending += 1; else accepted += 1;
   }
   const open = Math.max(0, amount - accepted); const daysLeft = Math.max(1, Math.round((Date.UTC(...dayParts(window.to)) - Date.UTC(...dayParts(input.today))) / 86_400_000) + 1);
@@ -397,9 +415,9 @@ export function buildPartnerReport(input: { accounts: ReportAccount[]; deliverie
     const campaigns = new Map<string, { name: string; confirmed: number; paid: number; commission: number }>(); const reasons = new Map<string, number>();
     // v481: je Versuch eine Zeile – die Rückmeldung des Partners gehört zu einem Lead und zählt nur einmal (beim ersten ausgelieferten Versuch im Zeitraum);
     // eine Absage hat keine Rückmeldung (sonst stünde sie bei „Transaktionsdatum“ mit dem Datum der späteren Annahme)
-    const used = new Set<number>();
+    const used = new Set<number>(); const skip = supersededRefusals(input.deliveries, (row) => row.accountId === account.id && inReportCategories(row.categoryId, filter) && inRange(row.deliveredAt, filter)); // v493: je Lead eine Absage
     for (const delivery of input.deliveries) {
-      if (delivery.accountId !== account.id) continue; let tx = delivery.result === "accepted" ? txOf(delivery) : undefined; if (tx && used.has(tx.id)) tx = undefined;
+      if (delivery.accountId !== account.id || skip.has(delivery)) continue; let tx = delivery.result === "accepted" ? txOf(delivery) : undefined; if (tx && used.has(tx.id)) tx = undefined;
       if (!counts(delivery, tx, filter)) continue; if (tx) used.add(tx.id);
       add(total, delivery, tx); const buyer = buyers.get(delivery.buyerName) ?? blank(); add(buyer, delivery, tx); buyers.set(delivery.buyerName, buyer);
       if (!tx || delivery.result !== "accepted") continue;
@@ -529,9 +547,9 @@ export type ContactRow = { /** v481: eindeutig je Versuch */ key: string; leadId
 export function listPartnerContacts(input: { accountId: number; deliveries: ReportDelivery[]; transactions: ReportTransaction[]; leads: ReportLead[]; filter: ReportFilter; status?: "all" | ContactStatus; search?: string; offset?: number; limit?: number }): { total: number; rows: ContactRow[] } {
   const { txOf } = link(input.deliveries, input.transactions); const leadById = new Map(input.leads.map((lead) => [lead.id, lead]));
   const words = (input.search ?? "").toLowerCase().split(/\s+/).filter(Boolean);
-  const rows: ContactRow[] = [];
+  const rows: ContactRow[] = []; const skip = supersededRefusals(input.deliveries, (row) => row.accountId === input.accountId && inReportCategories(row.categoryId, input.filter) && inRange(row.deliveredAt, input.filter)); // v493: je Lead eine Absage
   for (const delivery of input.deliveries) {
-    if (delivery.accountId !== input.accountId) continue; const tx = delivery.result === "accepted" ? txOf(delivery) : undefined; if (!counts(delivery, tx, input.filter)) continue; // v481: eine Absage hat keine Rückmeldung
+    if (delivery.accountId !== input.accountId || skip.has(delivery)) continue; const tx = delivery.result === "accepted" ? txOf(delivery) : undefined; if (!counts(delivery, tx, input.filter)) continue; // v481: eine Absage hat keine Rückmeldung
     const status = contactStatus(delivery, tx); if (input.status && input.status !== "all" && status !== input.status) continue;
     const lead = leadById.get(delivery.leadId); const name = lead?.name || "Name unbekannt"; const publicId = lead?.publicId ?? String(delivery.leadId);
     if (words.length && !words.every((word) => `${name} ${lead?.city ?? ""} ${publicId} ${delivery.leadId}`.toLowerCase().includes(word))) continue;

@@ -2,7 +2,7 @@ import { trpc } from "@/lib/trpc";
 import { currency } from "@/lib/leadOps";
 import { catPill } from "@/lib/colors";
 import { relativeChange } from "@/lib/dashboardPeriod";
-import { LineGraph, Sparkline } from "@/components/LineGraph";
+import { LineGraph } from "@/components/LineGraph";
 import { InfoTip } from "@/components/InfoTip";
 import { ArrowDownRight, ArrowUpRight, Building2, CheckCircle2, Clock3, Hourglass, Layers, PackageOpen, Send, ShieldAlert, TrendingUp, Users, Wallet } from "lucide-react";
 import type { ReactNode } from "react";
@@ -15,6 +15,10 @@ import type { CustomerScope } from "../../../shared/customer-scope";
  * Zeitraum und Sparten kommen aus der Leiste oben. Von oben nach unten: ein Satz in Worten → sechs Kennzahlen (mit Vergleich zum gleich langen
  * Zeitraum davor) → Verlauf als Graph und die Sparten → je Firmenkunde eine Zeile → was an wen ging → die letzten Auslieferungen → wer mit offener
  * Bestellung noch wartet. Die Zahlen passen zu „Umsatz aus Firmenkunden“ in der Übersicht.
+ * v493 (Wunsch vom 11.12.: „Macht das Dashboard für Firmenkunden einfacher … dass ich keine KPIs unnötig wiederhole“): Jede Zahl steht nur noch einmal –
+ * der Satz über den Kennzahlen (Kunden, Leads, Umsatz noch einmal in Worten) steht nur, wenn nichts ausgeliefert wurde; die Zahlen rechts über Verlauf,
+ * Kategorien und Kundenliste sind weg (standen schon in den Kennzahlen); „Was an wen ging“ ist weg (die Kategorien je Kunde stehen in der Kundenliste);
+ * in der Kundenliste fällt die Spalte „Verlauf“ weg; „warten auf Leads“ steht nur noch im eigenen Abschnitt darunter, nicht zusätzlich in der Kennzahl.
  */
 type Look = (id: number | null | undefined) => { emoji: string; color: string | undefined };
 type Category = { id: number; name: string };
@@ -72,16 +76,12 @@ function CompanyView({ data, days, categories, look, onOpenLead }: { data: Compa
   const pill = (categoryId: number | null, text: ReactNode, key?: string | number, title?: string) => { const shown = look(categoryId); return <span key={key ?? String(categoryId)} className="dash-pill cat-strong" data-emoji={shown.emoji || undefined} style={catPill(shown.color ?? "#64748b")} title={title}>{text}</span>; };
   const unitWord = data.unit === "day" ? "je Tag" : data.unit === "week" ? "je Woche" : "je Monat";
   const every = Math.max(1, Math.ceil(data.timeline.length / 8));
-  const caption = !t.leads ? `Im Zeitraum hat kein Firmenkunde Leads bekommen${t.known ? ` – ${t.known === 1 ? "1 Firmenkunde ist" : `${count(t.known)} Firmenkunden sind`} angelegt` : ""}.`
-    : `${t.customers === 1 ? "1 Firmenkunde hat" : `${count(t.customers)} von ${count(t.known)} Firmenkunden haben`} im Zeitraum Leads bekommen – zusammen ${leadsWord(t.leads)} für ${currency(t.revenue)}.`;
+  // v493: nur ohne Lieferung ein Satz – sonst stünden Kunden, Leads und Umsatz doppelt da (sie stehen in den Kennzahlen)
+  const caption = !t.leads ? `Im Zeitraum hat kein Firmenkunde Leads bekommen${t.known ? ` – ${t.known === 1 ? "1 Firmenkunde ist" : `${count(t.known)} Firmenkunden sind`} angelegt` : ""}.` : null;
   const accepted = t.pushed - t.rejected; const claimRate = t.deliveries ? t.claims / t.deliveries : 0;
-  // Was ging an wen: die stärksten Firmenkunden × die stärksten Sparten
-  const matrixCustomers = data.customers.filter((row) => row.leads > 0).slice(0, 8); const matrixCategories = data.categories.slice(0, 6); const otherIds = new Set(data.categories.slice(6).map((row) => row.categoryId));
-  const others = (row: CompanyCustomer) => row.categories.filter((item) => otherIds.has(item.categoryId)).reduce((sum, item) => sum + item.leads, 0);
-  const maxCell = Math.max(1, ...matrixCustomers.flatMap((row) => row.categories.filter((item) => !otherIds.has(item.categoryId)).map((item) => item.leads)));
   const maxCategory = Math.max(1, ...data.categories.map((row) => row.leads));
   return <div className="fk">
-    <p className="fk-caption" role="status"><Building2 aria-hidden="true" /><span>{caption}</span></p>
+    {caption ? <p className="fk-caption" role="status"><Building2 aria-hidden="true" /><span>{caption}</span></p> : null}
 
     <section className="fk-rail" aria-label="Kennzahlen der Firmenkunden">
       <Kpi icon={<Users aria-hidden="true" />} label="Aktive Firmenkunden" hint={COMPANY_HINTS.customers} value={count(t.customers)} trend={<Trend current={t.customers} previous={previous?.customers} unit={(value) => `${count(value)} aktiv`} />} note={<>von {count(t.known)} Firmenkunden{t.newCustomers ? <b className="fk-new"> · {count(t.newCustomers)} neu</b> : null}</>} />
@@ -89,27 +89,23 @@ function CompanyView({ data, days, categories, look, onOpenLead }: { data: Compa
       <Kpi icon={<Wallet aria-hidden="true" />} label="Umsatz" hint={COMPANY_HINTS.revenue} value={currency(t.revenue)} tone={t.revenue > 0 ? "good" : undefined} trend={<Trend current={t.revenue} previous={previous?.revenue} unit={currency} />} note={t.avgPrice !== null ? `Ø ${currency(t.avgPrice)} je Lead` : "noch kein Umsatz"} />
       <Kpi icon={<ShieldAlert aria-hidden="true" />} label="Reklamationsquote" hint={COMPANY_HINTS.claims} value={rate(t.claims, t.deliveries)} tone={claimRate > 0.1 ? "bad" : claimRate > 0.05 ? "warn" : undefined} note={t.claims ? `${count(t.claims)} von ${count(t.deliveries)} reklamiert` : "nichts reklamiert"} />
       <Kpi icon={<CheckCircle2 aria-hidden="true" />} label="Annahme" hint={COMPANY_HINTS.accepted} value={rate(accepted, t.pushed)} note={t.rejected ? `${count(t.rejected)} vorab abgelehnt von ${count(t.pushed)} gesendeten` : t.pushed ? "nichts vorab abgelehnt" : "noch nichts gesendet"} />
-      <Kpi icon={<PackageOpen aria-hidden="true" />} label="Offene Leadmengen" hint={COMPANY_HINTS.orders} value={t.openOrders ? leadsWord(t.remaining) : "–"} tone={t.waiting ? "warn" : undefined} note={t.openOrders ? <>in {count(t.openOrders)} {t.openOrders === 1 ? "Auslieferung" : "Auslieferungen"}{t.unlimitedOrders ? ` · ${count(t.unlimitedOrders)} ohne feste Menge` : ""}{t.waiting ? <b className="fk-wait-note"> · {count(t.waiting)} {t.waiting === 1 ? "wartet" : "warten"} auf Leads</b> : null}</> : "keine offene Auslieferung"} />
+      <Kpi icon={<PackageOpen aria-hidden="true" />} label="Offene Leadmengen" hint={COMPANY_HINTS.orders} value={t.openOrders ? leadsWord(t.remaining) : "–"} tone={t.waiting ? "warn" : undefined} note={t.openOrders ? <>in {count(t.openOrders)} {t.openOrders === 1 ? "Auslieferung" : "Auslieferungen"}{t.unlimitedOrders ? ` · ${count(t.unlimitedOrders)} ohne feste Menge` : ""}</> : "keine offene Auslieferung"} />
     </section>
 
     <section className="fk-duo">
-      <article className="surface-panel fk-panel fk-panel-graph"><div className="fk-head"><div><span className="eyebrow has-icon"><TrendingUp className="eyebrow-icon" aria-hidden="true" /> VERLAUF</span><h2>Leads an Firmenkunden <span>{unitWord}</span></h2></div>{previous ? <span className="fk-head-note">{leadsWord(t.leads)} · davor {leadsWord(previous.leads)}</span> : <span className="fk-head-note">{leadsWord(t.leads)}</span>}</div>
+      <article className="surface-panel fk-panel fk-panel-graph"><div className="fk-head"><div><span className="eyebrow has-icon"><TrendingUp className="eyebrow-icon" aria-hidden="true" /> VERLAUF</span><h2>Leads an Firmenkunden <span>{unitWord}</span></h2></div></div>
         {t.leads ? <LineGraph className="fk-graph" label={`Leads an Firmenkunden ${unitWord}`} mainName="Leads an Firmenkunden" points={data.timeline.map((bucket, index) => ({ key: bucket.key, tick: index % every === 0 ? bucket.label : undefined, value: bucket.leads, title: [`${bucket.title} · ${leadsWord(bucket.leads)} · ${currency(bucket.revenue)}`, ...bucket.top.map((row) => `${row.name}: ${leadsWord(row.leads)}`)].join("\n") }))} /> : <p className="fk-empty">Im gewählten Zeitraum ging kein Lead an Firmenkunden.</p>}
       </article>
-      <article className="surface-panel fk-panel fk-panel-cats"><div className="fk-head"><div><span className="eyebrow has-icon"><Layers className="eyebrow-icon" aria-hidden="true" /> KATEGORIEN</span><h2>Welche Leads rausgingen</h2></div><span className="fk-head-note">{data.categories.length} {data.categories.length === 1 ? "Kategorie" : "Kategorien"}</span></div>
+      <article className="surface-panel fk-panel fk-panel-cats"><div className="fk-head"><div><span className="eyebrow has-icon"><Layers className="eyebrow-icon" aria-hidden="true" /> KATEGORIEN</span><h2>Welche Leads rausgingen</h2></div></div>
         {data.categories.length ? <ul className="fk-cats" aria-label="Leads an Firmenkunden je Kategorie">{data.categories.map((row) => <li key={String(row.categoryId)}>{pill(row.categoryId, nameOf(row.categoryId))}<span className="fk-cats-bar" aria-hidden="true"><i style={{ width: `${Math.max(4, (row.leads / maxCategory) * 100)}%` }} /></span><b>{count(row.leads)}</b><small>{currency(row.revenue)} · {row.customers === 1 ? "1 Kunde" : `${count(row.customers)} Kunden`}</small></li>)}</ul> : <p className="fk-empty">Noch keine Kategorie.</p>}
       </article>
     </section>
 
-    <section className="surface-panel fk-panel fk-board" aria-label="Firmenkunden im Überblick"><div className="fk-head"><div><span className="eyebrow has-icon"><Building2 className="eyebrow-icon" aria-hidden="true" /> FIRMENKUNDEN</span><h2>Wer wie viel bekommt</h2><p>Der stärkste Firmenkunde oben. Ein Klick auf den Namen öffnet den Kunden.</p></div><span className="fk-head-note">{data.customers.length} {data.customers.length === 1 ? "Firmenkunde" : "Firmenkunden"}</span></div>
-      {data.customers.length ? <div className="dash-table-wrap"><table className="dash-table fk-table"><thead><tr><th>Firmenkunde</th><th className="num">Leads</th><th>Verlauf</th><th>Kategorien</th><th className="num">Umsatz</th><th className="num" title="Vorab abgelehnt: Der Käufer wurde vorher gefragt und hat Nein gesagt">Abgelehnt</th><th className="num">Reklamiert</th><th className="num" title="Was in den offenen Auslieferungen noch zu liefern ist">Noch offen</th><th>Letzte Lieferung</th></tr></thead>
+    <section className="surface-panel fk-panel fk-board" aria-label="Firmenkunden im Überblick"><div className="fk-head"><div><span className="eyebrow has-icon"><Building2 className="eyebrow-icon" aria-hidden="true" /> FIRMENKUNDEN</span><h2>Wer wie viel bekommt</h2><p>Der stärkste Firmenkunde oben. Ein Klick auf den Namen öffnet den Kunden.</p></div></div>
+      {data.customers.length ? <div className="dash-table-wrap"><table className="dash-table fk-table"><thead><tr><th>Firmenkunde</th><th className="num">Leads</th><th>Kategorien</th><th className="num">Umsatz</th><th className="num" title="Vorab abgelehnt: Der Käufer wurde vorher gefragt und hat Nein gesagt">Abgelehnt</th><th className="num">Reklamiert</th><th className="num" title="Was in den offenen Auslieferungen noch zu liefern ist">Noch offen</th><th>Letzte Lieferung</th></tr></thead>
         <tbody>{data.customers.map((row, index) => <CustomerRow key={row.key} row={row} rank={index + 1} now={now} pill={pill} nameOf={nameOf} />)}</tbody></table></div> : <p className="fk-empty">Im gewählten Zeitraum hat kein Firmenkunde Leads bekommen.</p>}
     </section>
 
-    <section className="surface-panel fk-panel fk-panel-matrix" aria-label="Was an wen ging"><div className="fk-head"><div><span className="eyebrow has-icon"><Layers className="eyebrow-icon" aria-hidden="true" /> VERTEILUNG</span><h2>Was an wen ging</h2></div><span className="fk-head-note">Leads je Firmenkunde und Kategorie</span></div>
-        {matrixCustomers.length && matrixCategories.length ? <div className="dash-table-wrap"><table className="dash-table fk-matrix"><thead><tr><th>Firmenkunde</th>{matrixCategories.map((category) => <th key={String(category.categoryId)} className="num" title={nameOf(category.categoryId)}><span className="fk-matrix-head" data-emoji={look(category.categoryId).emoji || undefined}>{nameOf(category.categoryId)}</span></th>)}{otherIds.size > 0 && <th className="num" title={data.categories.slice(6).map((row) => nameOf(row.categoryId)).join(", ")}>Weitere</th>}<th className="num">Zusammen</th></tr></thead>
-          <tbody>{matrixCustomers.map((row) => <tr key={row.key}><td><b className="fk-matrix-name" title={row.name}>{row.name}</b></td>{matrixCategories.map((category) => { const cell = row.categories.find((item) => item.categoryId === category.categoryId)?.leads ?? 0; return <td key={String(category.categoryId)} className="num" title={`${row.name} · ${nameOf(category.categoryId)}: ${leadsWord(cell)}`}>{cell ? <span className="fk-cell"><b>{count(cell)}</b><i style={{ width: `${Math.max(10, (cell / maxCell) * 100)}%` }} /></span> : <span className="fk-cell is-none">–</span>}</td>; })}{otherIds.size > 0 && <td className="num">{others(row) ? <b className="fk-other">{count(others(row))}</b> : <span className="fk-cell is-none">–</span>}</td>}<td className="num"><b>{count(row.leads)}</b></td></tr>)}</tbody></table></div> : <p className="fk-empty">Noch nichts verteilt.</p>}
-    </section>
 
     <section className="surface-panel fk-panel fk-panel-recent" aria-label="Letzte Auslieferungen an Firmenkunden"><div className="fk-head"><div><span className="eyebrow has-icon"><Clock3 className="eyebrow-icon" aria-hidden="true" /> ZULETZT</span><h2>Letzte Auslieferungen</h2></div><span className="fk-head-note">an Firmenkunden</span></div>
         {data.recent.length ? <ul className="fk-recent">{data.recent.map((item) => <li key={`${item.leadId}-${new Date(item.at).getTime()}-${item.buyerName}`}>
@@ -133,7 +129,6 @@ function CustomerRow({ row, rank, now, pill, nameOf }: { row: CompanyCustomer; r
   return <tr className={rank <= 3 ? `is-top is-top-${rank}` : undefined}>
     <td><span className="fk-who"><span className="fk-rank" title={`Platz ${rank}`}>{rank}</span><span className="fk-avatar" aria-hidden="true">{initials(row.name)}</span><span className="fk-who-text">{url ? <a href={url} title={`${row.name} öffnen`}>{row.name}</a> : <b title={row.name}>{row.name}</b>}<small>{row.firstAt ? `Kunde seit ${date(row.firstAt)}` : "noch nichts bekommen"}{row.isNew ? <em className="fk-new-tag">neu</em> : null}</small></span></span></td>
     <td className="num"><span className="fk-leads"><b>{count(row.leads)}</b><span className="fk-share" aria-hidden="true"><i style={{ width: `${Math.max(row.leads ? 4 : 0, row.share * 100)}%` }} /></span><small>{(row.share * 100).toLocaleString("de-DE", { maximumFractionDigits: 1 })} %{change === undefined ? "" : change === null ? " · neu" : ` · ${change > 0 ? "▲" : change < 0 ? "▼" : "±"} ${count(Math.abs(change))} %`}</small></span></td>
-    <td><Sparkline values={row.series} className="fk-spark" title={`${row.name}: Leads im Zeitraum`} /></td>
     <td><span className="fk-pills">{shown.map((item) => pill(item.categoryId, <>{nameOf(item.categoryId)}<b>{count(item.leads)}</b></>, String(item.categoryId), `${nameOf(item.categoryId)}: ${leadsWord(item.leads)}`))}{rest.length > 0 && <span className="dash-pill db-cats-more" title={rest.map((item) => `${nameOf(item.categoryId)}: ${leadsWord(item.leads)}`).join(" · ")}>+ {rest.length} weitere</span>}</span></td>
     <td className="num"><span className="fk-money"><b>{currency(row.revenue)}</b><small>{row.avgPrice !== null ? `Ø ${currency(row.avgPrice)}` : "–"}</small></span></td>
     <td className="num">{row.rejected ? <span className="fk-two"><b>{count(row.rejected)}</b><small>{rate(row.rejected, row.pushed)}</small></span> : <span className="fk-none">–</span>}</td>

@@ -46,9 +46,10 @@ describe("Version 408 – Gesamtumsatz, Zeilen je Kunde, Kategorien je Seite", (
   it("Dashboard: vier Kacheln – „Gesamtumsatz“ neu; Zeilen je Firmenkunde und je Plattform; an wen in Worten; Kategorien je Seite", () => {
     const view = read("../client/src/components/LiveDashboard.tsx");
     expect(view).toContain('<Stat icon={<Wallet aria-hidden="true" />} label="Gesamtumsatz" hint={REVENUE_HINTS.total} value={split ? currency(split.total) : "–"}');
-    expect(view).toContain('const companyFoot = <MoneyRows rows={companyRows} label="Umsatz je Firmenkunde" />;');
-    expect(view).toContain('const platformFoot = <MoneyRows rows={platformRows} label="Geld je Plattform" />;');
-    expect(view).toContain('const totalFoot = <MoneyRows rows={totalRows} label="Gesamtumsatz aus Firmenkunden und Plattformen" />;');
+    // v493 (iPhone-Bild vom 11.12.: dieselben Beträge zweimal): Zeilen erst ab zwei – der Gesamtumsatz zeigt seine Teile nicht mehr (sie stehen links daneben)
+    expect(view).toContain('const companyFoot = companyRows.length > 1 ? <MoneyRows rows={companyRows} label="Umsatz je Firmenkunde" /> : null;');
+    expect(view).toContain('const platformFoot = platformRows.length > 1 ? <MoneyRows rows={platformRows} label="Geld je Plattform" /> : null;');
+    expect(view).not.toContain("totalFoot"); expect(view).not.toContain("Gesamtumsatz aus Firmenkunden und Plattformen");
     expect(view).toContain('<span className="db-split-whom" role="list">{rows.map((row) => <span key={row.name} role="listitem"><span className="db-split-whom-name">{row.name}</span><span className="db-split-whom-count"><b>{row.leads.toLocaleString("de-DE")} {row.leads === 1 ? "Lead" : "Leads"}</b>{whomCategories(row.byCategory)}</span></span>)}</span>'); // seit v464 alle Kunden; v481 mit ihren Sparten
     expect(view).not.toContain("catPills("); // v481 (Wunsch vom 10.12.: „nicht unten alles zusammen“): die Sparten stehen je Kunde hinter seiner Zahl
     expect(view).toContain('"noch nichts anerkannt"'); // Plattformen stehen auch mit 0 € da

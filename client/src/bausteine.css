@@ -5690,3 +5690,10 @@ html:not(.dark) .ab-need{color:#b42318}
 .db .db-orders.is-grouped .db-group-row>td.db-tree{min-width:150px}
 /* die Linie vom Kunden reicht bis an die Zeile heran – so bleibt die Unterteilung sichtbar, auch ohne das Schild in der Spalte */
 .db .db-orders.is-grouped .db-group-row>td.db-tree::after{width:calc(100% - 33px);max-width:150px}
+
+/* Version 493: API-Fehler – nach Fehler filtern (die Sätze über den Leads, mit Zahl); gewählt = Rahmen in der Akzentfarbe, kein farbiger Hintergrund */
+.af .af-toolbar .af-reason{max-width:360px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.af .af-toolbar .af-reason.is-set{border-color:var(--lt-accent-strong);color:var(--lt-ink);font-weight:600}
+@media (max-width:760px){.af .af-toolbar .af-reason{max-width:none}}
+/* Version 493: Auslieferungsverteilung – „gesamt“ unter der Summe eines Kunden mit mehreren Zeilen */
+.db .db-orders .db-total-word{letter-spacing:.01em}

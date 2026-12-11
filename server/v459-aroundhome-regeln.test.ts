@@ -232,10 +232,10 @@ describe("v459: nichts wirkt rückwirkend – die zwei neuen Fragen gelten nur f
   it("Server und Vorschau geben das Alter des Gesprächs überall mit; die Nachprüfung lässt ältere Gespräche in Ruhe", () => {
     const server = read("./call-qa.ts");
     expect(server).toContain("const missing = questions.filter((question) => !answers[question.key] && questionAppliesTo(question, { createdAt: row.createdAt, answers }));");
-    expect(server.match(/withDataOriginCheck\(/g)).toHaveLength(6); expect(server.match(/createdAt: (record|call|row\.call)\.createdAt/g)!.length).toBeGreaterThanOrEqual(6);
+    expect(server.match(/withDataOriginCheck\(/g)).toHaveLength(7); // v493: dazu die roten und orangen Stellen der Stufe 2 (listenNeedFor) – auch mit dem Alter des Gesprächs expect(server.match(/createdAt: (record|call|row\.call)\.createdAt/g)!.length).toBeGreaterThanOrEqual(6);
     expect(read("./lead-from-call.ts")).toContain("{ createdAt: call.createdAt /* v459 */ }");
     const demo = read("../client/src/demo/backend.ts");
-    expect(demo.match(/withDataOriginCheck\(/g)).toHaveLength(7); expect(demo.match(/withDataOriginCheck\([^;]*?createdAt: (row|call|record)\.createdAt/g)!.length).toBeGreaterThanOrEqual(7);
+    expect(demo.match(/withDataOriginCheck\(/g)).toHaveLength(8); expect(demo.match(/withDataOriginCheck\([^;]*?createdAt: (row|call|record)\.createdAt/g)!.length).toBeGreaterThanOrEqual(8); // v493: + demoListenNeed
     expect(demo).toContain("missing: questions.filter((question) => !answers[question.key] && questionAppliesTo(question, { createdAt: row.createdAt as Date | string | null, answers: answers as never }))");
   });
 });

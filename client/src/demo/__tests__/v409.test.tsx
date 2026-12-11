@@ -45,7 +45,8 @@ describe("Version 409 – Reiter „Firmenkunden“", () => {
     expect(kpis.map((node) => clean(node.querySelector(".fk-kpi-label")?.textContent))).toEqual(["Aktive Firmenkunden", "Ausgelieferte Leads", "Umsatz", "Reklamationsquote", "Annahme", "Offene Leadmengen"]);
     expect(kpis.slice(0, 3).map((node) => clean(node.querySelector("strong")?.textContent))).toEqual([String(report.totals.customers), report.totals.leads.toLocaleString("de-DE"), money(report.totals.revenue)]);
     expect(clean(kpis[0].querySelector("small")?.textContent)).toContain(`von ${report.totals.known} Firmenkunden`);
-    expect(clean(root.querySelector(".fk-caption")?.textContent)).toBe(`${report.totals.customers} von ${report.totals.known} Firmenkunden haben im Zeitraum Leads bekommen – zusammen ${report.totals.leads} Leads für ${money(report.totals.revenue)}.`);
+    expect(root.querySelector(".fk-caption")).toBeNull(); // v493: kein Satz, der Kunden, Leads und Umsatz noch einmal sagt – die stehen in den Kennzahlen
+    expect(Array.from(root.querySelectorAll(".fk-head-note")).filter((note) => /\d/.test(note.textContent ?? ""))).toHaveLength(0); // v493: keine Zahlen rechts über Verlauf, Kategorien und Kundenliste („an Firmenkunden“ bei den letzten Auslieferungen bleibt)
     // ⓘ erklärt die Kennzahl
     await click(kpis[3].querySelector(".info-tip-trigger"), 400); expect(clean(document.querySelector('[data-slot="popover-content"].info-tip span')?.textContent)).toBe(COMPANY_HINTS.claims); await click(kpis[3].querySelector(".info-tip-trigger"), 300);
     // Verlauf als Graph: ein Abschnitt je Tag; Drüberfahren zeigt die Zahlen
@@ -61,8 +62,8 @@ describe("Version 409 – Reiter „Firmenkunden“", () => {
     expect(rows.map((tr) => clean(tr.querySelector(".fk-who-text a, .fk-who-text b")?.textContent))).toEqual(report.customers.map((row: { name: string }) => row.name));
     const first = report.customers[0]; expect(rows[0].querySelector(".fk-who-text a")?.getAttribute("href")).toBe(`/?page=Kunden&member=${first.membershipId}`);
     expect(clean(rows[0].querySelector(".fk-leads b")?.textContent)).toBe(String(first.leads)); expect(clean(rows[0].querySelector(".fk-money b")?.textContent)).toBe(money(first.revenue));
-    expect(rows[0].querySelector(".fk-spark svg .lg-line")).toBeTruthy(); expect(rows[0].className).toContain("is-top");
-    expect(root.querySelectorAll(".fk-matrix tbody tr")).toHaveLength(Math.min(8, report.customers.filter((row: { leads: number }) => row.leads > 0).length));
+    expect(rows[0].querySelector(".fk-spark")).toBeNull(); expect(rows[0].className).toContain("is-top"); // v493: ohne Spalte „Verlauf“
+    expect(root.querySelector(".fk-matrix")).toBeNull(); expect(root.querySelector(".fk-panel-matrix")).toBeNull(); // v493: „Was an wen ging“ ist weg – die Kategorien je Kunde stehen in der Kundenliste
     const recent = Array.from(root.querySelectorAll(".fk-recent li")); expect(recent).toHaveLength(report.recent.length); expect(recent.length).toBeLessThanOrEqual(10);
     expect(clean(recent[0].querySelector(".fk-recent-to")?.textContent)).toBe(`an ${report.recent[0].buyerName}`);
     // zurück zur Übersicht: die Adresse vergisst den Reiter

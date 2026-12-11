@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { EDGE_SECONDS, HEARD_PERCENT, HEARD_SHARE, heardPercent, isHeard, mergeRanges } from "../shared/call-training";
+import { EDGE_SECONDS, FULL_LISTEN, HEARD_PERCENT, HEARD_SHARE, heardPercent, isHeard, listenMissingText, mergeRanges } from "../shared/call-training";
 import { helpAnswer } from "../shared/help-knowledge";
 
 /**
@@ -31,20 +31,23 @@ describe("Version 413 – erst ganz anhören, dann entscheiden", () => {
 
   it("Server: alle drei Entscheidungen gesperrt, bis die ganze Aufnahme gehört ist – ohne Bedingung „Einarbeitung“, ohne Ausnahme für „Zur Prüfung“", () => {
     const qa = read("./call-qa.ts");
-    expect(qa).toContain(`if (call.recordingUrl && !options.mayDecideUnheard && !(await listenerSkips(db, tenantId, userId, call.campaign)) /* v466: Sonderrecht „darf vorspulen“ */ && !(await hasHeard(db, tenantId, call.id, userId))) throw new Error("${DECIDE}");`); // v466: wer bei seiner Kampagne „darf vorspulen“ hat, entscheidet wie Inhaber und Admins
+    expect(qa).toContain(`if (call.recordingUrl && !options.mayDecideUnheard && !(await listenerSkips(db, tenantId, userId, call.campaign)) /* v466: Sonderrecht „darf vorspulen“ */) { const missing = await listenGate(db, tenantId, call, userId, "entscheiden"); if (missing) throw new Error(missing); }`); // v466: wer bei seiner Kampagne „darf vorspulen“ hat, entscheidet wie Inhaber und Admins – v493: die Sperre fragt listenGate
+    expect(listenMissingText(FULL_LISTEN, "entscheiden")).toBe(DECIDE); // Stufe 1 und ohne Einarbeitung: derselbe Satz wie bisher
     expect(qa).not.toContain('config.trainingMode && call.recordingUrl && input.decision !== "pruefen"');
     // „ganz gehört“ rechnet aus den gespielten Stellen – wer vor v413 nur 80 % gehört hat, hört den Rest noch
     const training = read("./call-training.ts");
     expect(training).toContain("const ranges = mergeRanges(readRanges(row.ranges), row.durationSeconds);\n  return { ranges, heard: isHeard(ranges, row.durationSeconds) };");
-    expect(training).toContain("return Boolean(row) && completeOf(row).heard;");
-    expect(training).toContain("const complete = isHeard(ranges, duration);\n  const justHeard = !existing?.heardAt && complete;");
+    expect(training).toContain("return Boolean(row) && listenNeedMet(need, completeOf(row).ranges, row.durationSeconds);"); // v493: ohne Stufe 2 heißt das „ganz gehört“ (listenNeedMet ohne need = isHeard)
+    expect(training).toContain("const complete = listenNeedMet(need, ranges, duration); const counts = listenCounts(need, ranges, duration);");
+    expect(training).toContain("const justHeard = !existing?.heardAt && counts;");
     expect(training).not.toContain("Math.max(heardPercent(ranges, duration), 80)");
   });
 
   it("Server: die Prüffragen erst nach dem Anhören – wer sie setzt, kommt vom Router mit; Inhaber und Admins bleiben frei", () => {
     const qa = read("./call-qa.ts");
     expect(qa).toContain("listener?: { userId: number; mayDecideUnheard: boolean }");
-    expect(qa).toContain(`if (listener && record.recordingUrl && !listener.mayDecideUnheard && !(await listenerSkips(db, tenantId, listener.userId, record.campaign)) /* v466: Sonderrecht „darf vorspulen“ */ && !(await hasHeard(db, tenantId, record.id, listener.userId))) throw new Error("${ANSWER}");`);
+    expect(qa).toContain(`if (listener && record.recordingUrl && !listener.mayDecideUnheard && !(await listenerSkips(db, tenantId, listener.userId, record.campaign)) /* v466: Sonderrecht „darf vorspulen“ */) { const missing = await listenGate(db, tenantId, record, listener.userId, "die Prüffragen beantworten"); if (missing) throw new Error(missing); }`); // v493: listenGate
+    expect(listenMissingText(FULL_LISTEN, "die Prüffragen beantworten")).toBe(ANSWER);
     const routers = read("./routers.ts");
     expect(routers).toContain("return callQa.setQualificationAnswer(db, tenant.id, input.callId, input.key, input.answer, input.note ?? null, { userId: ctx.user.id, mayDecideUnheard: await decidesWithoutListening(ctx.user.id) });");
     expect(routers).toContain('return context?.membership.role === "inhaber" || context?.membership.role === "admin";');
@@ -53,9 +56,11 @@ describe("Version 413 – erst ganz anhören, dann entscheiden", () => {
   it("Oberfläche: gesperrt ohne Einarbeitung, alle drei Knöpfe und die Antworten; Anzeige bis 100 % und Hinweis auch ohne Einarbeitung", () => {
     const page = read("../client/src/components/CallQaWorkspace.tsx");
     expect(page).toContain("const locked = !agentView && Boolean(data.recordingUrl) && !data.mayDecideUnheard && !listen.heard;"); // v438: Agenten entscheiden ohnehin nicht
-    expect(page).toContain('disabled={review.isPending || locked} title={locked ? "Erst ganz anhören – bei 100 % der Aufnahme kannst du entscheiden" :'); // v444: sonst der Hinweis auf die KI-Notiz bzw. „verkaufen“
-    expect(page).toContain('disabled={locked || agentView} title={locked ? "Erst ganz anhören – bei 100 % der Aufnahme kannst du die Prüffragen beantworten" : undefined}'); // v438: Agenten lesen die Antworten nur
-    expect(page).toContain("{(training || !data.mayDecideUnheard) && !agentView && <ListenMeter tracker={listen.tracker} locked={locked} training={training} />}"); // v438: Agenten ohne Anzeige
+    expect(page).toContain('disabled={review.isPending || locked} title={locked ? lockHint("entscheiden") :'); // v444: sonst der Hinweis auf die KI-Notiz bzw. „verkaufen“
+    expect(page).toContain('disabled={locked || agentView} title={locked ? lockHint("die Prüffragen beantworten") : undefined}'); // v438: Agenten lesen die Antworten nur
+    // v493: der Hinweis sagt in Stufe 2, dass die roten und orangen Stellen reichen – sonst wie bisher
+    expect(page).toContain('const lockHint = (what: string) => byPassages ? `Erst die roten und orangen Stellen anhören – danach kannst du ${what}` : `Erst ganz anhören – bei 100 % der Aufnahme kannst du ${what}`;');
+    expect(page).toContain("{(training || !data.mayDecideUnheard) && !agentView && <ListenMeter tracker={listen.tracker} locked={locked} training={training} need={listenNeed} onJump={canPlay ? jump : null} />}"); // v438: Agenten ohne Anzeige
     expect(page).toContain("{(training || locked) && <div className={`tr-advice ${locked ? \"is-locked\" : \"\"}`}>");
     expect(page).toContain("Erst ganz anhören, dann entscheiden: Freigeben, Zur Prüfung und Zurückweisen gehen erst, wenn die ganze Aufnahme gelaufen ist (100 %) – die Prüffragen auch. Lädt die Aufnahme nicht, sag einem Admin Bescheid.");
     expect(page).not.toContain('const waits = locked && key !== "pruefen"'); expect(page).not.toContain("80 %");
@@ -71,8 +76,10 @@ describe("Version 413 – erst ganz anhören, dann entscheiden", () => {
 
   it("Vorschau rechnet genauso – Entscheidung, Prüffragen und „ganz gehört“", () => {
     const demo = read("../client/src/demo/" + "back" + "end.ts");
-    expect(demo).toContain(`if (row.recordingUrl && !planRun && !demoMayDecideUnheard(row.campaign as string | null) && !demoHeard(row.id, effectiveUser().id)) fail("${DECIDE}");`); // v441: nicht bei der geplanten Freigabe (die wurde nach dem Anhören geplant)
-    expect(demo).toContain(`if (record.recordingUrl && !demoMayDecideUnheard(record.campaign as string | null) && !demoHeard(record.id, effectiveUser().id)) fail("${ANSWER}");`); // v466: je Kampagne – Sonderrecht „darf vorspulen“
+    // v493: die Sperre fragt demoListenGate – wie listenGate am Server (Stufe 1 und ohne Einarbeitung: ganz anhören, derselbe Satz; Stufe 2: die roten und orangen Stellen)
+    expect(demo).toContain('if (row.recordingUrl && !planRun && !demoMayDecideUnheard(row.campaign as string | null)) { const missing = demoListenGate(row, "entscheiden"); if (missing) fail(missing); }'); // v441: nicht bei der geplanten Freigabe (die wurde nach dem Anhören geplant)
+    expect(demo).toContain('if (record.recordingUrl && !demoMayDecideUnheard(record.campaign as string | null)) { const missing = demoListenGate(record, "die Prüffragen beantworten"); if (missing) fail(missing); }'); // v466: je Kampagne – Sonderrecht „darf vorspulen“
+    expect(demo).toContain("return listenMissingText(need, what); }");
     expect(demo).toContain("const ranges = mergeRanges(readRanges(row.ranges), duration); return { ranges, duration, heard: isHeard(ranges, duration) };");
     expect(demo).not.toContain("Math.max(percent, 80)");
   });

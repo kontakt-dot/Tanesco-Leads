@@ -54,7 +54,7 @@ describe("v481: Die Karten unter „Plattformen“ zählen wie das Dashboard", (
     expect(deliveries.filter((item) => item.accountId === 6).map((item) => [item.leadId, item.buyerName])).toEqual([[4, WF]]); // direkt gesendet: über den Namen des Käufers
     const cards = buildPartnerReport({ ...assembled(), transactions: [], filter: FILTER, today: "2026-12-10" });
     const ah = cards.find((card) => card.account.id === 5)!;
-    expect(ah.counts).toMatchObject({ delivered: 4, rejected: 2, duplicates: 1, accepted: 2 });
+    expect(ah.counts).toMatchObject({ delivered: 3, rejected: 1, duplicates: 1, accepted: 2 }); // v493: jeder Lead einmal – Lead 3 kam nach der Absage doch noch an und zählt nur bei „ausgeliefert“ (bis v492: 4 gesendet, 2 abgelehnt)
     const { rows } = computeOrderDistribution(dashboardEvents, { from: FILTER.from, until: FILTER.until });
     const dash = rows.filter((item) => item.buyerName === AH).reduce((sum, item) => ({ pushed: sum.pushed + item.pushed, accepted: sum.accepted + item.accepted, rejected: sum.rejected + item.rejected, duplicates: sum.duplicates + item.duplicates }), { pushed: 0, accepted: 0, rejected: 0, duplicates: 0 });
     expect(dash).toEqual({ pushed: ah.counts.delivered, accepted: ah.counts.accepted, rejected: ah.counts.rejected, duplicates: ah.counts.duplicates });
@@ -85,13 +85,13 @@ describe("v481: Die Karten unter „Plattformen“ zählen wie das Dashboard", (
     const transactions: ReportTransaction[] = [{ id: 77, accountId: 5, leadId: 3, status: "confirmed", transactionAt: at(5, 12), processedAt: at(6), paidAt: null, commission: 40, campaignId: null, campaignName: null, partnerCategory: null, subId: null, cancelReason: null }];
     const account = assembled().accounts.find((item) => item.id === 5)!;
     const [card] = buildPartnerReport({ accounts: [account], deliveries, transactions, filter: FILTER, today: "2026-12-10" });
-    expect(card.counts).toMatchObject({ delivered: 3, rejected: 1, accepted: 2, confirmed: 1, silent: 1, commission: 40 });
+    expect(card.counts).toMatchObject({ delivered: 2, rejected: 0, accepted: 2, confirmed: 1, silent: 1, commission: 40 }); // v493: die Absage zählt nicht – der Lead kam danach doch noch an (bis v492: 3 gesendet, 1 abgelehnt)
     const [byTransaction] = buildPartnerReport({ accounts: [account], deliveries, transactions, filter: { ...FILTER, basis: "transaction" }, today: "2026-12-10" });
     expect(byTransaction.counts).toMatchObject({ delivered: 1, rejected: 0, accepted: 1 }); // die Absage trägt die spätere Transaktion nicht
     const money = computePlatformMoney({ accounts: [account], deliveries, transactions, from: FILTER.from, until: FILTER.until });
     expect([money.confirmed, money.confirmedLeads]).toEqual([40, 1]);
     const list = listPartnerContacts({ accountId: 5, deliveries, transactions, leads: [{ id: 3, publicId: "TL-3", name: "Erika Beispiel", city: null, categoryId: 1 }], filter: FILTER });
-    expect(list.rows.map((item) => [item.key, item.status])).toEqual([["d3", "confirmed"], ["d2", "confirmed"], ["d1", "rejected"]]);
+    expect(list.rows.map((item) => [item.key, item.status])).toEqual([["d3", "confirmed"], ["d2", "confirmed"]]); // v493: ohne die überholte Absage
   });
   it("Dublette und Abgelehnt auch in der Liste der Leads und im Kontingent – „hatte … schon“ nur bei Dubletten", () => {
     expect(contactStatus({ result: "rejected", duplicate: true }, undefined)).toBe("duplicate");
@@ -99,9 +99,10 @@ describe("v481: Die Karten unter „Plattformen“ zählen wie das Dashboard", (
     expect([CONTACT_STATUS.duplicate.label, CONTACT_STATUS.rejected.label]).toEqual(["Dublette", "Abgelehnt"]);
     expect(CONTACT_FILTERS.map((item) => item.label)).toEqual(["Alle", "Nur anerkannt", "Nur ausgezahlt", "Nur storniert", "Nur offen", "Ohne Rückmeldung", "Nur Dubletten", "Nur abgelehnt"]);
     const quota = buildQuota({ accountId: 5, amount: 10, period: "week", deliveries: assembled().deliveries, today: "2026-12-04" })!;
-    expect(quota).toMatchObject({ sent: 4, rejected: 2, duplicates: 1, accepted: 2, open: 8, daysLeft: 3 }); // Woche vom 30.11. bis 06.12.
-    expect(quotaSentence(quota, "Aroundhome")).toBe("Du musst diese Woche noch 8 Leads nachschieben. 1 Lead hatte Aroundhome schon (Dublette), 1 Lead hat Aroundhome abgelehnt – sie zählen nicht. Das sind 3 am Tag bis Sonntag (noch 3 Tage).");
-    const unknown: ReportQuota = { ...quota, duplicates: undefined };
+    expect(quota).toMatchObject({ sent: 3, rejected: 1, duplicates: 1, accepted: 2, open: 8, daysLeft: 3 }); // Woche vom 30.11. bis 06.12. – v493: Lead 3 kam nach der Absage doch noch an
+    expect(quotaSentence(quota, "Aroundhome")).toBe("Du musst diese Woche noch 8 Leads nachschieben. 1 Lead hatte Aroundhome schon (Dublette) – er zählt nicht. Das sind 3 am Tag bis Sonntag (noch 3 Tage).");
+    expect(quotaSentence({ ...quota, rejected: 2 }, "Aroundhome")).toBe("Du musst diese Woche noch 8 Leads nachschieben. 1 Lead hatte Aroundhome schon (Dublette), 1 Lead hat Aroundhome abgelehnt – sie zählen nicht. Das sind 3 am Tag bis Sonntag (noch 3 Tage).");
+    const unknown: ReportQuota = { ...quota, rejected: 2, duplicates: undefined };
     expect(quotaSentence(unknown, "Aroundhome")).toContain("2 Leads hat Aroundhome nicht genommen – sie zählen nicht.");
     expect(quotaSentence({ ...quota, open: 0, over: 0, accepted: 10 }, "Aroundhome")).toBe("Kontingent erfüllt: 10 von 10 ausgeliefert.");
   });
@@ -130,7 +131,7 @@ describe("v481: Auslieferungsverteilung – Prozente oben, ohne Reklamiert, Klic
   });
   it("Prozente in der obersten Zeile jedes Kunden und in „Gesamt“ – Storno mit Zahl und Anteil", () => {
     const source = page();
-    expect(source.match(/money=\{money\}( max=\{max\})? percent onPick=/g)).toHaveLength(3); // Summe eines Kunden, Kunde mit einer Zeile, Gesamt
+    expect(source.match(/money=\{money\}( max=\{max\})? percent( total)? onPick=/g)).toHaveLength(3); // Summe eines Kunden (seit v493 mit „gesamt“), Kunde mit einer Zeile, Gesamt
     expect(source).toContain("export const sentOf = (row: OrderFigures) => row.accepted + row.rejected;");
     expect(source).toContain('<b className="db-storno">{count(row.cancelled)}</b></Pick><Share part={row.cancelled} whole={row.accepted}');
     const { totals } = computeOrderDistribution(dashboardEvents, { from: FILTER.from, until: FILTER.until });

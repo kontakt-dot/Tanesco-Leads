@@ -115,13 +115,14 @@ describe("Version 400 – Dashboard: eine Leiste für beide Reiter, Umsatz in zw
     expect(split.platformDelivered).toBeGreaterThan(0); expect(split.platforms).toBeGreaterThan(0); // die Vorschau liefert auch an Aroundhome – dort zählt, was Aroundhome zahlt
     expect(split.companies).toBeLessThan(figures.revenue); // die Lead-Preise der Plattform-Lieferungen stecken nicht mehr im Umsatz der Firmenkunden
     expect(clean(tiles[1].querySelector("small")?.textContent)).toBe(`Ø ${money(split.companies / split.companyLeads)} je Lead · ${split.companyLeads.toLocaleString("de-DE")} Leads`);
+    expect(split.byPlatform.length).toBeGreaterThan(1); // v493: mit nur einer Plattform stünde ihr Name vorn im Satz und keine Zeile darunter
     expect(clean(tiles[2].querySelector("small")?.textContent)).toBe(`${split.platformConfirmedLeads} Leads anerkannt${split.platformOpenLeads ? ` · ${split.platformOpenLeads} noch offen` : ""}`);
     // jede Plattform eine Zeile – auch ohne Geld; zusammen die Zahl oben
     expect(rowsOf(tiles[2])).toEqual(lines(split.byPlatform, (row) => [row.name, [row.confirmedLeads ? `${row.confirmedLeads.toLocaleString("de-DE")} anerkannt` : "", row.openLeads ? `${row.openLeads.toLocaleString("de-DE")} offen` : ""].filter(Boolean).join(" · ") || "noch nichts anerkannt", money(row.confirmed)], (row) => row.confirmed));
     expect(Math.round(split.byPlatform.reduce((sum, row) => sum + row.confirmed, 0) * 100) / 100).toBe(split.platforms);
-    // Gesamtumsatz: beide Teile untereinander, oben die Summe
+    // Gesamtumsatz: oben die Summe – seit v493 ohne die beiden Teile darunter (sie stehen in den Kacheln links daneben)
     expect(clean(tiles[3].querySelector("strong")?.textContent)).toBe(money(split.total)); expect(split.total).toBeCloseTo(split.companies + split.platforms, 2);
-    expect(rowsOf(tiles[3])).toEqual([["aus Firmenkunden", leadsWord(split.companyLeads), money(split.companies)], ["aus Plattformen", `${leadsWord(split.platformConfirmedLeads)} anerkannt`, money(split.platforms)]]);
+    expect(rowsOf(tiles[3])).toEqual([]); expect(tiles[3].querySelector(".db-rows")).toBeNull();
     expect(clean(tiles[3].querySelector("small")?.textContent)).toBe(`Ø ${money(split.total / figures.delivered)} je ausgeliefertem Lead`); expect(tiles[3].className).toContain("is-good");
     // ⓘ: ein Klick zeigt die Erklärung, ein zweiter schließt sie
     await click(tiles[2].querySelector(".info-tip-trigger"), 400); expect(clean(popover()?.querySelector("strong")?.textContent)).toBe("Umsatz aus Plattformen"); expect(clean(popover()?.querySelector("span")?.textContent)).toBe(REVENUE_HINTS.platforms);

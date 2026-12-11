@@ -41,6 +41,6 @@ describe("Version 492 – Verträge archivieren und löschen", () => {
     for (const column of ["archivedAt", "deletedAt", "purgedAt"]) expect(sql).toContain(`ALTER TABLE \`contracts\` ADD \`${column}\` timestamp NULL;`);
     expect(sql).toContain("'archiviert','zurueckgeholt','geloescht','wiederhergestellt'");
     const journal = JSON.parse(fs.readFileSync(path.join(root, "drizzle", "meta", "_journal.json"), "utf8")) as { entries: Array<{ idx: number; tag: string }> };
-    expect(journal.entries.at(-1)).toMatchObject({ idx: 150, tag: "0150_vertraege_archiv" });
+    expect(journal.entries.find((entry) => entry.idx === 150)).toMatchObject({ idx: 150, tag: "0150_vertraege_archiv" }); // v493: danach 0151
   });
 });

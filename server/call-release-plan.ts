@@ -9,10 +9,9 @@ import { callAiFeedback, callRecords } from "../drizzle/schema";
 import { differsFromAi, disagreementProblem } from "../shared/call-ai-feedback";
 import { recordDecisionFeedback } from "./call-ai-feedback";
 import { PLANNED_RELEASE_NOTE, berlinMoment, planWindowError } from "../shared/call-release";
-import { hasHeard } from "./call-training";
 import { dbErrorInfo, friendlyDbMessage } from "./db-errors";
 import { trainingCovers } from "../shared/call-training";
-import { ensureCallQaConfig, listenerSkips } from "./call-qa";
+import { ensureCallQaConfig, listenerSkips, listenGate } from "./call-qa";
 import type { Db } from "./lead-pipeline";
 
 export async function planCallRelease(db: Db, tenantId: number, userId: number, input: { callId: number; at: Date; note?: string | null; /** v444: anders als die KI – warum */ disagreement?: { reason?: string | null; note?: string | null } | null; /** v444: dann gleich verkaufen (auch bei „Nur empfangen“) */ sell?: boolean }, options: { mayDecideUnheard?: boolean; now?: Date } = {}) {
@@ -21,7 +20,7 @@ export async function planCallRelease(db: Db, tenantId: number, userId: number, 
   if (call.decision === "freigegeben") throw new Error("Das Gespräch ist schon freigegeben.");
   if (call.status === "ohne_einwilligung") throw new Error("Ohne Einwilligung zur Aufnahme kann das Gespräch nicht freigegeben werden.");
   // wie bei „Freigeben“: Wer nicht Inhaber oder Admin ist, plant erst, wenn er die ganze Aufnahme gehört hat
-  if (call.recordingUrl && !options.mayDecideUnheard && !(await listenerSkips(db, tenantId, userId, call.campaign)) /* v466: Sonderrecht „darf vorspulen“ */ && !(await hasHeard(db, tenantId, call.id, userId))) throw new Error("Bitte das Gespräch erst anhören – die ganze Aufnahme (100 %). Danach kannst du die Freigabe planen.");
+  if (call.recordingUrl && !options.mayDecideUnheard && !(await listenerSkips(db, tenantId, userId, call.campaign)) /* v466: Sonderrecht „darf vorspulen“ */) { const missing = await listenGate(db, tenantId, call, userId, "die Freigabe planen"); if (missing) throw new Error(missing); } // v493: Stufe 2 – die roten und orangen Stellen reichen
   const problem = planWindowError(input.at, options.now ?? new Date()); if (problem) throw new Error(problem);
   // v444: Freigeben, obwohl die KI anders vorschlägt – in der Einarbeitung mit Notiz (gesammelt schon beim Planen; die Freigabe später fragt nicht noch einmal)
   const config = await ensureCallQaConfig(db, tenantId);

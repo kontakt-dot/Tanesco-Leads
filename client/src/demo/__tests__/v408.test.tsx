@@ -51,7 +51,7 @@ describe("Version 408 – Dashboard: Gesamtumsatz, Zeilen je Kunde, Kategorien j
     // fünf erfundene Firmenkunden mehr (Lieferungen ohne Bestellung): so stehen mehr als sechs Zeilen an
     const base = table("leadDeliveries").find((row) => row.result === "angenommen")!; const at = new Date(Date.now() - 2 * 3_600_000);
     for (let index = 1; index <= 5; index += 1) table("leadDeliveries").push({ ...base, id: 990_000 + index, buyerName: `Testkunde ${index}`, result: "angenommen", unitPrice: 10 * index, occurredAt: at, createdAt: at, stopId: null, orderId: null });
-    const before = new Date(); const root = await open("page=Dashboard&period=all"); await until(() => root.querySelectorAll(".db-rail .db-stat").length === 4 && root.querySelectorAll(".db-rail .db-rows").length === 3);
+    const before = new Date(); const root = await open("page=Dashboard&period=all"); await until(() => root.querySelectorAll(".db-rail .db-stat").length === 4 && root.querySelectorAll(".db-rail .db-rows").length === 2); // v493: der Gesamtumsatz ohne Zeilen
     const split = await call("leadops.revenueSplit", { from: new Date(0), until: before });
     const firms = (split.byCompany as Array<{ name: string; revenue: number; leads: number }>).filter((row) => row.leads > 0 || row.revenue > 0); expect(firms.length).toBeGreaterThan(6);
     expect(firms.filter((row) => row.name.startsWith("Testkunde")).map((row) => row.revenue).sort((a, b) => a - b)).toEqual([10, 20, 30, 40, 50]);
@@ -61,11 +61,10 @@ describe("Version 408 – Dashboard: Gesamtumsatz, Zeilen je Kunde, Kategorien j
     const rest = firms.slice(5); expect(rows[5]).toEqual([`+ ${rest.length} weitere`, "zusammen", money(rest.reduce((sum, row) => sum + row.revenue, 0))]);
     const more = tiles[1].querySelector<HTMLElement>(".db-rows > li.is-more")!; for (const row of rest) expect(clean(more.title)).toContain(`${row.name}: ${money(row.revenue)} · ${leadsWord(row.leads)}`); // alle Namen beim Drüberfahren
     expect(clean(tiles[1].querySelector("strong")?.textContent)).toBe(money(split.companies));
-    // Gesamtumsatz: oben die Summe, darunter beide Teile untereinander
+    // Gesamtumsatz: oben die Summe – seit v493 ohne die beiden Teile darunter (sie stehen in den Kacheln links daneben)
     expect(clean(tiles[3].querySelector(".db-stat-label")?.textContent)).toBe("Gesamtumsatz"); expect(clean(tiles[3].querySelector("strong")?.textContent)).toBe(money(split.total));
     expect(split.total).toBeCloseTo(split.companies + split.platforms, 2);
-    expect(rowsOf(tiles[3])).toEqual([["aus Firmenkunden", leadsWord(split.companyLeads), money(split.companies)], ["aus Plattformen", `${leadsWord(split.platformConfirmedLeads)} anerkannt`, money(split.platforms)]]);
-    expect(tiles[3].querySelector(".db-rows")!.getAttribute("aria-label")).toBe("Gesamtumsatz aus Firmenkunden und Plattformen");
+    expect(rowsOf(tiles[3])).toEqual([]);
     await click(tiles[3].querySelector(".info-tip-trigger"), 400); expect(clean(document.querySelector('[data-slot="popover-content"].info-tip span')?.textContent)).toBe(REVENUE_HINTS.total);
     // an wen in Worten – nicht mehr „Name Zahl“
     const who = Array.from(tiles[0].querySelectorAll(".db-split-who")).map((node) => clean(node.textContent));

@@ -199,14 +199,24 @@ export type HourlyBucket = {
  *  - gezählt wie die Auslieferungsverteilung: später reklamierte Lieferungen zählen bei „geliefert“ mit (bis v475 fehlten sie), Käufer wie in der
  *    Zeile der Tabelle (der Käufer laut Bestellung), Dubletten getrennt – die Summe aller Stunden ist „Ausgeliefert“ bzw. „Dublette“ + „Abgelehnt“.
  */
-export function computeHourlyDeliverySeries(events: Array<HourlyDeliveryEvent & { categoryName?: string | null; buyerName?: string | null; orderId?: number | null; orderBuyerName?: string | null; skipReason?: string | null; duplicateBuyer?: string | null }>, from: Date, categoryId?: number, until?: Date): HourlyBucket[] {
+export function computeHourlyDeliverySeries(events: Array<HourlyDeliveryEvent & { categoryName?: string | null; buyerName?: string | null; orderId?: number | null; orderBuyerName?: string | null; skipReason?: string | null; duplicateBuyer?: string | null; /** v493 */ leadId?: number | null; supplierName?: string | null; chainName?: string | null }>, from: Date, categoryId?: number, until?: Date): HourlyBucket[] {
   const buckets: HourlyBucket[] = Array.from({ length: 24 }, (_, hour) => ({ hour, delivered: 0, offered: 0, accepted: 0, claimed: 0, rejected: 0, duplicates: 0, breakdown: [] as HourlyBreakdown[] }));
+  const inWindow = (event: (typeof events)[number]) => !(event.occurredAt < from || (until && event.occurredAt > until) || (categoryId && event.categoryId !== categoryId)); // „Bis“ zählt für eigene Zeiträume und abgeschlossene Wochen
+  // v493: wie die Auslieferungsverteilung – je Zeile und Lead nur die letzte Absage im Zeitraum, keine, wenn der Lead bei dieser Zeile doch noch ankam
+  const lastRefusal = new Map<string, (typeof events)[number]>(); const shippedKeys = new Set<string>();
+  const leadRowKey = (event: (typeof events)[number]) => (typeof event.leadId === "number" ? `${distributionRowKey({ ...event, buyerName: event.buyerName ?? "" })}|${event.leadId}` : null);
   for (const event of events) {
-    if (event.occurredAt < from || (until && event.occurredAt > until) || (categoryId && event.categoryId !== categoryId)) continue; // „Bis“ zählt für eigene Zeiträume und abgeschlossene Wochen
+    const key = inWindow(event) ? leadRowKey(event) : null; if (!key) continue;
+    if (SHIPPED_RESULTS.has(event.result)) shippedKeys.add(key);
+    else if (event.result === "abgelehnt") { const before = lastRefusal.get(key); if (!before || before.occurredAt.getTime() <= event.occurredAt.getTime()) lastRefusal.set(key, event); }
+  }
+  for (const event of events) {
+    if (!inWindow(event)) continue;
     const bucket = buckets[berlinHour(event.occurredAt)];
     if (!bucket) continue;
     const shipped = SHIPPED_RESULTS.has(event.result); const refused = event.result === "abgelehnt"; // PrePing / Käufer-Ablehnung
     if (!shipped && !refused) continue; // übersprungen: nicht an den Käufer gegangen
+    if (refused) { const key = leadRowKey(event); if (key && (shippedKeys.has(key) || lastRefusal.get(key) !== event)) continue; } // v493: frühere Absage desselben Leads oder doch noch angekommen
     const duplicate = refused && isDuplicateRefusal({ result: event.result, buyerName: event.buyerName ?? "", skipReason: event.skipReason ?? null, duplicateBuyer: event.duplicateBuyer ?? null });
     if (shipped) bucket.delivered += 1;
     if (event.result === "angeboten") bucket.offered += 1;
@@ -239,6 +249,11 @@ export type OrderDistributionEvent = {
  * Eine Absage zählt als Dublette, wenn der Käufer den Kontakt schon kannte – am Lead für genau diesen Käufer vermerkt oder als Grund der
  * Lieferung („Dublette bei …“). Alle anderen Absagen (Gebiet, Angaben, Sperrliste …) bleiben „Abgelehnt“.
  */
+/** v493: Schlüssel der Zeile der Auslieferungsverteilung für ein Ereignis – derselbe wie in computeOrderDistribution (Kunde wie auf den Karten). */
+export function distributionRowKey(event: { orderId?: number | null; orderBuyerName?: string | null; buyerName: string; supplierName?: string | null; chainName?: string | null; categoryId: number | null }): string {
+  const buyerName = deliveryCustomerName({ orderId: event.orderId ?? null, orderBuyerName: event.orderBuyerName ?? null, buyerName: event.buyerName }) || event.buyerName;
+  return `${event.orderId ?? "none"}|${buyerName}|${event.supplierName ?? "Ohne Lieferant"}|${event.chainName ?? ""}|${event.categoryId ?? "x"}`;
+}
 export function isDuplicateRefusal(event: Pick<OrderDistributionEvent, "result" | "buyerName" | "skipReason" | "duplicateBuyer">): boolean {
   return isDuplicateDelivery(event); // v481: dieselbe Regel wie auf den Karten unter „Plattformen“ (shared/partner-report.ts)
 }
@@ -282,10 +297,16 @@ export function computeOrderDistribution(events: OrderDistributionEvent[], optio
   const inRange = (at: Date | null | undefined) => Boolean(at) && (!options.from || at! >= options.from) && (!options.until || at! <= options.until);
   const inScope = (event: OrderDistributionEvent) => (options.categoryIds?.length ? event.categoryId !== null && options.categoryIds.includes(event.categoryId) : !options.categoryId || event.categoryId === options.categoryId) && (!options.orderId || event.orderId === options.orderId);
   const grouped = new Map<string, OrderDistributionRow & { claimIds: Set<number> }>();
+  // v493 (Frage vom 11.12.: „Hier steht, dass wir 84 Leads abgelehnt haben, aber wenn ich auf API-Fehler gehe, steht da 26 – wo ist der Bruch?“):
+  // „Dublette“ und „Abgelehnt“ zählen jeden Lead einmal je Zeile – mit seiner letzten Absage im Zeitraum. Kam er bei dieser Zeile doch noch an, zählt er
+  // nur bei „Ausgeliefert“. Bis v492 zählte jeder Versuch: Ging ein Lead dreimal an denselben Käufer, stand er dreimal bei „Abgelehnt“ – „API-Fehler“
+  // (und die Leads hinter der Zahl) zeigen ihn einmal. „Gepusht“ ist damit Ausgeliefert + Dublette + Abgelehnt.
+  const refusals = new Map<string, { row: OrderDistributionRow & { claimIds: Set<number> }; event: OrderDistributionEvent; duplicate: boolean; picking: boolean }>();
+  const shippedInRow = new Set<string>();
   const picked: OrderPick[] = []; const pickFigure = options.pick?.figure ?? null; const pickBuyer = options.pick?.buyer ? buyerGroupKey(options.pick.buyer) : null; // v469
   const rowOf = (event: OrderDistributionEvent) => {
     const buyerName = deliveryCustomerName(event) || event.buyerName; // v481: derselbe Kunde wie auf den Karten unter „Plattformen“
-    const key = `${event.orderId ?? "none"}|${buyerName}|${event.supplierName ?? "Ohne Lieferant"}|${event.chainName ?? ""}|${event.categoryId ?? "x"}`;
+    const key = distributionRowKey(event); // v493: derselbe Schlüssel im Stundenverlauf
     let row = grouped.get(key);
     if (!row) { row = { key, orderId: event.orderId, orderNumber: event.orderNumber ?? "Ohne Nummer", orderName: event.orderName ?? UNORDERED_NAME, buyerName, supplierName: event.supplierName ?? "Ohne Lieferant", categoryId: event.categoryId ?? null, categoryName: event.categoryName ?? "Ohne Kategorie", categoryColor: event.categoryColor ?? null, chainName: event.chainName ?? null, hasChain: Boolean(event.chainName), pushed: 0, rejected: 0, duplicates: 0, accepted: 0, claims: 0, claimsOlder: 0, cancelled: 0, remaining: 0, revenue: 0, delivered: 0, open: 0, claimIds: new Set() }; grouped.set(key, row); }
     return row;
@@ -303,15 +324,16 @@ export function computeOrderDistribution(events: OrderDistributionEvent[], optio
     const take = (at: Date) => { picked.push({ leadId: event.leadId, at, result: event.result, buyerName: row.buyerName, skipReason: event.skipReason ?? null, claimStatus: event.claimStatus ?? null, duplicate, rowKey: row.key }); };
     if (picking && delivered) {
       const shipped = SHIPPED_RESULTS.has(event.result); const claimed = event.claimId ? event.claimStatus !== "abgelehnt" : event.result === "reklamiert";
-      if ((pickFigure === "pushed" && SENT_RESULTS.has(event.result)) || (pickFigure === "duplicates" && event.result === "abgelehnt" && duplicate) || (pickFigure === "refused" && event.result === "abgelehnt" && !duplicate)
+      if ((pickFigure === "pushed" && shipped) // v493: Absagen kommen unten dazu – je Lead einmal
         || (pickFigure === "accepted" && shipped) || (pickFigure === "remaining" && shipped && !claimed) || (pickFigure === "claimed" && shipped && claimed) || (pickFigure === "cancelled" && shipped && Boolean(options.cancelledLeadIds?.has(event.leadId)))) take(event.occurredAt);
     }
     if (picking && pickFigure === "claims") { if (claimIn && !row.claimIds.has(event.claimId!)) take(event.claimCreatedAt ?? event.occurredAt); else if (delivered && !event.claimId && event.result === "reklamiert") take(event.occurredAt); }
     if (delivered) {
       row.delivered += 1; if (event.result === "angenommen") { /* wie bisher */ } else if (event.result !== "abgelehnt") row.open += 1;
-      if (SENT_RESULTS.has(event.result)) row.pushed += 1;
-      if (event.result === "abgelehnt") { row.rejected += 1; if (isDuplicateRefusal(event)) row.duplicates += 1; }
+      if (SENT_RESULTS.has(event.result) && event.result !== "abgelehnt") row.pushed += 1; // v493: Absagen zählen unten – je Lead einmal
+      if (event.result === "abgelehnt") { const refusalKey = `${row.key}|${event.leadId}`; const before = refusals.get(refusalKey); if (!before || before.event.occurredAt.getTime() <= event.occurredAt.getTime()) refusals.set(refusalKey, { row, event, duplicate, picking }); }
       if (SHIPPED_RESULTS.has(event.result)) {
+        shippedInRow.add(`${row.key}|${event.leadId}`);
         row.accepted += 1;
         if (event.result !== "reklamiert") row.revenue += Number(event.unitPrice ?? 0) || 0;
         const claimed = event.claimId ? event.claimStatus !== "abgelehnt" : event.result === "reklamiert";
@@ -321,6 +343,12 @@ export function computeOrderDistribution(events: OrderDistributionEvent[], optio
     }
     if (claimIn && !row.claimIds.has(event.claimId!)) { row.claimIds.add(event.claimId!); row.claims += 1; if (!delivered && options.from && event.occurredAt < options.from) row.claimsOlder += 1; }
     else if (delivered && !event.claimId && event.result === "reklamiert") row.claims += 1; // reklamiert ohne gespeicherte Reklamation (ältere Daten): zählt zum Zeitpunkt der Auslieferung – so passen „Reklamationen“ und „übrig“ zusammen
+  }
+  // v493: je Zeile und Lead die letzte Absage – nicht, wenn der Lead bei dieser Zeile doch noch ankam
+  for (const [refusalKey, refusal] of Array.from(refusals.entries())) {
+    if (shippedInRow.has(refusalKey)) continue;
+    const { row, event, duplicate } = refusal; row.rejected += 1; row.pushed += 1; if (duplicate) row.duplicates += 1;
+    if (refusal.picking && (pickFigure === "pushed" || (pickFigure === "duplicates" && duplicate) || (pickFigure === "refused" && !duplicate))) picked.push({ leadId: event.leadId, at: event.occurredAt, result: event.result, buyerName: row.buyerName, skipReason: event.skipReason ?? null, claimStatus: event.claimStatus ?? null, duplicate, rowKey: row.key });
   }
   const rows: OrderDistributionRow[] = Array.from(grouped.values()).map(({ claimIds: _claimIds, ...row }) => ({ ...row, revenue: Math.round(row.revenue * 100) / 100 }))
     .sort((a, b) => b.pushed - a.pushed || b.accepted - a.accepted || b.claims - a.claims || a.orderName.localeCompare(b.orderName, "de"));

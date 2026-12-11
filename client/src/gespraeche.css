@@ -1650,3 +1650,30 @@ html.dark .gq-ld-replace,html.dark .gq-ld-replace-cancel{border-color:rgba(255,2
 /* v486: Der Fokusrand der Felder war in beiden Designs rot (Variable ohne Wert) – dunkel jetzt lila */
 html:not(.dark) .gq-ld-field input:focus,html:not(.dark) .gq-ld-field select:focus{outline-color:#c8102e}
 html.dark .gq-ld-field input:focus,html.dark .gq-ld-field select:focus{outline-color:#8b7cf6}
+
+/* ─────────────── v493: Stufen der Einarbeitung (Wunsch vom 11.12.) ─────────────── */
+/* Stufe je Kampagne – zwei Karten nebeneinander, die gewählte mit Rand in der Akzentfarbe */
+.gs-levels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0 4px}
+.gs-level{display:grid;gap:3px;min-height:44px;padding:10px 12px;border:1px solid var(--gl-edge);border-radius:12px;background:transparent;color:var(--gl-ink);font:inherit;text-align:left;cursor:pointer}
+.gs-level b{font-size:13px;font-weight:700}
+.gs-level small{font-size:12px;line-height:1.4;color:var(--gl-dim)}
+.gs-level.is-on{border-color:var(--gl-accent);box-shadow:inset 0 0 0 1px var(--gl-accent)}
+.gs-level.is-on b{color:var(--gl-accent)}
+.gs-level:focus-visible{outline:2px solid var(--gl-accent);outline-offset:2px}
+.gs-level:disabled{cursor:progress;opacity:.7}
+.gs-level-since{margin-top:2px}
+@media(max-width:640px){.gs-levels{grid-template-columns:1fr}}
+/* Im Gespräch: die roten und orangen Stellen – je Stelle ein Knopf (Zeit, wofür, Ergebnis); angehört mit Haken */
+.tr-passages{display:grid;gap:6px;margin:2px 0 0;padding:0;list-style:none}
+.tr-passages button{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto auto;align-items:center;gap:8px;width:100%;min-height:40px;padding:6px 10px;border:1px solid var(--gq-line);border-radius:10px;background:transparent;color:var(--gl-ink);font:inherit;font-size:12.5px;text-align:left;cursor:pointer}
+.tr-passages button:disabled{cursor:default}
+.tr-passages button:not(:disabled):hover{border-color:var(--gl-edge)}
+.tr-passages button:focus-visible{outline:2px solid var(--gl-accent);outline-offset:2px}
+.tr-passages i{width:9px;height:9px;border-radius:999px;background:var(--gq-orange)}
+.tr-passages li.is-rot i{background:var(--gq-red)}
+.tr-passages b{font-variant-numeric:tabular-nums;font-weight:700}
+.tr-passages span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tr-passages small{color:var(--gl-dim);white-space:nowrap}
+.tr-passages svg{width:15px;height:15px;color:var(--gq-green)}
+.tr-passages li.is-heard button{border-color:color-mix(in srgb,var(--gq-green) 45%,transparent)}
+@media(max-width:640px){.tr-passages button{grid-template-columns:auto auto minmax(0,1fr) auto}.tr-passages small{display:none}}

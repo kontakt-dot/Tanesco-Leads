@@ -8,7 +8,7 @@
 import { and, asc, eq, gte, inArray, isNotNull, lt, ne, notInArray, sql } from "drizzle-orm";
 import { callAiFeedback, callListens, callQaCampaigns, callQaConfigs, callRecords, users } from "../drizzle/schema";
 import { berlinDay } from "../shared/agent-ranking";
-import { agreementPercent, HEARD_PERCENT, heardPercent, heardSeconds, isHeard, isListenMilestone, mergeRanges, nextListenMilestone, previousListenMilestone, readRanges, trainingCampaignList, trainingCovers, campaignsForListener, readListeners, teamPeriodRange, TRIAL_CALL_PROVIDERS, type HeardRange, type TeamPeriod } from "../shared/call-training";
+import { agreementPercent, HEARD_PERCENT, heardPercent, heardSeconds, isHeard, isListenMilestone, listenCounts, listenNeedMet, passagesDone, type ListenNeed, mergeRanges, nextListenMilestone, previousListenMilestone, readRanges, trainingCampaignList, trainingCovers, campaignsForListener, readListeners, teamPeriodRange, TRIAL_CALL_PROVIDERS, type HeardRange, type TeamPeriod } from "../shared/call-training";
 import type { Db } from "./lead-pipeline";
 
 /** Läuft die Einarbeitung – seit wann und (v451) für welche Kampagnen (null = alle)? `covers` sagt es für ein einzelnes Gespräch. */
@@ -26,17 +26,22 @@ function completeOf(row: { ranges: unknown; durationSeconds: number | null }) {
   const ranges = mergeRanges(readRanges(row.ranges), row.durationSeconds);
   return { ranges, heard: isHeard(ranges, row.durationSeconds) };
 }
-/** Wie weit hat diese Person das Gespräch angehört? */
-export async function listenState(db: Db, tenantId: number, callId: number, userId: number) {
+/**
+ * Wie weit hat diese Person das Gespräch angehört? v493: `need` sagt, was reicht – die ganze Aufnahme (ohne Angabe) oder in Stufe 2 der Einarbeitung
+ * nur die roten und orangen Stellen (`passages` = wie viele davon schon gelaufen sind) bzw. gar nichts (grün, nichts markiert).
+ */
+export async function listenState(db: Db, tenantId: number, callId: number, userId: number, need?: ListenNeed | null) {
   const row = (await db.select().from(callListens).where(and(eq(callListens.tenantId, tenantId), eq(callListens.callId, callId), eq(callListens.userId, userId))).limit(1))[0];
-  if (!row) return { percent: 0, heard: false, ranges: [] as HeardRange[], durationSeconds: null as number | null };
-  const { ranges, heard } = completeOf(row);
-  return { percent: heard ? HEARD_PERCENT : Math.min(heardPercent(ranges, row.durationSeconds), HEARD_PERCENT - 1), heard, ranges, durationSeconds: row.durationSeconds ?? null };
+  if (!row) return { percent: 0, heard: need?.kind === "keine", ranges: [] as HeardRange[], durationSeconds: null as number | null, passages: 0 };
+  const { ranges } = completeOf(row); const heard = listenNeedMet(need, ranges, row.durationSeconds);
+  const full = isHeard(ranges, row.durationSeconds);
+  return { percent: full ? HEARD_PERCENT : Math.min(heardPercent(ranges, row.durationSeconds), HEARD_PERCENT - 1), heard, ranges, durationSeconds: row.durationSeconds ?? null, passages: passagesDone(need, ranges, row.durationSeconds) };
 }
-/** Darf diese Person entscheiden? Nur, wenn sie die ganze Aufnahme gehört hat (Inhaber und Admins prüft der Aufrufer vorher). */
-export async function hasHeard(db: Db, tenantId: number, callId: number, userId: number): Promise<boolean> {
+/** Darf diese Person entscheiden? Nur, wenn sie genug gehört hat – die ganze Aufnahme oder (v493, Stufe 2) die roten und orangen Stellen. Inhaber und Admins prüft der Aufrufer vorher. */
+export async function hasHeard(db: Db, tenantId: number, callId: number, userId: number, need?: ListenNeed | null): Promise<boolean> {
+  if (need?.kind === "keine") return true;
   const row = (await db.select({ ranges: callListens.ranges, durationSeconds: callListens.durationSeconds }).from(callListens).where(and(eq(callListens.tenantId, tenantId), eq(callListens.callId, callId), eq(callListens.userId, userId))).limit(1))[0];
-  return Boolean(row) && completeOf(row).heard;
+  return Boolean(row) && listenNeedMet(need, completeOf(row).ranges, row.durationSeconds);
 }
 async function heardCount(db: Db, tenantId: number, userId: number): Promise<number> {
   return Number((await db.select({ n: sql<number>`count(*)` }).from(callListens).where(and(eq(callListens.tenantId, tenantId), eq(callListens.userId, userId), isNotNull(callListens.heardAt))))[0]?.n ?? 0);
@@ -47,7 +52,7 @@ async function heardCount(db: Db, tenantId: number, userId: number): Promise<num
  * Ist die ganze Aufnahme gelaufen (seit v413, vorher 80 %), ist das Gespräch angehört – gezählt wird einmal je Gespräch und Person. Zurück kommen der Stand, die Zahl aller angehörten Gespräche
  * und – wenn genau jetzt eine Marke erreicht ist – die Marke für die Erfolgsmeldung.
  */
-export async function recordListening(db: Db, tenantId: number, userId: number, input: { callId: number; ranges: HeardRange[]; duration?: number | null }, now: Date = new Date()) {
+export async function recordListening(db: Db, tenantId: number, userId: number, input: { callId: number; ranges: HeardRange[]; duration?: number | null }, now: Date = new Date(), /** v493: was reicht (Stufe 2: die roten und orangen Stellen) – ohne Angabe die ganze Aufnahme */ need?: ListenNeed | null) {
   const call = (await db.select({ id: callRecords.id, durationSeconds: callRecords.durationSeconds }).from(callRecords).where(and(eq(callRecords.id, input.callId), eq(callRecords.tenantId, tenantId))).limit(1))[0];
   if (!call) throw new Error("Gespräch wurde nicht gefunden.");
   const find = async () => (await db.select().from(callListens).where(and(eq(callListens.callId, call.id), eq(callListens.userId, userId))).limit(1))[0];
@@ -56,8 +61,8 @@ export async function recordListening(db: Db, tenantId: number, userId: number, 
   const reported = input.duration && input.duration > 0 ? input.duration : null;
   const duration = Math.round(reported ?? existing?.durationSeconds ?? call.durationSeconds ?? 0) || null;
   const ranges = mergeRanges([...(existing ? readRanges(existing.ranges) : []), ...input.ranges], duration);
-  const complete = isHeard(ranges, duration);
-  const justHeard = !existing?.heardAt && complete;
+  const complete = listenNeedMet(need, ranges, duration); const counts = listenCounts(need, ranges, duration); // v493: in Stufe 2 reichen die roten und orangen Stellen
+  const justHeard = !existing?.heardAt && counts;
   const heardAt = existing?.heardAt ?? (justHeard ? now : null);
   const values = { ranges, heardSeconds: Math.round(heardSeconds(ranges)), durationSeconds: duration, heardAt };
   if (existing) await db.update(callListens).set(values).where(eq(callListens.id, existing.id));
@@ -66,7 +71,8 @@ export async function recordListening(db: Db, tenantId: number, userId: number, 
     catch { const row = await find(); if (row) await db.update(callListens).set({ ...values, heardAt: row.heardAt ?? heardAt }).where(eq(callListens.id, row.id)); } // gleichzeitig angelegt (zwei Meldungen auf einmal)
   }
   const total = await heardCount(db, tenantId, userId);
-  return { percent: complete ? HEARD_PERCENT : Math.min(heardPercent(ranges, duration), HEARD_PERCENT - 1), heard: complete, justHeard, total, milestone: justHeard && isListenMilestone(total) ? total : null, next: nextListenMilestone(total) };
+  const full = isHeard(ranges, duration);
+  return { percent: full ? HEARD_PERCENT : Math.min(heardPercent(ranges, duration), HEARD_PERCENT - 1), heard: complete, justHeard, total, milestone: justHeard && isListenMilestone(total) ? total : null, next: nextListenMilestone(total), passages: passagesDone(need, ranges, duration) };
 }
 
 /**

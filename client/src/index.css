@@ -4173,3 +4173,19 @@ html:not(.dark) .audience-status .is-picked{background:#ecfdf3!important;color:#
 
 /* Felder für Zugangsdaten (v362): Punkte nur für den Wert – der Platzhalter („gespeichert – zum Ändern neu eintippen“) bleibt lesbar */
 input[data-secret]::placeholder{-webkit-text-security:none}
+
+/* ─────────────── v493 (Wunsch vom 11.12.: „beim Dashboard rechts diese Lücke … das wackelt so hin und her“) ───────────────
+   Auf dem Handy darf die Seite nie breiter werden als der Bildschirm. Lange Namen (Kunden, Schnittstellen-Adressen, Lieferanten) machten Karten breiter –
+   dann ließ sich die ganze Seite seitlich schieben und rechts stand eine Lücke. Jetzt: lange Wörter brechen um, Schilder werden gekürzt (ganz beim Drüberfahren),
+   und was trotzdem zu breit wäre, wird am Rand abgeschnitten statt die Seite zu verbreitern. */
+@media (max-width:760px){
+  html{overflow-x:hidden}
+  .workspace{max-width:100vw;overflow-x:hidden;overflow-x:clip}
+  .content-area{overflow-wrap:anywhere}
+  .content-area .dash-pill{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+  .lead-map-grid{grid-template-columns:minmax(0,1fr)}
+  .lead-map-canvas,.lead-map-side{min-width:0;max-width:100%}
+  .db .db-apis li{min-width:0}
+  .db .db-apis li>span{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .panel-title>div{min-width:0}
+}
