@@ -1295,7 +1295,7 @@ export async function queueForOrder(db: Db, tenantId: number, leadId: number, tr
   }
   if (!order) return null;
   await db.update(leads).set({ metadata: { ...meta, assignedOrderId: order.id, assignedOrderNumber: order.orderNumber } }).where(eq(leads.id, lead.id));
-  await db.insert(leadStatusEvents).values({ tenantId, leadId: lead.id, previousStatus: lead.status, nextStatus: lead.status, actorUserId, note: `Wartet auf Auslieferung ${order.orderNumber}: Die Software ${QUEUED_FOR_ORDER_NOTE} – alle 15 Minuten, sobald die Auslieferung den Lead nehmen kann (höchstens 3 Versuche im Abstand von 30 Minuten). Sagt der Käufer Nein, bleibt es dabei.` });
+  await db.insert(leadStatusEvents).values({ tenantId, leadId: lead.id, previousStatus: lead.status, nextStatus: lead.status, actorUserId, note: `Wartet auf Auslieferung ${order.orderNumber}: Die Software ${QUEUED_FOR_ORDER_NOTE} – sobald die Auslieferung den Lead nehmen kann; kommt er nicht an, alle 2½ Stunden, höchstens 2 Tage lang (v494). Sagt der Käufer Nein, bleibt es dabei.` });
   return { orderNumber: order.orderNumber };
 }
 /** Neuer Lead aus einem Gespräch: Die Regeln („Lead erstellt“, „Status geändert“) laufen erst jetzt – nachdem die Felder aus dem Gespräch drin sind. */

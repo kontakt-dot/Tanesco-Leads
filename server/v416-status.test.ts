@@ -79,7 +79,7 @@ describe("Version 416 – wo der Status gesetzt wird", () => {
     expect(leads).toContain('"PrePing abgelehnt": "vorab_abgelehnt"');
     expect(read("../client/src/lib/colors.ts")).toContain('vorab_abgelehnt: { color: "#92400e", label: "PrePing abgelehnt" },');
     // v417: darunter steht nichts mehr („bei <Käufer>“ ist weg) – nur das Etikett
-    expect(read("../client/src/components/LeadTable.tsx")).toContain('if (key === "status") { const status = statusStyle(lead.status); return <span className="lt-pill-status" style={tint(status.color)}><i aria-hidden="true" />{status.label}</span>; }');
+    expect(read("../client/src/components/LeadTable.tsx")).toContain('const status = statusStyle(lead.status); const pill = <span className="lt-pill-status" style={tint(status.color)}><i aria-hidden="true" />{status.label}</span>;'); // v494: darunter nur der Grund bei „Hängend“ oder ein neuer Versuch
   });
 });
 

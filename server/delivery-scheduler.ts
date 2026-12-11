@@ -19,6 +19,8 @@
 import { and, asc, desc, eq, gte, inArray, or, sql } from "drizzle-orm";
 import { integrationEvents, leadDeliveries, leadStatusEvents, leads, orderOperationalConfigs, orders, tenants } from "../drizzle/schema";
 import { REFUSED_WATCH_DAYS, refusedForGood } from "../shared/api-errors";
+import { insideWorkHours, readWorkHours } from "../shared/work-hours";
+import { TECH_RETRY_DAYS, TECH_RETRY_MINUTES, capacityRetryOf, techRetryOf } from "../shared/delivery-retry";
 import { getDb } from "./db";
 import { processDueEmails } from "./email-onboarding";
 import { syncInsights } from "./meta-ads";
@@ -37,6 +39,14 @@ export { intervalWindowOpen };
 
 export const MAX_ATTEMPTS = 3;
 export const RETRY_MINUTES = 30;
+/**
+ * v494 (Wünsche vom 11.12.: „Wenn wir diese Fehlermeldung haben – keine Verbindung zum Empfänger –, will ich, dass das noch mal versucht wird zu senden.
+ * So lange, bis es funktioniert. Natürlich mit einem gesunden Abstand … alle 2–3 Stunden.“ – „Bis zu 2 Tage“): Kommt ein Lead nicht an, ohne dass der Käufer
+ * Nein gesagt hat (keine Verbindung, keine Antwort, Störung, zu viele Anfragen), versucht es der Zeitplaner alle 2½ Stunden – höchstens 2 Tage, dann „Hängend“.
+ * Nichts rückwirkend: nur für Leads mit `metadata.techRetry` (erster Fehlschlag mit dieser Version, siehe shared/delivery-retry) – ältere laufen nach der
+ * alten Regel zu Ende (3 Versuche, 30 Minuten Abstand).
+ */
+export { TECH_RETRY_DAYS, TECH_RETRY_MINUTES } from "../shared/delivery-retry";
 /** Nachholen erst, wenn der Lead so lange unberührt ist – die Sofort-Lieferung nach der Zuordnung läuft dann längst (v391). */
 export const NACHHOLEN_NACH_MS = 2 * 60_000;
 /** Nachgeholt wird nur, was höchstens so alt ist (v391): Wochenende, Feiertage und ein Wochenfenster von vor v391 passen hinein. */
@@ -70,7 +80,38 @@ export async function runScheduledDeliveries(db: Db, options: { tenantId?: numbe
       if (!order || !config) { summary.skipped += 1; continue; }
       const attempts = deliveries.filter((row) => row.leadId === lead.id && row.orderId === orderId && row.result === "abgelehnt");
       // v473: Ein Käufer dieser Auslieferung hat geantwortet und abgelehnt – es bleibt dabei, bis ein Mensch etwas ändert (kein neuer Versuch, kein „aufgegeben“)
+      // v494: Nach „gerade kein Platz“ außerhalb der Arbeitszeit des Kunden steht am Lead ein Plan – einmal am nächsten Arbeitstag zu Beginn der Arbeitszeit noch einmal
+      const plan = capacityRetryOf(lead, orderId);
+      if (plan && lead.status === "vorab_abgelehnt") {
+        if (now.getTime() < new Date(plan.at).getTime() || !insideWorkHours(now, readWorkHours(config.advancedFilters))) { summary.skipped += 1; continue; }
+        await db.update(leads).set({ metadata: { ...metadataOf(lead), deliveryRetry: { ...plan, done: now.toISOString() } } }).where(eq(leads.id, lead.id));
+        await db.insert(leadStatusEvents).values({ tenantId, leadId: lead.id, previousStatus: lead.status, nextStatus: lead.status, actorUserId: null, note: `Neuer Versuch bei ${plan.buyerName || "dem Käufer"} in seiner Arbeitszeit (gestern bzw. zuletzt: gerade kein Platz) – einmal.` });
+        try {
+          const freshLead = (await db.select().from(leads).where(eq(leads.id, lead.id)).limit(1))[0] ?? lead;
+          const result = await deliverLeadNow(db, { tenantId, actorUserId: null, lead: freshLead, preferOrderId: orderId, now, settings });
+          if (result.result === "abgelehnt") { summary.rejected += 1; summary.details.push(`${lead.publicId}: neuer Versuch abgelehnt`); } else { summary.delivered += 1; summary.details.push(`${lead.publicId}: neuer Versuch ${result.result} → ${result.buyerName}`); }
+        } catch (error) { summary.skipped += 1; summary.details.push(`${lead.publicId}: ${error instanceof Error ? error.message : "unbekannter Fehler"}`); }
+        continue;
+      }
       if (attempts.length && lead.status === "vorab_abgelehnt" && refusedForGood(attempts, answers.filter((row) => row.leadId === lead.id))) { summary.skipped += 1; summary.refused += 1; continue; }
+      // v494: neue Regel für Fehlschläge ohne Nein des Käufers – alle 2½ Stunden, höchstens 2 Tage (siehe TECH_RETRY_*), nur mit Vermerk am Lead (nichts rückwirkend)
+      const tech = techRetryOf(lead.metadata, orderId);
+      if (attempts.length && tech && lead.status !== "vorab_abgelehnt") {
+        const since = new Date(tech.since);
+        const lastFailure = attempts.reduce<Date>((latest, row) => (row.occurredAt > latest ? row.occurredAt : latest), attempts[0].occurredAt);
+        if (now.getTime() - since.getTime() >= TECH_RETRY_DAYS * 86_400_000) {
+          await db.update(leads).set({ status: "hängend" }).where(eq(leads.id, lead.id));
+          await db.insert(leadStatusEvents).values({ tenantId, leadId: lead.id, previousStatus: lead.status, nextStatus: "hängend", actorUserId: null, note: `Auslieferung ${order.orderNumber}: seit ${TECH_RETRY_DAYS} Tagen nicht angekommen (${attempts.filter((row) => row.occurredAt >= since).length || attempts.length} Versuche) – bitte manuell prüfen.` });
+          summary.abandoned += 1; summary.details.push(`${lead.publicId}: aufgegeben nach ${TECH_RETRY_DAYS} Tagen`); continue;
+        }
+        if (now.getTime() - lastFailure.getTime() < TECH_RETRY_MINUTES * 60_000) { summary.skipped += 1; continue; }
+        try {
+          const result = await deliverLeadNow(db, { tenantId, actorUserId: null, lead, preferOrderId: orderId, now, settings });
+          if (result.result === "abgelehnt") { summary.rejected += 1; summary.details.push(`${lead.publicId}: abgelehnt (${result.attempts.map((attempt) => attempt.reason ?? attempt.buyerName).join("; ")})`); }
+          else { summary.delivered += 1; summary.details.push(`${lead.publicId}: ${result.result} → ${result.buyerName}`); }
+        } catch (error) { summary.skipped += 1; summary.details.push(`${lead.publicId}: ${error instanceof Error ? error.message : "unbekannter Fehler"}`); }
+        continue;
+      }
       if (attempts.length >= MAX_ATTEMPTS) {
         await db.update(leads).set({ status: "hängend" }).where(eq(leads.id, lead.id));
         await db.insert(leadStatusEvents).values({ tenantId, leadId: lead.id, previousStatus: lead.status, nextStatus: "hängend", actorUserId: null, note: `Auslieferung ${order.orderNumber} nach ${attempts.length} Versuchen aufgegeben – bitte manuell prüfen.` });

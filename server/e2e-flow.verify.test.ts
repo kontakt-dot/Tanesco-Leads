@@ -562,20 +562,21 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const stubbornRow = await leadRow(stubborn.publicId); const refusedRows = async (leadId: number) => (await db.select().from(leadDeliveries).where(eq(leadDeliveries.leadId, leadId))).filter((d) => d.result === "abgelehnt").length;
     for (const hours of [0, 24, 48, 72]) { const run = (await runScheduledDeliveries(db as never, { tenantId: S.tenantId, now: new Date(t0.getTime() + hours * 3_600_000) }))[0]; expect(run.rejected, JSON.stringify(run.details)).toBe(0); expect(run.abandoned).toBe(0); expect(run.refused).toBeGreaterThanOrEqual(1); }
     expect(await refusedRows(stubbornRow.id)).toBe(1); expect((await leadRow(stubborn.publicId)).status).toBe("vorab_abgelehnt"); // ein Versuch, kein „aufgegeben“
-    // Störung beim Empfänger (HTTP 503): Das sagt nichts über den Lead – der Zeitplaner versucht es weiter, frühestens nach 30 Minuten, höchstens dreimal, dann „Hängend“
+    // Störung beim Empfänger (HTTP 503): Das sagt nichts über den Lead – der Zeitplaner versucht es weiter, v494: alle 2½ Stunden, höchstens 2 Tage, dann „Hängend“ (bis v493: alle 30 Minuten, höchstens dreimal)
     const v348Before = S.v348; S.v348 = "stoerung";
     await owner.leadops.updatePartnerIntegration({ id: S.integrationId, callbackUrl: "https://crm.partner-solar.example/v348-stoerung" });
     const shaky = await owner.leadops.importLead({ categoryId: S.wp.id, firstName: "Wacklig", lastName: "Leitung", email: "wacklig@example.de", supplierId: S.supplierId, metadata: { heizungsart: "Gas" } });
     expect(shaky.automation.delivered).toBe(0); const shakyRow = await leadRow(shaky.publicId); expect(shakyRow.status).not.toBe("vorab_abgelehnt"); expect(await refusedRows(shakyRow.id)).toBe(1);
     const t1 = new Date();
     const retryEarly = (await runScheduledDeliveries(db as never, { tenantId: S.tenantId, now: new Date() }))[0];
-    expect(retryEarly.rejected, JSON.stringify(retryEarly.details)).toBe(0); // Wiederholung frühestens nach 30 Minuten
-    const retry1 = (await runScheduledDeliveries(db as never, { tenantId: S.tenantId, now: new Date(t1.getTime() + 24 * 3_600_000) }))[0];
+    expect(retryEarly.rejected, JSON.stringify(retryEarly.details)).toBe(0); // Wiederholung frühestens nach 2½ Stunden (v494)
+    expect((await runScheduledDeliveries(db as never, { tenantId: S.tenantId, now: new Date(t1.getTime() + 60 * 60_000) }))[0].rejected).toBe(0); // nach einer Stunde noch nicht
+    const retry1 = (await runScheduledDeliveries(db as never, { tenantId: S.tenantId, now: new Date(t1.getTime() + 151 * 60_000) }))[0];
     expect(retry1.rejected).toBe(1);
-    const retry2 = (await runScheduledDeliveries(db as never, { tenantId: S.tenantId, now: new Date(t1.getTime() + 48 * 3_600_000) }))[0];
+    const retry2 = (await runScheduledDeliveries(db as never, { tenantId: S.tenantId, now: new Date(t1.getTime() + 302 * 60_000) }))[0];
     expect(retry2.rejected).toBe(1);
     expect(await refusedRows(shakyRow.id)).toBe(3);
-    const giveUp = (await runScheduledDeliveries(db as never, { tenantId: S.tenantId, now: new Date(t1.getTime() + 72 * 3_600_000) }))[0];
+    const giveUp = (await runScheduledDeliveries(db as never, { tenantId: S.tenantId, now: new Date(t1.getTime() + 48 * 3_600_000 + 60_000) }))[0]; // nach 2 Tagen
     expect(giveUp.abandoned).toBe(1);
     expect((await leadRow(shaky.publicId)).status).toBe("hängend");
     S.v348 = v348Before;
@@ -8826,7 +8827,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       const waiting = await row(second.lead.id); expect(waiting.status).toBe("genehmigt"); expect((waiting.metadata as Record<string, unknown>).assignedOrderId).toBe(order.orderId);
       expect((await notesOf(second.lead.id)).some((note) => note.startsWith(`Wartet auf Auslieferung ${orderNumber}: Die Software versucht es von selbst wieder`))).toBe(true);
       await db.update(leads).set({ email: `lotte.zwei.${stamp}@wf-e2e.example` }).where(eq(leads.id, second.lead.id)); // die Störung ist vorbei (der Test-Partner stört nur bei „stoerung…“)
-      await runScheduledDeliveries(db, { tenantId, now: new Date(Date.now() + 31 * 60_000) });
+      await runScheduledDeliveries(db, { tenantId, now: new Date(Date.now() + 151 * 60_000) }); // v494: nach 2½ Stunden (bis v493: 30 Minuten)
       expect((await row(second.lead.id)).status).toBe("zugewiesen");
     } finally {
       S.v414 = false; S.v416 = false; forgetWattfoxRefusals(); stub.__answers = undefined;
@@ -10880,13 +10881,13 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect(sentTo(blocked)).toBe(1); expect(sentTo(criteria)).toBe(1); // bis v472: je drei
     expect((await leadNow(blocked.id)).status).toBe("vorab_abgelehnt"); expect((await notesOf(blocked.id)).some((note) => note.includes("aufgegeben"))).toBe(false);
     expect((await db.select().from(leadDeliveries).where(eq(leadDeliveries.leadId, blocked.id))).filter((row) => row.result === "abgelehnt")).toHaveLength(1);
-    // (c) Störung bei Aroundhome (HTTP 503): Das sagt nichts über den Lead → weiter versuchen, höchstens dreimal im Abstand von 30 Minuten, dann „Hängend“
+    // (c) Störung bei Aroundhome (HTTP 503): Das sagt nichts über den Lead → weiter versuchen – v494: alle 2½ Stunden, höchstens 2 Tage, dann „Hängend“ (bis v493: dreimal im Abstand von 30 Minuten)
     const shaky = await make("Stoerung473");
     expect(await assign(shaky.publicId)).toMatchObject({ updated: 1, delivered: 0 }); expect((await leadNow(shaky.id)).status).toBe("genehmigt"); expect(sentTo(shaky)).toBe(1);
-    await later(10); expect(sentTo(shaky)).toBe(1); // frühestens nach 30 Minuten
-    await later(31); expect(sentTo(shaky)).toBe(2); await later(62); expect(sentTo(shaky)).toBe(3);
-    expect((await later(93)).abandoned).toBeGreaterThanOrEqual(1);
-    expect((await leadNow(shaky.id)).status).toBe("hängend"); expect((await notesOf(shaky.id)).some((note) => note.includes("nach 3 Versuchen aufgegeben"))).toBe(true); expect(sentTo(shaky)).toBe(3);
+    await later(10); expect(sentTo(shaky)).toBe(1); await later(31); expect(sentTo(shaky)).toBe(1); // frühestens nach 2½ Stunden
+    await later(151); expect(sentTo(shaky)).toBe(2); await later(302); expect(sentTo(shaky)).toBe(3);
+    expect((await later(2 * 24 * 60 + 1)).abandoned).toBeGreaterThanOrEqual(1);
+    expect((await leadNow(shaky.id)).status).toBe("hängend"); expect((await notesOf(shaky.id)).some((note) => note.includes("seit 2 Tagen nicht angekommen (3 Versuche)"))).toBe(true); expect(sentTo(shaky)).toBe(3);
     // (d) zurückgehalten, weil die PLZ fehlt: Es geht nichts raus – nach dem Nachtragen liefert der Zeitplaner von selbst
     const held = await make("Vollstaendig473", { postcode: null });
     expect(await assign(held.publicId)).toMatchObject({ updated: 1, delivered: 0 }); expect(sentTo(held)).toBe(0);
@@ -11497,5 +11498,94 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await owner.leadops.saveCallQaSettings({ ...settings, instructions: settings.instructions ?? "" } as never).catch(() => undefined);
       await owner.leadops.deleteCallCampaign({ name: campaign }).catch(() => undefined);
     }
+  }, 240000);
+  it("v494. Neuer Versuch (Wünsche vom 11.12.): „gerade kein Platz“ außerhalb der Arbeitszeit des Kunden → einmal zu Beginn der nächsten (je Auslieferung einstellbar); ohne Nein des Käufers alle 2½ Stunden, höchstens 2 Tage; nichts rückwirkend; „Hängend“ mit Grund", async () => {
+    const { runScheduledDeliveries } = await import("./delivery-scheduler");
+    const { AROUNDHOME, AROUNDHOME_TEMPLATE, aroundhomeTemplateWith } = await import("../shared/aroundhome");
+    const { WORK_DAY_NAMES, insideWorkHours, readWorkHours } = await import("../shared/work-hours");
+    const tenantId = S.tenantId; const stamp = Date.now().toString(36).slice(-6).toLowerCase(); const company = `V494 Beispielkäufer ${stamp}`;
+    // ───────── Auslieferung an einen Käufer mit der Schnittstelle von Aroundhome (erfundene Projekt-ID der Test-Gegenstelle) ─────────
+    const cat = (await owner.leadops.createCategory({ shortcode: `N${stamp}`.toUpperCase().slice(0, 12), name: `V494 Wärmepumpe ${stamp}`, defaultLeadPrice: "0.00" })).id!;
+    const created = await owner.leadops.createMember({ firstName: "Ari", lastName: "Beispiel", company, email: `v494-test-${stamp}@beispiel.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
+    await owner.leadops.saveDeliveryEndpoint({ membershipId: created.membershipId, categoryId: cat, enabled: true, method: "POST", url: AROUNDHOME.inquiriesUrl, sourceFilterMode: "alle", sourceSupplierIds: [], fieldFilters: [], headers: [], authEnabled: false, auth: null, bodyTemplate: aroundhomeTemplateWith(AROUNDHOME_TEMPLATE, { partner_id: "98765", product_id: "30" }), omitAutoFields: true, rotate: false, valueMappings: [] });
+    const order = await owner.leadops.createOrder({ name: `V494 ${stamp}`, buyerName: company, categoryId: cat, quantity: 50, unitPrice: 30, status: "aktiv" });
+    const saveOrder = (work: Record<string, unknown>) => owner.leadops.saveOrderWorkspace({ orderId: order.orderId, name: `V494 ${stamp}`, buyerName: company, buyerUserId: created.userId, categoryId: cat, categoryIds: [cat], quantity: 50, unitPrice: 30, supplierId: null, supplierMode: "alle", supplierIds: [], deliveryInterval: "sofort", compensateClaims: true, priority: 1, realtimeDelivery: true, startsAt: null, endsAt: null, ongoing: true, deliveryDays: [...WORK_DAY_NAMES], deliveryArea: "landesweit", pauses: [], advancedFilters: { minAgeDays: null, maxLeadPrice: null, postcodes: null, ...work } as never });
+    const berlin = (date: Date, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/Berlin", ...options }).format(date);
+    const workDay = WORK_DAY_NAMES.find((day) => day !== berlin(new Date(), { weekday: "long" }))!; // ein Tag, der heute nicht ist – „jetzt“ liegt außerhalb der Arbeitszeit
+    // Arbeitszeit des Kunden: mindestens ein Tag, Beginn vor Ende
+    await expect(saveOrder({ workDays: [workDay], workFrom: "18:00", workTo: "08:00" })).rejects.toThrow("Die Arbeitszeit des Kunden muss früher beginnen als enden");
+    await expect(saveOrder({ workDays: [], workFrom: "09:00", workTo: "17:00" })).rejects.toThrow();
+    await saveOrder({ workDays: [workDay], workFrom: "09:00", workTo: "17:00" });
+    let digit = 0;
+    const make = async (lastName: string) => {
+      digit += 1; const publicId = `N${stamp}${digit}`.toUpperCase().slice(0, 16);
+      await db.insert(leads).values({ tenantId, publicId, categoryId: cat, kind: "verkauf", firstName: "Lea", lastName, email: `${lastName.toLowerCase()}.${stamp}@ah-e2e.example`, phone: `+49 30 49400${digit}${String(Date.now()).slice(-3)}`, postcode: "48249", city: "Musterstadt", country: "DE", status: "genehmigt", cost: "0.00", metadata: { anrede: "Frau", street: "Probeweg 4", hausart: "Ein-/Zweifamilienhaus", stromverbrauch: "4.000 - 6.000 kWh", entscheider: "Ja" } } as never);
+      return (await db.select().from(leads).where(eq(leads.publicId, publicId)))[0];
+    };
+    const leadNow = async (id: number) => (await db.select().from(leads).where(eq(leads.id, id)))[0];
+    const metaOf = async (id: number) => ((await leadNow(id)).metadata ?? {}) as Record<string, any>;
+    const notesOf = async (leadId: number) => (await db.select().from(leadStatusEvents).where(eq(leadStatusEvents.leadId, leadId))).map((item) => item.note ?? "");
+    const sentTo = (lead: { email: string | null }) => outbound.filter((call) => call.url === AROUNDHOME.inquiriesUrl && JSON.stringify(call.body).includes(String(lead.email))).length;
+    const runAt = async (now: Date) => (await runScheduledDeliveries(db as never, { tenantId, now }))[0];
+    const assign = (publicId: string) => owner.leadops.assignLeadsToOrder({ publicIds: [publicId], orderId: order.orderId });
+    const listed = async (publicId: string) => (await owner.leadops.listLeadsPaged({ page: 1, pageSize: 10, query: publicId })).rows.find((row) => row.publicId === publicId)!;
+    const problem = async (publicId: string) => (await owner.leadops.apiErrorOverview({ days: 7 })).problems.find((row) => row.publicId === publicId);
+
+    // ───────── 1) „Gerade kein Platz“ außerhalb der Arbeitszeit → einmal zu Beginn der nächsten Arbeitszeit noch einmal ─────────
+    const full = await make("KeinPartner472a"); const fullAgain = await make("KeinPartner472b");
+    for (const lead of [full, fullAgain]) { expect(await assign(lead.publicId)).toMatchObject({ updated: 1, delivered: 0 }); expect((await leadNow(lead.id)).status).toBe("vorab_abgelehnt"); expect(sentTo(lead)).toBe(1); }
+    const plan = (await metaOf(full.id)).deliveryRetry;
+    expect(plan).toMatchObject({ kind: "platz", orderId: order.orderId, hours: `${workDay.slice(0, 2)} 09:00–17:00`, done: null }); expect(String(plan.buyerName)).toContain(stamp);
+    const due = new Date(plan.at); expect(due.getTime()).toBeGreaterThan(Date.now());
+    expect(berlin(due, { weekday: "long" })).toBe(workDay); expect(berlin(due, { hour: "2-digit", minute: "2-digit" })).toBe("09:00");
+    expect((await notesOf(full.id)).some((note) => note.includes("hatte gerade keinen Platz – außerhalb seiner Arbeitszeit") && note.endsWith("noch einmal, einmal."))).toBe(true);
+    expect((await listed(full.publicId)).retry).toMatchObject({ kind: "platz", short: expect.stringMatching(/^neuer Versuch [A-Z][a-z], \d\d\.\d\d\., 09:00$/) });
+    expect((await owner.leadops.getLeadDetail({ publicId: full.publicId })).retry).toMatchObject({ kind: "platz" });
+    expect((await problem(full.publicId))?.retry).toMatchObject({ kind: "platz" });
+    await runAt(new Date(Date.now() + 31 * 60_000)); expect(sentTo(full)).toBe(1); expect(sentTo(fullAgain)).toBe(1); // vor der Zeit nichts
+    await db.update(leads).set({ lastName: `Platz494${stamp}` }).where(eq(leads.id, full.id)); // für den ersten Lead ist jetzt Platz (die Test-Gegenstelle nimmt andere Namen an)
+    await runAt(new Date(due.getTime() + 60_000));
+    expect(sentTo(full)).toBe(2); expect((await leadNow(full.id)).status).toBe("zugewiesen");
+    expect(sentTo(fullAgain)).toBe(2); expect((await leadNow(fullAgain.id)).status).toBe("vorab_abgelehnt");
+    for (const lead of [full, fullAgain]) expect((await metaOf(lead.id)).deliveryRetry.done).toBeTruthy();
+    expect((await notesOf(fullAgain.id)).some((note) => note.startsWith("Neuer Versuch bei") && note.includes("in seiner Arbeitszeit"))).toBe(true);
+    await runAt(new Date(due.getTime() + 3 * 3_600_000)); await runAt(new Date(due.getTime() + 26 * 3_600_000)); // einmal – danach bleibt es beim Nein
+    expect(sentTo(fullAgain)).toBe(2); expect((await leadNow(fullAgain.id)).status).toBe("vorab_abgelehnt");
+    expect((await owner.leadops.getLeadDetail({ publicId: fullAgain.publicId })).retry ?? null).toBeNull();
+
+    // ───────── 2) in der Arbeitszeit bleibt es beim Nein (wie seit v473) ─────────
+    await saveOrder({ workDays: [...WORK_DAY_NAMES], workFrom: "00:00", workTo: "23:59" });
+    const inside = await make("KeinPartner472c"); const insideAt = new Date();
+    expect(await assign(inside.publicId)).toMatchObject({ updated: 1, delivered: 0 });
+    expect((await metaOf(inside.id)).deliveryRetry === undefined).toBe(insideWorkHours(insideAt, readWorkHours({ workDays: [...WORK_DAY_NAMES], workFrom: "00:00", workTo: "23:59" })));
+
+    // ───────── 3) ohne Nein des Käufers (Störung): alle 2½ Stunden, höchstens 2 Tage – dann „Hängend“ mit Grund ─────────
+    const shaky = await make("Stoerung473a"); const recovers = await make("Stoerung473b");
+    for (const lead of [shaky, recovers]) { expect(await assign(lead.publicId)).toMatchObject({ updated: 1, delivered: 0 }); expect((await leadNow(lead.id)).status).toBe("genehmigt"); expect((await metaOf(lead.id)).techRetry).toMatchObject({ orderId: order.orderId }); }
+    const t0 = Date.now(); const after = (minutes: number) => runAt(new Date(t0 + minutes * 60_000));
+    expect((await listed(shaky.publicId)).retry).toMatchObject({ kind: "technik", short: "neuer Versuch alle 2½ Std." });
+    expect((await problem(shaky.publicId))?.retry).toMatchObject({ kind: "technik" });
+    await after(60); expect(sentTo(shaky)).toBe(1); expect(sentTo(recovers)).toBe(1); // frühestens nach 2½ Stunden
+    await db.update(leads).set({ lastName: `Wieder494${stamp}` }).where(eq(leads.id, recovers.id)); // für diesen ist die Störung vorbei
+    await after(151); expect(sentTo(shaky)).toBe(2); expect(sentTo(recovers)).toBe(2); expect((await leadNow(recovers.id)).status).toBe("zugewiesen");
+    await after(200); expect(sentTo(shaky)).toBe(2);
+    await after(302); expect(sentTo(shaky)).toBe(3);
+    await after(2 * 24 * 60 - 30); expect(sentTo(shaky)).toBe(4); expect((await leadNow(shaky.id)).status).toBe("genehmigt");
+    expect((await after(2 * 24 * 60 + 1)).abandoned).toBeGreaterThanOrEqual(1); expect(sentTo(shaky)).toBe(4); expect(sentTo(recovers)).toBe(2);
+    expect((await leadNow(shaky.id)).status).toBe("hängend");
+    expect((await notesOf(shaky.id)).some((note) => note.includes("seit 2 Tagen nicht angekommen (4 Versuche) – bitte manuell prüfen."))).toBe(true);
+    const hanging = await listed(shaky.publicId);
+    expect(hanging.holdReason).toMatchObject({ kind: "auslieferung", short: "2 Tage nicht angekommen" }); expect(hanging.retry ?? null).toBeNull();
+    expect((await owner.leadops.getLeadDetail({ publicId: shaky.publicId })).hold).toMatchObject({ short: "2 Tage nicht angekommen" });
+
+    // ───────── 4) nichts rückwirkend: kam ein Lead schon vor dem Update nicht an, läuft die alte Regel zu Ende (3 Versuche, 30 Minuten Abstand) ─────────
+    const old = await make("Stoerung473c"); const tOld = Date.now();
+    await db.update(leads).set({ metadata: { ...((old.metadata ?? {}) as object), assignedOrderId: order.orderId } }).where(eq(leads.id, old.id));
+    await db.insert(leadDeliveries).values({ tenantId, leadId: old.id, orderId: order.orderId, buyerName: company, unitPrice: "30.00", result: "abgelehnt", occurredAt: new Date(tOld - 40 * 60_000) } as never);
+    await runAt(new Date(tOld)); expect(sentTo(old)).toBe(1); expect((await metaOf(old.id)).techRetry).toBeUndefined();
+    await runAt(new Date(tOld + 31 * 60_000)); expect(sentTo(old)).toBe(2);
+    await runAt(new Date(tOld + 62 * 60_000)); expect(sentTo(old)).toBe(2); expect((await leadNow(old.id)).status).toBe("hängend");
+    expect((await notesOf(old.id)).some((note) => note.includes("nach 3 Versuchen aufgegeben"))).toBe(true);
+    expect((await listed(old.publicId)).holdReason).toMatchObject({ short: "3× nicht angekommen" });
   }, 240000);
 });

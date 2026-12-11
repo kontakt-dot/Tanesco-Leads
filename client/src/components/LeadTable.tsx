@@ -17,6 +17,15 @@ export type LeadTableRow = {
   /** derselbe Zeitpunkt als Zahl – für „vor 12 Min.“, „Heute 17:28“ */ receivedAt?: number;
   /** Land des Kunden (DE, AT, CH) – die Flagge steht nur bei Leads aus dem Ausland */ country?: string;
   /** Wann er an den Käufer ging */ delivered: string; assigned: string;
+  /** v494: Ergebnis der letzten Übergabe (angenommen, angeboten, abgelehnt, übersprungen) – steht unter dem Käufer, wenn er den Lead nicht hat */ deliveryResult?: string | null;
+  /** v494: warum der Lead „Hängend“ ist – kurz unter dem Status, lang beim Drüberfahren */ holdReason?: { short: string; long: string } | null;
+  /** v494: geplanter neuer Versuch – nach „gerade kein Platz“ außerhalb der Arbeitszeit oder ohne Nein des Käufers */ retry?: { kind: string; short: string; long: string } | null;
+};
+/** v494: Was unter dem Käufer steht, wenn der Lead nicht bei ihm ankam – statt einer Uhrzeit, die nach Auslieferung aussieht. */
+const NOT_ARRIVED: Record<string, { word: string; title: string }> = {
+  abgelehnt: { word: "abgelehnt", title: "Zuletzt an diesen Käufer gesendet – er hat den Lead nicht genommen." },
+  übersprungen: { word: "nicht gesendet", title: "Ging nicht an diesen Käufer – der Grund steht im Lead-Log." },
+  angeboten: { word: "angeboten", title: "Angeboten – wartet auf die Übergabe." },
 };
 
 const DASH = "—";
@@ -54,14 +63,19 @@ export default function LeadTable({ rows, visible, wide, loading, selectedIds, a
     if (key === "phone") return lead.phone && lead.phone !== DASH ? <a className="lt-link lt-num" href={`tel:${lead.phone}`}>{lead.phone}</a> : <span className="lt-none">{DASH}</span>;
     // v417 (Wunsch vom 01.12.): nur das Status-Etikett – darunter steht nichts mehr (bis v416 „bei <Käufer>“ unter „Dublette“ und
     // „Dublette · <Käufer>“ unter anderen Status, z. B. „PrePing abgelehnt“). Bei wem und warum steht im Lead-Log.
-    if (key === "status") { const status = statusStyle(lead.status); return <span className="lt-pill-status" style={tint(status.color)}><i aria-hidden="true" />{status.label}</span>; }
+    if (key === "status") {
+      const status = statusStyle(lead.status); const pill = <span className="lt-pill-status" style={tint(status.color)}><i aria-hidden="true" />{status.label}</span>;
+      // v494: Grund bei „Hängend“ und ein geplanter neuer Versuch – sonst nur das Etikett (v417: kein Käufername unter dem Status)
+      const note = lead.holdReason ? <small className="lt-status-why" title={lead.holdReason.long}>{lead.holdReason.short}</small> : lead.retry ? <small className="lt-status-why is-retry" title={lead.retry.long}>{lead.retry.short}</small> : null;
+      return note ? <span className="lt-status-two">{pill}{note}</span> : pill;
+    }
     if (key === "supplier") return lead.supplier && lead.supplier !== DASH ? <span className="lt-text lt-soft" title={lead.supplier}>{lead.supplier}</span> : <span className="lt-none">{DASH}</span>;
     if (key === "delivered") {
       const arrival = lead.receivedAt ? arrivalLabel(lead.receivedAt, now) : null;
       if (!arrival) return <span className="lt-num" title={`Vom Lieferanten angekommen: ${lead.receivedFull}`}>{cellText(lead.received)}</span>;
       return <span className={`lt-age lt-num ${arrival.fresh ? `is-${arrival.fresh}` : ""}`} title={`Vom Lieferanten angekommen: ${arrival.full}`}>{arrival.fresh && <i aria-hidden="true" />}{arrival.text}</span>;
     }
-    if (key === "buyer") return lead.buyer && lead.buyer !== DASH ? <span className="lt-two"><span className="lt-text" title={lead.buyer}>{lead.buyer}</span>{lead.delivered !== DASH && <small title="An den Käufer ausgeliefert">{lead.delivered}</small>}</span> : <span className="lt-none">{DASH}</span>;
+    if (key === "buyer") { const missed = lead.deliveryResult ? NOT_ARRIVED[lead.deliveryResult] : undefined; return lead.buyer && lead.buyer !== DASH ? <span className="lt-two"><span className="lt-text" title={lead.buyer}>{lead.buyer}</span>{lead.delivered !== DASH && (missed ? <small className={`lt-missed is-${missed.word === "angeboten" ? "offen" : "nein"}`} title={missed.title}>{missed.word} · {lead.delivered}</small> : <small title="An den Käufer ausgeliefert">{lead.delivered}</small>)}</span> : <span className="lt-none">{DASH}</span>; }
     if (key === "assigned") return lead.assigned && lead.assigned !== DASH ? <span className="lt-num lt-soft">{lead.assigned}</span> : <span className="lt-none">{DASH}</span>;
     // v409: Hat eine Plattform (WattFox, Aroundhome) zurückgemeldet, steht hier ihr Geld: anerkannt mit Provision, ausgezahlt, noch in Prüfung oder storniert
     if (lead.platform) { const view = platformPriceView(lead.platform, lead.price); return <span className={`lt-two lt-price-platform is-${lead.platform.status}${lead.platform.paid ? " is-paid" : ""}`} title={view.title}><span className={view.amount ? "lt-pill-price" : "lt-pill-price is-zero"}>{view.amount === null ? "offen" : currency(view.amount)}</span><small>{view.note}</small></span>; }

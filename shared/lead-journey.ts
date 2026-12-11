@@ -32,7 +32,7 @@ export function sinceText(value: Date | string | null | undefined, now: Date = n
   return `am ${two(date.getDate())}.${two(date.getMonth() + 1)}.${date.getFullYear()}`;
 }
 
-export function leadJourney(input: { status: string; createdAt: Date | string; supplierName?: string | null; call: CallLike; deliveries: DeliveryLike[]; claims: ClaimLike[] }, now: Date = new Date()): JourneyStep[] {
+export function leadJourney(input: { status: string; createdAt: Date | string; supplierName?: string | null; call: CallLike; deliveries: DeliveryLike[]; claims: ClaimLike[]; /** v494: warum „Hängend“ (aus dem Vermerk) */ hold?: { short: string; long: string } | null; /** v494: geplanter neuer Versuch (kurz: „neuer Versuch Mo, 14.12., 08:00“ / „neuer Versuch alle 2½ Std.“) */ retry?: { kind: string; short: string } | null }, now: Date = new Date()): JourneyStep[] {
   const steps: JourneyStep[] = [];
   steps.push({ key: "eingang", title: "Eingegangen", detail: [shortStamp(input.createdAt), input.supplierName ? `von ${input.supplierName}` : ""].filter(Boolean).join(" · "), state: "done", at: new Date(input.createdAt) });
 
@@ -58,10 +58,11 @@ export function leadJourney(input: { status: string; createdAt: Date | string; s
   if (offeredOnly) steps.push({ key: "auslieferung", title: "Angeboten", detail: `an ${offeredOnly.buyerName}${otherBuyers ? ` +${otherBuyers}` : ""} · wartet auf Übergabe`, state: "current", at: new Date(offeredOnly.occurredAt) });
   else if (delivered) steps.push({ key: "auslieferung", title: "Ausgeliefert", detail: `an ${delivered.buyerName}${otherBuyers ? ` +${otherBuyers}` : ""} · ${shortStamp(delivered.occurredAt)}`, state: "done", at: new Date(delivered.occurredAt) });
   // v416: eigener Status nach einer Absage – „Dublette“ (kannte den Kontakt schon) bzw. „PrePing abgelehnt“
-  else if (refused) steps.push({ key: "auslieferung", title: status === "dublette" ? "Dublette" : status === "vorab_abgelehnt" ? "PrePing abgelehnt" : "Abgelehnt", detail: `${refused.buyerName}${refused.skipReason ? `: ${refused.skipReason}` : ""}`, state: "fail", at: new Date(refused.occurredAt) });
+  // v494: „Hängend“ vor der letzten Absage – sonst stand dort „Abgelehnt“, obwohl der Lead auf jemanden wartet; ein geplanter neuer Versuch steht dabei
+  else if (status === "hängend") steps.push({ key: "auslieferung", title: "Hängend", detail: `${input.hold?.short ?? "kommt allein nicht weiter"}${refused ? ` · zuletzt ${refused.buyerName}` : ""} – bitte selbst entscheiden`, state: "warn", at: refused ? new Date(refused.occurredAt) : null });
+  else if (refused) steps.push({ key: "auslieferung", title: status === "dublette" ? "Dublette" : status === "vorab_abgelehnt" ? "PrePing abgelehnt" : input.retry?.kind === "technik" ? "Nicht angekommen" : "Abgelehnt", detail: `${refused.buyerName}${refused.skipReason ? `: ${refused.skipReason}` : ""}${input.retry ? ` · ${input.retry.short}` : ""}`, state: input.retry ? "current" : "fail", at: new Date(refused.occurredAt) });
   else if (status === "dublette") steps.push({ key: "auslieferung", title: "Dublette", detail: "der Käufer kennt den Kontakt schon – frei für andere Käufer", state: "fail", at: null });
   else if (status === "vorab_abgelehnt") steps.push({ key: "auslieferung", title: "PrePing abgelehnt", detail: "der Käufer hat den Lead bei der Übergabe abgelehnt", state: "fail", at: null });
-  else if (status === "hängend") steps.push({ key: "auslieferung", title: "Hängend", detail: "wartet auf Liefertag oder Lieferkette", state: "warn", at: null });
   else if (status === "genehmigt") steps.push({ key: "auslieferung", title: "Bereit zum Ausliefern", detail: "wartet auf einen Käufer", state: "current", at: null });
   else if (status === "zugewiesen" || status === "reklamiert") steps.push({ key: "auslieferung", title: "Ausgeliefert", detail: "einem Käufer zugeordnet", state: "done", at: null }); // v418: hieß „Zugewiesen"
   else steps.push({ key: "auslieferung", title: "Ausliefern", detail: status === "deaktiviert" ? "entfällt" : status === "fehlerhaft" ? "erst nach der Korrektur" : "noch nicht ausgeliefert", state: "todo", at: null });

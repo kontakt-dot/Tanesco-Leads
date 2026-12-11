@@ -6,6 +6,7 @@
  *  - Übersicht bauen: offene Probleme je Lead, zuletzt Erledigtes und der Zustand jeder Schnittstelle („API-Gesundheit“).
  * Die Rechnung hängt an keiner Datenbank – Server und Vorschau geben dieselben Zeilen hinein.
  */
+import { retryInfoOf, type RetryInfo } from "./delivery-retry"; // v494
 import { isPlaceholder, leadDisplayName, tidySalutation } from "./lead-fields";
 import { normalizePostcode } from "./postcode";
 import { WATTFOX_KEEP_FIELDS, wattfoxFieldLabel, wattfoxRejectedOption } from "./wattfox";
@@ -383,6 +384,7 @@ export type ApiProblem = {
   httpStatus: number | null; detail: string | null; occurredAt: string; attempts: number;
   /** Grund je Käufer oder Kette aus dem letzten Vermerk „ohne Abnehmer“ (leer, wenn es keinen gibt) */
   parts: Array<{ who: string; why: string }>;
+  /** v494: geplanter neuer Versuch – nach „gerade kein Platz“ außerhalb der Arbeitszeit (einmal) oder ohne Nein des Käufers (alle 2½ Stunden, höchstens 2 Tage) */ retry?: RetryInfo | null;
   reasons: ApiProblemReason[]; dataProblems: LeadDataProblem[];
   lead: { salutation: string; firstName: string; lastName: string; email: string; phone: string; street: string; postcode: string; city: string; country: string };
 };
@@ -586,6 +588,7 @@ export function buildApiErrorOverview(input: {
       kind: info.kind, title: info.title, advice: info.advice, fix: info.fix, field: info.field,
       target: target.name, targetLink: target.link, httpStatus, detail, occurredAt, attempts: openFailures.length || openNotes.length, parts: lastNote ? noBuyerReasons(lastNote.note) : [], reasons: reasons.slice(0, 8), dataProblems,
       lead: { salutation, firstName: text(lead.firstName), lastName: text(lead.lastName), email: String(lead.email ?? "").trim(), phone: String(lead.phone ?? "").trim(), street: text(meta.street), postcode: String(lead.postcode ?? "").trim(), city: text(lead.city), country: String(lead.country ?? "DE") },
+      /** v494: geplanter neuer Versuch */ retry: retryInfoOf(lead.metadata, lead.status),
     });
   }
   problems.sort((a, b) => time(b.occurredAt) - time(a.occurredAt)); resolved.sort((a, b) => time(b.solvedAt) - time(a.solvedAt));

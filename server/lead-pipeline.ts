@@ -24,7 +24,9 @@ import { conditionsMatch, selectNextChain, type FieldCondition } from "./routing
 import { buyerEndpointGap, conversationKeysOf, extractPartnerReference, handOverToBuyerEndpoints, notifySupplierReturn } from "./outbound-endpoints";
 import { suppliers } from "../drizzle/schema";
 import { logActivity } from "./activity";
-import { NOT_POSSIBLE_PREFIX, combineRefusals, isDataRejection, refusalStatus } from "../shared/api-errors";
+import { NOT_POSSIBLE_PREFIX, combineRefusals, isDataRejection, refusalCause, refusalStatus } from "../shared/api-errors";
+import { insideWorkHours, nextWorkStart, readWorkHours, workHoursText } from "../shared/work-hours"; // v494
+import { TECH_RETRY_DAYS, capacityRetryNote, techRetryOf } from "../shared/delivery-retry"; // v494
 import { LEAD_STATUSES } from "../shared/lead-status";
 import { normalizePostcode } from "../shared/postcode";
 import { restoredLeadStatus } from "../shared/claim-view";
@@ -324,6 +326,47 @@ export async function leadCampaignRulesFor(db: Db, tenantId: number, leadIds: nu
   return out;
 }
 
+/**
+ * v494: Hat ein Käufer einer Auslieferung „gerade kein Platz“ gesagt (Kontingent voll, kein Fachbetrieb frei) und war das außerhalb seiner Arbeitszeit
+ * (Einstellung der Auslieferung, ohne Angabe Mo–Fr 08:00–18:00), merkt sich der Lead einen neuen Versuch: am nächsten Arbeitstag zu Beginn der Arbeitszeit,
+ * einmal. Der Zeitplaner (alle 15 Minuten) führt ihn aus. Innerhalb der Arbeitszeit bleibt es beim Nein (wie seit v473).
+ */
+async function planCapacityRetry(db: Db, tenantId: number, leadId: number, attempts: DeliveryResult["attempts"], now: Date, actorUserId: number | null) {
+  const capacity = [...attempts].reverse().find((attempt) => attempt.outcome === "abgelehnt" && attempt.orderId && refusalCause({ status: attempt.responseStatus ?? null, body: attempt.reason ?? "" }) === "kein_partner");
+  if (!capacity?.orderId) return;
+  const config = (await db.select({ advancedFilters: orderOperationalConfigs.advancedFilters }).from(orderOperationalConfigs).where(and(eq(orderOperationalConfigs.tenantId, tenantId), eq(orderOperationalConfigs.orderId, capacity.orderId))).limit(1))[0];
+  const hours = readWorkHours(config?.advancedFilters);
+  if (insideWorkHours(now, hours)) return;
+  const current = (await db.select().from(leads).where(eq(leads.id, leadId)).limit(1))[0]; if (!current || current.status !== "vorab_abgelehnt") return;
+  const plan = { kind: "platz" as const, orderId: capacity.orderId, at: nextWorkStart(now, hours).toISOString(), refusedAt: now.toISOString(), buyerName: capacity.buyerName, hours: workHoursText(hours), done: null };
+  const order = (await db.select({ orderNumber: orders.orderNumber }).from(orders).where(eq(orders.id, capacity.orderId)).limit(1))[0];
+  await db.update(leads).set({ metadata: { ...metadataOf(current), deliveryRetry: plan, assignedOrderId: capacity.orderId, ...(order ? { assignedOrderNumber: order.orderNumber } : {}) } }).where(eq(leads.id, leadId));
+  await db.insert(leadStatusEvents).values({ tenantId, leadId, previousStatus: current.status, nextStatus: current.status, actorUserId, note: capacityRetryNote(plan) });
+}
+
+/**
+ * v494: Kam der Lead nicht an, ohne dass der Käufer Nein gesagt hat (keine Verbindung, keine Antwort, Störung – der Lead bleibt „Genehmigt“), merkt er sich
+ * den Beginn der neuen Regel: Der Zeitplaner versucht es alle 2½ Stunden noch einmal, höchstens 2 Tage (shared/delivery-retry). Nichts rückwirkend: nur beim
+ * ersten Fehlschlag für diese Auslieferung – kam er schon vorher (mit der alten Version) nicht an, läuft die alte Regel zu Ende. Schickt ein Mensch ihn
+ * noch einmal los, nachdem die 2 Tage um sind (oder vorher ohne die neue Regel), beginnen die 2 Tage neu.
+ */
+async function noteTechRetry(db: Db, tenantId: number, leadId: number, attempts: DeliveryResult["attempts"], now: Date, human: boolean) {
+  // zurückgehalten (eine Pflichtangabe fehlte, nichts gesendet) ist keine Übertragung – dafür bleibt es bei 3 Versuchen im Abstand von 30 Minuten
+  const failed = attempts.filter((attempt) => attempt.outcome === "abgelehnt" && attempt.orderId && refusalCause({ status: attempt.responseStatus ?? null, body: attempt.reason ?? "" }) !== "nicht_gesendet");
+  const orderId = failed[failed.length - 1]?.orderId; if (!orderId) return;
+  const current = (await db.select().from(leads).where(eq(leads.id, leadId)).limit(1))[0]; if (!current) return;
+  const meta = metadataOf(current);
+  if (Number(meta.assignedOrderId) !== orderId) return; // nachgeliefert wird nur, was an dieser Auslieferung hängt
+  const running = techRetryOf(current.metadata, orderId);
+  if (running && !(human && now.getTime() - new Date(running.since).getTime() >= TECH_RETRY_DAYS * 86_400_000)) return; // die 2 Tage laufen schon
+  if (!running && !human) {
+    const rows = await db.select({ id: leadDeliveries.id }).from(leadDeliveries).where(and(eq(leadDeliveries.tenantId, tenantId), eq(leadDeliveries.leadId, leadId), eq(leadDeliveries.orderId, orderId), eq(leadDeliveries.result, "abgelehnt")));
+    if (rows.length > failed.filter((attempt) => attempt.orderId === orderId).length) return; // kam schon vorher nicht an → alte Regel
+  }
+  const since = new Date(Math.floor(now.getTime() / 1000) * 1000); // auf die Sekunde – so genau speichert die Datenbank die Versuche
+  await db.update(leads).set({ metadata: { ...meta, techRetry: { orderId, since: since.toISOString() } } }).where(eq(leads.id, leadId));
+}
+
 export async function deliverLeadNow(db: Db, input: DeliverLeadInput): Promise<DeliveryResult> {
   try { return await deliverLeadCore(db, input); }
   catch (error) {
@@ -601,6 +644,10 @@ async function deliverLeadCore(db: Db, input: DeliverLeadInput): Promise<Deliver
   await db.insert(leadStatusEvents).values({ tenantId, leadId: lead.id, previousStatus: untouched ? lead.status : "zugewiesen", nextStatus: restoredStatus, actorUserId: input.actorUserId, note: `Auslieferung ohne Abnehmer: ${attempts.map((attempt) => `${attempt.buyerName}: ${attempt.reason ?? attempt.outcome}`).join("; ") || "kein passender Stop"}` });
   // v418: Hatte „Käufer zuordnen“ den Lead einem Käufer gegeben, ist die Zuordnung jetzt weg – er liegt bei keinem Käufer (wie beim direkten Senden seit v415)
   if (!untouched && restoredStatus !== "zugewiesen") { const released = await releaseBuyerAssignment(db, tenantId, lead.id); if (released) await db.insert(leadStatusEvents).values({ tenantId, leadId: lead.id, previousStatus: restoredStatus, nextStatus: restoredStatus, actorUserId: input.actorUserId, note: `Zuordnung zu ${released} aufgehoben – der Lead liegt bei keinem Käufer.` }); }
+  // v494: „gerade kein Platz“ außerhalb der Arbeitszeit des Kunden → einmal am nächsten Arbeitstag zu Beginn seiner Arbeitszeit noch einmal (für jeden Kunden)
+  if (restoredStatus === "vorab_abgelehnt") await planCapacityRetry(db, tenantId, lead.id, attempts, now, input.actorUserId).catch((error) => console.error("[Auslieferung] Neuer Versuch nicht geplant:", error instanceof Error ? error.message : error));
+  // v494: nicht angekommen ohne Nein (keine Verbindung, Störung …) → alle 2½ Stunden noch einmal, höchstens 2 Tage
+  else if (!untouched && (restoredStatus === "genehmigt" || restoredStatus === "neu")) await noteTechRetry(db, tenantId, lead.id, attempts, now, input.actorUserId != null).catch((error) => console.error("[Auslieferung] Neuer Versuch nicht vermerkt:", error instanceof Error ? error.message : error));
   const lastCandidate = pool.find((item) => item.chain.id === last.chainId);
   return { chainId: last.chainId, stopId: last.stopId, buyerName: last.buyerName, unitPrice: lastCandidate?.stops.find((stop) => stop.id === last.stopId)?.unitPrice ?? "0.00", orderId: last.orderId, result: "abgelehnt", export: null, attempts, claimId };
 }

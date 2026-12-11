@@ -1,4 +1,5 @@
 import { isBuyerAccount, memberLabel } from "../../../shared/member-label";
+import { HOLD_EXPLAINED } from "../../../shared/lead-hold"; // v494
 import { sourceOptions, supplierInput } from "../../../shared/lead-list-filter";
 import { NO_CAMPAIGN_VALUE, campaignInput, campaignValue } from "../../../shared/lead-campaign-filter";
 import { Badge } from "@/components/ui/badge";
@@ -7,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { trpc } from "@/lib/trpc";
 import { HIDDEN_CONTACT, isHiddenContact } from "../../../shared/contact-privacy";
-import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Columns3, Download, FileSpreadsheet, FileText, Filter, LoaderCircle, Plus, Search, TestTube2, X } from "lucide-react";
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Columns3, Download, FileSpreadsheet, FileText, Filter, Info, LoaderCircle, Plus, Search, TestTube2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import LeadQuickViewOverlay, { type QuickViewLead } from "@/components/LeadQuickViewOverlay";
@@ -116,7 +117,7 @@ export default function LiveLeads({ readOnly = false, contactsHidden = false }: 
       return {
         id: lead.publicId, leadDbId: lead.id, flag: countryFlag(lead.country), name, place: isHiddenContact(lead.postcode) || isHiddenContact(lead.city) ? HIDDEN_CONTACT /* v483 */ : [lead.postcode, realText(lead.city, 120)].filter(Boolean).join(" ") || "—", phone: lead.phone ?? "—", email: realText(lead.email, 320) ?? "—", status: lead.status, price: Number(lead.cost), /* v409: was die Plattform zahlt (WattFox, Aroundhome) – steht in der Spalte „Preis“ */ platform: lead.platform ?? null, supplier: lead.supplierName ?? "—", buyer: lead.buyerName ?? "—",
         // „Geliefert“ = wann der Lead vom Lieferanten bei uns ankam; wann er an den Käufer ging, steht beim Käufer
-        received: shortStamp(lead.createdAt), receivedAt: new Date(lead.createdAt).getTime(), receivedFull: new Date(lead.createdAt).toLocaleString("de-DE"), delivered: shortStamp(lead.deliveredAt), deliveredTimestamp: lead.deliveredAt ? new Date(lead.deliveredAt).getTime() : 0, assigned: shortStamp(lead.assignedAt), created: new Date(lead.createdAt).toLocaleString("de-DE"),
+        received: shortStamp(lead.createdAt), receivedAt: new Date(lead.createdAt).getTime(), receivedFull: new Date(lead.createdAt).toLocaleString("de-DE"), delivered: shortStamp(lead.deliveredAt), deliveredTimestamp: lead.deliveredAt ? new Date(lead.deliveredAt).getTime() : 0, assigned: shortStamp(lead.assignedAt), created: new Date(lead.createdAt).toLocaleString("de-DE"), /** v494 */ deliveryResult: lead.deliveryResult ?? null, holdReason: lead.holdReason ?? null, retry: lead.retry ?? null,
         categoryName, categoryCode: category?.shortcode ?? categoryName.slice(0, 3).toUpperCase(), categoryEmoji: category ? categoryEmoji(category) : undefined, categoryColor: categoryColor(category ?? { id: lead.categoryId }), categoryId: lead.categoryId, metadata: lead.metadata, country: lead.country,
       };
     });
@@ -291,6 +292,8 @@ export default function LiveLeads({ readOnly = false, contactsHidden = false }: 
         </div>
       </div>
       {(autoHiddenColumns.length > 0 || forceAllColumns) && <div className="lt-subtools"><div className="lt-fit"><span>{forceAllColumns ? "Alle Spalten sichtbar – die Tabelle rollt zur Seite." : `Wegen der Bildschirmbreite ausgeblendet: ${autoHiddenColumns.map((key) => LEAD_COLUMNS.find((column) => column.key === key)?.label ?? key).join(", ")}`}</span><button type="button" className="lt-chip" onClick={() => setForceAllColumns((value) => !value)}>{forceAllColumns ? "Automatisch anpassen" : "Trotzdem alle zeigen"}</button></div></div>}
+      {/* v494 (Frage vom 11.12.: „Was heißt hier dieses ‚Hängend‘? Was ist das?“): im Reiter „Hängend“ steht über der Liste, was das heißt und was zu tun ist */}
+      {status === "Hängend" && <p className="lt-hold-note" role="note"><Info aria-hidden="true" /><span>{HOLD_EXPLAINED}</span></p>}
       <LeadTable selectable={!readOnly} rows={rows} visible={visibleColumns} wide={forceAllColumns} loading={leads.isLoading} selectedIds={selectedIds} allSelected={allPageSelected} onToggle={toggleSelection} onTogglePage={selectPage} onOpenLead={(id) => openDetail(id)} onQuickView={(id) => setSelectedId(id)} onOpenLog={(id) => setLogId(id)} emptyHint={query || activeFilterCount || status !== "Alle" ? "Zu dieser Suche oder diesen Filtern passt kein Lead. Setze die Filter zurück oder wähle „Alle“." : "Sobald Leads ankommen, stehen sie hier."} />
       <footer className="lt-foot"><div className="lt-foot-info"><span className="lt-foot-count"><b>{footTotal.toLocaleString("de-DE")}</b> {footTotal === 1 ? "Lead" : "Leads"} gefunden</span>{footPages > 1 && <span className="lt-foot-range">{footFirst.toLocaleString("de-DE")}–{footLast.toLocaleString("de-DE")} auf dieser Seite</span>}</div>
         <nav className="lt-pager" aria-label="Seiten der Leads-Liste"><button type="button" className="lt-page-step" disabled={footPage <= 1} aria-label="Vorige Seite" onClick={() => setPage((current) => Math.max(1, current - 1))}><ChevronLeft aria-hidden="true" /><span>Zurück</span></button>

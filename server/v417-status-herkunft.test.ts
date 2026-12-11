@@ -32,7 +32,8 @@ const notesFor = (events: OriginEvent[], notes: Array<{ occurredAt: Date; note: 
 describe("Version 417 – unter dem Status steht nichts mehr", () => {
   it("nur das Etikett – auch bei „PrePing abgelehnt“ und anderen Status", () => {
     const table = read("../client/src/components/LeadTable.tsx");
-    expect(table).toContain('if (key === "status") { const status = statusStyle(lead.status); return <span className="lt-pill-status" style={tint(status.color)}><i aria-hidden="true" />{status.label}</span>; }');
+    expect(table).toContain('const status = statusStyle(lead.status); const pill = <span className="lt-pill-status" style={tint(status.color)}><i aria-hidden="true" />{status.label}</span>;');
+    expect(table).toContain("return note ? <span className=\"lt-status-two\">{pill}{note}</span> : pill;"); // v494: nur der Grund bei „Hängend“ oder ein neuer Versuch – kein Käufername
     expect(table).not.toContain("partnerDuplicateOf"); expect(table).not.toContain("shortBuyerName"); expect(table).not.toContain("lt-dup");
     const css = read("../client/src/bausteine.css"); expect(css).not.toContain(".lt-dup"); expect(css).not.toContain(".lt-status-stack");
     const shared = read("../shared/partner-duplicate.ts"); expect(shared).not.toContain("export function shortBuyerName"); expect(shared).not.toContain("export function partnerDuplicateTitle");

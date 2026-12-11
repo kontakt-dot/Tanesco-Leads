@@ -193,7 +193,7 @@ describe("v473: Sagt ein Käufer Nein, fragt die Software nicht noch einmal von 
     const qa = read("./call-qa.ts");
     expect(qa).toContain('if (result.attempts.some((attempt) => attempt.outcome === "abgelehnt" && isFinalRefusal(attempt.responseStatus ?? null, attempt.reason ?? ""))) {');
     expect(qa).toContain("note: `${NO_RETRY_NOTE} Stimmt eine Angabe nicht: berichtigen und „Erneut ausliefern“ – sonst an einen anderen Käufer geben oder abhaken.` });");
-    expect(qa).toContain("(höchstens 3 Versuche im Abstand von 30 Minuten). Sagt der Käufer Nein, bleibt es dabei.` });");
+    expect(qa).toContain("kommt er nicht an, alle 2½ Stunden, höchstens 2 Tage lang (v494). Sagt der Käufer Nein, bleibt es dabei.` });"); // bis v493: höchstens 3 Versuche im Abstand von 30 Minuten
     // so sieht der Vermerk eines abgelehnten Versuchs aus – daran wird die Absage erkannt
     expect(isFinalRefusal(422, 'API-Call (1 Endpoint) hat abgelehnt (HTTP 422: {"code":4,"error":"no partner due to response criteria"})')).toBe(true);
     expect(isFinalRefusal(503, "API-Call (1 Endpoint) hat abgelehnt (HTTP 503: Service Unavailable)")).toBe(false);

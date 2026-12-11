@@ -5,6 +5,8 @@
  * funktionieren. Reine Server-Helfer (KPIs, Statistik, Routing, Audit-Log,
  * Kategorievorlagen) werden direkt aus /server wiederverwendet.
  */
+import { holdReasonOf } from "../../../shared/lead-hold"; // v494
+import { retryInfoOf } from "../../../shared/delivery-retry"; // v494
 import { websiteLinkOf, websiteOf } from "../../../shared/website";
 import { storageReport } from "../../../shared/db-storage";
 import { isQualityRole, leadDetailWithoutMoney, leadRowWithoutMoney, QUALITY_FORBIDDEN, QUALITY_LEAD_QUERIES, QUALITY_LEADS_OFF, qualityMay } from "../../../shared/quality-role";
@@ -1728,6 +1730,8 @@ function demoSaveTrainingSetup(input: { campaign: string; listeners: number[]; s
   return { campaign: String(row.name), listeners: entries.map((entry) => entry.id), skippers: entries.filter((entry) => entry.skip).map((entry) => entry.id) };
 }
 /* v493: Stufen der Einarbeitung – wie am Server (server/call-qa.ts: saveTrainingLevel, trainingLevelOf, listenNeedFor) */
+/** v494: der Vermerk, mit dem ein Lead „Hängend“ wurde (der neueste) – daraus der Grund in Worten (wie am Server). */
+function demoHoldNote(leadId: number): string { const events = (T().leadStatusEvents as Row[]).filter((event) => event.leadId === leadId && event.nextStatus === "hängend"); return String(events.sort((a, b) => Number(b.id) - Number(a.id))[0]?.note ?? ""); }
 function demoSaveTrainingLevel(input: { campaign: string; level: number }) {
   const key = demoCampaignKey(input.campaign); const level = readTrainingLevel(input.level); const row = (T().callQaCampaigns as Row[]).find((item) => demoCampaignKey(item.name) === key) ?? fail("Diese Kampagne gibt es nicht (mehr).");
   if (readTrainingLevel(row.trainingLevel) === level) return { campaign: String(row.name), level, since: ((row.trainingLevelSince as Date | null | undefined) ?? null), changed: false };
@@ -2813,7 +2817,7 @@ const procedures: Record<string, Handler> = {
     const sampleTx = new Map(partners.transactions.filter((tx) => tx.leadId !== null).map((tx) => [tx.leadId as number, tx]));
     const platformPrice = platformPriceByLead(pageRows.flatMap((lead) => { const buyer = String(latest.get(lead.id)?.buyerName ?? ""); const tx = sampleTx.get(lead.id as number); if (!tx || !platformNames.has(buyer.trim().toLowerCase())) return []; return [{ id: tx.id, leadId: lead.id as number, provider: /wattfox/i.test(buyer) ? "wattfox" : /aroundhome/i.test(buyer) ? "aroundhome" : providerOf.get(tx.accountId) ?? "", status: tx.status, commission: tx.commission, transactionAt: tx.transactionAt, processedAt: tx.processedAt, paidAt: tx.paidAt }]; }));
     const withoutMoney = demoQuality(); // v411: Qualitätskontrolle sieht keine Preise
-    return { rows: pageRows.map((lead) => { const delivery = latest.get(lead.id); const row = { ...lead, buyerName: buyerDelivery?.has(lead.id as number) ? delivery?.buyerName ?? null : lead.assignedUserId ? buyerNameById.get(lead.assignedUserId) ?? delivery?.buyerName ?? null : delivery?.buyerName ?? null, deliveredAt: delivery?.occurredAt ?? null, deliveryResult: delivery?.result ?? null, platform: platformPrice.get(lead.id as number) ?? null }; return withoutMoney ? leadRowWithoutMoney(row) : row; }), total: filtered.length, page, pageCount, counts, duplicateIds: Array.from(duplicateIds) };
+    return { rows: pageRows.map((lead) => { const delivery = latest.get(lead.id); const row = { ...lead, buyerName: buyerDelivery?.has(lead.id as number) ? delivery?.buyerName ?? null : lead.assignedUserId ? buyerNameById.get(lead.assignedUserId) ?? delivery?.buyerName ?? null : delivery?.buyerName ?? null, deliveredAt: delivery?.occurredAt ?? null, deliveryResult: delivery?.result ?? null, platform: platformPrice.get(lead.id as number) ?? null, /** v494 wie am Server */ holdReason: lead.status === "hängend" ? holdReasonOf(demoHoldNote(lead.id as number)) : null, retry: retryInfoOf(lead.metadata, lead.status as string) }; return withoutMoney ? leadRowWithoutMoney(row) : row; }), total: filtered.length, page, pageCount, counts, duplicateIds: Array.from(duplicateIds) };
   },
   // v470 wie am Server: Kampagnen für den Filter „Kampagne“ der Seite „Leads“ (die eingerichteten und die an Gesprächen mit Lead)
   "leadops.leadCampaignChoices": () => { if (demoQuality() || demoAgent()) return { campaigns: [] }; const sales = new Set(salesLeads().map((lead) => lead.id as number)); /* nur Leads zum Verkauf – Kontakte der Vertriebspipeline zählen nicht */ return { campaigns: campaignChoices((T().callQaCampaigns as Row[]).map((row) => String(row.name ?? "")), (T().callRecords as Row[]).filter((row) => sales.has(row.leadId as number)).map((row) => (row.campaign as string | null) ?? null), demoVisibleCampaigns()) }; },
@@ -3091,6 +3095,7 @@ const procedures: Record<string, Handler> = {
       deliveries: [...T().leadDeliveries].filter((row) => row.leadId === lead.id).sort((a, b) => new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime()).map((row) => { const chain = T().deliveryChains.find((item) => item.id === row.chainId); const stop = T().deliveryStops.find((item) => item.id === row.stopId); const order = T().orders.find((item) => item.id === row.orderId); return { id: row.id, buyerName: row.buyerName, unitPrice: row.unitPrice, result: row.result, occurredAt: row.occurredAt, windowEndsAt: row.windowEndsAt ?? null, inWindow: row.result === "angenommen" && !row.acceptedAt && Boolean(row.windowEndsAt) && new Date(row.windowEndsAt).getTime() > now, skipReason: row.skipReason ?? null, chainName: chain?.name ?? null, stopPosition: stop?.position ?? null, orderNumber: order?.orderNumber ?? null, orderName: order?.name ?? null, chainId: row.chainId ?? null, orderId: row.orderId ?? null }; }),
       claims: [...T().claims].filter((row) => row.leadId === lead.id).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).map((claim) => ({ id: claim.id, reason: claim.reason, details: claim.details ?? "", status: claim.status, refundAmount: claim.refundAmount ?? null, createdAt: claim.createdAt, dueAt: claim.dueAt ?? null, resolvedAt: claim.resolvedAt ?? null })),
       tags: T().leadTagAssignments.filter((row) => row.leadId === lead.id).map((row) => T().tags.find((tag) => tag.id === row.tagId)).filter((tag): tag is Row => Boolean(tag)).map((tag) => ({ id: tag.id, name: tag.name, color: tag.color })),
+      /** v494 wie am Server */ hold: lead.status === "hängend" ? holdReasonOf(demoHoldNote(lead.id as number)) : null, retry: retryInfoOf(lead.metadata, lead.status as string),
     };
     return demoQuality() ? leadDetailWithoutMoney(detail) : detail; // v411: Qualitätskontrolle ohne Einkauf, Verkauf, Marge und Erstattungen
   },
@@ -3758,6 +3763,7 @@ const NAMES = ["Wegner", "Albers", "Brandt", "Castell", "Dietz", "Engel", "Frank
     const order = T().orders.find((row) => row.id === input.orderId) ?? fail("Auslieferung wurde nicht gefunden.");
     if (input.supplierMode !== "alle" && !input.supplierIds.length) fail("Wählen Sie mindestens einen Lieferanten."); if (input.supplierMode === "ein" && input.supplierIds.length !== 1) fail("Wählen Sie genau einen Lieferanten.");
     const startsAt = asDate(input.startsAt) ?? null; const endsAt = asDate(input.endsAt) ?? null; if (!input.ongoing && startsAt && endsAt && endsAt < startsAt) fail("Das Enddatum muss am oder nach dem Startdatum liegen.");
+    if (input.advancedFilters?.workFrom && input.advancedFilters?.workTo && String(input.advancedFilters.workFrom) >= String(input.advancedFilters.workTo)) fail("Die Arbeitszeit des Kunden muss früher beginnen als enden – zum Beispiel 08:00 bis 18:00."); // v494 wie am Server
     const configBefore = T().orderOperationalConfigs.find((row) => row.orderId === order.id); const categoriesBefore = configBefore ? orderCategoryIds({ categoryId: order.categoryId as number }, configBefore as PlanConfig) : [];
     // v423: mit Käufer-Konto heißt die Bestellung wie der Käufer (Firmenname) – wie am Server (server/buyer-name.ts)
     const buyerMember = input.buyerUserId ? T().memberships.find((row) => row.tenantId === tenant().id && row.userId === input.buyerUserId) : undefined; const buyerUser = buyerMember ? T().users.find((row) => row.id === buyerMember.userId) : undefined;
