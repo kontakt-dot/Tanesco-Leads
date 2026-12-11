@@ -154,7 +154,7 @@ describe("Version 396 – Produkte, Lead-Shop und Filter", () => {
     // „Alle Sparten“ hebt die Auswahl auf
     await click(root.querySelector(".cms-pop .cms-option.is-all"), 1200); expect(bar.querySelector(".cms-trigger")!.getAttribute("aria-label")).toBe("Kategorien wählen: Alle Kategorien");
     // Bestellverteilung: „Lieferweg“ statt „Weg“ (seit v399 zusammen mit dem Lieferanten in einer Spalte)
-    expect(texts(root, "#dashboard-bestellverteilung th")).toContain("Lieferant & Auslieferung"); // v483: die Kategorie steht links unter dem Kunden // seit v400 kurz – Lieferweg und Erklärung beim ⓘ; v422: mit der Sparte in einer Spalte
+    expect(texts(root, "#dashboard-bestellverteilung th")).toEqual(expect.arrayContaining(["Lieferant", "Auslieferung", "Lead-Kategorie"])); /* v492: getrennt */ // v483: die Kategorie steht links unter dem Kunden // seit v400 kurz – Lieferweg und Erklärung beim ⓘ; v422: mit der Sparte in einer Spalte
   }, 45_000);
 
   it("Leads: Kategorien (mehrere), Käufer und Lieferant stehen in der ersten Zeile – „Filter“ zeigt nur, was oben nicht steht, dazu Preis von/bis", async () => {

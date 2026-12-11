@@ -5679,3 +5679,14 @@ html:not(.dark) .ab-need{color:#b42318}
 /* v483: Kontaktdaten verborgen – „verborgen“ ohne Link (kein „Anrufen“, kein „E-Mail schreiben“) */
 .lt-hidden-value,.lp-hidden-value{display:inline-flex;align-items:center;gap:5px;color:var(--lt-muted)}
 .lt-hidden-value svg,.lp-hidden-value svg{width:13px;height:13px}
+/* v492 (Wunsch vom 11.12.: „Lieferant und Auslieferung getrennt … die Lead-Kategorien neben den Zahlen … trotzdem noch diese Unterteilung“):
+   Lieferant, Auslieferung und Lead-Kategorie stehen je in einer eigenen Spalte nebeneinander; links hängen die Zeilen eines Kunden weiter an seiner Linie. */
+.db .db-orders .db-supplier{display:flex;align-items:center;gap:7px;min-width:0;max-width:180px}
+.db .db-orders .db-supplier .db-supply-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--lt-ink)}
+.db .db-orders td.db-col-order .db-order-name{display:block;max-width:200px;font-size:inherit;font-weight:inherit;color:var(--lt-ink)}
+.db .db-orders .db-cat{display:flex;align-items:center;min-width:0}
+.db .db-orders .db-cat>.dash-pill{display:inline-flex;align-items:center}
+.db .db-orders td.db-col-cat{padding-right:16px}
+.db .db-orders.is-grouped .db-group-row>td.db-tree{min-width:150px}
+/* die Linie vom Kunden reicht bis an die Zeile heran – so bleibt die Unterteilung sichtbar, auch ohne das Schild in der Spalte */
+.db .db-orders.is-grouped .db-group-row>td.db-tree::after{width:calc(100% - 33px);max-width:150px}

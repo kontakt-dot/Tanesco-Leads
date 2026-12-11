@@ -4,11 +4,11 @@
  * Vorlagen liegen in contractTemplates, jeder Vorgang wird in contractEvents protokolliert.
  */
 import crypto from "node:crypto";
-import { and, asc, desc, eq, gte, inArray, like, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull, like, lt, ne, or, sql } from "drizzle-orm";
 import { contractEvents, contractTemplates, contracts, leads, memberships, tenantSettings, users } from "../drizzle/schema";
 import { isNull } from "drizzle-orm";
 import { type ContractStarterKind } from "../shared/contracts";
-import { CONTRACT_STARTERS, contractFileName, contractFields, contractNeedsSignature, contractOutline, contractStarter, missingDetails, withoutProviderSignatures, providerValues, renderContractHtml, type ContractBlock, type ContractEventKind, type ContractEventView, type ContractStatus, type ContractValues } from "../shared/contracts";
+import { CONTRACT_DELETED_KEEP_DAYS, CONTRACT_PURGED_TITLE, CONTRACT_STARTERS, contractFileName, contractFields, contractNeedsSignature, contractOutline, contractStarter, missingDetails, withoutProviderSignatures, providerValues, renderContractHtml, type ContractBlock, type ContractEventKind, type ContractEventView, type ContractStatus, type ContractValues } from "../shared/contracts";
 import { buildContractPdf } from "../shared/contract-pdf";
 import { READ_MAX_SECONDS, SOURCE_NOTE, summarizeContractEvents, type TrackEvent, type TrackSource } from "../shared/contract-tracking";
 import { isMachineRequest, isTooSoonAfterSend } from "../shared/tracking-guard";
@@ -46,17 +46,32 @@ async function addEvent(db: Db, tenantId: number, contractId: number, kind: Cont
 const eventsOf = async (db: Db, tenantId: number, contractId: number): Promise<Array<ContractEventView & { id: number; userAgent?: string | null; actorUserId?: number | null }>> => (await db.select().from(contractEvents).where(and(eq(contractEvents.tenantId, tenantId), eq(contractEvents.contractId, contractId))).orderBy(asc(contractEvents.id))).map((row) => ({ id: row.id, kind: row.kind, note: row.note, ip: row.ip, userAgent: row.userAgent, actorUserId: row.actorUserId, createdAt: row.createdAt, source: row.source, seconds: row.seconds, depth: row.depth }));
 const blocksOf = (row: Pick<ContractRow, "blocks">) => (Array.isArray(row.blocks) ? row.blocks : []) as ContractBlock[];
 const valuesOf = (row: Pick<ContractRow, "values">) => ((row.values && typeof row.values === "object" && !Array.isArray(row.values) ? row.values : {}) as ContractValues);
-const publicRow = (row: ContractRow) => ({ id: row.id, number: row.number, title: row.title, status: row.status as ContractStatus, leadId: row.leadId, templateId: row.templateId, recipientEmail: row.recipientEmail, recipientName: row.recipientName, message: row.message, ourSignerName: row.ourSignerName, sentAt: row.sentAt, viewedAt: row.viewedAt, signedAt: row.signedAt, declinedAt: row.declinedAt, declineReason: row.declineReason, signerName: row.signerName, signerEmail: row.signerEmail, signerIp: row.signerIp, signerUserAgent: row.signerUserAgent, documentHash: row.documentHash, signatureHash: row.signatureHash, createdAt: row.createdAt, updatedAt: row.updatedAt, token: row.token, outline: contractOutline(blocksOf(row)) });
+const publicRow = (row: ContractRow) => ({ id: row.id, number: row.number, title: row.title, status: row.status as ContractStatus, leadId: row.leadId, templateId: row.templateId, recipientEmail: row.recipientEmail, recipientName: row.recipientName, message: row.message, ourSignerName: row.ourSignerName, sentAt: row.sentAt, viewedAt: row.viewedAt, signedAt: row.signedAt, declinedAt: row.declinedAt, declineReason: row.declineReason, signerName: row.signerName, signerEmail: row.signerEmail, signerIp: row.signerIp, signerUserAgent: row.signerUserAgent, documentHash: row.documentHash, signatureHash: row.signatureHash, createdAt: row.createdAt, updatedAt: row.updatedAt, token: row.token, archivedAt: row.archivedAt ?? null, deletedAt: row.deletedAt ?? null, outline: contractOutline(blocksOf(row)) });
 
+/** v492: Bis wann gelöschte Verträge noch zurückholbar sind (älter = endgültig weg). */
+const deletedCutoff = (now = new Date()) => new Date(now.getTime() - CONTRACT_DELETED_KEEP_DAYS * 86_400_000);
+/**
+ * v492: Gelöschte Verträge nach 30 Tagen endgültig leeren – Inhalt, Kunde, Unterschrift, Link und Verlauf sind dann weg. Die Zeile mit der Nummer bleibt
+ * (purgedAt gesetzt), damit keine Nummer zweimal vergeben wird. Läuft beim Öffnen der Liste mit – je Firma, nur für noch nicht geleerte.
+ */
+export async function purgeDeletedContracts(db: Db, tenantId: number, now = new Date()) {
+  const stale = await db.select({ id: contracts.id }).from(contracts).where(and(eq(contracts.tenantId, tenantId), isNotNull(contracts.deletedAt), lt(contracts.deletedAt, deletedCutoff(now)), isNull(contracts.purgedAt)));
+  if (!stale.length) return 0; const ids = stale.map((row) => row.id);
+  await db.update(contracts).set({ title: CONTRACT_PURGED_TITLE, blocks: [], values: {}, token: null, recipientEmail: null, recipientName: null, message: null, ourSignerName: null, signerName: null, signerEmail: null, signerIp: null, signerUserAgent: null, signatureImage: null, declineReason: null, leadId: null, purgedAt: now }).where(and(eq(contracts.tenantId, tenantId), inArray(contracts.id, ids)));
+  await db.delete(contractEvents).where(and(eq(contractEvents.tenantId, tenantId), inArray(contractEvents.contractId, ids)));
+  return ids.length;
+}
 export async function listContracts(db: Db, tenantId: number) {
-  const rows = await db.select().from(contracts).where(eq(contracts.tenantId, tenantId)).orderBy(desc(contracts.updatedAt));
+  await purgeDeletedContracts(db, tenantId).catch((error) => console.error("[Verträge] Endgültig löschen:", error instanceof Error ? error.message : error));
+  // v492: gelöschte Verträge stehen 30 Tage mit drin (Reiter „Archiv“ → „Gelöscht“), danach nie mehr
+  const rows = await db.select().from(contracts).where(and(eq(contracts.tenantId, tenantId), or(isNull(contracts.deletedAt), gte(contracts.deletedAt, deletedCutoff())))).orderBy(desc(contracts.updatedAt));
   // Verlauf je Vertrag (gesendet, geöffnet, gelesen …) – ein Abruf für alle
   const events = rows.length ? await db.select({ contractId: contractEvents.contractId, kind: contractEvents.kind, createdAt: contractEvents.createdAt, userAgent: contractEvents.userAgent, source: contractEvents.source, seconds: contractEvents.seconds, depth: contractEvents.depth }).from(contractEvents).where(eq(contractEvents.tenantId, tenantId)).orderBy(asc(contractEvents.id)) : [];
   const byContract = new Map<number, TrackEvent[]>(); for (const event of events) { const list = byContract.get(event.contractId) ?? []; list.push(event); byContract.set(event.contractId, list); }
   return rows.map((row) => ({ ...publicRow(row), values: valuesOf(row), tracking: summarizeContractEvents(byContract.get(row.id) ?? []) }));
 }
 export async function getContract(db: Db, tenantId: number, id: number) {
-  const row = (await db.select().from(contracts).where(and(eq(contracts.id, id), eq(contracts.tenantId, tenantId))).limit(1))[0]; if (!row) throw new Error("Vertrag nicht gefunden.");
+  const row = (await db.select().from(contracts).where(and(eq(contracts.id, id), eq(contracts.tenantId, tenantId), isNull(contracts.deletedAt))).limit(1))[0]; if (!row) throw new Error("Vertrag nicht gefunden.");
   const values = await mergedValues(db, tenantId, valuesOf(row));
   const events = await eventsOf(db, tenantId, row.id);
   return { ...publicRow(row), blocks: blocksOf(row), values, ownValues: valuesOf(row), signatureImage: row.signatureImage ?? null, events, tracking: summarizeContractEvents(events) };
@@ -114,7 +129,7 @@ export async function saveContract(db: Db, tenantId: number, userId: number, inp
   const values = Object.fromEntries(Object.entries(input.values ?? {}).filter(([key, value]) => /^[a-zA-Z0-9_]+$/.test(key) && typeof value === "string").map(([key, value]) => [key, String(value).slice(0, 2000)])) as ContractValues;
   const recipientEmail = clean(input.recipientEmail, 320).toLowerCase() || null; const recipientName = clean(input.recipientName, 200) || null;
   if (input.id) {
-    const row = (await db.select().from(contracts).where(and(eq(contracts.id, input.id), eq(contracts.tenantId, tenantId))).limit(1))[0]; if (!row) throw new Error("Vertrag nicht gefunden.");
+    const row = (await db.select().from(contracts).where(and(eq(contracts.id, input.id), eq(contracts.tenantId, tenantId), isNull(contracts.deletedAt))).limit(1))[0]; if (!row) throw new Error("Vertrag nicht gefunden.");
     if (!EDITABLE.includes(row.status as ContractStatus)) throw new Error("Ein gesendeter oder unterschriebener Vertrag lässt sich nicht mehr ändern – bitte eine Kopie anlegen.");
     await db.update(contracts).set({ title, blocks: input.blocks, values, recipientEmail, recipientName, leadId: input.leadId ?? row.leadId ?? null, templateId: input.templateId ?? row.templateId ?? null, ourSignerName: clean(input.ourSignerName, 160) || row.ourSignerName || null, status: row.status === "entwurf" ? "entwurf" : "entwurf", token: row.status === "entwurf" ? row.token : null, declinedAt: null, declineReason: null }).where(eq(contracts.id, row.id));
     await addEvent(db, tenantId, row.id, "geaendert", { actorUserId: userId });
@@ -126,15 +141,36 @@ export async function saveContract(db: Db, tenantId: number, userId: number, inp
   await addEvent(db, tenantId, id, "erstellt", { actorUserId: userId });
   return { id, number };
 }
-export async function deleteContract(db: Db, tenantId: number, id: number) {
-  const row = (await db.select({ status: contracts.status }).from(contracts).where(and(eq(contracts.id, id), eq(contracts.tenantId, tenantId))).limit(1))[0]; if (!row) throw new Error("Vertrag nicht gefunden.");
-  if (row.status === "unterschrieben") throw new Error("Ein unterschriebener Vertrag lässt sich nicht löschen – er ist der Nachweis. Du kannst ihn stornieren.");
-  await db.delete(contractEvents).where(and(eq(contractEvents.tenantId, tenantId), eq(contractEvents.contractId, id)));
-  await db.delete(contracts).where(and(eq(contracts.id, id), eq(contracts.tenantId, tenantId)));
-  return { success: true as const };
+/**
+ * v492 (Wunsch vom 11.12.: „Dass man hier auch die Verträge wieder löschen kann oder archivieren“): Löschen geht jetzt bei jedem Vertrag – auch beim
+ * unterschriebenen (die Rückfrage in der App warnt). Der Vertrag ist sofort aus allen Listen, der Link beim Kunden geht nicht mehr. 30 Tage lässt er
+ * sich zurückholen, danach wird er geleert (purgeDeletedContracts). Bis Version 491 war Löschen endgültig und bei unterschriebenen gesperrt.
+ */
+export async function deleteContract(db: Db, tenantId: number, userId: number | null, id: number) {
+  const row = (await db.select({ number: contracts.number }).from(contracts).where(and(eq(contracts.id, id), eq(contracts.tenantId, tenantId), isNull(contracts.deletedAt))).limit(1))[0]; if (!row) throw new Error("Vertrag nicht gefunden.");
+  await db.update(contracts).set({ deletedAt: new Date() }).where(eq(contracts.id, id));
+  await addEvent(db, tenantId, id, "geloescht", { actorUserId: userId });
+  return { success: true as const, number: row.number };
+}
+/** v492: Gelöschten Vertrag zurückholen (bis 30 Tage danach) – er steht wieder dort, wo er vorher war (Liste oder Archiv); der Link geht wieder. */
+export async function restoreContract(db: Db, tenantId: number, userId: number | null, id: number) {
+  const row = (await db.select({ number: contracts.number, deletedAt: contracts.deletedAt, purgedAt: contracts.purgedAt }).from(contracts).where(and(eq(contracts.tenantId, tenantId), eq(contracts.id, id))).limit(1))[0]; if (!row) throw new Error("Vertrag nicht gefunden.");
+  if (!row.deletedAt) return { success: true as const, number: row.number };
+  if (row.purgedAt || row.deletedAt < deletedCutoff()) throw new Error(`Dieser Vertrag ist schon endgültig gelöscht – zurückholen geht nur ${CONTRACT_DELETED_KEEP_DAYS} Tage lang.`);
+  await db.update(contracts).set({ deletedAt: null }).where(eq(contracts.id, id));
+  await addEvent(db, tenantId, id, "wiederhergestellt", { actorUserId: userId });
+  return { success: true as const, number: row.number };
+}
+/** v492: Archivieren (archived = true) oder aus dem Archiv zurückholen. Ein archivierter Vertrag bleibt gültig – der Link beim Kunden geht weiter. */
+export async function archiveContract(db: Db, tenantId: number, userId: number | null, id: number, archived: boolean) {
+  const row = (await db.select({ number: contracts.number, archivedAt: contracts.archivedAt }).from(contracts).where(and(eq(contracts.id, id), eq(contracts.tenantId, tenantId), isNull(contracts.deletedAt))).limit(1))[0]; if (!row) throw new Error("Vertrag nicht gefunden.");
+  if (Boolean(row.archivedAt) === archived) return { success: true as const, number: row.number, archived };
+  await db.update(contracts).set({ archivedAt: archived ? new Date() : null }).where(eq(contracts.id, id));
+  await addEvent(db, tenantId, id, archived ? "archiviert" : "zurueckgeholt", { actorUserId: userId });
+  return { success: true as const, number: row.number, archived };
 }
 export async function duplicateContract(db: Db, tenantId: number, userId: number, id: number) {
-  const row = (await db.select().from(contracts).where(and(eq(contracts.id, id), eq(contracts.tenantId, tenantId))).limit(1))[0]; if (!row) throw new Error("Vertrag nicht gefunden.");
+  const row = (await db.select().from(contracts).where(and(eq(contracts.id, id), eq(contracts.tenantId, tenantId), isNull(contracts.deletedAt))).limit(1))[0]; if (!row) throw new Error("Vertrag nicht gefunden.");
   const number = await nextNumber(db, tenantId);
   const inserted = await db.insert(contracts).values({ tenantId, number, title: `${row.title} (Kopie)`.slice(0, 200), status: "entwurf", blocks: withoutProviderSignatures(blocksOf(row)), values: valuesOf(row), recipientEmail: row.recipientEmail, recipientName: row.recipientName, leadId: row.leadId, templateId: row.templateId, ourSignerName: row.ourSignerName, createdByUserId: userId });
   const newId = Number(inserted[0]?.insertId) || 0; await addEvent(db, tenantId, newId, "erstellt", { note: `Kopie von ${row.number}`, actorUserId: userId });
@@ -152,7 +188,7 @@ function inviteMail(input: { title: string; number: string; recipientName: strin
   return { subject: `${input.reminder ? "Erinnerung: " : ""}Vertrag zur Unterschrift – ${input.title}`, html, text };
 }
 export async function sendContract(db: Db, tenantId: number, userId: number, input: { id: number; recipientEmail: string; recipientName?: string | null; message?: string | null; appUrl: string }) {
-  const row = (await db.select().from(contracts).where(and(eq(contracts.id, input.id), eq(contracts.tenantId, tenantId))).limit(1))[0]; if (!row) throw new Error("Vertrag nicht gefunden.");
+  const row = (await db.select().from(contracts).where(and(eq(contracts.id, input.id), eq(contracts.tenantId, tenantId), isNull(contracts.deletedAt))).limit(1))[0]; if (!row) throw new Error("Vertrag nicht gefunden.");
   if (row.status === "unterschrieben") throw new Error("Dieser Vertrag ist schon unterschrieben.");
   const email = clean(input.recipientEmail, 320).toLowerCase(); if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Bitte eine gültige E-Mail-Adresse des Kunden angeben.");
   const blocks = blocksOf(row); if (!contractNeedsSignature(blocks)) throw new Error("Der Vertrag braucht einen Baustein „Unterschrift Kunde“ – sonst kann niemand unterschreiben.");
@@ -160,7 +196,7 @@ export async function sendContract(db: Db, tenantId: number, userId: number, inp
   const values = await mergedValues(db, tenantId, valuesOf(row)); const token = row.token && ["gesendet", "angesehen"].includes(row.status) ? row.token : crypto.randomBytes(24).toString("hex");
   const documentHash = documentHashOf({ title: row.title, blocks, values: valuesOf(row) });
   const recipientName = clean(input.recipientName, 200) || row.recipientName || values.name || null; const message = clean(input.message, 2000) || null;
-  await db.update(contracts).set({ status: "gesendet", token, recipientEmail: email, recipientName, message, sentAt: new Date(), documentHash, declinedAt: null, declineReason: null }).where(eq(contracts.id, row.id));
+  await db.update(contracts).set({ status: "gesendet", token, recipientEmail: email, recipientName, message, sentAt: new Date(), documentHash, declinedAt: null, declineReason: null, archivedAt: null /* v492: was zum Kunden geht, steht wieder in der Liste */ }).where(eq(contracts.id, row.id));
   const base = input.appUrl.replace(/\/+$/, ""); const url = `${base}/vertrag/${token}`;
   // In der E-Mail trägt der Link eine Kennung (m=1) und es gibt ein Zählbild – so sieht man später, ob die E-Mail geöffnet und der Link angeklickt wurde
   const mail = inviteMail({ title: row.title, number: row.number, recipientName, message, url: `${url}?m=1`, provider: values, pixelUrl: `${base}/api/vertrag/${token}/o.gif?m=1` });
@@ -170,7 +206,7 @@ export async function sendContract(db: Db, tenantId: number, userId: number, inp
   return { id: row.id, token, url, mail: result.status, note: result.note ?? null };
 }
 export async function remindContract(db: Db, tenantId: number, userId: number, id: number, appUrl: string) {
-  const row = (await db.select().from(contracts).where(and(eq(contracts.id, id), eq(contracts.tenantId, tenantId))).limit(1))[0]; if (!row) throw new Error("Vertrag nicht gefunden.");
+  const row = (await db.select().from(contracts).where(and(eq(contracts.id, id), eq(contracts.tenantId, tenantId), isNull(contracts.deletedAt))).limit(1))[0]; if (!row) throw new Error("Vertrag nicht gefunden.");
   if (!row.token || !["gesendet", "angesehen"].includes(row.status) || !row.recipientEmail) throw new Error("Nur gesendete, noch nicht unterschriebene Verträge lassen sich erinnern.");
   const values = await mergedValues(db, tenantId, valuesOf(row)); const base = appUrl.replace(/\/+$/, "");
   const mail = inviteMail({ title: row.title, number: row.number, recipientName: row.recipientName, message: row.message, url: `${base}/vertrag/${row.token}?m=2`, provider: values, reminder: true, pixelUrl: `${base}/api/vertrag/${row.token}/o.gif?m=2` });
@@ -179,7 +215,7 @@ export async function remindContract(db: Db, tenantId: number, userId: number, i
   return { mail: result.status, note: result.note ?? null };
 }
 export async function cancelContract(db: Db, tenantId: number, userId: number, id: number) {
-  const row = (await db.select({ status: contracts.status }).from(contracts).where(and(eq(contracts.id, id), eq(contracts.tenantId, tenantId))).limit(1))[0]; if (!row) throw new Error("Vertrag nicht gefunden.");
+  const row = (await db.select({ status: contracts.status }).from(contracts).where(and(eq(contracts.id, id), eq(contracts.tenantId, tenantId), isNull(contracts.deletedAt))).limit(1))[0]; if (!row) throw new Error("Vertrag nicht gefunden.");
   await db.update(contracts).set({ status: "storniert" }).where(eq(contracts.id, id));
   await addEvent(db, tenantId, id, "storniert", { actorUserId: userId });
   return { success: true as const };
@@ -216,7 +252,7 @@ async function noteView(db: Db, row: ContractRow, meta: PublicMeta): Promise<num
 }
 async function byToken(db: Db, token: string) {
   if (!/^[a-f0-9]{24,64}$/i.test(token)) return null;
-  return (await db.select().from(contracts).where(eq(contracts.token, token)).limit(1))[0] ?? null;
+  return (await db.select().from(contracts).where(and(eq(contracts.token, token), isNull(contracts.deletedAt))).limit(1))[0] ?? null; // v492: gelöscht = Link geht nicht mehr
 }
 export async function publicContract(db: Db, token: string, meta: PublicMeta, appUrl: string) {
   const row = await byToken(db, token); if (!row || row.status === "entwurf") return null;
@@ -300,12 +336,12 @@ export async function contractPdf(db: Db, row: ContractRow): Promise<ArrayBuffer
   return buildContractPdf({ title: row.title, blocks: blocksOf(row), values, fieldValues: values, signature, events: signature ? await eventsOf(db, row.tenantId, row.id) : null, logoDataUrl: await logoDataUrl() });
 }
 export async function contractPdfForUser(db: Db, tenantId: number, id: number) {
-  const row = (await db.select().from(contracts).where(and(eq(contracts.id, id), eq(contracts.tenantId, tenantId))).limit(1))[0]; if (!row) throw new Error("Vertrag nicht gefunden.");
+  const row = (await db.select().from(contracts).where(and(eq(contracts.id, id), eq(contracts.tenantId, tenantId), isNull(contracts.deletedAt))).limit(1))[0]; if (!row) throw new Error("Vertrag nicht gefunden.");
   return { base64: Buffer.from(await contractPdf(db, row)).toString("base64"), fileName: contractFileName(row.number, row.title) };
 }
 /** Vorschau-HTML für die App (Builder/Detail) – mit Anbieterwerten, ohne öffentliche Aktionen. */
 export async function contractPreviewHtml(db: Db, tenantId: number, input: { title: string; blocks: ContractBlock[]; values?: ContractValues | null; id?: number | null }, appUrl: string) {
-  const row = input.id ? (await db.select().from(contracts).where(and(eq(contracts.id, input.id), eq(contracts.tenantId, tenantId))).limit(1))[0] ?? null : null;
+  const row = input.id ? (await db.select().from(contracts).where(and(eq(contracts.id, input.id), eq(contracts.tenantId, tenantId), isNull(contracts.deletedAt))).limit(1))[0] ?? null : null;
   if (row && row.status !== "entwurf") return contractPageHtml(db, row, appUrl);
   const values = await mergedValues(db, tenantId, input.values ?? null);
   return renderContractHtml({ title: input.title, blocks: input.blocks }, { mode: "entwurf", values, logoBase: appUrl.replace(/\/+$/, "") });

@@ -21,8 +21,17 @@ export type ContractBlock =
 export type ContractBlockType = ContractBlock["type"];
 export type ContractStatus = "entwurf" | "gesendet" | "angesehen" | "unterschrieben" | "abgelehnt" | "storniert";
 export const CONTRACT_STATUS_LABEL: Record<ContractStatus, string> = { entwurf: "Entwurf", gesendet: "Gesendet", angesehen: "Angesehen", unterschrieben: "Unterschrieben", abgelehnt: "Abgelehnt", storniert: "Storniert" };
-export type ContractEventKind = "erstellt" | "geaendert" | "gesendet" | "erinnert" | "angesehen" | "unterschrieben" | "abgelehnt" | "storniert" | "mail_geoeffnet" | "pdf_geladen";
-export const CONTRACT_EVENT_LABEL: Record<ContractEventKind, string> = { erstellt: "Erstellt", geaendert: "Geändert", gesendet: "Zur Unterschrift gesendet", erinnert: "Erinnerung gesendet", angesehen: "Vertrag geöffnet", unterschrieben: "Elektronisch unterschrieben", abgelehnt: "Abgelehnt", storniert: "Storniert", mail_geoeffnet: "E-Mail geöffnet", pdf_geladen: "PDF heruntergeladen" };
+export type ContractEventKind = "erstellt" | "geaendert" | "gesendet" | "erinnert" | "angesehen" | "unterschrieben" | "abgelehnt" | "storniert" | "mail_geoeffnet" | "pdf_geladen" | "archiviert" | "zurueckgeholt" | "geloescht" | "wiederhergestellt";
+export const CONTRACT_EVENT_LABEL: Record<ContractEventKind, string> = { erstellt: "Erstellt", geaendert: "Geändert", gesendet: "Zur Unterschrift gesendet", erinnert: "Erinnerung gesendet", angesehen: "Vertrag geöffnet", unterschrieben: "Elektronisch unterschrieben", abgelehnt: "Abgelehnt", storniert: "Storniert", mail_geoeffnet: "E-Mail geöffnet", pdf_geladen: "PDF heruntergeladen", archiviert: "Archiviert", zurueckgeholt: "Aus dem Archiv zurückgeholt", geloescht: "Gelöscht", wiederhergestellt: "Wiederhergestellt" };
+/**
+ * v492 (Wunsch vom 11.12.: „Dass man hier auch die Verträge wieder löschen kann oder archivieren“): Ein gelöschter Vertrag lässt sich so viele Tage
+ * zurückholen (Reiter „Archiv“ → „Gelöscht“). Danach sind Inhalt, Unterschrift und Verlauf endgültig weg – die Nummer bleibt belegt und wird nie neu vergeben.
+ */
+export const CONTRACT_DELETED_KEEP_DAYS = 30;
+/** Ab wann ein gelöschter Vertrag endgültig weg ist. */
+export const contractGoneAt = (deletedAt: Date | string) => new Date(new Date(deletedAt).getTime() + CONTRACT_DELETED_KEEP_DAYS * 86_400_000);
+/** Titel eines endgültig geleerten Vertrags (nur die Nummer bleibt). */
+export const CONTRACT_PURGED_TITLE = "Gelöschter Vertrag";
 /** Werte für Platzhalter: {{firma}}, {{name}}, {{email}}, {{strasse}}, {{plzOrt}}, {{anbieterFirma}}, {{anbieterAdresse}}, {{anbieterVertreter}}, {{datum}}, {{titel}} – plus die Vertragsangaben des Anbieters und die Felder des Kunden ({{key}}). */
 export type ContractValues = Record<string, string>;
 export type ContractSignature = { name: string; image: string | null; signedAt: Date | string; ip?: string | null; userAgent?: string | null; documentHash?: string | null; signedHash?: string | null };

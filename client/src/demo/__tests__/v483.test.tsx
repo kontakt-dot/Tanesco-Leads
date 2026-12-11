@@ -120,15 +120,15 @@ describe("Version 483 – Dashboard: Kategorie statt Sparte, Auslieferungsvertei
     expect(clean(root.querySelector(".db-filterbar .db-seg-cats .cms-sum")?.textContent)).toBe("Alle Kategorien");
     const section = root.querySelector("#dashboard-bestellverteilung")!;
     const heads = Array.from(section.querySelectorAll("thead th")).map((node) => clean(node.textContent));
-    expect(heads.slice(0, 2)).toEqual(["Kunde", "Lieferant & Auslieferung"]); expect(heads.join(" ")).not.toMatch(/Sparte/);
+    expect(heads.slice(0, 4)).toEqual(["Kunde", "Lieferant", "Auslieferung", "Lead-Kategorie"]); /* v492: getrennt, die Kategorie vor den Zahlen */ expect(heads.join(" ")).not.toMatch(/Sparte/);
     const accepted = Array.from(section.querySelectorAll("thead tr:last-child th")).find((node) => clean(node.textContent) === "Ausgeliefert")!;
     expect(accepted.className).toContain("db-center");
     const cell = section.querySelector("tbody .db-group-head td.num.db-center .db-acc")!; expect(cell).toBeTruthy(); expect(cell.querySelector(".db-acc-num b")).toBeTruthy();
     const row = section.querySelector("tbody .db-group-row")!; expect(row).toBeTruthy();
-    expect(row.querySelector("td:first-child .db-part-cat .dash-pill")).toBeTruthy(); // links die Kategorie
+    expect(row.querySelector("td:nth-child(4) .db-cat .dash-pill")).toBeTruthy(); // v492: die Kategorie direkt vor den Zahlen (v483–v491 links)
     expect(row.querySelector("td:first-child strong")).toBeNull(); // nicht mehr der Name der Auslieferung
-    const supply = row.querySelector("td:nth-child(2) .db-supply")!; expect(supply.querySelector(".db-supply-name")).toBeTruthy(); expect(clean(supply.querySelector(".db-order-name")?.textContent)).not.toBe("");
-    expect(supply.querySelector(".dash-pill")).toBeNull(); // die Kategorie steht nicht mehr doppelt
+    const supply = row.querySelector("td:nth-child(2)")!; expect(supply.querySelector(".db-supply-name")).toBeTruthy(); expect(clean(row.querySelector("td:nth-child(3) .db-order-name")?.textContent)).not.toBe("");
+    expect(supply.querySelector(".dash-pill")).toBeNull(); expect(row.querySelectorAll(".dash-pill")).toHaveLength(1); // die Kategorie steht nur einmal da
     expect(clean(section.textContent)).not.toMatch(/Sparte/);
   }, 60_000);
 });

@@ -4,7 +4,7 @@
  * Gezählt wird in shared/contract-tracking.ts (dieselbe Rechnung für Server und Vorschau).
  */
 import { useState, type CSSProperties } from "react";
-import { Ban, Bell, BookOpen, Check, Download, Eye, FilePlus2, Mail, MailOpen, PenLine, Pencil, Phone, Send, X } from "lucide-react";
+import { Archive, ArchiveRestore, Ban, Bell, BookOpen, Check, Download, Eye, FilePlus2, Mail, MailOpen, PenLine, Pencil, Phone, RotateCcw, Send, Trash2, X } from "lucide-react";
 import { CONTRACT_EVENT_LABEL, type ContractEventKind, type ContractEventView, type ContractStatus } from "../../../shared/contracts";
 import { contractFunnel, deviceLabel, EMPTY_TRACKING, hottestOpen, READ_END_DEPTH, SOURCE_NOTE, trackingHint, trackingSteps, whenText, type ContractTracking, type TrackingStepKey, type TrackSource } from "../../../shared/contract-tracking";
 import { talkTimeText } from "../../../shared/call-overview";
@@ -65,7 +65,7 @@ export function TrackerSteps({ tracking, status, result }: { tracking: ContractT
   </section>;
 }
 
-const EVENT_ICON: Record<ContractEventKind, typeof Send> = { erstellt: FilePlus2, geaendert: Pencil, gesendet: Send, erinnert: Bell, angesehen: Eye, unterschrieben: PenLine, abgelehnt: X, storniert: Ban, mail_geoeffnet: MailOpen, pdf_geladen: Download };
+const EVENT_ICON: Record<ContractEventKind, typeof Send> = { erstellt: FilePlus2, geaendert: Pencil, gesendet: Send, erinnert: Bell, angesehen: Eye, unterschrieben: PenLine, abgelehnt: X, storniert: Ban, mail_geoeffnet: MailOpen, pdf_geladen: Download, archiviert: Archive, zurueckgeholt: ArchiveRestore, geloescht: Trash2, wiederhergestellt: RotateCcw };
 const BY_CUSTOMER: ContractEventKind[] = ["angesehen", "mail_geoeffnet", "pdf_geladen", "unterschrieben", "abgelehnt"];
 const SHOWN_FIRST = 12;
 /** Verlauf als Zeitleiste – neueste zuerst; beim Kunden mit Gerät, Weg (E-Mail oder Link) und Lesezeit. */

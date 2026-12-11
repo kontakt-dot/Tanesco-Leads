@@ -179,7 +179,7 @@ describe("Version 424 – Käufer mit Bestellung bekommen die Leads der Kategori
     expect(forOrder).toHaveLength(1); expect(forOrder[0]).toMatchObject({ buyerName: "Sonnenfeld GmbH", pushed: 2, accepted: 1 });
     expect(result.rows.find((row) => row.orderId === null)).toMatchObject({ orderName: "Manuell ausgeliefert" /* seit v428 – vorher „Nicht zugeordnet“ */, orderNumber: "Ohne Nummer", hasChain: true });
     const dashboard = read("../client/src/components/LiveDashboard.tsx");
-    expect(dashboard).toContain("<small className=\"db-order-name\" title={row.orderId ? `Auslieferung „${row.orderName}“ · ${row.orderNumber}` : notAssignedHint(row)}>{row.orderName}</small>"); // v483: der Name der Auslieferung steht beim Lieferanten (links die Kategorie) // seit v469 mit der Nummer beim Drüberfahren (die Zeile selbst zeigt den Namen in bis zu zwei Zeilen)
+    expect(dashboard).toContain("<td className=\"db-col-order\"><span className=\"db-order-name\" title={row.orderId ? `Auslieferung „${row.orderName}“ · ${row.orderNumber}` : notAssignedHint(row)}>{row.orderName}</span></td>"); // v492: die Auslieferung in ihrer eigenen Spalte // v483: der Name der Auslieferung steht beim Lieferanten (links die Kategorie) // seit v469 mit der Nummer beim Drüberfahren (die Zeile selbst zeigt den Namen in bis zu zwei Zeilen)
     expect(dashboard).toContain("diese Kette gehört zu keiner Auslieferung. Seit Version 424 bekommt ein Käufer mit Auslieferung seine Leads nur noch über die Auslieferung.");
     expect(helpAnswer("Wieso steht in der Bestellverteilung Nicht zugeordnet?")).toContain("Seit Version 424 bekommt ein Käufer, der eine Auslieferung für die Kategorie hat, deren Leads nur noch über die Auslieferung");
   });

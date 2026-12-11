@@ -106,14 +106,14 @@ describe("Version 485 – Vorlage „Wärmekraft – Wärmepumpe“", () => {
     const root = await open("page=Dashboard&period=all", 3500); await until(() => Boolean(root.querySelector("#dashboard-bestellverteilung tfoot")));
     const section = root.querySelector("#dashboard-bestellverteilung")!;
     const top = Array.from(section.querySelectorAll("thead tr.db-head-groups th"));
-    expect(top.map((th) => [clean(th.textContent), th.className])).toEqual([["Kunde", "db-th-top"], ["Lieferant & Auslieferung", "db-th-top"], ["Beim Käufer angekommen", "db-gh is-angekommen"], ["Nicht genommen", "db-gh is-nicht db-g-start"], ["Rückmeldung und Geld", "db-gh is-geld db-g-start"]]);
-    expect(top.slice(0, 2).map((th) => th.getAttribute("rowspan"))).toEqual(["2", "2"]);
+    expect(top.map((th) => [clean(th.textContent), th.className])).toEqual([["Kunde", "db-th-top"], ["Lieferant", "db-th-top"], ["Auslieferung", "db-th-top"], ["Lead-Kategorie", "db-th-top"] /* v492: getrennt */, ["Beim Käufer angekommen", "db-gh is-angekommen"], ["Nicht genommen", "db-gh is-nicht db-g-start"], ["Rückmeldung und Geld", "db-gh is-geld db-g-start"]]);
+    expect(top.slice(0, 4).map((th) => th.getAttribute("rowspan"))).toEqual(["2", "2", "2", "2"]);
     const only = Array.from(section.querySelectorAll("tbody tr.db-group-only")); expect(only.length).toBeGreaterThan(0);
     for (const row of only) {
       const cells = row.querySelectorAll("td"); expect(cells[0].getAttribute("colspan")).toBeNull();
-      expect(clean(cells[0].querySelector(".db-only-line .dash-pill")?.textContent)).toBe("Alarmanlagen");
+      expect(clean(cells[3].querySelector(".db-cat .dash-pill")?.textContent)).toBe("Alarmanlagen"); expect(cells[0].querySelector(".dash-pill")).toBeNull(); // v492: die Kategorie direkt vor den Zahlen
       expect(cells[0].querySelector(".db-supply-name")).toBeNull();
-      expect(clean(cells[1].querySelector(".db-supply-name")?.textContent)).not.toBe(""); expect(clean(cells[1].querySelector(".db-order-name")?.textContent)).not.toBe("");
+      expect(clean(cells[1].querySelector(".db-supply-name")?.textContent)).not.toBe(""); expect(clean(cells[2].querySelector(".db-order-name")?.textContent)).not.toBe(""); // v492: Lieferant und Auslieferung nebeneinander
       expect(row.querySelectorAll("td.num")).toHaveLength(5);
     }
   }, 60_000);

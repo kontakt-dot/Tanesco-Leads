@@ -12,12 +12,12 @@ describe("Version 484 – gewählte Kategorie oben links, Schild in der Unterzei
   it("das Schild links in der Unterzeile bleibt ein Schild: Zeichen und Name nebeneinander (die Regel ist stärker als „.db-order>span“)", () => {
     const css = read("../client/src/bausteine.css");
     expect(css).toContain(".db-order>span{display:grid;min-width:0}"); // die alte Regel gilt weiter für Kunde und Auslieferung …
-    const fix = ".db .db-orders.is-grouped .db-part-cat>.dash-pill{display:inline-flex;align-items:center}"; // … für das Schild nicht mehr
+    const fix = ".db .db-orders .db-cat>.dash-pill{display:inline-flex;align-items:center}"; // … für das Schild nicht mehr (v492: das Schild steht in der Spalte „Lead-Kategorie“)
     expect(css).toContain(fix);
     const specificity = (selector: string) => (selector.match(/\.[\w-]+/g) ?? []).length;
-    expect(specificity(".db .db-orders.is-grouped .db-part-cat>.dash-pill")).toBeGreaterThan(specificity(".db-order>span"));
+    expect(specificity(".db .db-orders .db-cat>.dash-pill")).toBeGreaterThan(specificity(".db-order>span"));
     const dashboard = read("../client/src/components/LiveDashboard.tsx");
-    expect(dashboard).toContain('<span className="db-order db-part db-part-cat"><span className="dash-pill cat-strong"');
+    expect(dashboard).toContain('<span className="db-cat"><span className="dash-pill cat-strong"');
   });
 
   it("die Kachel „Ausgelieferte Leads“ bekommt die gewählten Kategorien als Schild; bei genau einer fällt die Aufteilung hinter den Kunden weg", () => {

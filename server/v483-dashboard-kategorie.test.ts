@@ -25,8 +25,8 @@ describe("Version 483 – Kategorie statt Sparte, Auslieferungsverteilung neu au
   });
   it("Unterzeilen: links die Kategorie, daneben „Lieferant & Auslieferung“ mit dem Namen der Auslieferung (die Nummer beim Drüberfahren)", () => {
     const dashboard = read("../client/src/components/LiveDashboard.tsx");
-    expect(dashboard).toContain('<span className="db-order db-part db-part-cat"><span className="dash-pill cat-strong"'); expect(dashboard).toContain('{ label: "Lieferant & Auslieferung"');
-    expect(dashboard).toContain('<small className="db-order-name" title={row.orderId ? `Auslieferung „${row.orderName}“ · ${row.orderNumber}` : notAssignedHint(row)}>{row.orderName}</small>');
+    expect(dashboard).toContain('<td className="db-col-cat"><span className="db-cat"><span className="dash-pill cat-strong"'); expect(dashboard).toContain('{ label: "Lieferant", hint:'); // v492: die Kategorie direkt vor den Zahlen, Lieferant und Auslieferung getrennt
+    expect(dashboard).toContain('<span className="db-order-name" title={row.orderId ? `Auslieferung „${row.orderName}“ · ${row.orderNumber}` : notAssignedHint(row)}>{row.orderName}</span>');
     expect(orderGroupParts({ rows: [], suppliers: 1, categories: 2 } as never)).toBe("1 Lieferant · 2 Kategorien");
   });
   it("„Kategorie“ statt „Sparte“: in keinem sichtbaren Text der Oberfläche steht mehr „Sparte“ – das Feld in der Leiste heißt „Kategorie“ wie in den Gesprächen", () => {

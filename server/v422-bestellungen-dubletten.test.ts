@@ -99,8 +99,8 @@ describe("Version 422 – Bestellverteilung: Dublette und Abgelehnt getrennt", (
     const board = read("../client/src/components/LiveDashboard.tsx");
     // v472: Die beiden Spalten standen von v472 bis v475 unter „API-Fehler“ → „Push-Versuche“ – seit v476 wieder im Dashboard (Wunsch vom 10.12.), gezählt wie bisher
     expect(board).toContain('{ key: "duplicates", group: "nicht", label: "Dublette"'); expect(board).toContain('{ key: "refused", group: "nicht", label: "Abgelehnt"'); // v480: Block „Nicht genommen"
-    expect(board).toContain('{ label: "Lieferant & Auslieferung"'); // v483: die Kategorie steht links unter dem Kunden expect(board).not.toContain('{ label: "Kategorie" }');
-    expect(board).toContain('<tfoot><tr><th scope="row" colSpan={2}>Gesamt');
+    expect(board).toContain('{ label: "Lieferant", hint:'); expect(board).toContain('{ label: "Auslieferung", hint:'); expect(board).toContain('{ label: "Lead-Kategorie", hint:'); // v492: getrennt // v483: die Kategorie steht links unter dem Kunden expect(board).not.toContain('{ label: "Kategorie" }');
+    expect(board).toContain('<tfoot><tr><th scope="row" colSpan={ORDER_TEXT_HEADS.length}>Gesamt');
     expect(board).toContain('["Nicht genommen: Dublette", count(duplicatesOf(row)), "duplicates", duplicatesOf(row)]'); /* v480: am Handy mit dem Block davor */ expect(board).toContain('<Pick value={duplicatesOf(row)} figure="duplicates" onPick={onPick}>'); expect(board).toContain('<Pick value={refusedOf(row)} figure="refused" onPick={onPick}>'); // seit v430 mit der Zahl dahinter (anklickbar), seit v476 wieder im Dashboard
     const help = read("../shared/help-knowledge.ts");
     expect(help).toContain("Seit Version 476 stehen daneben wieder „Dublette“ (der Käufer kannte den Kontakt schon) und „Abgelehnt“ (alle anderen Gründe"); // v476: die Spalten stehen wieder im Dashboard

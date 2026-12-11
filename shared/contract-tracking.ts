@@ -133,10 +133,12 @@ export function hottestOpen<T extends { status: ContractStatus; tracking?: Contr
   const heat = (row: T) => { const tracking = row.tracking ?? EMPTY_TRACKING; return tracking.views.count * 1000 + Math.min(900, tracking.reading.seconds) + (tracking.reading.reachedEnd ? 5000 : 0) + tracking.mail.opens; };
   return [...open].sort((a, b) => heat(b) - heat(a))[0];
 }
+/** v492: Archivieren, Zurückholen, Löschen und Wiederherstellen sind eigene Schritte im Haus – sie stehen nur im Verlauf in der App, nie im Nachweis beim Kunden. */
+const INTERNAL_KINDS: ReadonlyArray<ContractEventKind> = ["archiviert", "zurueckgeholt", "geloescht", "wiederhergestellt"];
 /** Im Nachweis (PDF und Seite) stehen nur die wichtigen Schritte – nicht jedes Öffnen der E-Mail oder jeder weitere Aufruf. */
 export function proofEvents<T extends { kind: ContractEventKind }>(events: T[]): T[] {
   let viewed = false;
-  return events.filter((event) => { if (event.kind === "mail_geoeffnet" || event.kind === "pdf_geladen") return false; if (event.kind !== "angesehen") return true; if (viewed) return false; viewed = true; return true; });
+  return events.filter((event) => { if (event.kind === "mail_geoeffnet" || event.kind === "pdf_geladen" || INTERNAL_KINDS.includes(event.kind)) return false; if (event.kind !== "angesehen") return true; if (viewed) return false; viewed = true; return true; });
 }
 /** Wie der Aufruf zustande kam – für den Verlauf. */
 export const SOURCE_NOTE: Record<TrackSource, string> = { mail: "über den Link in der E-Mail", erinnerung: "über den Link in der Erinnerung", link: "Link direkt geöffnet" };

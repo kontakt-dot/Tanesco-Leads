@@ -5442,7 +5442,27 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const after = await owner.leadops.getContract({ id: saved.id }); expect(after.events.slice(-2).map((event) => [event.kind, event.note])).toEqual([["angesehen", "Link direkt geöffnet – unterschriebene Fassung"], ["pdf_geladen", null]]); expect(after.tracking).toMatchObject({ views: { count: 3 }, downloads: { count: 1 } });
     expect((await realFetch(`${apiBase}/api/vertrag/${sent.token}/o.gif?m=1`, { headers: { "x-forwarded-for": "203.0.113.9", "user-agent": "E2E-Browser/1.0" } })).status).toBe(200); expect((await owner.leadops.getContract({ id: saved.id })).tracking.mail.opens).toBe(1); // nach der Unterschrift zählt die E-Mail nicht mehr
     expect(Buffer.from((await owner.leadops.contractPdf({ id: saved.id })).base64, "base64").subarray(0, 4).toString()).toBe("%PDF");
-    await expect(owner.leadops.deleteContract({ id: saved.id })).rejects.toThrow(/stornieren/);
+    // v492 (Wunsch vom 11.12.: „Dass man hier auch die Verträge wieder löschen kann oder archivieren“): Archiv und Löschen – auch beim unterschriebenen Vertrag
+    expect((await owner.leadops.archiveContract({ id: saved.id, archived: true })).archived).toBe(true);
+    expect((await owner.leadops.listContracts()).find((row) => row.id === saved.id)?.archivedAt).toBeTruthy();
+    expect((await realFetch(`${apiBase}/api/vertrag/${sent.token}/pdf`)).status).toBe(200); // archiviert bleibt gültig – der Link beim Kunden geht weiter
+    expect((await owner.leadops.archiveContract({ id: saved.id, archived: false })).archived).toBe(false);
+    expect((await owner.leadops.deleteContract({ id: saved.id })).number).toBe(saved.number);
+    await expect(owner.leadops.getContract({ id: saved.id })).rejects.toThrow(/nicht gefunden/); await expect(owner.leadops.contractPdf({ id: saved.id })).rejects.toThrow(/nicht gefunden/);
+    expect((await owner.leadops.listContracts()).find((row) => row.id === saved.id)?.deletedAt).toBeTruthy(); // 30 Tage unter „Archiv“ → „Gelöscht“
+    expect((await realFetch(`${apiBase}/api/vertrag/${sent.token}/pdf`)).status).toBe(404); expect((await realFetch(`${apiBase}/vertrag/${sent.token}`)).status).toBe(404); // gelöscht: der Link geht nicht mehr
+    await owner.leadops.restoreContract({ id: saved.id });
+    const restored = await owner.leadops.getContract({ id: saved.id }); expect(restored.status).toBe("unterschrieben"); expect(restored.events.map((event) => event.kind).filter((kind) => ["archiviert", "zurueckgeholt", "geloescht", "wiederhergestellt"].includes(kind))).toEqual(["archiviert", "zurueckgeholt", "geloescht", "wiederhergestellt"]); // dazwischen darf ein „pdf_geladen“ stehen (Abruf oben)
+    const customerPage = await (await realFetch(`${apiBase}/vertrag/${sent.token}`)).text(); expect(customerPage).toContain("Nachweis"); expect(customerPage).not.toMatch(/Archiviert|Wiederhergestellt|Aus dem Archiv/); // nie im Nachweis beim Kunden
+    // nach 30 Tagen endgültig: Inhalt, Kunde, Unterschrift, Link und Verlauf weg – die Nummer bleibt belegt und wird nie neu vergeben
+    const doomed = await owner.leadops.duplicateContract({ id: saved.id }); await owner.leadops.deleteContract({ id: doomed.id });
+    await db.update(contractsTable).set({ deletedAt: new Date(Date.now() - 31 * 86_400_000) }).where(eq(contractsTable.id, doomed.id));
+    await expect(owner.leadops.restoreContract({ id: doomed.id })).rejects.toThrow(/endgültig/);
+    expect((await owner.leadops.listContracts()).some((row) => row.id === doomed.id)).toBe(false);
+    const purged = (await db.select().from(contractsTable).where(eq(contractsTable.id, doomed.id)))[0]; expect(purged).toMatchObject({ number: doomed.number, title: "Gelöschter Vertrag", token: null, recipientEmail: null, recipientName: null, signatureImage: null, leadId: null }); expect(purged.purgedAt).toBeTruthy(); expect(purged.blocks).toEqual([]); expect(purged.values).toEqual({});
+    expect((await db.select({ id: contractEventsTable.id }).from(contractEventsTable).where(eq(contractEventsTable.contractId, doomed.id))).length).toBe(0);
+    const afterPurge = await owner.leadops.duplicateContract({ id: saved.id }); expect(Number(afterPurge.number.slice(-4))).toBeGreaterThan(Number(doomed.number.slice(-4)));
+    await owner.leadops.deleteContract({ id: afterPurge.id });
     // Ablehnen, Erinnern, Stornieren, Vorlage, Kopie
     const ready = defaults.starter.blocks.map((block) => block.type === "detail" ? { ...block, value: block.value || "80 €" } : block);
     const second = await owner.leadops.saveContract({ title: "Zweiter", blocks: ready, values: { firma: "Zwei GmbH" } }); const sent2 = await owner.leadops.sendContract({ id: second.id, recipientEmail: "zwei@e2e-vertrag.example" });

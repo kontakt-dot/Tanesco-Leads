@@ -121,7 +121,7 @@ describe("Version 399", () => {
     expect(read("./routers.ts")).toContain("const { picked: _picked, ...distribution } = computeOrderDistribution(byCustomers(fromSupplier ? deliveryRows.filter(fromSupplier) : deliveryRows, customers.match, { orderRows: true }), { from: input.from, until: input.until, categoryId: input.categoryId, categoryIds: input.categoryIds, orderId: input.orderId, cancelledLeadIds, claimsByLead });"); // seit v430 ohne die Liste der Leads (eigene Abfrage), seit v432 mit dem Kunden-Filter, seit v445 mit dem Lieferanten-Filter
     const dashboard = read("../client/src/components/LiveDashboard.tsx");
     for (const label of ["Ausgeliefert", "Storno" /* v481: Zahl und Anteil – bis v480 „Stornorate“ */, "Umsatz"]) expect(dashboard).toContain(`name: "${label}"`); for (const label of ["Gepusht", "Annahmerate", "Reklamiert", "Übrig nach Reklamationen" /* v481: raus („Lass Reklamiert weg“) */]) expect(dashboard).not.toContain(`name: "${label}"`); expect(dashboard).toContain('name: "Dublette"'); /* v472: nur noch, was ankam; v476: Dublette und Abgelehnt wieder daneben */ // seit v400 der volle Name beim ⓘ, darüber kurz; v422: „Vorab abgelehnt“ getrennt in Dublette und Abgelehnt
-    expect(dashboard).toContain("<tfoot><tr><th scope=\"row\" colSpan={2}>Gesamt"); // v422: Lieferant und Sparte in einer Spalte
+    expect(dashboard).toContain("<tfoot><tr><th scope=\"row\" colSpan={ORDER_TEXT_HEADS.length}>Gesamt"); // v492: über alle Textspalten (Kunde, Lieferant, Auslieferung, Lead-Kategorie)
   });
 
   it("Farbiger Seitenkopf: schneidet keine Menüs mehr ab – der Ring oben rechts bleibt trotzdem in der Fläche, und ein offenes Menü liegt über dem Inhalt darunter", () => {
