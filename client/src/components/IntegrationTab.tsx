@@ -15,6 +15,7 @@ import { SAVED_SECRET, isPlainCredential } from "../../../shared/credentials";
 import { GLUED_ADDRESS_HINT, hasGluedAddress } from "../../../shared/endpoint-url";
 import BuyerFeedback from "@/components/BuyerFeedback";
 import AroundhomeTestLead from "@/components/AroundhomeTestLead";
+import { BUYER_PULL_PATH } from "../../../shared/buyer-pull";
 
 type Integration = inferRouterOutputs<AppRouter>["leadops"]["getMemberIntegration"];
 type Endpoint = Integration["endpoints"][number];
@@ -34,6 +35,8 @@ export default function IntegrationTab({ membershipId, webhookUrl: initialWebhoo
     <OutgoingCalls data={data} membershipId={membershipId} onDone={refresh} />
     {/* seit v383: Die Rückmeldung des Käufers wird hier eingerichtet – an derselben Stelle wie seine Schnittstelle */}
     <BuyerFeedback membershipId={membershipId} />
+    {/* v487: Der Käufer holt seine Leads selbst ab – statt dass wir sie an seine Schnittstelle schicken (die Rückmeldung bleibt direkt unter der Schnittstelle, v383) */}
+    <PullAccess membershipId={membershipId} />
     <ResponseMapping data={data} membershipId={membershipId} onDone={refresh} />
     <ReturnWebhooks data={data} membershipId={membershipId} onDone={refresh} />
     <WebhookBlock data={data} membershipId={membershipId} initialWebhook={initialWebhook} onDone={refresh} />
@@ -217,6 +220,32 @@ function ReturnWebhookEditor({ data, membershipId, categoryId, hook, onDone }: {
     <div className="mt-1 flex flex-wrap gap-1">{[...data.placeholders, ...extra].map((key) => <button key={key} type="button" className="rounded-full border border-white/10 px-2 py-0.5 text-[11px] text-slate-300" onClick={() => setForm((current) => ({ ...current, bodyTemplate: current.bodyTemplate + `{{${key}}}` }))}>{`{{${key}}}`}</button>)}</div>
     <div className="mt-2"><Toggle checked={form.omitAutoFields} onChange={(value) => setForm((current) => ({ ...current, omitAutoFields: value }))} label="Nur Template senden — keine automatischen Felder (lead_id, lead_number)." /></div>
     <div className="mt-3 flex justify-end gap-2"><Button variant="ghost" size="sm" onClick={() => setPickerOpen(true)}>Aus Preset</Button><Button variant="ghost" size="sm" onClick={async () => { const name = await promptAction("Name des Presets:", ""); if (name?.trim()) savePreset.mutate({ membershipId, categoryId, name: name.trim(), includeSecrets: await confirmAction("Schlüssel mit übernehmen?") }); }} disabled={!hook?.url || savePreset.isPending}>Als Preset speichern</Button>{pickerOpen && <PresetPicker kind="return_webhook" membershipId={membershipId} categoryId={categoryId} categories={data.categories} onClose={() => setPickerOpen(false)} onDone={() => { setPickerOpen(false); onDone(); }} />}<Button variant="outline" size="sm" onClick={() => test.mutate({ membershipId, categoryId })} disabled={!hook?.url || test.isPending}>Test senden</Button><Button className="flux-button" size="sm" onClick={() => save.mutate({ membershipId, categoryId, ...form })} disabled={save.isPending}>Speichern</Button></div></div>;
+}
+
+/**
+ * v487 – Abholen per Schnittstelle (Wunsch vom 11.12., Wärmekraft: „… dass ich ihm eine Endpoint-URL schicke mit API-Token, und er macht den Rest“):
+ * Der Käufer holt seine Leads selbst bei uns ab. Hier stehen die Adresse und sein Käufer-Token. Der Token darf nur abholen und Dubletten melden –
+ * nichts einliefern. Anzeigen und neu erzeugen dürfen nur Inhaber und Admins.
+ */
+function PullAccess({ membershipId }: { membershipId: number }) {
+  const utils = trpc.useUtils();
+  const [token, setToken] = useState<string | null>(null);
+  const url = `${typeof window !== "undefined" ? window.location.origin : ""}${BUYER_PULL_PATH}`;
+  const copy = async (value: string) => { try { await navigator.clipboard.writeText(value); toast.success("Kopiert."); } catch { toast.error("Kopieren nicht möglich."); } };
+  const reveal = async () => { try { const result = await utils.leadops.revealBuyerToken.fetch({ membershipId }); if (!result.token) { toast.error("Noch kein Token für das Abholen – bitte erst erzeugen."); return; } setToken(result.token); } catch (error) { toast.error(error instanceof Error ? error.message : "Der Token konnte nicht geladen werden."); } };
+  const issue = trpc.leadops.issueBuyerToken.useMutation({ onSuccess: (result) => { setToken(result.token); toast.success("Neuer Token erzeugt. Ein früherer Token für das Abholen gilt nicht mehr."); }, onError: (error) => toast.error(error.message) });
+  return <section className="surface-panel operations-panel min-w-0 p-5 fx-scope it-section it-pull" aria-label="Abholen per Schnittstelle">
+    <h3 className="fx-h">Abholen per Schnittstelle</h3>
+    <p className="it-intro">Der Käufer holt seine Leads selbst bei uns ab – statt dass wir sie an seine Schnittstelle schicken. Gib ihm die Adresse und seinen Token. Der Token darf nur abholen und Dubletten melden, nichts einliefern. Für Dubletten gelten seine Reklamations-Einstellungen (Fenster, erlaubte Gründe, „per API automatisch anerkennen“).</p>
+    <dl className="it-pull-rows">
+      <div className="it-pull-row"><dt>Leads abholen</dt><dd><code>GET {url}</code><Button size="sm" variant="outline" onClick={() => copy(url)}>Kopieren</Button></dd></div>
+      <div className="it-pull-row"><dt>Dublette melden</dt><dd><code>POST {url}/&lt;lead_id&gt;/duplicate</code></dd></div>
+      <div className="it-pull-row"><dt>Token</dt><dd>{token ? <code className="it-pull-token">{token}</code> : <code className="it-pull-token is-hidden" aria-label="Token verborgen">••••••••••••••••••••</code>}
+        {token ? <Button size="sm" variant="outline" onClick={() => copy(token)}>Kopieren</Button> : <Button size="sm" variant="outline" onClick={reveal}>Anzeigen</Button>}
+        <Button size="sm" variant="outline" disabled={issue.isPending} onClick={async () => { if (await confirmAction("Neuen Token für das Abholen erzeugen? Ein früherer Token gilt dann nicht mehr – der Käufer muss den neuen eintragen.", { confirmLabel: "Erzeugen" })) issue.mutate({ membershipId }); }}>{issue.isPending ? "Erzeugt …" : "Neuen Token erzeugen"}</Button></dd></div>
+    </dl>
+    <p className="it-intro">Alle Felder und Antworten stehen unter Einstellungen → API-Dokumentation. Den Token sicher weitergeben (z. B. am Telefon oder über einen Passwort-Link) – nicht in einer normalen E-Mail.</p>
+  </section>;
 }
 
 function WebhookBlock({ data, membershipId, initialWebhook, onDone }: { data: Integration; membershipId: number; initialWebhook: string | null; onDone: () => void }) {

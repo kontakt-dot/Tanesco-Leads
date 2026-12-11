@@ -1,0 +1,47 @@
+/**
+ * v487 – Abholen per Schnittstelle (Wunsch vom 11.12., Wärmekraft): Der Käufer holt seine Leads selbst ab. Hier steht, was ein abgeholter Lead enthält –
+ * dieselbe Grundlage wie bei einer Schnittstelle zum Käufer (leadTemplateValues: ohne Gespräch, Aufnahme, Opt-in und Agenten).
+ * Server und Vorschau nutzen dieselbe Datei.
+ */
+export const BUYER_PULL_SCOPE = "buyer:leads";
+export const BUYER_PULL_TOKEN_PREFIX = "Käufer-Token #";
+export const BUYER_PULL_PATH = "/api/v1/buyer/leads";
+export const BUYER_PULL_DEFAULT_LIMIT = 50;
+export const BUYER_PULL_MAX_LIMIT = 100;
+/** Höchstens so viele Abrufe je Minute und Token. */
+export const BUYER_PULL_RATE = 60;
+/** Gehört dieser Token zum Abholen per Schnittstelle (Käufer-Token)? */
+export const isBuyerPullToken = (scopes: unknown) => Array.isArray(scopes) && scopes.includes(BUYER_PULL_SCOPE);
+export const clampPullLimit = (value: unknown) => { const number = Math.floor(Number(value)); return Number.isFinite(number) && number > 0 ? Math.min(number, BUYER_PULL_MAX_LIMIT) : BUYER_PULL_DEFAULT_LIMIT; };
+
+export type BuyerPullItem = {
+  delivery_id: number; lead_id: string; lead_number: number; delivered_at: string; category: string | null; price_net: string;
+  /** „duplicate“ / „reclaimed“: schon zurückgemeldet – null: offen */
+  reported: "duplicate" | "reclaimed" | null;
+  salutation: string; first_name: string; last_name: string; email: string; phone: string;
+  street: string; house_number: string; postal_code: string; city: string; country_code: string;
+  /** die Angaben des Interessenten (z. B. Gebäudetyp, Heizung, Projektstart) – Feldnamen wie in der Lead-Kategorie */
+  answers: Record<string, string>;
+};
+
+/** Felder, die schon oben stehen – sie stehen nicht noch einmal unter „answers“. */
+const TOP_LEVEL = new Set(["salutation", "anrede", "street", "strasse", "straße", "house_number", "hausnummer", "first_name", "firstname", "vorname", "last_name", "lastname", "nachname", "email", "e-mail", "phone", "telefon", "postal_code", "postcode", "plz", "city", "ort", "country", "country_code"]);
+const text = (value: unknown) => value === null || value === undefined ? "" : typeof value === "object" ? JSON.stringify(value) : String(value);
+
+export function buyerPullItem(input: { deliveryId: number; deliveredAt: Date | string; price: unknown; categoryName: string | null; reported: "duplicate" | "reclaimed" | null; values: Record<string, unknown> }): BuyerPullItem {
+  const values = input.values;
+  const answers: Record<string, string> = {};
+  for (const [key, value] of Object.entries(values)) {
+    if (!key.startsWith("custom_data.")) continue;
+    const name = key.slice("custom_data.".length); if (!name || TOP_LEVEL.has(name.toLowerCase())) continue;
+    const shown = text(value).trim(); if (shown) answers[name] = shown;
+  }
+  const street = text(values.street_name).trim() || text(values.street).trim();
+  return {
+    delivery_id: input.deliveryId, lead_id: text(values.lead_id), lead_number: Number(values.lead_number) || 0,
+    delivered_at: new Date(input.deliveredAt).toISOString(), category: input.categoryName, price_net: Number(input.price ?? 0).toFixed(2), reported: input.reported,
+    salutation: text(values.salutation), first_name: text(values.first_name), last_name: text(values.last_name), email: text(values.email), phone: text(values.phone),
+    street, house_number: text(values.house_number), postal_code: text(values.postal_code), city: text(values.city), country_code: text(values.country_code) || "DE",
+    answers,
+  };
+}

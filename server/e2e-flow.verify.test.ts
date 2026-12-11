@@ -789,6 +789,44 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect(auto).toMatchObject({ status: "approved", refund_cents: 4800, reinjected: true }); // per Partner-Referenz gefunden, genehmigt, an die Ausweichkette weitergereicht
     expect((await leadRow(autoLead.publicId)).status).toBe("zugewiesen");
     expect((await db.select().from(leadDeliveries).where(eq(leadDeliveries.leadId, autoRow.id))).map((item) => item.buyerName)).toEqual(["Partner Solar GmbH", "Anderer Käufer"]);
+
+    // v487: Abholen per Schnittstelle – der Käufer holt seine Leads selbst ab. Käufer-Token (Bereich buyer:leads): nur abholen und zurückmelden.
+    const pull = await owner.leadops.issueBuyerToken({ membershipId });
+    expect(pull.token.startsWith("fxb_")).toBe(true);
+    expect((await owner.leadops.revealBuyerToken({ membershipId })).token).toBe(pull.token);
+    expect((await owner.leadops.revealSupplierToken({ membershipId })).token).toBe(buyerToken.token); // der Lieferanten-Token bleibt, wie er ist
+    const pullHeaders = { authorization: `Bearer ${pull.token}` };
+    const page = await (await fetch(`${apiBase}/api/v1/buyer/leads?limit=100`, { headers: pullHeaders })).json() as { leads: Array<Record<string, any>>; next_after: number; has_more: boolean };
+    expect(page.leads.length).toBeGreaterThan(1);
+    expect(page.leads.every((item, index, all) => index === 0 || all[index - 1].delivery_id < item.delivery_id)).toBe(true); // älteste zuerst
+    expect(page.next_after).toBe(page.leads[page.leads.length - 1].delivery_id);
+    expect(page.leads.find((item) => item.lead_number === row.id)).toMatchObject({ lead_id: row.publicId, reported: "duplicate" }); // oben als Dublette gemeldet (noch offen)
+    const pulledAuto = page.leads.find((item) => item.lead_number === autoRow.id)!;
+    expect(pulledAuto).toMatchObject({ lead_id: autoLead.publicId, first_name: "Auto", last_name: "Annahme", reported: "duplicate", country_code: "DE" });
+    expect(pulledAuto.answers).toMatchObject({ heizungsart: "Gas" });
+    expect(Object.keys(pulledAuto.answers).some((key) => /^(call|dialer|optIn)/.test(key))).toBe(false); // nie Gespräch, Dialer oder Einwilligung
+    expect(page.leads.some((item) => item.lead_id === S.leadC)).toBe(false); // nicht an diesen Käufer geliefert
+    // weiterblättern: nach next_after kommt nichts mehr; limit=1 → has_more
+    expect(await (await fetch(`${apiBase}/api/v1/buyer/leads?after=${page.next_after}`, { headers: pullHeaders })).json()).toEqual({ leads: [], next_after: page.next_after, has_more: false });
+    const one = await (await fetch(`${apiBase}/api/v1/buyer/leads?limit=1`, { headers: pullHeaders })).json() as { leads: unknown[]; has_more: boolean };
+    expect(one.leads.length).toBe(1); expect(one.has_more).toBe(true);
+    // Dublette gleich nach dem Abholen melden – Auto-Annahme ist oben an: sofort kostenlos, der Lead geht weiter
+    const fresh = await owner.leadops.importLead({ categoryId: S.wp.id, firstName: "Abhol", lastName: "Probe", supplierId: S.supplierId, metadata: { heizungsart: "Gas" } });
+    const freshRow = await leadRow(fresh.publicId);
+    const afterFresh = await (await fetch(`${apiBase}/api/v1/buyer/leads?after=${page.next_after}`, { headers: pullHeaders })).json() as { leads: Array<Record<string, any>> };
+    expect(afterFresh.leads.map((item) => item.lead_id)).toEqual([fresh.publicId]);
+    const duplicate = await fetch(`${apiBase}/api/v1/buyer/leads/${fresh.publicId}/duplicate`, { method: "POST", headers: { ...pullHeaders, "content-type": "application/json" }, body: JSON.stringify({ comment: "seit Wochen im CRM" }) });
+    expect(duplicate.status).toBe(200); expect(await duplicate.json()).toMatchObject({ status: "approved", refund_cents: 4800 });
+    expect((await db.select().from(claims).where(eq(claims.leadId, freshRow.id)))[0]).toMatchObject({ reason: "Dublette", status: "genehmigt" });
+    expect((await fetch(`${apiBase}/api/v1/buyer/leads/${fresh.publicId}/duplicate`, { method: "POST", headers: pullHeaders })).status).toBe(409); // schon gemeldet
+    // der Käufer-Token kann nichts einliefern; ohne Käufer-Token kein Abholen
+    expect((await fetch(`${apiBase}/api/v1/leads`, { method: "POST", headers: { ...pullHeaders, "content-type": "application/json" }, body: JSON.stringify({ categoryId: S.wp.id, first_name: "Nicht", last_name: "Erlaubt" }) })).status).toBe(401);
+    expect((await fetch(`${apiBase}/api/v1/buyer/leads`, { headers: { authorization: `Bearer ${S.token}` } })).status).toBe(401);
+    expect((await fetch(`${apiBase}/api/v1/buyer/leads`)).status).toBe(401);
+    // ein neuer Käufer-Token macht den alten ungültig (der Lieferanten-Token bleibt – siehe oben)
+    const rotated = await owner.leadops.issueBuyerToken({ membershipId });
+    expect((await fetch(`${apiBase}/api/v1/buyer/leads?limit=1`, { headers: pullHeaders })).status).toBe(401);
+    expect((await fetch(`${apiBase}/api/v1/buyer/leads?limit=1`, { headers: { authorization: `Bearer ${rotated.token}` } })).status).toBe(200);
   });
 
   it("14. Einstellungen → Integrationen: Aroundhome-Abgleich mit Storno-Reklamation, WattFox-Tracking-URL, Telefonnummern-Prüfung, „Weitergeben“", async () => {

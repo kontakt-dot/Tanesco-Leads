@@ -8,6 +8,7 @@ import { CHOOSABLE_AREAS } from "../shared/customer-areas";
 import { summarizeBuyer, type BuyerDeliveryRow, type BuyerStats } from "../shared/buyer-stats";
 import { createHash } from "node:crypto";
 import { nanoid } from "nanoid";
+import { isBuyerPullToken } from "../shared/buyer-pull";
 import { apiTokens, balanceTransactions, claims, deliveryEndpoints, deliveryStops, impersonationSessions, integrationEvents, leadCategories, leadDeliveries, leadStatusEvents, leads, memberOperationalSettings, memberships, orderOperationalConfigs, orders, reclamationReasons, supplierInboundMappings, suppliers, users } from "../drizzle/schema";
 import { hashPassword } from "./_core/auth";
 import { decryptIntegrationSecret, encryptIntegrationSecret } from "./integration-secrets";
@@ -200,14 +201,17 @@ export async function updateSupplierSettings(db: Db, tenantId: number, membershi
 export async function issueSupplierToken(db: Db, tenantId: number, membershipId: number) {
   await requireMembership(db, tenantId, membershipId);
   const token = `fx_${nanoid(40)}`;
-  await db.update(apiTokens).set({ revokedAt: new Date() }).where(and(eq(apiTokens.tenantId, tenantId), eq(apiTokens.membershipId, membershipId)));
+  // v487: Ein Käufer-Token (Abholen per Schnittstelle, Bereich „buyer:leads“) bleibt – ungültig wird nur der frühere Lieferanten-Token
+  const own = await db.select({ id: apiTokens.id, scopes: apiTokens.scopes }).from(apiTokens).where(and(eq(apiTokens.tenantId, tenantId), eq(apiTokens.membershipId, membershipId)));
+  const older = own.filter((row) => !isBuyerPullToken(row.scopes)).map((row) => row.id);
+  if (older.length) await db.update(apiTokens).set({ revokedAt: new Date() }).where(inArray(apiTokens.id, older));
   await db.insert(apiTokens).values({ tenantId, membershipId, name: `Lieferanten-Token #${membershipId}`, tokenHash: createHash("sha256").update(token).digest("hex"), tokenEncrypted: encryptIntegrationSecret(token), scopes: ["leads:write"] });
   return { token };
 }
 
 export async function revealSupplierToken(db: Db, tenantId: number, membershipId: number) {
   await requireMembership(db, tenantId, membershipId);
-  const row = (await db.select().from(apiTokens).where(and(eq(apiTokens.tenantId, tenantId), eq(apiTokens.membershipId, membershipId))).orderBy(desc(apiTokens.createdAt)).limit(1))[0];
+  const row = (await db.select().from(apiTokens).where(and(eq(apiTokens.tenantId, tenantId), eq(apiTokens.membershipId, membershipId))).orderBy(desc(apiTokens.createdAt))).find((item) => !isBuyerPullToken(item.scopes)); // v487: nie den Käufer-Token
   if (!row || row.revokedAt) return { token: null };
   return { token: row.tokenEncrypted ? decryptIntegrationSecret(row.tokenEncrypted) : null };
 }

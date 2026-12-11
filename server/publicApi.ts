@@ -21,6 +21,8 @@ import * as mailEvents from "./mail-events";
 import { emailCampaignRecipients } from "../drizzle/schema";
 import { isAgentRole, isOwnCall } from "../shared/agent-role";
 import { normalizePostcode } from "../shared/postcode";
+import { buyerLeadsPage } from "./buyer-pull";
+import { BUYER_PULL_PATH, BUYER_PULL_RATE, BUYER_PULL_SCOPE } from "../shared/buyer-pull";
 
 async function verifyBearer(req: Request, scope: string) {
   const value = req.headers.authorization;
@@ -133,7 +135,7 @@ export function registerPublicApiRoutes(app: Express) {
   });
   /** Reklamation per API (persönlicher Token des Käufers): reason + lead_number | lead_id | partner_lead_id, optional comment. */
   const reclaimHandler = async (req: Request, res: Response) => {
-    const auth = await verifyBearer(req, "leads:write"); if (!auth) return res.status(401).json({ error: "Unauthorized" });
+    const auth = (await verifyBearer(req, "leads:write")) ?? (await verifyBearer(req, BUYER_PULL_SCOPE)); /* v487: auch der Käufer-Token (Abholen per Schnittstelle) */ if (!auth) return res.status(401).json({ error: "Unauthorized" });
     if (!auth.membershipId) return res.status(403).json({ error: "a personal buyer token is required (tenant-wide tokens are rejected)" });
     const body = req.body as Record<string, unknown>;
     const reasonKey = text(body.reason); if (!reasonKey) return res.status(422).json({ error: "reason is required" });
@@ -269,6 +271,22 @@ export function registerPublicApiRoutes(app: Express) {
   });
   app.post("/api/v1/reclaim", reclaimHandler);
   app.post("/api/reclaim", reclaimHandler);
+  /*
+   * v487 – Abholen per Schnittstelle (Wunsch vom 11.12., Wärmekraft): Der Käufer holt seine Leads selbst ab – mit seinem Käufer-Token (Bereich
+   * „buyer:leads“: nur abholen und zurückmelden, nie einliefern). Dubletten meldet er gleich danach über …/<lead_id>/duplicate zurück.
+   */
+  app.get(BUYER_PULL_PATH, async (req: Request, res: Response) => {
+    const auth = await verifyBearer(req, BUYER_PULL_SCOPE); if (!auth) return res.status(401).json({ error: "Unauthorized" });
+    if (!auth.membershipId) return res.status(403).json({ error: "a personal buyer token is required" });
+    if (rateLimited(auth.tokenId, BUYER_PULL_RATE)) return res.status(429).json({ error: `rate limited (${BUYER_PULL_RATE} requests per minute)` });
+    try { return res.json(await buyerLeadsPage(auth.db, auth.tenantId, auth.membershipId, { after: req.query.after, limit: req.query.limit })); }
+    catch (error) { console.error("[Abholen]", error); return res.status(500).json({ error: "could not load leads" }); }
+  });
+  app.post(`${BUYER_PULL_PATH}/:leadId/duplicate`, (req: Request, res: Response) => {
+    const id = String(req.params.leadId ?? "").trim(); const body = req.body && typeof req.body === "object" ? req.body as Record<string, unknown> : {};
+    req.body = { comment: body.comment, ...(/^\d+$/.test(id) ? { lead_number: Number(id) } : { lead_id: id }), reason: "dublette" };
+    return reclaimHandler(req, res);
+  });
   app.post("/api/leads", (req: Request, res: Response, next) => { req.url = "/api/v1/leads"; next(); });
   app.get("/api/v1/invoices", async (req: Request, res: Response) => {
     const auth = await verifyBearer(req, "invoices:read"); if (!auth) return res.status(401).json({ error: "Unauthorized" });

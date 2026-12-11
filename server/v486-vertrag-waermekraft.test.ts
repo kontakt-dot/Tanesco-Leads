@@ -13,16 +13,16 @@ describe("v486 – Vertragsvorlage „Wärmekraft – Wärmepumpen-Leads“", ()
   it("steht als mitgelieferte Vorlage zwischen Testphase und leerem Vertrag", () => {
     expect(CONTRACT_STARTERS.map((item) => item.kind)).toEqual(["leadliefervertrag", "testphase", "waermekraft", "leer"]);
     expect(CONTRACT_STARTERS.find((item) => item.kind === "waermekraft")).toMatchObject({ label: "Wärmekraft – Wärmepumpen-Leads" });
-    expect(CONTRACT_STARTERS.find((item) => item.kind === "waermekraft")!.hint).toContain("Dubletten nur in Echtzeit über die Schnittstelle");
+    expect(CONTRACT_STARTERS.find((item) => item.kind === "waermekraft")!.hint).toContain("Wärmekraft holt die Wärmepumpen-Leads per Schnittstelle ab (seit Version 487)"); /* v487 */
   });
 
   it("Gliederung: § 1 bis § 11, Anlage 1 und 2, Datum und beide Unterschriften – der Kunde füllt nichts aus", () => {
     const { title, blocks } = starter();
     expect(title).toBe("Rahmenvertrag Wärmepumpen-Leads");
     expect(blocks.filter((block) => block.type === "heading").map((block) => (block as { text: string }).text)).toEqual([
-      "Rahmenvertrag über die Lieferung von Wärmepumpen-Leads", "§ 1 Gegenstand", "§ 2 Lead-Kriterien", "§ 3 Übermittlung per Schnittstelle", "§ 4 Dubletten", "§ 5 Vergütung und Abrechnung", "§ 6 Reklamationen",
+      "Rahmenvertrag über die Lieferung von Wärmepumpen-Leads", "§ 1 Gegenstand", "§ 2 Lead-Kriterien", "§ 3 Bereitstellung zum Abholen" /* v487 */, "§ 4 Dubletten", "§ 5 Vergütung und Abrechnung", "§ 6 Reklamationen",
       "§ 7 Datenschutz und Einwilligung", "§ 8 Mengen, Liefergebiete, Pausen, Exklusivität", "§ 9 Vertraulichkeit und Haftung", "§ 10 Laufzeit und Kündigung", "§ 11 Schlussbestimmungen",
-      "Anlage 1: Lead-Kriterien und Angaben je Lead", "Anlage 2: Übermittlung und Antwort der Schnittstelle",
+      "Anlage 1: Lead-Kriterien und Angaben je Lead", "Anlage 2: Abholen und Dubletten-Meldung" /* v487 */,
     ]);
     expect(blocks.filter((block) => block.type === "signature").map((block) => (block as { party: string }).party)).toEqual(["anbieter", "kunde"]);
     expect(blocks.some((block) => block.type === "parties")).toBe(true);
@@ -32,16 +32,16 @@ describe("v486 – Vertragsvorlage „Wärmekraft – Wärmepumpen-Leads“", ()
 
   it("Eckdaten: 45 € netto, Dubletten nur in Echtzeit über die Schnittstelle, wöchentlich mit 7 Tagen Zahlungsziel, außer Dubletten keine Reklamation", () => {
     const { blocks } = starter(); const all = plain(blocks);
-    expect(detailValues(blocks)).toEqual({ dublettenfrist: "90 Tage", preis: "45,00 €", zahlungsziel: "7 Tage", herkunft: "Tanesco Digital, Marke HausKompass", exklusivitaet: "Der Anbieter liefert jeden Lead nur an den Kunden.", kuendigungsfrist: "4 Wochen" });
+    expect(detailValues(blocks)).toEqual({ abholtakt: "15 Minuten", dublettenfrist: "90 Tage", dublettenmeldung: "60 Minuten", preis: "45,00 €", zahlungsziel: "7 Tage", herkunft: "Tanesco Digital, Marke HausKompass", exklusivitaet: "Der Anbieter liefert jeden Lead nur an den Kunden.", kuendigungsfrist: "4 Wochen", abholadresse: "https://leads.tanesco.digital/api/v1/buyer/leads" }); /* v487: Abholen */
     for (const must of [
-      "Der Kunde meldet eine Dublette ausschließlich in Echtzeit über die Schnittstelle zurück", "Später gemeldete Dubletten – per E-Mail, Telefon oder nachdem die Schnittstelle den Lead angenommen hat – werden nicht berücksichtigt. Der Lead wird voll berechnet.",
+      "Der Kunde meldet eine Dublette ausschließlich über die Schnittstelle zurück – spätestens {{dublettenmeldung}} nach der Bereitstellung des Leads (Anlage 2).", "Später oder auf anderem Weg gemeldete Dubletten – z. B. per E-Mail oder Telefon – werden nicht berücksichtigt. Der Lead wird voll berechnet.",
       "Der Anbieter rechnet wöchentlich ab: jeden Montag für die Leads der Vorwoche (Montag bis Sonntag).", "(4) Zahlungsziel: {{zahlungsziel}} nach Zugang der Wochenrechnung, ohne Abzug.",
-      "Außer Dubletten nach § 4 kann der Kunde keinen Lead reklamieren.", "Ein Lead gilt als geliefert, sobald die Schnittstelle des Kunden ihn angenommen hat.",
+      "Außer Dubletten nach § 4 kann der Kunde keinen Lead reklamieren.", "Ein Lead gilt als geliefert, sobald er zum Abholen bereitsteht.", "Der Kunde holt die Leads mit seinem persönlichen Zugang (Token) ab.",
     ]) expect(all).toContain(must);
     const html = renderContractHtml(starter(), { mode: "unterschreiben", values: {} });
     expect(html).toContain("Der Kunde zahlt für jeden gelieferten Lead 45,00 € zuzüglich der gesetzlichen Umsatzsteuer.");
     expect(html).toContain("Zahlungsziel: 7 Tage nach Zugang der Wochenrechnung, ohne Abzug.");
-    expect(html).toContain("höchstens 90 Tage vor der Übermittlung");
+    expect(html).toContain("höchstens 90 Tage vor der Bereitstellung"); expect(html).toContain("spätestens 60 Minuten nach der Bereitstellung des Leads"); expect(html).toContain("mindestens alle 15 Minuten");
     expect(html).toContain("Die Kündigungsfrist beträgt 4 Wochen.");
   });
 
@@ -75,7 +75,7 @@ describe("v486 – Vertragsvorlage „Wärmekraft – Wärmepumpen-Leads“", ()
     const html = renderContractHtml({ title, blocks }, { mode: "unterschreiben", values: { firma: "Beispielfirma GmbH", anbieterFirma: "Beispielanbieter" } });
     expect(html).not.toContain("{{");
     expect(html).toContain("(6) Exklusivität: Der Anbieter liefert jeden Lead nur an den Kunden.");
-    expect(html).toContain("Anlage 2: Übermittlung und Antwort der Schnittstelle");
+    expect(html).toContain("Anlage 2: Abholen und Dubletten-Meldung"); expect(html).toContain("GET https://leads.tanesco.digital/api/v1/buyer/leads");
   });
 
   it("ohne KI: eine Beschreibung mit „Wärmekraft“ startet mit dieser Vorlage; die Hilfe kennt den Vertrag", () => {
