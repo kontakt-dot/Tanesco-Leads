@@ -155,11 +155,22 @@ export function contactSearchProblem(input: unknown): string | null {
 /** Abfragen, deren Antwort nichts von Kontakten enthält (eigener Zugang, Profilbilder, Namen der Agenten, Kategorien) – dort wird nichts verborgen. */
 export const PRIVACY_FREE_PROCEDURES: ReadonlySet<string> = new Set(["customerAccess", "avatarDirectory", "callAgentNames", "listCategories", "listCallQaCampaigns", "callCategoryOptions"]);
 
+/** Ein Platzhalter statt eines echten Werts („verborgen“, „[E-Mail verborgen]“ …) – darf nie gespeichert werden. */
+export const isHiddenPlaceholder = (value: string) => { const text = (value ?? "").trim(); return text.toLowerCase() === HIDDEN_CONTACT || /\[[^\]]*verborgen\]/i.test(text); };
+
 /**
- * Lead-Daten im Gespräch (v464) speichern – mit verborgenen Kontaktdaten: Eine schon vorhandene Kontaktangabe kann sie nicht ändern (sie sieht sie ja
- * nicht – ein „verborgen“ darf nie den echten Wert überschreiben). Eine fehlende darf sie nachtragen, z. B. die E-Mail-Adresse aus dem Gespräch.
+ * Lead-Daten im Gespräch (v464) speichern – mit verborgenen Kontaktdaten. Ein „verborgen“ (oder „[E-Mail verborgen]“ …) überschreibt nie den echten
+ * Wert. Eine fehlende Kontaktangabe darf sie nachtragen, z. B. die E-Mail-Adresse aus dem Gespräch.
+ * v486 (Wunsch vom 11.12.: „… die sollen die Möglichkeit haben, eine neue E-Mail oder Nummer oder generell neue Daten reinzuschreiben – aber die
+ * bestehenden bleiben verborgen“): Eine vorhandene Kontaktangabe darf sie durch eine NEUE ersetzen – die bisherige sieht sie dabei nie. Leer lassen
+ * löscht nichts: Ohne neue Angabe bleibt die bisherige stehen.
  */
 export function allowedLeadDataValues(values: Record<string, string>, current: ReadonlyArray<{ key: string; value: string }>): Record<string, string> {
   const now = new Map(current.map((field) => [field.key, field.value]));
-  return Object.fromEntries(Object.entries(values).filter(([key]) => !isContactKey(key) || !(now.get(key) ?? "").trim()));
+  return Object.fromEntries(Object.entries(values).filter(([key, value]) => {
+    if (!isContactKey(key)) return true;
+    if (isHiddenPlaceholder(value ?? "")) return false;
+    if (!(now.get(key) ?? "").trim()) return true; // fehlt – nachtragen
+    return Boolean((value ?? "").trim()); // vorhanden – nur durch eine neue Angabe ersetzen, nie leeren
+  }));
 }

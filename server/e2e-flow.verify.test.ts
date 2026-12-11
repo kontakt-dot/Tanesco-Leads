@@ -5376,7 +5376,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect((await owner.leadops.getContract({ id: third.id })).status).toBe("storniert"); expect((await realFetch(`${apiBase}/vertrag/${(await owner.leadops.getContract({ id: third.id })).token}`)).status).toBe(200);
     const template = await owner.leadops.saveContractTemplate({ name: "E2E-Vorlage", title: "Leadliefervertrag", blocks: defaults.starter.blocks }); expect((await owner.leadops.listContractTemplates()).some((row) => row.id === template.id)).toBe(true);
     // Mitgelieferte Vorlage anpassen: die eigene Fassung ersetzt die mitgelieferte – bis zum Zurücksetzen; bei den eigenen Vorlagen steht sie nicht
-    expect(defaults.starters.map((item) => [item.kind, item.custom])).toEqual([["leadliefervertrag", false], ["testphase", false], ["leer", false]]);
+    expect(defaults.starters.map((item) => [item.kind, item.custom])).toEqual([["leadliefervertrag", false], ["testphase", false], ["waermekraft", false], ["leer", false]]); /* v486 */
     const edited = defaults.starter.blocks.map((block) => block.type === "heading" && block.text.startsWith("§ 1") ? { ...block, text: "§ 1 Worum es geht" } : block);
     const custom = await owner.leadops.saveContractTemplate({ name: "egal", title: "Mein Leadvertrag", blocks: edited, starterKind: "leadliefervertrag" });
     const changed = await owner.leadops.contractDefaults(); const mine = changed.starters.find((item) => item.kind === "leadliefervertrag")!;
@@ -11267,9 +11267,13 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       expect(data.fields.find((field) => field.key === "firstName")).toMatchObject({ value: "Erika" }); expect(data.fields.find((field) => field.key === "email")).toMatchObject({ value: HIDDEN_CONTACT, hidden: true });
       // der Inhaber sieht alles wie bisher
       expect((await owner.leadops.getCall({ callId })).transcript).toBe(transcript); expect((await owner.leadops.callLeadData({ callId })).fields.find((field) => field.key === "email")!.value).toBe(leadMail);
-      // Speichern: „verborgen“ überschreibt nie den echten Wert, eine andere Rufnummer auch nicht (es gibt schon eine) – der Name lässt sich ändern
+      // Speichern: „verborgen“ überschreibt nie den echten Wert – eine neue Rufnummer ersetzt die bisherige (v486: „Neu eintragen“), der Name lässt sich ändern
       await qk.leadops.saveCallLeadData({ callId, values: { email: HIDDEN_CONTACT, phone: "0170 9999999", lastName: "Beispiel-Neu" } });
-      const after = (await db.select().from(leadsTable).where(eq(leadsTable.id, lead.id)))[0]; expect(after).toMatchObject({ email: leadMail, phone, lastName: "Beispiel-Neu" });
+      const after = (await db.select().from(leadsTable).where(eq(leadsTable.id, lead.id)))[0]; expect(after).toMatchObject({ email: leadMail, phone: "0170 9999999", lastName: "Beispiel-Neu" });
+      // v486: leer gelassen löscht nichts – die bisherige Angabe bleibt; die neue Nummer ist für sie gleich wieder verborgen
+      await qk.leadops.saveCallLeadData({ callId, values: { email: "", city: "" } });
+      expect((await db.select().from(leadsTable).where(eq(leadsTable.id, lead.id)))[0]).toMatchObject({ email: leadMail, city: "Dresden" });
+      expect((await qk.leadops.callLeadData({ callId })).fields.find((field) => field.key === "phone")).toMatchObject({ value: HIDDEN_CONTACT, hidden: true });
       // Leads: Liste, Lead-Seite, Lead-Log – ohne Kontaktdaten
       const page = await qk.leadops.listLeadsPaged({ page: 1, pageSize: -1 }); const row = page.rows.find((item) => item.publicId === publicId)!;
       expect(row).toMatchObject({ email: HIDDEN_CONTACT, phone: HIDDEN_CONTACT, postcode: HIDDEN_CONTACT, city: HIDDEN_CONTACT, firstName: "Erika" }); expect(leaks(row)).toEqual([]);

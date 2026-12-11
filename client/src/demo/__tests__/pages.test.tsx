@@ -741,7 +741,7 @@ describe("Verträge – Stand, Spur, die fünf Schritte und Vorlagen", () => {
     const root = await open();
     await click(Array.from(root.querySelectorAll<HTMLButtonElement>(".vt-head-actions .dashboard-segments button")).find((node) => /^Vorlagen/.test(node.textContent ?? "")));
     const starter = (kind: string) => root.querySelector<HTMLElement>(`.vt-tpl[data-kind="${kind}"]`)!;
-    expect(["leadliefervertrag", "testphase", "leer"].every((kind) => Boolean(starter(kind)))).toBe(true);
+    expect(["leadliefervertrag", "testphase", "waermekraft", "leer"].every((kind) => Boolean(starter(kind)))).toBe(true); /* v486 */
     expect(starter("leadliefervertrag").querySelectorAll(".vt-paper li").length).toBeGreaterThan(4); expect(starter("leadliefervertrag").querySelector(".vt-paper")?.textContent).toContain("§ 1");
     expect(starter("testphase").querySelector(".vt-tag")?.textContent).toBe("mitgeliefert");
     const button = (card: HTMLElement, label: string) => Array.from(card.querySelectorAll<HTMLButtonElement>("button")).find((node) => (node.textContent ?? "").trim() === label);

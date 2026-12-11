@@ -46,7 +46,7 @@ describe("Version 470 – Lead-Daten prüfen: Meldung, wenn eine wichtige Angabe
     expect(player).toBeGreaterThan(0); expect(facts).toBeGreaterThan(player); expect(place).toBeGreaterThan(facts); expect(questions).toBeGreaterThan(place); expect(criteria).toBeGreaterThan(questions);
     expect((view.match(/<CallLeadDataPanel /g) ?? []).length).toBe(1); // nur einmal – nicht mehr unter den Kriterien
     expect(view.slice(place, questions)).toContain('<div className="gq-detail-grid">');
-    expect(panel).toContain("const missing = missingLeadData(data?.fields ?? [], values); const missingKeys = new Set(missing.map((field) => field.key)); const missingText = missingLeadDataText(missing);");
+    expect(panel).toContain("const missing = missingLeadData(data?.fields ?? [], shownValues); const missingKeys = new Set(missing.map((field) => field.key)); const missingText = missingLeadDataText(missing);"); /* v486: ein leeres „Neu eintragen“ fehlt nicht */
     expect(panel).toContain("{missingText ? <p className=\"gq-ld-missing\" role=\"alert\"><TriangleAlert aria-hidden=\"true\" /><span><b>{missingText}</b>");
     expect(panel).toContain("<span>{field.label}{lacking ? <em className=\"gq-ld-lack\"> · fehlt</em> : changed ? <em> · geändert</em> : null}</span>");
     expect(panel.indexOf("gq-ld-missing")).toBeLessThan(panel.indexOf('<form className="gq-ld-form"')); // die Meldung steht über den Feldern

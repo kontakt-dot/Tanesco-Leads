@@ -86,12 +86,18 @@ export const DETAIL_PRESETS: Record<string, string[]> = {
   beginn: ["mit Unterzeichnung dieser Vereinbarung", "am Ersten des Folgemonats"],
   konditionen: ["alle Leads in der Testphase sind kostenlos", "die ersten 10 Leads kostenlos, danach 49 € je Lead netto", "halber Preis je Lead während der Testphase"],
   danach: ["Fortsetzung nur nach Bestätigung beider Seiten in Textform", "automatische Fortsetzung zum regulären Preis, jederzeit mit 14 Tagen zum Monatsende kündbar", "die Zusammenarbeit endet ohne weitere Pflichten"],
+  // v486: Rahmenvertrag Wärmepumpen-Leads (Wärmekraft)
+  zahlungsziel: ["7 Tage", "14 Tage"],
+  dublettenfrist: ["30 Tage", "60 Tage", "90 Tage", "6 Monate"],
+  exklusivitaet: ["Der Anbieter liefert jeden Lead nur an den Kunden.", "Der Anbieter darf einen Lead auch an andere Unternehmen liefern, wenn der Interessent auch dafür eingewilligt hat."],
+  kuendigungsfrist: ["14 Tage", "4 Wochen", "3 Monate"],
 };
 export const isRegionDetail = (block: { key: string; label: string }) => block.key === "liefergebiet" || /liefergebiet|region|gebiet/i.test(block.label);
-export type ContractStarterKind = "leadliefervertrag" | "testphase" | "leer";
+export type ContractStarterKind = "leadliefervertrag" | "testphase" | "waermekraft" | "leer";
 export const CONTRACT_STARTERS: Array<{ kind: ContractStarterKind; label: string; hint: string }> = [
   { kind: "leadliefervertrag", label: "Leadliefervertrag", hint: "Vollständiger Vertrag in einfacher Sprache: was ein Lead ist, Liefergebiet, Menge, Preis, Reklamation, Datenschutz, Haftung, Kündigung – du trägst die Eckdaten ein, der Kunde unterschreibt nur" },
   { kind: "testphase", label: "Testphase", hint: "Vereinbarung für eine Testphase: Leistung, Dauer, Umfang, Konditionen, was danach gilt – mit Datenschutz und Haftung" },
+  { kind: "waermekraft", label: "Wärmekraft – Wärmepumpen-Leads", hint: "Rahmenvertrag für Wärmekraft (seit Version 486): Wärmepumpen-Leads per Schnittstelle, 45 € netto je Lead, Dubletten nur in Echtzeit über die Schnittstelle zurück, wöchentliche Abrechnung mit 7 Tagen Zahlungsziel, Liefergebiete mit groben Richtmengen, jeder Lead exklusiv – Einwilligung und Nachweis bleiben bei dir" },
   { kind: "leer", label: "Leerer Vertrag", hint: "Logo, Vertragsparteien, ein Textabschnitt, Datum und Unterschriften – den Rest baust du selbst oder lässt ihn von der KI schreiben" },
 ];
 const detail = (key: string, label: string, hint: string, value = ""): ContractBlock => ({ id: newBlockId(), type: "detail", key, label, value, hint });
@@ -119,8 +125,131 @@ export const CONTRACT_CLAUSES = {
     `(5) ${CONTRACT_CLAUSES.elektronisch(was)}`,
   ]; },
 };
+/**
+ * v486: Rahmenvertrag für Wärmekraft – Wärmepumpen-Leads per Schnittstelle (Wunsch vom 11.12.2026): 45 € netto je Lead, Dubletten nur in
+ * Echtzeit über die Schnittstelle zurück, wöchentliche Abrechnung mit 7 Tagen Zahlungsziel, Liefergebiete mit groben Richtmengen. Einwilligung
+ * und Nachweis bleiben beim Anbieter – an den Kunden gehen nie Nachweis, Aufnahmen, Gesprächsinhalte oder Angaben zu Mitarbeitern.
+ * Kein Rechtsrat: vor dem Einsatz prüfen (lassen).
+ */
+export const WAERMEKRAFT_GEBIETE: ReadonlyArray<{ ort: string; menge: number; km: number }> = [
+  { ort: "Frankfurt am Main", menge: 250, km: 50 }, { ort: "Darmstadt", menge: 150, km: 40 }, { ort: "Bruchsal", menge: 150, km: 50 }, { ort: "Mannheim", menge: 100, km: 50 },
+  { ort: "München", menge: 100, km: 50 }, { ort: "Aalen", menge: 150, km: 50 }, { ort: "Ulm", menge: 100, km: 50 }, { ort: "Hamburg", menge: 100, km: 50 },
+  { ort: "Osnabrück", menge: 130, km: 50 }, { ort: "Schweinfurt", menge: 50, km: 50 }, { ort: "Villingen-Schwenningen", menge: 80, km: 50 },
+];
+const thousands = (value: number) => String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+function waermekraftStarter(): { title: string; blocks: ContractBlock[] } {
+  const total = WAERMEKRAFT_GEBIETE.reduce((sum, area) => sum + area.menge, 0);
+  return { title: "Rahmenvertrag Wärmepumpen-Leads", blocks: [ // kurz: auf der Karte unter Vorlagen eine Zeile
+    { id: newBlockId(), type: "logo", src: null, height: 36 },
+    heading("Rahmenvertrag über die Lieferung von Wärmepumpen-Leads"),
+    { id: newBlockId(), type: "parties" },
+    heading("§ 1 Gegenstand"),
+    text("(1) Der Anbieter liefert dem Kunden Leads von Interessenten, die sich für eine Wärmepumpe interessieren. Der Kunde zahlt für jeden gelieferten Lead den vereinbarten Preis.",
+      "(2) Ein Lead ist der Datensatz eines Interessenten mit Namen, Anschrift, Telefonnummer, E-Mail-Adresse und den Angaben nach Anlage 1. Der Interessent hat eingewilligt, dass der Kunde ihn kontaktiert (§ 7).",
+      "(3) Der Anbieter gewinnt die Leads über eigene Kanäle und qualifiziert sie telefonisch. Der Kunde erhält nur Leads, die die Kriterien nach § 2 erfüllen.",
+      "(4) Der Kunde nutzt die Leads ausschließlich, um den Interessenten zu einer Wärmepumpe zu beraten und ihm ein Angebot zu machen.",
+      `(5) ${CONTRACT_CLAUSES.unternehmer}`),
+    heading("§ 2 Lead-Kriterien"),
+    text("(1) Der Anbieter liefert nur Leads, bei denen der Interessent"),
+    bullets("Eigentümer der Immobilie ist oder als Ehe- oder Lebenspartner, Elternteil oder Kind des Eigentümers mitentscheidet,", "Interesse an einer Wärmepumpe hat und", "das Projekt in höchstens 6 Monaten beginnen will („so schnell wie möglich“, „in 1 bis 3 Monaten“ oder „in 3 bis 6 Monaten“)."),
+    text("(2) Die übrigen Angaben nach Anlage 1 (z. B. Gebäudetyp, Heizung, gewünschte Wärmepumpe) schränken die Lieferung nicht ein: Der Kunde nimmt jede dort genannte Antwort, auch „keine Angabe“.",
+      "(3) Die Angaben stammen vom Interessenten. Der Anbieter prüft sie im Gespräch mit der gebotenen Sorgfalt. Er schuldet die Lieferung der Leads – nicht, dass ein Interessent eine Wärmepumpe kauft.",
+      "(4) Ändert der Kunde die Kriterien, teilt er das in Textform mit. Die Änderung gilt für Leads ab dem dritten Werktag nach Eingang."),
+    heading("§ 3 Übermittlung per Schnittstelle"),
+    text("(1) Der Anbieter übermittelt jeden Lead einzeln und unverzüglich nach der Qualifizierung an die Schnittstelle des Kunden (Anlage 2).",
+      "(2) Der Kunde stellt die Schnittstelle bereit und hält sie erreichbar. Änderungen teilt er mindestens 5 Werktage vorher in Textform mit.",
+      "(3) Ein Lead gilt als geliefert, sobald die Schnittstelle des Kunden ihn angenommen hat. Ist die Schnittstelle nicht erreichbar, sendet der Anbieter den Lead erneut. Kommt er nicht an, gilt er als nicht geliefert, wird nicht berechnet und darf vom Anbieter anderweitig verwendet werden.",
+      "(4) Der Kunde erhält keine Gesprächsaufnahmen, keine Gesprächsinhalte und keine Angaben zu den Mitarbeitern des Anbieters."),
+    heading("§ 4 Dubletten"),
+    text("(1) Eine Dublette ist ein Lead, dessen Interessent dem Kunden schon bekannt ist: Dieselbe Telefonnummer oder dieselbe E-Mail-Adresse ist beim Kunden höchstens {{dublettenfrist}} vor der Übermittlung schon einmal eingegangen.",
+      "(2) Der Kunde meldet eine Dublette ausschließlich in Echtzeit über die Schnittstelle zurück – in der Antwort auf die Übermittlung dieses Leads (Anlage 2).",
+      "(3) Eine so gemeldete Dublette wird nicht berechnet. Der Anbieter darf den Lead anderweitig verwenden.",
+      "(4) Später gemeldete Dubletten – per E-Mail, Telefon oder nachdem die Schnittstelle den Lead angenommen hat – werden nicht berücksichtigt. Der Lead wird voll berechnet.",
+      "(5) Auf Anfrage nennt der Kunde für eine gemeldete Dublette das Datum des früheren Eingangs."),
+    detail("dublettenfrist", "Dubletten-Zeitraum", "Wie weit zurück eine Dublette zählt – z. B. 90 Tage", "90 Tage"),
+    heading("§ 5 Vergütung und Abrechnung"),
+    text("(1) Der Kunde zahlt für jeden gelieferten Lead {{preis}} zuzüglich der gesetzlichen Umsatzsteuer.",
+      "(2) Nicht berechnet werden Dubletten nach § 4 und Leads, die nicht geliefert wurden (§ 3 Abs. 3).",
+      "(3) Der Anbieter rechnet wöchentlich ab: jeden Montag für die Leads der Vorwoche (Montag bis Sonntag). Die Rechnung nennt jeden Lead mit Lead-Nummer und Zeitpunkt der Lieferung.",
+      "(4) Zahlungsziel: {{zahlungsziel}} nach Zugang der Wochenrechnung, ohne Abzug. Ist der Kunde im Verzug, darf der Anbieter die Lieferung pausieren, bis alle fälligen Rechnungen bezahlt sind.",
+      "(5) Preisänderungen gelten nur, wenn beide Parteien sie in Textform vereinbaren."),
+    detail("preis", "Preis je Lead (netto)", "z. B. 45,00 €", "45,00 €"),
+    detail("zahlungsziel", "Zahlungsziel", "z. B. 7 Tage", "7 Tage"),
+    heading("§ 6 Reklamationen"),
+    text("(1) Außer Dubletten nach § 4 kann der Kunde keinen Lead reklamieren. Jeder gelieferte Lead wird berechnet.",
+      "(2) Dass ein Interessent nicht erreichbar ist, kein Interesse mehr hat, nicht kauft oder einen anderen Anbieter wählt, ändert daran nichts."),
+    heading("§ 7 Datenschutz und Einwilligung"),
+    text("(1) Beide Parteien halten die Datenschutz-Grundverordnung (DSGVO), das Bundesdatenschutzgesetz (BDSG) und das Gesetz gegen den unlauteren Wettbewerb (UWG) ein.",
+      "(2) Einwilligung: Der Anbieter liefert nur Leads, deren Interessent vorher ausdrücklich eingewilligt hat, dass seine Daten an den Kunden gehen und der Kunde ihn telefonisch und per E-Mail zu einer Wärmepumpe kontaktiert (Art. 6 Abs. 1 lit. a DSGVO, § 7 Abs. 2 UWG).",
+      "(3) Nachweis: Der Anbieter dokumentiert jede Einwilligung mit Zeitpunkt, Quelle und Wortlaut. Er bewahrt den Nachweis nach § 7a UWG auch für den Kunden fünf Jahre ab der Einwilligung und nach jeder Verwendung auf.",
+      "(4) Verlangt die Bundesnetzagentur, ein Gericht oder der Interessent selbst den Nachweis, übermittelt der Anbieter ihn innerhalb von 3 Werktagen direkt an die anfragende Stelle und bestätigt dem Kunden die Übermittlung. Der Kunde selbst erhält weder den Nachweis noch Gesprächsaufnahmen oder Gesprächsinhalte.",
+      "(5) Verantwortung: Jede Partei ist für ihre eigene Verarbeitung Verantwortlicher im Sinne von Art. 4 Nr. 7 DSGVO. Es liegt weder eine Auftragsverarbeitung noch eine gemeinsame Verantwortung vor. Der Anbieter verantwortet die Gewinnung und Übermittlung des Leads, der Kunde alles ab dem Empfang.",
+      "(6) Der Kunde verpflichtet sich,"),
+    bullets("die Daten nur für den Zweck nach § 1 Abs. 4 zu nutzen und nicht an Dritte weiterzugeben oder weiterzuverkaufen (eigene Auftragsverarbeiter wie ein CRM-Anbieter ausgenommen),",
+      "den Interessenten beim ersten Kontakt nach Art. 14 DSGVO zu informieren, auch über die Herkunft der Daten ({{herkunft}}),",
+      "einen Widerspruch oder Widerruf sofort zu beachten und dem Anbieter unverzüglich mitzuteilen,",
+      "die Daten zu löschen, sobald sie nicht mehr nötig sind – spätestens 6 Monate nach der Lieferung, wenn kein Auftrag zustande kommt; gesetzliche Aufbewahrungspflichten bleiben unberührt –,",
+      "die Daten durch geeignete technische und organisatorische Maßnahmen zu schützen (Art. 32 DSGVO)."),
+    detail("herkunft", "Herkunft der Daten", "So erfährt der Interessent, woher der Kunde seine Daten hat – Firma und Marke des Anbieters", "Tanesco Digital, Marke HausKompass"),
+    text("(7) Widerruft ein Interessent seine Einwilligung nach der Lieferung gegenüber dem Anbieter, teilt der Anbieter das dem Kunden unverzüglich mit. Der Lead bleibt berechnet.",
+      "(8) Freistellung: Jede Partei stellt die andere von Ansprüchen Dritter und den angemessenen Kosten der Rechtsverteidigung frei, soweit sie auf einem Verstoß gegen ihre Pflichten aus diesem Paragrafen beruhen."),
+    heading("§ 8 Mengen, Liefergebiete, Pausen, Exklusivität"),
+    text("(1) Die Parteien streben je Kalendermonat die folgenden Mengen an. Ein Lead gehört zu einem Liefergebiet, wenn der Interessent höchstens 50 km Luftlinie von der Ortsmitte entfernt wohnt – bei Darmstadt höchstens 40 km (gemessen bis zur Mitte seines Postleitzahlgebiets). Liegt er in mehreren Gebieten, zählt er für das nächstgelegene."),
+    bullets(...WAERMEKRAFT_GEBIETE.map((area) => `${area.ort}: ${thousands(area.menge)} Leads (Umkreis ${area.km} km)`)),
+    text(`Zusammen sind das ${thousands(total)} Leads je Kalendermonat.`,
+      "(2) Grobe Richtwerte: Die Mengen sind grobe Richtwerte. Der Anbieter kann nicht garantieren, dass sie immer und ausnahmslos erreicht werden – weder je Gebiet noch insgesamt. Wird eine Menge nicht erreicht, hat der Kunde daraus keine Ansprüche, insbesondere nicht auf Nachlieferung, Preisnachlass oder Schadensersatz. Jeder gelieferte Lead ist nach § 5 zu bezahlen, auch wenn die Menge nicht erreicht wird.",
+      "(3) Mehr als die angestrebte Menge eines Gebiets liefert der Anbieter nur, wenn der Kunde zustimmt; Textform genügt.",
+      "(4) Der Kunde kann Mengen und Gebiete in Textform ändern. Die Änderung gilt für Leads ab dem dritten Werktag nach Eingang.",
+      "(5) Pause: Der Kunde kann die Lieferung für einzelne Gebiete oder insgesamt in Textform pausieren, z. B. bei voller Auslastung oder Betriebsurlaub. Die Pause gilt ab dem nächsten Werktag nach Eingang; bis dahin gelieferte Leads werden berechnet. Die Lieferung läuft wieder, sobald der Kunde die Pause in Textform beendet.",
+      "(6) Exklusivität: {{exklusivitaet}}"),
+    detail("exklusivitaet", "Exklusivität", "Bekommt nur dieser Kunde den Lead – oder darfst du ihn auch an andere liefern?", "Der Anbieter liefert jeden Lead nur an den Kunden."),
+    heading("§ 9 Vertraulichkeit und Haftung"),
+    text("(1) Vertraulichkeit: Beide Parteien behandeln den Inhalt dieses Vertrags – vor allem Preise und Mengen – und die Geschäftsgeheimnisse der anderen Partei vertraulich, auch nach Vertragsende. Das gilt nicht für öffentlich bekannte Angaben und nicht gegenüber Behörden, Gerichten und Beratern, die zur Verschwiegenheit verpflichtet sind.",
+      "(2) Der Anbieter schuldet Leads nach diesem Vertrag, keinen Verkaufserfolg. Ob ein Interessent ein Angebot des Kunden annimmt, liegt nicht in der Hand des Anbieters.",
+      "(3) Haftung: Die Parteien haften unbeschränkt bei Vorsatz und grober Fahrlässigkeit, bei Verletzung von Leben, Körper oder Gesundheit und nach dem Produkthaftungsgesetz.",
+      "(4) Bei leichter Fahrlässigkeit haften die Parteien nur, wenn sie eine wesentliche Vertragspflicht verletzen – eine Pflicht, die die Durchführung des Vertrags erst möglich macht und auf deren Erfüllung die andere Partei vertrauen darf. Die Haftung ist dann auf den vorhersehbaren, vertragstypischen Schaden begrenzt, höchstens auf die Vergütung der letzten 3 Monate vor dem Schadensfall.",
+      "(5) Die Freistellung nach § 7 Abs. 8 bleibt unberührt."),
+    heading("§ 10 Laufzeit und Kündigung"),
+    text("(1) Der Vertrag beginnt mit der Unterschrift beider Parteien und läuft auf unbestimmte Zeit.",
+      "(2) Jede Partei kann ihn in Textform kündigen. Die Kündigungsfrist beträgt {{kuendigungsfrist}}.",
+      "(3) Das Recht zur fristlosen Kündigung aus wichtigem Grund bleibt unberührt. Ein wichtiger Grund liegt insbesondere vor, wenn der Kunde mit einer Rechnung mehr als 14 Tage im Verzug ist oder eine Partei erheblich gegen § 7 verstößt.",
+      "(4) Leads, die bis zum Vertragsende geliefert wurden, sind nach § 5 zu bezahlen. § 7 und § 9 gelten über das Vertragsende hinaus."),
+    detail("kuendigungsfrist", "Kündigungsfrist", "z. B. 4 Wochen", "4 Wochen"),
+    heading("§ 11 Schlussbestimmungen"),
+    text(...CONTRACT_CLAUSES.schluss("Dieser Vertrag"), "(6) Die Anlagen 1 und 2 sind Teil dieses Vertrags. Widersprechen sie dem Vertragstext, geht der Vertragstext vor."),
+    { id: newBlockId(), type: "pagebreak" },
+    heading("Anlage 1: Lead-Kriterien und Angaben je Lead"),
+    text("Kontaktdaten je Lead: Anrede, Vorname, Nachname, Straße und Hausnummer, Postleitzahl, Ort, Telefonnummer, E-Mail-Adresse und die Lead-Nummer des Anbieters. Angaben zur Einwilligung, zum Gespräch und zu Mitarbeitern des Anbieters gehören nicht dazu (§ 3 Abs. 4, § 7 Abs. 4).",
+      "Angaben des Interessenten – geliefert wird bei diesen Antworten:"),
+    bullets("Gebäudetyp: Ein-/Zweifamilienhaus, Mehrfamilienhaus, Firmengelände",
+      "Haustyp: freistehendes Haus, Doppelhaushälfte, Reihenmittelhaus, Reihenendhaus, keine Angabe",
+      "Eigentümer: nur „Ja“ – Mitentscheider nach § 2 Abs. 1 eingeschlossen",
+      "Alter der Immobilie: jede Antwort",
+      "Immobiliengröße: jede Antwort",
+      "Aktuelle Heizung: Gas, Öl, Strom, Holz/Pellets, Sonstiges",
+      "Alter der Heizung: jede Antwort",
+      "Gewünschte Wärmepumpe: Luftwärmepumpe, Beratung benötigt, offen für alles, keine Angabe",
+      "Haushaltsgröße: jede Antwort",
+      "Projektstart: so schnell wie möglich, in 1 bis 3 Monaten, in 3 bis 6 Monaten – nicht in 6 bis 12 Monaten oder später",
+      "Wärmepumpe und Solar: Nein, Ja, Beides, weiß nicht"),
+    text("Nennt die Schnittstellen-Dokumentation des Kunden andere Bezeichnungen für dieselben Antworten, gelten diese."),
+    heading("Anlage 2: Übermittlung und Antwort der Schnittstelle"),
+    text("(1) Der Anbieter übermittelt jeden Lead einzeln und verschlüsselt (HTTPS) an die Schnittstelle des Kunden. Adresse, Zugang und Feldnamen richten sich nach der Schnittstellen-Dokumentation, die der Kunde dem Anbieter in Textform gibt.",
+      "(2) Die Schnittstelle antwortet sofort auf jede Übermittlung:"),
+    bullets("„Angenommen“: Der Lead ist geliefert (§ 3 Abs. 3) und wird berechnet.",
+      "„Dublette“ – in der Antwort auf diese Übermittlung: Dublette nach § 4, keine Berechnung.",
+      "„Abgelehnt“, z. B. wegen fehlender Pflichtangaben: nicht geliefert, keine Berechnung – der Anbieter darf den Lead anderweitig verwenden.",
+      "Keine Antwort oder technischer Fehler: nicht geliefert. Der Anbieter sendet den Lead bis zu 3-mal erneut; berechnet wird er erst, wenn die Schnittstelle ihn annimmt."),
+    text("(3) Eine Dublette meldet die Schnittstelle nur in der Antwort auf die Übermittlung. Spätere Meldungen sind nach § 4 Abs. 4 ausgeschlossen.",
+      "(4) Die Parteien tauschen die Zugangsdaten zur Schnittstelle sicher aus – nicht unverschlüsselt per E-Mail – und geben sie nicht weiter."),
+    { id: newBlockId(), type: "date", label: "Datum", mode: "unterschrift", value: null },
+    { id: newBlockId(), type: "signature", party: "anbieter", label: "Unterschrift Anbieter" },
+    { id: newBlockId(), type: "signature", party: "kunde", label: "Unterschrift Kunde" },
+  ] };
+}
 /** Vorlagen – fertige Rahmen, die du im Builder anpasst. Der Kunde füllt nichts aus: alle Eckdaten sind Vertragsangaben des Anbieters. Kein Rechtsrat: Texte vor dem Einsatz prüfen (lassen). */
 export function contractStarter(kind: ContractStarterKind = "leadliefervertrag"): { title: string; blocks: ContractBlock[] } {
+  if (kind === "waermekraft") return waermekraftStarter();
   if (kind === "leer") return { title: "Neuer Vertrag", blocks: [{ id: newBlockId(), type: "logo", src: null, height: 36 }, { id: newBlockId(), type: "heading", text: "Vertrag" }, { id: newBlockId(), type: "parties" }, { id: newBlockId(), type: "text", text: "Text des Vertrags …" }, { id: newBlockId(), type: "date", label: "Datum", mode: "unterschrift", value: null }, { id: newBlockId(), type: "signature", party: "anbieter", label: "Unterschrift Anbieter" }, { id: newBlockId(), type: "signature", party: "kunde", label: "Unterschrift Kunde" }] };
   if (kind === "testphase") return { title: "Vereinbarung über eine Testphase", blocks: [
     { id: newBlockId(), type: "logo", src: null, height: 36 },
@@ -427,9 +556,10 @@ export function aiDraftToContract(draft: Partial<AiContractDraft> | null | undef
   if (!body.length) throw new Error("Die KI hat keinen Vertragstext geliefert – bitte die Beschreibung etwas genauer fassen.");
   return { title, blocks: [{ id: newBlockId(), type: "logo", src: null, height: 36 }, { id: newBlockId(), type: "heading", text: title }, { id: newBlockId(), type: "parties" }, ...body, { id: newBlockId(), type: "date", label: "Datum", mode: "unterschrift", value: null }, { id: newBlockId(), type: "signature", party: "anbieter", label: "Unterschrift Anbieter" }, { id: newBlockId(), type: "signature", party: "kunde", label: "Unterschrift Kunde" }] };
 }
-/** Ohne KI-Anbindung: passende Vorlage nach Stichworten (Testphase oder Leadlieferung), sonst leerer Rahmen mit der Beschreibung als Text. */
+/** Ohne KI-Anbindung: passende Vorlage nach Stichworten (Wärmekraft, Testphase oder Leadlieferung), sonst leerer Rahmen mit der Beschreibung als Text. */
 export function fallbackContractFromPrompt(prompt: string): { title: string; blocks: ContractBlock[] } {
   const text = prompt.toLowerCase();
+  if (/w(ä|ae)rmekraft/.test(text)) return contractStarter("waermekraft"); // v486
   if (/test|probe|pilot/.test(text)) return contractStarter("testphase");
   if (/lead|anfrage/.test(text)) return contractStarter("leadliefervertrag");
   return aiDraftToContract({ title: "Vertrag", sections: [{ type: "heading", text: "§ 1 Gegenstand des Vertrags" }, { type: "text", text: `${prompt.trim()}\n\n${CONTRACT_CLAUSES.unternehmer}` }, { type: "heading", text: "§ 2 Haftung" }, { type: "text", text: CONTRACT_CLAUSES.haftung.join("\n\n") }, { type: "heading", text: "§ 3 Schlussbestimmungen" }, { type: "text", text: CONTRACT_CLAUSES.schluss("Dieser Vertrag").join("\n\n") }] });

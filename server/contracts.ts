@@ -64,7 +64,7 @@ export async function getContract(db: Db, tenantId: number, id: number) {
 const STARTER_KINDS = CONTRACT_STARTERS.map((item) => item.kind);
 export const isStarterKind = (value: unknown): value is ContractStarterKind => typeof value === "string" && (STARTER_KINDS as string[]).includes(value);
 /**
- * Mitgelieferte Vorlagen (Leadliefervertrag, Testphase, leerer Vertrag) – mit der eigenen Fassung, falls die Firma sie angepasst hat.
+ * Mitgelieferte Vorlagen (Leadliefervertrag, Testphase, Wärmekraft – Wärmepumpen-Leads seit v486, leerer Vertrag) – mit der eigenen Fassung, falls die Firma sie angepasst hat.
  * Die eigene Fassung liegt als Zeile in contractTemplates (starterKind gesetzt); „Zurücksetzen“ löscht sie wieder.
  */
 export async function contractDefaults(db: Db, tenantId: number) {

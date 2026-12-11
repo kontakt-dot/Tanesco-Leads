@@ -1629,3 +1629,24 @@ html.dark .gq-dev-count{background:#8b7cf6;color:#fff}
 .gq-ld-hidden svg{flex:none;width:15px;height:15px}
 .gq-ld-hidden-note{display:flex;align-items:center;gap:8px;margin:0 0 10px;font-size:12.5px;line-height:1.45;color:var(--gl-muted,#6b6880)}
 .gq-ld-hidden-note svg{flex:none;width:15px;height:15px}
+/* v486: „Neu eintragen“ bei einer verborgenen Angabe – rechts im gestrichelten Feld; danach ein leeres Feld mit „Abbrechen“ (die bisherige bleibt verborgen).
+   Keine Hintergrundfläche beim Drüberfahren – nur Rand und Schrift in der Farbe des Designs (hell rot, dunkel lila). */
+.gq-ld-hidden-row{display:flex;align-items:center;gap:8px;min-width:0}
+.gq-ld-hidden-row>.gq-ld-hidden{flex:1;min-width:0}
+.gq-ld-hidden-row>input{flex:1;min-width:0}
+.gq-ld-field>label{font-size:12.5px;font-weight:600;color:var(--gl-muted,#6b6880)}
+.gq-ld-field>label em{font-style:normal;font-weight:600;color:var(--gl-muted,#6b6880)}
+.gq-ld-replace,.gq-ld-replace-cancel{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;height:40px;border-radius:10px;border:1px solid var(--gl-line,#dcd9e6);background:transparent;font:inherit;font-size:13.5px;font-weight:700;cursor:pointer}
+.gq-ld-replace{padding:0 12px;white-space:nowrap}
+.gq-ld-replace svg{width:14px;height:14px}
+.gq-ld-replace-cancel{width:40px;padding:0;color:var(--gl-muted,#6b6880)}
+.gq-ld-replace-cancel svg{width:15px;height:15px}
+html:not(.dark) .gq-ld-replace{color:#c8102e}
+html.dark .gq-ld-replace{color:#b9adff}
+html:not(.dark) .gq-ld-replace:hover,html:not(.dark) .gq-ld-replace:focus-visible,html:not(.dark) .gq-ld-replace-cancel:hover,html:not(.dark) .gq-ld-replace-cancel:focus-visible{border-color:#c8102e;color:#c8102e}
+html.dark .gq-ld-replace:hover,html.dark .gq-ld-replace:focus-visible,html.dark .gq-ld-replace-cancel:hover,html.dark .gq-ld-replace-cancel:focus-visible{border-color:#8b7cf6;color:#b9adff}
+html.dark .gq-ld-replace,html.dark .gq-ld-replace-cancel{border-color:rgba(255,255,255,.14)}
+@media (max-width:520px){.gq-ld-replace{padding:0 10px}}
+/* v486: Der Fokusrand der Felder war in beiden Designs rot (Variable ohne Wert) – dunkel jetzt lila */
+html:not(.dark) .gq-ld-field input:focus,html:not(.dark) .gq-ld-field select:focus{outline-color:#c8102e}
+html.dark .gq-ld-field input:focus,html.dark .gq-ld-field select:focus{outline-color:#8b7cf6}

@@ -82,9 +82,9 @@ describe("Version 483 – Qualitätskontrolle: Kontaktdaten verbergen", () => {
     await until(() => Boolean(root.querySelector(".gq-leaddata")));
     expect(clean(root.querySelector(".qk-privacy-note")?.textContent)).toBe(HIDE_CONTACTS_NOTE);
     const hidden = Array.from(root.querySelectorAll(".gq-leaddata .gq-ld-field.is-hidden")).map((node) => clean(node.textContent));
-    expect(hidden).toEqual(["E-Mailverborgen", "Telefonverborgen", "Straße und Hausnummerverborgen", "PLZverborgen", "Ortverborgen"]);
+    expect(hidden).toEqual(["E-MailverborgenNeu eintragen", "TelefonverborgenNeu eintragen", "Straße und HausnummerverborgenNeu eintragen", "PLZverborgenNeu eintragen", "OrtverborgenNeu eintragen"]); /* v486: „Neu eintragen“ */
     expect(root.querySelector("#gq-ld-email")).toBeNull(); expect(root.querySelector<HTMLInputElement>("#gq-ld-firstName")!.value).toBe(lead.firstName ?? "");
-    expect(clean(root.querySelector(".gq-ld-hidden-note")?.textContent)).toBe("Telefon, E-Mail und Anschrift sind für dich verborgen. Fehlt eine Angabe, kannst du sie aus dem Gespräch nachtragen.");
+    expect(clean(root.querySelector(".gq-ld-hidden-note")?.textContent)).toBe("Telefon, E-Mail und Anschrift sind für dich verborgen. Fehlt eine Angabe, trag sie aus dem Gespräch nach. Nennt der Kunde eine neue, klick beim Feld auf „Neu eintragen“ – die bisherige bleibt verborgen und wird beim Speichern ersetzt."); /* v486 */
     expect(leaks(root.innerHTML)).toEqual([]);
     // den Nachnamen ändern geht – die verborgenen Angaben bleiben, wie sie sind
     await act(async () => { fireEvent.change(root.querySelector("#gq-ld-lastName")!, { target: { value: "Beispiel-Neu" } }); }); await settle(200);
