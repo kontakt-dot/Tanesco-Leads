@@ -20,6 +20,16 @@ export function buildContractPdf(input: { title: string; blocks: ContractBlock[]
     for (const line of lines) { ensure(lineHeight); doc.text(line, PAGE.margin + indent, y); y += lineHeight; }
   };
   const gap = (mm: number) => { y += mm; };
+  /** v491: Aufzählungspunkt mit hängendem Einzug – Folgezeilen stehen unter dem Text, nicht unter dem Punkt. */
+  const bullet = (value: string) => {
+    doc.setFont("helvetica", "normal"); doc.setFontSize(FONT.body); doc.setTextColor(16, 24, 40);
+    const lines = doc.splitTextToSize(value, width - 6) as string[]; const lineHeight = FONT.body * 0.3527 * 1.45;
+    lines.forEach((part, index) => { ensure(lineHeight); if (index === 0) doc.text("•", PAGE.margin + 2, y); doc.text(part, PAGE.margin + 6, y); y += lineHeight; });
+  };
+  /** v491: Platz am Seitenende reicht nicht für Überschrift und die ersten Zeilen danach → neue Seite (keine Überschrift allein unten). */
+  const keep = (needed: number, before = 0) => { if (y + before + needed > PAGE.height - PAGE.margin) { doc.addPage(); y = PAGE.margin; } else gap(before); };
+  /** Höhe eines Unterschriftsfelds (Abstand, Bild oder Platz, Linie, Beschriftung). */
+  const SIGNATURE_HEIGHT = 38;
   const image = (dataUrl: string, maxWidth: number, maxHeight: number, align: "left" | "center" | "right" = "left") => {
     if (!/^data:image\/(png|jpeg|jpg)/i.test(dataUrl)) return false;
     try {
@@ -32,12 +42,13 @@ export function buildContractPdf(input: { title: string; blocks: ContractBlock[]
   const line = (fromX: number, toX: number) => { doc.setDrawColor(16, 24, 40); doc.setLineWidth(0.3); doc.line(fromX, y, toX, y); };
   const fieldValue = (key: string) => input.fieldValues?.[key] ?? "";
 
-  for (const block of input.blocks) {
+  for (let index = 0; index < input.blocks.length; index += 1) {
+    const block = input.blocks[index];
     switch (block.type) {
       case "logo": if (input.logoDataUrl) image(input.logoDataUrl, 48, Math.min(30, ((block.height ?? 36) / 96) * 25.4 * 1.6)); gap(4); break;
-      case "heading": gap(4); text(fillContract(block.text, values), block === input.blocks.find((item) => item.type === "heading") ? FONT.title : FONT.heading, "bold"); gap(1.5); break;
+      case "heading": keep(24, 4); text(fillContract(block.text, values), block === input.blocks.find((item) => item.type === "heading") ? FONT.title : FONT.heading, "bold"); gap(1.5); break;
       case "text": for (const part of fillContract(block.text, values).split(/\n{2,}/)) { text(part.replace(/\n/g, " ")); gap(2); } break;
-      case "bullets": for (const item of block.items) { text(`•  ${fillContract(item, values)}`, FONT.body, "normal", [16, 24, 40], 2); } gap(2); break;
+      case "bullets": for (const item of block.items) { if (item.trim()) bullet(fillContract(item, values)); } gap(2); break;
       case "image": if (block.src && image(block.src, (width * Math.min(100, Math.max(10, block.width ?? 60))) / 100, 120, block.align ?? "center")) gap(2); break;
       case "parties": {
         ensure(30); const top = y; const col = width / 2 - 4;
@@ -48,7 +59,7 @@ export function buildContractPdf(input: { title: string; blocks: ContractBlock[]
       }
       case "detail": ensure(12); text(block.label, FONT.small, "normal", [102, 112, 133]); text(block.value.trim() || "–", FONT.body, "bold"); gap(1.5); break;
       case "field": ensure(12); text(block.label, FONT.small, "normal", [102, 112, 133]); text(fieldValue(block.key) || "–", FONT.body, "bold"); gap(1.5); break;
-      case "date": ensure(8); text(`${block.label ?? "Datum"}: ${block.mode === "fest" ? formatContractDate(block.value) || "–" : input.signature ? formatContractDate(input.signature.signedAt) : "____________"}`); gap(1); break;
+      case "date": { let signatures = 0; for (let next = index + 1; next < input.blocks.length && input.blocks[next].type === "signature"; next += 1) signatures += 1; ensure(8 + signatures * SIGNATURE_HEIGHT); /* v491: Datum bleibt bei den Unterschriften */ text(`${block.label ?? "Datum"}: ${block.mode === "fest" ? formatContractDate(block.value) || "–" : input.signature ? formatContractDate(input.signature.signedAt) : "____________"}`); gap(1); break; }
       case "signature": {
         ensure(34); gap(6);
         if (block.party === "kunde" && input.signature?.image) image(input.signature.image, 70, 22);

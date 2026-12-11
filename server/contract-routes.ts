@@ -55,7 +55,9 @@ export function registerContractRoutes(app: Express) {
     const db = await getDb(); if (!db) return res.status(503).send("Gerade nicht erreichbar.");
     try {
       const pdf = await vertraege.publicPdf(db, String(req.params.token), await metaOf(req)); if (!pdf) return res.status(404).send("Nicht gefunden.");
-      res.set({ "content-type": "application/pdf", "content-disposition": `inline; filename="${pdf.fileName.replace(/"/g, "")}"`, "cache-control": "no-store" }); return res.send(Buffer.from(pdf.buffer));
+      // v491: ?download=1 → als Datei herunterladen (Knopf „PDF herunterladen“), sonst im Browser öffnen; Dateiname ohne Umlaute, dazu filename* (RFC 6266)
+      const disposition = String(req.query.download ?? "") === "1" ? "attachment" : "inline"; const fileName = pdf.fileName.replace(/[^A-Za-z0-9._-]+/g, "_");
+      res.set({ "content-type": "application/pdf", "content-disposition": `${disposition}; filename="${fileName}"; filename*=UTF-8''${encodeURIComponent(fileName)}`, "cache-control": "no-store", "x-content-type-options": "nosniff" }); return res.send(Buffer.from(pdf.buffer));
     } catch (error) { console.error("[Verträge] PDF:", error instanceof Error ? error.message : error); return res.status(500).send("PDF konnte nicht erstellt werden."); }
   });
 }

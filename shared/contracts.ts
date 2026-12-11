@@ -345,6 +345,16 @@ export function providerValues(footer?: string | null, website?: string | null):
 export const CONTRACT_PLACEHOLDERS = ["{{firma}}", "{{name}}", "{{email}}", "{{strasse}}", "{{plzOrt}}", "{{anbieterFirma}}", "{{anbieterAdresse}}", "{{anbieterVertreter}}", "{{datum}}", "{{titel}}"];
 
 const esc = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+/**
+ * v491 (11.12.: „Achte drauf, dass man den Vertrag richtig runterladen kann“): Dateiname der PDF nur aus Buchstaben ohne Umlaute, Ziffern, „-“ und „_“
+ * („V-2026-0002-Rahmenvertrag_Waermepumpen-Leads.pdf“). Umlaute gingen in manchen E-Mail-Programmen und beim Hochladen kaputt („W_rmepumpen“).
+ */
+export function contractFileName(number: string, title: string): string {
+  const ascii = String(title ?? "").replace(/Ä/g, "Ae").replace(/Ö/g, "Oe").replace(/Ü/g, "Ue").replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss").normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
+  const name = ascii.replace(/[^A-Za-z0-9-]+/g, "_").replace(/_{2,}/g, "_").replace(/^[_-]+|[_-]+$/g, "").slice(0, 60).replace(/[_-]+$/g, "");
+  const prefix = String(number ?? "").replace(/[^A-Za-z0-9-]+/g, "") || "Vertrag";
+  return `${prefix}${name ? `-${name}` : ""}.pdf`;
+}
 export const formatContractDate = (value: Date | string | null | undefined) => value ? new Date(value).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" }) : "";
 export const formatContractStamp = (value: Date | string | null | undefined) => value ? `${new Date(value).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: "Europe/Berlin" })} Uhr (Europe/Berlin)` : "";
 /** Platzhalter füllen – unbekannte bleiben im Entwurf sichtbar, in der fertigen Fassung leer. */

@@ -8,7 +8,7 @@ import { and, asc, desc, eq, gte, inArray, like, ne, or, sql } from "drizzle-orm
 import { contractEvents, contractTemplates, contracts, leads, memberships, tenantSettings, users } from "../drizzle/schema";
 import { isNull } from "drizzle-orm";
 import { type ContractStarterKind } from "../shared/contracts";
-import { CONTRACT_STARTERS, contractFields, contractNeedsSignature, contractOutline, contractStarter, missingDetails, withoutProviderSignatures, providerValues, renderContractHtml, type ContractBlock, type ContractEventKind, type ContractEventView, type ContractStatus, type ContractValues } from "../shared/contracts";
+import { CONTRACT_STARTERS, contractFileName, contractFields, contractNeedsSignature, contractOutline, contractStarter, missingDetails, withoutProviderSignatures, providerValues, renderContractHtml, type ContractBlock, type ContractEventKind, type ContractEventView, type ContractStatus, type ContractValues } from "../shared/contracts";
 import { buildContractPdf } from "../shared/contract-pdf";
 import { READ_MAX_SECONDS, SOURCE_NOTE, summarizeContractEvents, type TrackEvent, type TrackSource } from "../shared/contract-tracking";
 import { isMachineRequest, isTooSoonAfterSend } from "../shared/tracking-guard";
@@ -246,7 +246,7 @@ async function contractPageHtml(db: Db, row: ContractRow, appUrl: string, viewId
   const mode = row.status === "unterschrieben" ? "unterschrieben" : row.status === "abgelehnt" ? "abgelehnt" : row.status === "storniert" ? "storniert" : "unterschreiben";
   const signature = row.signedAt ? { name: row.signerName ?? "", image: row.signatureImage ?? null, signedAt: row.signedAt, ip: row.signerIp, userAgent: row.signerUserAgent, documentHash: row.documentHash, signedHash: row.signatureHash } : null;
   const events = mode === "unterschrieben" ? await eventsOf(db, row.tenantId, row.id) : null;
-  return renderContractHtml({ title: row.title, blocks: blocksOf(row) }, { mode, values, fieldValues: values, signature, events, logoBase: base, token: row.token, apiBase: "", signerName: row.recipientName ?? values.name ?? "", pdfUrl: mode === "unterschrieben" ? `${base}/api/vertrag/${row.token}/pdf` : null, track: viewId ? { viewId, url: `${base}/api/vertrag/${row.token}/lesen` } : null });
+  return renderContractHtml({ title: row.title, blocks: blocksOf(row) }, { mode, values, fieldValues: values, signature, events, logoBase: base, token: row.token, apiBase: "", signerName: row.recipientName ?? values.name ?? "", pdfUrl: mode === "unterschrieben" ? `${base}/api/vertrag/${row.token}/pdf?download=1` : null /* v491: „PDF herunterladen“ lädt die Datei herunter */, track: viewId ? { viewId, url: `${base}/api/vertrag/${row.token}/lesen` } : null });
 }
 export async function signContract(db: Db, token: string, input: { signerName: string; fields?: Record<string, string> | null; signatureImage: string; method?: string | null; consent?: boolean }, meta: PublicMeta, appUrl: string) {
   const row = await byToken(db, token); if (!row) throw new Error("Dieser Link ist ungültig.");
@@ -269,7 +269,7 @@ export async function signContract(db: Db, token: string, input: { signerName: s
   const base = appUrl.replace(/\/+$/, ""); const url = `${base}/vertrag/${row.token}`;
   try {
     const pdf = fresh ? Buffer.from(await contractPdf(db, fresh)).toString("base64") : null; const provider = await mergedValues(db, row.tenantId, valuesOf(row));
-    if (row.recipientEmail) await deliverMail({ to: row.recipientEmail, subject: `Ihre Kopie: ${row.title} – unterschrieben`, html: `<div style="font-family:Inter,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.65;color:#101828;max-width:620px"><p>Guten Tag ${signerName},</p><p>vielen Dank – Sie haben den Vertrag „${row.title}“ am ${signedAt.toLocaleDateString("de-DE")} elektronisch unterschrieben. Die unterschriebene Fassung mit Nachweis hängt als PDF an und bleibt unter diesem Link abrufbar:</p><p><a href="${url}" style="color:#bc001d">${url}</a></p><p>Vielen Dank</p><p style="font-size:13px;color:#667085">${provider.anbieterFirma ?? ""}</p></div>`, text: `Vielen Dank – Sie haben den Vertrag „${row.title}“ elektronisch unterschrieben. Unterschriebene Fassung: ${url}`, attachments: pdf ? [{ filename: `${row.number}-${row.title.replace(/[^a-z0-9äöüß-]+/gi, "_").slice(0, 60)}.pdf`, content: pdf, contentType: "application/pdf", encoding: "base64" }] : [] }, { db, tenantId: row.tenantId });
+    if (row.recipientEmail) await deliverMail({ to: row.recipientEmail, subject: `Ihre Kopie: ${row.title} – unterschrieben`, html: `<div style="font-family:Inter,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.65;color:#101828;max-width:620px"><p>Guten Tag ${signerName},</p><p>vielen Dank – Sie haben den Vertrag „${row.title}“ am ${signedAt.toLocaleDateString("de-DE")} elektronisch unterschrieben. Die unterschriebene Fassung mit Nachweis hängt als PDF an und bleibt unter diesem Link abrufbar:</p><p><a href="${url}" style="color:#bc001d">${url}</a></p><p>Vielen Dank</p><p style="font-size:13px;color:#667085">${provider.anbieterFirma ?? ""}</p></div>`, text: `Vielen Dank – Sie haben den Vertrag „${row.title}“ elektronisch unterschrieben. Unterschriebene Fassung: ${url}`, attachments: pdf ? [{ filename: contractFileName(row.number, row.title), content: pdf, contentType: "application/pdf", encoding: "base64" }] : [] }, { db, tenantId: row.tenantId });
     const owner = (await db.select({ email: users.email }).from(memberships).innerJoin(users, eq(users.id, memberships.userId)).where(and(eq(memberships.tenantId, row.tenantId), eq(memberships.role, "inhaber"))).orderBy(asc(memberships.id)).limit(1))[0];
     const creator = row.createdByUserId ? (await db.select({ email: users.email }).from(users).where(eq(users.id, row.createdByUserId)).limit(1))[0] : null;
     const notify = Array.from(new Set([owner?.email, creator?.email].filter((value): value is string => Boolean(value))));
@@ -289,7 +289,7 @@ export async function declineContract(db: Db, token: string, reason: string | nu
 export async function publicPdf(db: Db, token: string, meta: PublicMeta = {}) {
   const row = await byToken(db, token); if (!row || row.status === "entwurf") return null;
   try { const ip = clean(meta.ip, 64) || null; if ((await countsAsHuman(db, row, meta)) && !(await recentEvent(db, row, "pdf_geladen", VIEW_REPEAT_MS, ip))) await addEvent(db, row.tenantId, row.id, "pdf_geladen", { ip, userAgent: meta.userAgent }); } catch (error) { console.error("[Verträge] PDF-Abruf:", error instanceof Error ? error.message : error); }
-  return { buffer: await contractPdf(db, row), fileName: `${row.number}-${row.title.replace(/[^a-z0-9äöüß-]+/gi, "_").slice(0, 60)}.pdf` };
+  return { buffer: await contractPdf(db, row), fileName: contractFileName(row.number, row.title) };
 }
 async function logoDataUrl(): Promise<string | null> {
   try { const { default: fs } = await import("node:fs/promises"); const { default: path } = await import("node:path"); const file = await fs.readFile(path.resolve(process.cwd(), "client", "public", TANESCO_LOGO_PATH.replace(/^\//, ""))); return `data:image/png;base64,${file.toString("base64")}`; } catch { try { const { default: fs } = await import("node:fs/promises"); const { default: path } = await import("node:path"); const file = await fs.readFile(path.resolve(process.cwd(), "dist", "public", TANESCO_LOGO_PATH.replace(/^\//, ""))); return `data:image/png;base64,${file.toString("base64")}`; } catch { return null; } }
@@ -301,7 +301,7 @@ export async function contractPdf(db: Db, row: ContractRow): Promise<ArrayBuffer
 }
 export async function contractPdfForUser(db: Db, tenantId: number, id: number) {
   const row = (await db.select().from(contracts).where(and(eq(contracts.id, id), eq(contracts.tenantId, tenantId))).limit(1))[0]; if (!row) throw new Error("Vertrag nicht gefunden.");
-  return { base64: Buffer.from(await contractPdf(db, row)).toString("base64"), fileName: `${row.number}-${row.title.replace(/[^a-z0-9äöüß-]+/gi, "_").slice(0, 60)}.pdf` };
+  return { base64: Buffer.from(await contractPdf(db, row)).toString("base64"), fileName: contractFileName(row.number, row.title) };
 }
 /** Vorschau-HTML für die App (Builder/Detail) – mit Anbieterwerten, ohne öffentliche Aktionen. */
 export async function contractPreviewHtml(db: Db, tenantId: number, input: { title: string; blocks: ContractBlock[]; values?: ContractValues | null; id?: number | null }, appUrl: string) {
