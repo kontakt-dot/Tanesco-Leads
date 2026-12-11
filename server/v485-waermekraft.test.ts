@@ -77,12 +77,14 @@ describe("Version 485 – Vorlage „Wärmekraft – Wärmepumpe“", () => {
     expect(answerQuestionsHeuristically(asked, "Kunde: Frühestens 12 Monate, eher später.", { callDate: DAY }).umsetzung_6_monate.answer).not.toBe("ja");
   });
 
-  it("Hilfe: „Wie lege ich Wärmekraft an?“ – Vorlage, die drei K.-o.-Fragen, Käufer der Kampagne und die Schnittstelle erst mit der Doku", () => {
+  it("Hilfe: „Wie lege ich Wärmekraft an?“ – Vorlage, die drei K.-o.-Fragen, Käufer der Kampagne; seit v487/v488 Abholen, Testleads und die Feldnamen für OnDialer", () => {
     for (const question of ["Wie lege ich Wärmekraft an?", "Welche Leads nimmt Waermekraft?"]) {
       const answer = helpAnswer(question);
       expect(answer, question).toContain("„Wärmekraft – Wärmepumpe“ → „Als Kampagne anlegen“");
       expect(answer).toContain("„In 6 bis 12“ oder „in mehr als 12 Monaten“ nimmt Wärmekraft nicht.");
-      expect(answer).toContain("Bis dahin die Auslieferung für Wärmekraft ausgeschaltet lassen");
+      expect(answer).toContain("Wärmekraft holt die Leads selbst ab (seit Version 487)"); // v488: statt „Schnittstelle kommt mit der Doku“
+      expect(answer).toContain("Testleads mit „?test=1“");
+      expect(answer).toContain("gebaeudetyp, haustyp, ist_eigentuemer, baujahr, beheizte_flaeche, aktuelles_heizsystem, alter_heizung, bevorzugte_waermepumpe, personen_im_haushalt, installationszeitraum, waermepumpe_solar");
     }
   });
 

@@ -8,6 +8,8 @@
  */
 import type { QualificationQuestion } from "./call-qualification";
 
+/** v488: eine Angabe zum Lead, die der Dialer schickt – Schlüssel wie bei uns gespeichert, Name für Menschen, erlaubte Antworten (leer = freie Angabe). */
+export type PresetLeadField = { fieldKey: string; label: string; fieldType: "auswahl" | "zahl" | "text"; options?: readonly string[]; example?: string; /** Antworten für Testleads – nur solche, die der Käufer nimmt */ testValues?: readonly string[] };
 export type CallQaPreset = {
   key: string; label: string; description: string;
   criteria: Array<{ key: string; label: string; weight: number; description: string }>;
@@ -23,6 +25,11 @@ export type CallQaPreset = {
   previousWeights?: Array<Record<string, number>>;
   /** v454: „Woher haben Sie meine Daten?“ – darf der Mitarbeiter einmal nachhaken (Aroundhome ja, Wattfox nein)? Gilt, solange die Kampagne keine eigene Einstellung hat. */
   dataOriginFollowUp?: boolean;
+  /**
+   * v488: Die Angaben zum Lead, die der Dialer für diese Kampagne schickt (Name im Feld `contact.fields`, erlaubte Antworten) – so bekommt sie der Käufer
+   * unter „answers“. Daraus entstehen die Nachricht an den Dialer und die Testleads zum Abholen.
+   */
+  leadFields?: ReadonlyArray<PresetLeadField>;
   /**
    * v467: Wörter für ein Produkt (z. B. „wintergarten“). Am Namen einer Kampagne sind sie genauer als der Kunde: „Aroundhome Wintergarten“ und
    * „Golden Leads Energieberatung“ bekommen diese Vorlage vorgeschlagen. `productOf`: die Vorlage desselben Kunden, vor der sie Vorrang hat – steht
@@ -256,6 +263,25 @@ export const AROUNDHOME_EW_PRESET: CallQaPreset = {
 export const AROUNDHOME_EW_MIRROR: Array<[question: string, criterion: string]> = [["hauskompass_genannt", "hauskompass"], ["eigentuemer", "eigentuemer"], ["interesse_produkt", "interesse"], ["bedarf_energieberatung", "bedarf_energieberatung"], ["bedarf_wintergarten", "bedarf_wintergarten"], ["umsetzung_6_monate", "zeitrahmen"], ["satz_bei_unsicherheit", "satz_bei_unsicherheit"], ["vor_ort_termin", "vor_ort_termin"], ["anruf_aroundhome", "anruf_aroundhome"], ["herzensfrage", "herzensfrage"], ["nachhaken", "nachhaken"]];
 
 /**
+ * v488 – Die Angaben zum Lead für Wärmekraft (Filterkriterien vom 11.12.). Der Dialer schickt sie in `contact.fields` genau unter diesen Namen und mit
+ * diesen Antworten; Wärmekraft bekommt sie so unter „answers“. Wärmekraft nimmt nur Eigentümer und einen Projektstart in höchstens 6 Monaten – das prüft
+ * die Bewertung des Gesprächs, der Dialer schickt trotzdem jede Antwort.
+ */
+export const WAERMEKRAFT_LEAD_FIELDS: ReadonlyArray<PresetLeadField> = [
+  { fieldKey: "gebaeudetyp", label: "Gebäudetyp", fieldType: "auswahl", options: ["Ein-/Zweifamilienhaus", "Mehrfamilienhaus", "Firmengelände"] },
+  { fieldKey: "haustyp", label: "Haustyp", fieldType: "auswahl", options: ["freistehend", "Doppelhaushälfte", "Reihenmittelhaus", "Reihenendhaus", "keine Angabe"] },
+  { fieldKey: "ist_eigentuemer", label: "Eigentümer", fieldType: "auswahl", options: ["Ja", "Nein"], testValues: ["Ja"] },
+  { fieldKey: "baujahr", label: "Baujahr der Immobilie", fieldType: "zahl", example: "1985" },
+  { fieldKey: "beheizte_flaeche", label: "Wohnfläche in m²", fieldType: "zahl", example: "140" },
+  { fieldKey: "aktuelles_heizsystem", label: "Aktuelle Heizung", fieldType: "auswahl", options: ["Gas", "Öl", "Strom", "Holz/Pellets", "Sonstiges"] },
+  { fieldKey: "alter_heizung", label: "Alter der Heizung in Jahren", fieldType: "zahl", example: "18" },
+  { fieldKey: "bevorzugte_waermepumpe", label: "Gewünschte Wärmepumpe", fieldType: "auswahl", options: ["Luftwärmepumpe", "Beratung benötigt", "offen für alles", "keine Angabe"] },
+  { fieldKey: "personen_im_haushalt", label: "Personen im Haushalt", fieldType: "zahl", example: "4" },
+  { fieldKey: "installationszeitraum", label: "Projektstart", fieldType: "auswahl", options: ["so schnell wie möglich", "in 1 bis 3 Monaten", "in 3 bis 6 Monaten", "in 6 bis 12 Monaten", "in mehr als 12 Monaten"], testValues: ["so schnell wie möglich", "in 1 bis 3 Monaten", "in 3 bis 6 Monaten"] },
+  { fieldKey: "waermepumpe_solar", label: "Wärmepumpe & Solar", fieldType: "auswahl", options: ["Ja", "Nein", "Beides", "Weiß nicht"] },
+];
+
+/**
  * v485 – „Wärmekraft – Wärmepumpe“ (11.12.: neuer Kunde Wärmekraft GmbH; die Filterkriterien des Kunden kamen im Chat, die Doku der Schnittstelle folgt).
  * Wärmekraft nimmt nur Eigentümer und einen Projektstart in höchstens 6 Monaten („so schnell wie möglich“, „in 1 bis 3“ oder „3 bis 6 Monaten“ – nicht
  * „6 bis 12“ oder „mehr als 12“). Alles andere nimmt Wärmekraft in jeder Antwort (Gebäude- und Haustyp, Alter und Größe der Immobilie, Heizung und ihr
@@ -302,6 +328,9 @@ export const WAERMEKRAFT_PRESET: CallQaPreset = {
     { key: "angaben_wunsch", label: "Wurden die gewünschte Wärmepumpe, die Haushaltsgröße und Solar dazu abgefragt?", rule: "info", hint: "Nur zur Auswertung – entscheidet nicht. Jede Antwort passt, auch keine Angabe: Luftwärmepumpe, Beratung benötigt, offen für alles; Solar: ja, nein, beides oder weiß nicht. Ja, wenn danach gefragt wurde." },
     { key: "uebergabe_fachbetrieb", label: "Weiß der Kunde, dass sich ein Fachbetrieb für Wärmepumpen bei ihm meldet – und ist er einverstanden?", rule: "info", hint: "Nur zur Auswertung – entscheidet nicht. Ja, wenn der Mitarbeiter sinngemäß sagt, dass sich ein Fachbetrieb (z. B. Wärmekraft) telefonisch beim Kunden meldet, und der Kunde zustimmt – „ja“, „okay“ oder „mhm“ reichen. Wortlaut und Stelle im Gespräch sind egal." },
   ],
+  // v488 (11.12.: „Wir müssen auch OnDialer sagen, dass sie uns die Fragen der Leads von Wärmekraft so schicken müssen“): die Angaben zum Lead, wie der Dialer
+  // sie schickt und Wärmekraft sie unter „answers“ bekommt – Schlüssel wie die Felder der Kategorie Wärmepumpe, wo es sie gibt; Antworten in den Worten von Wärmekraft
+  leadFields: WAERMEKRAFT_LEAD_FIELDS,
 };
 /** Welche Prüffrage gehört zu welchem Kriterium (Wärmekraft): links und rechts dieselben Punkte in derselben Reihenfolge. */
 export const WAERMEKRAFT_MIRROR: Array<[question: string, criterion: string]> = [["interesse_waermepumpe", "interesse"], ["eigentuemer", "eigentuemer"], ["umsetzung_6_monate", "zeitrahmen"], ["angaben_haus", "angaben_haus"], ["angaben_heizung", "angaben_heizung"], ["angaben_wunsch", "angaben_wunsch"], ["uebergabe_fachbetrieb", "uebergabe"]];

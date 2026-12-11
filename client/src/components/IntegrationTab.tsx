@@ -15,7 +15,7 @@ import { SAVED_SECRET, isPlainCredential } from "../../../shared/credentials";
 import { GLUED_ADDRESS_HINT, hasGluedAddress } from "../../../shared/endpoint-url";
 import BuyerFeedback from "@/components/BuyerFeedback";
 import AroundhomeTestLead from "@/components/AroundhomeTestLead";
-import { BUYER_PULL_PATH } from "../../../shared/buyer-pull";
+import { BUYER_PULL_PATH, BUYER_PULL_TEST_COUNT, BUYER_PULL_TEST_PARAM } from "../../../shared/buyer-pull";
 
 type Integration = inferRouterOutputs<AppRouter>["leadops"]["getMemberIntegration"];
 type Endpoint = Integration["endpoints"][number];
@@ -231,6 +231,7 @@ function PullAccess({ membershipId }: { membershipId: number }) {
   const utils = trpc.useUtils();
   const [token, setToken] = useState<string | null>(null);
   const url = `${typeof window !== "undefined" ? window.location.origin : ""}${BUYER_PULL_PATH}`;
+  const testUrl = `${url}?${BUYER_PULL_TEST_PARAM}=1`;
   const copy = async (value: string) => { try { await navigator.clipboard.writeText(value); toast.success("Kopiert."); } catch { toast.error("Kopieren nicht möglich."); } };
   const reveal = async () => { try { const result = await utils.leadops.revealBuyerToken.fetch({ membershipId }); if (!result.token) { toast.error("Noch kein Token für das Abholen – bitte erst erzeugen."); return; } setToken(result.token); } catch (error) { toast.error(error instanceof Error ? error.message : "Der Token konnte nicht geladen werden."); } };
   const issue = trpc.leadops.issueBuyerToken.useMutation({ onSuccess: (result) => { setToken(result.token); toast.success("Neuer Token erzeugt. Ein früherer Token für das Abholen gilt nicht mehr."); }, onError: (error) => toast.error(error.message) });
@@ -240,10 +241,13 @@ function PullAccess({ membershipId }: { membershipId: number }) {
     <dl className="it-pull-rows">
       <div className="it-pull-row"><dt>Leads abholen</dt><dd><code>GET {url}</code><Button size="sm" variant="outline" onClick={() => copy(url)}>Kopieren</Button></dd></div>
       <div className="it-pull-row"><dt>Dublette melden</dt><dd><code>POST {url}/&lt;lead_id&gt;/duplicate</code></dd></div>
+      {/* v488: Testleads (Wunsch vom 11.12.: „Wir brauchen da Testleads auch für die“) – der Käufer hängt ?test=1 an, nichts wird berechnet oder gespeichert */}
+      <div className="it-pull-row it-pull-test"><dt>Testleads</dt><dd><code>GET {testUrl}</code><Button size="sm" variant="outline" onClick={() => copy(testUrl)}>Kopieren</Button></dd></div>
       <div className="it-pull-row"><dt>Token</dt><dd>{token ? <code className="it-pull-token">{token}</code> : <code className="it-pull-token is-hidden" aria-label="Token verborgen">••••••••••••••••••••</code>}
         {token ? <Button size="sm" variant="outline" onClick={() => copy(token)}>Kopieren</Button> : <Button size="sm" variant="outline" onClick={reveal}>Anzeigen</Button>}
         <Button size="sm" variant="outline" disabled={issue.isPending} onClick={async () => { if (await confirmAction("Neuen Token für das Abholen erzeugen? Ein früherer Token gilt dann nicht mehr – der Käufer muss den neuen eintragen.", { confirmLabel: "Erzeugen" })) issue.mutate({ membershipId }); }}>{issue.isPending ? "Erzeugt …" : "Neuen Token erzeugen"}</Button></dd></div>
     </dl>
+    <p className="it-intro it-pull-test-note">Zum Ausprobieren: Mit „?test=1“ am Ende bekommt der Käufer {BUYER_PULL_TEST_COUNT} erfundene Leads mit den Feldern seiner Lead-Kategorie. Nichts wird berechnet oder gespeichert. Auch das Melden einer Dublette kann er so testen (…/duplicate?test=1): Lead 1 und 2 antworten wie echt, Lead 3 ist schon gemeldet.</p>
     <p className="it-intro">Alle Felder und Antworten stehen unter Einstellungen → API-Dokumentation. Den Token sicher weitergeben (z. B. am Telefon oder über einen Passwort-Link) – nicht in einer normalen E-Mail.</p>
   </section>;
 }

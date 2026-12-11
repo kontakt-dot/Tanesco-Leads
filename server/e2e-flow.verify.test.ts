@@ -827,6 +827,31 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const rotated = await owner.leadops.issueBuyerToken({ membershipId });
     expect((await fetch(`${apiBase}/api/v1/buyer/leads?limit=1`, { headers: pullHeaders })).status).toBe(401);
     expect((await fetch(`${apiBase}/api/v1/buyer/leads?limit=1`, { headers: { authorization: `Bearer ${rotated.token}` } })).status).toBe(200);
+
+    // v488: Testmodus (?test=1) – drei erfundene Leads (Nummern 1–3, test: true); nichts wird berechnet oder gespeichert
+    const testHeaders = { authorization: `Bearer ${rotated.token}` };
+    const claimsBefore = (await db.select().from(claims)).length; const deliveriesBefore = (await db.select().from(leadDeliveries)).length; const leadsBefore = (await db.select().from(leads)).length;
+    const testPage = await (await fetch(`${apiBase}/api/v1/buyer/leads?test=1`, { headers: testHeaders })).json() as { leads: Array<Record<string, any>>; next_after: number; has_more: boolean; test: boolean };
+    expect(testPage.test).toBe(true);
+    expect(testPage.leads.map((item) => [item.delivery_id, item.lead_number, item.lead_id, item.test, item.reported])).toEqual([[1, 1, "TEST-1", true, null], [2, 2, "TEST-2", true, null], [3, 3, "TEST-3", true, "duplicate"]]);
+    expect(testPage.leads[0]).toMatchObject({ first_name: "Max", last_name: "Mustermann", postal_code: "60311", country_code: "DE" });
+    expect(testPage.leads[0].price_net).toMatch(/^\d+\.\d{2}$/); expect(typeof testPage.leads[0].category).toBe("string");
+    expect(Object.keys(testPage.leads[0].answers).some((key) => /^(call|dialer|optIn)/.test(key))).toBe(false);
+    expect(testPage).toMatchObject({ next_after: 3, has_more: false });
+    const testSecond = await (await fetch(`${apiBase}/api/v1/buyer/leads?test=1&after=1&limit=1`, { headers: testHeaders })).json() as { leads: Array<Record<string, any>>; next_after: number; has_more: boolean };
+    expect(testSecond.leads.map((item) => item.delivery_id)).toEqual([2]); expect(testSecond).toMatchObject({ next_after: 2, has_more: true });
+    // Dublette im Testmodus: Antwort wie echt (Auto-Annahme ist an) – Lead 3 ist schon gemeldet, Nummer 99 gibt es nicht
+    const testDuplicate = await fetch(`${apiBase}/api/v1/buyer/leads/1/duplicate?test=1`, { method: "POST", headers: { ...testHeaders, "content-type": "application/json" }, body: JSON.stringify({ comment: "Test" }) });
+    expect(testDuplicate.status).toBe(200);
+    expect(await testDuplicate.json()).toMatchObject({ status: "approved", refund_cents: Math.round(Number(testPage.leads[0].price_net) * 100), test: true });
+    expect((await fetch(`${apiBase}/api/v1/buyer/leads/TEST-3/duplicate?test=1`, { method: "POST", headers: testHeaders })).status).toBe(409);
+    expect((await fetch(`${apiBase}/api/v1/buyer/leads/99/duplicate?test=1`, { method: "POST", headers: testHeaders })).status).toBe(404);
+    expect((await fetch(`${apiBase}/api/v1/buyer/leads?test=1`)).status).toBe(401);
+    expect((await fetch(`${apiBase}/api/v1/buyer/leads/1/duplicate?test=1`, { method: "POST" })).status).toBe(401);
+    expect([(await db.select().from(claims)).length, (await db.select().from(leadDeliveries)).length, (await db.select().from(leads)).length]).toEqual([claimsBefore, deliveriesBefore, leadsBefore]);
+    // echtes Abholen bleibt, wie es war: Leads ohne test-Merker sind echte (test: false)
+    const realAgain = await (await fetch(`${apiBase}/api/v1/buyer/leads?limit=1`, { headers: testHeaders })).json() as { leads: Array<Record<string, any>> };
+    expect(realAgain.leads[0].test).toBe(false);
   });
 
   it("14. Einstellungen → Integrationen: Aroundhome-Abgleich mit Storno-Reklamation, WattFox-Tracking-URL, Telefonnummern-Prüfung, „Weitergeben“", async () => {

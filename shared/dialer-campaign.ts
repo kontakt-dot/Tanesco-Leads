@@ -11,9 +11,9 @@
  * Ohne Datenbank: Server, Vorschau und Tests nutzen dieselbe Logik.
  */
 
-/** Vergleichsform eines Kampagnennamens: Groß/klein, doppelte Leerzeichen und Schreibvarianten egal. */
+/** Vergleichsform eines Kampagnennamens: Groß/klein, doppelte Leerzeichen und Schreibvarianten egal – seit v488 auch ä = ae („Waermekraft“ = „Wärmekraft“). */
 export function campaignKey(name: unknown): string {
-  return String(name ?? "").normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
+  return String(name ?? "").normalize("NFKC").toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss").replace(/\s+/g, " ").trim();
 }
 
 /** Ein Kampagnenname aus einem Feld: Text oder Zahl (auch { name: … }), höchstens 160 Zeichen – sonst null. */

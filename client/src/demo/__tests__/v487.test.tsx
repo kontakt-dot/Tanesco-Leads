@@ -40,7 +40,7 @@ describe("Version 487 – Abholen per Schnittstelle", () => {
     const section = root.querySelector<HTMLElement>('section[aria-label="Abholen per Schnittstelle"]')!; expect(section).toBeTruthy();
     expect(clean(section.querySelector(".fx-h")?.textContent)).toBe("Abholen per Schnittstelle");
     const rows = Array.from(section.querySelectorAll(".it-pull-row")).map((node) => clean(node.querySelector("dt")?.textContent));
-    expect(rows).toEqual(["Leads abholen", "Dublette melden", "Token"]);
+    expect(rows).toEqual(["Leads abholen", "Dublette melden", "Testleads", "Token"]); // v488: „Testleads“ (?test=1)
     expect(clean(section.querySelector(".it-pull-row code")?.textContent)).toMatch(/^GET .*\/api\/v1\/buyer\/leads$/);
     expect(section.querySelector(".it-pull-token.is-hidden")).toBeTruthy();
     // noch kein Käufer-Token: „Anzeigen“ sagt es; erzeugen → Rückfrage → Token steht da

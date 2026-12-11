@@ -32,7 +32,7 @@ describe("v486 – Vertragsvorlage „Wärmekraft – Wärmepumpen-Leads“", ()
 
   it("Eckdaten: 45 € netto, Dubletten nur in Echtzeit über die Schnittstelle, wöchentlich mit 7 Tagen Zahlungsziel, außer Dubletten keine Reklamation", () => {
     const { blocks } = starter(); const all = plain(blocks);
-    expect(detailValues(blocks)).toEqual({ abholtakt: "15 Minuten", dublettenfrist: "90 Tage", dublettenmeldung: "60 Minuten", preis: "45,00 €", zahlungsziel: "7 Tage", herkunft: "Tanesco Digital, Marke HausKompass", exklusivitaet: "Der Anbieter liefert jeden Lead nur an den Kunden.", kuendigungsfrist: "4 Wochen", abholadresse: "https://leads.tanesco.digital/api/v1/buyer/leads" }); /* v487: Abholen */
+    expect(detailValues(blocks)).toEqual({ abholtakt: "15 Minuten", dublettenfrist: "90 Tage", dublettenmeldung: "60 Minuten", preis: "45,00 €", zahlungsziel: "7 Tage", herkunft: "Tanesco Digital, Marke HausKompass", exklusivitaet: "Der Anbieter liefert jeden Lead nur an den Kunden.", kuendigungsfrist: "4 Wochen", abholadresse: "https://tanesco-leads-production.up.railway.app/api/v1/buyer/leads" }); /* v487: Abholen */
     for (const must of [
       "Der Kunde meldet eine Dublette ausschließlich über die Schnittstelle zurück – spätestens {{dublettenmeldung}} nach der Bereitstellung des Leads (Anlage 2).", "Später oder auf anderem Weg gemeldete Dubletten – z. B. per E-Mail oder Telefon – werden nicht berücksichtigt. Der Lead wird voll berechnet.",
       "Der Anbieter rechnet wöchentlich ab: jeden Montag für die Leads der Vorwoche (Montag bis Sonntag).", "(4) Zahlungsziel: {{zahlungsziel}} nach Zugang der Wochenrechnung, ohne Abzug.",
@@ -75,7 +75,7 @@ describe("v486 – Vertragsvorlage „Wärmekraft – Wärmepumpen-Leads“", ()
     const html = renderContractHtml({ title, blocks }, { mode: "unterschreiben", values: { firma: "Beispielfirma GmbH", anbieterFirma: "Beispielanbieter" } });
     expect(html).not.toContain("{{");
     expect(html).toContain("(6) Exklusivität: Der Anbieter liefert jeden Lead nur an den Kunden.");
-    expect(html).toContain("Anlage 2: Abholen und Dubletten-Meldung"); expect(html).toContain("GET https://leads.tanesco.digital/api/v1/buyer/leads");
+    expect(html).toContain("Anlage 2: Abholen und Dubletten-Meldung"); expect(html).toContain("GET https://tanesco-leads-production.up.railway.app/api/v1/buyer/leads");
   });
 
   it("ohne KI: eine Beschreibung mit „Wärmekraft“ startet mit dieser Vorlage; die Hilfe kennt den Vertrag", () => {

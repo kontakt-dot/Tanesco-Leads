@@ -2,7 +2,7 @@ import { Button } from "@/components/ui/button";
 import { trpc } from "@/lib/trpc";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { BUYER_PULL_DEFAULT_LIMIT, BUYER_PULL_MAX_LIMIT, BUYER_PULL_PATH, BUYER_PULL_RATE } from "../../../shared/buyer-pull";
+import { BUYER_PULL_DEFAULT_LIMIT, BUYER_PULL_MAX_LIMIT, BUYER_PULL_PATH, BUYER_PULL_RATE, BUYER_PULL_TEST_COUNT } from "../../../shared/buyer-pull";
 
 const Code = ({ children }: { children: string }) => <pre className="mt-2 max-h-80 overflow-auto rounded-md border border-white/10 bg-slate-950 p-3 font-mono text-[11px] leading-relaxed text-slate-100 whitespace-pre-wrap">{children}</pre>;
 const Section = ({ title, children }: { title: string; children: React.ReactNode }) => <section className="surface-panel operations-panel p-5"><span className="eyebrow">{title}</span><div className="mt-2 text-sm text-slate-300">{children}</div></section>;
@@ -53,17 +53,17 @@ export default function ApiDocsPanel() {
     <Section title="GET /api/v1/invoices — RECHNUNGEN"><p>Liefert die festgeschriebenen Rechnungen des Mandanten (Token mit Bereich invoices:read): Nummer, Art (rechnung oder storno), Empfänger, Netto, Steuer, Brutto, bezahlt, offen, Status (offen, teilbezahlt, bezahlt, überfällig, storniert), Rechnungsdatum, Fälligkeit.</p><Code>{`curl ${base}/api/v1/invoices -H "Authorization: Bearer <TOKEN>"`}</Code></Section>
     {/* v487: Abholen per Schnittstelle – der Käufer holt seine Leads selbst ab (Wunsch vom 11.12., Wärmekraft) */}
     <Section title="GET /api/v1/buyer/leads — LEADS ABHOLEN (KÄUFER)"><p>Der Käufer holt seine Leads selbst ab – mit seinem Käufer-Token (Kunden → Käufer → Integration → „Abholen per Schnittstelle“). Dieser Token darf nur abholen und Dubletten melden, nichts einliefern. Geliefert werden die Leads, die an diesen Käufer ausgeliefert wurden – älteste zuerst. Höchstens {BUYER_PULL_RATE} Abrufe je Minute.</p>
-      <div className="mt-3"><Row code="after" text="Nummer der letzten abgeholten Auslieferung (next_after der letzten Antwort). Ohne after: von Anfang an." /><Row code="limit" text={`Wie viele Leads höchstens (1–${BUYER_PULL_MAX_LIMIT}, Standard ${BUYER_PULL_DEFAULT_LIMIT}). has_more: true = gleich noch einmal mit next_after abholen.`} /></div>
+      <div className="mt-3"><Row code="after" text="Nummer der letzten abgeholten Auslieferung (next_after der letzten Antwort). Ohne after: von Anfang an." /><Row code="limit" text={`Wie viele Leads höchstens (1–${BUYER_PULL_MAX_LIMIT}, Standard ${BUYER_PULL_DEFAULT_LIMIT}). has_more: true = gleich noch einmal mit next_after abholen.`} /><Row code="test=1" text={`Testmodus (seit v488): ${BUYER_PULL_TEST_COUNT} erfundene Leads mit den Feldern der Lead-Kategorie des Käufers, jeder mit "test": true – nichts wird berechnet oder gespeichert. Nummern 1 bis ${BUYER_PULL_TEST_COUNT}; Lead ${BUYER_PULL_TEST_COUNT} ist schon als Dublette gemeldet.`} /></div>
       <Code>{`curl "${base}${BUYER_PULL_PATH}?after=0&limit=50" \\
   -H "Authorization: Bearer <KAEUFER_TOKEN>"`}</Code>
       <p className="mt-3 text-xs text-slate-400">Antwort (200):</p>
       <Code>{`{ "leads": [ { "delivery_id": 1201, "lead_id": "WK7Q2M9X", "lead_number": 4711, "delivered_at": "2026-12-11T10:15:00.000Z",
-  "category": "Wärmepumpe", "price_net": "45.00", "reported": null,
+  "category": "Wärmepumpe", "price_net": "45.00", "reported": null, "test": false,
   "salutation": "Herr", "first_name": "Max", "last_name": "Mustermann", "email": "max@example.de", "phone": "+491701234567",
   "street": "Musterweg", "house_number": "12", "postal_code": "60311", "city": "Frankfurt am Main", "country_code": "DE",
   "answers": { "gebaeudetyp": "Ein-/Zweifamilienhaus", "projektstart": "In 1 bis 3 Monaten" } } ],
   "next_after": 1201, "has_more": false }`}</Code>
-      <div className="mt-2"><Row code="reported" text="null = offen; duplicate = als Dublette zurückgemeldet; reclaimed = reklamiert." /><Row code="401" text="Token ungültig oder ohne Bereich buyer:leads." /><Row code="403" text="Mandantenweiter Token – es braucht den Käufer-Token." /><Row code="429" text="Zu viele Abrufe in einer Minute." /></div>
+      <div className="mt-2"><Row code="reported" text="null = offen; duplicate = als Dublette zurückgemeldet; reclaimed = reklamiert." /><Row code="test" text="false = echter Lead; true = Testlead aus dem Testmodus (?test=1) – nicht weiterverarbeiten." /><Row code="401" text="Token ungültig oder ohne Bereich buyer:leads." /><Row code="403" text="Mandantenweiter Token – es braucht den Käufer-Token." /><Row code="429" text="Zu viele Abrufe in einer Minute." /></div>
       <p className="mt-2">Nie dabei: Gespräch, Aufnahme, Einwilligung (Opt-in) und Angaben zu Mitarbeitern.</p>
     </Section>
     <Section title="POST /api/v1/buyer/leads/{lead_id}/duplicate — DUBLETTE MELDEN (KÄUFER)"><p>Gleich nach dem Abholen: Kennt der Käufer den Kontakt schon, meldet er den Lead mit demselben Käufer-Token als Dublette (lead_id oder lead_number). Es gelten seine Reklamations-Einstellungen – Fenster, erlaubte Gründe und „Reklamationen per API automatisch anerkennen“. Wie POST /api/reclaim mit dem Grund dublette.</p>
@@ -71,6 +71,7 @@ export default function ApiDocsPanel() {
   -H "Authorization: Bearer <KAEUFER_TOKEN>" \\
   -H "Content-Type: application/json" \\
   -d '{ "comment": "Kontakt seit 02.12. im CRM" }'`}</Code>
+      <p className="mt-2">Testmodus: …/1/duplicate?test=1 (Testleads 1 bis {BUYER_PULL_TEST_COUNT}) antwortet wie echt – mit den Reklamations-Einstellungen des Käufers und mit "test": true. Es wird nichts gespeichert; Lead {BUYER_PULL_TEST_COUNT} antwortet mit 409.</p>
       <div className="mt-2"><Row code="200" text='{ "reclamation_id": 99, "reinjected": true, "refund_cents": 4500, "status": "approved" | "open" }' /><Row code="403" text="Reklamationsfenster abgelaufen oder Dublette für diesen Käufer nicht erlaubt." /><Row code="404" text="Lead nicht an diesen Käufer ausgeliefert." /><Row code="409" text="Schon gemeldet." /></div>
     </Section>
     <Section title="AUSGEHEND: WAS DER KÄUFER BEKOMMT"><p>Bei jeder Zuweisung senden wir an die Endpoints des Käufers (Kunden → Käufer → Integration) den Body seiner Vorlage. Ohne Vorlage: <code className="text-violet-200">{`{ "lead_id", "lead_number", "first_name", "last_name", "email", "phone", "postal_code", "city", "country_code", "custom_data": { … } }`}</code>. Zusätzlich an die Webhook-URL des Käufers: das Standardformat mit <code className="text-violet-200">lead</code>, <code className="text-violet-200">fields</code> und <code className="text-violet-200">test: true</code> bei Tests.</p>

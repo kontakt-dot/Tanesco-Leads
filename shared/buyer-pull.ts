@@ -18,6 +18,8 @@ export type BuyerPullItem = {
   delivery_id: number; lead_id: string; lead_number: number; delivered_at: string; category: string | null; price_net: string;
   /** „duplicate“ / „reclaimed“: schon zurückgemeldet – null: offen */
   reported: "duplicate" | "reclaimed" | null;
+  /** v488: true = erfundener Testlead aus dem Testmodus (?test=1) – nie berechnet, nie gespeichert; echte Leads: false */
+  test: boolean;
   salutation: string; first_name: string; last_name: string; email: string; phone: string;
   street: string; house_number: string; postal_code: string; city: string; country_code: string;
   /** die Angaben des Interessenten (z. B. Gebäudetyp, Heizung, Projektstart) – Feldnamen wie in der Lead-Kategorie */
@@ -28,7 +30,7 @@ export type BuyerPullItem = {
 const TOP_LEVEL = new Set(["salutation", "anrede", "street", "strasse", "straße", "house_number", "hausnummer", "first_name", "firstname", "vorname", "last_name", "lastname", "nachname", "email", "e-mail", "phone", "telefon", "postal_code", "postcode", "plz", "city", "ort", "country", "country_code"]);
 const text = (value: unknown) => value === null || value === undefined ? "" : typeof value === "object" ? JSON.stringify(value) : String(value);
 
-export function buyerPullItem(input: { deliveryId: number; deliveredAt: Date | string; price: unknown; categoryName: string | null; reported: "duplicate" | "reclaimed" | null; values: Record<string, unknown> }): BuyerPullItem {
+export function buyerPullItem(input: { deliveryId: number; deliveredAt: Date | string; price: unknown; categoryName: string | null; reported: "duplicate" | "reclaimed" | null; values: Record<string, unknown>; /** v488: Testlead (?test=1) */ test?: boolean }): BuyerPullItem {
   const values = input.values;
   const answers: Record<string, string> = {};
   for (const [key, value] of Object.entries(values)) {
@@ -39,9 +41,44 @@ export function buyerPullItem(input: { deliveryId: number; deliveredAt: Date | s
   const street = text(values.street_name).trim() || text(values.street).trim();
   return {
     delivery_id: input.deliveryId, lead_id: text(values.lead_id), lead_number: Number(values.lead_number) || 0,
-    delivered_at: new Date(input.deliveredAt).toISOString(), category: input.categoryName, price_net: Number(input.price ?? 0).toFixed(2), reported: input.reported,
+    delivered_at: new Date(input.deliveredAt).toISOString(), category: input.categoryName, price_net: Number(input.price ?? 0).toFixed(2), reported: input.reported, test: input.test === true,
     salutation: text(values.salutation), first_name: text(values.first_name), last_name: text(values.last_name), email: text(values.email), phone: text(values.phone),
     street, house_number: text(values.house_number), postal_code: text(values.postal_code), city: text(values.city), country_code: text(values.country_code) || "DE",
     answers,
   };
+}
+
+/*
+ * v488 – Testleads zum Abholen (Wunsch vom 11.12.: „Wir brauchen da Testleads auch für die“): Hängt der Käufer „?test=1“ an die Adresse, bekommt er
+ * drei erfundene Leads – mit den Feldern seiner Lead-Kategorie, so wie ein echter Lead aussieht, aber mit test: true. Nichts wird berechnet, nichts
+ * gespeichert, an der Auslieferung ändert sich nichts. Dubletten-Meldung im Testmodus (…/duplicate?test=1): Lead 1 und 2 antworten wie ein echter
+ * Lead, Lead 3 ist schon als Dublette gemeldet (409) – so lassen sich beide Antworten ausprobieren.
+ */
+export const BUYER_PULL_TEST_PARAM = "test";
+/** Wie viele Testleads der Testmodus liefert. */
+export const BUYER_PULL_TEST_COUNT = 3;
+/** „?test=1“ (auch true, ja, yes) – Testmodus. */
+export const isBuyerPullTest = (value: unknown) => /^(1|true|ja|yes)$/i.test(String(Array.isArray(value) ? value[0] : value ?? "").trim());
+
+/** Die erfundenen Personen der Testleads – Telefonnummern mit „0“ nach der Vorwahl gibt es nicht, E-Mails nur unter example.com. */
+export const BUYER_TEST_PEOPLE: ReadonlyArray<{ salutation: string; firstName: string; lastName: string; email: string; phone: string; street: string; postcode: string; city: string; minutesAgo: number; reported: "duplicate" | null }> = [
+  { salutation: "Herr", firstName: "Max", lastName: "Mustermann", email: "max.mustermann@example.com", phone: "+49 69 00000001", street: "Musterstraße 1", postcode: "60311", city: "Frankfurt am Main", minutesAgo: 30, reported: null },
+  { salutation: "Frau", firstName: "Erika", lastName: "Mustermann", email: "erika.mustermann@example.com", phone: "+49 6151 00000002", street: "Beispielweg 12a", postcode: "64283", city: "Darmstadt", minutesAgo: 20, reported: null },
+  { salutation: "Herr", firstName: "Jonas", lastName: "Beispiel", email: "jonas.beispiel@example.com", phone: "+49 621 00000003", street: "Testallee 7", postcode: "68159", city: "Mannheim", minutesAgo: 10, reported: "duplicate" },
+];
+/** Kennung eines Testleads („TEST-1“ …) – die Nummer (lead_number) ist 1, 2, 3. */
+export const buyerTestLeadId = (number: number) => `TEST-${number}`;
+
+/** Eine Seite aus fertigen Leads (Testmodus): wie beim echten Abholen – nach delivery_id, älteste zuerst, `after` und `limit`. */
+export function pageBuyerItems(items: readonly BuyerPullItem[], input: { after?: unknown; limit?: unknown }) {
+  const after = Math.max(0, Math.floor(Number(input.after) || 0)); const limit = clampPullLimit(input.limit);
+  const open = items.filter((item) => item.delivery_id > after).sort((a, b) => a.delivery_id - b.delivery_id);
+  const page = open.slice(0, limit);
+  return { leads: page, next_after: page.length ? page[page.length - 1].delivery_id : after, has_more: open.length > limit };
+}
+
+/** Testlead zur Angabe im Pfad (…/<lead_id>/duplicate): Nummer (1, 2, 3) oder Kennung („TEST-1“, Groß-/Kleinschreibung egal). */
+export function findBuyerTestItem(items: readonly BuyerPullItem[], key: string) {
+  const wanted = key.trim(); if (!wanted) return undefined;
+  return /^\d+$/.test(wanted) ? items.find((item) => item.lead_number === Number(wanted)) : items.find((item) => item.lead_id.toLowerCase() === wanted.toLowerCase());
 }

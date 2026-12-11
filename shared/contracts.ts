@@ -242,7 +242,7 @@ function waermekraftStarter(): { title: string; blocks: ContractBlock[] } {
     heading("Anlage 2: Abholen und Dubletten-Meldung"),
     text("(1) Der Kunde holt die Leads verschlüsselt (HTTPS) mit seinem Token ab: GET {{abholadresse}} – Kopfzeile „Authorization: Bearer <Token>“. Die Antwort enthält die Leads, die für ihn bereitstehen, älteste zuerst. Mit „after“ (Wert „next_after“ der letzten Antwort) holt er nur neue Leads.",
       "(2) Eine Dublette meldet er mit POST {{abholadresse}}/<lead_id>/duplicate – spätestens {{dublettenmeldung}} nach der Bereitstellung. Die Antwort sagt:"),
-    detail("abholadresse", "Adresse zum Abholen", "Steht beim Käufer unter „Integration“ → „Abholen per Schnittstelle“", "https://leads.tanesco.digital/api/v1/buyer/leads"),
+    detail("abholadresse", "Adresse zum Abholen", "Steht beim Käufer unter „Integration“ → „Abholen per Schnittstelle“", "https://tanesco-leads-production.up.railway.app/api/v1/buyer/leads"),
     bullets("200: Dublette angenommen – der Lead wird nicht berechnet.",
       "403: Frist abgelaufen – der Lead wird berechnet.",
       "404: Dieser Lead wurde nicht an den Kunden geliefert.",

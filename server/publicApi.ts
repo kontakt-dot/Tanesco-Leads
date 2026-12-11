@@ -21,8 +21,8 @@ import * as mailEvents from "./mail-events";
 import { emailCampaignRecipients } from "../drizzle/schema";
 import { isAgentRole, isOwnCall } from "../shared/agent-role";
 import { normalizePostcode } from "../shared/postcode";
-import { buyerLeadsPage } from "./buyer-pull";
-import { BUYER_PULL_PATH, BUYER_PULL_RATE, BUYER_PULL_SCOPE } from "../shared/buyer-pull";
+import { buyerLeadsPage, buyerTestDuplicate, buyerTestLeadsPage } from "./buyer-pull";
+import { BUYER_PULL_PATH, BUYER_PULL_RATE, BUYER_PULL_SCOPE, isBuyerPullTest } from "../shared/buyer-pull";
 
 async function verifyBearer(req: Request, scope: string) {
   const value = req.headers.authorization;
@@ -279,11 +279,22 @@ export function registerPublicApiRoutes(app: Express) {
     const auth = await verifyBearer(req, BUYER_PULL_SCOPE); if (!auth) return res.status(401).json({ error: "Unauthorized" });
     if (!auth.membershipId) return res.status(403).json({ error: "a personal buyer token is required" });
     if (rateLimited(auth.tokenId, BUYER_PULL_RATE)) return res.status(429).json({ error: `rate limited (${BUYER_PULL_RATE} requests per minute)` });
-    try { return res.json(await buyerLeadsPage(auth.db, auth.tenantId, auth.membershipId, { after: req.query.after, limit: req.query.limit })); }
+    try {
+      // v488: Testmodus (?test=1) – drei erfundene Leads, nichts wird berechnet oder gespeichert
+      if (isBuyerPullTest(req.query.test)) return res.json(await buyerTestLeadsPage(auth.db, auth.tenantId, auth.membershipId, { after: req.query.after, limit: req.query.limit }));
+      return res.json(await buyerLeadsPage(auth.db, auth.tenantId, auth.membershipId, { after: req.query.after, limit: req.query.limit }));
+    }
     catch (error) { console.error("[Abholen]", error); return res.status(500).json({ error: "could not load leads" }); }
   });
-  app.post(`${BUYER_PULL_PATH}/:leadId/duplicate`, (req: Request, res: Response) => {
+  app.post(`${BUYER_PULL_PATH}/:leadId/duplicate`, async (req: Request, res: Response) => {
     const id = String(req.params.leadId ?? "").trim(); const body = req.body && typeof req.body === "object" ? req.body as Record<string, unknown> : {};
+    if (isBuyerPullTest(req.query.test)) {
+      // v488: Dublette eines Testleads melden – Antwort wie echt (mit den Einstellungen des Käufers), aber es wird nichts gespeichert
+      const auth = await verifyBearer(req, BUYER_PULL_SCOPE); if (!auth) return res.status(401).json({ error: "Unauthorized" });
+      if (!auth.membershipId) return res.status(403).json({ error: "a personal buyer token is required (tenant-wide tokens are rejected)" });
+      try { const result = await buyerTestDuplicate(auth.db, auth.tenantId, auth.membershipId, id); return res.status(result.status).json(result.body); }
+      catch (error) { console.error("[Abholen/Test]", error); return res.status(500).json({ error: "could not check the test lead" }); }
+    }
     req.body = { comment: body.comment, ...(/^\d+$/.test(id) ? { lead_number: Number(id) } : { lead_id: id }), reason: "dublette" };
     return reclaimHandler(req, res);
   });
