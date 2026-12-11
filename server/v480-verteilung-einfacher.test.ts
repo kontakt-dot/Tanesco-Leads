@@ -53,7 +53,7 @@ describe("v480: drei Blöcke in der Tabelle und auf dem Handy", () => {
     expect(page).toContain('{ key: "angekommen", label: "Beim Käufer angekommen", span: 1 },'); expect(page).toContain('{ key: "nicht", label: "Nicht genommen", span: 2 },'); expect(page).toContain('{ key: "geld", label: "Rückmeldung und Geld", span: 2 },');
     const keys = Array.from(page.matchAll(/\{ key: "([a-z]+)", group: "([a-z]+)", label: "([^"]+)"/g)).map((match) => [match[1], match[2], match[3]]);
     expect(keys).toEqual([["accepted", "angekommen", "Ausgeliefert"], ["duplicates", "nicht", "Dublette"], ["refused", "nicht", "Abgelehnt"], ["storno", "geld", "Storno"], ["revenue", "geld", "Umsatz"]]);
-    expect(page).toContain('<tr className="db-head-groups">'); expect(page).toContain("<th key={head.label} rowSpan={2}>"); expect(page).not.toContain('className="db-op"');
+    expect(page).toContain('<tr className="db-head-groups">'); expect(page).toContain("<th key={head.label} rowSpan={2} className=\"db-th-top\">"); /* v485: oben auf der Höhe der Blöcke */ expect(page).not.toContain('className="db-op"');
     expect(page).toContain('["Nicht genommen: Dublette", count(duplicatesOf(row)), "duplicates", duplicatesOf(row)]'); expect(page).not.toContain('["− Reklamiert"');
     expect(page).toContain("„Ausgeliefert“ ist beim Kunden angekommen; daneben, was er nicht genommen hat (Dublette, Abgelehnt) – das steckt nicht in „Ausgeliefert“.");
   });

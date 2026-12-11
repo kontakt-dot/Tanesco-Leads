@@ -60,9 +60,11 @@ describe("Version 469 – Dashboard: Kunden stehen zusammen, Filter direkt in de
     expect(shown.map((group) => group.totals.accepted)).toEqual([...shown.map((group) => group.totals.accepted)].sort((a, b) => b - a)); // v472: nach „Ausgeliefert“
     blocks.forEach((block, index) => {
       const group = shown[index]; const rows = Array.from(block.querySelectorAll("tr")); expect(block.getAttribute("aria-label")).toBe(`Kunde: ${group.buyerName}`);
-      if (group.rows.length === 1) { // eine Zeile: alles in einer Zeile – Kunde, darunter die Auslieferung
+      if (group.rows.length === 1) { // eine Zeile: alles in einer Zeile – Kunde mit Kategorie, daneben Lieferant und Auslieferung
         expect(rows).toHaveLength(1); expect(rows[0].className).toBe("db-group-head db-group-only"); expect(cells(rows[0])).toEqual(figures(group.rows[0] as unknown as Record<string, number>, true));
-        expect(clean(rows[0].querySelector(".db-customer small")?.textContent)).toBe(`${group.rows[0].supplierName} · ${group.rows[0].orderName}${(group.rows[0] as unknown as { hasChain: boolean }).hasChain ? "" : " · direkt"}`); expect(clean(rows[0].querySelector(".db-only-line .dash-pill")?.textContent)).toBe(group.rows[0].categoryName); expect(rows[0].querySelector("td")?.getAttribute("colspan")).toBe("2");
+        // v485: links Name und Kategorie, in der Mitte Lieferant und Auslieferung – wie bei den anderen Zeilen (bis v484 stand beides links unter dem Namen)
+        const middle = rows[0].querySelectorAll("td")[1]; expect(clean(middle?.querySelector(".db-supply-name")?.textContent)).toBe(group.rows[0].supplierName); expect(clean(middle?.querySelector(".db-order-name")?.textContent)).toBe(group.rows[0].orderName); expect(Boolean(middle?.querySelector(".db-direct"))).toBe(!(group.rows[0] as unknown as { hasChain: boolean }).hasChain);
+        expect(rows[0].querySelector(".db-customer small")).toBeNull(); expect(clean(rows[0].querySelector(".db-only-line .dash-pill")?.textContent)).toBe(group.rows[0].categoryName); expect(rows[0].querySelector("td")?.getAttribute("colspan")).toBeNull();
       } else { // mehrere Zeilen: oben die Summe des Kunden, darunter jede Zeile
         expect(rows).toHaveLength(group.rows.length + 1); expect(rows[0].className).toBe("db-group-head"); expect(cells(rows[0])).toEqual(figures(group.totals, true));
         expect(clean(rows[0].querySelector(".db-customer small")?.textContent)).toBe(`${orderGroupLine(group)} · ${orderGroupParts(group)}`); expect(rows[0].querySelector("td")?.getAttribute("colspan")).toBe("2"); // die Zeile des Kunden geht über beide Textspalten

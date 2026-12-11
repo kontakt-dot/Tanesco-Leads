@@ -46,10 +46,10 @@ describe("Version 467 – Aroundhome: Energieberatung und Wintergarten", () => {
 
   it("Vorlagen: eine vierte Karte – „Als Kampagne anlegen“ legt eine eigene Kampagne an, alle anderen Kampagnen bleiben, wie sie sind", async () => {
     const root = await open("page=Gespräche&view=Einstellungen", 3000);
-    expect(clean(byText(root, ".gs-nav", /^Vorlagen/)?.textContent)).toContain("4 fertige Vorlagen");
+    expect(clean(byText(root, ".gs-nav", /^Vorlagen/)?.textContent)).toContain("5 fertige Vorlagen"); // v485: dazu Wärmekraft
     await click(byText(root, ".gs-nav", /^Vorlagen/));
     const cards = () => Array.from(root.querySelectorAll<HTMLElement>(".gs-preset"));
-    expect(cards().map((card) => clean(card.querySelector(".gs-preset-text > b")?.textContent))).toEqual(["Photovoltaik & Wärmepumpe – HausKompass", "Wattfox – Photovoltaik & Wärmepumpe", "Aroundhome – Photovoltaik & Wärmepumpe", LABEL]);
+    expect(cards().map((card) => clean(card.querySelector(".gs-preset-text > b")?.textContent))).toEqual(["Photovoltaik & Wärmepumpe – HausKompass", "Wattfox – Photovoltaik & Wärmepumpe", "Aroundhome – Photovoltaik & Wärmepumpe", LABEL, "Wärmekraft – Wärmepumpe" /* v485 */]);
     const text = clean(cards()[3].textContent);
     expect(text).toContain("Für eine eigene Kampagne – die Leads gehen an Aroundhome.");
     for (const point of ["HausKompass genannt", "Eigentümer", "Interesse an einer Energieberatung oder einem Wintergarten (eines reicht, K.-o.)", "Energieberatung: Anlass geklärt", "Wintergarten: Vorhaben geklärt", "Umsetzung in höchstens 6 Monaten, am besten in 1 bis 3", "Einverstanden mit einem Vor-Ort-Termin", "Aroundhome meldet sich telefonisch (Pflichtwort „telefonisch“, Stelle egal)" /* v484 */, "„Liegt Ihnen noch etwas am Herzen?“", "Nach einem Nein höchstens zweimal nachgehakt"]) expect(text, point).toContain(point);

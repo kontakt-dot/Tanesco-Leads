@@ -75,7 +75,7 @@ describe("v456 – Einbau", () => {
     expect(ui).toContain('preset.dataOriginFollowUp ? " Bei „Woher haben Sie meine Daten?“ darf der Mitarbeiter dann einmal nachhaken." : ""');
     expect(ui).toContain('<p className="cq-preset-now">Diese Kampagne nutzt die Vorlage „{presetLabel}“.</p>');
     expect(ui).not.toContain("presetFor(campaign)");
-    expect(CALL_QA_PRESETS.map((preset) => preset.label)).toEqual(["Photovoltaik & Wärmepumpe – HausKompass", "Wattfox – Photovoltaik & Wärmepumpe", "Aroundhome – Photovoltaik & Wärmepumpe", "Aroundhome – Energieberatung & Wintergarten" /* v467 */]);
+    expect(CALL_QA_PRESETS.map((preset) => preset.label)).toEqual(["Photovoltaik & Wärmepumpe – HausKompass", "Wattfox – Photovoltaik & Wärmepumpe", "Aroundhome – Photovoltaik & Wärmepumpe", "Aroundhome – Energieberatung & Wintergarten" /* v467 */, "Wärmekraft – Wärmepumpe" /* v485 */]);
     expect(AROUNDHOME_PRESET.dataOriginFollowUp).toBe(true);
     const css = readFileSync("client/src/gespraeche.css", "utf8");
     expect(css).toContain(".cq-preset-apply{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px}"); expect(css).toContain(".cq-preset-now{");

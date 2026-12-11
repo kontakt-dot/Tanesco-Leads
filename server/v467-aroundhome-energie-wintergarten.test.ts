@@ -42,7 +42,7 @@ const ENERGY = WINTER
 
 describe("v467 – Vorlage „Aroundhome – Energieberatung & Wintergarten“", () => {
   it("steht als vierte Vorlage bereit – die drei bisherigen bleiben an ihrem Platz", () => {
-    expect(CALL_QA_PRESETS.map((preset) => preset.key)).toEqual(["pv-hauskompass", "wattfox-pv-wp", "aroundhome-pv-wp", "aroundhome-energie-wintergarten"]);
+    expect(CALL_QA_PRESETS.map((preset) => preset.key).slice(0, 4)).toEqual(["pv-hauskompass", "wattfox-pv-wp", "aroundhome-pv-wp", "aroundhome-energie-wintergarten"]); // v485: dahinter „Wärmekraft – Wärmepumpe“
     expect(CALL_QA_PRESETS.slice(0, 3)).toEqual([PV_HAUSKOMPASS_PRESET, WATTFOX_PRESET, AROUNDHOME_PRESET]);
     expect(presetByKey("aroundhome-energie-wintergarten")).toBe(EW);
     expect(EW).toMatchObject({ label: "Aroundhome – Energieberatung & Wintergarten", campaignName: "Aroundhome Energieberatung und Wintergarten", dataOriginFollowUp: true, productOf: "aroundhome-pv-wp" });

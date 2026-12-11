@@ -1769,6 +1769,9 @@ html:not(.dark) .db-stat.is-warn .db-meter i{background:#d97706}
 .db .db-orders .db-gh>span{display:block;margin:0 8px;padding-bottom:5px;border-bottom:2px solid var(--lt-line-2);font-size:11px;font-weight:700;color:var(--lt-ink-2);white-space:nowrap}
 .db .db-orders .db-gh.is-angekommen>span{border-bottom-color:var(--lt-good-line)}
 .db .db-orders .db-gh.is-nicht>span{border-bottom-color:var(--fx-warn-line)}
+/* v485 (Wunsch vom 11.12.: „Kunde“ und „Lieferant & Auslieferung“ sollen aussehen wie rechts – auf derselben Höhe wie „Beim Käufer angekommen“) */
+.db .db-orders thead tr.db-head-groups th.db-th-top{vertical-align:top;padding:8px 0 0}
+.db .db-orders thead th.db-th-top>.db-th{display:flex;margin:0 8px 0 12px;padding-bottom:5px;border-bottom:2px solid var(--lt-line-2);font-size:11px;font-weight:700;color:var(--lt-ink-2);white-space:nowrap}
 .db .db-orders .db-g-start{border-left:1px solid var(--lt-line)}
 .db .db-orders thead th.db-g-start,.db .db-orders thead th.db-gh.db-g-start{border-left:1px solid var(--lt-line)}
 

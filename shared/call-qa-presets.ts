@@ -4,6 +4,7 @@
  * „Photovoltaik Angebotsvergleich“ meldet und er bis zu 3 Angebote von Fachpartnern bekommt; Umsetzung in höchstens 6 Monaten; Eigentümer/Entscheider wird abgefragt.
  * v451: „Aroundhome – Photovoltaik & Wärmepumpe“ für eine eigene Kampagne „Aroundhome“ (Leads an Aroundhome).
  * v467: „Aroundhome – Energieberatung & Wintergarten“ – eine eigene Vorlage für die zwei weiteren Produkte.
+ * v485: „Wärmekraft – Wärmepumpe“ für eine eigene Kampagne „Wärmekraft“ (Leads an die Wärmekraft GmbH).
  */
 import type { QualificationQuestion } from "./call-qualification";
 
@@ -254,7 +255,58 @@ export const AROUNDHOME_EW_PRESET: CallQaPreset = {
 /** Welche Prüffrage gehört zu welchem Kriterium (Aroundhome – Energieberatung & Wintergarten): links und rechts dieselben Punkte in derselben Reihenfolge. */
 export const AROUNDHOME_EW_MIRROR: Array<[question: string, criterion: string]> = [["hauskompass_genannt", "hauskompass"], ["eigentuemer", "eigentuemer"], ["interesse_produkt", "interesse"], ["bedarf_energieberatung", "bedarf_energieberatung"], ["bedarf_wintergarten", "bedarf_wintergarten"], ["umsetzung_6_monate", "zeitrahmen"], ["satz_bei_unsicherheit", "satz_bei_unsicherheit"], ["vor_ort_termin", "vor_ort_termin"], ["anruf_aroundhome", "anruf_aroundhome"], ["herzensfrage", "herzensfrage"], ["nachhaken", "nachhaken"]];
 
-export const CALL_QA_PRESETS: CallQaPreset[] = [PV_HAUSKOMPASS_PRESET, WATTFOX_PRESET, AROUNDHOME_PRESET, AROUNDHOME_EW_PRESET];
+/**
+ * v485 – „Wärmekraft – Wärmepumpe“ (11.12.: neuer Kunde Wärmekraft GmbH; die Filterkriterien des Kunden kamen im Chat, die Doku der Schnittstelle folgt).
+ * Wärmekraft nimmt nur Eigentümer und einen Projektstart in höchstens 6 Monaten („so schnell wie möglich“, „in 1 bis 3“ oder „3 bis 6 Monaten“ – nicht
+ * „6 bis 12“ oder „mehr als 12“). Alles andere nimmt Wärmekraft in jeder Antwort (Gebäude- und Haustyp, Alter und Größe der Immobilie, Heizung und ihr
+ * Alter, gewünschte Wärmepumpe, Haushaltsgröße, Wärmepumpe & Solar) – diese Punkte zählen nur für die Qualitätsnote (Regel „Nur Auswertung“).
+ * Die Übergabe („ein Fachbetrieb meldet sich“) erst nur zur Auswertung – wie bei Wattfox: Wird sie Pflicht, bevor die Agenten den Satz sagen, ginge kein
+ * Lead mehr raus. Kriterien und Prüffragen sind dieselben Punkte in derselben Reihenfolge (WAERMEKRAFT_MIRROR).
+ */
+export const WAERMEKRAFT_PRESET: CallQaPreset = {
+  key: "waermekraft-wp",
+  label: "Wärmekraft – Wärmepumpe",
+  matchWords: ["waermekraft"],
+  campaignName: "Wärmekraft",
+  description: "Für eine eigene Kampagne – die Leads gehen an die Wärmekraft GmbH. Interesse an einer Wärmepumpe (welche, ist egal) · Eigentümer · Projektstart in höchstens 6 Monaten (so schnell wie möglich, in 1 bis 3 oder 3 bis 6 Monaten) · Abgefragt: Gebäude- und Haustyp, Alter und Größe der Immobilie · Abgefragt: aktuelle Heizung und ihr Alter · Abgefragt: gewünschte Wärmepumpe, Haushaltsgröße, Solar dazu · Ein Fachbetrieb meldet sich – Kunde einverstanden (erst nur zur Auswertung)",
+  criteria: [
+    { key: "interesse", label: "Interesse an einer Wärmepumpe", weight: 20, description: "Der Kunde hat echtes Interesse an einer Wärmepumpe. Welche, ist egal: Luftwärmepumpe, „Beratung benötigt“ oder „ich bin offen für alles“ sind voll erfüllt. Es zählt, was der Kunde am Ende sagt. Nicht erfüllt nur, wenn er bis zum Schluss ablehnt." },
+    { key: "eigentuemer", label: "Eigentümer der Immobilie", weight: 20, description: "Wärmekraft nimmt nur Eigentümer. Erfüllt auch, wenn das Haus dem Ehepartner, Lebenspartner, den Eltern oder Kindern gehört und der Kunde mitentscheidet. Mieter oder wenn allein jemand anderes entscheidet = nicht erfüllt." },
+    { key: "zeitrahmen", label: "Projektstart in höchstens 6 Monaten", weight: 25, description: "Wärmekraft nimmt „so schnell wie möglich“, „in 1 bis 3 Monaten“ und „in 3 bis 6 Monaten“. Ein genauer Termin muss NICHT genannt werden – „zeitnah“, „bald“ oder „kommt auf das Angebot an“ sind voll erfüllt. Nicht erfüllt bei „in 6 bis 12 Monaten“, „in mehr als 12 Monaten“ oder wenn der Kunde ausdrücklich später will." },
+    { key: "angaben_haus", label: "Abgefragt: Gebäude- und Haustyp, Alter und Größe der Immobilie", weight: 10, description: "Der Mitarbeiter fragt nach dem Gebäudetyp, dem Haustyp, dem Alter und der Größe der Immobilie. Jede Antwort passt: Ein-/Zweifamilienhaus, Mehrfamilienhaus oder Firmengelände; freistehend, Doppelhaushälfte, Reihenmittel- oder Reihenendhaus. Will der Kunde den Haustyp nicht sagen, ist das in Ordnung. Zählt nur für die Qualitätsnote." },
+    { key: "angaben_heizung", label: "Abgefragt: aktuelle Heizung und ihr Alter", weight: 10, description: "Der Mitarbeiter fragt, womit der Kunde heute heizt und wie alt die Heizung ist. Jede Heizung passt: Gas, Öl, Strom, Holz/Pellets oder Sonstiges – Gas oder Öl ist der Normalfall und KEIN Mangel. Zählt nur für die Qualitätsnote." },
+    { key: "angaben_wunsch", label: "Abgefragt: gewünschte Wärmepumpe, Haushaltsgröße, Solar dazu", weight: 5, description: "Der Mitarbeiter fragt, welche Wärmepumpe der Kunde möchte, wie viele Personen im Haushalt leben und ob Solar dazukommen soll. Jede Antwort passt (Luftwärmepumpe, Beratung benötigt, offen für alles; Solar: ja, nein, beides, weiß nicht). Zählt nur für die Qualitätsnote." },
+    { key: "uebergabe", label: "Ein Fachbetrieb meldet sich – Kunde einverstanden", weight: 10, description: "Der Kunde weiß, dass sich ein Fachbetrieb für Wärmepumpen (z. B. Wärmekraft) telefonisch bei ihm meldet, und ist einverstanden. Wortlaut und Stelle im Gespräch sind egal; „ja“, „okay“ oder „mhm“ reichen. Zählt nur für die Qualitätsnote." },
+  ],
+  instructions: [
+    "Kampagne Wärmekraft – Wärmepumpe. Die Leads gehen an die Wärmekraft GmbH, einen Fachbetrieb für Wärmepumpen. Es geht immer um eine Wärmepumpe.",
+    "Geprüft wird – dieselben Punkte als Kriterien und als Prüffragen:",
+    "1) Interesse an einer Wärmepumpe: Welche, ist egal – Luftwärmepumpe, „Beratung benötigt“ oder „ich bin offen für alles“ zählen. Es zählt, was der Kunde am Ende sagt. Nicht verkaufbar nur, wenn er bis zum Schluss ablehnt.",
+    "2) Eigentümer: Wärmekraft nimmt nur Eigentümer. Ehepartner, Lebenspartner, Eltern oder Kinder, die mitentscheiden, zählen mit. Mieter oder wenn allein jemand anderes entscheidet = nicht verkaufbar.",
+    "3) Projektstart in höchstens 6 Monaten: Wärmekraft nimmt „so schnell wie möglich“, „in 1 bis 3 Monaten“ und „in 3 bis 6 Monaten“. „In 6 bis 12 Monaten“, „in mehr als 12 Monaten“ oder ausdrücklich später = nicht verkaufbar. Ein genauer Termin muss NICHT genannt werden – „zeitnah“, „bald“ oder „kommt auf das Angebot an“ reicht.",
+    "4) Angaben zum Haus: Gebäudetyp, Haustyp, Alter und Größe der Immobilie wurden abgefragt. Jede Antwort passt (Ein-/Zweifamilienhaus, Mehrfamilienhaus, Firmengelände; freistehend, Doppelhaushälfte, Reihenmittel- oder Reihenendhaus). Will der Kunde den Haustyp nicht sagen, ist das in Ordnung. Zählt nur für die Qualitätsnote.",
+    "5) Angaben zur Heizung: aktuelle Heizung und ihr Alter wurden abgefragt. Jede Heizung passt (Gas, Öl, Strom, Holz/Pellets, Sonstiges) – Gas oder Öl ist der Normalfall und KEIN Mangel. Zählt nur für die Qualitätsnote.",
+    "6) Wunsch: gewünschte Wärmepumpe, Haushaltsgröße und Solar dazu (ja, nein, beides, weiß nicht) wurden abgefragt. Jede Antwort passt, auch keine Angabe. Zählt nur für die Qualitätsnote.",
+    "7) Übergabe: Der Kunde weiß, dass sich ein Fachbetrieb für Wärmepumpen (z. B. Wärmekraft) telefonisch bei ihm meldet, und ist einverstanden. Wortlaut und Stelle egal; „ja“, „okay“ oder „mhm“ reichen. Zählt nur für die Qualitätsnote, entscheidet nicht über die Freigabe.",
+    "Der Mitarbeiter darf sagen, der Kunde habe sich informiert oder eingetragen – KEIN Mangel. Die Telefonnummer muss nicht bestätigt werden.",
+    "Der Service ist für den Kunden immer kostenlos und unverbindlich – sagt der Mitarbeiter das, ist es richtig und KEIN Mangel und kein Warnhinweis.",
+    "Photovoltaik als eigenes Produkt, die Dachfläche, eine Erdgas-Wärmepumpe, die Zahl der Angebote, der Firmenname, mit dem sich der Mitarbeiter meldet, oder „alle Fragen gestellt“ werden in dieser Kampagne NICHT geprüft – nicht als Mangel werten.",
+    "Schreibe die Belege vollständig aus (ganze Sätze, nicht abgeschnitten).",
+  ].join("\n"),
+  questions: [
+    { key: "interesse_waermepumpe", label: "Hat der Kunde Interesse an einer Wärmepumpe?", rule: "ko", hint: "Welche Wärmepumpe, ist egal: Luftwärmepumpe, „Beratung benötigt“ oder „ich bin offen für alles“ = Ja. Es zählt, was der Kunde am Ende sagt: Lehnt er zuerst ab, beantwortet dann aber die Fragen und ist einverstanden, ist das Ja. Nein nur, wenn er bis zum Schluss ablehnt." },
+    { key: "eigentuemer", label: "Ist der Kunde Eigentümer der Immobilie?", rule: "ko", hint: "Wärmekraft nimmt nur Eigentümer. Gehört das Haus dem Ehepartner, Lebenspartner, den Eltern oder Kindern und entscheidet der Kunde mit (z. B. „das bespreche ich mit meiner Frau“), ist das Ja. Nein bei Mietern oder wenn allein jemand anderes entscheidet." },
+    { key: "umsetzung_6_monate", label: "Ist der Projektstart innerhalb von höchstens 6 Monaten geplant?", rule: "ko", hint: "Wärmekraft nimmt „so schnell wie möglich“, „in 1 bis 3 Monaten“ und „in 3 bis 6 Monaten“ = Ja. „In 6 bis 12 Monaten“ oder „in mehr als 12 Monaten“ = Nein. Kein genauer Termin nötig: „zeitnah“, „bald“ oder „kommt auf das Angebot an“ = Ja. Jahreszeiten und Feste zählen vom Tag des Gesprächs aus." },
+    { key: "angaben_haus", label: "Wurden Gebäudetyp, Haustyp sowie Alter und Größe der Immobilie abgefragt?", rule: "info", hint: "Nur zur Auswertung – entscheidet nicht. Jede Antwort passt: Ein-/Zweifamilienhaus, Mehrfamilienhaus oder Firmengelände; freistehend, Doppelhaushälfte, Reihenmittel- oder Reihenendhaus. Will der Kunde den Haustyp nicht sagen, ist das in Ordnung. Ja, wenn danach gefragt wurde." },
+    { key: "angaben_heizung", label: "Wurden die aktuelle Heizung und ihr Alter abgefragt?", rule: "info", hint: "Nur zur Auswertung – entscheidet nicht. Jede Heizung passt: Gas, Öl, Strom, Holz/Pellets oder Sonstiges. Dass der Kunde heute mit Gas oder Öl heizt, ist der Normalfall und KEIN Mangel. Ja, wenn danach gefragt wurde." },
+    { key: "angaben_wunsch", label: "Wurden die gewünschte Wärmepumpe, die Haushaltsgröße und Solar dazu abgefragt?", rule: "info", hint: "Nur zur Auswertung – entscheidet nicht. Jede Antwort passt, auch keine Angabe: Luftwärmepumpe, Beratung benötigt, offen für alles; Solar: ja, nein, beides oder weiß nicht. Ja, wenn danach gefragt wurde." },
+    { key: "uebergabe_fachbetrieb", label: "Weiß der Kunde, dass sich ein Fachbetrieb für Wärmepumpen bei ihm meldet – und ist er einverstanden?", rule: "info", hint: "Nur zur Auswertung – entscheidet nicht. Ja, wenn der Mitarbeiter sinngemäß sagt, dass sich ein Fachbetrieb (z. B. Wärmekraft) telefonisch beim Kunden meldet, und der Kunde zustimmt – „ja“, „okay“ oder „mhm“ reichen. Wortlaut und Stelle im Gespräch sind egal." },
+  ],
+};
+/** Welche Prüffrage gehört zu welchem Kriterium (Wärmekraft): links und rechts dieselben Punkte in derselben Reihenfolge. */
+export const WAERMEKRAFT_MIRROR: Array<[question: string, criterion: string]> = [["interesse_waermepumpe", "interesse"], ["eigentuemer", "eigentuemer"], ["umsetzung_6_monate", "zeitrahmen"], ["angaben_haus", "angaben_haus"], ["angaben_heizung", "angaben_heizung"], ["angaben_wunsch", "angaben_wunsch"], ["uebergabe_fachbetrieb", "uebergabe"]];
+
+export const CALL_QA_PRESETS: CallQaPreset[] = [PV_HAUSKOMPASS_PRESET, WATTFOX_PRESET, AROUNDHOME_PRESET, AROUNDHOME_EW_PRESET, WAERMEKRAFT_PRESET];
 export const presetByKey = (key: string) => CALL_QA_PRESETS.find((preset) => preset.key === key) ?? null;
 /** Name ohne Leerzeichen und Zeichen dazwischen, klein: „Around Home PV“ → „aroundhomepv“. */
 const compactName = (value: string) => value.toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss").replace(/[^a-z0-9]/g, "");
