@@ -133,7 +133,7 @@ describe("Version 378", () => {
     const root = await open("page=Gespräche&view=Agenten", 1200); const panel = root.querySelector<HTMLElement>(".gq-agents-panel")!;
     const select = root.querySelector<HTMLSelectElement>(".db-bar-host select[aria-label='Gespräche-Zeitraum']")!; expect(select).toBeTruthy(); expect(panel.querySelector(".gq-periods")).toBeNull();
     expect(Array.from(select.querySelectorAll("optgroup")).map((group) => group.label)).toEqual(["Tage", "Wochen", "Monate", "Alles", "Selbst wählen"]);
-    expect(Array.from(select.options).map((option) => option.textContent)).toEqual(["Heute", "Gestern", "Letzte 7 Tage", "Letzte 30 Tage", "Diese Woche", "Letzte Woche", "Letzte 2 Wochen", "Dieser Monat", "Letzter Monat", "Gesamt", "Erstellt ab …", "Erstellt vor …", "Eigener Zeitraum …"]);
+    expect(Array.from(select.options).map((option) => option.textContent)).toEqual(["Heute", "Gestern", "Letzte 7 Tage", "Letzte 30 Tage", "Diese Woche", "Letzte Woche", "Letzte 2 Wochen", "Dieser Monat", "Letzter Monat", "Gesamt", "Einzelner Tag …", "Erstellt zwischen …", "Erstellt ab …", "Erstellt vor …"] /* v495 */);
     expect(select.value).toBe("last_30"); expect(root.querySelector(".db-bar-host .db-days")).toBeNull(); expect(root.querySelector(".db-bar-host .db-reset")).toBeNull();
     const head = () => panel.querySelector(".bl-stage-head > span")?.textContent; const team = () => panel.querySelector(".bl-team-label")?.textContent; const score = () => panel.querySelector(".bl-team-score .bl-count")?.textContent;
     // Letzte Woche: Montag bis Sonntag; verglichen wird mit der Woche davor
@@ -186,7 +186,7 @@ describe("Version 378", () => {
 
   it("Gesprächsliste: dieselbe Leiste – feste Zeiträume filtern die Liste, „Erstellt vor …“ lässt den gewählten Tag weg, „Zurücksetzen“ zeigt wieder alles", async () => {
     const root = await open("page=Gespräche", 1400); const select = root.querySelector<HTMLSelectElement>(".db-bar-host select[aria-label='Gespräche-Zeitraum']")!; expect(select).toBeTruthy();
-    expect(select.value).toBe("all"); expect(select.options.length).toBe(13); expect(root.querySelector(".db-bar-host .db-days")).toBeNull(); expect(root.querySelector(".gq-periods")).toBeNull();
+    expect(select.value).toBe("all"); expect(select.options.length).toBe(14); /* v495: „Einzelner Tag …“ */ expect(root.querySelector(".db-bar-host .db-days")).toBeNull(); expect(root.querySelector(".gq-periods")).toBeNull();
     const total = async (input: Record<string, unknown>) => (await callProcedure("leadops.callStatistics", input) as { total: number }).total; const all = await total({ period: "alle" });
     await change(select, "last_month", 900); const october = await total({ period: "letzter_monat" }); expect(october).toBeGreaterThan(0); expect(october).toBeLessThan(all); expect(await total({ from: "2026-10-01", to: "2026-10-31" })).toBe(october);
     expect(root.querySelector(".db-bar-host .db-seg-period b")?.textContent).toBe("Letzter Monat"); expect(root.textContent).toContain(`${october.toLocaleString("de-DE")} ${october === 1 ? "Gespräch" : "Gespräche"}`);

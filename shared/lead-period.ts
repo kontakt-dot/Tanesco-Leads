@@ -10,7 +10,8 @@
 import type { OverviewTone } from "./lead-overview";
 
 /** Zeitraum der Leads-Tabelle (wie im Auswahlfeld „Zeitraum“) – leer = nur über die Felder „Erstellt ab/bis“ der Filter gesetzt */
-export type LeadPeriodKind = "today" | "yesterday" | "week" | "last_week" | "last_two_weeks" | "month" | "last_month" | "all" | "custom" | "since" | "before" | "";
+/** v495: „day“ = „Einzelner Tag …“ (von und bis derselbe Tag) */
+export type LeadPeriodKind = "today" | "yesterday" | "week" | "last_week" | "last_two_weeks" | "month" | "last_month" | "all" | "day" | "custom" | "since" | "before" | "";
 
 export type TilePeriod = {
   /** Name der Kachel: „Gestern“, „Diese Woche“, „10.11.–24.11.“ */

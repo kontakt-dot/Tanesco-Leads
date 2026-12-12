@@ -3,6 +3,7 @@
  * Ein Lead läuft der Reihe nach über die Stops (Käufer + Preis); passt eine Bedingung nicht, wird der Stop übersprungen (keine Lieferung, keine Belastung).
  */
 import { and, desc, eq, gte, inArray, lte } from "drizzle-orm";
+import { berlinDayStart, shiftDay } from "../shared/call-period"; // v495
 import { categoryFields, deliveryChains, deliveryEndpoints, deliveryStopReasons, deliveryStops, leadCategories, leadDeliveries, leads, memberships, orderOperationalConfigs, orders, reclamationReasons, suppliers, users } from "../drizzle/schema";
 import { chainLinkGroups, chainLinksSaved, chainSignature, extraStops, planChainCopy, relinkChains, stopBuyerKey, stopPassOn, type PassOn, type RouteRule, type RouteStop } from "../shared/order-route";
 import { byChainOrder, chainPlaces, reorderedPriorities, suggestChainName, supplierText, type SupplierFilterMode } from "../shared/chain-rules";
@@ -14,7 +15,8 @@ import type { Db } from "./lead-pipeline";
 /** Station 1 einer Bestell-Kette kommt aus der Bestellung – Käufer und Preis ändert man dort, löschen und verschieben geht hier nicht. */
 export const ORDER_STATION_LOCKED = "Station 1 kommt aus der Auslieferung. Käufer und Preis änderst du in der Auslieferung – löschen oder verschieben lässt sie sich hier nicht.";
 
-export type ChainRange = "heute" | "gestern" | "7_tage" | "14_tage" | "30_tage" | "maximal";
+/** v495: „tag:JJJJ-MM-TT“ = „Einzelner Tag“ (deutsche Zeit, 0 bis 24 Uhr) */
+export type ChainRange = "heute" | "gestern" | "7_tage" | "14_tage" | "30_tage" | "maximal" | `tag:${string}`;
 export type FieldFilter = { field: string; op: "gleich" | "ungleich" | "enthaelt" | "gesetzt" | "leer" | "groesser" | "kleiner"; value?: string };
 export type StopRuleInput = { reasonId: number; allowed: boolean; passOn: boolean };
 
@@ -27,6 +29,8 @@ export function rangeBounds(range: ChainRange, now = new Date()): { from: Date |
   if (range === "7_tage") return { from: new Date(today.getTime() - 6 * 86_400_000), until: null };
   if (range === "14_tage") return { from: new Date(today.getTime() - 13 * 86_400_000), until: null };
   if (range === "30_tage") return { from: new Date(today.getTime() - 29 * 86_400_000), until: null };
+  const day = /^tag:(\d{4}-\d{2}-\d{2})$/.exec(range)?.[1];
+  if (day) return { from: berlinDayStart(day), until: new Date(berlinDayStart(shiftDay(day, 1)).getTime() - 1) }; // v495
   return { from: null, until: null };
 }
 

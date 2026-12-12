@@ -64,7 +64,7 @@ describe("Version 364", () => {
   it("Leads: „Letzter Monat“ zeigt genau den Vormonat; „Erstellt zwischen …“ statt „Eigene Zeitspanne“", async () => {
     window.history.replaceState(null, "", "/?page=Leads"); const view = mountApp(); await settle(2000); const root = view.container;
     const period = root.querySelector<HTMLSelectElement>('select[aria-label="Zeitraum auswählen"]')!;
-    expect(Array.from(period.options).map((option) => option.textContent)).toEqual(["Gesamter Zeitraum", "Heute", "Gestern", "Diese Woche", "Letzte Woche", "Letzte 2 Wochen", "Dieser Monat", "Letzter Monat", "Erstellt zwischen …", "Erstellt ab …", "Erstellt vor …"]);
+    expect(Array.from(period.options).map((option) => option.textContent)).toEqual(["Gesamter Zeitraum", "Heute", "Gestern", "Diese Woche", "Letzte Woche", "Letzte 2 Wochen", "Dieser Monat", "Letzter Monat", "Einzelner Tag …", "Erstellt zwischen …", "Erstellt ab …", "Erstellt vor …"]); // v495: „Einzelner Tag …“
     const now = new Date(); const first = localDay(new Date(now.getFullYear(), now.getMonth() - 1, 1)); const last = localDay(new Date(now.getFullYear(), now.getMonth(), 0));
     const all = (getStore().tables.leads as unknown as Lead[]).filter((lead) => (lead.kind ?? "verkauf") === "verkauf");
     await change(period, "last_month");

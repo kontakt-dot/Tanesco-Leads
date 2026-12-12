@@ -2,7 +2,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { trpc } from "@/lib/trpc";
 import { BarChart3, BookOpen, CalendarDays, Check, ChevronDown, ExternalLink, Pencil, RefreshCw, Search, Send, X } from "lucide-react";
-import { dashboardRange, type DashboardPeriod } from "@/lib/dashboardPeriod";
+import { dashboardRange, toDateInput, type DashboardPeriod } from "@/lib/dashboardPeriod";
 import CategoryMultiSelect, { categorySummary } from "@/components/CategoryMultiSelect";
 import RefusalPanel from "@/components/RefusalPanel";
 import { useEffect, useMemo, useState } from "react";
@@ -17,8 +17,8 @@ import { API_ERROR_GUIDE, API_ERROR_KIND_LABEL, LEAD_FIELD_LABEL, apiReasonLabel
  * was die Zahl am Menüpunkt zählt (bis v475 hieß „" „Gesamter Zeitraum“ und zählte auch ältere Leads mit). „Gesamter Zeitraum“ ist „all“.
  */
 type Period = "" | Exclude<DashboardPeriod, "last_30">;
-const PERIODS: Array<[Period, string]> = [["", "Letzte 30 Tage"], ["today", "Heute"], ["yesterday", "Gestern"], ["week", "Diese Woche"], ["last_week", "Letzte Woche"], ["last_two_weeks", "Letzte 2 Wochen"], ["month", "Dieser Monat"], ["last_month", "Letzter Monat"], ["all", "Gesamter Zeitraum"], ["custom", "Zwischen …"], ["since", "Ab …"], ["before", "Vor …"]];
-const OPEN_PERIODS: Period[] = ["custom", "since", "before"];
+const PERIODS: Array<[Period, string]> = [["", "Letzte 30 Tage"], ["today", "Heute"], ["yesterday", "Gestern"], ["week", "Diese Woche"], ["last_week", "Letzte Woche"], ["last_two_weeks", "Letzte 2 Wochen"], ["month", "Dieser Monat"], ["last_month", "Letzter Monat"], ["all", "Gesamter Zeitraum"], ["day", "Einzelner Tag …"], ["custom", "Zwischen …"], ["since", "Ab …"], ["before", "Vor …"]]; // v495: „Einzelner Tag …“
+const OPEN_PERIODS: Period[] = ["day", "custom", "since", "before"];
 /** Laufende Zeiträume reichen bis jetzt – oben offen, damit neue Fehler sofort dazukommen. */
 const RUNNING: Period[] = ["today", "week", "month", "since"];
 type Filter = "alle" | "daten" | "empfaenger" | "kein_abnehmer";
@@ -81,8 +81,8 @@ export default function ApiErrorsWorkspace() {
   }, [period, rangeFrom, rangeTo]);
   const categories = trpc.leadops.listCategories.useQuery(undefined, { retry: false });
   const overview = trpc.leadops.apiErrorOverview.useQuery({ from: range.from, until: range.until, categoryIds: categoryIds.length ? categoryIds : undefined }, { enabled: range.valid, retry: false, refetchInterval: 60_000, placeholderData: (previous) => previous });
-  const choosePeriod = (value: Period) => { setPeriod(value); if (!OPEN_PERIODS.includes(value)) { setRangeFrom(""); setRangeTo(""); } };
-  const periodText = !period ? "in den letzten 30 Tagen" : period === "all" ? "seit Beginn" : range.valid ? `im Zeitraum „${range.label}“` : "im gewählten Zeitraum";
+  const choosePeriod = (value: Period) => { setPeriod(value); if (!OPEN_PERIODS.includes(value)) { setRangeFrom(""); setRangeTo(""); } else if (value === "day") { const day = rangeFrom && (rangeFrom === rangeTo || period !== "custom") ? rangeFrom : toDateInput(new Date()); setRangeFrom(day); setRangeTo(day); } }; // v495: „Einzelner Tag“ startet mit heute
+  const periodText = !period ? "in den letzten 30 Tagen" : period === "all" ? "seit Beginn" : period === "day" && range.valid ? range.label /* v495: „am 09.12.2026“ */ : range.valid ? `im Zeitraum „${range.label}“` : "im gewählten Zeitraum";
   // v476: die Zahl am Menüpunkt – offene Probleme der letzten 30 Tage, alle Kategorien. Zeigt die Seite genau das, übernimmt der Menüpunkt die Zahl der Seite (nie zwei verschiedene Zahlen).
   const badge = trpc.leadops.apiErrorCount.useQuery(undefined, { retry: false, staleTime: 30_000 });
   // v493 (Wunsch vom 11.12.: „Ich will außerdem hier, dass man auch nach Fehler filtern kann“): ein Fehler in Worten – genau der Satz, der über dem Lead steht
@@ -130,7 +130,8 @@ export default function ApiErrorsWorkspace() {
       <label className="af-search"><Search aria-hidden="true" /><input aria-label="Probleme durchsuchen" placeholder="Name, Käufer, E-Mail …" value={search} onChange={(event) => setSearch(event.target.value)} />{search && <button type="button" aria-label="Suche leeren" onClick={() => setSearch("")}><X /></button>}</label>
       <select aria-label="Zeitraum auswählen" className="filter-select af-control" value={period} onChange={(event) => choosePeriod(event.target.value as Period)}>{PERIODS.map(([value, label]) => <option key={value || "alle"} value={value}>{label}</option>)}</select>
       {OPEN_PERIODS.includes(period) && <div className="af-custom" role="group" aria-label="Zeitraum wählen"><CalendarDays aria-hidden="true" />
-        {period === "since" ? <input type="date" aria-label="Ab Tag" value={rangeFrom} onChange={(event) => setRangeFrom(event.target.value)} />
+        {period === "day" ? <input type="date" aria-label="Einzelner Tag" value={rangeFrom} onChange={(event) => { setRangeFrom(event.target.value); setRangeTo(event.target.value); }} />
+        : period === "since" ? <input type="date" aria-label="Ab Tag" value={rangeFrom} onChange={(event) => setRangeFrom(event.target.value)} />
         : period === "before" ? <input type="date" aria-label="Vor Tag" value={rangeTo} onChange={(event) => setRangeTo(event.target.value)} />
         : <><input type="date" aria-label="Von" value={rangeFrom} onChange={(event) => setRangeFrom(event.target.value)} /><span aria-hidden="true">–</span><input type="date" aria-label="Bis" value={rangeTo} onChange={(event) => setRangeTo(event.target.value)} /></>}
       </div>}
@@ -141,7 +142,7 @@ export default function ApiErrorsWorkspace() {
         {reasons.map((item) => <option key={item.title} value={item.title}>{reasonLabel(item.title)} · {item.amount.toLocaleString("de-DE")}</option>)}
         {reasonGone && <option value={reason}>{reasonLabel(reason)} · 0</option>}
       </select>
-      {!range.valid && <small className="af-range-note" role="status">{range.label === "Eigener Zeitraum" ? "Bitte Von und Bis wählen (Von vor Bis)." : "Bitte einen Tag wählen."}</small>}
+      {!range.valid && <small className="af-range-note" role="status">{period === "custom" ? "Bitte Von und Bis wählen (Von vor Bis)." : "Bitte einen Tag wählen."}</small>}
       <ContactBlockListButton />
     </section>
 

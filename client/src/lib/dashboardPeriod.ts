@@ -1,6 +1,7 @@
 /** „since“ = „Erstellt ab“ (ab einem Tag bis jetzt), „before“ = „Erstellt vor“ (alles vor einem Tag) – seit v377 auch im Dashboard, wie auf der Leads-Seite. */
 /** v400: „last_7“ / „last_30“ = die letzten 7 bzw. 30 Tage bis jetzt (heute eingeschlossen) – dieselbe Leiste für Übersicht und Plattformen. */
-export type DashboardPeriod = "today" | "yesterday" | "week" | "month" | "last_month" | "last_week" | "last_two_weeks" | "last_7" | "last_30" | "all" | "custom" | "since" | "before";
+/** v495: „day“ = „Einzelner Tag …“ – ein Tag aus dem Kalender (Wunsch vom 11.12.: „überall … zusätzlich … einen einzelnen Tag auswählen. Einfach im Kalender“). */
+export type DashboardPeriod = "today" | "yesterday" | "week" | "month" | "last_month" | "last_week" | "last_two_weeks" | "last_7" | "last_30" | "all" | "day" | "custom" | "since" | "before";
 
 /** v400: dieselbe Zeitraum-Auswahl für Übersicht und Plattformen – in Gruppen; „…“ heißt: Es kommt noch ein Tag dazu (der Name steht ohne „…“ in der Leiste).
  *  v429: liegt hier, weil die Gespräche (Liste und Bestenliste) dieselbe Leiste bekommen (Wunsch vom 02.12.: „1 zu 1 gleich“). */
@@ -9,7 +10,8 @@ export const PERIOD_GROUPS: Array<{ label: string; options: Array<[DashboardPeri
   { label: "Wochen", options: [["week", "Diese Woche"], ["last_week", "Letzte Woche"], ["last_two_weeks", "Letzte 2 Wochen"]] },
   { label: "Monate", options: [["month", "Dieser Monat"], ["last_month", "Letzter Monat"]] },
   { label: "Alles", options: [["all", "Gesamt"]] },
-  { label: "Selbst wählen", options: [["since", "Erstellt ab …"], ["before", "Erstellt vor …"], ["custom", "Eigener Zeitraum …"]] },
+  // v495: „Einzelner Tag …“ dazu; „Eigener Zeitraum …“ heißt „Erstellt zwischen …“ – wie auf der Leads-Seite (Wunsch vom 11.12.)
+  { label: "Selbst wählen", options: [["day", "Einzelner Tag …"], ["custom", "Erstellt zwischen …"], ["since", "Erstellt ab …"], ["before", "Erstellt vor …"]] },
 ];
 export const PERIOD_OPTIONS: Array<[DashboardPeriod, string]> = PERIOD_GROUPS.flatMap((group) => group.options);
 export const periodName = (period: DashboardPeriod) => (PERIOD_OPTIONS.find(([key]) => key === period)?.[1] ?? "Heute").replace(/ …$/, "");
@@ -19,7 +21,7 @@ export type DashboardRange = {
   until: Date;
   label: string;
   valid: boolean;
-  /** Nur bei „Eigener Zeitraum“, „Erstellt ab“ und „Erstellt vor“: warum die Auswahl (noch) nicht gültig ist. */
+  /** Nur bei „Einzelner Tag“, „Erstellt zwischen“, „Erstellt ab“ und „Erstellt vor“: warum die Auswahl (noch) nicht gültig ist. */
   problem?: "missing" | "order";
   /** Offener Zeitraum: „since“ reicht bis jetzt, „before“ hat keinen Anfang (wie „Gesamt“ – ohne Schnitt je Tag). */
   open?: "since" | "before";
@@ -95,12 +97,31 @@ export function dashboardRange(period: DashboardPeriod, customFrom: string, cust
     if (!day) return { from: today, until: now, label: "Erstellt vor …", valid: false, problem: "missing", open: "before" };
     return { from: new Date(0), until: new Date(day.getTime() - 1), label: `vor ${formatRangeDate(day)}`, valid: true, open: "before" };
   }
+  if (period === "day") {
+    // v495: „Einzelner Tag“: genau dieser Tag (customFrom), 00:00 bis 23:59 – auch heute (dann bis jetzt)
+    const day = fromInput(customFrom);
+    if (!day) return { from: today, until: now, label: "Einzelner Tag …", valid: false, problem: "missing" };
+    const end = atEndOfDay(day);
+    return { from: day, until: end > now && day <= now ? now : end, label: `am ${formatRangeDate(day)}`, valid: true };
+  }
   const from = fromInput(customFrom);
   const until = fromInput(customTo, true);
-  if (!from || !until) return { from: today, until: now, label: "Eigener Zeitraum", valid: false, problem: "missing" };
-  if (from > until) return { from: today, until: now, label: "Eigener Zeitraum", valid: false, problem: "order" };
+  if (!from || !until) return { from: today, until: now, label: "Erstellt zwischen …", valid: false, problem: "missing" };
+  if (from > until) return { from: today, until: now, label: "Erstellt zwischen …", valid: false, problem: "order" };
   return { from, until, label: `${formatRangeDate(from)} – ${formatRangeDate(until)}`, valid: true };
 }
+
+/** Tage der Leiste, die nicht „von–bis“ sind: „Erstellt ab“, „Erstellt vor“ und (v495) „Einzelner Tag“ – je ein Tag. */
+export type OpenDays = { since: string; before: string; day: string };
+/** v495: Zeitraum der Leiste aus allen Feldern – an einer Stelle für Dashboard, Lead-Karte, Gespräche und Bestenliste. */
+export function barRange(period: DashboardPeriod, custom: { from: string; to: string }, open: OpenDays, now = new Date()): DashboardRange {
+  if (period === "since") return dashboardRange("since", open.since, "", now);
+  if (period === "before") return dashboardRange("before", "", open.before, now);
+  if (period === "day") return dashboardRange("day", open.day, "", now);
+  return dashboardRange(period, custom.from, custom.to, now);
+}
+/** „Freitag“ – der Wochentag eines gewählten Tages (für die Leiste). */
+export const weekdayName = (date: Date) => date.toLocaleDateString("de-DE", { weekday: "long" });
 
 export function precedingRange(range: DashboardRange): DashboardRange {
   const duration = range.until.getTime() - range.from.getTime() + 1;

@@ -84,7 +84,7 @@ describe("Version 429 – Gespräche: Filterleiste wie im Dashboard", () => {
     expect(callRangeOfBar(bar("since", { open: { since: "", before: "" } }), now)).toEqual({ period: "alle", from: "", to: "" });
   });
   it("Start wie im Dashboard: eigener Zeitraum = letzte 7 Tage, „Erstellt ab/vor“ = der Erste des Monats", () => {
-    expect(callBarStart("all", now)).toEqual({ period: "all", custom: { from: "2026-11-26", to: "2026-12-02" }, open: { since: "2026-12-01", before: "2026-12-01" } });
+    expect(callBarStart("all", now)).toEqual({ period: "all", custom: { from: "2026-11-26", to: "2026-12-02" }, open: { since: "2026-12-01", before: "2026-12-01", day: "2026-12-02" } }); // v495: „Einzelner Tag“ startet mit heute
   });
   it("die Bestenliste öffnet die Liste mit ihrem Zeitraum – hin und zurück dasselbe", () => {
     for (const period of ["today", "yesterday", "last_7", "last_30", "week", "last_week", "last_two_weeks", "month", "last_month", "all"] as const) expect(callBarOfRange(callRangeOfBar(bar(period), now)).period).toBe(period);

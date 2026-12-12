@@ -151,7 +151,7 @@ describe("Version 377", () => {
   it("Dashboard: Der zweite Reiter heißt „Integrationen“; beim Zeitraum gibt es „Erstellt ab“ und „Erstellt vor“ – die Zahlen folgen (seit v396 als Auswahlfeld, der Tag gleich daneben)", async () => {
     const root = await open("page=Dashboard&period=all", 3000);
     expect(texts(root, ".dashboard-tabs button")).toEqual(["Übersicht", "Plattformen", "Firmenkunden"]); // v482: Plattformen vor Firmenkunden; seit v400 „Plattformen“, seit v409 dazu „Firmenkunden“
-    const select = () => root.querySelector<HTMLSelectElement>('select[aria-label="Dashboard-Zeitraum"]')!; expect(Array.from(select().options).map((node) => node.textContent)).toEqual(["Heute", "Gestern", "Letzte 7 Tage", "Letzte 30 Tage", "Diese Woche", "Letzte Woche", "Letzte 2 Wochen", "Dieser Monat", "Letzter Monat", "Gesamt", "Erstellt ab …", "Erstellt vor …", "Eigener Zeitraum …"] /* seit v400 dieselbe Auswahl wie bei den Plattformen, in Gruppen */);
+    const select = () => root.querySelector<HTMLSelectElement>('select[aria-label="Dashboard-Zeitraum"]')!; expect(Array.from(select().options).map((node) => node.textContent)).toEqual(["Heute", "Gestern", "Letzte 7 Tage", "Letzte 30 Tage", "Diese Woche", "Letzte Woche", "Letzte 2 Wochen", "Dieser Monat", "Letzter Monat", "Gesamt", "Einzelner Tag …", "Erstellt zwischen …", "Erstellt ab …", "Erstellt vor …"] /* v495 */ /* seit v400 dieselbe Auswahl wie bei den Plattformen, in Gruppen */);
     const delivered = () => root.querySelector(".db-rail .db-stat strong")!.textContent; const note = () => root.querySelector<HTMLElement>(".db-filterbar .db-range")!;
     const count = async (range: { from: Date; until: Date }) => ((await callProcedure("leadops.statistics", { from: range.from, until: range.until })) as { delivered: number }).delivered;
     const total = await count(dashboardRange("all", "", "")); await until(() => delivered() === total.toLocaleString("de-DE")); expect(delivered()).toBe(total.toLocaleString("de-DE"));
@@ -159,7 +159,7 @@ describe("Version 377", () => {
     const day = (offset: number) => { const date = new Date(); date.setDate(date.getDate() + offset); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`; };
     const german = (value: string) => value.split("-").reverse().join(".");
     await change(select(), "since", 900);
-    const panel = () => root.querySelector<HTMLElement>(".db-filterbar .db-days")!; expect(panel().getAttribute("aria-label")).toBe("Erstellt ab"); expect(panel().querySelectorAll('input[type="date"]')).toHaveLength(1); expect(root.querySelector('[aria-label="Eigener Zeitraum"]')).toBeNull();
+    const panel = () => root.querySelector<HTMLElement>(".db-filterbar .db-days")!; expect(panel().getAttribute("aria-label")).toBe("Erstellt ab"); expect(panel().querySelectorAll('input[type="date"]')).toHaveLength(1); expect(root.querySelector('[aria-label="Erstellt zwischen"]')).toBeNull(); // v495: „Erstellt zwischen“ statt „Eigener Zeitraum“
     expect(panel().querySelector<HTMLInputElement>('input[aria-label="Dashboard: erstellt ab Tag"]')!.value).toMatch(/^\d{4}-\d{2}-01$/); expect(note().classList.contains("is-invalid")).toBe(false); // vorbelegt: der Monatserste
     // Tag vor drei Tagen – außer er ist der Monatserste (der steht schon im Feld, dann ändert sich nichts): dann vor zwei Tagen
     const back = day(-3).endsWith("-01") ? -2 : -3;

@@ -1364,6 +1364,8 @@ function chainRangeBounds(range: string, now = new Date()): { from: Date | null;
   if (range === "7_tage") return { from: new Date(today.getTime() - 6 * 86_400_000), until: null };
   if (range === "14_tage") return { from: new Date(today.getTime() - 13 * 86_400_000), until: null };
   if (range === "30_tage") return { from: new Date(today.getTime() - 29 * 86_400_000), until: null };
+  const day = /^tag:(\d{4}-\d{2}-\d{2})$/.exec(range)?.[1]; // v495 wie am Server: „Einzelner Tag“
+  if (day) { const from = new Date(`${day}T00:00:00`); const until = new Date(from); until.setDate(until.getDate() + 1); return { from, until: new Date(until.getTime() - 1) }; }
   return { from: null, until: null };
 }
 function chainDeliveries(chainId: number, bounds: { from: Date | null; until: Date | null }) {

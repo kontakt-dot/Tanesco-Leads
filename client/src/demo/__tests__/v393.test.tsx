@@ -91,7 +91,7 @@ describe("Version 393 – Rechnungen und lexoffice", () => {
     const before = (await callProcedure("leadops.billingPreview", { start, end })) as { rows: Array<{ membershipId: number; leads: number; name: string }> };
     expect(before.rows.length).toBeGreaterThan(0);
     const root = await open("page=Rechnungen&view=abrechnungslauf", 2000); await until(() => Boolean(root.querySelector(".iv-run-months")));
-    expect(texts(root, ".iv-run-months button")).toHaveLength(7); expect(root.querySelector(".iv-run-months button.is-on")).toBe(root.querySelectorAll(".iv-run-months button")[1]); // vorausgewählt: der letzte abgeschlossene Monat
+    expect(texts(root, ".iv-run-months button")).toHaveLength(8); /* v495: sechs Monate, „Einzelner Tag“, „Eigener Zeitraum“ */ expect(root.querySelector(".iv-run-months button.is-on")).toBe(root.querySelectorAll(".iv-run-months button")[1]); // vorausgewählt: der letzte abgeschlossene Monat
     await click(button(root, /Eigener Zeitraum/), 300);
     const [from, to] = Array.from(root.querySelectorAll<HTMLInputElement>(".iv-run-custom input")); await type(from, dayInput(start), 200); await type(to, dayInput(end), 1200);
     await until(() => root.querySelectorAll(".iv-run-table tbody tr").length > 0);

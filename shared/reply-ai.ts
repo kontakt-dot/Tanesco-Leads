@@ -133,7 +133,8 @@ export function describeAssessment(assessment: ReplyAssessment) {
 }
 
 /** Zeitraum-Filter des Posteingangs → von/bis. */
-export type InboxPeriod = "alle" | "heute" | "gestern" | "7tage" | "30tage" | "eigener";
+/** v495: „tag“ = „Einzelner Tag …“ (der Tag steht in `custom.from`) */
+export type InboxPeriod = "alle" | "heute" | "gestern" | "7tage" | "30tage" | "tag" | "eigener";
 export function periodRange(period: InboxPeriod, now: Date, custom?: { from?: string | null; to?: string | null }): { from: Date | null; to: Date | null } {
   const start = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate());
   const day = 86_400_000; const today = start(now);
@@ -141,6 +142,7 @@ export function periodRange(period: InboxPeriod, now: Date, custom?: { from?: st
   if (period === "gestern") return { from: new Date(today.getTime() - day), to: today };
   if (period === "7tage") return { from: new Date(today.getTime() - 6 * day), to: null };
   if (period === "30tage") return { from: new Date(today.getTime() - 29 * day), to: null };
+  if (period === "tag") { const from = custom?.from ? new Date(`${custom.from}T00:00:00`) : null; if (!from || Number.isNaN(from.getTime())) return { from: null, to: null }; return { from, to: new Date(from.getFullYear(), from.getMonth(), from.getDate() + 1) }; }
   if (period === "eigener") { const from = custom?.from ? new Date(`${custom.from}T00:00:00`) : null; const to = custom?.to ? new Date(new Date(`${custom.to}T00:00:00`).getTime() + day) : null; return { from: from && !Number.isNaN(from.getTime()) ? from : null, to: to && !Number.isNaN(to.getTime()) ? to : null }; }
   return { from: null, to: null };
 }

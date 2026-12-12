@@ -358,7 +358,7 @@ describe("Kampagnen-Übersicht: Zeitraum der Zahlen (Chat-Build)", () => {
     window.history.replaceState(null, "", "/?page=E-Mail-Kampagnen&ansicht=kampagnen");
     const view = mount(); await settle(300); await settle(300);
     expect(Array.from(view.container.querySelectorAll("header button")).some((node) => /Fällige Schritte/.test(node.textContent ?? ""))).toBe(false);
-    const chips = () => Array.from(view.container.querySelectorAll<HTMLButtonElement>(".cd-filters.is-period button")); expect(chips().map((node) => node.textContent)).toEqual(["Gesamt", "Heute", "7 Tage", "30 Tage", "Eigener"]);
+    const chips = () => Array.from(view.container.querySelectorAll<HTMLButtonElement>(".cd-filters.is-period button")); expect(chips().map((node) => node.textContent)).toEqual(["Gesamt", "Heute", "7 Tage", "30 Tage", "Einzelner Tag", "Erstellt zwischen"]); // v495
     expect(chips().find((node) => node.getAttribute("aria-selected") === "true")?.textContent).toBe("Gesamt"); expect(view.container.querySelector(".cd-period-note")).toBeNull();
     const sentCard = () => Array.from(view.container.querySelectorAll<HTMLElement>(".cd-kpis .cd-kpi")).find((node) => node.querySelector("span")?.textContent === "Gesendet")!;
     const overall = Number(sentCard().querySelector("strong")?.textContent); expect(overall).toBeGreaterThan(0);
@@ -369,7 +369,7 @@ describe("Kampagnen-Übersicht: Zeitraum der Zahlen (Chat-Build)", () => {
     await act(async () => { fireEvent.click(chips().find((node) => node.textContent === "Heute")!); }); await settle(400); await settle(300);
     expect(view.container.querySelector(".cd-period-note")?.textContent).toBe("Zahlen für heute"); expect(localStorage.getItem("kampagnen-zeitraum")).toBe("today");
     expect(Number(sentCard().querySelector("strong")?.textContent)).toBe(sumMails(today)); expect(Array.from(view.container.querySelectorAll(".cd-kpis .cd-kpi span")).some((node) => node.textContent === "Neu aufgenommen")).toBe(true);
-    await act(async () => { fireEvent.click(chips().find((node) => node.textContent === "Eigener")!); }); await settle(200);
+    await act(async () => { fireEvent.click(chips().find((node) => node.textContent === "Erstellt zwischen")!); }); await settle(200);
     const inputs = view.container.querySelectorAll<HTMLInputElement>('.cd-period-range input[type="date"]'); expect(inputs).toHaveLength(2);
     await act(async () => { fireEvent.change(inputs[0], { target: { value: "2020-01-01" } }); fireEvent.change(inputs[1], { target: { value: "2020-01-31" } }); }); await settle(400); await settle(300);
     expect(view.container.querySelector(".cd-period-note")?.textContent).toBe("Zahlen für 01.01.2020 – 31.01.2020"); expect(Number(sentCard().querySelector("strong")?.textContent)).toBe(0);

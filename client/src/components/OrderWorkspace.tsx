@@ -4,7 +4,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { trpc } from "@/lib/trpc";
-import { ChainDetailPage } from "@/components/ChainWorkspace";
+import { ChainDetailPage, type ChainRangeValue } from "@/components/ChainWorkspace";
 import { AlertTriangle, ArrowRight, CalendarDays, Check, ChevronRight, Filter, PauseCircle, Plus, Save, Truck, Zap } from "lucide-react";
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { categoryColor } from "@/lib/colors";
@@ -60,7 +60,7 @@ export default function OrderWorkspace() {
   const [showOverview, setShowOverview] = useState(() => { const params = new URLSearchParams(window.location.search); return params.get("overview") === "1" || !params.get("orderId"); });
   const [form, setForm] = useState<Form>(blankForm);
   const [chainId, setChainId] = useState<number | null>(null);
-  const [chainRange, setChainRange] = useState<"heute" | "gestern" | "7_tage" | "14_tage" | "30_tage" | "maximal">("maximal");
+  const [chainRange, setChainRange] = useState<ChainRangeValue>("maximal"); // v495: auch „Einzelner Tag“
   const workspace = trpc.leadops.getOrderWorkspace.useQuery({ orderId: orderId ?? 1 }, { enabled: orderId !== null, retry: false });
   const linkedChains = useMemo(() => chains.data?.filter((chain) => chain.orderId === orderId) ?? [], [chains.data, orderId]);
   // Kette, die im Schritt „Lieferkette“ gezeigt wird: die gewählte – sonst die der Hauptkategorie, sonst die erste eingeschaltete

@@ -270,6 +270,8 @@ export default function PartnerReport({ filters }: { filters?: ReportFilters } =
     {!filters && <section className="pr-filter" aria-label="Filter">
       <div className="pr-filter-row">
         <label>Kategorie<select className="filter-select" value={query.categoryId ?? ""} onChange={(event) => apply({ categoryId: Number(event.target.value) || null })}><option value="">Alle Kategorien</option>{sorted.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label>
+        {/* v495: „Einzelner Tag“ – ein Tag aus dem Kalender, gilt sofort */}
+        <label>Einzelner Tag<input type="date" className="pr-date" aria-label="Einzelner Tag" value={query.from === query.to ? query.from : ""} onChange={(event) => { if (!event.target.value) return; setDraft({ from: event.target.value, to: event.target.value }); apply({ from: event.target.value, to: event.target.value }); }} /></label>
         <label>Von<input type="date" className="pr-date" value={draft.from} max={draft.to || undefined} onChange={(event) => setDraft({ ...draft, from: event.target.value })} /></label>
         <label>Bis<input type="date" className="pr-date" value={draft.to} min={draft.from || undefined} onChange={(event) => setDraft({ ...draft, to: event.target.value })} /></label>
         <Button variant="outline" disabled={!draftChanged || !draftValid} onClick={() => apply({ from: draft.from, to: draft.to })}>Anwenden</Button>

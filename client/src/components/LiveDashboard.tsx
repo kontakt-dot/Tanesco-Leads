@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { customRangePreset, dashboardRange, formatRangeDate, PERIOD_OPTIONS, rangeDayCount, toDateInput, type DashboardPeriod } from "@/lib/dashboardPeriod";
+import { barRange, customRangePreset, formatRangeDate, PERIOD_OPTIONS, rangeDayCount, toDateInput, type DashboardPeriod, type OpenDays } from "@/lib/dashboardPeriod";
 import { DASHBOARD_BAR_LABELS, MAP_BAR_LABELS, PeriodCategoryBar } from "@/components/PeriodCategoryBar";
 import CategoryMultiSelect, { categorySummary } from "@/components/CategoryMultiSelect";
 import { dashboardGreeting } from "@/lib/dashboardGreeting";
@@ -56,14 +56,13 @@ function loadCustomRange(): CustomRange {
   return customRangePreset("last7");
 }
 
-/** „Erstellt ab“ / „Erstellt vor“ (seit v377): je ein Tag, gemerkt wie der eigene Zeitraum. Start: der Erste dieses Monats – so stehen sofort Zahlen da. */
+/** „Erstellt ab“ / „Erstellt vor“ (seit v377) und „Einzelner Tag“ (seit v495): je ein Tag, gemerkt wie der eigene Zeitraum. Start: der Erste dieses Monats bzw. heute – so stehen sofort Zahlen da. */
 const OPEN_RANGE_KEY = "tanesco.dashboard-open-range";
-type OpenRange = { since: string; before: string };
+type OpenRange = OpenDays;
 function loadOpenRange(): OpenRange {
-  const day = /^\d{4}-\d{2}-\d{2}$/;
-  try { const stored = JSON.parse(window.localStorage.getItem(OPEN_RANGE_KEY) ?? "null") as Partial<OpenRange> | null; if (stored && typeof stored.since === "string" && typeof stored.before === "string" && (day.test(stored.since) || day.test(stored.before))) return { since: stored.since, before: stored.before }; } catch { /* ignorieren */ }
-  const now = new Date(); const first = toDateInput(new Date(now.getFullYear(), now.getMonth(), 1));
-  return { since: first, before: first };
+  const day = /^\d{4}-\d{2}-\d{2}$/; const now = new Date(); const first = toDateInput(new Date(now.getFullYear(), now.getMonth(), 1));
+  try { const stored = JSON.parse(window.localStorage.getItem(OPEN_RANGE_KEY) ?? "null") as Partial<OpenRange> | null; if (stored && typeof stored.since === "string" && typeof stored.before === "string" && (day.test(stored.since) || day.test(stored.before))) return { since: stored.since, before: stored.before, day: typeof stored.day === "string" && day.test(stored.day) ? stored.day : toDateInput(now) }; } catch { /* ignorieren */ }
+  return { since: first, before: first, day: toDateInput(now) };
 }
 
 /** Eine Kennzahl der Leiste: Zeichen und Name, große Zahl, darunter eine Zeile, die die Zahl einordnet (Schnitt, Anteil) – wahlweise mit Balken oder kleinem Verlauf. */
@@ -271,7 +270,7 @@ export default function LiveDashboard({ setPage, initialTab = "uebersicht" }: { 
   // mit der Zeit – bis v475 zählte das Dashboard nur bis zu dem Moment, in dem der Zeitraum gewählt wurde. Neu gerechnet alle zwei Minuten und beim Zurückkommen auf die Seite.
   const [clock, setClock] = useState(() => Date.now());
   useEffect(() => { if (!overview || !RUNNING_PERIODS.has(period)) return; const tick = () => { if (document.visibilityState !== "hidden") setClock(Date.now()); }; const timer = window.setInterval(tick, 120_000); document.addEventListener("visibilitychange", tick); return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", tick); }; }, [overview, period]);
-  const range = useMemo(() => period === "since" ? dashboardRange("since", open.since, "") : period === "before" ? dashboardRange("before", "", open.before) : dashboardRange(period, custom.from, custom.to), [period, custom, open, clock]); // eslint-disable-line react-hooks/exhaustive-deps
+  const range = useMemo(() => barRange(period, custom, open), [period, custom, open, clock]); // eslint-disable-line react-hooks/exhaustive-deps
   // gewählte Sparten, die es (noch) gibt – leer = alle
   const pickedIds = useMemo(() => categoryIds.filter((id) => !categories.data || categories.data.some((category) => category.id === id)), [categoryIds, categories.data]);
   const scopeIds = pickedIds.length && pickedIds.length !== categories.data?.length ? pickedIds : undefined;

@@ -15,7 +15,9 @@ import { confirmAction } from "@/lib/confirm";
 import { parsePrice, ruleSentence, suggestChainName, supplierText } from "../../../shared/chain-rules";
 import { missingDefaultReasons } from "../../../shared/default-reasons";
 
-type Range = "heute" | "gestern" | "7_tage" | "14_tage" | "30_tage" | "maximal";
+/** v495: „tag:JJJJ-MM-TT“ = „Einzelner Tag“ */
+export type ChainRangeValue = "heute" | "gestern" | "7_tage" | "14_tage" | "30_tage" | "maximal" | `tag:${string}`;
+type Range = ChainRangeValue;
 type Overview = inferRouterOutputs<AppRouter>["leadops"]["chainOverview"];
 type OverviewChain = Overview["chains"][number];
 type Pickers = inferRouterOutputs<AppRouter>["leadops"]["chainPickers"];
@@ -43,7 +45,10 @@ export default function ChainWorkspace() {
 }
 
 function RangeSelect({ range, setRange }: { range: Range; setRange: (value: Range) => void }) {
-  return <select className={small} value={range} onChange={(event) => setRange(event.target.value as Range)} aria-label="Zeitraum">{RANGES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select>;
+  // v495: „Einzelner Tag …“ – ein Tag aus dem Kalender (startet mit heute)
+  const day = range.startsWith("tag:") ? range.slice(4) : "";
+  const todayInput = () => { const now = new Date(); return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`; };
+  return <span className="inline-flex flex-wrap items-center gap-2"><select className={small} value={day ? "tag" : range} onChange={(event) => setRange(event.target.value === "tag" ? `tag:${day || todayInput()}` : event.target.value as Range)} aria-label="Zeitraum">{RANGES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}<option value="tag">Einzelner Tag …</option></select>{day && <input type="date" className={small} aria-label="Einzelner Tag" value={day} onChange={(event) => { if (event.target.value) setRange(`tag:${event.target.value}`); }} />}</span>;
 }
 
 /* ------------------------------------------------------------------ Übersicht */
@@ -78,7 +83,7 @@ function ChainOverviewPage({ range, setRange, onOpen }: { range: Range; setRange
   const activeCount = chains.filter((chain) => chain.status === "aktiv").length;
   const buyerCount = new Set(chains.filter((chain) => chain.status === "aktiv").flatMap((chain) => chain.buyers.filter((buyer) => buyer.active).map((buyer) => buyer.name.trim().toLowerCase()))).size;
   const decided = sums.accepted + sums.rejected; const rate = decided ? Math.round((sums.accepted / decided) * 100) : null;
-  const rangeLabel = RANGES.find((item) => item.value === range)?.label ?? "";
+  const rangeLabel = range.startsWith("tag:") ? `am ${new Date(`${range.slice(4)}T12:00:00`).toLocaleDateString("de-DE")}` : RANGES.find((item) => item.value === range)?.label ?? ""; // v495
   return <div className="fx-scope lk">
     <header className="page-intro compact"><div><span className="eyebrow">ROUTING ENGINE</span><h1>Lieferkette</h1><p>Feste Verteilung: Du legst fest, welche Kategorie von welchen Lieferanten an welche Kunden geht. Die Kunden kommen in fester Reihenfolge dran – es wird nicht abgewechselt.</p></div>
       <div className="flex flex-wrap items-center gap-3"><RangeSelect range={range} setRange={setRange} /><Button className="flux-button" onClick={() => setBuilding(true)} disabled={building}><Plus className="h-4 w-4" /> Neue Lieferkette</Button></div></header>

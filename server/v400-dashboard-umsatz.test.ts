@@ -101,7 +101,7 @@ describe("Version 400 – eine Leiste für Übersicht und Plattformen, Überschr
     expect(read("../client/src/components/PartnerReport.tsx")).toContain('{!filters && <section className="pr-filter" aria-label="Filter">'); expect(read("../client/src/components/LeadMap.tsx")).not.toContain("lead-map-controls");
     for (const group of ["Tage", "Wochen", "Monate", "Alles", "Selbst wählen"]) expect(dashboard).toContain(`{ label: "${group}", options: [`);
     expect(dashboard).not.toContain(": range.label}</span>"); // bis v399 stand der Zeitraum („Heute“) rechts noch einmal
-    expect(dashboard).toContain('{(!range.valid || period === "custom" || period === "since" || period === "before") && <span className={`db-range');
+    expect(dashboard).toContain('{(!range.valid || period === "custom" || period === "since" || period === "before" || period === "day") && <span className={`db-range'); // v495: auch „Einzelner Tag“
     expect(dashboard).toContain('<header className="page-intro"><div>{tab === "statistik"'); expect(dashboard).not.toContain("has-filterbar"); // der Kopf bleibt wie er ist – die Leiste ragt nicht hinein
     expect(dashboard).toContain('className="db-pick-cats db-seg db-seg-cats" caption={categoryCaption} words={categoryWords} pills />'); expect(dashboard).toContain('categoryCaption = "Kategorie"'); /* v483: auch im Dashboard „Kategorie“ (bis v482 „Sparten“) – wie in den Gesprächen seit v466 */ expect(dashboard).not.toContain("db-picked");
     expect(block).toContain(".db .db-filterbar.is-compact.is-hero{position:relative;z-index:6;display:flex;flex-wrap:nowrap;align-items:center;gap:0;width:fit-content;max-width:100%;min-height:48px;margin:0 0 16px;padding:4px;border-radius:14px}"); // links, so breit wie der Inhalt
