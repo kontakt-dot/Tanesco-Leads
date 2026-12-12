@@ -21,6 +21,7 @@ export type FeedbackKind = "entscheidung" | "prueffrage" | "agent";
  */
 export const FEEDBACK_REASONS = [
   { key: "name", label: "Firmenname nicht erkannt (Aroundhome, HausKompass)" },
+  { key: "schlusssatz", label: "Schlusssatz oder Übergabe nicht erkannt" }, // v496 (Punkt 11 der Auswertung vom 11.12.)
   { key: "zeitrahmen", label: "Zeitrahmen falsch erkannt (6 Monate)" },
   { key: "interesse", label: "Interesse falsch eingeschätzt" },
   { key: "eigentuemer", label: "Eigentümer oder Entscheider falsch erkannt" },
@@ -44,11 +45,26 @@ export function reasonForQuestion(question: { key?: string | null; label?: strin
   if (key === "_datenherkunft" || (/woher/.test(label) && /daten|nummer|adresse/.test(label))) return "woher";
   if (key === "_kontakt" || /weiterem kontakt/.test(label)) return "kontakt";
   if (/ar+ound\s?hom|haus\s?kompass/.test(label)) return "name";
+  if (/angebotsvergleich|übergabe|uebergabe|bis zu (?:3|drei)|(?:3|drei) angebote|schlusssatz/.test(label) || /^uebergabe/.test(key)) return "schlusssatz"; // v496
   if (/\bmonat|zeitrahmen|umsetzung/.test(label)) return "zeitrahmen";
   if (/eigentümer|eigentuemer|entscheider/.test(label)) return "eigentuemer";
   if (/vor-ort|vor ort|termin/.test(label)) return "vor_ort";
   if (/interesse/.test(label)) return "interesse";
   return "prueffrage";
+}
+
+/**
+ * v496 (Punkt 11 der Auswertung vom 11.12.: „Grund von selbst aus der Begründung der KI vorschlagen“): Aus dem Grund der KI („K.-o.: „Ist die Umsetzung …“ = Nein“,
+ * „Widerspruch: …“, „Fortsetzung: …“) wird der passende feste Grund – vorgeschlagen im Kasten, und wenn niemand einen wählt, steht er von selbst da.
+ * null = kein passender Grund (z. B. „Alle 5 entscheidenden Fragen erfüllt“).
+ */
+export function reasonFromAiNote(note: string | null | undefined): FeedbackReason | null {
+  const text = String(note ?? "").trim(); if (!text) return null;
+  if (/^Fortsetzung:|teil davor|erster teil fehlt/i.test(text)) return "geteilt";
+  const label = /K\.-o\.: „(.+?)“ = Nein/.exec(text)?.[1] ?? /Pflichtfrage „(.+?)“ = Nein/.exec(text)?.[1] ?? /„(.+?)“ ist unklar/.exec(text)?.[1] ?? /Prüffrage „(.+?)“ = Nein/.exec(text)?.[1] ?? /Widerspruch:[^„]*„(.+?)“ = (?:Nein|Ja)/.exec(text)?.[1] ?? null;
+  if (label) return reasonForQuestion({ label });
+  if (/schlusssatz|angebotsvergleich|übergabe/i.test(text)) return "schlusssatz";
+  return null;
 }
 
 export const KIND_LABEL: Record<FeedbackKind, string> = { entscheidung: "Entscheidung", prueffrage: "Prüffrage", agent: "Einspruch des Agenten" };
@@ -87,6 +103,16 @@ export function directionOf(aiValue: string | null | undefined, humanValue: stri
   return ai > human ? "zu_streng" : "zu_locker";
 }
 export const DIRECTION_TEXT = { zu_streng: "KI zu streng", zu_locker: "KI zu locker" } as const;
+/**
+ * v496 (Punkt 13 der Auswertung vom 11.12.): „KI unsicher“ – die KI wollte, dass ein Mensch reinhört („Zur Prüfung“), der hat dann entschieden;
+ * „KI falsch“ – die KI hat freigegeben, wo der Mensch zurückweist, oder umgekehrt. Am 11.12.: 11 unsicher, 10 falsch.
+ */
+export function certaintyOf(aiValue: string | null | undefined, humanValue: string | null | undefined): "unsicher" | "falsch" | null {
+  if (!aiValue || !humanValue || aiValue === humanValue) return null;
+  if (aiValue === "pruefen") return humanValue === "freigegeben" || humanValue === "zurueckgewiesen" ? "unsicher" : null;
+  return (aiValue === "freigegeben" && humanValue === "zurueckgewiesen") || (aiValue === "zurueckgewiesen" && humanValue === "freigegeben") ? "falsch" : null;
+}
+export const CERTAINTY_TEXT = { unsicher: "KI unsicher", falsch: "KI falsch" } as const;
 
 export type FeedbackRowLike = { kind: FeedbackKind | string; aiValue: string | null; humanValue: string | null; reason: string | null; note: string | null; status: string; questionLabel?: string | null };
 /** Zahlen für die Übersicht: offen, je Art, je Grund, Richtung, die am häufigsten korrigierten Prüffragen */
@@ -103,6 +129,8 @@ export function summarizeFeedback(rows: FeedbackRowLike[]) {
     total: rows.length, open: rows.filter((row) => row.status !== "erledigt").length, withNote: rows.filter((row) => (row.note ?? "").trim()).length,
     byKind: count(rows.map((row) => row.kind)), byReason: count(rows.filter((row) => row.reason).map((row) => row.reason!)),
     direction: count(decisions.map((row) => directionOf(row.aiValue, row.humanValue)).filter((value): value is "zu_streng" | "zu_locker" => Boolean(value))),
+    /** v496: KI unsicher (Zur Prüfung → entschieden) und KI falsch (Freigeben ↔ Zurückweisen) – bei Entscheidungen und Einsprüchen */
+    certainty: count(decisions.map((row) => certaintyOf(row.aiValue, row.humanValue)).filter((value): value is "unsicher" | "falsch" => Boolean(value))),
     topQuestions: Array.from(byQuestion.values()).sort((a, b) => b.count - a.count).slice(0, 5),
   };
 }
@@ -116,12 +144,13 @@ export function filterFeedback<T extends FeedbackRowLike & { agentName?: string 
 
 /** Herunterladen für die Verbesserung der KI: eine Zeile je Notiz (Zeit in deutscher Zeit). Als CSV (Semikolon, wie Excel in Deutschland es öffnet) oder Excel. */
 // v484 (Wunsch vom 10.12.: „Excel mit der Begründung der KI“): Spalte „Begründung der KI“ – bei einer Prüffrage ihr Beleg, bei einer Entscheidung ihr Grund
-export const FEEDBACK_COLUMNS = ["Datum", "Gespräch", "Art", "Prüffrage", "KI", "Mensch", "Richtung", "Begründung der KI", "Grund", "Notiz", "Agent", "Kampagne", "Kategorie", "Von", "Status"];
+// v496: Spalte „KI unsicher oder falsch“ (Punkt 13) gleich neben „Richtung“
+export const FEEDBACK_COLUMNS = ["Datum", "Gespräch", "Art", "Prüffrage", "KI", "Mensch", "Richtung", "KI unsicher oder falsch", "Begründung der KI", "Grund", "Notiz", "Agent", "Kampagne", "Kategorie", "Von", "Status"];
 const BERLIN = new Intl.DateTimeFormat("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" });
 export type FeedbackExportRow = FeedbackRowLike & { createdAt: Date | string; callId: number; agentName?: string | null; campaign?: string | null; author?: string | null; categoryName?: string | null; /** v484 */ aiNote?: string | null };
 export function feedbackTable(rows: FeedbackExportRow[]): string[][] {
-  return rows.map((row) => { const direction = directionOf(row.aiValue, row.humanValue);
-    return [BERLIN.format(new Date(row.createdAt)).replace(",", ""), String(row.callId), KIND_LABEL[row.kind as FeedbackKind] ?? String(row.kind), row.questionLabel ?? "", valueText(row.aiValue), valueText(row.humanValue), direction ? DIRECTION_TEXT[direction] : "", row.aiNote ?? "", reasonLabel(row.reason) ?? "", row.note ?? "", row.agentName ?? "", row.campaign ?? "", row.categoryName ?? "", row.author ?? "", row.status === "erledigt" ? "erledigt" : "offen"]; });
+  return rows.map((row) => { const direction = directionOf(row.aiValue, row.humanValue); const certainty = row.kind === "prueffrage" ? null : certaintyOf(row.aiValue, row.humanValue);
+    return [BERLIN.format(new Date(row.createdAt)).replace(",", ""), String(row.callId), KIND_LABEL[row.kind as FeedbackKind] ?? String(row.kind), row.questionLabel ?? "", valueText(row.aiValue), valueText(row.humanValue), direction ? DIRECTION_TEXT[direction] : "", certainty ? CERTAINTY_TEXT[certainty] : "", row.aiNote ?? "", reasonLabel(row.reason) ?? "", row.note ?? "", row.agentName ?? "", row.campaign ?? "", row.categoryName ?? "", row.author ?? "", row.status === "erledigt" ? "erledigt" : "offen"]; });
 }
 export const feedbackCsv = (rows: FeedbackExportRow[]): string => tableCsv(FEEDBACK_COLUMNS, feedbackTable(rows));
 /**

@@ -159,7 +159,7 @@ describe("v473: 6 Monate – Jahreszeiten, Feste und Jahreszahlen zählen vom Ta
     const source = read("./call-qa.ts");
     expect(source).toContain("nie mit einer anderen.${SEASON_RULE}${callDayText(options.callDate) ? ` Das Gespräch fand am ${callDayText(options.callDate)} statt.` : \"\"}${callCalendarText(options.callDate)}");
     expect(source).toContain("${SEASON_RULE}${callDayText(context.callDate) ? ` Das Gespräch fand am ${callDayText(context.callDate)} statt.` : \"\"}${callCalendarText(context.callDate)} Bewertungskriterien"); // auch bei den Kriterien
-    expect(source).toContain("callDate: call.startedAt ?? call.createdAt });"); expect(source).toContain("answerQuestionsHeuristically(questions, transcript, { callDate: options.callDate })");
+    expect(source).toContain("callDate: call.startedAt ?? call.createdAt });"); expect(source).toContain("answerQuestionsHeuristically(questions, transcript, { callDate: options.callDate, product: options.product })"); // v496: dazu das Produkt
     for (const part of ["es zählt, wann der genannte Zeitraum BEGINNT", "Frühjahr und Frühling beginnen im März", "bei einem Gespräch im Dezember und 6 Monaten also auch „im Frühjahr“", "Ein Nein bei einer Frist gibt es nur, wenn der Kunde ausdrücklich einen späteren Zeitpunkt nennt oder gar nicht umsetzen will."]) expect(SEASON_RULE).toContain(part);
     for (const preset of [AROUNDHOME_PRESET, WATTFOX_PRESET, PV_HAUSKOMPASS_PRESET]) expect(preset.questions.find((question) => question.key === "umsetzung_6_monate")?.hint, preset.key).toMatch(/Jahreszeiten/);
   });

@@ -4,7 +4,7 @@
  */
 import { and, desc, eq, gte, inArray, isNotNull, sql } from "drizzle-orm";
 import { callAiFeedback, callRecords, leadCategories, partnerTransactions, users } from "../drizzle/schema";
-import { CHOICE_TEXT, FEEDBACK_REASONS, NOTE_MIN, aiViewOf, filterFeedback, isFeedbackReason, reasonForQuestion, stornoCompare, summarizeFeedback, type AiViewSource, type CallChoice, type FeedbackKind } from "../shared/call-ai-feedback";
+import { CHOICE_TEXT, FEEDBACK_REASONS, NOTE_MIN, aiViewOf, filterFeedback, isFeedbackReason, reasonForQuestion, reasonFromAiNote, stornoCompare, summarizeFeedback, type AiViewSource, type CallChoice, type FeedbackKind } from "../shared/call-ai-feedback";
 import { agreementPercent } from "../shared/call-training";
 import type { CallRecord } from "../drizzle/schema";
 import type { Db } from "./lead-pipeline";
@@ -29,7 +29,8 @@ async function upsert(db: Db, tenantId: number, where: { callId: number; kind: F
 export async function recordDecisionFeedback(db: Db, tenantId: number, call: Snapshot & AiViewSource, userId: number | null, decision: CallChoice, input?: { reason?: string | null; note?: string | null } | null) {
   const ai = aiViewOf(call);
   if (!ai || ai === decision) return upsert(db, tenantId, { callId: call.id, kind: "entscheidung" }, null);
-  return upsert(db, tenantId, { callId: call.id, kind: "entscheidung" }, { userId, aiValue: ai, humanValue: decision, reason: isFeedbackReason(input?.reason) ? input!.reason : null, note: input?.note?.trim().slice(0, 1000) || null, ...snapshotOf(call) }, { aiNote: aiReasonOf(call) });
+  // v496 (Punkt 11): ohne gewählten Grund steht der Grund aus der Begründung der KI da (z. B. K.-o. „Umsetzung in 6 Monaten“ → „Zeitrahmen falsch erkannt“)
+  return upsert(db, tenantId, { callId: call.id, kind: "entscheidung" }, { userId, aiValue: ai, humanValue: decision, reason: isFeedbackReason(input?.reason) ? input!.reason : reasonFromAiNote(aiReasonOf(call)), note: input?.note?.trim().slice(0, 1000) || null, ...snapshotOf(call) }, { aiNote: aiReasonOf(call) });
 }
 
 /** Prüffrage von Hand geändert: Antwort der KI → Antwort des Menschen (die Antwort der KI bleibt so erhalten). Wieder wie die KI → Zeile weg. */

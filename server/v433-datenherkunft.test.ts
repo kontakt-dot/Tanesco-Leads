@@ -42,15 +42,17 @@ describe("v433 – K.-o.: Kunde fragt, woher wir seine Daten haben", () => {
 
   it("Antwort: ausdrücklicher Satz = Nein mit Beleg; die KI darf es sinngemäß erkennen; ohne Hinweis gilt Ja statt „unklar“", () => {
     const said = applyDataOriginRule({ [DATA_ORIGIN_KEY]: { answer: "ja" } }, "Kunde: Woher haben Sie meine Daten?");
-    expect(said[DATA_ORIGIN_KEY]).toEqual({ answer: "nein", note: "Der Kunde fragt, woher wir seine Daten haben: „Woher haben Sie meine Daten“." });
+    // v496 (Punkt 7, Go vom 12.12.): einmal gefragt – ohne Beschwerde und ohne zweite Frage – ist nicht mehr sofort K.-o., ein Mensch hört rein
+    expect(said[DATA_ORIGIN_KEY]).toEqual({ answer: "unklar", note: "Der Kunde fragt einmal, woher wir seine Daten haben („Woher haben Sie meine Daten“) – bitte reinhören." });
+    expect(applyDataOriginRule({ [DATA_ORIGIN_KEY]: { answer: "ja" } }, "Kunde: Woher haben Sie meine Daten? Das ist doch unseriös.")[DATA_ORIGIN_KEY].answer).toBe("nein"); // beschwert sich danach
     const meant = applyDataOriginRule({ [DATA_ORIGIN_KEY]: { answer: "nein", note: "Er fragt, wie man auf ihn gekommen ist." } }, "Kunde: Wie sind Sie denn auf mich gekommen?");
-    expect(meant[DATA_ORIGIN_KEY].answer).toBe("nein");
+    expect(meant[DATA_ORIGIN_KEY].answer).toBe("unklar"); // v496: einmal gefragt = Zur Prüfung (vorher Nein)
     // ein „Nein“ der KI ohne passenden Satz des Kunden: nicht zurückweisen, sondern reinhören
     const guessed = applyDataOriginRule({ [DATA_ORIGIN_KEY]: { answer: "nein", note: "Es wird nicht erklärt, woher die Daten stammen." } }, "Agent: Guten Tag. Kunde: Ja, gerne, ich bin Eigentümer.");
     expect(guessed[DATA_ORIGIN_KEY]).toEqual({ answer: "unklar", note: "Die KI meint Nein („Es wird nicht erklärt, woher die Daten stammen.“), ein passender Satz des Kunden fehlt aber – bitte reinhören." });
     expect(applyDataOriginRule({ [DATA_ORIGIN_KEY]: { answer: "unklar" } }, "Kunde: Ja, gerne.")[DATA_ORIGIN_KEY]).toEqual({ answer: "ja", note: "Der Kunde hat nicht gefragt, woher wir seine Daten haben." });
     expect(applyDataOriginRule({ [DATA_ORIGIN_KEY]: { answer: "unklar" } }, "Kunde: Und woher kommt das mit meiner Nummer?")[DATA_ORIGIN_KEY].answer).toBe("unklar"); // Hinweis da: bitte reinhören
-    expect(applyDataOriginRule({ [DATA_ORIGIN_KEY]: { answer: "unklar" } }, "Kunde: Woher kennen Sie mich eigentlich?")[DATA_ORIGIN_KEY].answer).toBe("nein"); // v484: ein klarer Satz (Wattfox streng)
+    expect(applyDataOriginRule({ [DATA_ORIGIN_KEY]: { answer: "unklar" } }, "Kunde: Woher kennen Sie mich eigentlich?")[DATA_ORIGIN_KEY].answer).toBe("unklar"); // v484: ein klarer Satz – seit v496 einmal gefragt = unklar (Zur Prüfung)
     expect(applyDataOriginRule({}, "Kunde: Ja, gerne.")[DATA_ORIGIN_KEY].answer).toBe("ja");
     expect(applyDataOriginRule({ andere: { answer: "nein" } }, "Kunde: Ja.").andere).toEqual({ answer: "nein" }); // andere Antworten bleiben
   });
@@ -59,7 +61,7 @@ describe("v433 – K.-o.: Kunde fragt, woher wir seine Daten haben", () => {
     const campaign: QualificationQuestion[] = [{ key: "interesse", label: "Hat der Kunde Interesse?", rule: "ko" }];
     const questions = withDataOriginCheck(campaign); expect(questions.map((question) => question.key)).toEqual(["interesse", DATA_ORIGIN_KEY, CONTACT_KEY, THATCH_KEY, MOOD_KEY]); // v484: dazu Kontakt, Reetdach, Stimmung
     expect(DATA_ORIGIN_QUESTION.rule).toBe("ko");
-    const answers = applyDataOriginRule({ interesse: { answer: "ja" } }, "Kunde: Woher haben Sie meine Daten? Ja, Interesse habe ich.");
+    const answers = applyDataOriginRule({ interesse: { answer: "ja" } }, "Kunde: Woher haben Sie meine Daten? Das ist doch unseriös. Ja, Interesse habe ich trotzdem."); // v496: mit Beschwerde danach bleibt es Nein
     expect(decideByQuestions(questions, answers)).toEqual({ decision: "zurueckgewiesen", reason: "K.-o.: „Weiß der Kunde, woher wir seine Daten haben?“ = Nein" });
     expect(questionFulfilment(questions, answers)?.failed).toEqual(["Weiß der Kunde, woher wir seine Daten haben?"]);
     expect(decideByQuestions(questions, applyBuiltInRules(questions, { interesse: { answer: "ja" } }, "Kunde: Ja, Interesse habe ich."))?.decision).toBe("freigegeben"); // v484: alle eingebauten Regeln

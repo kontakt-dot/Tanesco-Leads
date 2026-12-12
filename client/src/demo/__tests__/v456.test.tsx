@@ -131,6 +131,6 @@ describe("Version 456 – Vorlage je Kampagne wählen", () => {
     expect(assigned).toMatchObject({ created: true, inheritedFrom: "Herbst Leads" });
     expect(campaignRow("Gold Neu")!.dataOriginFollowUp).toBe(true); expect(await followUp("Gold Neu")).toBe(true);
     expect((await originOf("Gold Neu")).answer).toBe("unklar"); // einmal nachhaken erlaubt
-    expect(await originOf("Aroundhome Nord")).toEqual({ answer: "nein", note: "Der Kunde fragt, woher wir seine Daten haben: „woher haben Sie meine Daten“." }); // sofort K.-o.
+    expect(await originOf("Aroundhome Nord")).toEqual({ answer: "unklar", note: "Der Kunde fragt einmal, woher wir seine Daten haben („woher haben Sie meine Daten“), und macht danach weiter – bitte reinhören." }); // ohne Nachhaken – seit v496: einmal gefragt = bitte reinhören (nicht mehr sofort K.-o.)
   }, 90_000);
 });

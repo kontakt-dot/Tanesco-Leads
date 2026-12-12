@@ -164,7 +164,7 @@ describe("v459: Gegenprüfungen nach der KI", () => {
     expect(source).toContain("Rechne Fristen genau um – Wochen sind keine Monate: 6 Monate sind ein halbes Jahr, also rund 26 Wochen.");
     expect(source).toContain("Das Gespräch fand am ${callDayText(options.callDate)} statt.");
     expect(source).toContain('invokeLLM({ model: "fast", maxTokens, temperature: 0'); // dieselbe Abschrift – dieselbe Antwort
-    expect(source).toContain("return crossCheckAnswers(questions, out, transcript, { callDate: options.callDate });");
+    expect(source).toContain("return crossCheckAnswers(questions, out, transcript, { callDate: options.callDate, product: options.product });"); // v496: dazu das Produkt des Leads
   });
 });
 

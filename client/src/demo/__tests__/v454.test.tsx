@@ -34,18 +34,19 @@ describe("Version 454 – „Woher haben Sie meine Daten?“ je Kampagne", () =>
   beforeEach(() => { cleanup(); resetStore(); try { window.localStorage.clear(); } catch { /* ohne Speicher */ } vi.spyOn(console, "error").mockImplementation(() => {}); });
   afterEach(() => { cleanup(); vi.restoreAllMocks(); resetStore(); });
 
-  it("Bewertung: Aroundhome – nach einem Nachhaken zählt das Urteil (ohne KI: bitte reinhören); Wattfox – sofort Nein", async () => {
+  it("Bewertung: Aroundhome – nach einem Nachhaken zählt das Urteil (ohne KI: bitte reinhören); Wattfox – seit v496 einmal gefragt: bitte reinhören, noch einmal gefragt: Nein", async () => {
     await callProcedure("leadops.applyPresetToCampaign", { preset: "aroundhome-pv-wp", campaign: "Aroundhome" });
     await callProcedure("leadops.applyPresetToCampaign", { preset: "wattfox-pv-wp", campaign: "Wattfox PV und WP" });
-    const origin = async (campaign: string) => {
-      const created = await callProcedure("leadops.simulateCall", { transcript: ASKED, publicId: null }) as { callId?: number; id?: number };
+    const origin = async (campaign: string, transcript = ASKED) => {
+      const created = await callProcedure("leadops.simulateCall", { transcript, publicId: null }) as { callId?: number; id?: number };
       const id = Number(created.callId ?? created.id); const row = table("callRecords").find((item) => item.id === id)!;
       Object.assign(row, { campaign, qualificationAnswers: null }); // wie ein neues Gespräch dieser Kampagne
       await callProcedure("leadops.reevaluateCall", { callId: id });
       return (table("callRecords").find((item) => item.id === id)!.qualificationAnswers as Record<string, { answer: string; note?: string }>)._datenherkunft;
     };
     expect(await origin("Aroundhome")).toEqual({ answer: "unklar", note: "Der Kunde fragt, woher wir seine Daten haben: „woher haben Sie meine Daten“. Ob das eine Nachhaken gereicht hat, bitte reinhören." });
-    expect(await origin("Wattfox PV und WP")).toEqual({ answer: "nein", note: "Der Kunde fragt, woher wir seine Daten haben: „woher haben Sie meine Daten“." });
+    expect(await origin("Wattfox PV und WP")).toEqual({ answer: "unklar", note: "Der Kunde fragt einmal, woher wir seine Daten haben („woher haben Sie meine Daten“), und macht danach weiter – bitte reinhören." }); // v496: einmal gefragt und freundlich weiter
+    expect(await origin("Wattfox PV und WP", `${ASKED} Agent: Schön. Kunde: Aber noch mal: Woher haben Sie meine Nummer?`)).toEqual({ answer: "nein", note: "Der Kunde fragt mehr als einmal, woher wir seine Daten haben: „woher haben Sie meine Daten“ und später „Woher haben Sie meine Nummer“." }); // noch einmal gefragt
   }, 60_000);
 
   it("Prüffragen: Häkchen „Mitarbeiter darf einmal nachhaken“ – bei Aroundhome an, bei Wattfox aus; umschalten und speichern", async () => {
@@ -64,7 +65,8 @@ describe("Version 454 – „Woher haben Sie meine Daten?“ je Kampagne", () =>
     expect(clean(builtIn().querySelector(".cq-builtin-hint")?.textContent)).toBe("In dieser Kampagne darf der Mitarbeiter einmal nachhaken: Fragt der Kunde „Woher haben Sie meine Daten?“, erklärt er einmal, woher die Anfrage kommt. Weiß der Kunde dann Bescheid und ist einverstanden, geht es normal weiter. Sonst – oder wenn er öfter als einmal nachhaken muss – wird das Gespräch zurückgewiesen. Gilt für Gespräche, die ab Version 454 bewertet werden.");
     await pick("Wattfox PV und WP");
     expect(box().checked).toBe(false);
-    expect(clean(builtIn().querySelector(".cq-builtin-hint")?.textContent)).toContain("wird das Gespräch zurückgewiesen. Gilt in jeder Kampagne – für Gespräche ab Version 433.");
+    expect(clean(builtIn().querySelector(".cq-builtin-hint")?.textContent)).toContain("wird das Gespräch zurückgewiesen. Gilt in jeder Kampagne – für Gespräche, die ab Version 496 bewertet werden"); // v496: einmal gefragt = Zur Prüfung
+    expect(clean(builtIn().querySelector(".cq-builtin-hint")?.textContent)).toContain("und macht danach freundlich weiter, hört ein Mensch rein (Zur Prüfung)");
     const save = () => dialog.querySelector(".cq-save-questions") as HTMLButtonElement;
     expect(save().disabled).toBe(true);
     await click(box(), 300); expect(box().checked).toBe(true);
@@ -79,7 +81,7 @@ describe("Version 454 – „Woher haben Sie meine Daten?“ je Kampagne", () =>
     expect(((await callProcedure("leadops.callQaCampaignSummary", { campaign: "Wattfox PV und WP" })) as Row).dataOriginFollowUp).toBe(false);
   }, 60_000);
 
-  it("Standard-Prüffragen (ohne Kampagne): kein Häkchen – wie bisher sofort K.-o.", async () => {
+  it("Standard-Prüffragen (ohne Kampagne): kein Häkchen – einmal gefragt: Zur Prüfung, noch einmal: K.-o. (seit v496)", async () => {
     const root = await open("page=Gespräche", 3000);
     await click(byText(root, "button.cq-tool", /Einstellen/), 1200);
     const dialog = document.querySelector(".cq-dialog")!;
@@ -87,7 +89,7 @@ describe("Version 454 – „Woher haben Sie meine Daten?“ je Kampagne", () =>
     await act(async () => { fireEvent.change(select, { target: { value: "" } }); }); await settle(1000);
     await click(byText(dialog, "[role=tab]", /^Prüffragen/), 800);
     expect(dialog.querySelector(".cq-builtin .cq-builtin-followup")).toBeNull();
-    expect(clean(dialog.querySelector(".cq-builtin .cq-builtin-hint")?.textContent)).toContain("Gilt in jeder Kampagne – für Gespräche ab Version 433.");
+    expect(clean(dialog.querySelector(".cq-builtin .cq-builtin-hint")?.textContent)).toContain("Gilt in jeder Kampagne – für Gespräche, die ab Version 496 bewertet werden");
   }, 60_000);
 
   it("Integration: „Rückgabe an den Lieferanten“ ist zugeklappt, solange nichts eingerichtet ist – die Schnittstelle zum Käufer steht offen", async () => {

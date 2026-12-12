@@ -57,8 +57,11 @@ describe("v454: Antwort festlegen", () => {
     expect(applyDataOriginRule(ai("unklar"), ASKED, { followUp: true })[DATA_ORIGIN_KEY]).toEqual({ answer: "unklar", note: "Der Kunde fragt, woher wir seine Daten haben: „woher haben Sie meine Daten“. Ob das eine Nachhaken gereicht hat, bitte reinhören." });
     expect(applyDataOriginRule({}, ASKED, { followUp: true })[DATA_ORIGIN_KEY].answer).toBe("unklar"); // keine Antwort der KI (z. B. nicht erreichbar)
   });
-  it("Wattfox (und alle ohne Häkchen): der Satz ist sofort K.-o. – auch wenn die KI Ja sagt", () => {
-    expect(applyDataOriginRule(ai("ja"), ASKED)[DATA_ORIGIN_KEY]).toEqual({ answer: "nein", note: "Der Kunde fragt, woher wir seine Daten haben: „woher haben Sie meine Daten“." });
+  // v496 (Punkt 7 der Auswertung vom 11.12., Go vom 12.12.): einmal gefragt und freundlich weiter = unklar (Zur Prüfung); noch einmal gefragt = Nein
+  it("Wattfox (und alle ohne Häkchen): einmal gefragt und freundlich weiter → Zur Prüfung; fragt er noch einmal, bleibt es K.-o.", () => {
+    expect(applyDataOriginRule(ai("ja"), ASKED)[DATA_ORIGIN_KEY]).toEqual({ answer: "unklar", note: "Der Kunde fragt einmal, woher wir seine Daten haben („woher haben Sie meine Daten“), und macht danach weiter – bitte reinhören." });
+    const again = `${ASKED} Mitarbeiter: Dann zum Dach: Ist es nach Süden ausgerichtet und wie groß ist es ungefähr? Kunde: Ja, Süden, ungefähr achtzig Quadratmeter, das Haus ist von 1990 und wir heizen mit Gas. Mitarbeiter: Danke. Kunde: Aber noch mal: Woher haben Sie meine Nummer?`;
+    expect(applyDataOriginRule(ai("ja"), again)[DATA_ORIGIN_KEY].answer).toBe("nein");
   });
   it("fragt der Kunde gar nicht, bleibt alles wie bisher – auch mit Häkchen", () => {
     const plain = "Mitarbeiter: Guten Tag. Kunde: Ja gerne, ich bin Eigentümer und einverstanden.";

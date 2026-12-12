@@ -24,7 +24,7 @@ describe("v462 – „Photovoltaik Angebotsvergleich“ in verzerrter Schreibwei
     expect(decideByQuestions([question], out)?.decision).toBe("pruefen");
     expect(applyBrandRule([question], { uebergabe: { answer: "ja" } }, said).uebergabe.answer).toBe("ja");
     expect(applyBrandRule([question], { uebergabe: { answer: "nein" } }, "Mitarbeiter: Auf Wiederhören.").uebergabe.answer).toBe("nein");
-    expect(crossCheckAnswers([question], { uebergabe: { answer: "nein" } }, said).uebergabe.answer).toBe("unklar"); // nach der KI immer gegengeprüft
+    expect(crossCheckAnswers([question], { uebergabe: { answer: "nein" } }, said).uebergabe.answer).toBe("ja"); // nach der KI immer gegengeprüft – seit v496 (Punkt 1) zählt der Sinn: „… meldet sich“ und „3-fach-Fahrt“ (drei Fachbetriebe) = Ja
   });
   it("der Auftrag an die KI nennt verzerrte Schreibweisen und „die letzte Antwort zählt“ – bei Prüffragen und Kriterien", () => {
     const server = read("./call-qa.ts");

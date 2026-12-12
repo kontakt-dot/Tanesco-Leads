@@ -65,7 +65,8 @@ describe("Version 484 – KI-Gespräche optimiert", () => {
     expect(table("callRecords").find((row) => row.id === missing.id)!.decision).toBe("zurueckgewiesen"); // noch nichts gespeichert
     expect(clean(box.querySelector(".ka-warn")?.textContent)).toContain("Ohne Zustimmung zum Anruf bitte nicht freigeben und den Agenten schulen.");
     expect(clean(box.querySelector(".ka-fix-hint")?.textContent)).toContain("„Aroundhome meldet sich telefonisch“");
-    expect(Array.from(box.querySelectorAll("button")).map((node) => clean(node.textContent))).toEqual(expect.arrayContaining(["Firmenname nicht erkannt (Aroundhome, HausKompass)", "Zeitrahmen falsch erkannt (6 Monate)", "Mit Notiz bestätigen"]));
+    // v496: der Grund aus der Begründung der KI ist vorgewählt und trägt den Zusatz „Vorschlag“
+    expect(Array.from(box.querySelectorAll("button")).map((node) => clean(node.textContent).replace(/Vorschlag$/, ""))).toEqual(expect.arrayContaining(["Firmenname nicht erkannt (Aroundhome, HausKompass)", "Zeitrahmen falsch erkannt (6 Monate)", "Mit Notiz bestätigen"]));
   }, 60_000);
 
   it("v484.3 KI-Abweichungen: Grund von selbst, „KI: …“ mit der Begründung der KI und die Kachel „Storno gegen die KI“", async () => {

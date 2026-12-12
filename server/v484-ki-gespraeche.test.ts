@@ -65,10 +65,12 @@ describe("v484 – Aroundhome und HausKompass nach dem Klang", () => {
 });
 
 describe("v484 – „Woher haben Sie meine Daten?“: Wattfox streng, Aroundhome lockerer", () => {
-  it("streng (ohne Nachhaken, z. B. Wattfox): auch „Woher kennen Sie mich?“, „Wie kommen Sie auf mich?“ und „Ich habe mich nirgends eingetragen“ = Nein – auch wenn er sich danach erinnert", () => {
+  // v496 (Punkt 7, Go vom 12.12.): erkannt werden die Sätze weiter – einmal gefragt und freundlich weiter ist aber „unklar“ (Zur Prüfung), erst eine Beschwerde danach ist Nein
+  it("streng (ohne Nachhaken, z. B. Wattfox): auch „Woher kennen Sie mich?“, „Wie kommen Sie auf mich?“ und „Ich habe mich nirgends eingetragen“ zählen – seit v496 einmal gefragt = Zur Prüfung", () => {
     for (const said of ["Woher kennen Sie mich eigentlich?", "Wie kommen Sie denn auf mich?", "Ich habe mich nirgends eingetragen.", "Woher haben Sie meinen Namen?", "Ich habe keine Anfrage gestellt."]) {
       const out = applyDataOriginRule({ _datenherkunft: { answer: "ja", note: "Der Kunde erinnert sich." } }, `Kunde: ${said} Agent: Sie hatten sich informiert. Kunde: Ach so, stimmt.`);
-      expect(out._datenherkunft.answer, said).toBe("nein");
+      expect(out._datenherkunft.answer, said).toBe("unklar");
+      expect(applyDataOriginRule({ _datenherkunft: { answer: "ja" } }, `Kunde: ${said} Agent: Sie hatten sich informiert. Kunde: Das ist trotzdem unseriös.`)._datenherkunft.answer, said).toBe("nein");
     }
   });
   it("streng: deutet etwas darauf hin und die KI meint trotzdem Ja, hört ein Mensch rein – „Woher rufen Sie an?“ ist keine Frage nach den Daten", () => {
@@ -81,7 +83,7 @@ describe("v484 – „Woher haben Sie meine Daten?“: Wattfox streng, Aroundhom
     const lenient = withDataOriginCheck([], undefined, { followUp: true }).find((question) => question.key === "_datenherkunft")!;
     expect(lenient.hint).toContain("einfach mit Interesse weitermacht"); expect(lenient.hint).not.toContain("EINMAL");
     const strict = withDataOriginCheck([], undefined, {}).find((question) => question.key === "_datenherkunft")!;
-    expect(strict.hint).toContain("„Woher kennen Sie mich?“"); expect(strict.hint).toContain("Das bleibt Nein, auch wenn er sich nach einer Erklärung doch erinnert");
+    expect(strict.hint).toContain("„Woher kennen Sie mich?“"); expect(strict.hint).toContain("Fragt er nur einmal und macht danach freundlich weiter, antworte unklar"); // v496
   });
 });
 
@@ -162,18 +164,18 @@ describe("v484 – Zeitrahmen, Eigentümer, Vor-Ort-Termin, Schlusssatz", () => 
 
 describe("v484 – geteilte Gespräche, KI-Abweichungen (Begründung, feste Gründe, Storno-Quote)", () => {
   it("geteilte Gespräche: ein Gespräch mit derselben Nummer, das höchstens 10 Minuten vorher endete, ist Teil 1 – die KI bekommt beide Teile", () => {
-    expect(SPLIT_GAP_MS).toBe(600_000);
+    expect(SPLIT_GAP_MS).toBe(3_600_000); // v496: 60 statt 10 Minuten
     const part = { id: 7, transcript: "Agent: Hallo, hier ist Lena von Haus Campus.", startedAt: new Date("2026-12-10T09:31:00Z") };
     const joined = joinCallParts(part, "Kunde: Da bin ich wieder.");
     expect(joined).toBe("[Teil 1 – das Gespräch kurz davor mit derselben Nummer, ab 10:31 Uhr]\nAgent: Hallo, hier ist Lena von Haus Campus.\n\n[Teil 2 – dieses Gespräch]\nKunde: Da bin ich wieder.");
     expect(earlierPartNote(part)).toBe("Zusammen mit dem Teil davor bewertet (Gespräch um 10:31 Uhr, derselbe Kunde).");
     const source = read("./call-qa.ts");
     expect(source).toContain("const judged = earlier ? joinCallParts(earlier, transcript) : transcript;");
-    expect(source).toContain("const answered = await answerQualification(questions, judged, { callDate: call.startedAt ?? call.createdAt });");
+    expect(source).toContain("const answered = await answerQualification(questions, judged, { callDate: call.startedAt ?? call.createdAt, product });"); // v496: dazu das Produkt des Leads
     expect(source).toContain("const qualificationAnswers = applyBuiltInRules(questions, answered, judged, { followUp });");
   });
   it("feste Gründe statt „Sonstiges“ – eine geänderte Prüffrage bekommt ihren Grund von selbst", () => {
-    expect(FEEDBACK_REASONS.map((item) => item.key)).toEqual(["name", "zeitrahmen", "interesse", "eigentuemer", "vor_ort", "einwilligung", "woher", "kontakt", "geteilt", "prueffrage", "daten", "entscheider", "aufnahme", "sonstiges"]);
+    expect(FEEDBACK_REASONS.map((item) => item.key)).toEqual(["name", "schlusssatz" /* v496 */, "zeitrahmen", "interesse", "eigentuemer", "vor_ort", "einwilligung", "woher", "kontakt", "geteilt", "prueffrage", "daten", "entscheider", "aufnahme", "sonstiges"]);
     expect(reasonForQuestion({ key: "anruf_aroundhome", label: "Hat der Mitarbeiter gesagt, dass sich Aroundhome telefonisch meldet – und ist der Kunde einverstanden?" })).toBe("name");
     expect(reasonForQuestion({ key: "hauskompass_genannt", label: "Hat der Mitarbeiter HausKompass genannt?" })).toBe("name");
     expect(reasonForQuestion({ key: "umsetzung_6_monate", label: "Ist die Umsetzung innerhalb von höchstens 6 Monaten geplant?" })).toBe("zeitrahmen");
@@ -184,9 +186,9 @@ describe("v484 – geteilte Gespräche, KI-Abweichungen (Begründung, feste Grü
     expect(reasonForQuestion({ key: "x", label: "Wurden alle Fragen gestellt?" })).toBe("prueffrage");
   });
   it("Excel: Spalte „Begründung der KI“ – bei einer Prüffrage ihr Beleg, bei einer Entscheidung ihr Grund", () => {
-    expect(FEEDBACK_COLUMNS).toEqual(["Datum", "Gespräch", "Art", "Prüffrage", "KI", "Mensch", "Richtung", "Begründung der KI", "Grund", "Notiz", "Agent", "Kampagne", "Kategorie", "Von", "Status"]);
+    expect(FEEDBACK_COLUMNS).toEqual(["Datum", "Gespräch", "Art", "Prüffrage", "KI", "Mensch", "Richtung", "KI unsicher oder falsch" /* v496 */, "Begründung der KI", "Grund", "Notiz", "Agent", "Kampagne", "Kategorie", "Von", "Status"]);
     const [row] = feedbackTable([{ createdAt: "2026-12-10T09:00:00Z", callId: 3, kind: "prueffrage", questionLabel: "Ist der Kunde Eigentümer der Immobilie?", aiValue: "nein", humanValue: "ja", reason: "eigentuemer", note: "Das Haus gehört der Ehefrau, er entscheidet mit.", aiNote: "Der Kunde sagt, das Haus gehöre seiner Frau.", status: "offen" }]);
-    expect(row[7]).toBe("Der Kunde sagt, das Haus gehöre seiner Frau."); expect(row[8]).toBe("Eigentümer oder Entscheider falsch erkannt");
+    expect(row[8]).toBe("Der Kunde sagt, das Haus gehöre seiner Frau."); expect(row[9]).toBe("Eigentümer oder Entscheider falsch erkannt"); // v496: eine Spalte weiter
   });
   it("Storno-Quote: gegen die KI freigegeben im Vergleich zu mit der KI – je Lead einmal", () => {
     const compare = stornoCompare([{ ai: "zurueckgewiesen", decision: "freigegeben", leadId: 1 }, { ai: "pruefen", decision: "freigegeben", leadId: 2 }, { ai: "freigegeben", decision: "freigegeben", leadId: 3 }, { ai: "freigegeben", decision: "freigegeben", leadId: 3 }, { ai: null, decision: "zurueckgewiesen", leadId: 4 }], new Set([2, 3]));

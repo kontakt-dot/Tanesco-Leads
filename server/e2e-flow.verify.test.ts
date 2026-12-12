@@ -46,7 +46,7 @@ vi.mock("./_core/llm", () => ({
       return { id: "stub", created: 0, model: "stub", choices: [{ index: 0, message: { role: "assistant", content: JSON.stringify({ ...answer, ...verdict }) }, finish_reason: "stop" }] };
     }
     const reply = (value: unknown, finishReason = "stop") => ({ id: "stub", created: 0, model: "stub", choices: [{ index: 0, message: { role: "assistant", content: JSON.stringify(value) }, finish_reason: finishReason }] });
-    const stubState = globalThis as { __agentAnswer?: string; __answers?: Record<string, string>; /** v473: Beleg je Prüffrage */ __notes?: Record<string, string>; __criteriaPlan?: string[]; __llmLog?: string[] };
+    const stubState = globalThis as { __agentAnswer?: string; __answers?: Record<string, string>; /** v473: Beleg je Prüffrage */ __notes?: Record<string, string>; __criteriaPlan?: string[]; __llmLog?: string[]; /** v496: Urteil der KI vorgeben */ __verdict?: string };
     stubState.__llmLog?.push(params.outputSchema?.name ?? "");
     if (params.outputSchema?.name === "agentenname") return reply({ agentName: stubState.__agentAnswer ?? "" }); // Nachfrage „Wie heißt der anrufende Mitarbeiter?“
     if (params.outputSchema?.name === "automation_builder_draft") { const builder = globalThis as { __builderDraft?: unknown; __builderPrompt?: string }; builder.__builderPrompt = String(params.messages.find((message) => message.role === "user")?.content ?? ""); return reply(builder.__builderDraft ?? {}); } // v430: Entwurf des Automatisierungsbuilders
@@ -71,7 +71,7 @@ vi.mock("./_core/llm", () => ({
     const systemText = String(params.messages.find((message) => message.role === "system")?.content ?? ""); if (params.outputSchema?.name === "gespraechsbewertung") (globalThis as { __evalSystem?: string }).__evalSystem = systemText; /* v473 */ const listed = Array.from(systemText.matchAll(/^- ([a-z0-9_]+): /gm)).map((match) => match[1]); // Kriterien aus der Anweisung (eigene je Kampagne), sonst Standard
     const topic = /treppenlift/.test(text) ? "Treppenlift" : "";
     const keys = listed.length ? listed : ["bedarf", "entscheider", "zeitrahmen", "budget", "kontaktdaten", "einwilligung"];
-    const rest = { topic, summary: bad ? "Kunde lehnt Kontakt ab." : good ? "Klarer Bedarf, Weitergabe erlaubt." : "Offene Punkte.", redFlags: bad ? ["Kunde möchte nicht kontaktiert werden"] : [], nextStep: good ? "Übergeben" : "Rückruf", verdict: bad ? "nicht_verkaufbar" : good ? "verkaufbar" : "nachfassen" };
+    const rest = { topic, summary: bad ? "Kunde lehnt Kontakt ab." : good ? "Klarer Bedarf, Weitergabe erlaubt." : "Offene Punkte.", redFlags: bad ? ["Kunde möchte nicht kontaktiert werden"] : [], nextStep: good ? "Übergeben" : "Rückruf", verdict: stubState.__verdict ?? (bad ? "nicht_verkaufbar" : good && !Object.values(stubState.__answers ?? {}).includes("nein") ? "verkaufbar" : "nachfassen") }; // v496: sagt die KI bei einer Prüffrage Nein, hält sie den Lead nicht für „verkaufbar“ (sonst wäre es ein Widerspruch – der geht seit v496 zur Prüfung)
     // Form der Kriterien-Antwort je Aufruf (globalThis.__criteriaPlan): „felder“ = einzelne Felder wie verlangt, „text“ = Liste als Text (so kam es in der Praxis vor),
     // „leer“ = gar keine Punkte; ohne Angabe die alte Listen-Form
     const shape = params.outputSchema?.name === "gespraechsbewertung" ? stubState.__criteriaPlan?.shift() ?? "liste" : "liste";
@@ -9241,15 +9241,19 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       const plain = await evaluated("normal", "Mitarbeiter: Guten Tag, es geht um Ihre Photovoltaik-Anfrage. Kunde: Ja gerne, ich bin Eigentümer und einverstanden.");
       expect((await row(plain)).decision).toBe("freigegeben"); expect((await answersOf(plain))[DATA_ORIGIN_KEY].answer).toBe("ja");
       expect((await owner.leadops.getCall({ callId: plain })).questions.find((question) => question.key === DATA_ORIGIN_KEY)).toMatchObject({ key: DATA_ORIGIN_KEY, rule: "ko", label }); // v484: danach Kontakt, Reetdach, Stimmung
-      // 2) „Woher haben Sie meine Daten?“: zurückgewiesen, obwohl die KI Ja sagt – mit der Stelle als Beleg; kein Lead
+      // 2) „Woher haben Sie meine Daten?“ – seit v496 (Punkt 7, Go vom 12.12.): einmal gefragt und freundlich weiter → Zur Prüfung (ein Mensch hört rein), kein Lead
       const asked = await evaluated("gefragt", "Mitarbeiter: Guten Tag, es geht um Ihre Photovoltaik-Anfrage. Kunde: Moment – woher haben Sie meine Daten? Ja gerne, ich bin Eigentümer und einverstanden.");
-      const askedRow = await row(asked); expect(askedRow.decision).toBe("zurueckgewiesen"); expect(askedRow.leadId).toBeNull();
-      expect(askedRow.nextStep).toContain(`K.-o.: „${label}“ = Nein`);
-      expect((await answersOf(asked))[DATA_ORIGIN_KEY]).toEqual({ answer: "nein", note: "Der Kunde fragt, woher wir seine Daten haben: „woher haben Sie meine Daten“." });
-      const listed = (await owner.leadops.listCalls({ campaign })).find((item) => item.id === asked)!; expect(listed.fulfilment?.failed).toEqual([label]); // Hinweis am Smiley
+      const askedRow = await row(asked); expect(askedRow.decision).toBe("pruefen"); expect(askedRow.leadId).toBeNull();
+      expect(askedRow.nextStep).toContain(`„${label}“ ist unklar – bitte reinhören`);
+      expect((await answersOf(asked))[DATA_ORIGIN_KEY]).toEqual({ answer: "unklar", note: "Der Kunde fragt einmal, woher wir seine Daten haben („woher haben Sie meine Daten“), und macht danach weiter – bitte reinhören." });
+      const listed = (await owner.leadops.listCalls({ campaign })).find((item) => item.id === asked)!; expect(listed.fulfilment?.open).toEqual([label]); // Hinweis am Smiley
+      // … beschwert er sich danach, bleibt es K.-o. – mit der Stelle als Beleg
+      const complained = await evaluated("beschwerde", "Mitarbeiter: Guten Tag, es geht um Ihre Photovoltaik-Anfrage. Kunde: Moment – woher haben Sie meine Daten? Das ist doch unseriös.");
+      expect((await row(complained)).decision).toBe("zurueckgewiesen"); expect((await row(complained)).nextStep).toContain(`K.-o.: „${label}“ = Nein`);
+      expect((await answersOf(complained))[DATA_ORIGIN_KEY]).toMatchObject({ answer: "nein" });
       // 3) der zweite Satz: „Ich weiß nicht, woher Sie das haben – meine Daten“
       const doubt = await evaluated("weiss-nicht", "Mitarbeiter: Guten Tag. Kunde: Ja gerne, ich bin Eigentümer und einverstanden, aber ich weiß nicht, woher Sie das haben, meine Daten.");
-      expect((await row(doubt)).decision).toBe("zurueckgewiesen"); expect((await answersOf(doubt))[DATA_ORIGIN_KEY].answer).toBe("nein");
+      expect((await row(doubt)).decision).toBe("pruefen"); expect((await answersOf(doubt))[DATA_ORIGIN_KEY].answer).toBe("unklar"); // v496: einmal = Zur Prüfung
       // 4) erklärt der Mitarbeiter die Herkunft, zählt das nicht
       const explained = await evaluated("erklaert", "Mitarbeiter: Sie fragen sich vielleicht, woher wir Ihre Daten haben – Sie hatten bei uns angefragt. Kunde: Ach ja, stimmt. Ja gerne, ich bin Eigentümer und einverstanden.");
       expect((await row(explained)).decision).toBe("freigegeben");
@@ -9264,7 +9268,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       expect(await reevaluateCalls(db, tenantId, [old], { waitFor: true })).toEqual({ queued: 1 });
       expect((await answersOf(old))[DATA_ORIGIN_KEY]).toBeUndefined(); expect((await row(old)).decision).toBe("freigegeben");
       expect(await reevaluateCalls(db, tenantId, [asked], { waitFor: true })).toEqual({ queued: 1 });
-      expect((await row(asked)).decision).toBe("zurueckgewiesen"); expect((await answersOf(asked))[DATA_ORIGIN_KEY].answer).toBe("nein");
+      expect((await row(asked)).decision).toBe("pruefen"); expect((await answersOf(asked))[DATA_ORIGIN_KEY].answer).toBe("unklar"); // v496
     } finally {
       stub.__answers = undefined; if (keyBefore === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = keyBefore;
       await owner.leadops.saveCallQaSettings({ ...settings, instructions: settings.instructions ?? "" } as never).catch(() => undefined);
@@ -9574,7 +9578,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       let overview = await owner.leadops.callAiFeedbackOverview({ days: 30, search: stamp });
       expect(overview.rows.map((item) => item.kind).sort()).toEqual(["agent", "entscheidung", "entscheidung"]);
       expect(overview.rows.find((item) => item.kind === "agent")).toMatchObject({ author: "Ida Agentin", agentName, callDecision: "pruefen" });
-      expect(overview.stats.total).toBeGreaterThanOrEqual(3); expect(overview.stats.decided).toBeGreaterThanOrEqual(4); expect(overview.reasons).toHaveLength(14); // v484: 14 feste Gründe
+      expect(overview.stats.total).toBeGreaterThanOrEqual(3); expect(overview.stats.decided).toBeGreaterThanOrEqual(4); expect(overview.reasons).toHaveLength(15); // v484: 14 feste Gründe, v496: dazu „Schlusssatz oder Übergabe nicht erkannt“
       expect((await owner.leadops.callAiFeedbackOverview({ days: 30, search: stamp, kind: "agent" })).rows).toHaveLength(1);
       expect((await owner.leadops.callAiFeedbackOverview({ days: 30, search: stamp, reason: "aufnahme" })).rows.map((item) => item.callId)).toEqual([first]);
       await owner.leadops.setCallAiFeedbackStatus({ ids: overview.rows.map((item) => item.id), status: "erledigt" });
@@ -9844,16 +9848,16 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       stub.__answers = { datenherkunft: "unklar" };
       const ahOpen = await evaluated(ah, "ah-unklar", asked);
       expect((await row(ahOpen)).decision).toBe("pruefen"); expect((await origin(ahOpen)).note).toContain("bitte reinhören");
-      // 4) Wattfox: derselbe Satz → sofort K.-o., auch wenn die KI Ja sagt; die KI bekommt den bisherigen Hinweis
+      // 4) Wattfox: derselbe Satz – seit v496 (Punkt 7) einmal gefragt und freundlich weiter → Zur Prüfung statt K.-o.; die KI bekommt den Hinweis ohne Nachhaken
       stub.__answers = {};
       const wfAsked = await evaluated(wf, "wf", asked);
-      expect((await row(wfAsked)).decision).toBe("zurueckgewiesen"); expect(await origin(wfAsked)).toEqual({ answer: "nein", note: "Der Kunde fragt, woher wir seine Daten haben: „woher haben Sie meine Daten“." });
+      expect((await row(wfAsked)).decision).toBe("pruefen"); expect(await origin(wfAsked)).toEqual({ answer: "unklar", note: "Der Kunde fragt einmal, woher wir seine Daten haben („woher haben Sie meine Daten“), und macht danach weiter – bitte reinhören." });
       expect(stub.__qualSystem).not.toContain("darf der Mitarbeiter in dieser Kampagne nachhaken");
       // 5) eigene Einstellung je Kampagne: bei Aroundhome aus → sofort K.-o.; bei Wattfox an → einmal nachhaken; „Vorlage übernehmen“ → wieder wie die Vorlage
       const ahQuestions = (await owner.leadops.callQaCampaignSummary({ campaign: ah })).questions;
       await owner.leadops.saveCallQaCampaign({ id: null, name: ah, questions: ahQuestions, dataOriginFollowUp: false } as never);
       expect((await owner.leadops.callQaCampaignSummary({ campaign: ah })).dataOriginFollowUp).toBe(false);
-      expect((await row(await evaluated(ah, "ah-aus", asked))).decision).toBe("zurueckgewiesen");
+      expect((await row(await evaluated(ah, "ah-aus", asked))).decision).toBe("pruefen"); // v496: ohne Nachhaken einmal gefragt = Zur Prüfung
       const wfQuestions = (await owner.leadops.callQaCampaignSummary({ campaign: wf })).questions;
       await owner.leadops.saveCallQaCampaign({ id: null, name: wf, questions: wfQuestions, dataOriginFollowUp: true } as never);
       expect(await origin(await evaluated(wf, "wf-an", asked))).toMatchObject({ answer: "ja" });
@@ -9862,7 +9866,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await owner.leadops.applyPresetToCampaign({ preset: "aroundhome-pv-wp", campaign: ah });
       expect((await owner.leadops.callQaCampaignSummary({ campaign: ah })).dataOriginFollowUp).toBe(true);
       // 6) nichts rückwirkend: die schon bewerteten Gespräche bleiben, wie sie waren
-      expect((await row(wfAsked)).decision).toBe("zurueckgewiesen"); expect((await row(ahNo)).decision).toBe("zurueckgewiesen");
+      expect((await row(wfAsked)).decision).toBe("pruefen"); expect((await row(ahNo)).decision).toBe("zurueckgewiesen");
     } finally {
       stub.__answers = undefined; if (keyBefore === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = keyBefore;
       await owner.leadops.saveCallQaSettings({ ...settings, instructions: settings.instructions ?? "" } as never).catch(() => undefined);
@@ -10161,7 +10165,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     await owner.leadops.saveOrderWorkspace({ orderId: order.orderId, name: `V460 ${stamp}`, buyerName: company, buyerUserId: created.userId, categoryId: S.pv.id, categoryIds: [S.pv.id], quantity: 50, unitPrice: 30, supplierId: null, supplierMode: "alle", supplierIds: [], deliveryInterval: "sofort", compensateClaims: true, priority: 1, realtimeDelivery: true, startsAt: null, endsAt: null, ongoing: true, deliveryDays: ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"], deliveryArea: "landesweit", pauses: [], advancedFilters: { minAgeDays: null, maxLeadPrice: null, postcodes: null } });
     await owner.leadops.applyPresetToCampaign({ preset: "aroundhome-pv-wp", campaign });
     await owner.leadops.setCallQaCampaignBuyer({ campaign, buyerUserId: created.userId });
-    const good = "Mitarbeiter: Guten Tag, hier ist HausKompass. Besteht noch Interesse an einer Photovoltaikanlage? Kunde: Ja. Ich bin Eigentümer, das Dach hat Ziegel. Mitarbeiter: Wann möchten Sie umsetzen? Kunde: In zwei Monaten. Mitarbeiter: Haben Sie auch Interesse an einer Wärmepumpe? Kunde: Nein. Mitarbeiter: Passt ein Termin vor Ort? Kunde: Ja, gerne. Mitarbeiter: Wir tragen Ihre Anfrage im System ein und Aroundhome wird sich telefonisch bei Ihnen melden. Kunde: Passt.";
+    const good = "Mitarbeiter: Guten Tag, hier ist HausKompass. Besteht noch Interesse an einer Photovoltaikanlage? Kunde: Ja. Das Dach hat Ziegel. Mitarbeiter: Wann möchten Sie umsetzen? Kunde: In zwei Monaten. Mitarbeiter: Haben Sie auch Interesse an einer Wärmepumpe? Kunde: Nein. Mitarbeiter: Passt ein Termin vor Ort? Kunde: Ja, gerne. Mitarbeiter: Wir tragen Ihre Anfrage im System ein und Aroundhome wird sich telefonisch bei Ihnen melden. Kunde: Passt."; // v496: ohne „Ich bin Eigentümer“ – der Satz gilt seit v496 als Ja, hier sagt die KI teils Nein
     const row = async (id: number) => (await db.select().from(callsTable).where(eq(callsTable.id, id)))[0];
     const tail = String(Date.now()).slice(-5); let seq = 0;
     const phoneFor = (index: number) => `+49 30 56${tail}${String(index).padStart(2, "0")}`;
@@ -10340,7 +10344,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const checker = await owner.leadops.createMember({ firstName: "Quinn", lastName: "Beispiel", email: `v466-qk-${stamp}@beispiel.example`, password: "Pruefen-Hoeren-2026!", kind: "qualitaet", status: "aktiv" });
     const adminMember = await owner.leadops.createMember({ firstName: "Alex", lastName: "Beispiel", email: `v466-admin-${stamp}@beispiel.example`, password: "Sicher!Passwort2026", kind: "admin", status: "aktiv" });
     const qk = appRouter.createCaller({ user: { id: checker.userId } } as never); const admin = appRouter.createCaller({ user: { id: adminMember.userId } } as never); const buyer = appRouter.createCaller({ user: { id: created.userId } } as never);
-    const good = "Mitarbeiter: Guten Tag, hier ist HausKompass. Besteht noch Interesse an einer Photovoltaikanlage? Kunde: Ja. Ich bin Eigentümer, das Dach hat Ziegel. Mitarbeiter: Wann möchten Sie umsetzen? Kunde: In zwei Monaten. Mitarbeiter: Haben Sie auch Interesse an einer Wärmepumpe? Kunde: Nein. Mitarbeiter: Passt ein Termin vor Ort? Kunde: Ja, gerne. Mitarbeiter: Wir tragen Ihre Anfrage im System ein und Aroundhome wird sich telefonisch bei Ihnen melden. Kunde: Passt.";
+    const good = "Mitarbeiter: Guten Tag, hier ist HausKompass. Besteht noch Interesse an einer Photovoltaikanlage? Kunde: Ja. Das Dach hat Ziegel. Mitarbeiter: Wann möchten Sie umsetzen? Kunde: In zwei Monaten. Mitarbeiter: Haben Sie auch Interesse an einer Wärmepumpe? Kunde: Nein. Mitarbeiter: Passt ein Termin vor Ort? Kunde: Ja, gerne. Mitarbeiter: Wir tragen Ihre Anfrage im System ein und Aroundhome wird sich telefonisch bei Ihnen melden. Kunde: Passt."; // v496: ohne „Ich bin Eigentümer“ – der Satz gilt seit v496 als Ja, hier sagt die KI teils Nein
     const row = async (id: number) => (await db.select().from(callsTable).where(eq(callsTable.id, id)))[0];
     const tail = String(Date.now()).slice(-5); let seq = 0;
     const phoneFor = (index: number) => `+49 30 66${tail}${String(index).padStart(2, "0")}`;
@@ -11449,7 +11453,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     await owner.leadops.applyPresetToCampaign({ preset: "aroundhome-pv-wp", campaign });
     const checker = await owner.leadops.createMember({ firstName: "Quinn", lastName: "Beispiel", email: `v493-qk-${stamp}@beispiel.example`, password: "Pruefen-Hoeren-2026!", kind: "qualitaet", status: "aktiv" });
     const qk = appRouter.createCaller({ user: { id: checker.userId } } as never);
-    const good = "Mitarbeiter: Guten Tag, hier ist HausKompass. Besteht noch Interesse an einer Photovoltaikanlage? Kunde: Ja. Ich bin Eigentümer, das Dach hat Ziegel. Mitarbeiter: Wann möchten Sie umsetzen? Kunde: In zwei Monaten. Mitarbeiter: Haben Sie auch Interesse an einer Wärmepumpe? Kunde: Nein. Mitarbeiter: Passt ein Termin vor Ort? Kunde: Ja, gerne. Mitarbeiter: Wir tragen Ihre Anfrage im System ein und Aroundhome wird sich telefonisch bei Ihnen melden. Kunde: Passt.";
+    const good = "Mitarbeiter: Guten Tag, hier ist HausKompass. Besteht noch Interesse an einer Photovoltaikanlage? Kunde: Ja. Das Dach hat Ziegel. Mitarbeiter: Wann möchten Sie umsetzen? Kunde: In zwei Monaten. Mitarbeiter: Haben Sie auch Interesse an einer Wärmepumpe? Kunde: Nein. Mitarbeiter: Passt ein Termin vor Ort? Kunde: Ja, gerne. Mitarbeiter: Wir tragen Ihre Anfrage im System ein und Aroundhome wird sich telefonisch bei Ihnen melden. Kunde: Passt."; // v496: ohne „Ich bin Eigentümer“ – der Satz gilt seit v496 als Ja, hier sagt die KI teils Nein
     const row = async (id: number) => (await db.select().from(callsTable).where(eq(callsTable.id, id)))[0];
     const tail = String(Date.now()).slice(-5); let seq = 0; const phoneFor = (index: number) => `+49 30 67${tail}${String(index).padStart(2, "0")}`;
     const newLead = async () => { seq += 1; const publicId = `AS${stamp}${seq}`.toUpperCase().slice(0, 16); await db.insert(leads).values({ tenantId, publicId, categoryId: S.pv.id, kind: "verkauf", firstName: "Erika", lastName: "Beispiel", email: `v493-kunde-${seq}-${stamp}@beispiel.example`, phone: phoneFor(seq), postcode: "10115", city: "Berlin", country: "DE", status: "neu", cost: "0.00", metadata: { anrede: "Frau", street: "Beispielweg 4" } }); return (await db.select().from(leads).where(eq(leads.publicId, publicId)))[0]; };
@@ -11587,5 +11591,57 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     await runAt(new Date(tOld + 62 * 60_000)); expect(sentTo(old)).toBe(2); expect((await leadNow(old.id)).status).toBe("hängend");
     expect((await notesOf(old.id)).some((note) => note.includes("nach 3 Versuchen aufgegeben"))).toBe(true);
     expect((await listed(old.publicId)).holdReason).toMatchObject({ short: "3× nicht angekommen" });
+  }, 240000);
+  it("v496. KI-Gespräche nach der Auswertung vom 11.12. (Go vom 12.12.): Widerspruch der KI → Zur Prüfung; Schlusssatz nach dem Sinn; geteilte Gespräche bis 60 Minuten, fehlt der erste Teil → Zur Prüfung; „Woher …?“ einmal gefragt → Zur Prüfung; Photovoltaik-Fragen nur bei Photovoltaik; der Grund einer Abweichung von selbst (Namen und Nummern erfunden)", async () => {
+    const { processCall } = await import("./call-qa");
+    const { callRecords: callsTable, callAiFeedback } = await import("../drizzle/schema");
+    const tenantId = S.tenantId; const stamp = Date.now().toString(36).slice(-6).toLowerCase(); const campaign = `V496 Wattfox Beispiel ${stamp}`;
+    const stub = globalThis as { __answers?: Record<string, string>; __verdict?: string }; const keyBefore = process.env.ANTHROPIC_API_KEY;
+    const settings = await owner.leadops.getCallQaSettings(); const save = (changes: Record<string, unknown>) => owner.leadops.saveCallQaSettings({ ...settings, instructions: settings.instructions ?? "", ...changes } as never);
+    await owner.leadops.applyPresetToCampaign({ preset: "wattfox-pv-wp", campaign });
+    const tail = String(Date.now()).slice(-5); let seq = 0; const phoneFor = (index: number) => `+49 40 57${tail}${String(index).padStart(2, "0")}`;
+    const insertCall = async (transcript: string, extra: Record<string, unknown> = {}) => { seq += 1; return Number((await db.insert(callsTable).values({ tenantId, provider: "ondialer", externalCallId: `v496-${stamp}-${seq}`, campaign, phone: phoneFor(seq), startedAt: new Date(), durationSeconds: 200, consent: true, status: "transkribiert", transcript, ...extra } as never))[0].insertId); };
+    const row = async (id: number) => (await db.select().from(callsTable).where(eq(callsTable.id, id)))[0];
+    const answersOf = async (id: number) => (await row(id)).qualificationAnswers as Record<string, { answer: string; note?: string }>;
+    const evaluated = async (transcript: string, answers: Record<string, string>, extra: Record<string, unknown> = {}) => { stub.__answers = answers; const id = await insertCall(transcript, extra); const result = await processCall(db, id); stub.__answers = {}; return { id, decision: result.decision }; };
+    process.env.ANTHROPIC_API_KEY = "test-key"; stub.__answers = {}; // die KI sagt zu allem Ja, wenn nichts anderes vorgegeben ist
+    try {
+      await save({ trainingMode: false, trainingCampaigns: null, autoDeliver: false });
+      // 1) Punkt 6: Die KI hält den Lead für verkaufbar („gerne“ → Urteil „verkaufbar“), eine Prüffrage der Kampagne sagt aber Nein → Zur Prüfung statt K.-o.
+      //    Dazu Punkt 1 (Schlusssatz nach dem Sinn, verzerrter Name) und Punkt 8 (Wärmepumpen-Gespräch: die Reetdach-Frage entfällt trotz „Photovoltaik …“ im Firmennamen)
+      const sellable = "Mitarbeiter: Guten Tag. Haben Sie Interesse an einer Wärmepumpe? Kunde: Ja, gerne. Mitarbeiter: Wann möchten Sie umsetzen? Kunde: Weiß ich noch nicht. Mitarbeiter: Photovoltaik-Angebote gleich meldet sich bei Ihnen, Sie bekommen bis zu drei Angebote. Kunde: Gut.";
+      stub.__verdict = "verkaufbar"; const contradiction = await evaluated(sellable, { umsetzung_6_monate: "nein", uebergabe: "nein" }); stub.__verdict = undefined; // die KI hält ihn für verkaufbar
+      expect(contradiction.decision).toBe("pruefen");
+      expect((await row(contradiction.id)).nextStep).toMatch(/^Widerspruch: Die KI hält den Lead für verkaufbar, aber „Ist die Umsetzung innerhalb von höchstens 6 Monaten geplant\?“ = Nein – bitte reinhören/);
+      const answers = await answersOf(contradiction.id);
+      expect(answers.uebergabe.answer).toBe("ja"); expect(answers.uebergabe.note).toContain("Sinngemäß gesagt");
+      expect(answers._reetdach.note).toMatch(/^Entfällt/);
+      // ohne „verkaufbar“ (Urteil „nachfassen“) bleibt der K.-o.
+      const plain = "Mitarbeiter: Guten Tag. Haben Sie Interesse an einer Wärmepumpe? Kunde: Ja. Mitarbeiter: Wann möchten Sie umsetzen? Kunde: Weiß ich noch nicht.";
+      const rejected = await evaluated(plain, { umsetzung_6_monate: "nein" });
+      expect(rejected.decision).toBe("zurueckgewiesen");
+      // 2) Punkt 11: anders entschieden ohne Grund → der Grund steht von selbst da (aus der Begründung der KI)
+      await owner.leadops.reviewCall({ callId: rejected.id, decision: "freigegeben" });
+      const feedbackRows = await db.select().from(callAiFeedback).where(eq(callAiFeedback.callId, rejected.id));
+      expect(feedbackRows).toMatchObject([{ kind: "entscheidung", aiValue: "zurueckgewiesen", humanValue: "freigegeben", reason: "zeitrahmen" }]);
+      // 3) Punkt 2: geteilte Gespräche – ein Gespräch derselben Nummer, das 48 Minuten vorher endete, ist Teil 1 (bis v495: höchstens 10 Minuten)
+      const phone = phoneFor(90);
+      await insertCall("Mitarbeiter: Guten Tag, hier ist HausKompass, es geht um Ihre Wärmepumpe. Kunde: Hallo.", { phone, startedAt: new Date(Date.now() - 50 * 60_000), durationSeconds: 120, status: "bewertet" });
+      const second = await evaluated("Mitarbeiter: Da bin ich wieder, die Leitung war eben weg. Kunde: Ja, gerne. Mitarbeiter: Wann möchten Sie umsetzen? Kunde: In zwei Monaten.", {}, { phone });
+      expect((await row(second.id)).summary).toMatch(/^Zusammen mit dem Teil davor bewertet/);
+      expect((await row(second.id)).nextStep ?? "").not.toMatch(/^Fortsetzung/);
+      // … klingt es wie eine Fortsetzung, der erste Teil fehlt aber: kein K.-o., sondern Zur Prüfung
+      const cut = await evaluated("Mitarbeiter: Hallo, da bin ich wieder, die Leitung war eben weg. Kunde: Ja. Mitarbeiter: Wann möchten Sie umsetzen? Kunde: Weiß ich nicht.", { umsetzung_6_monate: "nein" });
+      expect(cut.decision).toBe("pruefen");
+      expect((await row(cut.id)).nextStep).toMatch(/^Fortsetzung: Das Gespräch klingt wie die Fortsetzung eines anderen \(„da bin ich wieder“\), der erste Teil fehlt – bitte reinhören/);
+      // 4) Punkt 7: „Woher haben Sie meine Daten?“ einmal gefragt und freundlich weiter → Zur Prüfung statt K.-o.; noch einmal gefragt → K.-o.
+      const once = await evaluated("Mitarbeiter: Guten Tag, es geht um Ihre Wärmepumpe. Kunde: Woher haben Sie meine Daten? Mitarbeiter: Sie hatten sich im Internet informiert. Kunde: Ach so. Ja, dann erzählen Sie mal.", {});
+      expect(once.decision).toBe("pruefen"); expect((await answersOf(once.id))._datenherkunft.answer).toBe("unklar");
+      const twice = await evaluated("Mitarbeiter: Guten Tag, es geht um Ihre Wärmepumpe. Kunde: Woher haben Sie meine Daten? Mitarbeiter: Sie hatten sich im Internet informiert. Kunde: Ach so. Mitarbeiter: Dann melden sich bis zu drei Fachpartner. Kunde: Aber woher haben Sie denn meine Nummer?", {});
+      expect(twice.decision).toBe("zurueckgewiesen"); expect((await answersOf(twice.id))._datenherkunft.answer).toBe("nein");
+    } finally {
+      stub.__answers = undefined; stub.__verdict = undefined; if (keyBefore === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = keyBefore;
+      await owner.leadops.saveCallQaSettings({ ...settings, instructions: settings.instructions ?? "" } as never).catch(() => undefined);
+    }
   }, 240000);
 });
