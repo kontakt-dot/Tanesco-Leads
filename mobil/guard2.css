@@ -1,0 +1,4 @@
+@media (max-width:760px){
+  .content-area{overflow-wrap:anywhere}
+  .content-area .dash-pill,.content-area .db-seg b,.content-area .eyebrow{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+}
