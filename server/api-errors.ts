@@ -8,7 +8,7 @@
 import { and, asc, desc, eq, gte, inArray, isNotNull, like, or } from "drizzle-orm";
 import { automationExecutionLogs, categoryFields, deliveryEndpoints, integrationEvents, leadCategories, leadDeliveries, leadStatusEvents, leads, memberships, partnerIntegrations, suppliers, users } from "../drizzle/schema";
 import { normalizePostcode } from "../shared/postcode";
-import { LEAD_FIELD_LABEL, NOT_POSSIBLE_PREFIX, PRECHECK_STATUS, buildApiErrorOverview, emailProblem, hostOf, phoneProblem, plainReason, postcodeProblem, type ApiErrorOverview, type ApiNoteRow, type ApiProblem, type LeadContactField } from "../shared/api-errors";
+import { LEAD_FIELD_LABEL, NOT_POSSIBLE_PREFIX, PRECHECK_STATUS, apiHealthSummary, buildApiErrorOverview, type ApiHealthSummary, emailProblem, hostOf, phoneProblem, plainReason, postcodeProblem, type ApiErrorOverview, type ApiNoteRow, type ApiProblem, type LeadContactField } from "../shared/api-errors";
 import { API_EXPORT_LIMIT, buildApiErrorExport, type ApiExportEvent, type ApiExportScope, type ApiExportTable } from "../shared/api-error-export";
 import { conversationFieldKeys, fieldOptions, leadDisplayName, tidySalutation } from "../shared/lead-fields";
 import { aroundhomePicked, endpointNeeds, sentPreview } from "./outbound-templates";
@@ -150,16 +150,19 @@ export async function apiErrorExport(db: Db, tenantId: number, options: { scope:
 }
 
 /** Zahl für das Menü: offene Probleme und gestörte Schnittstellen. Kurz gemerkt, damit das Menü die Datenbank nicht bei jedem Blick fragt. */
-const countCache = new Map<number, { at: number; value: { open: number; broken: number } }>();
+const countCache = new Map<number, { at: number; value: { open: number; broken: number }; /** v499: für die Karte „Integrationsgesundheit“ */ health: ApiHealthSummary }>();
 export const forgetApiErrorCount = (tenantId?: number) => { if (tenantId === undefined) countCache.clear(); else countCache.delete(tenantId); };
-export async function apiErrorCount(db: Db, tenantId: number): Promise<{ open: number; broken: number }> {
+async function countEntry(db: Db, tenantId: number) {
   const cached = countCache.get(tenantId);
-  if (cached && Date.now() - cached.at < 45_000) return cached.value;
+  if (cached && Date.now() - cached.at < 45_000) return cached;
   const overview = await apiErrorOverview(db, tenantId, { days: 30 });
-  const value = { open: overview.counts.open, broken: overview.counts.schnittstellenGestoert };
-  countCache.set(tenantId, { at: Date.now(), value });
-  return value;
+  const entry = { at: Date.now(), value: { open: overview.counts.open, broken: overview.counts.schnittstellenGestoert }, health: apiHealthSummary(overview.health) };
+  countCache.set(tenantId, entry);
+  return entry;
 }
+export async function apiErrorCount(db: Db, tenantId: number): Promise<{ open: number; broken: number }> { return (await countEntry(db, tenantId)).value; }
+/** v499: die Schnittstellen für die Karte „Integrationsgesundheit“ im Dashboard – dieselben wie unter „API-Fehler“ → „API-Gesundheit“ (letzte 30 Tage) */
+export async function interfaceHealth(db: Db, tenantId: number): Promise<ApiHealthSummary> { return (await countEntry(db, tenantId)).health; }
 
 export type LeadCorrection = { salutation?: string; firstName?: string; lastName?: string; email?: string; phone?: string; street?: string; postcode?: string; city?: string; fields?: Record<string, string> };
 const CONTACT_KEYS: LeadContactField[] = ["salutation", "firstName", "lastName", "email", "phone", "street", "postcode", "city"];

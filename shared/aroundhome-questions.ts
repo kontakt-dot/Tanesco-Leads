@@ -114,10 +114,13 @@ function solarAnswers(fields: ReturnType<typeof leadFields>, pick: (question: st
   const existing = fields.get("bestandsanlage", "pv_bestandsanlage", "vorhandene_anlage");
   if (existing) { const value = plain(existing); pick(Q.existing, /demontier/.test(value) ? "Ja, wird aber vor der Neuinstallation selbst demontiert." : /nicht[^.]{0,30}kombin/.test(value) ? "Ja, soll aber nicht mit der neuen Anlage kombiniert werden." : /kombin/.test(value) ? "Ja, soll mit der neuen kombiniert werden." : no(existing) ? "Nein" : null); }
   // Kunde
-  const owner = fields.get("entscheider", "pv_entscheider", "ist_eigentuemer", "wp_ist_eigentuemer", "eigentuemer");
+  // v499 (Datei „API-Fehler“ vom 13.12.: alle 15 Photovoltaik-Leads mit „Eigentümer: Nein“ an Aroundhome, obwohl 13 „PV Eigentümer: Ja“ hatten):
+  // OnDialer schickt bei Photovoltaik auch die Felder der Wärmepumpe mit, dort steht „Nein“ – bis v498 kam „wp_ist_eigentuemer“ vor dem PV-Feld dran.
+  // Jetzt zuerst die Felder der Photovoltaik, dann die allgemeinen, das Feld der Wärmepumpe nur noch, wenn sonst nichts da ist.
+  const owner = fields.get("entscheider", "pv_entscheider", "pv_ist_eigentuemer", "pv_eigentuemer", "ist_eigentuemer", "eigentuemer", "wp_ist_eigentuemer");
   if (owner) { const community = /gemeinschaft/.test(plain(owner)); pick(Q.owner, community ? "Ja, Eigentümergemeinschaft" : yes(owner) ? "Ja" : no(owner) ? "Nein" : null); if (community) pick(Q.sole, "Nein, Eigentümergemeinschaft"); }
   const sole = fields.get("alleiniger_eigentuemer", "pv_alleiniger_eigentuemer"); if (sole) pick(Q.sole, yes(sole) ? "Ja" : /gemeinschaft/.test(plain(sole)) || no(sole) ? "Nein, Eigentümergemeinschaft" : null);
-  const lives = fields.get("selbst_bewohnt", "bewohnt_selbst", "eigennutzung", "pv_selbst_bewohnt"); if (lives) pick(Q.lives, yes(lives) ? "Ja" : no(lives) ? "Nein" : null);
+  const lives = fields.get("selbst_bewohnt", "bewohnt_selbst", "eigennutzung", "pv_selbst_bewohnt", "pv_selbst_behownt", "selbst_behownt"); /* v499: so (verschrieben) kommt es von OnDialer */ if (lives) pick(Q.lives, yes(lives) ? "Ja" : no(lives) ? "Nein" : null);
   const when = fields.get("umsetzung", "pv_umsetzung", "umsetzungszeitraum", "installationszeitraum", "pv_installationszeitraum", "zeitpunkt");
   if (when) { const value = plain(when); pick(Q.when, /so schnell|sofort|asap|umgehend|zeitnah|naechsten wochen/.test(value) ? "So schnell wie möglich" : /(^|\D)1\s*(-|–|bis)\s*3(\D|$)|ein bis drei/.test(value) ? "1-3 Monate" : /(^|\D)[34]\s*(-|–|bis)\s*6(\D|$)|drei bis sechs|vier bis sechs/.test(value) ? "4-6 Monate" : /mehr als 6|ueber 6|spaeter|7\s*(-|–|bis)\s*12|12 monat|jahr/.test(value) ? "Mehr als 6 Monate" : null); }
   const acquisition = fields.get("erwerb", "pv_erwerb", "kauf_oder_miete", "miete_oder_kauf", "art_des_erwerbs");
@@ -147,7 +150,7 @@ function heatingAnswers(fields: ReturnType<typeof leadFields>, values: Values, p
   const water = fields.get("warmwasser_system", "wp_warmwasser_system", "warmwasser"); if (water) { const value = plain(water); pick(Q.water, /solarthermie/.test(value) ? "Solarthermie" : /separat|durchlauf|boiler/.test(value) ? "Separat (z.B. Durchlauferhitzer oder Boiler)" : /zentral|ueber heizung|ueber die heizung/.test(value) ? "Zentral über Heizung" : /weiss nicht|sonstig/.test(value) ? "Weiß nicht/ Sonstiges" : null); }
   const when = fields.get("installationszeitraum", "wp_installationszeitraum", "umsetzung", "umsetzungszeitraum", "zeitpunkt");
   if (when) { const value = plain(when); pick(Q.when, /sofort|so schnell|asap|umgehend|zeitnah/.test(value) ? "Sofort" : /(^|\D)1\s*(-|–|bis)\s*3(\D|$)/.test(value) ? "1 bis 3 Monate" : /(^|\D)[34]\s*(-|–|bis)\s*6(\D|$)/.test(value) ? "4 bis 6 Monate" : /(^|\D)7\s*(-|–|bis)\s*12(\D|$)/.test(value) ? "7 bis 12 Monate" : /spaeter als 12|ueber 12|mehr als 12|jahr/.test(value) ? "Später als 12 Monate" : null); }
-  const owner = fields.get("ist_eigentuemer", "wp_ist_eigentuemer", "entscheider", "wp_entscheider", "eigentuemer"); if (owner) pick(Q.owner, yes(owner) ? "Ja" : no(owner) ? "Nein" : null);
+  const owner = fields.get("ist_eigentuemer", "wp_ist_eigentuemer", "entscheider", "wp_entscheider", "eigentuemer", "pv_ist_eigentuemer", "pv_eigentuemer"); /* v499: das Feld der Photovoltaik nur, wenn sonst nichts da ist */ if (owner) pick(Q.owner, yes(owner) ? "Ja" : no(owner) ? "Nein" : null);
   const yearRaw = fields.get("baujahr", "wp_baujahr", "baujahr_gebaeude", "baujahr_haus"); const yearNumber = yearRaw ? numberIn(yearRaw.replace(/(\d)\.(\d{3})\b/g, "$1$2")) : null;
   // v472: „vor 1978“ meint die Jahre davor, „nach 2001“ die danach – die Zahl ist dann die Grenze, nicht das Baujahr
   const year = yearNumber === null || !yearRaw ? yearNumber : /(^|\s)(vor|aelter als)\s/.test(plain(yearRaw)) ? yearNumber - 1 : /(^|\s)(nach|juenger als)\s/.test(plain(yearRaw)) ? yearNumber + 1 : yearNumber;
@@ -172,9 +175,9 @@ export const AROUNDHOME_FIELD_QUESTIONS: Record<number, Array<{ question: string
     { question: "Welche Dachform hat Ihr Haus?", keys: ["dachart", "pv_dachart", "dachform"] },
     { question: "Womit ist ihr Dach gedeckt?", keys: ["dachmaterial", "pv_dachmaterial", "dachdeckung", "dacheindeckung"] },
     { question: "Haben Sie bereits eine Bestandsanlage?", keys: ["bestandsanlage", "pv_bestandsanlage", "vorhandene_anlage"] },
-    { question: "Handelt es sich bei dem Interessenten um den Eigentümer/Entscheider?", keys: ["entscheider", "pv_entscheider", "ist_eigentuemer", "wp_ist_eigentuemer", "eigentuemer"] },
+    { question: "Handelt es sich bei dem Interessenten um den Eigentümer/Entscheider?", keys: ["entscheider", "pv_entscheider", "pv_ist_eigentuemer", "pv_eigentuemer", "ist_eigentuemer", "eigentuemer", "wp_ist_eigentuemer"] },
     { question: "Sind Sie alleiniger Eigentümer der Immobilie?", keys: ["alleiniger_eigentuemer", "pv_alleiniger_eigentuemer"] },
-    { question: "Bewohnt der Interessent die Immobilie selbst?", keys: ["selbst_bewohnt", "bewohnt_selbst", "eigennutzung", "pv_selbst_bewohnt"] },
+    { question: "Bewohnt der Interessent die Immobilie selbst?", keys: ["selbst_bewohnt", "bewohnt_selbst", "eigennutzung", "pv_selbst_bewohnt", "pv_selbst_behownt", "selbst_behownt"] },
     { question: "Wann soll die Photovoltaik installiert werden?", keys: ["umsetzung", "pv_umsetzung", "umsetzungszeitraum", "installationszeitraum", "pv_installationszeitraum", "zeitpunkt"] },
     { question: "Welche Finanzierung kommt für Sie in Frage? (Kaufen oder Mieten)", keys: ["erwerb", "pv_erwerb", "kauf_oder_miete", "miete_oder_kauf", "art_des_erwerbs"] },
     { question: "Wie hoch ist Ihr jährlicher Stromverbrauch?", keys: ["stromverbrauch", "pv_stromverbrauch", "jahresverbrauch", "monatliche_stromkosten", "pv_monatliche_stromkosten", "stromkosten", "abschlag"] },
@@ -187,7 +190,7 @@ export const AROUNDHOME_FIELD_QUESTIONS: Record<number, Array<{ question: string
     { question: "Wie werden die Räume derzeit beheizt?", keys: ["aktuelle_waermeverteilung", "wp_aktuelle_waermeverteilung", "waermeverteilung"] },
     { question: "Wie wird aktuell bei Ihnen Warmwasser erzeugt?", keys: ["warmwasser_system", "wp_warmwasser_system", "warmwasser"] },
     { question: "Wann wären Sie bereit die neue Heizung einbauen zu lassen?", keys: ["installationszeitraum", "wp_installationszeitraum", "umsetzung", "umsetzungszeitraum", "zeitpunkt"] },
-    { question: "Handelt es sich bei dem Interessenten um den Eigentümer/Entscheider?", keys: ["ist_eigentuemer", "wp_ist_eigentuemer", "entscheider", "wp_entscheider", "eigentuemer"] },
+    { question: "Handelt es sich bei dem Interessenten um den Eigentümer/Entscheider?", keys: ["ist_eigentuemer", "wp_ist_eigentuemer", "entscheider", "wp_entscheider", "eigentuemer", "pv_ist_eigentuemer", "pv_eigentuemer"] },
     { question: "Welches Baujahr hat das Gebäude?", keys: ["baujahr", "wp_baujahr", "baujahr_gebaeude", "baujahr_haus"] },
     { question: "Um welchen Gebäudetyp handelt es sich?", keys: ["gebaeudetyp", "wp_gebaeudetyp", "hausart", "pv_hausart"] },
     { question: "Für welche Art von Wärmepumpe interessieren Sie sich?", keys: ["bevorzugte_waermepumpe", "wp_bevorzugte_waermepumpe", "art_waermepumpe"] },

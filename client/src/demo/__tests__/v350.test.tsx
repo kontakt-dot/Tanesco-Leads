@@ -17,6 +17,7 @@ function mount() {
   return render(<trpc.Provider client={client} queryClient={queryClient}><QueryClientProvider client={queryClient}><DemoApp /></QueryClientProvider></trpc.Provider>);
 }
 async function settle(ms: number) { await act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); }); }
+async function until(check: () => boolean, tries = 60) { for (let index = 0; index < tries && !check(); index += 1) await settle(150); } // v499
 const click = async (node: Element | null | undefined, wait = 600) => { expect(node).toBeTruthy(); await act(async () => { fireEvent.click(node!); }); await settle(wait); };
 const open = async (query: string, wait = 1500) => { window.history.replaceState(null, "", `/?${query}`); const view = mount(); await settle(wait); return view.container; };
 const euro = (cents: number) => `${(cents / 100).toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
@@ -38,7 +39,7 @@ describe("Version 350", () => {
   });
 
   it("Seite Gespräche: Knopf „KI heute“ zeigt die Kosten der Gespräche und öffnet den KI-Verbrauch mit eigener Zeile – Mitschreiben, Bewerten, Preis je Gespräch, Obergrenze", async () => {
-    const now = await today(); const root = await open("page=Gespräche");
+    const now = await today(); const root = await open("page=Gespräche&view=Einstellungen", 2500); /* v499: der Knopf steht in „Dialer & Bewertung“ */ await until(() => Boolean(root.querySelector(".cq-tool.cq-ai")));
     const chip = root.querySelector<HTMLButtonElement>(".cq-tool.cq-ai")!; expect(chip).toBeTruthy(); expect(chip.textContent).toBe(`KI heute ${euro(now.spentCents)}`); expect(chip.classList.contains("is-full")).toBe(false);
     expect(chip.getAttribute("title")).toContain(`Mitschreiben ${euro(now.transcriptCents)}, Bewerten ${euro(now.ratingCents)}`); expect(chip.getAttribute("title")).toContain("Keine Obergrenze eingestellt.");
     await click(chip, 900); const dialog = document.querySelector<HTMLElement>(".ai-usage")!; expect(dialog).toBeTruthy();
@@ -63,7 +64,7 @@ describe("Version 350", () => {
     await click(Array.from(dialog.querySelectorAll(".au-foot button")).find((button) => button.textContent === "Tagesbudget ändern"), 200); const budget = dialog.querySelector<HTMLInputElement>(".au-foot .au-amount input")!; await act(async () => { fireEvent.change(budget, { target: { value: "12,5" } }); });
     await click(dialog.querySelector('.au-foot .au-amount button[type="submit"]'), 900); expect((await callProcedure("leadops.aiUsageToday", undefined) as { budgetCents: number }).budgetCents).toBe(1250); await callProcedure("leadops.setAiDailyBudget", { euros: 10 });
     // hohe Grenze: Platz frei
-    await callProcedure("leadops.setCallAiCap", { euros: 500 }); cleanup(); const second = await open("page=Gespräche"); const wide = second.querySelector(".cq-tool.cq-ai")!; expect(wide.classList.contains("is-full")).toBe(false); expect(wide.textContent).toBe(`KI heute ${euro(now.spentCents)} / ${euro(50_000)}`);
+    await callProcedure("leadops.setCallAiCap", { euros: 500 }); cleanup(); const second = await open("page=Gespräche&view=Einstellungen", 2500); await until(() => Boolean(second.querySelector(".cq-tool.cq-ai"))); const wide = second.querySelector(".cq-tool.cq-ai")!; expect(wide.classList.contains("is-full")).toBe(false); expect(wide.textContent).toBe(`KI heute ${euro(now.spentCents)} / ${euro(50_000)}`);
   }, 60_000);
 
   it("Der Knopf bei den E-Mail-Kampagnen öffnet dasselbe Fenster – auch dort steht die Zeile der Gespräche", async () => {

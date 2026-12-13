@@ -535,7 +535,10 @@ export function wattfoxPayload(values: Values): { payload: WattfoxPayload; produ
   // passenden Feld oder geht nicht mit. Bis v474 standen dort auch Stromkosten, Dachart, Wallbox, Hauptmotivation, Termin, Kundenalter,
   // die genauen Antworten „laut Kunde“ und weitere Fragen der Lead-Kategorie.
   note("Erreichbarkeit", fields.get("erreichbarkeit", "pv_erreichbarkeit", "wp_erreichbarkeit"));
-  note("Eigentümer", fields.get("ist_eigentuemer", "wp_ist_eigentuemer", "eigentuemer", "pv_eigentuemer", "entscheider", "pv_entscheider", "wp_entscheider"));
+  // v499: der Eigentümer aus dem Feld der Hauptsparte – OnDialer schickt bei Photovoltaik auch die Felder der Wärmepumpe mit (dort „Nein“)
+  note("Eigentümer", products.main === "pv"
+    ? fields.get("pv_ist_eigentuemer", "pv_eigentuemer", "ist_eigentuemer", "eigentuemer", "entscheider", "pv_entscheider", "wp_ist_eigentuemer", "wp_entscheider")
+    : fields.get("ist_eigentuemer", "wp_ist_eigentuemer", "eigentuemer", "pv_ist_eigentuemer", "pv_eigentuemer", "entscheider", "pv_entscheider", "wp_entscheider"));
   if (withPv) note("Dachmaterial", fields.get("dachmaterial", "pv_dachmaterial"));
   // v398: keine „Notiz des Agenten“ mehr – sie stammt aus dem Gespräch und geht nie an Käufer
   // weitere Rufnummern des Kunden (z. B. Festnetz neben dem Handy): ein Handy geht ins Feld „mobile“ (seit v475 keine Zeile „Weitere Rufnummer“ mehr)

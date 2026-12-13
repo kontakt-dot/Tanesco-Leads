@@ -1854,6 +1854,11 @@ html:not(.dark) .db-stat.is-warn .db-meter i{background:#d97706}
 .db-apis li span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;color:var(--lt-ink)}
 .db-apis li em{font-style:normal;font-size:11.5px;color:var(--lt-muted)}
 .db-apis li.is-warn em{color:var(--fx-warn);font-weight:650}
+/* v499: eingeschaltet, aber nichts gesendet – ruhiger Punkt; gestört im hellen Modus rot (im dunklen bleibt es bernstein) */
+.db-apis li.is-wait i{background:var(--lt-muted);box-shadow:none}
+html:not(.dark) .db-apis li.is-broken i{background:#b42318;box-shadow:0 0 0 3px color-mix(in srgb,#b42318 22%,transparent)}
+html:not(.dark) .db-apis li.is-broken em{color:#b42318}
+.db-apis-more{margin:6px 0 0;font-size:12px;color:var(--lt-muted)}
 .db .focus-more{display:inline-flex;align-items:center;gap:6px;margin-top:auto}
 .db .focus-more svg{width:15px;height:15px;transition:transform .15s}
 .db .focus-more:hover svg{transform:translateX(3px)}
@@ -2709,7 +2714,8 @@ section.pr-quota{gap:6px;padding:9px 14px 10px;border-radius:12px}
 .pr-quota-edit svg{width:12px;height:12px}
 .pr-quota-body{display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px}
 .pr-quota-main{display:flex;align-items:baseline;gap:6px;margin:0;white-space:nowrap}
-.pr-quota-main strong{display:inline-flex;align-self:center;align-items:center;font-size:19px;font-weight:760;letter-spacing:-.02em;line-height:1;color:var(--pr-open);font-variant-numeric:tabular-nums}
+/* v499 (Wunsch vom 13.12.: „mach die Ziffern grün“): die Zahl „noch nachschieben“ am Kontingent und die Summe oben in Grün – der Strich links bleibt das Zeichen für „noch offen“ */
+.pr-quota-main strong{display:inline-flex;align-self:center;align-items:center;font-size:19px;font-weight:760;letter-spacing:-.02em;line-height:1;color:var(--pr-good);font-variant-numeric:tabular-nums}
 .pr-quota-main span{font-size:13px;font-weight:650;color:var(--lt-ink)}
 .pr-quota-main small{font-size:12px;color:var(--lt-muted)}
 .pr-quota.is-done .pr-quota-main strong{color:var(--pr-good)}
@@ -2739,7 +2745,7 @@ section.pr-quota{gap:6px;padding:9px 14px 10px;border-radius:12px}
 .pr-quota-edit:focus-visible,.pr-quota-remove:focus-visible{outline:2px solid var(--lt-ink-2);outline-offset:2px}
 /* Leiste über allen Konten: mit Kontingenten kommt „Noch nachschieben“ als fünfte Zahl dazu */
 .pr-rail.has-quota{grid-template-columns:repeat(5,minmax(0,1fr))}
-.pr-stat.is-push.is-open strong{color:var(--pr-open)}
+.pr-stat.is-push.is-open strong{color:var(--pr-good)}
 .pr-stat.is-push>span svg{color:var(--pr-open)}
 .pr-stat.is-push.is-good>span svg{color:var(--pr-good)}
 @media (max-width:1100px){
@@ -5778,3 +5784,9 @@ html:not(.dark) .appearance-popover .appearance-options button.active svg{color:
 .pr-card.has-brand .pr-mark{border-color:color-mix(in srgb,var(--brand) 60%,transparent);background:color-mix(in srgb,var(--brand) 20%,transparent)}
 .pr-mark.has-picture,.pr-card.has-brand .pr-mark.has-picture{overflow:hidden;padding:0;background:#ffffff;box-shadow:0 1px 2px rgba(16,24,40,.06),0 8px 18px -12px rgba(16,24,40,.35)}
 html.dark .pr-mark.has-picture,html.dark .pr-card.has-brand .pr-mark.has-picture{box-shadow:0 0 0 1px rgba(255,255,255,.14)}
+
+/* v499 (Wunsch vom 13.12.: „das bei Dialer und Bewertung soll gehen“): „KI heute“ und „Speicher“ stehen oben rechts in „Dialer & Bewertung“
+   statt in der Liste der Gespräche (dort nur noch die Warnung, wenn die KI-Grenze erreicht ist). Ohne Recht auf beides bleibt die Zeile weg. */
+.gq-settings .gs-usage{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px;margin:0 0 2px}
+.gq-settings .gs-usage:empty{display:none}
+@media (max-width:760px){.gq-settings .gs-usage{justify-content:flex-start}}

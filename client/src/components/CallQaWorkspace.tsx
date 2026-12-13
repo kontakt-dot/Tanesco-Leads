@@ -268,7 +268,7 @@ function CallList({ onOpen, agent, onAgent, campaign, onCampaign, range, bar, on
           {/* v469 (Wunsch vom 09.12.: „Bau die Suche doch wieder unter den Smileys ein“): Von v466 bis v468 stand sie rechts neben der Filterzeile. */}
           <div className="gq-tools-search" role="search"><CallSearchBox key={searchKey} initial={searchTerm} onTerm={onSearchTerm} /></div>
           <div className="gq-sum"><span>{overviewSummary(overview)}</span></div>
-          {!quality && <div className="gq-tools"><CallAiChip /><StorageChip /><button type="button" className="cq-tool" title={`Kampagne einstellen: Kriterien, Prüffragen, Auswertung${campaign ? ` für „${campaign}“` : ""}`} onClick={() => setShowSettings(true)}><Settings2 aria-hidden="true" /><span>Einstellen</span></button><button type="button" className="cq-tool" title="Aufnahmen testen – Datei hochladen oder Links einfügen" onClick={() => setShowImport(true)}><Upload aria-hidden="true" /><span>Aufnahmen testen</span></button></div>}
+          {!quality && <div className="gq-tools">{/* v499: „KI heute“ und „Speicher“ stehen in „Dialer & Bewertung“ – hier nur noch die Warnung, wenn die KI-Grenze erreicht ist */}<CallAiChip onlyWhenFull /><button type="button" className="cq-tool" title={`Kampagne einstellen: Kriterien, Prüffragen, Auswertung${campaign ? ` für „${campaign}“` : ""}`} onClick={() => setShowSettings(true)}><Settings2 aria-hidden="true" /><span>Einstellen</span></button><button type="button" className="cq-tool" title="Aufnahmen testen – Datei hochladen oder Links einfügen" onClick={() => setShowImport(true)}><Upload aria-hidden="true" /><span>Aufnahmen testen</span></button></div>}
         </div>
       </div>
       {!agentView && <CallRecheckNotice active={rechecked} onShow={setRechecked} />}
@@ -992,6 +992,8 @@ function SettingsForm({ data, onDone, tab, onTab, onOpenCall }: { data: Settings
     </button>)}</nav>
 
     <div className="gs-main">
+      {/* v499 (Wunsch vom 13.12.: „das bei Dialer und Bewertung soll gehen“): „KI heute“ und „Speicher“ oben über jedem Abschnitt von „Dialer & Bewertung“ */}
+      <div className="gs-usage" role="group" aria-label="Verbrauch"><CallAiChip /><StorageChip /></div>
       {tab === "alias" && <AgentAliasSettings />}
       {tab === "abweichungen" && <CallAiDeviations onOpenCall={onOpenCall} />}
       {tab === "anbindung" && <section className="surface-panel operations-panel gs-card" aria-labelledby="gs-h">

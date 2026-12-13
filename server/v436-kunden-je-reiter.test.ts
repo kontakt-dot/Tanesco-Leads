@@ -27,7 +27,7 @@ describe("v436 – Kunden-Filter je Reiter", () => {
       const at = dashboard.indexOf(`trpc.leadops.${query}.useQuery(`); expect(at, query).toBeGreaterThan(0);
       const line = dashboard.slice(at, dashboard.indexOf("\n", at)); expect(line, query).toContain("enabled: overview && ");
     }
-    expect(dashboard).toContain("trpc.leadops.listPartnerIntegrations.useQuery(undefined, { retry: false, enabled: overview });");
+    expect(dashboard).toContain("trpc.leadops.interfaceHealth.useQuery(undefined, { retry: false, enabled: overview, "); // v499: dieselben Schnittstellen wie unter „API-Fehler“
   });
 
   it("Hilfe erklärt es", () => {

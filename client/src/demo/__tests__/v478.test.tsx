@@ -28,7 +28,7 @@ describe("Version 478 – Speicher der Datenbank", () => {
   it("Gespräche zeigt den Speicher direkt neben „KI heute“ – ein Klick öffnet das Fenster: wie voll, was braucht Platz, „Neu messen“", async () => {
     const report = await callProcedure("leadops.databaseStorage", {}) as { state: string; parts: Array<{ label: string }>; volumeGb: number };
     expect(report).toMatchObject({ state: "gut", volumeGb: 50 }); expect(report.parts.length).toBeGreaterThan(0);
-    const root = await open("page=Gespräche", 3000); await until(() => Boolean(root.querySelector(".cq-tool.cq-storage")));
+    const root = await open("page=Gespräche&view=Einstellungen", 3000); await until(() => Boolean(root.querySelector(".cq-tool.cq-storage"))); // v499: in „Dialer & Bewertung“
     const chip = root.querySelector<HTMLButtonElement>(".cq-tool.cq-storage")!; expect(chip).toBeTruthy();
     expect(chip.previousElementSibling?.className).toContain("cq-ai"); // gleich neben „KI heute“
     expect(clean(chip.textContent)).toMatch(/^Speicher [\d,]+ MB \/ 50 GB$/); expect(chip.className).toContain("is-gut"); expect(chip.title).toContain("genug Platz");

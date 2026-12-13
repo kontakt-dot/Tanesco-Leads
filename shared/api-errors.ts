@@ -406,6 +406,19 @@ export type ApiErrorOverview = {
   /** v472: Absagen der Käufer ausgewertet – Gründe mit Wortlaut, dazu Bundesland, Uhrzeit, Kategorie und (Aroundhome) die Antworten des Kunden */
   refusals?: RefusalAnalysis;
 };
+/**
+ * v499 (Bild vom 13.12.: „hier sind aktive APIs, nur die werden nicht angezeigt – korrigier das“): Die Karte „Integrationsgesundheit“ im
+ * Dashboard zählte nur die alten Partner-Schnittstellen – die Schnittstellen der Kunden (Auslieferung per API) fehlten, deshalb stand dort
+ * „Keine aktive API“. Jetzt zählt sie dieselben Schnittstellen wie „API-Fehler“ → „API-Gesundheit“ (letzte 30 Tage): nur eingeschaltete,
+ * gestörte und wackelnde zuerst. `waiting` = eingeschaltet, aber im Zeitraum nichts gesendet (kein Fehler).
+ */
+export type ApiHealthSummary = { total: number; good: number; waiting: number; shaky: number; broken: number; rows: Array<Pick<ApiHealthRow, "key" | "kind" | "name" | "detail" | "state" | "stateText">> };
+export function apiHealthSummary(health: ReadonlyArray<ApiHealthRow>, limit = 6): ApiHealthSummary {
+  const order: Record<ApiHealthState, number> = { gestoert: 0, warnung: 1, gut: 2, unbekannt: 3 };
+  const active = health.filter((row) => row.active).sort((a, b) => order[a.state] - order[b.state]);
+  const counted = (state: ApiHealthState) => active.filter((row) => row.state === state).length;
+  return { total: active.length, good: counted("gut"), waiting: counted("unbekannt"), shaky: counted("warnung"), broken: counted("gestoert"), rows: active.slice(0, limit).map(({ key, kind, name, detail, state, stateText }) => ({ key, kind, name, detail, state, stateText })) };
+}
 
 const iso = (value: Date | string): string => (value instanceof Date ? value : new Date(value)).toISOString();
 const time = (value: Date | string): number => (value instanceof Date ? value : new Date(value)).getTime();
