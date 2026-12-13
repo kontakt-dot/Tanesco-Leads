@@ -103,7 +103,8 @@ describe("Version 469 – Auslieferungsverteilung: je Kunde zusammen", () => {
     const css = read("../client/src/bausteine.css");
     expect(css).toContain(".db .db-customer em{border-color:transparent;background:var(--lt-accent-strong);color:var(--lt-accent-ink)}");
     expect(css).toContain(".db .db-orders.is-grouped tbody.db-group+tbody.db-group>tr:first-child>td{border-top:2px solid var(--lt-faint);padding-top:17px}"); // v472: klare Trennlinie zwischen den Kunden (bis v471 eine dünne Linie)
-    expect(css).toContain(".db .db-orders.is-grouped .db-group-row>td:first-child::before{content:\"\";position:absolute;left:21px;top:0;bottom:0;width:2px;background:var(--lt-line-2)}");
+    // v500 (Wunsch vom 13.12.: „diese Linien gefallen mir nicht“): statt grauer Baum-Linien eine weiche Leiste in der Akzentfarbe mit einem Punkt je Zeile
+    expect(css).toContain(".db .db-orders.is-grouped .db-group-row .db-tree-line{position:absolute;left:21px;top:0;bottom:0;width:4px;background:color-mix(in srgb,var(--lt-accent-strong) 20%,transparent);pointer-events:none}");
     const block = css.slice(css.indexOf("/* v469 (Wunsch vom 09.12."), css.indexOf("/* v469: die Filter des Dashboards"));
     expect(block).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(/i); // nur die Farben der Oberfläche (hell: Tanesco-Rot, dunkel: Flieder) – keine festen Farben
   });

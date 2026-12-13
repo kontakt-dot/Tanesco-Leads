@@ -1745,6 +1745,12 @@ html:not(.dark) .db-stat.is-warn .db-meter i{background:#d97706}
 .db .db-orders .db-acc{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;column-gap:6px;width:100%}
 .db .db-orders .db-acc>.dash-bar{grid-column:1;justify-self:end;margin-right:0}
 .db .db-orders .db-acc>.db-acc-num{grid-column:2;text-align:center}
+/* v500: „Ausgeliefert“ ohne roten Balken – unter Zahl und Anteil eine schmale grüne Leiste mit demselben Anteil (wie viel von dem, was an den Kunden ging, angekommen ist) */
+.db .db-orders .db-acc-meter{display:block;width:64px;height:4px;margin:6px auto 0;border-radius:999px;background:color-mix(in srgb,var(--lt-good) 14%,transparent);overflow:hidden}
+.db .db-orders .db-acc-meter i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,color-mix(in srgb,var(--lt-good) 62%,transparent),var(--lt-good))}
+/* v500: anklickbare Zahlen in der Tabelle ohne gepunktete Linie – beim Drüberfahren unterstrichen in der Akzentfarbe (wie bisher führt ein Klick zu den Leads) */
+.db .db-orders .db-pick{text-decoration:none}
+.db .db-orders .db-pick:hover,.db .db-orders .db-pick:focus-visible{text-decoration:underline;text-decoration-thickness:2px;text-decoration-color:var(--lt-accent);text-underline-offset:4px}
 /* v483: links in der Unterzeile die Kategorie */
 .db .db-orders.is-grouped .db-part-cat{display:flex;align-items:center;min-width:0}
 /* v484: das Schild bleibt ein Schild – „.db-order>span“ (Raster) setzte Zeichen und Namen untereinander, der Name war abgeschnitten */
@@ -1813,12 +1819,17 @@ html:not(.dark) .db-stat.is-warn .db-meter i{background:#d97706}
 .db .db-push-link{display:inline;padding:0;border:0;background:none;font:inherit;font-weight:600;color:var(--lt-accent);cursor:pointer;text-decoration:underline;text-underline-offset:3px}
 .db .db-push-link:focus-visible{outline:2px solid var(--lt-accent);outline-offset:2px;border-radius:4px}
 .db .db-orders.is-grouped tbody.db-group>tr:not(:last-child)>td:first-child{border-bottom-color:transparent!important}
+/* v500 (Wunsch vom 13.12.: „diese Linien gefallen mir nicht – Design es professioneller, epischer, moderner“): statt der grauen Baum-Linien eine weiche
+   Leiste in der Akzentfarbe (hell Tanesco-Rot, dunkel Flieder). Sie beginnt unter der Nummer des Kunden und läuft an seinen Zeilen entlang; an jeder Zeile
+   sitzt ein Punkt. Keine Querstriche mehr. Die Nummer des Kunden ist ein Plättchen mit Verlauf und weichem Schatten. */
 .db .db-orders.is-grouped .db-group-head:not(.db-group-only)>td:first-child,.db .db-orders.is-grouped .db-group-row>td:first-child{position:relative}
-.db .db-orders.is-grouped .db-group-head:not(.db-group-only)>td:first-child::before{content:"";position:absolute;left:21px;top:calc(50% + 20px);bottom:0;width:2px;border-radius:2px 2px 0 0;background:var(--lt-line-2)}
+.db .db-orders.is-grouped .db-group-head:not(.db-group-only)>td:first-child::before{content:"";position:absolute;left:21px;top:calc(50% + 22px);bottom:0;width:4px;border-radius:4px 4px 0 0;background:linear-gradient(180deg,color-mix(in srgb,var(--lt-accent-strong) 42%,transparent),color-mix(in srgb,var(--lt-accent-strong) 20%,transparent))}
 .db .db-orders.is-grouped .db-group-row>td:first-child{padding-left:47px}
-.db .db-orders.is-grouped .db-group-row>td:first-child::before{content:"";position:absolute;left:21px;top:0;bottom:0;width:2px;background:var(--lt-line-2)}
-.db .db-orders.is-grouped .db-group-row:last-child>td:first-child::before{bottom:calc(50% - 1px);border-radius:0 0 0 2px}
-.db .db-orders.is-grouped .db-group-row>td:first-child::after{content:"";position:absolute;left:21px;top:50%;width:17px;height:2px;margin-top:-1px;border-radius:0 2px 2px 0;background:var(--lt-line-2)}
+.db .db-orders.is-grouped .db-group-row .db-tree-line{position:absolute;left:21px;top:0;bottom:0;width:4px;background:color-mix(in srgb,var(--lt-accent-strong) 20%,transparent);pointer-events:none}
+.db .db-orders.is-grouped .db-group-row:last-child .db-tree-line{bottom:calc(50% - 2px);border-radius:0 0 4px 4px}
+.db .db-orders.is-grouped .db-group-row>td.db-tree::after{content:"";position:absolute;left:19px;top:50%;width:8px;height:8px;margin-top:-4px;border-radius:50%;background:var(--lt-accent-strong);box-shadow:0 0 0 3px color-mix(in srgb,var(--lt-accent-strong) 18%,transparent);transition:box-shadow .15s,transform .15s}
+.db .db-orders.is-grouped .db-group-row:hover>td.db-tree::after{transform:scale(1.2);box-shadow:0 0 0 4px color-mix(in srgb,var(--lt-accent-strong) 26%,transparent)}
+.db .db-orders.is-grouped .db-customer em{width:30px;height:30px;border-radius:10px;background:linear-gradient(150deg,color-mix(in srgb,var(--lt-accent-strong) 72%,white),var(--lt-accent-strong) 52%,color-mix(in srgb,var(--lt-accent-strong) 78%,black));box-shadow:0 8px 18px -8px color-mix(in srgb,var(--lt-accent-strong) 75%,transparent),inset 0 1px 0 color-mix(in srgb,white 30%,transparent);font-size:12.5px;letter-spacing:-.01em}
 .db .db-orders-more{display:flex;justify-content:center;margin:10px 0 2px}
 .db .order-cards .order-group-head{grid-column:1/-1;list-style:none;padding:8px 2px 0}
 .db .order-cards .order-group-head .db-order strong{font-size:14.5px;font-weight:750;color:var(--lt-ink)}
@@ -2766,6 +2777,9 @@ section.pr-quota{gap:6px;padding:9px 14px 10px;border-radius:12px}
 .order-route-lines{flex:1 1 auto;display:grid;gap:6px;min-width:0}
 .order-route-line{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;min-width:0}
 .order-route-line.is-off{opacity:.6}
+/* v500: „Warum getrennt?“ unter Zeilen mit denselben Käufern */
+.order-route-split{flex:1 1 100%;margin:0;padding-left:2px;font-size:12px;line-height:1.45;color:var(--ov-muted)}
+.order-route-split b{font-weight:650;color:var(--ov-ink-2)}
 .order-route-cats{flex:none;display:inline-flex;align-items:center;height:22px;padding:0 9px;border-radius:999px;background:var(--ov-chip);font-size:11.5px;font-weight:650;color:var(--ov-ink-2);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .order-route-stops{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0;padding:0;list-style:none;min-width:0}
 .order-route-stop,.order-route-end{display:inline-flex;align-items:center;gap:6px;min-width:0}
@@ -5694,8 +5708,7 @@ html:not(.dark) .ab-need{color:#b42318}
 .db .db-orders .db-cat>.dash-pill{display:inline-flex;align-items:center}
 .db .db-orders td.db-col-cat{padding-right:16px}
 .db .db-orders.is-grouped .db-group-row>td.db-tree{min-width:150px}
-/* die Linie vom Kunden reicht bis an die Zeile heran – so bleibt die Unterteilung sichtbar, auch ohne das Schild in der Spalte */
-.db .db-orders.is-grouped .db-group-row>td.db-tree::after{width:calc(100% - 33px);max-width:150px}
+/* v500: die Querstriche vom Kunden zur Zeile sind weg – die Zeilen hängen an der Leiste mit Punkt (siehe v469-Block) */
 
 /* Version 493: API-Fehler – nach Fehler filtern (die Sätze über den Leads, mit Zahl); gewählt = Rahmen in der Akzentfarbe, kein farbiger Hintergrund */
 .af .af-toolbar .af-reason{max-width:360px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

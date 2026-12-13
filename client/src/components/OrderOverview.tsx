@@ -9,7 +9,7 @@ import { categoryColor } from "@/lib/colors";
 import { orderStatusChoice } from "../../../shared/order-status";
 import { nameInitials } from "../../../shared/lead-age";
 import { AvatarContent, useBuyerAvatar } from "@/components/AvatarUpload";
-import { orderRoutes, passOnOverview, passOnSentence, routeEnd, routeSentence, routeShort, type OrderRoute, type OrderRouteStop } from "../../../shared/order-route";
+import { orderRoutes, passOnOverview, passOnSentence, routeDifferences, routeEnd, routeSentence, routeShort, type OrderRoute, type OrderRouteStop } from "../../../shared/order-route";
 import { pulseShape, pulseTitle } from "../../../shared/order-pulse";
 import { orderProgress } from "../../../shared/order-quantity";
 
@@ -63,13 +63,15 @@ function PassOnRules({ routes, names }: { routes: OrderRoute[]; names: string[] 
 /**
  * Wohin die Leads einer Bestellung gehen (seit v379): die Lieferkette als Zeile unter der Bestellung – Station 1 ist die Bestellung, danach
  * die weiteren Stationen der Reihe nach, am Ende, was mit einem Lead passiert, den niemand nimmt. Haben die Leadsparten verschiedene Ketten,
- * steht je Weg eine Zeile; Sparten mit demselben Weg stehen zusammen.
+ * steht je Weg eine Zeile; Sparten mit demselben Weg stehen zusammen. Seit v500 steht unter Zeilen mit denselben Käufern „Warum getrennt?“
+ * – was anders ist, auch was man an den Stationen nicht sieht (Höchstmenge, anderes Kundenkonto, andere Gründe zum Weitergeben).
  */
 function OrderRouteStrip({ orderId, routes, categoryLabel, several }: { orderId: number; routes: OrderRoute[]; categoryLabel: (id: number) => string; several: boolean }) {
   if (!routes.length) return <div className="order-route is-missing"><span className="order-route-label"><Route aria-hidden="true" />Lieferkette</span><span className="order-route-none">Für diese Auslieferung gibt es noch keine Lieferkette. Sie entsteht, sobald du die Auslieferung speicherst.</span><a className="order-route-edit" href={orderChainLink(orderId)}>Kette anlegen</a></div>;
+  const lineNames = routes.map((route) => route.categoryIds.map(categoryLabel).join(", ")); const why = routeDifferences(routes, lineNames);
   return <div className="order-route" aria-label="Lieferkette: wohin die Leads gehen">
     <span className="order-route-label" title="Station 1 bekommt jeden passenden Lead zuerst. Nimmt sie ihn nicht (Gebiet passt nicht, Dublette, Höchstmenge erreicht, abgelehnt oder reklamiert), geht er zur nächsten Station – unter der Kette steht, wann."><Route aria-hidden="true" />Lieferkette</span>
-    <div className="order-route-lines">{routes.map((route) => { const names = route.categoryIds.map(categoryLabel).join(", "); const sentence = routeSentence(route);
+    <div className="order-route-lines">{routes.map((route, index) => { const names = lineNames[index]; const sentence = routeSentence(route);
       return <div key={route.chainIds.join("-")} className={`order-route-line ${route.active ? "" : "is-off"}`} title={sentence}>
         {(several || routes.length > 1) && <span className="order-route-cats">{routes.length === 1 ? "Alle Kategorien" : names}</span>}
         <ol className="order-route-stops" aria-label={`${routes.length === 1 && several ? "Alle Kategorien" : names}: ${sentence}`}>
@@ -77,6 +79,7 @@ function OrderRouteStrip({ orderId, routes, categoryLabel, several }: { orderId:
           <li className="order-route-gap"><PassArrow from={route.stops[route.stops.length - 1]} show={route.active} last /></li>
           <li className="order-route-end"><span>{!route.active ? "Kette ausgeschaltet" : !route.stops.some((stop) => stop.active) ? "keine eingeschaltete Station" : `sonst ${routeEnd(route).replace(/^geht er |^ist er /, "")}`}</span></li>
         </ol>
+        {why[index] && <p className="order-route-split"><b>Warum getrennt?</b> {why[index]}</p>}
       </div>; })}
       <PassOnRules routes={routes} names={routes.map((route) => route.categoryIds.map(categoryLabel).join(", "))} /></div>
     <a className="order-route-edit" href={orderChainLink(orderId)} aria-label="Lieferkette dieser Auslieferung bearbeiten">Kette bearbeiten</a>

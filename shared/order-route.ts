@@ -232,7 +232,7 @@ export function passOnOverview(routes: ReadonlyArray<Pick<OrderRoute, "active" |
 
 /* ------------------------------------------------------------------ Bestellübersicht: wohin die Leads einer Bestellung gehen */
 export type OrderRouteStop = { position: number; buyerName: string; unitPrice: number; active: boolean; orderStop: boolean; maxLeads: number | null; /** v445: wann sie den Lead weitergibt */ passOn: PassOn[] };
-export type OrderRoute = { /** Sparten mit diesem Weg – in der Reihenfolge der Bestellung */ categoryIds: number[]; chainIds: number[]; /** die Kette ist eingeschaltet */ active: boolean; /** nimmt keine Station den Lead: frei für andere Ketten – oder zurück an die Quelle */ returns: boolean; stops: OrderRouteStop[] };
+export type OrderRoute = { /** Sparten mit diesem Weg – in der Reihenfolge der Bestellung */ categoryIds: number[]; chainIds: number[]; /** die Kette ist eingeschaltet */ active: boolean; /** nimmt keine Station den Lead: frei für andere Ketten – oder zurück an die Quelle */ returns: boolean; stops: OrderRouteStop[]; /** v500: das Kundenkonto je Station (wie stopBuyerKey) – für „Warum getrennt?“ */ buyerKeys?: string[] };
 type RouteChain = { id: number; categoryId: number; status: string; exhaustedAction?: string | null; stops: Array<Pick<RouteStop, "buyerName" | "buyerUserId" | "position" | "unitPrice" | "active" | "orderStop" | "maxLeads"> & { /** v445 */ passOn?: PassOn[] | null }> };
 /**
  * Die Wege einer Bestellung: je Leadsparte die Stationen der Reihe nach. Sparten, deren Leads denselben Weg nehmen (dieselben Käufer in
@@ -246,9 +246,41 @@ export function orderRoutes(chains: RouteChain[], categoryIds: number[]): OrderR
     // v445: auch die Gründe, wann eine Station weitergibt – Sparten mit anderen Gründen (z. B. anderen Reklamationsgründen) stehen getrennt
     const active = chain.status === "aktiv"; const returns = chain.exhaustedAction === "return"; const key = JSON.stringify([active, returns, stops.map((stop) => [stop.key, stop.unitPrice, stop.active, stop.orderStop, stop.maxLeads, stop.passOn.map((item) => item.detail)])]);
     const same = routes.find((route) => route.key === key);
-    if (same) { same.categoryIds.push(categoryId); same.chainIds.push(chain.id); } else routes.push({ key, categoryIds: [categoryId], chainIds: [chain.id], active, returns, stops: stops.map(({ key: _key, ...stop }) => stop) });
+    if (same) { same.categoryIds.push(categoryId); same.chainIds.push(chain.id); } else routes.push({ key, categoryIds: [categoryId], chainIds: [chain.id], active, returns, stops: stops.map(({ key: _key, ...stop }) => stop), buyerKeys: stops.map((stop) => stop.key) });
   }
   return routes.map(({ key: _key, ...route }) => route);
+}
+const euroText = (value: number) => `${value.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
+const buyerLook = (route: Pick<OrderRoute, "stops">) => JSON.stringify(route.stops.map((stop) => stop.buyerName.trim().toLowerCase()));
+/**
+ * v500 (Frage vom 13.12.: „wieso sind hier einmal zwei Kategorien und einmal eine Kategorie?“): Kategorien stehen nur dann in einer Zeile,
+ * wenn ihr Weg genau gleich ist. Haben zwei Zeilen dieselben Käufer in derselben Reihenfolge, steht je Zeile in Worten, was anders ist – auch
+ * das, was man an den Stationen nicht sieht: Höchstmenge, ein anderes Kundenkonto mit demselben Namen, andere Gründe zum Weitergeben.
+ * Je Weg ein Satz – leer, wenn die Zeile andere Käufer hat (dann sieht man den Unterschied) oder es nur eine Zeile gibt.
+ */
+export function routeDifferences(routes: ReadonlyArray<OrderRoute>, names: ReadonlyArray<string> = []): string[] {
+  return routes.map((route, index) => {
+    const twins = routes.map((other, at) => ({ other, at })).filter(({ other, at }) => at !== index && other.stops.length === route.stops.length && buyerLook(other) === buyerLook(route));
+    if (!twins.length) return "";
+    const items: string[] = [];
+    if (twins.some(({ other }) => other.active !== route.active)) items.push(`die Kette ist hier ${route.active ? "eingeschaltet" : "ausgeschaltet"}`);
+    route.stops.forEach((stop, at) => {
+      const station = `Station ${at + 1}`; const others = twins.map(({ other }) => other.stops[at]);
+      if (others.some((item) => item.unitPrice !== stop.unitPrice)) items.push(`${station} kostet hier ${euroText(stop.unitPrice)}`);
+      if (others.some((item) => item.active !== stop.active)) items.push(`${station} ist hier ${stop.active ? "eingeschaltet" : "ausgeschaltet"}`);
+      const key = route.buyerKeys?.[at]; if (key && twins.some(({ other }) => other.buyerKeys?.[at] && other.buyerKeys[at] !== key)) items.push(`${station} ist hier ein anderes Kundenkonto mit demselben Namen`);
+      if (others.some((item) => (item.maxLeads ?? null) !== (stop.maxLeads ?? null))) items.push(stop.maxLeads ? `${station} bekommt hier höchstens ${stop.maxLeads.toLocaleString("de-DE")} Leads` : `${station} hat hier keine Höchstmenge`);
+      // die Höchstmenge steht schon oben – bei den Gründen zum Weitergeben zählt sie nicht noch einmal
+      const reasons = (list: PassOn[]) => list.filter((item) => item.key !== "hoechstmenge");
+      const mine = reasons(stop.passOn); const labels = new Set<string>();
+      for (const item of others) { const theirs = reasons(item.passOn); for (const own of mine) if (!theirs.some((other) => other.detail === own.detail)) labels.add(own.label); for (const other of theirs) if (!mine.some((own) => own.detail === other.detail)) labels.add(other.label); }
+      if (labels.size) items.push(`${station} gibt hier bei anderen Gründen weiter (${Array.from(labels).join(", ")})`);
+    });
+    if (twins.some(({ other }) => other.returns !== route.returns)) items.push(route.returns ? "nimmt keine Station den Lead, geht er hier zurück an die Quelle" : "nimmt keine Station den Lead, ist er hier frei für deine anderen Ketten");
+    if (!items.length) items.push("eine Einstellung der Stationen ist anders");
+    const other = twins.map(({ at }) => names[at]).filter(Boolean).map((name) => `„${name}“`).join(" und ");
+    return `${other ? `Anders als bei ${other}` : "Anders als die Zeile mit denselben Käufern"}: ${items.join(", ")}.`;
+  });
 }
 /** Was passiert, wenn keine Station den Lead nimmt – in Worten. */
 export const routeEnd = (route: Pick<OrderRoute, "returns">): string => (route.returns ? "geht er zurück an die Quelle" : "ist er frei für deine anderen Ketten und Auslieferungen");
