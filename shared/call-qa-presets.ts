@@ -5,6 +5,7 @@
  * v451: „Aroundhome – Photovoltaik & Wärmepumpe“ für eine eigene Kampagne „Aroundhome“ (Leads an Aroundhome).
  * v467: „Aroundhome – Energieberatung & Wintergarten“ – eine eigene Vorlage für die zwei weiteren Produkte.
  * v485: „Wärmekraft – Wärmepumpe“ für eine eigene Kampagne „Wärmekraft“ (Leads an die Wärmekraft GmbH).
+ * v498: „Hyper Energie Solutions – Photovoltaik“ für eine eigene Kampagne „Hyper Energie Solutions“.
  */
 import type { QualificationQuestion } from "./call-qualification";
 
@@ -288,25 +289,32 @@ export const WAERMEKRAFT_LEAD_FIELDS: ReadonlyArray<PresetLeadField> = [
  * Alter, gewünschte Wärmepumpe, Haushaltsgröße, Wärmepumpe & Solar) – diese Punkte zählen nur für die Qualitätsnote (Regel „Nur Auswertung“).
  * Die Übergabe („ein Fachbetrieb meldet sich“) erst nur zur Auswertung – wie bei Wattfox: Wird sie Pflicht, bevor die Agenten den Satz sagen, ginge kein
  * Lead mehr raus. Kriterien und Prüffragen sind dieselben Punkte in derselben Reihenfolge (WAERMEKRAFT_MIRROR).
+ * v498 (Wunsch vom 13.12.: „am Anfang HausKompass oder alles in diesem Wortklang wie bei Aroundhome oder Wattfox – und am Ende muss die Firma Wärmekraft
+ * genannt werden und alles, was in diesem Wortlaut ist“): zwei Pflichtfragen dazu – vorne HausKompass, hinten Wärmekraft, beide nach dem Klang. Kampagnen mit
+ * den Gewichten von v485 bekommen die neuen Gewichte (previousWeights); das gilt nur für neue Bewertungen.
  */
 export const WAERMEKRAFT_PRESET: CallQaPreset = {
   key: "waermekraft-wp",
   label: "Wärmekraft – Wärmepumpe",
   matchWords: ["waermekraft"],
   campaignName: "Wärmekraft",
-  description: "Für eine eigene Kampagne – die Leads gehen an die Wärmekraft GmbH. Interesse an einer Wärmepumpe (welche, ist egal) · Eigentümer · Projektstart in höchstens 6 Monaten (so schnell wie möglich, in 1 bis 3 oder 3 bis 6 Monaten) · Abgefragt: Gebäude- und Haustyp, Alter und Größe der Immobilie · Abgefragt: aktuelle Heizung und ihr Alter · Abgefragt: gewünschte Wärmepumpe, Haushaltsgröße, Solar dazu · Ein Fachbetrieb meldet sich – Kunde einverstanden (erst nur zur Auswertung)",
+  description: "Für eine eigene Kampagne – die Leads gehen an die Wärmekraft GmbH. Am Anfang HausKompass nennen · Interesse an einer Wärmepumpe (welche, ist egal) · Eigentümer · Projektstart in höchstens 6 Monaten (so schnell wie möglich, in 1 bis 3 oder 3 bis 6 Monaten) · Abgefragt: Gebäude- und Haustyp, Alter und Größe der Immobilie · Abgefragt: aktuelle Heizung und ihr Alter · Abgefragt: gewünschte Wärmepumpe, Haushaltsgröße, Solar dazu · Ein Fachbetrieb meldet sich – Kunde einverstanden (erst nur zur Auswertung) · Am Ende die Firma Wärmekraft nennen",
   criteria: [
-    { key: "interesse", label: "Interesse an einer Wärmepumpe", weight: 20, description: "Der Kunde hat echtes Interesse an einer Wärmepumpe. Welche, ist egal: Luftwärmepumpe, „Beratung benötigt“ oder „ich bin offen für alles“ sind voll erfüllt. Es zählt, was der Kunde am Ende sagt. Nicht erfüllt nur, wenn er bis zum Schluss ablehnt." },
-    { key: "eigentuemer", label: "Eigentümer der Immobilie", weight: 20, description: "Wärmekraft nimmt nur Eigentümer. Erfüllt auch, wenn das Haus dem Ehepartner, Lebenspartner, den Eltern oder Kindern gehört und der Kunde mitentscheidet. Mieter oder wenn allein jemand anderes entscheidet = nicht erfüllt." },
-    { key: "zeitrahmen", label: "Projektstart in höchstens 6 Monaten", weight: 25, description: "Wärmekraft nimmt „so schnell wie möglich“, „in 1 bis 3 Monaten“ und „in 3 bis 6 Monaten“. Ein genauer Termin muss NICHT genannt werden – „zeitnah“, „bald“ oder „kommt auf das Angebot an“ sind voll erfüllt. Nicht erfüllt bei „in 6 bis 12 Monaten“, „in mehr als 12 Monaten“ oder wenn der Kunde ausdrücklich später will." },
+    { key: "hauskompass", label: "Am Anfang HausKompass genannt", weight: 10, description: "Der Mitarbeiter nennt am Anfang HausKompass als Firma (er ruft im Namen von HausKompass an). Der Name reicht – volle Punktzahl, sobald er fällt. Auch ein nur ähnlich klingender Name zählt voll – es zählt der Klang (z. B. „Haus Campus“, „House Compass“, „Hauskompas“): Die Spracherkennung verhört sich oft. Bei einem Rückruf (Kunde und Mitarbeiter hatten schon Kontakt) muss der Name nicht noch einmal fallen – dann volle Punktzahl." },
+    { key: "interesse", label: "Interesse an einer Wärmepumpe", weight: 15, description: "Der Kunde hat echtes Interesse an einer Wärmepumpe. Welche, ist egal: Luftwärmepumpe, „Beratung benötigt“ oder „ich bin offen für alles“ sind voll erfüllt. Es zählt, was der Kunde am Ende sagt. Nicht erfüllt nur, wenn er bis zum Schluss ablehnt." },
+    { key: "eigentuemer", label: "Eigentümer der Immobilie", weight: 15, description: "Wärmekraft nimmt nur Eigentümer. Erfüllt auch, wenn das Haus dem Ehepartner, Lebenspartner, den Eltern oder Kindern gehört und der Kunde mitentscheidet. Mieter oder wenn allein jemand anderes entscheidet = nicht erfüllt." },
+    { key: "zeitrahmen", label: "Projektstart in höchstens 6 Monaten", weight: 20, description: "Wärmekraft nimmt „so schnell wie möglich“, „in 1 bis 3 Monaten“ und „in 3 bis 6 Monaten“. Ein genauer Termin muss NICHT genannt werden – „zeitnah“, „bald“ oder „kommt auf das Angebot an“ sind voll erfüllt. Nicht erfüllt bei „in 6 bis 12 Monaten“, „in mehr als 12 Monaten“ oder wenn der Kunde ausdrücklich später will." },
     { key: "angaben_haus", label: "Abgefragt: Gebäude- und Haustyp, Alter und Größe der Immobilie", weight: 10, description: "Der Mitarbeiter fragt nach dem Gebäudetyp, dem Haustyp, dem Alter und der Größe der Immobilie. Jede Antwort passt: Ein-/Zweifamilienhaus, Mehrfamilienhaus oder Firmengelände; freistehend, Doppelhaushälfte, Reihenmittel- oder Reihenendhaus. Will der Kunde den Haustyp nicht sagen, ist das in Ordnung. Zählt nur für die Qualitätsnote." },
     { key: "angaben_heizung", label: "Abgefragt: aktuelle Heizung und ihr Alter", weight: 10, description: "Der Mitarbeiter fragt, womit der Kunde heute heizt und wie alt die Heizung ist. Jede Heizung passt: Gas, Öl, Strom, Holz/Pellets oder Sonstiges – Gas oder Öl ist der Normalfall und KEIN Mangel. Zählt nur für die Qualitätsnote." },
     { key: "angaben_wunsch", label: "Abgefragt: gewünschte Wärmepumpe, Haushaltsgröße, Solar dazu", weight: 5, description: "Der Mitarbeiter fragt, welche Wärmepumpe der Kunde möchte, wie viele Personen im Haushalt leben und ob Solar dazukommen soll. Jede Antwort passt (Luftwärmepumpe, Beratung benötigt, offen für alles; Solar: ja, nein, beides, weiß nicht). Zählt nur für die Qualitätsnote." },
-    { key: "uebergabe", label: "Ein Fachbetrieb meldet sich – Kunde einverstanden", weight: 10, description: "Der Kunde weiß, dass sich ein Fachbetrieb für Wärmepumpen (z. B. Wärmekraft) telefonisch bei ihm meldet, und ist einverstanden. Wortlaut und Stelle im Gespräch sind egal; „ja“, „okay“ oder „mhm“ reichen. Zählt nur für die Qualitätsnote." },
+    { key: "uebergabe", label: "Ein Fachbetrieb meldet sich – Kunde einverstanden", weight: 5, description: "Der Kunde weiß, dass sich ein Fachbetrieb für Wärmepumpen (z. B. Wärmekraft) telefonisch bei ihm meldet, und ist einverstanden. Wortlaut und Stelle im Gespräch sind egal; „ja“, „okay“ oder „mhm“ reichen. Zählt nur für die Qualitätsnote." },
+    { key: "waermekraft", label: "Am Ende die Firma Wärmekraft genannt", weight: 10, description: "Am Ende nennt der Mitarbeiter die Firma Wärmekraft (z. B. „Die Firma Wärmekraft meldet sich bei Ihnen“). Der Name reicht – volle Punktzahl, sobald er am Ende fällt. Auch ein nur ähnlich klingender Name zählt voll – es zählt der Klang (z. B. „Wärme Kraft“, „Werme Kraft“, „Warmekraft“): Die Spracherkennung verhört sich oft. Fällt Wärmekraft nur am Anfang oder gar nicht, keine Punkte." },
   ],
+  previousWeights: [{ interesse: 20, eigentuemer: 20, zeitrahmen: 25, angaben_haus: 10, angaben_heizung: 10, angaben_wunsch: 5, uebergabe: 10 }], // v485 bis v497
   instructions: [
     "Kampagne Wärmekraft – Wärmepumpe. Die Leads gehen an die Wärmekraft GmbH, einen Fachbetrieb für Wärmepumpen. Es geht immer um eine Wärmepumpe.",
     "Geprüft wird – dieselben Punkte als Kriterien und als Prüffragen:",
+    "0) Am Anfang HausKompass: Der Mitarbeiter ruft im Namen von HausKompass an und muss das am Anfang sagen – der Name reicht. Das Transkript kommt aus automatischer Spracherkennung: Steht dort etwas, das sich wie HausKompass anhört (z. B. „Haus Campus“, „House Compass“, „Hauskompas“), gilt der Name als genannt – KEIN Mangel. Bei einem RÜCKRUF (es gab schon Kontakt, z. B. „wie besprochen“, „ich rufe zurück“) muss der Name nicht noch einmal fallen.",
     "1) Interesse an einer Wärmepumpe: Welche, ist egal – Luftwärmepumpe, „Beratung benötigt“ oder „ich bin offen für alles“ zählen. Es zählt, was der Kunde am Ende sagt. Nicht verkaufbar nur, wenn er bis zum Schluss ablehnt.",
     "2) Eigentümer: Wärmekraft nimmt nur Eigentümer. Ehepartner, Lebenspartner, Eltern oder Kinder, die mitentscheiden, zählen mit. Mieter oder wenn allein jemand anderes entscheidet = nicht verkaufbar.",
     "3) Projektstart in höchstens 6 Monaten: Wärmekraft nimmt „so schnell wie möglich“, „in 1 bis 3 Monaten“ und „in 3 bis 6 Monaten“. „In 6 bis 12 Monaten“, „in mehr als 12 Monaten“ oder ausdrücklich später = nicht verkaufbar. Ein genauer Termin muss NICHT genannt werden – „zeitnah“, „bald“ oder „kommt auf das Angebot an“ reicht.",
@@ -314,12 +322,14 @@ export const WAERMEKRAFT_PRESET: CallQaPreset = {
     "5) Angaben zur Heizung: aktuelle Heizung und ihr Alter wurden abgefragt. Jede Heizung passt (Gas, Öl, Strom, Holz/Pellets, Sonstiges) – Gas oder Öl ist der Normalfall und KEIN Mangel. Zählt nur für die Qualitätsnote.",
     "6) Wunsch: gewünschte Wärmepumpe, Haushaltsgröße und Solar dazu (ja, nein, beides, weiß nicht) wurden abgefragt. Jede Antwort passt, auch keine Angabe. Zählt nur für die Qualitätsnote.",
     "7) Übergabe: Der Kunde weiß, dass sich ein Fachbetrieb für Wärmepumpen (z. B. Wärmekraft) telefonisch bei ihm meldet, und ist einverstanden. Wortlaut und Stelle egal; „ja“, „okay“ oder „mhm“ reichen. Zählt nur für die Qualitätsnote, entscheidet nicht über die Freigabe.",
+    "8) Am Ende die Firma Wärmekraft: Zum Schluss muss der Mitarbeiter die Firma Wärmekraft nennen (z. B. „Die Firma Wärmekraft meldet sich bei Ihnen“). Es zählt der Klang, nicht die Schreibweise: „Wärme Kraft“, „Werme Kraft“, „Warmekraft“ oder „Wärmekraft GmbH“ gelten als genannt – KEIN Mangel. Fällt Wärmekraft nur am Anfang oder gar nicht, ist das ein Nein.",
     "Der Mitarbeiter darf sagen, der Kunde habe sich informiert oder eingetragen – KEIN Mangel. Die Telefonnummer muss nicht bestätigt werden.",
     "Der Service ist für den Kunden immer kostenlos und unverbindlich – sagt der Mitarbeiter das, ist es richtig und KEIN Mangel und kein Warnhinweis.",
-    "Photovoltaik als eigenes Produkt, die Dachfläche, eine Erdgas-Wärmepumpe, die Zahl der Angebote, der Firmenname, mit dem sich der Mitarbeiter meldet, oder „alle Fragen gestellt“ werden in dieser Kampagne NICHT geprüft – nicht als Mangel werten.",
+    "Photovoltaik als eigenes Produkt, die Dachfläche, eine Erdgas-Wärmepumpe, die Zahl der Angebote oder „alle Fragen gestellt“ werden in dieser Kampagne NICHT geprüft – nicht als Mangel werten.",
     "Schreibe die Belege vollständig aus (ganze Sätze, nicht abgeschnitten).",
   ].join("\n"),
   questions: [
+    { key: "hauskompass_genannt", label: "Hat der Mitarbeiter am Anfang HausKompass genannt?", rule: "required", hint: "Am Anfang, in der Vorstellung, muss der Name fallen, z. B. „… von HausKompass“. Es zählt der Klang, nicht die Schreibweise: „Haus Kompass“, „Haus Campus“, „House Compass“, „Hauskompas“, „Auskompass“ = Ja – die Spracherkennung verhört sich oft. Bei einem Rückruf (es gab schon Kontakt, z. B. „wie besprochen“, „ich rufe zurück“) ebenfalls Ja, auch ohne Namen" },
     { key: "interesse_waermepumpe", label: "Hat der Kunde Interesse an einer Wärmepumpe?", rule: "ko", hint: "Welche Wärmepumpe, ist egal: Luftwärmepumpe, „Beratung benötigt“ oder „ich bin offen für alles“ = Ja. Es zählt, was der Kunde am Ende sagt: Lehnt er zuerst ab, beantwortet dann aber die Fragen und ist einverstanden, ist das Ja. Nein nur, wenn er bis zum Schluss ablehnt. „Schicken Sie mir was zu“, „nur Preise, keine Beratung“ oder Skepsis im ganzen Gespräch: unklar, nicht Ja." },
     { key: "eigentuemer", label: "Ist der Kunde Eigentümer der Immobilie?", rule: "ko", hint: "Wärmekraft nimmt nur Eigentümer. Gehört das Haus dem Ehepartner, Lebenspartner, den Eltern oder Kindern und entscheidet der Kunde mit (z. B. „das bespreche ich mit meiner Frau“), ist das Ja. Nein bei Mietern oder wenn allein jemand anderes entscheidet. Auch Freundin oder Freund (Lebensgefährte) zählen. Ist der Eigentümer beim Termin dabei oder einverstanden oder sagt der Kunde „ich bin Eigentümer“, ist das Ja. Schiebt er die Entscheidung ab („das entscheidet mein Sohn“), Nein." },
     { key: "umsetzung_6_monate", label: "Ist der Projektstart innerhalb von höchstens 6 Monaten geplant?", rule: "ko", hint: "Wärmekraft nimmt „so schnell wie möglich“, „in 1 bis 3 Monaten“ und „in 3 bis 6 Monaten“ = Ja. „In 6 bis 12 Monaten“ oder „in mehr als 12 Monaten“ = Nein. Kein genauer Termin nötig: „zeitnah“, „bald“ oder „kommt auf das Angebot an“ = Ja. Jahreszeiten und Feste zählen vom Tag des Gesprächs aus." },
@@ -327,15 +337,85 @@ export const WAERMEKRAFT_PRESET: CallQaPreset = {
     { key: "angaben_heizung", label: "Wurden die aktuelle Heizung und ihr Alter abgefragt?", rule: "info", hint: "Nur zur Auswertung – entscheidet nicht. Jede Heizung passt: Gas, Öl, Strom, Holz/Pellets oder Sonstiges. Dass der Kunde heute mit Gas oder Öl heizt, ist der Normalfall und KEIN Mangel. Ja, wenn danach gefragt wurde." },
     { key: "angaben_wunsch", label: "Wurden die gewünschte Wärmepumpe, die Haushaltsgröße und Solar dazu abgefragt?", rule: "info", hint: "Nur zur Auswertung – entscheidet nicht. Jede Antwort passt, auch keine Angabe: Luftwärmepumpe, Beratung benötigt, offen für alles; Solar: ja, nein, beides oder weiß nicht. Ja, wenn danach gefragt wurde." },
     { key: "uebergabe_fachbetrieb", label: "Weiß der Kunde, dass sich ein Fachbetrieb für Wärmepumpen bei ihm meldet – und ist er einverstanden?", rule: "info", hint: "Nur zur Auswertung – entscheidet nicht. Ja, wenn der Mitarbeiter sinngemäß sagt, dass sich ein Fachbetrieb (z. B. Wärmekraft) telefonisch beim Kunden meldet, und der Kunde zustimmt – „ja“, „okay“ oder „mhm“ reichen. Wortlaut und Stelle im Gespräch sind egal." },
+    { key: "waermekraft_genannt", label: "Hat der Mitarbeiter am Ende die Firma Wärmekraft genannt?", rule: "required", hint: "Am Ende muss der Name fallen, z. B. „Die Firma Wärmekraft meldet sich bei Ihnen“. Es zählt der Klang, nicht die Schreibweise: „Wärme Kraft“, „Werme Kraft“, „Warmekraft“, „Wärmekraft GmbH“ = Ja – die Spracherkennung verhört sich oft. Nein, wenn Wärmekraft nur am Anfang oder gar nicht fällt" },
   ],
   // v488 (11.12.: „Wir müssen auch OnDialer sagen, dass sie uns die Fragen der Leads von Wärmekraft so schicken müssen“): die Angaben zum Lead, wie der Dialer
   // sie schickt und Wärmekraft sie unter „answers“ bekommt – Schlüssel wie die Felder der Kategorie Wärmepumpe, wo es sie gibt; Antworten in den Worten von Wärmekraft
   leadFields: WAERMEKRAFT_LEAD_FIELDS,
 };
 /** Welche Prüffrage gehört zu welchem Kriterium (Wärmekraft): links und rechts dieselben Punkte in derselben Reihenfolge. */
-export const WAERMEKRAFT_MIRROR: Array<[question: string, criterion: string]> = [["interesse_waermepumpe", "interesse"], ["eigentuemer", "eigentuemer"], ["umsetzung_6_monate", "zeitrahmen"], ["angaben_haus", "angaben_haus"], ["angaben_heizung", "angaben_heizung"], ["angaben_wunsch", "angaben_wunsch"], ["uebergabe_fachbetrieb", "uebergabe"]];
+export const WAERMEKRAFT_MIRROR: Array<[question: string, criterion: string]> = [["hauskompass_genannt", "hauskompass"], ["interesse_waermepumpe", "interesse"], ["eigentuemer", "eigentuemer"], ["umsetzung_6_monate", "zeitrahmen"], ["angaben_haus", "angaben_haus"], ["angaben_heizung", "angaben_heizung"], ["angaben_wunsch", "angaben_wunsch"], ["uebergabe_fachbetrieb", "uebergabe"], ["waermekraft_genannt", "waermekraft"]];
 
-export const CALL_QA_PRESETS: CallQaPreset[] = [PV_HAUSKOMPASS_PRESET, WATTFOX_PRESET, AROUNDHOME_PRESET, AROUNDHOME_EW_PRESET, WAERMEKRAFT_PRESET];
+/**
+ * v498 – Die Angaben zum Lead für Hyper Energie Solutions (die acht Fragen vom 13.12.). Der Dialer schickt sie in `contact.fields` unter diesen Namen;
+ * so bekommt der Käufer sie unter „answers“, und die Testleads zum Abholen sehen genauso aus. Feste Antworten nur, wo sie klar sind (Ja/Nein, Zeitraum) –
+ * Dachart, Hausart und Gebäudetyp in den Worten des Kunden, bis Hyper eigene Antworten vorgibt.
+ */
+export const HYPER_LEAD_FIELDS: ReadonlyArray<PresetLeadField> = [
+  { fieldKey: "stromverbrauch", label: "Stromverbrauch pro Jahr in kWh", fieldType: "zahl", example: "4000" },
+  { fieldKey: "dachart", label: "Dachart", fieldType: "text", example: "Satteldach" },
+  { fieldKey: "hausart", label: "Hausart", fieldType: "text", example: "freistehend" },
+  { fieldKey: "umsetzung", label: "Umsetzung", fieldType: "auswahl", options: ["so schnell wie möglich", "in 1 bis 3 Monaten", "in 3 bis 6 Monaten", "in 6 bis 12 Monaten", "in mehr als 12 Monaten"] },
+  { fieldKey: "anzahl_angebote", label: "Wie viele Angebote", fieldType: "zahl", example: "3" },
+  { fieldKey: "entscheider", label: "Entscheider", fieldType: "auswahl", options: ["Ja", "Nein"], testValues: ["Ja"] },
+  { fieldKey: "bestandsanlage", label: "Bestandsanlage", fieldType: "auswahl", options: ["Ja", "Nein"] },
+  { fieldKey: "gebaeudetyp", label: "Gebäudetyp", fieldType: "text", example: "Einfamilienhaus" },
+];
+
+/**
+ * v498 – „Hyper Energie Solutions – Photovoltaik“ (Wunsch vom 13.12.: „Baue eine neue Gesprächssektion ein für Hyper Energie Solutions – Stromverbrauch
+ * mindestens 2500 / Dachart / Hausart / Umsetzung / Wie viele Angebote / Entscheider / Bestandsanlage / Gebäudetyp“). Entscheidend: mindestens 2.500 kWh
+ * Stromverbrauch im Jahr und der Kunde ist Entscheider (K.-o.). Die übrigen sechs Fragen werden abgefragt – jede Antwort passt, sie zählen nur für die
+ * Qualitätsnote. Kriterien und Prüffragen sind dieselben Punkte in derselben Reihenfolge (HYPER_MIRROR).
+ */
+export const HYPER_PRESET: CallQaPreset = {
+  key: "hyper-energie-pv",
+  label: "Hyper Energie Solutions – Photovoltaik",
+  matchWords: ["hyper"],
+  campaignName: "Hyper Energie Solutions",
+  description: "Für eine eigene Kampagne – die Leads gehen an Hyper Energie Solutions. Photovoltaik · Stromverbrauch mindestens 2.500 kWh im Jahr · Entscheider · Abgefragt: Dachart, Hausart, Gebäudetyp · Abgefragt: Umsetzung, wie viele Angebote, Bestandsanlage (nur zur Auswertung)",
+  criteria: [
+    { key: "stromverbrauch", label: "Stromverbrauch mindestens 2.500 kWh im Jahr", weight: 20, description: "Der Kunde verbraucht mindestens 2.500 kWh Strom im Jahr – Hyper Energie Solutions nimmt nur solche Kunden. Es zählt die Zahl, die der Kunde nennt (z. B. „etwa 4.000 kWh“). Nennt er weniger als 2.500 kWh, nicht erfüllt. Wurde nicht danach gefragt, keine Punkte." },
+    { key: "dachart", label: "Abgefragt: Dachart", weight: 10, description: "Der Mitarbeiter fragt nach der Dachart (z. B. Satteldach, Flachdach, Pultdach, Walmdach). Jede Antwort passt. Zählt nur für die Qualitätsnote." },
+    { key: "hausart", label: "Abgefragt: Hausart", weight: 10, description: "Der Mitarbeiter fragt nach der Hausart (z. B. freistehend, Doppelhaushälfte, Reihenhaus). Jede Antwort passt. Zählt nur für die Qualitätsnote." },
+    { key: "umsetzung", label: "Abgefragt: Umsetzung", weight: 10, description: "Der Mitarbeiter fragt, wann der Kunde die Anlage umsetzen möchte. Jede Antwort passt – ein genauer Termin ist nicht nötig. Zählt nur für die Qualitätsnote." },
+    { key: "anzahl_angebote", label: "Abgefragt: wie viele Angebote", weight: 10, description: "Der Mitarbeiter fragt, wie viele Angebote der Kunde bekommen möchte. Jede Antwort passt. Zählt nur für die Qualitätsnote." },
+    { key: "entscheider", label: "Entscheider", weight: 20, description: "Der Kunde ist Entscheider – Eigentümer oder er entscheidet mit (Ehepartner, Lebenspartner, Eltern oder Kinder, denen das Haus gehört, zählen mit). Mieter oder wenn allein jemand anderes entscheidet = nicht erfüllt." },
+    { key: "bestandsanlage", label: "Abgefragt: Bestandsanlage", weight: 10, description: "Der Mitarbeiter fragt, ob es schon eine Photovoltaikanlage gibt (Bestandsanlage). Jede Antwort passt – auch mit einer bestehenden Anlage ist der Kunde willkommen. Zählt nur für die Qualitätsnote." },
+    { key: "gebaeudetyp", label: "Abgefragt: Gebäudetyp", weight: 10, description: "Der Mitarbeiter fragt nach dem Gebäudetyp (z. B. Einfamilienhaus, Zweifamilienhaus, Mehrfamilienhaus, Firmengebäude). Jede Antwort passt. Zählt nur für die Qualitätsnote." },
+  ],
+  instructions: [
+    "Kampagne Hyper Energie Solutions – Photovoltaik. Die Leads gehen an Hyper Energie Solutions. Es geht um eine Photovoltaikanlage.",
+    "Geprüft wird – dieselben Punkte als Kriterien und als Prüffragen:",
+    "1) Stromverbrauch: mindestens 2.500 kWh im Jahr. Es zählt die Zahl, die der Kunde nennt (z. B. „etwa 4.000 kWh“, „3.500“). Nennt er weniger als 2.500 kWh = nicht verkaufbar. Nennt er nur die Stromkosten oder gar keine Zahl, ist es unklar.",
+    "2) Dachart abgefragt – jede Antwort passt (z. B. Satteldach, Flachdach, Pultdach, Walmdach). Zählt nur für die Qualitätsnote.",
+    "3) Hausart abgefragt – jede Antwort passt (z. B. freistehend, Doppelhaushälfte, Reihenhaus). Zählt nur für die Qualitätsnote.",
+    "4) Umsetzung abgefragt: wann der Kunde umsetzen möchte – jede Antwort passt, ein genauer Termin ist nicht nötig. Zählt nur für die Qualitätsnote.",
+    "5) Wie viele Angebote der Kunde möchte – abgefragt, jede Antwort passt. Zählt nur für die Qualitätsnote.",
+    "6) Entscheider: Der Kunde ist Eigentümer oder entscheidet mit. Ehepartner, Lebenspartner, Eltern oder Kinder, die mitentscheiden, zählen mit. Mieter oder wenn allein jemand anderes entscheidet = nicht verkaufbar.",
+    "7) Bestandsanlage abgefragt: Gibt es schon eine Photovoltaikanlage? Jede Antwort passt. Zählt nur für die Qualitätsnote.",
+    "8) Gebäudetyp abgefragt – jede Antwort passt (z. B. Einfamilienhaus, Zweifamilienhaus, Mehrfamilienhaus, Firmengebäude). Zählt nur für die Qualitätsnote.",
+    "Der Mitarbeiter darf sagen, der Kunde habe sich informiert oder eingetragen – KEIN Mangel. Die Telefonnummer muss nicht bestätigt werden.",
+    "Der Service ist für den Kunden immer kostenlos und unverbindlich – sagt der Mitarbeiter das, ist es richtig und KEIN Mangel und kein Warnhinweis.",
+    "Der Firmenname, mit dem sich der Mitarbeiter meldet, eine Frist von 6 Monaten, die Dachfläche oder „alle Fragen gestellt“ werden in dieser Kampagne NICHT geprüft – nicht als Mangel werten.",
+    "Schreibe die Belege vollständig aus (ganze Sätze, nicht abgeschnitten).",
+  ].join("\n"),
+  questions: [
+    { key: "stromverbrauch_2500", label: "Liegt der Stromverbrauch des Kunden bei mindestens 2.500 kWh im Jahr?", rule: "ko", hint: "Hyper Energie Solutions nimmt nur Kunden mit mindestens 2.500 kWh im Jahr. Es zählt die Zahl, die der Kunde nennt: „etwa 4.000 kWh“, „3500“, „über 2.500“ = Ja. „2.000 kWh“, „unter 2.500“ = Nein. Nennt er nur die Stromkosten, die Personen im Haushalt oder gar keine Zahl: unklar." },
+    { key: "dachart_abgefragt", label: "Wurde die Dachart abgefragt?", rule: "info", hint: "Nur zur Auswertung – entscheidet nicht. Jede Antwort passt: Satteldach, Flachdach, Pultdach, Walmdach oder eine andere. Ja, wenn danach gefragt wurde." },
+    { key: "hausart_abgefragt", label: "Wurde die Hausart abgefragt?", rule: "info", hint: "Nur zur Auswertung – entscheidet nicht. Jede Antwort passt: freistehend, Doppelhaushälfte, Reihenhaus oder eine andere. Ja, wenn danach gefragt wurde." },
+    { key: "umsetzung_abgefragt", label: "Wurde abgefragt, wann der Kunde umsetzen möchte?", rule: "info", hint: "Nur zur Auswertung – entscheidet nicht. Jede Antwort passt, ein genauer Termin ist nicht nötig („so schnell wie möglich“, „im Frühjahr“, „nächstes Jahr“). Ja, wenn danach gefragt wurde." },
+    { key: "angebote_abgefragt", label: "Wurde abgefragt, wie viele Angebote der Kunde möchte?", rule: "info", hint: "Nur zur Auswertung – entscheidet nicht. Jede Antwort passt (z. B. eins, zwei oder drei Angebote). Ja, wenn danach gefragt wurde." },
+    { key: "entscheider", label: "Ist der Kunde Entscheider (Eigentümer oder entscheidet mit)?", rule: "ko", hint: "Gehört das Haus dem Ehepartner, Lebenspartner, den Eltern oder Kindern und entscheidet der Kunde mit, ist das Ja. Auch Freundin oder Freund (Lebensgefährte) zählen. Sagt der Kunde „ich bin Eigentümer“, ist das Ja. Nein bei Mietern oder wenn allein jemand anderes entscheidet („das entscheidet mein Sohn“)." },
+    { key: "bestandsanlage_abgefragt", label: "Wurde abgefragt, ob es schon eine Anlage gibt (Bestandsanlage)?", rule: "info", hint: "Nur zur Auswertung – entscheidet nicht. Jede Antwort passt: mit oder ohne bestehende Photovoltaikanlage. Ja, wenn danach gefragt wurde." },
+    { key: "gebaeudetyp_abgefragt", label: "Wurde der Gebäudetyp abgefragt?", rule: "info", hint: "Nur zur Auswertung – entscheidet nicht. Jede Antwort passt: Einfamilienhaus, Zweifamilienhaus, Mehrfamilienhaus, Firmengebäude oder ein anderes. Ja, wenn danach gefragt wurde." },
+  ],
+  leadFields: HYPER_LEAD_FIELDS,
+};
+/** Welche Prüffrage gehört zu welchem Kriterium (Hyper Energie Solutions): links und rechts dieselben Punkte in derselben Reihenfolge. */
+export const HYPER_MIRROR: Array<[question: string, criterion: string]> = [["stromverbrauch_2500", "stromverbrauch"], ["dachart_abgefragt", "dachart"], ["hausart_abgefragt", "hausart"], ["umsetzung_abgefragt", "umsetzung"], ["angebote_abgefragt", "anzahl_angebote"], ["entscheider", "entscheider"], ["bestandsanlage_abgefragt", "bestandsanlage"], ["gebaeudetyp_abgefragt", "gebaeudetyp"]];
+
+export const CALL_QA_PRESETS: CallQaPreset[] = [PV_HAUSKOMPASS_PRESET, WATTFOX_PRESET, AROUNDHOME_PRESET, AROUNDHOME_EW_PRESET, WAERMEKRAFT_PRESET, HYPER_PRESET];
 export const presetByKey = (key: string) => CALL_QA_PRESETS.find((preset) => preset.key === key) ?? null;
 /** Name ohne Leerzeichen und Zeichen dazwischen, klein: „Around Home PV“ → „aroundhomepv“. */
 const compactName = (value: string) => value.toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss").replace(/[^a-z0-9]/g, "");

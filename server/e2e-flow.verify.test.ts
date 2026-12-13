@@ -11680,4 +11680,61 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     // nur interne Zugänge – ein Käufer-Zugang darf nicht herunterladen
     await expect(invitee.leadops.exportApiErrors({ scope: "absagen" })).rejects.toThrow();
   }, 120000);
+
+  it("v498. Wärmekraft: am Anfang HausKompass, am Ende Wärmekraft – nach dem Klang, bestehende Kampagnen ziehen nach; Vorlage „Hyper Energie Solutions“ (ab 2.500 kWh, Entscheider); Vorschau gespeicherter und unterschriebener Verträge (Namen und Nummern erfunden)", async () => {
+    const { processCall, refreshCampaignPresets } = await import("./call-qa");
+    const { callRecords: callsTable, callQaCampaigns: campaignsTable, contracts: contractsTable } = await import("../drizzle/schema");
+    const { WAERMEKRAFT_PRESET, HYPER_PRESET } = await import("../shared/call-qa-presets");
+    const tenantId = S.tenantId; const stamp = Date.now().toString(36).slice(-6).toLowerCase();
+    const stub = globalThis as { __answers?: Record<string, string>; __notes?: Record<string, string> }; const keyBefore = process.env.ANTHROPIC_API_KEY;
+    const settings = await owner.leadops.getCallQaSettings();
+    const wk = `Wärmekraft V498 ${stamp}`; const hyper = `Hyper Energie V498 ${stamp}`;
+    await owner.leadops.applyPresetToCampaign({ preset: "waermekraft-wp", campaign: wk });
+    await owner.leadops.applyPresetToCampaign({ preset: "hyper-energie-pv", campaign: hyper });
+    const campaignRow = async (name: string) => (await db.select().from(campaignsTable).where(and(eq(campaignsTable.tenantId, tenantId), eq(campaignsTable.name, name))))[0];
+    const keys = async (name: string) => ((await campaignRow(name)).questions as Array<{ key: string }>).map((question) => question.key);
+    expect(await keys(wk)).toEqual(WAERMEKRAFT_PRESET.questions.map((question) => question.key));
+    expect((await keys(wk))[0]).toBe("hauskompass_genannt"); expect((await keys(wk)).at(-1)).toBe("waermekraft_genannt");
+    expect(await keys(hyper)).toEqual(HYPER_PRESET.questions.map((question) => question.key));
+    // Stand bis v497 (sieben Fragen, alte Gewichte, nie selbst geändert) → beim Nachziehen kommen die zwei Namensfragen dazu, und die neuen Gewichte gelten
+    const old = WAERMEKRAFT_PRESET.previousWeights![0];
+    await db.update(campaignsTable).set({ questions: WAERMEKRAFT_PRESET.questions.filter((question) => !["hauskompass_genannt", "waermekraft_genannt"].includes(question.key)), criteria: WAERMEKRAFT_PRESET.criteria.filter((criterion) => criterion.key in old).map((criterion) => ({ ...criterion, weight: old[criterion.key] })) }).where(eq(campaignsTable.id, (await campaignRow(wk)).id));
+    expect(await refreshCampaignPresets(db)).toBeGreaterThanOrEqual(1);
+    expect(await keys(wk)).toEqual(WAERMEKRAFT_PRESET.questions.map((question) => question.key));
+    expect(((await campaignRow(wk)).criteria as Array<{ key: string; weight: number }>).map((criterion) => [criterion.key, criterion.weight])).toEqual(WAERMEKRAFT_PRESET.criteria.map((criterion) => [criterion.key, criterion.weight]));
+    const tail = String(Date.now()).slice(-5); let seq = 0;
+    const evaluated = async (campaign: string, transcript: string, answers: Record<string, string>, notes: Record<string, string> = {}) => {
+      seq += 1; stub.__answers = answers; stub.__notes = notes;
+      const id = Number((await db.insert(callsTable).values({ tenantId, provider: "ondialer", externalCallId: `v498-${stamp}-${seq}`, campaign, phone: `+49 40 58${tail}${String(seq).padStart(2, "0")}`, startedAt: new Date(), durationSeconds: 200, consent: true, status: "transkribiert", transcript } as never))[0].insertId);
+      const result = await processCall(db, id); stub.__answers = {}; stub.__notes = undefined;
+      return { id, decision: result.decision, answers: (await db.select().from(callsTable).where(eq(callsTable.id, id)))[0].qualificationAnswers as Record<string, { answer: string; note?: string }> };
+    };
+    process.env.ANTHROPIC_API_KEY = "test-key"; stub.__answers = {}; // die KI sagt zu allem Ja, wenn nichts anderes vorgegeben ist
+    try {
+      await owner.leadops.saveCallQaSettings({ ...settings, instructions: settings.instructions ?? "", trainingMode: false, trainingCampaigns: null, autoDeliver: false } as never);
+      const call = "Mitarbeiter: Guten Tag, hier ist Lena Berg von Haus Campus. Haben Sie noch Interesse an einer Wärmepumpe? Kunde: Ja, auf jeden Fall. Mitarbeiter: Sind Sie Eigentümer? Kunde: Ja, ich bin Eigentümer. Mitarbeiter: Wann soll es losgehen? Kunde: So schnell wie möglich. Mitarbeiter: Wunderbar, die Firma Werme Kraft meldet sich dann telefonisch bei Ihnen. Kunde: Okay.";
+      // Die KI überhört den verzerrten Namen am Ende – im Gesprächstext steht er nach dem Klang: Ja, freigegeben
+      const heard = await evaluated(wk, call, { waermekraft_genannt: "nein" }, { waermekraft_genannt: "Die Firma Wärmekraft wird am Ende nicht genannt." });
+      expect(heard.answers.waermekraft_genannt.answer).toBe("ja"); expect(heard.answers.waermekraft_genannt.note).toContain("„Werme Kraft“");
+      expect(heard.decision).toBe("freigegeben");
+      // Fehlt Wärmekraft am Ende wirklich → die Pflicht ist nicht erfüllt → zurückgewiesen
+      const missing = await evaluated(wk, call.replace("die Firma Werme Kraft meldet sich", "ein Fachbetrieb meldet sich"), { waermekraft_genannt: "nein" }, { waermekraft_genannt: "Die Firma Wärmekraft wird am Ende nicht genannt." });
+      expect(missing.answers.waermekraft_genannt.answer).toBe("nein"); expect(missing.decision).toBe("zurueckgewiesen");
+      // Hyper Energie Solutions: unter 2.500 kWh → K.-o.; mit 4.000 kWh → freigegeben
+      const pv = "Mitarbeiter: Guten Tag, es geht um Ihre Photovoltaikanlage. Wie hoch ist Ihr Stromverbrauch im Jahr? Kunde: Etwa 2.000 kWh. Mitarbeiter: Sind Sie Eigentümer? Kunde: Ja, ich bin Eigentümer.";
+      expect((await evaluated(hyper, pv, { stromverbrauch_2500: "nein" })).decision).toBe("zurueckgewiesen");
+      expect((await evaluated(hyper, pv.replace("Etwa 2.000 kWh", "Etwa 4.000 kWh"), {})).decision).toBe("freigegeben");
+    } finally {
+      stub.__answers = undefined; stub.__notes = undefined; if (keyBefore === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = keyBefore;
+      await owner.leadops.saveCallQaSettings({ ...settings, instructions: settings.instructions ?? "" } as never).catch(() => undefined);
+    }
+    // Verträge: die Ansicht schickt nur noch die Nummer – Entwurf und unterschriebener Vertrag kommen aus der Datenbank (bis v497 blieb die Vorschau mit Unterschrift leer)
+    const defaults = await owner.leadops.contractDefaults();
+    const draft = await owner.leadops.saveContract({ title: "V498 Vorschau", blocks: defaults.starter.blocks, values: { firma: `V498 Vorschau ${stamp} GmbH` } });
+    expect((await owner.leadops.contractPreviewHtml({ id: draft.id, title: "V498 Vorschau", blocks: [], values: null })).html).toContain(`V498 Vorschau ${stamp} GmbH`);
+    const signed = (await db.select().from(contractsTable).where(and(eq(contractsTable.tenantId, tenantId), eq(contractsTable.status, "unterschrieben"))).limit(1))[0];
+    if (signed) expect((await owner.leadops.contractPreviewHtml({ id: signed.id, title: signed.title, blocks: [], values: null })).html.length).toBeGreaterThan(1000);
+    // so wie bis v497 (alle Werte samt Unterschrift-Bild in der Abfrage) wird es abgelehnt – deshalb blieb die Vorschau leer
+    await expect(owner.leadops.contractPreviewHtml({ id: draft.id, title: "V498 Vorschau", blocks: defaults.starter.blocks as never, values: { unterschrift: `data:image/png;base64,${"A".repeat(3000)}` } })).rejects.toThrow();
+  }, 240000);
 });

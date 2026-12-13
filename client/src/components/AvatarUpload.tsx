@@ -22,11 +22,12 @@ export function useAvatarOf(): (userId: number | null | undefined) => string | n
  * v429 (Wunsch vom 02.12.: „übernimm hier immer die Profilbilder der Kundenansicht“): Profilbild über das Konto oder – wo nur der Name bekannt ist –
  * über Firma oder Name (Groß-/Kleinschreibung egal). Ohne Treffer null (dann bleibt das Kürzel).
  */
-export function useBuyerAvatar(): (userId: number | null | undefined, name?: string | null) => string | null {
+export function useBuyerAvatar(): (userId: number | null | undefined, name?: string | null, /** v498: auch „<Name> …“ („WattFox GmbH“ für „WattFox“) */ loose?: boolean) => string | null {
   const directory = trpc.leadops.avatarDirectory.useQuery(undefined, { retry: false, staleTime: 60_000 });
   const rows = directory.data ?? []; const byId = new Map(rows.map((row) => [row.userId, row.avatarUrl] as const));
   const byName = new Map<string, string>(); for (const row of rows) for (const name of (row as { names?: string[] }).names ?? []) { const key = name.trim().toLowerCase(); if (key && !byName.has(key)) byName.set(key, row.avatarUrl); }
-  return (userId, name) => (userId ? byId.get(userId) ?? null : null) ?? (name ? byName.get(name.trim().toLowerCase()) ?? null : null);
+  const startingWith = (name: string): string | null => { const key = name.trim().toLowerCase(); if (!key) return null; for (const [known, url] of Array.from(byName)) if (known.startsWith(`${key} `)) return url; return null; };
+  return (userId, name, loose = false) => (userId ? byId.get(userId) ?? null : null) ?? (name ? byName.get(name.trim().toLowerCase()) ?? (loose ? startingWith(name) : null) : null);
 }
 /** Kürzel-Kreis eines Vertrieblers/Agenten (TA, FR …) – zeigt das Profilbild, wenn eines hochgeladen ist. */
 export function OwnerDot({ userId, initials, avatarUrl, className = "", title }: { userId?: number | null; initials: string; avatarUrl?: string | null; className?: string; title?: string }) {

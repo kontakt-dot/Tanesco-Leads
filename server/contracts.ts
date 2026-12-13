@@ -343,6 +343,9 @@ export async function contractPdfForUser(db: Db, tenantId: number, id: number) {
 export async function contractPreviewHtml(db: Db, tenantId: number, input: { title: string; blocks: ContractBlock[]; values?: ContractValues | null; id?: number | null }, appUrl: string) {
   const row = input.id ? (await db.select().from(contracts).where(and(eq(contracts.id, input.id), eq(contracts.tenantId, tenantId), isNull(contracts.deletedAt))).limit(1))[0] ?? null : null;
   if (row && row.status !== "entwurf") return contractPageHtml(db, row, appUrl);
+  // v498 (Bild vom 13.12.: „Man sieht die Verträge nicht mehr, wenn die unterschrieben sind“): Die Ansicht eines gespeicherten Vertrags schickt nur noch seine Nummer –
+  // bis v497 gingen alle Bausteine samt Unterschrift-Bild in der Adresse der Abfrage mit; mit Unterschrift war sie zu lang, und die Vorschau blieb leer.
+  if (row && !input.blocks?.length) return renderContractHtml({ title: row.title, blocks: blocksOf(row) }, { mode: "entwurf", values: await mergedValues(db, tenantId, valuesOf(row)), logoBase: appUrl.replace(/\/+$/, "") });
   const values = await mergedValues(db, tenantId, input.values ?? null);
   return renderContractHtml({ title: input.title, blocks: input.blocks }, { mode: "entwurf", values, logoBase: appUrl.replace(/\/+$/, "") });
 }

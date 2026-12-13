@@ -129,6 +129,16 @@ export function answerQuestionsHeuristically(questions: QualificationQuestion[],
     else if (key === "angaben_haus") answer = mentions(/einfamilienhaus|zweifamilienhaus|mehrfamilienhaus|doppelhaus|reihen(?:mittel|end)?haus|freistehend|firmengelände|gebäude|baujahr|gebaut|wohnfläche|quadratmeter|\bqm\b/) ? { answer: "ja", note: "Nach dem Haus wurde gefragt" } : { answer: "nein", note: "Keine Angaben zum Haus im Gespräch" };
     else if (key === "angaben_heizung") answer = mentions(/heizung|heizen|heizt|heizöl|pellet|holz|nachtspeicher|fernwärme/) ? { answer: "ja", note: "Die Heizung wurde besprochen" } : { answer: "nein", note: "Keine Angaben zur Heizung im Gespräch" };
     else if (key === "angaben_wunsch") answer = mentions(/luftwärmepumpe|luft-wasser|offen für alles|beratung|personen|haushalt|solar|photovoltaik|pv-anlage/) ? { answer: "ja", note: "Wunsch, Haushalt oder Solar wurden besprochen" } : { answer: "nein", note: "Weder die gewünschte Wärmepumpe noch Haushalt oder Solar im Gespräch" };
+    // v498 – Wärmekraft: „am Ende muss die Firma Wärmekraft genannt werden“ – nach dem Klang, ab dem ersten Drittel des Gesprächs
+    else if (isWaermekraftNameQuestion(question)) answer = waermekraftNameAnswer(transcript);
+    // v498 – Hyper Energie Solutions: Stromverbrauch (K.-o. unter 2.500 kWh im Jahr); die übrigen Fragen: wurde danach gefragt? (nur zur Auswertung)
+    else if (key === "stromverbrauch_2500") answer = powerUseAnswer(transcript);
+    else if (key === "dachart_abgefragt") answer = mentions(/dach(?:art|form|neigung)?\b|satteldach|flachdach|pultdach|walmdach|zeltdach|mansard/) ? { answer: "ja", note: "Nach der Dachart wurde gefragt" } : { answer: "nein", note: "Keine Angaben zum Dach im Gespräch" };
+    else if (key === "hausart_abgefragt") answer = mentions(/hausart|art (?:des|von (?:dem|ihrem)) haus|freistehend|doppelhaus|reihen(?:mittel|end)?haus|bungalow|einfamilienhaus|zweifamilienhaus/) ? { answer: "ja", note: "Nach der Hausart wurde gefragt" } : { answer: "nein", note: "Keine Angaben zur Hausart im Gespräch" };
+    else if (key === "umsetzung_abgefragt") answer = mentions(/umsetz|umgesetzt|wann (?:möchten|wollen|würden|soll|sollte|planen)|zeitpunkt|zeitraum|so schnell wie möglich|schnellstmöglich|zeitnah|in (?:\d+|ein|einem|zwei|drei|vier|fünf|sechs) monat|nächste[ns]? jahr|frühjahr|loslegen|starten/) ? { answer: "ja", note: "Nach dem Zeitpunkt der Umsetzung wurde gefragt" } : { answer: "nein", note: "Nicht gefragt, wann der Kunde umsetzen möchte" };
+    else if (key === "angebote_abgefragt") answer = mentions(/angebot/) ? { answer: "ja", note: "Über die Zahl der Angebote wurde gesprochen" } : { answer: "nein", note: "Nicht gefragt, wie viele Angebote der Kunde möchte" };
+    else if (key === "bestandsanlage_abgefragt") answer = mentions(/bestand|(?:schon|bereits) (?:eine |ne )?(?:pv|photovoltaik|solar|anlage)|vorhandene (?:pv-?)?anlage|alte (?:pv-?)?anlage|anlage (?:schon|bereits)|(?:noch )?keine (?:pv-?|photovoltaik-?|solar)?anlage/) ? { answer: "ja", note: "Gefragt, ob es schon eine Anlage gibt" } : { answer: "nein", note: "Nicht gefragt, ob es schon eine Anlage gibt" };
+    else if (key === "gebaeudetyp_abgefragt") answer = mentions(/gebäude|einfamilienhaus|zweifamilienhaus|mehrfamilienhaus|firmengebäude|gewerbe|wohnhaus|halle|bauernhof/) ? { answer: "ja", note: "Nach dem Gebäudetyp wurde gefragt" } : { answer: "nein", note: "Keine Angaben zum Gebäudetyp im Gespräch" };
     else if (key === "uebergabe_fachbetrieb") answer = mentions(/(?:fachbetrieb|wärmekraft|waermekraft|partner|firma)[^.?!]{0,80}(?:meldet|melden|anrufen|ruft)|(?:meldet|melden)[^.?!]{0,80}(?:fachbetrieb|wärmekraft|waermekraft)/) ? { answer: "ja", note: "Angekündigt: Ein Fachbetrieb meldet sich beim Kunden" } : { answer: "nein", note: "Nicht angekündigt, dass sich ein Fachbetrieb meldet" };
     else if (isPhoneHandoverQuestion(question)) answer = phoneHandoverAnswer();
     // v462: Stichwort-Regel fürs Nachhaken (ohne KI und in der Vorschau): dreimal oder öfter „wirklich/sicher/doch“ vom Mitarbeiter nach einem Nein = Nein, sonst Ja
@@ -321,6 +331,106 @@ export function applyHausKompassSound(questions: QualificationQuestion[], answer
     const note = current.note ?? ""; if (note && !HK_NAME_MISSED.test(note)) continue; // die KI nennt einen anderen Grund – der bleibt
     const heard = mentions[0]; const how = HAUSKOMPASS_WORD.test(heard.said) ? `„${heard.said}“` : `„${heard.said}“ – das klingt nach HausKompass (von der Abschrift verzerrt)`;
     out[question.key] = { answer: "ja", note: `Im Gesprächstext steht ${how}. Es reicht, wenn vermutlich diese Firma gemeint ist.${note ? ` Einschätzung der KI: ${note.slice(0, 200)}` : ""}` };
+  }
+  return out;
+}
+/* ───────── v498: Hyper Energie Solutions – Stromverbrauch im Jahr (Wunsch vom 13.12.: „Stromverbrauch mindestens 2500“) ─────────
+ * Es zählt die Zahl, die der KUNDE nennt: mit „kWh“ dahinter, in seiner Antwort auf die Frage nach dem Verbrauch oder in einem Satz über seinen Verbrauch.
+ * Eine Zahl ohne diesen Bezug (Baujahr „1985“, „140 Quadratmeter“, „100 Euro Abschlag“) zählt nie. „Unter 2.500“ ist weniger, „über 2.500“ mindestens so
+ * viel; „200 kWh im Monat“ sind 2.400 im Jahr. Nennt der Kunde mehrere Zahlen, gilt die letzte (er korrigiert sich). Ohne Zahl: unklar – bitte reinhören.
+ */
+export const POWER_USE_MIN_KWH = 2500;
+const POWER_WORD = /strom|verbrauch|kwh|kilowatt/i;
+const TURN_MARK = /(?:^|\n|\s)(agent(?:in)?|mitarbeiter(?:in)?|berater(?:in)?|verkäufer(?:in)?|verkaeufer(?:in)?|callcenter|kunde|kundin|interessent(?:in)?|anrufer(?:in)?)\s*:/gi;
+const NUMBER_WORDS: Record<string, number> = { ein: 1, eins: 1, zwei: 2, drei: 3, vier: 4, fünf: 5, sechs: 6, sieben: 7, acht: 8, neun: 9, zehn: 10, elf: 11, zwölf: 12 };
+/** Zahlen in einem Satz des Kunden: „4.000“, „3500“, „2 500“, „2,5 tausend“, „viertausend“, „zweitausendfünfhundert“, „zweieinhalbtausend“. */
+function kwhNumbers(text: string): Array<{ value: number; at: number; said: string }> {
+  const out: Array<{ value: number; at: number; said: string }> = [];
+  const digits = /(?<![\d.,])(\d{1,2}(?:[.\s]\d{3})|\d{3,6}|\d{1,2}(?:[.,]\d)?\s*tausend)(?![\d]|[.,]\d)/gi; let match: RegExpExecArray | null;
+  while ((match = digits.exec(text))) { const raw = match[1]; const value = /tausend/i.test(raw) ? Math.round(Number(raw.replace(/\s*tausend/i, "").replace(",", ".")) * 1000) : Number(raw.replace(/[.\s]/g, "")); out.push({ value, at: match.index, said: raw }); }
+  const words = /\b(ein|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|elf|zwölf)(einhalb)?tausend(?:(ein|zwei|drei|vier|fünf|sechs|sieben|acht|neun)hundert)?/gi;
+  while ((match = words.exec(text))) { const value = NUMBER_WORDS[match[1].toLowerCase()] * 1000 + (match[2] ? 500 : 0) + (match[3] ? NUMBER_WORDS[match[3].toLowerCase()] * 100 : 0); out.push({ value, at: match.index, said: match[0] }); }
+  return out.sort((a, b) => a.at - b.at);
+}
+/** Eine Zahl, die sicher kein Verbrauch ist: Euro, Jahre, Quadratmeter, Personen, Baujahr, Postleitzahl … */
+const NOT_POWER_AFTER = /^\s*(?:euro|€|eur\b|jahre?\b|personen|leute|qm|m²|m2|quadratmeter|uhr|prozent|%|cent|kw\b|kilowatt(?!stunde)|kwp|module|grad)/i;
+const NOT_POWER_BEFORE = /(?:baujahr|gebaut|plz|postleitzahl|hausnummer|nummer|seit|im jahr(?:e)?|anno|von)\s*$/i;
+/** Der Stromverbrauch im Jahr (kWh), wie ihn der Kunde nennt – oder null. `confirmed`: Antwort ohne Zahl auf „mindestens 2.500?“ („ja, drüber“). */
+export function powerUseOf(transcript: string): { kwh: number; said: string } | { confirmed: boolean; said: string } | null {
+  const text = String(transcript ?? ""); const marks = Array.from(text.matchAll(TURN_MARK));
+  const turns = marks.length ? marks.map((mark, index) => ({ agent: /^(agent|mitarbeiter|berater|verk|callcenter)/i.test(mark[1]), text: text.slice((mark.index ?? 0) + mark[0].length, index + 1 < marks.length ? marks[index + 1].index : text.length) })) : [{ agent: false, text }];
+  const found: Array<{ kwh: number; said: string }> = []; let confirmed: { confirmed: boolean; said: string } | null = null;
+  turns.forEach((turn, index) => {
+    if (turn.agent) return;
+    const asked = index > 0 && turns[index - 1].agent && POWER_WORD.test(turns[index - 1].text); // die Antwort auf die Frage nach dem Verbrauch
+    for (const sentence of turn.text.split(/(?<=[.!?])\s+|\n/)) {
+      if (/\?\s*$/.test(sentence.trim()) && !asked) continue; // eine Rückfrage des Kunden ist keine Angabe
+      for (const number of kwhNumbers(sentence)) {
+        const after = sentence.slice(number.at + number.said.length); const before = sentence.slice(0, number.at);
+        const unit = /^\s*(?:kwh|kilowattstunden?|kilowatt\s*stunden?)/i.test(after);
+        if (!unit && !asked && !POWER_WORD.test(sentence)) continue;
+        if (!unit && (NOT_POWER_AFTER.test(after) || NOT_POWER_BEFORE.test(before))) continue;
+        if (number.value < 100 || number.value > 200_000) continue;
+        const monthly = /^\s*(?:kwh|kilowattstunden?)?\s*(?:im|pro|je|in einem|jeden)\s+monat|^\s*(?:kwh)?\s*monatlich/i.test(after);
+        let kwh = monthly ? number.value * 12 : number.value;
+        if (/(?:unter|unterhalb|weniger als|nicht (?:ganz|mal|einmal)|knapp unter|keine)\s*$/i.test(before)) kwh = Math.min(kwh, number.value - 1);
+        found.push({ kwh, said: sentence.slice(Math.max(0, number.at - 30), number.at + number.said.length + 25).replace(/\s+/g, " ").trim() });
+      }
+      if (!found.length && asked && new RegExp(String(POWER_USE_MIN_KWH).replace(/(\d)(\d{3})$/, "$1[.\\s]?$2")).test(turns[index - 1].text)) {
+        const reply = sentence.trim();
+        if (/^(?:ja|jawohl|genau|sicher|auf jeden fall|definitiv|locker|deutlich|eher mehr|mehr|drüber|darüber)\b/i.test(reply)) confirmed ??= { confirmed: true, said: reply.slice(0, 80) };
+        else if (/^(?:nein|nee|weniger|drunter|darunter|eher weniger|nicht)\b/i.test(reply)) confirmed ??= { confirmed: false, said: reply.slice(0, 80) };
+      }
+    }
+  });
+  return found.length ? found[found.length - 1] : confirmed;
+}
+/** Antwort ohne KI (und in der Vorschau) auf „mindestens 2.500 kWh im Jahr?“. */
+export function powerUseAnswer(transcript: string): QualificationAnswer {
+  const use = powerUseOf(transcript); const min = POWER_USE_MIN_KWH.toLocaleString("de-DE");
+  if (use && "kwh" in use) return use.kwh >= POWER_USE_MIN_KWH ? { answer: "ja", note: `Der Kunde sagt „${use.said}“ – das sind mindestens ${min} kWh im Jahr` } : { answer: "nein", note: `Der Kunde sagt „${use.said}“ – das sind weniger als ${min} kWh im Jahr` };
+  if (use) return use.confirmed ? { answer: "ja", note: `Auf die Frage nach mindestens ${min} kWh sagt der Kunde „${use.said}“` } : { answer: "nein", note: `Auf die Frage nach mindestens ${min} kWh sagt der Kunde „${use.said}“` };
+  return POWER_WORD.test(transcript) ? { answer: "unklar", note: "Über den Stromverbrauch wurde gesprochen, eine Zahl in kWh fehlt – bitte reinhören" } : { answer: "unklar", note: "Der Stromverbrauch wurde nicht abgefragt" };
+}
+/* ───────── v498: „Wärmekraft“ am Ende – nach dem Klang (Wunsch vom 13.12.: „am Ende muss die Firma Wärmekraft genannt werden und alles, was in diesem Wortlaut ist“) ─────────
+ * Wie bei HausKompass und Aroundhome: Die Abschrift schreibt „Wärme Kraft“, „Werme Kraft“ oder „Warmekraft“ – es zählt der Klang (Kölner Phonetik), nicht die
+ * Schreibweise. „Am Ende“ heißt: nach dem ersten Drittel des Gesprächs (am Anfang stellt sich der Mitarbeiter mit HausKompass vor). Meint die KI, der Name
+ * fehle, im Gesprächstext steht aber eine solche Stelle, gilt Ja. Sagt die KI, der Name falle nur am Anfang, oder nennt sie einen anderen Grund, bleibt ihre Antwort.
+ */
+const WAERMEKRAFT_WORD = /w(?:ä|ae|a|e)rme[\s-]?kraft/i;
+/** Ab hier zählt eine Stelle als „am Ende“: nach dem ersten Drittel des Gesprächstexts. */
+const WAERMEKRAFT_LATE_SHARE = 1 / 3;
+export const isWaermekraftNameQuestion = (question: Pick<QualificationQuestion, "label">) => /w(?:ä|ae)rme\s?kraft/i.test(question.label) && /genannt|nennt|name/i.test(question.label);
+/** Wo in der Abschrift vermutlich „Wärmekraft“ gesagt wird – im Wortlaut der Abschrift, mit der Stelle im Text. */
+export function waermekraftMentions(transcript: string): Array<{ index: number; said: string }> {
+  const text = String(transcript ?? ""); const out: Array<{ index: number; said: string }> = []; const scan = new RegExp(WAERMEKRAFT_WORD.source, "gi"); let match: RegExpExecArray | null;
+  while ((match = scan.exec(text))) out.push({ index: match.index, said: match[0].replace(/\s+/g, " ").trim() });
+  for (const spot of brandSoundSpots(text, "waermekraft")) if (!out.some((item) => spot.index < item.index + item.said.length && item.index < spot.index + spot.said.length)) out.push({ index: spot.index, said: spot.said });
+  return out.sort((a, b) => a.index - b.index);
+}
+/** Die Stellen „am Ende“ (nach dem ersten Drittel). */
+export function lateWaermekraftMentions(transcript: string): Array<{ index: number; said: string }> {
+  const length = String(transcript ?? "").length; return waermekraftMentions(transcript).filter((spot) => spot.index >= length * WAERMEKRAFT_LATE_SHARE);
+}
+const heardAsWaermekraft = (said: string) => WAERMEKRAFT_WORD.test(said) ? `„${said}“` : `„${said}“ – das klingt nach Wärmekraft (von der Abschrift verzerrt)`;
+/** Antwort ohne KI (und in der Vorschau): Ja, wenn Wärmekraft am Ende fällt; nur am Anfang oder gar nicht = Nein. */
+export function waermekraftNameAnswer(transcript: string): QualificationAnswer {
+  const late = lateWaermekraftMentions(transcript);
+  if (late.length) return { answer: "ja", note: `Am Ende genannt: ${heardAsWaermekraft(late[late.length - 1].said)}` };
+  const early = waermekraftMentions(transcript)[0];
+  return early ? { answer: "nein", note: `Wärmekraft fällt nur am Anfang („${early.said}“), nicht am Ende` } : { answer: "nein", note: "Die Firma Wärmekraft wurde am Ende nicht genannt" };
+}
+const WK_ABOUT = "(?:wärme\\s?kraft|waermekraft|firma|firmennamen?|namen?|unternehmen)";
+const WK_NAME_MISSED = new RegExp(`${WK_ABOUT}[^.!?]{0,90}(?:nicht|fehlt|kein|unverständlich|unklar|ander)|(?:nicht|kein(?:e|en|er)?|fehlt|ohne|ander(?:e|er|en|es))[^.!?]{0,70}${WK_ABOUT}`, "i");
+const WK_ONLY_EARLY = /anfang|beginn|zu früh/i; // „nur am Anfang genannt“ – die Stelle ist der Grund, nicht die Schreibweise
+export function applyWaermekraftSound(questions: QualificationQuestion[], answers: Record<string, QualificationAnswer>, transcript: string): Record<string, QualificationAnswer> {
+  const mentions = lateWaermekraftMentions(transcript); if (!mentions.length) return answers;
+  const out = { ...answers };
+  for (const question of questions) {
+    const current = out[question.key];
+    if (!isWaermekraftNameQuestion(question) || !current || current.answer === "ja" || /^Entfällt/i.test(current.note ?? "")) continue;
+    const note = current.note ?? ""; if (note && (!WK_NAME_MISSED.test(note) || WK_ONLY_EARLY.test(note))) continue; // ein anderer Grund – oder „nur am Anfang“: das bleibt
+    out[question.key] = { answer: "ja", note: `Im Gesprächstext steht am Ende ${heardAsWaermekraft(mentions[mentions.length - 1].said)}. Es reicht, wenn vermutlich diese Firma gemeint ist.${note ? ` Einschätzung der KI: ${note.slice(0, 200)}` : ""}` };
   }
   return out;
 }

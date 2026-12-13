@@ -58,11 +58,13 @@ export function codeDistance(a: string, b: string): number {
   return previous[b.length];
 }
 
-export type BrandKey = "aroundhome" | "hauskompass";
+/** v498: dazu „Wärmekraft“ (Wunsch vom 13.12.: „am Ende muss die Firma Wärmekraft genannt werden und alles, was in diesem Wortlaut ist“) – wie Aroundhome im Satz „… meldet sich bei Ihnen“ */
+export type BrandKey = "aroundhome" | "hauskompass" | "waermekraft";
 type Brand = { code: string; minLetters: number; /** so weit darf der Klang abweichen – überall bzw. an der Stelle, wo der Name stehen muss */ near: number; slot: number };
 const BRANDS: Record<BrandKey, Brand> = {
   aroundhome: { code: wordsCode(["Aroundhome"]), minLetters: 5, near: 0, slot: 2 },
   hauskompass: { code: wordsCode(["Haus", "Kompass"]), minLetters: 7, near: 0, slot: 2 },
+  waermekraft: { code: wordsCode(["Wärme", "Kraft"]), minLetters: 8, near: 0, slot: 2 },
 };
 
 /** Kleine Wörter, mit denen eine Wortgruppe weder anfängt noch aufhört („und Horn“, „Haus von“). In der Mitte dürfen sie stehen („Auer und Horn“). */
@@ -110,7 +112,7 @@ export function brandSoundSpots(transcript: string, brand: BrandKey): BrandSpot[
       const start = group[0].start; const end = group[group.length - 1].end;
       const before = text.slice(Math.max(0, start - 40), start); const after = text.slice(end, end + 90);
       if (SALUTATION.test(before)) continue;
-      const slot = brand === "aroundhome" ? AROUNDHOME_AFTER.test(after) || (AROUNDHOME_BEFORE.test(before) && PHONE_NEAR.test(text.slice(Math.max(0, start - 120), end + 160)))
+      const slot = brand !== "hauskompass" ? AROUNDHOME_AFTER.test(after) || (AROUNDHOME_BEFORE.test(before) && PHONE_NEAR.test(text.slice(Math.max(0, start - 120), end + 160))) // Aroundhome und Wärmekraft: der Satz, dass sich die Firma meldet
         : HAUSKOMPASS_BEFORE.test(before) || (HAUSKOMPASS_AFTER.test(after) && INTRO_NEAR.test(text.slice(Math.max(0, start - 80), start)));
       if (distance > (slot ? target.slot : target.near)) continue;
       candidates.push({ index: start, end, said: text.slice(start, end).replace(/\s+/g, " ").trim(), distance, slot });

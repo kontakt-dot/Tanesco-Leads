@@ -11,7 +11,7 @@ import { helpAnswer } from "../shared/help-knowledge";
  */
 const DAY = new Date("2026-12-11T10:00:00+01:00");
 const GOOD = [
-  "Mitarbeiter: Guten Tag, hier ist Lena Berg. Sie hatten sich für eine Wärmepumpe interessiert – besteht noch Interesse?",
+  "Mitarbeiter: Guten Tag, hier ist Lena Berg von HausKompass. Sie hatten sich für eine Wärmepumpe interessiert – besteht noch Interesse?", // v498: HausKompass am Anfang ist Pflicht
   "Kunde: Ja, gerne.",
   "Mitarbeiter: Sind Sie Eigentümer des Hauses?",
   "Kunde: Ja, das Haus gehört uns.",
@@ -23,7 +23,7 @@ const GOOD = [
   "Kunde: Vier Personen. Solar weiß ich noch nicht.",
   "Mitarbeiter: Wann möchten Sie starten?",
   "Kunde: So schnell wie möglich.",
-  "Mitarbeiter: Ein Fachbetrieb für Wärmepumpen meldet sich dann telefonisch bei Ihnen. Ist das in Ordnung?",
+  "Mitarbeiter: Ein Fachbetrieb für Wärmepumpen, die Firma Wärmekraft, meldet sich dann telefonisch bei Ihnen. Ist das in Ordnung?", // v498: Wärmekraft am Ende ist Pflicht
   "Kunde: Ja, okay.",
 ].join("\n");
 const questions = withDataOriginCheck(WAERMEKRAFT_PRESET.questions);
@@ -31,7 +31,7 @@ const decide = (transcript: string) => { const answers = applyBuiltInRules(quest
 
 describe("Version 485 – Vorlage „Wärmekraft – Wärmepumpe“", () => {
   it("steht als fünfte Vorlage bereit, für eine eigene Kampagne „Wärmekraft“ – die vier bisherigen bleiben an ihrem Platz", () => {
-    expect(CALL_QA_PRESETS).toEqual([PV_HAUSKOMPASS_PRESET, WATTFOX_PRESET, AROUNDHOME_PRESET, AROUNDHOME_EW_PRESET, WAERMEKRAFT_PRESET]);
+    expect(CALL_QA_PRESETS.slice(0, 5)).toEqual([PV_HAUSKOMPASS_PRESET, WATTFOX_PRESET, AROUNDHOME_PRESET, AROUNDHOME_EW_PRESET, WAERMEKRAFT_PRESET]); // v498: dahinter Hyper Energie Solutions
     expect(WAERMEKRAFT_PRESET).toMatchObject({ key: "waermekraft-wp", label: "Wärmekraft – Wärmepumpe", campaignName: "Wärmekraft" });
     expect(WAERMEKRAFT_PRESET.description.startsWith("Für eine eigene Kampagne – die Leads gehen an die Wärmekraft GmbH. ")).toBe(true);
     for (const name of ["Wärmekraft", "Waermekraft WP", "WÄRMEKRAFT GmbH"]) expect(presetMatchingName(name), name).toBe(WAERMEKRAFT_PRESET);
@@ -40,18 +40,20 @@ describe("Version 485 – Vorlage „Wärmekraft – Wärmepumpe“", () => {
   });
 
   it("drei K.-o.-Fragen nach den Filterkriterien, vier Punkte nur zur Auswertung – Kriterien und Prüffragen sind dieselben Punkte, Längen passen in die Felder", () => {
-    expect(WAERMEKRAFT_PRESET.questions.map((question) => [question.key, question.rule])).toEqual([["interesse_waermepumpe", "ko"], ["eigentuemer", "ko"], ["umsetzung_6_monate", "ko"], ["angaben_haus", "info"], ["angaben_heizung", "info"], ["angaben_wunsch", "info"], ["uebergabe_fachbetrieb", "info"]]);
+    // v498: vorne „HausKompass am Anfang“, hinten „Wärmekraft am Ende“ (Pflicht)
+    expect(WAERMEKRAFT_PRESET.questions.map((question) => [question.key, question.rule])).toEqual([["hauskompass_genannt", "required"], ["interesse_waermepumpe", "ko"], ["eigentuemer", "ko"], ["umsetzung_6_monate", "ko"], ["angaben_haus", "info"], ["angaben_heizung", "info"], ["angaben_wunsch", "info"], ["uebergabe_fachbetrieb", "info"], ["waermekraft_genannt", "required"]]);
     expect(WAERMEKRAFT_MIRROR.map(([question]) => question)).toEqual(WAERMEKRAFT_PRESET.questions.map((question) => question.key));
     expect(WAERMEKRAFT_MIRROR.map(([, criterion]) => criterion)).toEqual(WAERMEKRAFT_PRESET.criteria.map((criterion) => criterion.key));
     expect(WAERMEKRAFT_PRESET.criteria.reduce((sum, criterion) => sum + criterion.weight, 0)).toBe(100);
     for (const question of WAERMEKRAFT_PRESET.questions) { expect(question.label.length).toBeLessThanOrEqual(200); expect((question.hint ?? "").length).toBeLessThanOrEqual(500); }
     for (const criterion of WAERMEKRAFT_PRESET.criteria) { expect(criterion.key.length).toBeLessThanOrEqual(48); expect(criterion.label.length).toBeLessThanOrEqual(160); expect(criterion.description.length).toBeLessThanOrEqual(2000); }
     expect(WAERMEKRAFT_PRESET.instructions.length).toBeLessThanOrEqual(4000);
-    expect(isTimeframeQuestion(WAERMEKRAFT_PRESET.questions[2])).toBe(true); // dieselben Regeln für Fristen wie bei Wattfox und Aroundhome
-    const time = WAERMEKRAFT_PRESET.questions[2].hint ?? "";
+    const byKey = (key: string) => WAERMEKRAFT_PRESET.questions.find((question) => question.key === key)!; // v498: nach Schlüssel statt nach Stelle
+    expect(isTimeframeQuestion(byKey("umsetzung_6_monate"))).toBe(true); // dieselben Regeln für Fristen wie bei Wattfox und Aroundhome
+    const time = byKey("umsetzung_6_monate").hint ?? "";
     for (const said of ["„so schnell wie möglich“", "„in 1 bis 3 Monaten“", "„in 3 bis 6 Monaten“ = Ja", "„In 6 bis 12 Monaten“ oder „in mehr als 12 Monaten“ = Nein"]) expect(time, said).toContain(said);
     expect(WAERMEKRAFT_PRESET.instructions).toContain("„In 6 bis 12 Monaten“, „in mehr als 12 Monaten“ oder ausdrücklich später = nicht verkaufbar.");
-    expect(WAERMEKRAFT_PRESET.questions[1].hint).toContain("Wärmekraft nimmt nur Eigentümer.");
+    expect(byKey("eigentuemer").hint).toContain("Wärmekraft nimmt nur Eigentümer.");
     for (const answer of ["Ein-/Zweifamilienhaus, Mehrfamilienhaus oder Firmengelände", "Gas, Öl, Strom, Holz/Pellets oder Sonstiges", "Luftwärmepumpe, Beratung benötigt, offen für alles"]) expect(WAERMEKRAFT_PRESET.questions.map((question) => question.hint).join(" "), answer).toContain(answer);
   });
 
@@ -65,7 +67,7 @@ describe("Version 485 – Vorlage „Wärmekraft – Wärmepumpe“", () => {
     expect(decide(GOOD.replace("So schnell wie möglich.", "In mehr als 12 Monaten.")).decision).toMatchObject({ decision: "zurueckgewiesen", reason: "K.-o.: „Ist der Projektstart innerhalb von höchstens 6 Monaten geplant?“ = Nein" });
     expect(decide(GOOD.replace("So schnell wie möglich.", "In 6 bis 12 Monaten.")).decision?.decision).not.toBe("freigegeben"); // die KI sagt Nein (Hinweis der Frage); ohne KI: bitte reinhören
     // Fehlen die Angaben, entscheidet das nichts – nur die Qualitätsnote sinkt
-    const bare = decide(["Mitarbeiter: Sie hatten sich für eine Wärmepumpe interessiert?", "Kunde: Ja, gerne.", "Mitarbeiter: Sind Sie Eigentümer?", "Kunde: Ja, ich bin Eigentümer.", "Mitarbeiter: Wann soll es losgehen?", "Kunde: So schnell wie möglich."].join("\n"));
+    const bare = decide(["Mitarbeiter: Hier ist HausKompass. Sie hatten sich für eine Wärmepumpe interessiert?", "Kunde: Ja, gerne.", "Mitarbeiter: Sind Sie Eigentümer?", "Kunde: Ja, ich bin Eigentümer.", "Mitarbeiter: Wann soll es losgehen?", "Kunde: So schnell wie möglich.", "Mitarbeiter: Vielen Dank und einen schönen Tag noch – Ihr Team von Wärmekraft."].join("\n")); // v498: mit den beiden Namen (ohne die Übergabe)
     expect(bare.answers.angaben_haus?.answer).toBe("nein"); expect(bare.answers.uebergabe_fachbetrieb?.answer).toBe("nein"); expect(bare.decision?.decision).toBe("freigegeben");
   });
 

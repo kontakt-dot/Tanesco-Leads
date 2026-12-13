@@ -6,6 +6,8 @@ import { toast } from "sonner";
 import CategoryMultiSelect from "./CategoryMultiSelect";
 import type { CustomerScope } from "../../../shared/customer-scope";
 import { WattfoxConnect, WattfoxFold } from "./WattfoxConnect";
+import { AvatarContent, useBuyerAvatar } from "./AvatarUpload";
+import { PARTNER_BRAND, useImageColor } from "@/lib/image-color";
 import { CONTACT_FILTERS, CONTACT_STATUS, MAX_QUOTAS, QUICK_RANGES, QUOTA_PERIODS, REPORT_BASES, activeQuickRange, berlinDay, euro, isDay, providerName, quickRange, quotaPeriod, quotaSentence, share, type ContactStatus, type QuotaPeriod, type QuotaRule, type ReportBasis, type ReportCard, type ReportCounts, type ReportQuota } from "../../../shared/partner-report";
 
 /**
@@ -24,7 +26,8 @@ import { CONTACT_FILTERS, CONTACT_STATUS, MAX_QUOTAS, QUICK_RANGES, QUOTA_PERIOD
  * Auslieferungen, je Versuch) und benutzen seine Wörter: Gesendet, Nicht genommen (Dublette und Abgelehnt getrennt), Ausgeliefert. Ging ein Lead über die
  * Schnittstelle, steht aber in keiner Auslieferung (zum Beispiel nach dem Löschen einer Auslieferung), sagt das ein Hinweis auf der Karte – er zählt nicht.
  */
-const BRAND: Record<string, string> = { aroundhome: "#f97316", wattfox: "#eab308", leadnodes: "#0ea5e9", enpal: "#22c55e", gohighlevel: "#6366f1", api: "#64748b" };
+// v498: Farben der Plattformen aus ihren Logos – zuerst die Farbe des Profilbilds (wie unter „Kunden“), sonst PARTNER_BRAND (aus dem Netz)
+const BRAND: Record<string, string> = PARTNER_BRAND;
 /** Der Reiter „Integration“ beim Käufer – dort wird seit v383 alles eingerichtet, auch die Rückmeldung. */
 export const buyerIntegrationUrl = (membershipId: number) => `/?page=Kunden&member=${membershipId}&tab=tools`;
 const count = (value: number) => value.toLocaleString("de-DE");
@@ -169,8 +172,12 @@ function PartnerCard({ card, query, onSync, syncing, categories }: { card: Repor
   const who = own ? account.buyerName ?? "den Käufer" : partner; // v406: in jedem Satz steht, wer gemeint ist
   const directWord = wattfox ? { title: "Bestellungen ohne Lead bei uns", note: "WattFox hat diese Bestellungen gemeldet, aber sie passen zu keinem Lead, den diese Software an WattFox geschickt hat – zum Beispiel Leads aus einer anderen Software. Bekannt sind nur Bestell-ID, Stand und Provision.", total: "Gemeldet" } : { title: `Direkt bei ${partner} eingeliefert`, note: `Kontakte, die nicht über uns liefen, sondern direkt bei ${partner} angelegt wurden – zum Beispiel über das Formular an der Haustür. Bekannt sind nur die Nummer bei ${partner}, der Stand, die Provision, die Kategorie und der Stornogrund – keine Kontaktdaten.`, total: "Eingeliefert" };
   const direct = card.direct; const directPaid = direct ? direct.byDay.reduce((total, row) => total + row.paid, 0) : 0;
-  return <article className={`pr-card ${account.virtual ? "is-own" : ""}`} style={{ "--brand": BRAND[account.provider] ?? "var(--lt-accent-strong)" } as CSSProperties} aria-label={card.title}>
-    <header className="pr-card-head"><span className="pr-mark" aria-hidden="true">{own ? <Cable /> : partner.slice(0, 2)}</span><div><h3>{card.title}</h3><p>{own ? "Käufer mit eigener Schnittstelle" : account.buyerName ? `Käufer: ${account.buyerName}` : "Noch keinem Käufer zugeordnet"}</p></div>
+  // v498 (Wunsch vom 13.12.: „das farbliche Design anhand der Logos anpassen … und auch die Logos rein bei den Profilbildern“): Logo = Profilbild des Käufers
+  // (wie unter „Kunden“, über das Konto oder den Namen), Farbe der Karte = Farbe dieses Logos; ohne Bild die Farbe der Plattform aus dem Netz
+  const avatarOf = useBuyerAvatar(); const picture = own ? null : avatarOf(account.buyerUserId, account.buyerName ?? partner, true) ?? avatarOf(null, partner, true); const pictureColor = useImageColor(picture);
+  const brand = pictureColor ?? BRAND[account.provider] ?? null;
+  return <article className={`pr-card ${account.virtual ? "is-own" : ""}${brand ? " has-brand" : ""}`} style={{ "--brand": brand ?? "var(--lt-accent-strong)" } as CSSProperties} aria-label={card.title} data-brand={brand ?? undefined}>
+    <header className="pr-card-head"><span className={`pr-mark${picture ? " has-picture" : ""}`} aria-hidden="true">{own ? <Cable /> : <AvatarContent avatarUrl={picture} initials={partner.slice(0, 2)} />}</span><div><h3>{card.title}</h3><p>{own ? "Käufer mit eigener Schnittstelle" : account.buyerName ? `Käufer: ${account.buyerName}` : "Noch keinem Käufer zugeordnet"}</p></div>
       {account.mode === "pull" && account.hasAccess ? <div className="pr-sync"><span title={account.lastSyncNote ?? undefined}>zuletzt aktualisiert {ago(account.lastSyncAt)}</span><Button variant="outline" size="sm" disabled={syncing} onClick={onSync}><RefreshCw className={syncing ? "animate-spin" : ""} /> {syncing ? "Wird abgeglichen …" : "Aktualisieren"}</Button></div>
         : account.mode === "push" && account.hasAccess ? <div className="pr-sync is-info" title={account.lastSyncNote ?? undefined}><Info aria-hidden="true" /><span>{account.lastSyncAt ? <>{partner} meldet jede Änderung selbst – zuletzt {ago(account.lastSyncAt)}</> : <>{partner} hat noch nichts gemeldet.{wattfox ? " Die Schritte stehen hier auf der Karte." : ""}</>}</span></div>
         : missing ? <div className="pr-sync is-info is-todo"><KeyRound aria-hidden="true" /><span>Die Rückmeldung von {partner} ist noch nicht eingerichtet – Stornos und Provisionen fehlen deshalb. {wattfox ? "Gleich hier auf der Karte verbinden." : buyerUrl ? <a href={buyerUrl}>Beim Käufer einrichten</a> : <a href="/?page=Einstellungen&setting=Integrationen">Unter Einstellungen → Integrationen ansehen</a>}</span></div>

@@ -201,7 +201,11 @@ function ContractDetailView({ id, onBack, onEdit, onCopy }: { id: number; onBack
   const utils = trpc.useUtils(); const refresh = () => { void utils.leadops.getContract.invalidate({ id }); void utils.leadops.listContracts.invalidate(); };
   const shelf = useContractShelf(refresh);
   const data = detail.data;
-  const preview = trpc.leadops.contractPreviewHtml.useQuery({ id, title: data?.title ?? "", blocks: (data?.blocks ?? []) as never, values: data?.ownValues ?? {} }, { enabled: Boolean(data), retry: false });
+  // v498 (Bild vom 13.12.: „Man sieht die Verträge nicht mehr, wenn die unterschrieben sind“): nur die Nummer – der Server nimmt den Vertrag aus der Datenbank.
+  // Bis v497 gingen alle Bausteine samt Unterschrift-Bild in der Adresse mit; mit Unterschrift war die Adresse zu lang, und die Vorschau blieb leer.
+  const preview = trpc.leadops.contractPreviewHtml.useQuery({ id, title: data?.title ?? "", blocks: [], values: null }, { enabled: Boolean(data), retry: false });
+  const previewStand = data ? `${data.status}|${data.signedAt ? String(data.signedAt) : ""}|${data.blocks.length}` : "";
+  useEffect(() => { if (previewStand) void preview.refetch(); }, [previewStand]); // eslint-disable-line react-hooks/exhaustive-deps -- neu zeichnen, sobald unterschrieben oder geändert
   const [sendOpen, setSendOpen] = useState(false); const [customerView, setCustomerView] = useState(false);
   useEffect(() => { const handler = (event: Event) => { if ((event as CustomEvent<{ id: number }>).detail?.id === id) setSendOpen(true); }; window.addEventListener("tanesco:vertrag-senden", handler); return () => window.removeEventListener("tanesco:vertrag-senden", handler); }, [id]);
   // Eingebettete Kundenansicht (Chat-Demo): Unterschrift oder Ablehnung kommen als Nachricht aus dem Rahmen und werden im Demo-Speicher verbucht

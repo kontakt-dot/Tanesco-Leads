@@ -27,10 +27,10 @@ type Row = Record<string, any>;
 const table = (name: string) => (getStore().tables as unknown as Record<string, Row[]>)[name];
 const campaignOf = (name: string) => table("callQaCampaigns").find((row) => row.name === name);
 const keysOf = (campaign: string) => (campaignOf(campaign)?.questions ?? []).map((question: Row) => question.key);
-const SEVEN = ["interesse_waermepumpe", "eigentuemer", "umsetzung_6_monate", "angaben_haus", "angaben_heizung", "angaben_wunsch", "uebergabe_fachbetrieb"];
+const SEVEN = ["hauskompass_genannt", "interesse_waermepumpe", "eigentuemer", "umsetzung_6_monate", "angaben_haus", "angaben_heizung", "angaben_wunsch", "uebergabe_fachbetrieb", "waermekraft_genannt"]; // v498: dazu HausKompass am Anfang und Wärmekraft am Ende
 const LABEL = "Wärmekraft – Wärmepumpe"; const CAMPAIGN = "Wärmekraft";
 const GOOD = [
-  "Mitarbeiter: Guten Tag, hier ist Lena Berg. Sie hatten sich für eine Wärmepumpe interessiert – besteht noch Interesse?",
+  "Mitarbeiter: Guten Tag, hier ist Lena Berg von HausKompass. Sie hatten sich für eine Wärmepumpe interessiert – besteht noch Interesse?", // v498: Pflicht
   "Kunde: Ja, gerne.",
   "Mitarbeiter: Sind Sie Eigentümer des Hauses?",
   "Kunde: Ja, das Haus gehört uns.",
@@ -42,7 +42,7 @@ const GOOD = [
   "Kunde: Vier Personen. Solar weiß ich noch nicht.",
   "Mitarbeiter: Wann möchten Sie starten?",
   "Kunde: So schnell wie möglich.",
-  "Mitarbeiter: Ein Fachbetrieb für Wärmepumpen meldet sich dann telefonisch bei Ihnen. Ist das in Ordnung?",
+  "Mitarbeiter: Ein Fachbetrieb für Wärmepumpen, die Firma Wärmekraft, meldet sich dann telefonisch bei Ihnen. Ist das in Ordnung?", // v498: Pflicht
   "Kunde: Ja, okay.",
 ].join("\n");
 
@@ -52,16 +52,16 @@ describe("Version 485 – Vorlage „Wärmekraft – Wärmepumpe“", () => {
 
   it("v485.1 Vorlagen: eine fünfte Karte – „Als Kampagne anlegen“ legt die Kampagne „Wärmekraft“ an, alle anderen Kampagnen bleiben, wie sie sind", async () => {
     const root = await open("page=Gespräche&view=Einstellungen", 3000);
-    expect(clean(byText(root, ".gs-nav", /^Vorlagen/)?.textContent)).toContain("5 fertige Vorlagen");
+    expect(clean(byText(root, ".gs-nav", /^Vorlagen/)?.textContent)).toContain("6 fertige Vorlagen"); // v498: dazu Hyper Energie Solutions
     await click(byText(root, ".gs-nav", /^Vorlagen/));
     const cards = () => Array.from(root.querySelectorAll<HTMLElement>(".gs-preset"));
-    expect(cards()).toHaveLength(5);
+    expect(cards()).toHaveLength(6);
     const card = () => cards()[4];
     expect(clean(card().querySelector(".gs-preset-text > b")?.textContent)).toBe(LABEL);
     const text = clean(card().textContent);
     expect(text).toContain("Für eine eigene Kampagne – die Leads gehen an die Wärmekraft GmbH.");
     for (const point of ["Interesse an einer Wärmepumpe (welche, ist egal)", "Eigentümer", "Projektstart in höchstens 6 Monaten (so schnell wie möglich, in 1 bis 3 oder 3 bis 6 Monaten)", "Abgefragt: aktuelle Heizung und ihr Alter", "Ein Fachbetrieb meldet sich – Kunde einverstanden (erst nur zur Auswertung)"]) expect(text, point).toContain(point);
-    expect(text).toContain("7 Kriterien, 7 Prüffragen");
+    expect(text).toContain("9 Kriterien, 9 Prüffragen"); // v498: HausKompass am Anfang, Wärmekraft am Ende
     expect(byText(card(), "button", "Vorlage übernehmen")).toBeUndefined(); // nur als eigene Kampagne
     const before = JSON.stringify(table("callQaCampaigns")); const settingsBefore = JSON.stringify(table("callQaConfigs"));
     await click(card().querySelector(".gs-preset-campaign"));

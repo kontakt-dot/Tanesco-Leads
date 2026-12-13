@@ -5739,3 +5739,42 @@ html.dark .lt-two small.lt-missed.is-nein{color:#c4b5fd}
   .af-head-actions .af-window-close{order:2}
   .af-head .af-download .lt-export-menu{right:auto;left:0;width:min(272px,calc(100vw - 48px))}
 }
+/* v497 (Bild vom 13.12.: „Hier sieht man die Mail nicht – passe es mobil an“): Posteingang auf dem Handy – Liste ODER Mail über die ganze Breite.
+   Die breitere Aufteilung „Lesefenster größer“ (index.css) galt bis v496 auch auf dem Handy: Die Mail stand abgeschnitten rechts neben der Liste. */
+@media (max-width:1000px){
+  .inbox-shell .inbox-grid{grid-template-columns:minmax(0,1fr)}
+  .inbox-shell .inbox-read{scroll-margin-top:72px}
+  .inbox-shell:not(.has-selection) .inbox-read{display:none}
+  .inbox-shell.has-selection .inbox-list{display:none}
+  .inbox-shell .inbox-list{max-height:none}
+  .inbox-shell .inbox-read{height:auto;max-height:none;min-height:0}
+  .inbox-shell .inbox-back{display:inline-flex}
+}
+/* „anzeigen“ im Hinweis „… Absender beim Abholen übersprungen“ bricht nicht mehr um */
+.inbox-notice-toggle span{flex:none;white-space:nowrap}
+/* v498 (Bild vom 13.12.): Vertriebspipeline am Handy – nach dem Tippen auf eine Stufe steht die Zeile der Stufen oben, darunter die Karten dieser Stufe.
+   Damit das auch bei wenigen Karten geht, reicht das Brett mindestens bis zum unteren Rand des Bildschirms (Kopfleiste und Zeile der Stufen abgezogen). */
+@media (max-width:760px){
+  .pipeline-page .pipeline-board{min-height:calc(100vh - 120px)}
+  @supports (height:100dvh){.pipeline-page .pipeline-board{min-height:calc(100dvh - 120px)}}
+}
+/* v498 (Bild vom 13.12.: „Hier soll besser erkennbar sein, um welche Lead-Kategorie es sich handelt“): Dashboard am Handy – die Kategorie steht oben unter dem
+   Namen der Auslieferung. Die anklickbaren Zahlen („Dublette“, „Abgelehnt“) stehen linksbündig wie die anderen Werte (bis v497 mittig in der ganzen Breite). */
+.order-cards .order-card-head .order-card-cat{display:flex;margin-top:8px}
+.order-cards .order-card-head .order-card-cat .dash-pill{font-size:13px}
+.order-card-meta .db-pick{display:inline;width:auto;max-width:none;margin:0;padding:0;text-align:left;justify-content:flex-start}
+/* v498 (Bild vom 13.12. 15:30: „Das lädt falsch“): Menü „Darstellung“ am Handy ganz im Bild – bis v497 hing es am rechten Rand des Knopfs und ragte links aus dem
+   Bildschirm. Die gewählte Zeile im hellen Modus: Weiß mit rotem Rand statt einer farbigen Fläche. */
+@media (max-width:760px){
+  .appearance-popover{position:fixed;left:12px;right:12px;top:64px;width:auto;max-height:calc(100vh - 150px);overflow:auto}
+}
+html:not(.dark) .appearance-popover .appearance-options button.active{background:#ffffff!important;border-color:#bc001d!important}
+html:not(.dark) .appearance-popover .appearance-options button.active svg{color:#bc001d}
+
+/* v498 (Wunsch vom 13.12.: „das farbliche Design anhand der Logos anpassen … und die Logos rein bei den Profilbildern“): Karten der Plattformen
+   im Dashboard-Reiter „Plattformen“ in der Farbe ihres Logos – Farbe aus dem Profilbild des Käufers (wie unter „Kunden“), sonst die Farbe der Plattform
+   aus dem Netz. Kante links und Rahmen in der Logofarbe, der Verlauf etwas kräftiger; das Logo steht als Bild im Kästchen (statt „Ar“/„Wa“). */
+.pr-card.has-brand{border-color:color-mix(in srgb,var(--brand) 30%,var(--lt-line));background:linear-gradient(90deg,color-mix(in srgb,var(--brand) 13%,transparent),transparent 42%),var(--pr-card);box-shadow:inset 4px 0 0 var(--brand),var(--pr-shadow)}
+.pr-card.has-brand .pr-mark{border-color:color-mix(in srgb,var(--brand) 60%,transparent);background:color-mix(in srgb,var(--brand) 20%,transparent)}
+.pr-mark.has-picture,.pr-card.has-brand .pr-mark.has-picture{overflow:hidden;padding:0;background:#ffffff;box-shadow:0 1px 2px rgba(16,24,40,.06),0 8px 18px -12px rgba(16,24,40,.35)}
+html.dark .pr-mark.has-picture,html.dark .pr-card.has-brand .pr-mark.has-picture{box-shadow:0 0 0 1px rgba(255,255,255,.14)}

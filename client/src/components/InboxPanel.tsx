@@ -83,6 +83,8 @@ export default function InboxPanel({ onOpenLead }: { onOpenLead?: (publicId: str
   const dictation = useDictation(brief, setBrief);
   const [bulkLead, setBulkLead] = useState<{ pipeline: "ads" | "kaltakquise" | "email"; stage: string } | null>(null); // Mehrfachauswahl → als Leads anlegen
   const replyRef = useRef<HTMLTextAreaElement>(null); const now = useMemo(() => new Date(), []);
+  // v497 (Bild vom 13.12.: „Hier sieht man die Mail nicht – passe es mobil an“): Auf dem Handy steht die geöffnete Mail allein da – oben anfangen, nicht mitten in der langen Liste
+  const readRef = useRef<HTMLElement>(null);
   const [period, setPeriod] = useState<InboxPeriod>("alle"); const [customFrom, setCustomFrom] = useState(""); const [customTo, setCustomTo] = useState("");
   const range = useMemo(() => periodRange(period, now, { from: customFrom || null, to: customTo || null }), [period, customFrom, customTo, now]);
   const [aiFilter, setAiFilter] = useState<InboxAiFilter | null>(null);
@@ -134,6 +136,7 @@ export default function InboxPanel({ onOpenLead }: { onOpenLead?: (publicId: str
   const selected = useMemo(() => items.find((item) => item.id === selectedId) ?? null, [items, selectedId]); const selectedAi = selected?.ai ?? null;
   useEffect(() => { if (selected && !selected.isRead) markRead.mutate({ id: selected.id, isRead: true }); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [selected?.id]);
   useEffect(() => { setLeadForm(null); setReplyText(""); }, [selectedId]);
+  useEffect(() => { if (selectedId === null) return; try { if (window.matchMedia?.("(max-width: 1000px)")?.matches) readRef.current?.scrollIntoView({ block: "start" }); } catch { /* ohne Scrollen geht es auch */ } }, [selectedId]);
   const openLeadForm = () => { if (!selected) return; const guessed = (selected.fromName ?? selected.fromEmail.split("@")[0]).replace(/[._]/g, " ").trim().split(/\s+/); setLeadForm({ pipeline: selected.lead?.platform === "kaltakquise" ? "kaltakquise" : selected.lead?.platform === "email" || selected.campaignName ? "email" : "ads", stage: stageForForm(selected.ai?.kind === "interessiert", selected.lead?.stage), ownerUserId: "", categoryId: (selected as { campaignCategoryId?: number | null }).campaignCategoryId ? String((selected as { campaignCategoryId?: number | null }).campaignCategoryId) : "", firstName: guessed.length > 1 ? guessed[0] : "", lastName: guessed.length > 1 ? guessed.slice(1).join(" ") : guessed[0] ?? "", company: selected.fromEmail.split("@")[1]?.split(".")[0] ?? "", phone: selected.phoneHint ?? "" }); };
   const focusReply = () => { replyRef.current?.focus(); replyRef.current?.scrollIntoView({ block: "center", behavior: "smooth" }); };
   const sendReply = async () => { if (!selected || !replyText.trim() || reply.isPending) return; try { const attachments = await Promise.all(files.map(async (file) => ({ filename: file.name, contentType: file.type || "application/octet-stream", contentBase64: await readAsBase64(file), size: file.size }))); reply.mutate({ messageId: selected.id, text: replyText, attachments }); } catch (error) { toast.error(error instanceof Error ? error.message : "Anhang konnte nicht gelesen werden."); } };
@@ -193,7 +196,7 @@ export default function InboxPanel({ onOpenLead }: { onOpenLead?: (publicId: str
           </button>)}</div>)}
         </div>
       </section>
-      <section className="surface-panel inbox-read" aria-label="Nachricht">
+      <section className="surface-panel inbox-read" aria-label="Nachricht" ref={readRef}>
         {!selected ? <div className="inbox-empty"><Inbox className="h-9 w-9" aria-hidden="true" /><strong>Keine Nachricht ausgewählt</strong><span>Wähle links eine Nachricht aus – oder lade neue Antworten aus dem Postfach.</span><Button size="sm" variant="outline" disabled={sync.isPending} onClick={() => sync.mutate()}><RefreshCw /> Aktualisieren</Button></div> : <>
           <button type="button" className="inbox-back" onClick={() => setSelectedId(null)}><ChevronLeft className="h-4 w-4" /> Zurück zur Liste</button>
           <header className="inbox-read-head">
