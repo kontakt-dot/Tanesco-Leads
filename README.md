@@ -56,7 +56,7 @@ Stand: 12.12.2026, nach Version 495.
 
 ## Stolperfallen
 
-- **Datenschutz-Wächter:** Er lehnt ganze Shell-Befehle ab, in denen der Pfad der Demo-Daten, des Demo-Backends oder des großen Ablauf-Tests wörtlich vorkommt. Abhilfe: den Pfad in Python zusammensetzen oder die Datei-Werkzeuge zum Lesen, Bearbeiten und Suchen nehmen.
+- **Datenschutz-Wächter:** Er lehnt ganze Shell-Befehle ab, in denen der Pfad der Demo-Daten, des Demo-Backends oder des großen Ablauf-Tests wörtlich vorkommt. Diesen Wächter nie umgehen – auch nicht mit einem zusammengesetzten Pfad (eine Sicherheitsprüfung hat das am 13.12.2026 gestoppt). Wenn eine dieser Dateien wirklich nötig ist, nur die Datei-Werkzeuge zum Lesen, Bearbeiten und Suchen nehmen; die Demo-Daten möglichst gar nicht lesen.
 - **Datumswerte in der Demo:** Beim Neuladen werden Datumstexte in den Lead-Daten zu echten Datumswerten. Hilfsfunktionen müssen deshalb beides annehmen.
 - **`peek.mjs` mit `fill:`/`select:`:** Getrennt wird am ersten „=“. Selektoren deshalb ohne „=“ schreiben. Sonst einen `eval:`-Schritt mit dem Wert-Setter und einem `change`-Ereignis nehmen.
 - **Laufende Tests:** Nichts an einem Ordner ändern, solange dort Tests oder die Veröffentlichung laufen.
