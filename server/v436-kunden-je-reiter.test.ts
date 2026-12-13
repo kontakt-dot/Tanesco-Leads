@@ -23,7 +23,8 @@ describe("v436 – Kunden-Filter je Reiter", () => {
 
   it("die Zahlen der Übersicht laden nur in der Übersicht – in den anderen Reitern rechnet nichts davon mit", () => {
     expect(dashboard).toContain('const overview = tab === "uebersicht";');
-    for (const query of ["dashboard", "statistics", "hourlyDeliverySeries", "orderDeliveryStatistics", "revenueSplit"]) {
+    expect(dashboard).toContain("ready={overview && filtersReady}"); expect(readFileSync(new URL("../client/src/components/LeadTimeline.tsx", import.meta.url), "utf8")).toContain("enabled: valid && ready,"); // v503: der Lead-Verlauf lädt nur in der Übersicht
+    for (const query of ["dashboard", "statistics", "deliverySeries", "orderDeliveryStatistics", "revenueSplit"]) {
       const at = dashboard.indexOf(`trpc.leadops.${query}.useQuery(`); expect(at, query).toBeGreaterThan(0);
       const line = dashboard.slice(at, dashboard.indexOf("\n", at)); expect(line, query).toContain("enabled: overview && ");
     }

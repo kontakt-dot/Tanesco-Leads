@@ -23,3 +23,20 @@ export function liveHourOf(range: { from: Date; until: Date }, now: Date = new D
   const today = berlinDayKey(now);
   return berlinDayKey(range.from) === today && berlinDayKey(range.until) === today ? berlinHour(now) : null;
 }
+
+/** v503 (Lead-Verlauf): einen Tag (JJJJ-MM-TT) im Kalender weiter- oder zurückzählen – ohne Uhrzeit, also ohne Ärger mit Sommer- und Winterzeit. */
+export function shiftDayKey(day: string, days: number): string {
+  const [year, month, date] = day.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, date + days)).toISOString().slice(0, 10);
+}
+/** v503: Wochentag eines Tages (JJJJ-MM-TT) – 0 = Montag … 6 = Sonntag. */
+export function weekdayOfDayKey(day: string): number {
+  const [year, month, date] = day.split("-").map(Number);
+  return (new Date(Date.UTC(year, month - 1, date)).getUTCDay() + 6) % 7;
+}
+/** v503: 0:00 Uhr deutscher Zeit an einem Tag (JJJJ-MM-TT) als Zeitpunkt – egal, in welcher Zeitzone Server oder Browser laufen (Winter UTC+1, Sommer UTC+2). */
+export function berlinStartOf(day: string): Date {
+  const [year, month, date] = day.split("-").map(Number);
+  for (const offset of [1, 2]) { const at = new Date(Date.UTC(year, month - 1, date, -offset)); if (berlinDayKey(at) === day && berlinHour(at) === 0) return at; }
+  return new Date(Date.UTC(year, month - 1, date));
+}

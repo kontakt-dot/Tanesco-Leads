@@ -127,8 +127,9 @@ describe("Version 409 – Graphen statt Balken", () => {
 
   it("Stundenverlauf und „Ausgelieferte Leads“ zeichnen Graphen – die Balken sind weg; die Fläche unter der Linie seit v430 auch im hellen Design", () => {
     const dashboard = read("../client/src/components/LiveDashboard.tsx");
-    expect(dashboard).toContain('<LineGraph className="hourly-graph mt-5" label="Stündliche Auslieferungsereignisse" mainName="geliefert" secondName="vorab abgelehnt"');
-    expect(dashboard).toContain('<Sparkline values={hours} className="db-spark" title="Verteilung über den Tag (0–23 Uhr)" />');
+    // v503: der große Graph steht im Lead-Verlauf (LeadTimeline.tsx) – je Stunde, Tag oder Monat; der kleine folgt dem Zeitraum oben
+    expect(read("../client/src/components/LeadTimeline.tsx")).toContain('<LineGraph className="hourly-graph mt-5" label={frame.unit === "hour" ? "Stündliche Auslieferungsereignisse" : frame.unit === "day" ? "Auslieferungen je Tag" : "Auslieferungen je Monat"} mainName="geliefert" secondName="vorab abgelehnt"');
+    expect(dashboard).toContain('<Sparkline values={hours} className="db-spark" title={sparkTitle} />'); expect(dashboard).toContain('"Verteilung über den Tag (0–23 Uhr)"');
     expect(dashboard).not.toContain("hourly-col"); expect(dashboard).not.toContain("hourly-stack");
     const css = read("../client/src/bausteine.css"); const block = css.slice(css.indexOf("Version 409"));
     expect(block).not.toContain(".lg-area{display:none}"); expect(block).toContain("html:not(.dark) .lg-area-top{stop-opacity:.2}"); // v430: „Schatten nach unten“ auch im hellen Design
@@ -168,7 +169,7 @@ describe("Version 409 – was die Plattform zahlt, steht unter Leads in „Preis
 
   it("die Hilfe erklärt den Reiter, die Graphen und den Preis der Plattform", () => {
     const dashboard = HELP_TOPICS.find((topic) => topic.id === "dashboard")!.answer;
-    expect(dashboard).toContain("Reiter „Firmenkunden“ (seit Version 409"); expect(dashboard).toContain("Stundenverlauf (seit Version 409 ein Graph statt Balken)");
+    expect(dashboard).toContain("Reiter „Firmenkunden“ (seit Version 409"); expect(dashboard).toContain("Lead-Verlauf (bis Version 502 „Stundenverlauf“; seit Version 409 ein Graph statt Balken)");
     expect(helpAnswer("Was zeigt der Reiter Firmenkunden im Dashboard?")).toContain("Offene Leadmengen");
     expect(helpAnswer("Warum steht in der Spalte Preis bei einem Lead jetzt der Betrag von WattFox?")).toContain("Ging der Lead an eine Plattform (WattFox, Aroundhome), steht hier, was sie dafür zahlt");
   });

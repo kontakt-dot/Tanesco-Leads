@@ -1,7 +1,7 @@
 import { deliveryCustomerName, isDuplicateDelivery, type PlatformMoney } from "../shared/partner-report";
 import type { LeadStatus } from "../shared/lead-status";
 import { buyerGroupKey } from "../shared/order-groups";
-import { berlinHour } from "../shared/berlin-time";
+import { berlinDayKey, berlinHour } from "../shared/berlin-time";
 
 export type StatisticsLead = {
   status: LeadStatus;
@@ -199,8 +199,54 @@ export type HourlyBucket = {
  *  - gezählt wie die Auslieferungsverteilung: später reklamierte Lieferungen zählen bei „geliefert“ mit (bis v475 fehlten sie), Käufer wie in der
  *    Zeile der Tabelle (der Käufer laut Bestellung), Dubletten getrennt – die Summe aller Stunden ist „Ausgeliefert“ bzw. „Dublette“ + „Abgelehnt“.
  */
-export function computeHourlyDeliverySeries(events: Array<HourlyDeliveryEvent & { categoryName?: string | null; buyerName?: string | null; orderId?: number | null; orderBuyerName?: string | null; skipReason?: string | null; duplicateBuyer?: string | null; /** v493 */ leadId?: number | null; supplierName?: string | null; chainName?: string | null }>, from: Date, categoryId?: number, until?: Date): HourlyBucket[] {
+type SeriesEvent = HourlyDeliveryEvent & { categoryName?: string | null; buyerName?: string | null; orderId?: number | null; orderBuyerName?: string | null; skipReason?: string | null; duplicateBuyer?: string | null; /** v493 */ leadId?: number | null; supplierName?: string | null; chainName?: string | null };
+type SeriesCounts = Omit<HourlyBucket, "hour">;
+export function computeHourlyDeliverySeries(events: SeriesEvent[], from: Date, categoryId?: number, until?: Date): HourlyBucket[] {
   const buckets: HourlyBucket[] = Array.from({ length: 24 }, (_, hour) => ({ hour, delivered: 0, offered: 0, accepted: 0, claimed: 0, rejected: 0, duplicates: 0, breakdown: [] as HourlyBreakdown[] }));
+  fillDeliveryBuckets(events, from, until, categoryId, (event) => buckets[berlinHour(event.occurredAt)]);
+  return buckets;
+}
+
+/**
+ * v503 (Wunsch vom 13.12.: „die Stunden der einzelnen Tage … aber auch die gesamte Woche, den gesamten Monat, das gesamte Jahr … filtern und entsprechend die Graphen
+ * sehen“): der „Lead-Verlauf“ (bis v502 „Stundenverlauf“) – je Stunde eines Tages, je Tag einer Woche oder eines Monats, je Monat eines Jahres. Gezählt genau wie
+ * der Stundenverlauf (und damit wie „Ausgeliefert“, „Dublette“ und „Abgelehnt“ der Auslieferungsverteilung), Tage und Monate in deutscher Zeit.
+ * Schlüssel: Stunde „00“–„23“, Tag „JJJJ-MM-TT“, Monat „JJJJ-MM“ – jeder Schlüssel des Zeitraums steht da, auch ohne Leads.
+ */
+export type SeriesUnit = "hour" | "day" | "month";
+export type SeriesBucket = SeriesCounts & { key: string };
+const nextDayKey = (day: string) => { const [year, month, date] = day.split("-").map(Number); return new Date(Date.UTC(year, month - 1, date + 1)).toISOString().slice(0, 10); };
+const nextMonthKey = (key: string) => { const [year, month] = key.split("-").map(Number); return month === 12 ? `${year + 1}-01` : `${year}-${String(month + 1).padStart(2, "0")}`; };
+export function seriesKeys(from: Date, until: Date, unit: SeriesUnit): string[] {
+  if (unit === "hour") return Array.from({ length: 24 }, (_, hour) => String(hour).padStart(2, "0"));
+  const first = berlinDayKey(from); const last = berlinDayKey(until); const keys: string[] = [];
+  if (unit === "day") { for (let day = first; day <= last && keys.length < 400; day = nextDayKey(day)) keys.push(day); return keys; }
+  for (let month = first.slice(0, 7); month <= last.slice(0, 7) && keys.length < 120; month = nextMonthKey(month)) keys.push(month);
+  return keys;
+}
+export const seriesKeyOf = (at: Date, unit: SeriesUnit) => (unit === "hour" ? String(berlinHour(at)).padStart(2, "0") : unit === "day" ? berlinDayKey(at) : berlinDayKey(at).slice(0, 7));
+export function computeDeliverySeries(events: SeriesEvent[], from: Date, until: Date, wanted: SeriesUnit | "auto", categoryId?: number): SeriesBucket[] {
+  const unit = wanted === "auto" ? autoSeriesUnit(events, from, until) : wanted;
+  // „Gesamt“ beginnt 1970: dann fangen die Tage bzw. Monate beim ersten Lead an (sonst stünden Jahrzehnte leerer Monate da) – höchstens 400 Tage bzw. 120 Monate, die neuesten
+  let start = from; const unitMs = unit === "day" ? 86_400_000 : 30 * 86_400_000; const cap = unit === "day" ? 400 : 120;
+  if (unit !== "hour" && (until.getTime() - from.getTime()) / unitMs > cap) {
+    const first = events.reduce<Date | null>((min, event) => (event.occurredAt >= from && event.occurredAt <= until && (!min || event.occurredAt < min) ? event.occurredAt : min), null);
+    const floor = new Date(until.getTime() - (cap - 1) * unitMs); start = first && first > floor ? first : floor;
+  }
+  const keys = seriesKeys(start, until, unit); const buckets = new Map(keys.map((key): [string, SeriesBucket] => [key, { key, delivered: 0, offered: 0, accepted: 0, claimed: 0, rejected: 0, duplicates: 0, breakdown: [] }]));
+  fillDeliveryBuckets(events, from, until, categoryId, (event) => buckets.get(seriesKeyOf(event.occurredAt, unit)));
+  return keys.map((key) => buckets.get(key)!);
+}
+
+/** v503: Einheit für den kleinen Graphen – ein Tag je Stunde, bis 62 Tage je Tag, länger je Monat; bei sehr langen Zeiträumen („Gesamt“) ab dem ersten Lead gemessen. */
+export function autoSeriesUnit(events: SeriesEvent[], from: Date, until: Date): SeriesUnit {
+  const day = 86_400_000; const span = until.getTime() - from.getTime(); if (span <= 1.01 * day) return "hour";
+  let start = from.getTime();
+  if (span > 62 * day) for (const event of events) { const at = event.occurredAt.getTime(); if (at >= from.getTime() && at <= until.getTime() && (start === from.getTime() || at < start)) start = at; }
+  return until.getTime() - start <= 62 * day ? "day" : "month";
+}
+/** Zählt die Auslieferungen in ihre Eimer (Stunde, Tag oder Monat) – eine Regel für Stundenverlauf und Lead-Verlauf. */
+function fillDeliveryBuckets(events: SeriesEvent[], from: Date, until: Date | undefined, categoryId: number | undefined, bucketOf: (event: SeriesEvent) => SeriesCounts | undefined) {
   const inWindow = (event: (typeof events)[number]) => !(event.occurredAt < from || (until && event.occurredAt > until) || (categoryId && event.categoryId !== categoryId)); // „Bis“ zählt für eigene Zeiträume und abgeschlossene Wochen
   // v493: wie die Auslieferungsverteilung – je Zeile und Lead nur die letzte Absage im Zeitraum, keine, wenn der Lead bei dieser Zeile doch noch ankam
   const lastRefusal = new Map<string, (typeof events)[number]>(); const shippedKeys = new Set<string>();
@@ -210,10 +256,11 @@ export function computeHourlyDeliverySeries(events: Array<HourlyDeliveryEvent & 
     if (SHIPPED_RESULTS.has(event.result)) shippedKeys.add(key);
     else if (event.result === "abgelehnt") { const before = lastRefusal.get(key); if (!before || before.occurredAt.getTime() <= event.occurredAt.getTime()) lastRefusal.set(key, event); }
   }
+  const used = new Set<SeriesCounts>();
   for (const event of events) {
     if (!inWindow(event)) continue;
-    const bucket = buckets[berlinHour(event.occurredAt)];
-    if (!bucket) continue;
+    const bucket = bucketOf(event);
+    if (!bucket) continue; used.add(bucket);
     const shipped = SHIPPED_RESULTS.has(event.result); const refused = event.result === "abgelehnt"; // PrePing / Käufer-Ablehnung
     if (!shipped && !refused) continue; // übersprungen: nicht an den Käufer gegangen
     if (refused) { const key = leadRowKey(event); if (key && (shippedKeys.has(key) || lastRefusal.get(key) !== event)) continue; } // v493: frühere Absage desselben Leads oder doch noch angekommen
@@ -229,8 +276,7 @@ export function computeHourlyDeliverySeries(events: Array<HourlyDeliveryEvent & 
     if (entry) entry.count += 1; else bucket.breakdown.push({ category, buyer, count: 1, result });
   }
   const rank = { geliefert: 0, dublette: 1, abgelehnt: 2 } as const;
-  for (const bucket of buckets) bucket.breakdown.sort((a, b) => rank[a.result] - rank[b.result] || b.count - a.count);
-  return buckets;
+  for (const bucket of Array.from(used)) bucket.breakdown.sort((a, b) => rank[a.result] - rank[b.result] || b.count - a.count);
 }
 
 export type DistributionEvent = { occurredAt: Date; result: string; unitPrice: string | number | null; categoryId: number | null; categoryName: string | null; categoryColor?: string | null; supplierName: string | null; buyerName: string };

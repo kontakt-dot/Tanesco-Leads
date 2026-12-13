@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import DemoApp from "../App.demo";
 import { localDemoLink } from "../link";
 import { callProcedure, resetStore } from "../backend";
+import { timelineWindow } from "@/components/LeadTimeline";
 
 /**
  * Version 409 – Dashboard: neuer Reiter „Firmenkunden“ (Kennzahlen, Verlauf, je Firmenkunde eine Zeile, was an wen ging, letzte Auslieferungen),
@@ -85,22 +86,29 @@ describe("Version 409 – Graphen statt Balken in der Übersicht", () => {
   beforeEach(() => { cleanup(); resetStore(); forget(); vi.spyOn(console, "error").mockImplementation(() => {}); });
   afterEach(() => { cleanup(); vi.restoreAllMocks(); resetStore(); forget(); });
 
-  it("„Ausgelieferte Leads“ hat oben rechts einen kleinen Graphen; der Stundenverlauf ist ein Graph mit 24 Stunden – Klick wählt eine Stunde", async () => {
-    const root = await open("page=Dashboard&period=all"); await until(() => Boolean(root.querySelector(".hourly-graph .lg-hit")));
+  it("„Ausgelieferte Leads“ hat oben rechts einen kleinen Graphen; der Lead-Verlauf (bis v502 „Stundenverlauf“) zeigt an einem Tag 24 Stunden – Klick wählt eine Stunde", async () => {
+    // v503: „Tag“ zeigt genau einen Tag (bis v502 alle Tage des Zeitraums zusammen) – genommen wird ein Tag der Vorschau mit Leads in mehreren Stunden („Einzelner Tag“ oben)
+    const days = (await call("leadops.deliverySeries", { from: new Date(0), until: new Date(), unit: "day" }) as Array<{ key: string; delivered: number }>).filter((day) => day.delivered > 0).sort((a, b) => b.delivered - a.delivered);
+    let picked = ""; let values: number[] = [];
+    for (const day of days) { const frame = timelineWindow("tag", day.key); const hours = (await call("leadops.deliverySeries", { from: frame.from, until: frame.until, unit: "hour" }) as Array<{ delivered: number }>).map((bucket) => bucket.delivered); if (hours.filter((value) => value > 0).length >= 2) { picked = day.key; values = hours; break; } }
+    expect(picked).not.toBe("");
+    try { localStorage.setItem("tanesco.dashboard-open-range", JSON.stringify({ since: picked, before: picked, day: picked })); } catch { /* egal */ }
+    const root = await open("page=Dashboard&period=day"); await until(() => Boolean(root.querySelector(".hourly-graph .lg-hit")));
+    expect(root.querySelector(".ltl-views button.is-on")?.textContent).toBe("Tag");
     expect(root.querySelector(".db-rail .db-stat .db-spark svg .lg-line")).toBeTruthy(); expect(root.querySelectorAll(".db-spark > i:not(.lg-spark-peak)")).toHaveLength(0);
     const graph = root.querySelector<HTMLElement>(".hourly-graph")!; expect(graph.getAttribute("aria-label")).toBe("Stündliche Auslieferungsereignisse");
     const hits = Array.from(graph.querySelectorAll<HTMLButtonElement>(".lg-hit")); expect(hits).toHaveLength(24);
     expect(Array.from(graph.querySelectorAll(".lg-ticks span")).map((node) => node.textContent)).toEqual(["00:00", "03:00", "06:00", "09:00", "12:00", "15:00", "18:00", "21:00"]);
     expect(Array.from(graph.querySelectorAll(".lg-key span")).map((node) => clean(node.textContent))).toEqual(["geliefert", "vorab abgelehnt"].slice(0, graph.querySelector(".lg-line.is-second") ? 2 : 1));
-    const series = await call("leadops.hourlyDeliverySeries", { from: new Date(0), until: new Date() });
-    const values = (series as Array<{ hour: number; delivered: number }>).map((bucket) => bucket.delivered); const peak = Math.max(...values); // v476: „geliefert“ zählt wie „Ausgeliefert“ (auch später reklamierte)
+    const peak = Math.max(...values); // v476: „geliefert“ zählt wie „Ausgeliefert“ (auch später reklamierte)
     expect(clean(graph.querySelector(".lg-mark")?.textContent)).toBe(String(peak)); // nur der höchste Punkt trägt seine Zahl
-    const hour = values.findIndex((value, index) => value > 0 && value < peak && index !== values.indexOf(peak));
+    const hour = values.findIndex((value, index) => value > 0 && index !== values.indexOf(peak));
     await click(hits[hour], 400); expect(hits[hour].getAttribute("aria-pressed")).toBe("true");
     expect(clean(root.querySelector(".hourly-detail strong")?.textContent)).toMatch(new RegExp(`^${String(hour).padStart(2, "0")}:00–${String(hour + 1).padStart(2, "0")}:00 Uhr`));
     expect(clean(root.querySelector(".hourly-detail")?.textContent)).toContain("Eine andere Stunde im Graphen anklicken");
     await click(hits[hour], 400); expect(hits[hour].getAttribute("aria-pressed")).toBe("false"); // zweiter Klick: wieder die stärkste Stunde
-  }, 60_000);
+    try { localStorage.removeItem("tanesco.dashboard-open-range"); } catch { /* egal */ }
+  }, 90_000);
 });
 
 describe("Version 409 – Leads: was die Plattform zahlt, steht in „Preis“", () => {

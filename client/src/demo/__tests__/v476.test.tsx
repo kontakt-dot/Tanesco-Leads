@@ -4,7 +4,8 @@ import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import DemoApp from "../App.demo";
 import { localDemoLink } from "../link";
-import { resetStore } from "../backend";
+import { callProcedure, resetStore } from "../backend";
+import { localDayKey, timelineWindow } from "@/components/LeadTimeline";
 import { LineGraph, type GraphPoint } from "@/components/LineGraph";
 
 /**
@@ -29,14 +30,21 @@ describe("Version 476 – Stundenverlauf und API-Fehler", () => {
   beforeEach(() => { cleanup(); resetStore(); vi.spyOn(console, "error").mockImplementation(() => {}); try { window.localStorage.clear(); } catch { /* egal */ } });
   afterEach(() => { cleanup(); vi.restoreAllMocks(); resetStore(); });
 
-  it("Stundenverlauf: die Summe unter dem Graphen ist „Ausgeliefert“ bzw. „Dublette“ + „Abgelehnt“ aus „Gesamt“ der Auslieferungsverteilung", async () => {
+  it("Lead-Verlauf (bis v502 „Stundenverlauf“): gezählt wie „Ausgeliefert“ bzw. „Dublette“ + „Abgelehnt“ – über den ganzen Zeitraum genau „Gesamt“ der Auslieferungsverteilung", async () => {
     const root = await open("page=Dashboard&period=all", 3500); await until(() => Boolean(root.querySelector("#dashboard-stundenverlauf .hourly-sum")) && Boolean(root.querySelector(".db-orders tfoot")));
-    const sum = Array.from(root.querySelectorAll("#dashboard-stundenverlauf .hourly-sum b")).map((node) => number(node.textContent));
     const total = Array.from(root.querySelectorAll(".db-orders tfoot td")).map((node) => number(node.querySelector("b")?.textContent ?? node.textContent)); // seit v481: Ausgeliefert, Dublette, Abgelehnt … – je die Zahl, darunter ihr Anteil
-    expect(sum[0]).toBeGreaterThan(0); expect(sum[0]).toBe(total[0]); expect(sum[1] ?? 0).toBe(total[1] + total[2]);
+    // v503: über den ganzen Zeitraum gezählt (je Monat) ist es genau „Gesamt“ der Tabelle …
+    type Bucket = { delivered: number; rejected: number };
+    const add = (rows: Bucket[]) => rows.reduce((sum, row) => ({ delivered: sum.delivered + row.delivered, rejected: sum.rejected + row.rejected }), { delivered: 0, rejected: 0 });
+    const all = add(await callProcedure("leadops.deliverySeries", { from: new Date(0), until: new Date(), unit: "month" }) as Bucket[]);
+    expect(all.delivered).toBeGreaterThan(0); expect(all.delivered).toBe(total[0]); expect(all.rejected).toBe(total[1] + total[2]);
+    // … und unter dem Graphen steht die Summe der gezeigten Ansicht – bei „Gesamt“ das laufende Jahr
+    const frame = timelineWindow("jahr", localDayKey(new Date())); const year = add(await callProcedure("leadops.deliverySeries", { from: frame.from, until: frame.until, unit: "month" }) as Bucket[]);
+    const sum = Array.from(root.querySelectorAll("#dashboard-stundenverlauf .hourly-sum b")).map((node) => number(node.textContent));
+    expect(clean(root.querySelector("#dashboard-stundenverlauf .hourly-sum")?.textContent)).toMatch(/^In diesem Jahr: /); expect(sum[0]).toBe(year.delivered); expect(sum[1] ?? 0).toBe(year.rejected);
     expect(clean(root.querySelector("#dashboard-stundenverlauf .panel-title p")?.textContent)).toContain("in deutscher Zeit und gezählt wie „Ausgeliefert“, „Dublette“ und „Abgelehnt“ in der Auslieferungsverteilung oben.");
-    const detail = clean(root.querySelector("#dashboard-stundenverlauf .hourly-detail strong")?.textContent); expect(detail).toMatch(/^\d{2}:00–\d{2}:00 Uhr · \d+ geliefert/); expect(detail).not.toMatch(/ Leads?\b/); // nicht mehr „12 Leads“ samt Absagen
-    expect(root.querySelector("#dashboard-stundenverlauf .lg-future")).toBeNull(); // über mehrere Tage kommt keine Stunde „noch“
+    const detail = clean(root.querySelector("#dashboard-stundenverlauf .hourly-detail strong")?.textContent); expect(detail).toMatch(/^[A-ZÄÖÜ][a-zäöü]{2} \d{4} · \d+ geliefert/); expect(detail).not.toMatch(/ Leads?\b/); // der stärkste Monat; nicht „12 Leads“ samt Absagen
+    expect(Boolean(root.querySelector("#dashboard-stundenverlauf .lg-future"))).toBe(new Date().getMonth() < 11); // Monate nach dem laufenden „kommen noch“
   }, 60_000);
 
   it("Graph: Stunden, die noch kommen, haben keine Linie, keinen Punkt und keine „0 geliefert“ – nur „kommt noch“", async () => {

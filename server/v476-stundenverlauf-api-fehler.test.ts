@@ -56,7 +56,7 @@ describe("v476: Stundenverlauf in deutscher Zeit", () => {
     const routers = read("./routers.ts"); const start = routers.indexOf("    hourlyDeliverySeries: leadopsProcedure.input("); const body = routers.slice(start, routers.indexOf("    /* ---- E-Mail-Versand", start));
     expect(body).toContain("orderDistributionData(db, tenant.id)"); expect(body).toContain("byCustomers(fromSupplier ? deliveryRows.filter(fromSupplier) : deliveryRows, customers.match, { orderRows: true })");
     expect(body).not.toContain(".getHours()");
-    expect(read("./statistics.ts")).toContain("const bucket = buckets[berlinHour(event.occurredAt)];");
+    expect(read("./statistics.ts")).toContain("(event) => buckets[berlinHour(event.occurredAt)]"); expect(read("./statistics.ts")).toContain('unit === "hour" ? String(berlinHour(at)).padStart(2, "0") : unit === "day" ? berlinDayKey(at)'); // v503: eine Regel für Stunden, Tage und Monate
     const demo = read("../client/src/demo/" + "back" + "end.ts"); const at = demo.indexOf('"leadops.hourlyDeliverySeries": (input) =>');
     expect(demo.slice(at, at + 1400)).toContain("demoOrderDistributionInput(demoCustomerDeliveries(demoCustomerFilter(input?.customers).match, true)");
   });
@@ -65,8 +65,9 @@ describe("v476: Stundenverlauf in deutscher Zeit", () => {
     expect(dashboard).toContain('const RUNNING_PERIODS = new Set<DashboardPeriod>(["today", "week", "month", "last_7", "last_30", "all", "since"]);');
     expect(dashboard).toContain("window.setInterval(tick, 120_000)"); expect(dashboard).toContain('document.addEventListener("visibilitychange", tick)');
     expect(dashboard).toContain("[period, custom, open, clock]"); expect(dashboard).toContain("placeholderData: keepOnTick ? (previous) => previous : undefined");
-    expect(dashboard).toContain("liveHourOf(range, new Date(clock))"); expect(dashboard).toContain("diese Stunde kommt noch"); expect(dashboard).toContain('<p className="hourly-sum">Im Zeitraum:');
-    expect(dashboard).toContain("value: bucket.delivered, second: bucket.rejected, pending,");
+    const timeline = read("../client/src/components/LeadTimeline.tsx"); // v503: der Graph steht im Lead-Verlauf – „Tag“ zeigt genau einen Tag
+    expect(timeline).toContain('if (frame.unit === "hour" && anchor === today && Number(bucket.key) > berlinHour(now))'); expect(timeline).toContain("diese Stunde kommt noch"); expect(timeline).toContain('<p className="hourly-sum">{view === "tag" ? "An diesem Tag"');
+    expect(timeline).toContain("value: bucket.delivered, second: bucket.rejected, pending,");
     expect(graph).toContain('{firstPending >= 0 && <span className="lg-future"'); expect(graph).toContain("aria-disabled={point.pending || undefined}");
     expect(read("../client/src/bausteine.css")).toContain(".lg-future{position:absolute;top:0;bottom:0;right:0;border-left:1px dashed var(--lt-line-2);");
     expect(read("../client/src/components/LeadMap.tsx")).toContain("enabled: ready, placeholderData: (previous) => previous });");

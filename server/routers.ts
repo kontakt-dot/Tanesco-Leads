@@ -70,7 +70,7 @@ import { normalizeSignature, renderSignatureHtml, renderSignatureText } from "..
 import { computeDashboardKpis } from "./leadops";
 import { catalog, requireStripe } from "./stripe";
 import { computeCompanyReport } from "./company-report";
-import { computeDeliveredByCategory, computeOrderDistribution, computeRevenueSplit, computeDeliveryDistribution, computeDeliveryFigures, computeHourlyDeliverySeries, computeIntegrationStatistics, computeOperationsStatistics, computeStatistics, filterStatisticsLeads, ORDER_PICK_FIGURES, orderPickNote } from "./statistics";
+import { computeDeliveredByCategory, computeOrderDistribution, computeRevenueSplit, computeDeliveryDistribution, computeDeliveryFigures, computeHourlyDeliverySeries, computeDeliverySeries, computeIntegrationStatistics, computeOperationsStatistics, computeStatistics, filterStatisticsLeads, ORDER_PICK_FIGURES, orderPickNote } from "./statistics";
 import { makeCsv } from "./leadops";
 import { nanoid } from "nanoid";
 import { reorderCategoryFields } from "./category-field-ordering";
@@ -695,6 +695,14 @@ export const appRouter = router({
       const [{ deliveryRows }, customers] = await Promise.all([orderDistributionData(db, tenant.id), customerFilterFor(db, tenant.id, input.customers)]);
       const fromSupplier = supplierMatcher(input.suppliers); const ids = input.categoryIds?.length ? new Set(input.categoryIds) : null;
       return computeHourlyDeliverySeries(byCustomers(fromSupplier ? deliveryRows.filter(fromSupplier) : deliveryRows, customers.match, { orderRows: true }).filter((row) => !ids || (row.categoryId !== null && ids.has(row.categoryId))), input.from, ids ? undefined : input.categoryId, input.until);
+    }),
+    /** v503 (Wunsch vom 13.12.: Tag, Woche, Monat, Jahr): „Lead-Verlauf“ – je Stunde, Tag oder Monat; dieselben Auslieferungen und Filter wie der Stundenverlauf */
+    deliverySeries: leadopsProcedure.input(z.object({ from: z.coerce.date(), until: z.coerce.date(), /** „auto“: der kleine Graph – Einheit passend zur Spanne */ unit: z.enum(["hour", "day", "month", "auto"]), categoryIds: z.array(z.number().int().positive()).max(200).optional(), customers: customerScopeInput, suppliers: supplierScopeInput })).query(async ({ ctx, input }) => {
+      const tenant = await requireTenant(ctx.user.id); const db = await getDb();
+      if (!db) return computeDeliverySeries([], input.from, input.until, input.unit);
+      const [{ deliveryRows }, customers] = await Promise.all([orderDistributionData(db, tenant.id), customerFilterFor(db, tenant.id, input.customers)]);
+      const fromSupplier = supplierMatcher(input.suppliers); const ids = input.categoryIds?.length ? new Set(input.categoryIds) : null;
+      return computeDeliverySeries(byCustomers(fromSupplier ? deliveryRows.filter(fromSupplier) : deliveryRows, customers.match, { orderRows: true }).filter((row) => !ids || (row.categoryId !== null && ids.has(row.categoryId))), input.from, input.until, input.unit);
     }),
     /* ---- E-Mail-Versand (Einstellungen) */
     getMailSettings: leadopsProcedure.query(async ({ ctx }) => { const tenant = await requireTenant(ctx.user.id); const db = await getDb(); if (!db) throw new Error("Die Datenbank ist nicht verfügbar."); return mailSettingsModule.getSettings(db, tenant.id); }),

@@ -5219,7 +5219,23 @@ html:not(.dark) .lg,html:not(.dark) .lg-spark{--lg-ring:#ffffff;--lg-tip-bg:#fff
 .lg-key i{display:inline-block;width:18px;height:0;border-top:2.5px solid var(--lt-accent);border-radius:2px}
 .lg-key i.is-second{border-top:2px dashed var(--lt-muted)}
 .db .hourly-graph .lg-plot{height:180px}
-/* v476: Summe unter dem Stundenverlauf – dieselben Zahlen wie „Ausgeliefert“, „Dublette“ und „Abgelehnt“ oben */
+/* v503: Lead-Verlauf (bis v502 „Stundenverlauf“) – Tag · Woche · Monat · Jahr links, rechts mit Pfeilen eine Einheit vor und zurück und „Heute“ */
+.ltl-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;margin-top:16px}
+.ltl-views{display:inline-flex;gap:2px;padding:3px;border:1px solid var(--lt-line);border-radius:999px;background:var(--lt-field)}
+.ltl-views button{height:28px;padding:0 15px;border:0;border-radius:999px;background:transparent;color:var(--lt-muted);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;transition:background-color .18s ease,color .18s ease,box-shadow .18s ease}
+.ltl-views button:hover{color:var(--lt-ink)}
+.ltl-views button.is-on{background:var(--lt-accent-strong);color:var(--lt-accent-ink);box-shadow:0 6px 16px -8px var(--lt-accent-strong)}
+.ltl-nav{display:inline-flex;align-items:center;gap:6px;min-width:0}
+.ltl-nav strong{min-width:0;padding:0 6px;overflow:hidden;font-size:13px;font-weight:650;color:var(--lt-ink);font-variant-numeric:tabular-nums;white-space:nowrap;text-overflow:ellipsis}
+.ltl-nav button{display:inline-grid;flex:none;place-items:center;width:30px;height:30px;padding:0;border:1px solid var(--lt-line);border-radius:10px;background:var(--lt-field);color:var(--lt-ink-2);font:inherit;cursor:pointer;transition:border-color .18s ease,color .18s ease}
+.ltl-nav button svg{width:16px;height:16px}
+.ltl-nav button:hover:not(:disabled){border-color:var(--lt-accent-strong);color:var(--lt-accent)}
+.ltl-nav button:disabled{opacity:.35;cursor:default}
+.ltl-nav .ltl-today{width:auto;padding:0 12px;font-size:12px;font-weight:600}
+.ltl-views button:focus-visible,.ltl-nav button:focus-visible{outline:2px solid var(--lt-accent);outline-offset:2px}
+html:not(.dark) .ltl-views button.is-on{background:linear-gradient(90deg,#bc001d,#fb2c36);box-shadow:0 6px 16px -8px rgba(188,0,29,.55)}
+@media (max-width:520px){.ltl-bar{flex-direction:column;align-items:stretch}.ltl-views button{flex:1;padding:0 8px}.ltl-nav{justify-content:space-between}}
+/* v476: Summe unter dem Stundenverlauf (seit v503 „Lead-Verlauf“) – dieselben Zahlen wie „Ausgeliefert“, „Dublette“ und „Abgelehnt“ oben */
 .hourly-sum{margin:0;font-size:12.5px;color:var(--lt-muted)}
 .hourly-sum b{font-weight:650;color:var(--lt-ink);font-variant-numeric:tabular-nums}
 /* kleiner Verlauf oben rechts in „Ausgelieferte Leads“ (bis v408 kleine Balken) */
