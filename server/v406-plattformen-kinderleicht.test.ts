@@ -42,12 +42,13 @@ describe("Version 406 – eine Sprache für die Seite „Plattformen“", () => 
     expect(report).toContain('aria-label="Alle Partner zusammen"');
   });
 
-  it("zum Aufklappen in der Reihenfolge des Wegs: Gesendete Leads, ohne Lead bei uns, Stornogründe, Kategorien, Kampagnen, Meldungen von WattFox", () => {
+  // v502 (Wunsch vom 13.12.: „nur noch das tracken, was tatsächlich über unsere Plattform rausgeht“): „ohne Lead bei uns“ / „Direkt bei … eingeliefert“ sind weg
+  it("zum Aufklappen in der Reihenfolge des Wegs: Gesendete Leads, Stornogründe, Kategorien, Kampagnen, Meldungen von WattFox", () => {
     const report = read("../client/src/components/PartnerReport.tsx"); const folds = report.slice(report.indexOf('<div className="pr-folds">'));
-    const order = ['<Fold title="Gesendete Leads"', "<Fold title={directWord.title}", '<Fold title="Stornogründe"', "<Fold title={`Kategorien bei ${who}`}", '<Fold title="Kampagnen (wie auf der Gutschrift)"', "<WattfoxFold "].map((needle) => folds.indexOf(needle));
+    expect(report).not.toContain("directWord"); expect(report).not.toContain("ohne Lead bei uns"); expect(report).not.toContain("card.direct");
+    const order = ['<Fold title="Gesendete Leads"', '<Fold title="Stornogründe"', "<Fold title={`Kategorien bei ${who}`}", '<Fold title="Kampagnen (wie auf der Gutschrift)"', "<WattfoxFold "].map((needle) => folds.indexOf(needle));
     expect(order.every((at) => at >= 0)).toBe(true); expect(order).toEqual([...order].sort((a, b) => a - b));
     expect(report).toContain('<th>Lead</th><th>Ort</th><th>Kategorie</th><th>Käufer</th><th>Gesendet am</th><th>Stand</th><th>Stornogrund</th>');
-    expect(report).toContain('<Tile label="Anerkannt" value={count(card.direct.qualified)} tone="good">');
   });
 
   it("Meldungen von WattFox: der Lead mit Namen vorn, dann Bestell-ID, Zeit, Stand bei uns und was WattFox schreibt", () => {

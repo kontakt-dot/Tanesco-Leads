@@ -8113,9 +8113,10 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     // (d) „Ausgezahlt“: anerkannt mit Auszahlungsdatum – ein wiederholter Aufruf verschiebt es nicht
     await handleWattfoxCallback(db, token, { bestell_id: ref1, status: "Ausgezahlt" }); const paid = await txOf(ref1); expect(paid.status).toBe("confirmed"); expect(paid.paidAt).toBeTruthy();
     await new Promise((resolve) => setTimeout(resolve, 1100)); await handleWattfoxCallback(db, token, { bestell_id: ref1, status: "Ausgezahlt" }); expect((await txOf(ref1)).paidAt!.getTime()).toBe(paid.paidAt!.getTime());
-    // (e) eine Bestellung, die zu keinem Lead passt (z. B. aus einer anderen Software): 200, Transaktion ohne Lead mit ihrer Provision
+    // (e) eine Bestellung, die zu keinem Lead passt (z. B. aus einer anderen Software): 200 – seit v502 (Wunsch vom 13.12.: „nur noch das tracken, was tatsächlich
+    //     über unsere Plattform rausgeht“) wird nichts angelegt: keine Transaktion, keine Meldung (bis v501: Transaktion ohne Lead mit ihrer Provision)
     const loose = await handleWattfoxCallback(db, token, { bestell_id: `WF${tag}X`, status: "Bestätigt", provision: "92.00" });
-    expect(loose).toMatchObject({ status: 200, body: { ok: true, matched: false, lead_id: null, status: "confirmed" } }); expect(await txOf(`WF${tag}X`)).toMatchObject({ leadId: null, status: "confirmed", commission: "92.00" });
+    expect(loose).toMatchObject({ status: 200, body: { ok: true, matched: false, counted: false, lead_id: null, status: "confirmed" } }); expect(await txOf(`WF${tag}X`)).toBeUndefined();
     // (f) ohne Bestell-ID und ohne Lead: 200 mit Hinweis, keine Transaktion
     const empty = await handleWattfoxCallback(db, token, { status: "Offen" }); expect(empty.status).toBe(200); expect(String((empty.body as { hint?: string }).hint)).toContain("bestell_id fehlt");
     // (g) die Feldnamen der Verbindung zu Leadfy (key, order, status, note, amount, ts) und ein Status, den die Software nicht kennt: zählt als offen; „key“ wird nicht gespeichert
@@ -8132,16 +8133,17 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     // die Karte im Reiter „Plattformen“: Stand am Konto, Verbindung mit Adresse (nur Inhaber und Admin) und den letzten Rückmeldungen
     const account402 = (await db.select().from(accountsTable).where(eq(accountsTable.id, created.id)))[0]; expect(account402.lastSyncAt).toBeTruthy(); expect(account402.lastSyncSummary).toContain(`Bestell-ID ${ref2}: Offen → offen`);
     const connection = await owner.leadops.wattfoxConnection({ accountId: created.id }); const calls = await db.select().from(callbackTable).where(eq(callbackTable.accountId, created.id));
-    expect(connection).toMatchObject({ accountId: created.id, buyerUserId, hasAddress: true, enabled: true, canManage: true, total: calls.length, unmatched: 2 }); expect(calls).toHaveLength(11);
+    expect(connection).toMatchObject({ accountId: created.id, buyerUserId, hasAddress: true, enabled: true, canManage: true, total: calls.length }); expect(calls).toHaveLength(9); // v502: die zwei Meldungen ohne Lead (e, f) sind nicht gespeichert (bis v501: 11, davon 2 ohne Lead)
+    expect(connection).not.toHaveProperty("unmatched"); expect(connection.calledAt).toBeTruthy(); expect(calls.every((row) => row.leadId !== null)).toBe(true);
     expect(connection.address).toBe(`${(connection.address ?? "").split("/api/")[0]}/api/partner/wattfox/${token}?bestell_id=&status=&provision=&zeitpunkt=&grund=`);
     expect(connection.recent[0]).toMatchObject({ order: ref2, status: "Offen", kind: "open", leadPublicId: `V42${tag}2`, leadName: "Wilma Webhook 2" }); // seit v406 mit Namen expect(connection.recent.find((row) => row.claimId)).toMatchObject({ order: ref1, kind: "cancelled", reason: "Dublette" });
-    expect(connection.recent.find((row) => row.order === `WF${tag}X`)).toMatchObject({ kind: "confirmed", commission: 92, leadPublicId: null, leadName: null });
+    expect(connection.recent.find((row) => row.order === `WF${tag}X`)).toBeUndefined(); // v502: nicht von uns – steht nicht in der Liste
     expect((await owner.leadops.wattfoxConnection({ accountId: -buyerUserId })).accountId).toBe(created.id); // die Karte über den Käufer findet dasselbe Konto
     expect((await wattfoxConnection(db, S.tenantId, { accountId: created.id, appUrl: "https://leads.example", canManage: false })).address).toBeNull(); // ohne Adminrechte keine Adresse
     // Käufer-Zugänge sehen die Verbindung nicht
     await expect(appRouter.createCaller({ user: { id: buyerUserId } } as never).leadops.wattfoxConnection({ accountId: created.id })).rejects.toThrow("internen Zugängen vorbehalten");
-    // auf der Karte: Bestellungen ohne Lead bei uns zählen mit ihrer Provision (hier liefen alle drei ohne Zustellung über diese Software)
-    const card = (await owner.leadops.partnerReport({})).cards.find((item) => item.account.id === created.id)!; expect(card.unmatched).toBe(3); expect(card.unmatchedCommission).toBe(92);
+    // auf der Karte: hier lief keine der Bestellungen über eine Zustellung dieser Software – seit v502 zählt dann nichts (bis v501: 3 „ohne Lead bei uns“ mit 92 € Provision)
+    const card = (await owner.leadops.partnerReport({})).cards.find((item) => item.account.id === created.id)!; expect(card.counts).toMatchObject({ delivered: 0, confirmed: 0, commission: 0 }); expect(card).not.toHaveProperty("unmatched");
     await db.update(leads).set({ status: "deaktiviert" }).where(inArray(leads.id, [id1, id2]));
     await owner.leadops.updatePartnerAccount({ id: created.id, enabled: false }).catch(() => undefined);
     await owner.leadops.updateMembership({ membershipId: buyer402.membershipId, status: "deaktiviert" } as never).catch(() => undefined);
@@ -8168,23 +8170,12 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect(calls[0].url.startsWith(`https://aaa.aroundhome.de/api/${token}/publisher/987654/get-orders.csv?condition[period][from]=`)).toBe(true);
     expect(calls[0].url).toMatch(/condition\[period\]\[to\]=\d{2}\.\d{2}\.\d{4}&condition\[timetype\]=0$/);
     expect(calls[0].headers.authorization).toBeUndefined(); // bei der Daten-API steckt der Token schon im Link
-    const stored = (await db.select().from(partnerTransactions).where(eq(partnerTransactions.accountId, saved.id))).sort((a, b) => a.externalId.localeCompare(b.externalId));
-    expect(stored.map((row) => [row.externalId, row.status, row.commission, row.partnerCategory, row.subId, row.leadId])).toEqual([
-      ["e5a1v408drei", "cancelled", "0.00", "Waermepumpe", "D2D-V408B", null],
-      ["e5a1v408eins", "open", "186.90", "Alarmanlagen", "D2D-V408A", null],
-      ["e5a1v408vier", "confirmed", "95.00", "Dachdecker", null, null],
-      ["e5a1v408zwei", "confirmed", "1186.90", "Photovoltaik", "D2D-V408A", null],
-    ]);
-    const tx = Object.fromEntries(stored.map((row) => [row.externalId, row]));
-    expect(tx.e5a1v408drei.cancelReason).toBe("Kein Interesse; Kunde nicht erreichbar"); // Stornogrund – auch mit Semikolon im Text
-    expect(new Date(tx.e5a1v408eins.transactionAt!).toISOString()).toBe("2026-11-25T09:15:00.000Z"); // deutsche Zeit
-    expect(tx.e5a1v408eins.paidAt).toBeNull(); expect(tx.e5a1v408eins.processedAt).toBeNull(); // „0000-00-00“ = noch leer
-    expect(new Date(tx.e5a1v408vier.paidAt!).toISOString()).toBe("2026-11-20T07:00:00.000Z");
-    expect(new Date(tx.e5a1v408drei.processedAt!).toISOString()).toBe("2026-11-28T13:00:00.000Z");
-    // auf der Karte: direkt bei Aroundhome eingeliefert – mit Stornogründen und Sparten von Aroundhome (nach Transaktionsdatum im November)
+    // v502 (Wunsch vom 13.12.: „Es soll nur noch das getrackt werden bei Plattformen, was tatsächlich über unsere Plattform rausgeht“): keiner der vier Vorgänge
+    // gehört zu einem Lead von uns – also wird keiner gespeichert (bis v501 als „Direkt bei Aroundhome eingeliefert“ mit Stornogrund und Sparte; das Lesen der
+    // Datei prüft server/v408-gesamtumsatz-aroundhome.test.ts)
+    const stored = await db.select().from(partnerTransactions).where(eq(partnerTransactions.accountId, saved.id)); expect(stored).toEqual([]);
     const card408 = (await owner.leadops.partnerReport({ from: "2026-11-01", to: "2026-11-30", basis: "transaction" })).cards.find((item) => item.account.id === saved.id)!;
-    expect(card408.direct).toMatchObject({ total: 4, open: 1, qualified: 2, cancelled: 1, commission: 1281.9, reasons: [{ reason: "Kein Interesse; Kunde nicht erreichbar", count: 1 }] });
-    expect(card408.direct!.categories.map((row) => [row.name, row.total, row.confirmed, row.cancelled, row.commission])).toEqual([["Alarmanlagen", 1, 0, 0, 0], ["Dachdecker", 1, 1, 0, 95], ["Photovoltaik", 1, 1, 0, 1186.9], ["Waermepumpe", 1, 0, 1, 0]]);
+    expect(card408).not.toHaveProperty("direct"); expect(card408.counts).toMatchObject({ delivered: 0, confirmed: 0, cancelled: 0, commission: 0 });
     // noch einmal abgleichen: nichts doppelt, nichts geändert
     expect((await owner.leadops.syncAroundhomeAccount({ id: saved.id })).summary).toBe("4 Vorgänge gelesen, 0 zugeordnet, 0 neu oder geändert, 0 storniert, 0 Reklamationen angelegt, 3 Sub-ID-Tage abgeglichen");
     // bearbeiten ohne neuen Token (gekürzt zurückgeschickt): der hinterlegte bleibt

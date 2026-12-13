@@ -27,24 +27,25 @@ const transactions = [
   tx(1, 1, 101, "confirmed", 80, 10), tx(2, 1, 102, "open", 0, 11), tx(3, 1, 103, "cancelled", 90, 12), tx(4, 2, 104, "confirmed", 55.5, 12, 14),
   tx(5, 2, 105, "confirmed", 70, 13), // abgelehnte Zustellung: bringt nichts (wie auf der Seite „Plattformen“)
   tx(6, 1, 106, "confirmed", 99, 12), // Zustellung vor dem Zeitraum – zählt am Tag der Zustellung, also nicht
-  tx(7, 1, null, "confirmed", 100, 12), // Haustür: ohne unsere Zustellung, zählt am Transaktionsdatum
-  tx(8, 1, null, "confirmed", 50, 3), // Haustür vor dem Zeitraum
+  tx(7, 1, null, "confirmed", 100, 12), // Haustür: ohne unsere Zustellung – zählt seit v502 nicht mehr (bis v501 am Transaktionsdatum)
+  tx(8, 1, null, "confirmed", 50, 3), // Haustür vor dem Zeitraum – zählt seit v502 ebenso wenig
   tx(9, 4, null, "confirmed", 33, 12), // Leadnodes meldet nichts zurück – ist keine zahlende Plattform
 ];
 const range = { from: at(5), until: at(20) };
 
 describe("Version 400 – Umsatz aus Firmenkunden und aus Plattformen", () => {
-  it("Geld der Plattformen: anerkannte Leads mit Provision nach dem Tag der Zustellung (Haustür nach Transaktionsdatum), stornierte nicht, offene extra – je Plattform", () => {
+  // v502 (Wunsch vom 13.12.: „Es soll nur noch das getrackt werden bei Plattformen, was tatsächlich über unsere Plattform rausgeht“): Haustür & Co. zählen nicht mehr
+  it("Geld der Plattformen: anerkannte Leads mit Provision nach dem Tag der Zustellung (nur Leads von uns), stornierte nicht, offene extra – je Plattform", () => {
     expect(["aroundhome", "wattfox", "api", "leadnodes", "enpal", "gohighlevel"].map((provider) => isPaidPlatform({ provider }))).toEqual([true, true, false, false, false, false]);
     const money = computePlatformMoney({ accounts, deliveries, transactions, ...range });
-    expect(money).toMatchObject({ confirmed: 235.5, confirmedLeads: 3, open: 0, openLeads: 1 });
-    expect(money.byPlatform).toEqual([{ name: "Aroundhome", confirmed: 180, confirmedLeads: 2, openLeads: 1 }, { name: "WattFox", confirmed: 55.5, confirmedLeads: 1, openLeads: 0 }]);
+    expect(money).toMatchObject({ confirmed: 135.5, confirmedLeads: 2, open: 0, openLeads: 1 }); // bis v501 mit Haustür: 235,5 € von 3 Leads
+    expect(money.byPlatform).toEqual([{ name: "Aroundhome", confirmed: 80, confirmedLeads: 1, openLeads: 1 }, { name: "WattFox", confirmed: 55.5, confirmedLeads: 1, openLeads: 0 }]);
     // Käufer, die eine Plattform sind – über ihr Konto und über die Namen der Zustellungen; „Eigene Schnittstelle“ und Leadnodes bleiben Firmenkunden
     expect(money.buyerUserIds.sort()).toEqual([7, 8]); expect(money.buyerNames.sort()).toEqual(["Aroundhome GmbH", "Aroundhome Regional", "WattFox Käufer"]);
     // mit Sparten: nur Leads dieser Sparten, Haustür (ohne Sparte) fällt weg – wie auf der Seite „Plattformen“
     expect(computePlatformMoney({ accounts, deliveries, transactions, ...range, categoryIds: [1] })).toMatchObject({ confirmed: 135.5, confirmedLeads: 2, open: 0, openLeads: 0 });
-    // ein anderer Zeitraum: nur was dort zugestellt bzw. (Haustür) angelegt wurde
-    expect(computePlatformMoney({ accounts, deliveries, transactions, from: at(1), until: at(4) })).toMatchObject({ confirmed: 149, confirmedLeads: 2 });
+    // ein anderer Zeitraum: nur was dort zugestellt wurde (die Haustür-Transaktion vom 3. zählt seit v502 nicht – bis v501: 149 € von 2 Leads)
+    expect(computePlatformMoney({ accounts, deliveries, transactions, from: at(1), until: at(4) })).toMatchObject({ confirmed: 99, confirmedLeads: 1 });
     expect(computePlatformMoney({ accounts: [], deliveries, transactions, ...range })).toEqual({ confirmed: 0, confirmedLeads: 0, open: 0, openLeads: 0, byPlatform: [], buyerUserIds: [], buyerNames: [] });
     // dieselbe Rechnung wie die Kachel „Provision“ der Plattformen-Seite (Zeitbasis Zustelldatum)
     expect(read("../shared/partner-report.ts")).toContain('const filter: ReportFilter = { from: input.from, until: input.until, basis: "delivery" };');
@@ -58,7 +59,7 @@ describe("Version 400 – Umsatz aus Firmenkunden und aus Plattformen", () => {
       row(206, "abgelehnt", 40, 12, 1, "Firma Nord", 3), row(207, "angenommen", 40, 2, 1, "Firma Nord", 3),
     ];
     const money = computePlatformMoney({ accounts, deliveries, transactions, ...range });
-    expect(computeRevenueSplit(rows, money, range)).toEqual({ companies: 70, companyLeads: 3, byCompany: [{ name: "Firma Nord", revenue: 70, leads: 3, byCategory: [{ categoryId: 1, leads: 2 }, { categoryId: 2, leads: 1 }] }], platforms: 235.5, platformConfirmedLeads: 3, platformOpen: 0, platformOpenLeads: 1, platformDelivered: 2, byPlatform: money.byPlatform, platformByBuyer: [{ name: "Aroundhome GmbH", leads: 1, byCategory: [{ categoryId: 1, leads: 1 }] }, { name: "wattfox käufer", leads: 1, byCategory: [{ categoryId: 1, leads: 1 }] }] /* v481: je Kunde seine Sparten */, bothLeads: 0, companyByCategory: [{ categoryId: 1, leads: 2 }, { categoryId: 2, leads: 1 }], platformByCategory: [{ categoryId: 1, leads: 2 }], total: 305.5 }); // seit v405 mit den Plattform-Käufern und „an beide“, seit v408 mit den Sparten je Seite
+    expect(computeRevenueSplit(rows, money, range)).toEqual({ companies: 70, companyLeads: 3, byCompany: [{ name: "Firma Nord", revenue: 70, leads: 3, byCategory: [{ categoryId: 1, leads: 2 }, { categoryId: 2, leads: 1 }] }], platforms: 135.5, platformConfirmedLeads: 2, platformOpen: 0, platformOpenLeads: 1, platformDelivered: 2, byPlatform: money.byPlatform, platformByBuyer: [{ name: "Aroundhome GmbH", leads: 1, byCategory: [{ categoryId: 1, leads: 1 }] }, { name: "wattfox käufer", leads: 1, byCategory: [{ categoryId: 1, leads: 1 }] }] /* v481: je Kunde seine Sparten */, bothLeads: 0, companyByCategory: [{ categoryId: 1, leads: 2 }, { categoryId: 2, leads: 1 }], platformByCategory: [{ categoryId: 1, leads: 2 }], total: 205.5 }); /* v502: ohne Haustür */ // seit v405 mit den Plattform-Käufern und „an beide“, seit v408 mit den Sparten je Seite
     expect(computeRevenueSplit(rows, money, { ...range, categoryIds: [1] })).toMatchObject({ companies: 40, companyLeads: 2, platformDelivered: 2 });
     // ohne Plattformen ist jeder Käufer ein Firmenkunde – zusammen genau die alten „Umsatz Leads“
     const none = computePlatformMoney({ accounts: [], deliveries: [], transactions: [], ...range });
@@ -79,10 +80,10 @@ describe("Version 400 – Umsatz aus Firmenkunden und aus Plattformen", () => {
 });
 
 describe("Version 400 – Plattformen mit den Filtern der Leiste", () => {
-  it("mehrere Kategorien: die Karten zählen nur Leads dieser Kategorien; Haustür (ohne Kategorie) fällt dann weg – Server und Vorschau nehmen categoryIds an", () => {
+  it("mehrere Kategorien: die Karten zählen nur Leads dieser Kategorien; Haustür zählt seit v502 gar nicht – Server und Vorschau nehmen categoryIds an", () => {
     const card = (filter: Record<string, unknown>) => buildPartnerReport({ accounts, deliveries, transactions, filter: { ...range, basis: "delivery", ...filter } }).find((item) => item.account.id === 1)!;
-    expect(card({}).counts).toMatchObject({ delivered: 3, confirmed: 1, open: 1, cancelled: 1, commission: 180 }); expect(card({}).unmatched).toBe(1);
-    expect(card({ categoryIds: [2] }).counts).toMatchObject({ delivered: 1, confirmed: 0, open: 1, commission: 0 }); expect(card({ categoryIds: [2] }).unmatched).toBe(0);
+    expect(card({}).counts).toMatchObject({ delivered: 3, confirmed: 1, open: 1, cancelled: 1, commission: 80 }); // v502: ohne die 100 € der Haustür
+    expect(card({ categoryIds: [2] }).counts).toMatchObject({ delivered: 1, confirmed: 0, open: 1, commission: 0 });
     expect(card({ categoryIds: [1, 2] }).counts).toMatchObject({ delivered: 3, commission: 80 }); expect(card({ categoryIds: [1, 2], categoryId: 2 }).counts.delivered).toBe(3); // mehrere gehen vor einer
     expect(read("./routers.ts")).toMatch(/partnerReport: leadopsProcedure\.input\(z\.object\(\{[^}]*categoryIds: z\.array\(z\.number\(\)\.int\(\)\.positive\(\)\)\.max\(200\)\.nullable\(\)\.optional\(\)/);
     expect(read("./partner-report.ts")).toContain("categoryIds: query.categoryIds?.length ? query.categoryIds : null");

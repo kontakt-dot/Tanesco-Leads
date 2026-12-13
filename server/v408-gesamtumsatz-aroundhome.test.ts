@@ -118,22 +118,17 @@ describe("Version 408 – Aroundhome über die Daten-API (easy Marketing)", () =
     expect(parseTransactions("uuid,status,created_at\nx2,cancelled,2026-11-02 08:00")[0]).toMatchObject({ reference: "x2", status: "cancelled", date: "2026-11-02T07:00:00.000Z" });
   });
 
-  it("direkt bei Aroundhome eingeliefert: Stornogründe und Kategorien von Aroundhome stehen auch dort – nicht nur bei unseren Leads", () => {
+  // v502 (Wunsch vom 13.12.: „Es soll nur noch das getrackt werden bei Plattformen, was tatsächlich über unsere Plattform rausgeht“): bis v501 standen diese
+  // Kontakte mit Stornogründen und Kategorien unter „Direkt bei Aroundhome eingeliefert“ – jetzt zählen sie nirgends
+  it("direkt bei Aroundhome eingeliefert: zählt seit v502 nicht mehr – weder als Bereich noch bei Stornogründen, Kategorien oder Provision", () => {
     const account: ReportAccount = { id: 3, provider: "aroundhome", label: "Account 1", buyerName: "Aroundhome", mode: "pull", hasAccess: true, lastSyncAt: null, lastSyncNote: null };
     const loose = (id: number, status: ReportTransaction["status"], partnerCategory: string | null, cancelReason: string | null, commission = 0): ReportTransaction => ({ id, accountId: 3, leadId: null, status, transactionAt: at(10), processedAt: status === "open" ? null : at(12), paidAt: null, commission, campaignId: null, campaignName: null, partnerCategory, subId: "D2D-1", cancelReason });
     const transactions = [loose(1, "cancelled", "Alarmanlagen", "Kein Interesse"), loose(2, "cancelled", "Alarmanlagen", "Kein Interesse"), loose(3, "cancelled", "Dachdecker", "Falsche Nummer"), loose(4, "confirmed", "Dachdecker", null, 120), loose(5, "open", null, null), loose(6, "cancelled", null, " ")];
     const [card] = buildPartnerReport({ accounts: [account], deliveries: [], transactions, filter: { from: at(1), until: at(30), basis: "transaction" }, today: "2026-11-30" });
-    expect(card.direct).toMatchObject({ total: 6, cancelled: 4, qualified: 1, open: 1, commission: 120 });
-    expect(card.direct!.reasons).toEqual([{ reason: "Kein Interesse", count: 2 }, { reason: "Falsche Nummer", count: 1 }, { reason: "ohne Angabe", count: 1 }]);
-    expect(card.direct!.categories).toEqual([
-      { name: "Alarmanlagen", total: 2, open: 0, confirmed: 0, cancelled: 2, commission: 0 },
-      { name: "Dachdecker", total: 2, open: 0, confirmed: 1, cancelled: 1, commission: 120 },
-      { name: "ohne Angabe", total: 2, open: 1, confirmed: 0, cancelled: 1, commission: 0 },
-    ]);
-    expect(card.cancelReasons).toEqual([]); // bei unseren Leads gab es keine Stornos
+    expect(card).not.toHaveProperty("direct"); expect(card.counts).toMatchObject({ delivered: 0, confirmed: 0, cancelled: 0, commission: 0 });
+    expect(card.cancelReasons).toEqual([]); expect(card.categories).toEqual([]); // bei unseren Leads gab es nichts
     const view = read("../client/src/components/PartnerReport.tsx");
-    expect(view).toContain("<caption>Stornogründe</caption>"); expect(view).toContain("<caption>Nach Kategorie bei {partner}</caption>");
-    expect(view).toContain("Bekannt sind nur die Nummer bei ${partner}, der Stand, die Provision, die Kategorie und der Stornogrund – keine Kontaktdaten.");
+    expect(view).not.toContain("<caption>Nach Kategorie bei {partner}</caption>"); expect(view).not.toContain("Bekannt sind nur die Nummer bei ${partner}");
   });
 
   it("Server: der Abgleich ruft die Daten-API ohne Bearer (der Token steckt im Link) und erkennt die Anmeldeseite; der Zugang geht nur gekürzt an die Oberfläche", () => {

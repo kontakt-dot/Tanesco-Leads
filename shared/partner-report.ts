@@ -77,7 +77,6 @@ export type ReportLead = { id: number; publicId: string; name: string; city: str
 export type ReportFilter = { from: Date; until: Date; basis: ReportBasis; categoryId?: number | null; /** v400: mehrere Sparten aus der Leiste des Dashboards – Vorrang vor categoryId */ categoryIds?: number[] | null };
 /** Passt die Sparte zum Filter? Mehrere gewählt (categoryIds) oder eine (categoryId) – sonst alle. */
 const inReportCategories = (categoryId: number | null, filter: ReportFilter): boolean => (filter.categoryIds?.length ? categoryId !== null && filter.categoryIds.includes(categoryId) : !filter.categoryId || categoryId === filter.categoryId);
-const hasCategoryFilter = (filter: ReportFilter): boolean => Boolean(filter.categoryIds?.length || filter.categoryId);
 
 export type ContactStatus = "rejected" | "duplicate" | "none" | "open" | "confirmed" | "paid" | "cancelled" | "pending";
 export const CONTACT_STATUS: Record<ContactStatus, { label: string; tone: "good" | "bad" | "calm" }> = {
@@ -99,15 +98,6 @@ export type ReportCounts = {
   rated: number; silent: number; commission: number;
 };
 export type ReportBuyerRow = ReportCounts & { buyerName: string };
-export type ReportDirect = {
-  total: number; qualified: number; cancelled: number; open: number; commission: number;
-  bySub: Array<{ subId: string; total: number; qualified: number; cancelled: number; open: number }>;
-  byDay: Array<{ day: string; total: number; open: number; confirmed: number; cancelled: number; paid: number; commission: number }>;
-  /** v408: warum der Partner diese Kontakte storniert hat (bei Aroundhome aus der Daten-API) – der häufigste Grund zuerst */
-  reasons: Array<{ reason: string; count: number }>;
-  /** v408: wie der Partner sie einordnet (bei Aroundhome der „Trigger“, z. B. Alarmanlagen) – die meisten zuerst */
-  categories: Array<{ name: string; total: number; open: number; confirmed: number; cancelled: number; commission: number }>;
-};
 export type ReportCard = {
   /** v437: gesetzt von der Abfrage „partnerReport“ – Käufer ist eine Plattform oder ein Firmenkunde (dieselbe Erkennung wie das Feld „Kunden“) */
   side?: "plattform" | "firma";
@@ -116,13 +106,14 @@ export type ReportCard = {
   quota: ReportQuota | null;
   /** seit v407: alle Kontingente der Karte – jedes mit seinen Sparten */
   quotas: ReportQuota[];
-  /** Transaktionen ohne Zustellung im Zeitraum – sie zählen in keinem Zähler; ihre Provision steckt in `counts.commission` */
-  unmatched: number; unmatchedCommission: number;
+  /* v502 (Wunsch vom 13.12., 22:12: „Es soll nur noch das getrackt werden bei Plattformen, was tatsächlich über unsere Plattform rausgeht“): keine Zahlen
+     mehr zu Meldungen ohne unseren Lead – „Bestellungen ohne Lead bei uns“ (WattFox) und „Direkt bei … eingeliefert“ (z. B. Haustür bei Aroundhome) samt
+     ihrer Provision sind weg (bis v501: `unmatched`, `unmatchedCommission`, `direct`). */
   /** v481: Leads, die über die Schnittstelle an den Käufer gingen, aber in keiner Auslieferung stehen – sie zählen nicht (wie im Dashboard). Höchstens 20 Nummern. */
   outside: { count: number; leadIds: number[] };
   /** v481: Nummer und Name dieser Leads – setzt die Abfrage (Server bzw. Vorschau) */
   outsideLeads?: Array<{ publicId: string; name: string }>;
-  buyers: ReportBuyerRow[]; direct: ReportDirect | null;
+  buyers: ReportBuyerRow[];
   categories: Array<{ name: string; accepted: number; confirmed: number; cancelled: number; open: number; commission: number }>;
   campaigns: Array<{ name: string; confirmed: number; paid: number; commission: number }>;
   cancelReasons: Array<{ reason: string; count: number }>;
@@ -133,8 +124,6 @@ const inRange = (value: Date | string | null | undefined, filter: ReportFilter):
 const blank = (): ReportCounts => ({ delivered: 0, rejected: 0, duplicates: 0, accepted: 0, pending: 0, open: 0, confirmed: 0, paid: 0, cancelled: 0, rated: 0, silent: 0, commission: 0 });
 const cents = (value: number) => Math.round(value * 100) / 100;
 
-/** Welches Datum der Transaktion gilt für die Zeitbasis? Für Transaktionen ohne Zustellung gilt bei „Zustelldatum“ ihr Transaktionsdatum (Annahme). */
-const basisDate = (tx: ReportTransaction, basis: ReportBasis) => (basis === "processed" ? tx.processedAt : basis === "paid" ? tx.paidAt : tx.transactionAt);
 /** Zählt die Zustellung in der gewählten Zeitbasis? */
 function counts(delivery: ReportDelivery, tx: ReportTransaction | undefined, filter: ReportFilter): boolean {
   if (!inReportCategories(delivery.categoryId, filter)) return false;
@@ -177,17 +166,20 @@ export function supersededRefusals(deliveries: ReportDelivery[], inWindow: (deli
 }
 const finish = (target: ReportCounts): ReportCounts => ({ ...target, rated: target.open + target.confirmed + target.cancelled, silent: Math.max(0, target.accepted - (target.open + target.confirmed + target.cancelled)), commission: cents(target.commission) });
 
-/** Die Zuordnung Transaktion ↔ Zustellung: über den Lead im selben Konto. Je Lead und Konto gilt die neueste Transaktion. */
+/**
+ * Die Zuordnung Transaktion ↔ Zustellung: über den Lead im selben Konto. Je Lead und Konto gilt die neueste Transaktion.
+ * v502: Transaktionen ohne Zustellung von uns (kein Lead oder ein Lead, den wir diesem Konto nie geschickt haben) zählen nirgends mehr.
+ */
 function link(deliveries: ReportDelivery[], transactions: ReportTransaction[]) {
   const key = (accountId: number, leadId: number) => `${accountId}:${leadId}`;
   const deliveryKeys = new Set(deliveries.map((row) => key(row.accountId, row.leadId)));
-  const byDelivery = new Map<string, ReportTransaction>(); const loose: ReportTransaction[] = [];
+  const byDelivery = new Map<string, ReportTransaction>();
   for (const tx of transactions) {
-    if (tx.leadId === null || !deliveryKeys.has(key(tx.accountId, tx.leadId))) { loose.push(tx); continue; }
+    if (tx.leadId === null || !deliveryKeys.has(key(tx.accountId, tx.leadId))) continue;
     const at = key(tx.accountId, tx.leadId); const known = byDelivery.get(at);
     if (!known || (time(tx.transactionAt) || 0) >= (time(known.transactionAt) || 0)) byDelivery.set(at, tx);
   }
-  return { txOf: (delivery: ReportDelivery) => byDelivery.get(key(delivery.accountId, delivery.leadId)), loose };
+  return { txOf: (delivery: ReportDelivery) => byDelivery.get(key(delivery.accountId, delivery.leadId)) };
 }
 
 /* ------------------------------------------------------------------ Kontingent (seit v378) */
@@ -408,7 +400,7 @@ export function assembleReport(input: { accounts: RawAccount[]; endpoints: RawEn
 
 /** Eine Karte je Partnerkonto – jedes Konto erscheint, auch mit lauter Nullen. `today` (deutscher Tag) legt den laufenden Zeitraum der Kontingente fest. */
 export function buildPartnerReport(input: { accounts: ReportAccount[]; deliveries: ReportDelivery[]; transactions: ReportTransaction[]; filter: ReportFilter; today?: string; /** v481: Übergaben ohne Auslieferung (nur für den Hinweis) */ outside?: ReportOutside[] }): ReportCard[] {
-  const { filter } = input; const { txOf, loose } = link(input.deliveries, input.transactions); const today = input.today ?? berlinDay(new Date());
+  const { filter } = input; const { txOf } = link(input.deliveries, input.transactions); const today = input.today ?? berlinDay(new Date());
   return input.accounts.map((account) => {
     const total = blank(); const buyers = new Map<string, ReportCounts>();
     const categories = new Map<string, { name: string; accepted: number; confirmed: number; cancelled: number; open: number; commission: number }>();
@@ -426,37 +418,17 @@ export function buildPartnerReport(input: { accounts: ReportAccount[]; deliverie
       if (tx.status === "confirmed") { const label = [tx.campaignId, tx.campaignName].map((part) => (part ?? "").trim()).filter(Boolean).join(" · ") || "ohne Kampagne"; const campaign = campaigns.get(label) ?? { name: label, confirmed: 0, paid: 0, commission: 0 }; campaign.confirmed += 1; if (tx.paidAt) campaign.paid += 1; campaign.commission += tx.commission; campaigns.set(label, campaign); }
       if (tx.status === "cancelled") { const reason = tx.cancelReason?.trim() || "ohne Angabe"; reasons.set(reason, (reasons.get(reason) ?? 0) + 1); }
     }
-    // Transaktionen ohne Zustellung: Sie zählen in keinem Zähler; ihre Provision steckt in der Kachel Provision (mit Hinweiszeile)
-    const direct: ReportDirect = { total: 0, qualified: 0, cancelled: 0, open: 0, commission: 0, bySub: [], byDay: [], reasons: [], categories: [] };
-    const subs = new Map<string, ReportDirect["bySub"][number]>(); const days = new Map<string, ReportDirect["byDay"][number]>();
-    const directReasons = new Map<string, number>(); const directCategories = new Map<string, ReportDirect["categories"][number]>(); // v408
-    if (!hasCategoryFilter(filter)) for (const tx of loose) {
-      if (tx.accountId !== account.id) continue; const date = basisDate(tx, filter.basis); if (!inRange(date, filter)) continue;
-      if (filter.basis === "processed" && tx.status === "open") continue; if (filter.basis === "paid" && tx.status !== "confirmed") continue;
-      direct.total += 1; const paid = tx.status === "confirmed" && Boolean(tx.paidAt);
-      if (tx.status === "confirmed") { direct.qualified += 1; direct.commission += tx.commission; } else if (tx.status === "cancelled") direct.cancelled += 1; else direct.open += 1;
-      if (tx.subId?.trim()) { const sub = subs.get(tx.subId.trim()) ?? { subId: tx.subId.trim(), total: 0, qualified: 0, cancelled: 0, open: 0 }; sub.total += 1; if (tx.status === "confirmed") sub.qualified += 1; else if (tx.status === "cancelled") sub.cancelled += 1; else sub.open += 1; subs.set(sub.subId, sub); }
-      const dayKey = berlinDay(date!); const day = days.get(dayKey) ?? { day: dayKey, total: 0, open: 0, confirmed: 0, cancelled: 0, paid: 0, commission: 0 };
-      day.total += 1; if (tx.status === "open") day.open += 1; else if (tx.status === "cancelled") day.cancelled += 1; else { if (paid) day.paid += 1; else day.confirmed += 1; day.commission += tx.commission; } days.set(dayKey, day);
-      // v408: Stornogründe und Sparten des Partners auch für Kontakte, die nicht über uns liefen
-      if (tx.status === "cancelled") { const reason = tx.cancelReason?.trim() || "ohne Angabe"; directReasons.set(reason, (directReasons.get(reason) ?? 0) + 1); }
-      const sparte = tx.partnerCategory?.trim() || "ohne Angabe"; const kind = directCategories.get(sparte) ?? { name: sparte, total: 0, open: 0, confirmed: 0, cancelled: 0, commission: 0 };
-      kind.total += 1; if (tx.status === "open") kind.open += 1; else if (tx.status === "cancelled") kind.cancelled += 1; else { kind.confirmed += 1; kind.commission += tx.commission; } directCategories.set(sparte, kind);
-    }
-    direct.commission = cents(direct.commission); direct.bySub = Array.from(subs.values()).sort((a, b) => b.total - a.total || a.subId.localeCompare(b.subId, "de")); direct.byDay = Array.from(days.values()).map((day) => ({ ...day, commission: cents(day.commission) })).sort((a, b) => b.day.localeCompare(a.day));
-    direct.reasons = Array.from(directReasons, ([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason, "de"));
-    direct.categories = Array.from(directCategories.values()).map((row) => ({ ...row, commission: cents(row.commission) })).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, "de"));
-    const done = finish(total); done.commission = cents(done.commission + direct.commission);
+    // v502: nur was über uns ging – Meldungen des Partners ohne unsere Zustellung zählen nicht (bis v501 „ohne Lead bei uns“ / „Direkt bei … eingeliefert“ mit Provision)
+    const done = finish(total);
     // v481: Übergaben an die Schnittstelle, die in keiner Auslieferung stehen – nur nach Zustelldatum, mit den Sparten der Seite
     const away = filter.basis === "delivery" ? (input.outside ?? []).filter((row) => row.accountId === account.id && inRange(row.at, filter) && inReportCategories(row.categoryId, filter)) : [];
     // v407: jedes Kontingent mit seinen Sparten – das erste bleibt als `quota` (wie bis v406)
     const quotas = (account.quotas ? cleanQuotaRules(account.quotas) : readQuotaRules(account)).map((rule) => buildQuota({ accountId: account.id, amount: rule.amount, period: rule.period, categoryIds: rule.categoryIds, deliveries: input.deliveries, today })).filter((quota): quota is ReportQuota => Boolean(quota));
     return {
-      account, title: reportTitle(account), counts: done, unmatched: direct.total, unmatchedCommission: direct.commission,
+      account, title: reportTitle(account), counts: done,
       outside: { count: away.length, leadIds: Array.from(new Set(away.map((row) => row.leadId))).slice(0, 20) },
       quota: quotas[0] ?? null, quotas,
       buyers: Array.from(buyers, ([buyerName, row]) => ({ buyerName, ...finish(row) })).sort((a, b) => b.delivered - a.delivered || a.buyerName.localeCompare(b.buyerName, "de")),
-      direct: direct.total ? direct : null,
       categories: Array.from(categories.values()).map((row) => ({ ...row, commission: cents(row.commission) })).sort((a, b) => b.accepted - a.accepted || a.name.localeCompare(b.name, "de")),
       campaigns: Array.from(campaigns.values()).map((row) => ({ ...row, commission: cents(row.commission) })).sort((a, b) => b.confirmed - a.confirmed || a.name.localeCompare(b.name, "de")),
       cancelReasons: Array.from(reasons, ([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason, "de")),
@@ -479,16 +451,15 @@ export type PlatformMoney = {
 export const isPaidPlatform = (account: Pick<ReportAccount, "provider">): boolean => account.provider !== "api" && providerMode(account.provider) !== "none";
 /**
  * Geld der Plattformen im Zeitraum (v400). Zeitbasis wie die Kachel „Provision“ der Plattformen mit „Zustelldatum“: Eine Transaktion zählt
- * am Tag der Zustellung ihres Leads, eine Transaktion ohne Zustellung (z. B. Haustür) an ihrem Transaktionsdatum. Geld bringen nur anerkannte
- * Leads – stornierte nicht, offene stehen extra. Mit gewählten Sparten zählen nur Leads dieser Sparten (Transaktionen ohne Zustellung haben
- * keine Sparte und fallen dann weg – wie bei den Plattformen).
+ * am Tag der Zustellung ihres Leads. Geld bringen nur anerkannte Leads – stornierte nicht, offene stehen extra. Mit gewählten Sparten zählen nur
+ * Leads dieser Sparten. v502: nur Leads, die über uns gingen – Transaktionen ohne unsere Zustellung (z. B. Haustür, andere Software) zählen nicht mehr.
  */
 export function computePlatformMoney(input: { accounts: ReportAccount[]; deliveries: ReportDelivery[]; transactions: ReportTransaction[]; from: Date; until: Date; categoryIds?: number[] | null; /** v432: Geld nur dieser Konten (Kunden-Filter) – erkannt werden weiter alle Plattformen */ onlyAccountIds?: number[] | null; /** v445: Geld nur für diese Leads (Lieferanten-Filter) – erkannt werden weiter alle Plattformen */ onlyLeadIds?: ReadonlySet<number> | null; /** v434: eigene Wahl unter Kunden („Art des Kunden“) */ kinds?: CustomerKindChoice[] | null }): PlatformMoney {
   const identity = platformIdentityOf(input); const only = input.onlyAccountIds ? new Set(input.onlyAccountIds) : null;
   const counted = new Set(identity.accounts.map((account) => account.id)); // v434: Konten eines Käufers, der als Firmenkunde eingestellt ist, bringen kein Plattform-Geld
   const platforms = new Map(input.accounts.filter((account) => counted.has(account.id) && (!only || only.has(account.id))).map((account) => [account.id, account]));
   const filter: ReportFilter = { from: input.from, until: input.until, basis: "delivery" }; const picked = input.categoryIds?.length ? new Set(input.categoryIds) : null;
-  const deliveries = input.deliveries.filter((row) => platforms.has(row.accountId)); const { txOf, loose } = link(deliveries, input.transactions.filter((tx) => platforms.has(tx.accountId)));
+  const deliveries = input.deliveries.filter((row) => platforms.has(row.accountId)); const { txOf } = link(deliveries, input.transactions.filter((tx) => platforms.has(tx.accountId)));
   const total = { confirmed: 0, confirmedLeads: 0, open: 0, openLeads: 0 }; const groups = new Map<string, PlatformMoney["byPlatform"][number]>();
   const booked = new Set<number>(); // v481: je Versuch eine Zustellung – das Geld eines Leads zählt trotzdem nur einmal
   const book = (accountId: number, tx: ReportTransaction) => {
@@ -501,7 +472,6 @@ export function computePlatformMoney(input: { accounts: ReportAccount[]; deliver
     if (delivery.result !== "accepted" || !inRange(delivery.deliveredAt, filter) || (picked && (delivery.categoryId === null || !picked.has(delivery.categoryId))) || (leadsOnly && !leadsOnly.has(delivery.leadId))) continue;
     const tx = txOf(delivery); if (tx) book(delivery.accountId, tx);
   }
-  if (!picked) for (const tx of loose) if (inRange(tx.transactionAt, filter) && (!leadsOnly || (tx.leadId !== null && leadsOnly.has(tx.leadId)))) book(tx.accountId, tx);
   return {
     confirmed: cents(total.confirmed), confirmedLeads: total.confirmedLeads, open: cents(total.open), openLeads: total.openLeads,
     byPlatform: Array.from(groups.values()).map((row) => ({ ...row, confirmed: cents(row.confirmed) })).sort((a, b) => b.confirmed - a.confirmed || b.confirmedLeads - a.confirmedLeads || a.name.localeCompare(b.name, "de")),

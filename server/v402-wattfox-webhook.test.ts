@@ -86,10 +86,12 @@ describe("Version 402 – was WattFox schickt, lesen", () => {
 describe("Version 402 – Server, Karte und Hilfe", () => {
   const accounts = read("./partner-accounts.ts"); const routers = read("./routers.ts"); const report = read("../client/src/components/PartnerReport.tsx"); const connect = read("../client/src/components/WattfoxConnect.tsx");
 
-  it("Rückmeldung ohne passenden Lead: 200 statt 404, Transaktion ohne Lead; Storno nur einmal; Stand am Konto", () => {
+  // v502 (Wunsch vom 13.12.: „Es soll nur noch das getrackt werden bei Plattformen, was tatsächlich über unsere Plattform rausgeht“): ohne passenden Lead nichts anlegen
+  it("Rückmeldung ohne passenden Lead: 200 statt 404, aber nichts angelegt (seit v502); Storno nur einmal; Stand am Konto", () => {
     expect(accounts).not.toContain('error: "lead not found"');
-    expect(accounts).toContain("status: wattfoxTxStatus(call.kind)"); expect(accounts).toContain("leadId: lead?.id ?? null");
-    expect(accounts).toContain("if (lead && call.kind === \"cancelled\" && (!saved || saved.newlyCancelled))");
+    expect(accounts).toContain("status: wattfoxTxStatus(call.kind)"); expect(accounts).toContain("leadId: lead.id,"); expect(accounts).not.toContain("leadId: lead?.id ?? null, status: wattfoxTxStatus");
+    expect(accounts).toContain("return { status: 200, body: { ok: true, matched: false, counted: false, lead_id: null, status: call.kind, cancelled: call.kind === \"cancelled\", ...hint } };");
+    expect(accounts).toContain("if (call.kind === \"cancelled\" && (!saved || saved.newlyCancelled))");
     expect(accounts).toContain("await db.update(partnerAccounts).set({ lastSyncAt: now, lastSyncSummary: summary.slice(0, 500) })");
     expect(accounts).toContain("for (const partnerReference of call.references)");
   });

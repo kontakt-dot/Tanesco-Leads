@@ -46,8 +46,9 @@ describe("Version 373", () => {
     expect(dom[0].querySelectorAll(".pr-flow-bar i").length).toBeGreaterThanOrEqual(3); expect(dom[0].querySelector(".pr-sync button")!.textContent).toContain("Aktualisieren");
     // Käufer-Tabelle: die Zeilen ergeben zusammen die Kachel „Geliefert“
     const buyerRows = Array.from(dom[0].querySelectorAll(":scope > .pr-table-wrap tbody tr")); expect(buyerRows.length).toBe(cards[0].buyers.length); expect(buyerRows.reduce((sum, row) => sum + Number(row.querySelectorAll("td")[1].textContent), 0)).toBe(c.delivered);
-    // D2D: keine Zustellungen, nur Transaktionen ohne Zustellung – Hinweiszeile nennt die Provision; keine Käufer-Tabelle
-    expect(cards[1].counts.delivered).toBe(0); expect(cards[1].unmatched).toBeGreaterThan(10); expect(dom[1].querySelector(".pr-hints")!.textContent).toContain(`direkt bei Aroundhome eingeliefert – sie zählen in keinem Zähler, nur die Provision (${euro(cards[1].unmatchedCommission)}) steckt in „Provision“. Mehr unter „Direkt bei Aroundhome eingeliefert“.`); expect(dom[1].querySelector(":scope > .pr-table-wrap")).toBeNull();
+    // D2D: keine Zustellungen, nur Transaktionen ohne Zustellung – seit v502 (Wunsch vom 13.12.: „nur noch das tracken, was tatsächlich über unsere Plattform rausgeht“) zählen sie gar nicht: alles 0, keine Provision, kein Hinweis; keine Käufer-Tabelle
+    expect(cards[1].counts).toMatchObject({ delivered: 0, accepted: 0, confirmed: 0, commission: 0 }); expect(cards[1]).not.toHaveProperty("unmatched"); expect(dom[1].querySelector(".pr-hints")).toBeNull(); expect(dom[1].querySelector(":scope > .pr-table-wrap")).toBeNull();
+    expect(dom[1].textContent).not.toContain("eingeliefert"); expect(root.textContent).not.toContain("ohne Lead bei uns");
     expect(tiles(dom[1], "Gesendet")[3]).toEqual(["Gesamtquote", "—", "0 von 0 gesendeten anerkannt"]); // Nenner 0 → Gedankenstrich
     // WattFox meldet selbst: kein Knopf; Leadnodes ohne Rückkanal: Hinweis auf die Einstellungen, kein Bewertungsblock
     expect(dom[2].querySelector(".pr-sync button")).toBeNull(); expect(dom[2].querySelector(".pr-sync")!.textContent).toContain("meldet jede Änderung selbst");
@@ -78,7 +79,7 @@ describe("Version 373", () => {
     const narrowed = await reportNow({ ...week, basis: "processed", categoryIds: [picked.id] }); await until(() => first() === String(narrowed[0].counts.delivered)); expect(first()).toBe(String(narrowed[0].counts.delivered));
   }, 40_000);
 
-  it("Aufklappen: „Gesendete Leads“ (bis v405 „Kontakte“) laden erst dann – Filter nach Stand, Suche und Zähler; Stornogründe ergeben die Kachel „Storniert“; D2D nach Vertriebler und Tag", async () => {
+  it("Aufklappen: „Gesendete Leads“ (bis v405 „Kontakte“) laden erst dann – Filter nach Stand, Suche und Zähler; Stornogründe ergeben die Kachel „Storniert“; seit v502 kein „Direkt bei … eingeliefert“", async () => {
     const root = await open("page=Statistik&view=Integrationen&period=last_30"); await until(() => root.querySelectorAll(".pr-card").length > 0); const cards = await reportNow();
     const card = root.querySelector<HTMLElement>(".pr-card")!; const fold = (scope: Element, title: string) => Array.from(scope.querySelectorAll<HTMLDetailsElement>(".pr-fold")).find((node) => node.querySelector("summary span")!.textContent === title)!;
     expect(Array.from(card.querySelectorAll(".pr-fold summary")).map((node) => `${node.querySelector("span")!.textContent} ${node.querySelector("em")!.textContent}`)).toEqual([`Gesendete Leads ${cards[0].counts.delivered}`, `Stornogründe ${cards[0].counts.cancelled}`, `Kategorien bei Aroundhome ${cards[0].counts.rated}`, `Kampagnen (wie auf der Gutschrift) ${cards[0].counts.confirmed}`]); // seit v406 in der Reihenfolge des Wegs
@@ -91,12 +92,7 @@ describe("Version 373", () => {
     const name = contacts.querySelector(".pr-table tbody a b")!.textContent!; const before = contacts.querySelector(".pr-contacts-count")!.textContent; await act(async () => { fireEvent.change(contacts.querySelector(".pr-search input")!, { target: { value: name } }); }); await until(() => contacts.querySelector(".pr-contacts-count")!.textContent !== before); await settle(300);
     expect(Number(contacts.querySelector(".pr-contacts-count")!.textContent!.split(" ")[0])).toBeGreaterThanOrEqual(1); expect(Array.from(contacts.querySelectorAll(".pr-table tbody tr")).every((row) => name.toLowerCase().split(/\s+/).every((word) => row.textContent!.toLowerCase().includes(word)))).toBe(true); // jedes Wort der Suche steht in der Zeile
     const reasons = fold(card, "Stornogründe"); expect(Array.from(reasons.querySelectorAll("tbody tr")).reduce((sum, row) => sum + Number(row.querySelectorAll("td")[1].textContent), 0)).toBe(cards[0].counts.cancelled);
-    // seit v406: „Direkt bei Aroundhome eingeliefert“ mit denselben Wörtern wie die Karte – Offen, Anerkannt, Storniert, Provision; die Zahl steht am Bereich
-    const direct = fold(root.querySelectorAll(".pr-card")[1], "Direkt bei Aroundhome eingeliefert"); const d = cards[1].direct!; expect(direct.querySelector("summary em")!.textContent).toBe(String(cards[1].unmatched));
-    expect(Array.from(direct.querySelectorAll(".pr-tile")).map((node) => [node.querySelector("span")!.textContent, node.querySelector("strong")!.textContent])).toEqual([["Offen", String(d.open)], ["Anerkannt", String(d.qualified)], ["Storniert", String(d.cancelled)], ["Provision", euro(d.commission)]]);
-    const bySub = Array.from(direct.querySelectorAll("table")).find((table) => table.querySelector("caption")?.textContent === "Nach Vertriebler (Sub-ID)")!;
-    expect(d.open + d.qualified + d.cancelled).toBe(d.total); expect(Array.from(bySub.querySelectorAll("thead th")).map((node) => node.textContent).slice(0, 5)).toEqual(["Vertriebler", "Eingeliefert", "Offen", "Anerkannt", "Storniert"]);
-    // seit v408 davor die Stornogründe und die Sparten des Partners (sofern er sie meldet)
-    expect(Array.from(direct.querySelectorAll("caption")).map((node) => node.textContent)).toEqual([...(d.reasons.length ? ["Stornogründe"] : []), ...(d.categories.some((row) => row.name !== "ohne Angabe") ? ["Nach Kategorie bei Aroundhome"] : []), "Nach Vertriebler (Sub-ID)", "Nach Tag"]);
+    // v502: „Direkt bei Aroundhome eingeliefert“ (Kontakte, die nicht über uns liefen) gibt es nicht mehr – auf keiner Karte
+    for (const node of Array.from(root.querySelectorAll(".pr-card"))) expect(Array.from(node.querySelectorAll(".pr-fold summary span")).map((span) => span.textContent)).not.toContain("Direkt bei Aroundhome eingeliefert");
   }, 40_000);
 });

@@ -9,7 +9,7 @@
  *  - hlrlookup: Telefonnummern-Prüfung beim Import (Zugangsdaten, Verbindungstest).
  *  - Storno-Zuordnungsregeln je Partner (Text/Code → Reklamationsgrund, erste passende Regel gewinnt).
  */
-import { and, asc, desc, eq, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, ne, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { claimEvents, claims, deliveryEndpoints, leadDeliveries, leadStatusEvents, leads, memberships, partnerAccounts, partnerCallbacks, partnerCancelRules, reclamationReasons, users, type PartnerAccount } from "../drizzle/schema";
 import { decryptIntegrationSecret, encryptIntegrationSecret } from "./integration-secrets";
@@ -274,8 +274,10 @@ async function findWattfoxLead(db: Db, tenantId: number, call: WattfoxCallback) 
  *    und ältere (lead_id, uuid …), siehe shared/wattfox-webhook.ts. Der Zeitpunkt gilt vom ersten Aufruf an (seit v403).
  *  - Der Lead wird über die Bestell-ID gefunden (= Nummer bei WattFox, steht nach der Lieferung als Partner-Referenz am Lead),
  *    über unsere Lead-Nummer oder die Sub-ID.
- *  - Jede Bestell-ID wird eine Transaktion – auch ohne passenden Lead („ohne Lead bei uns“, z. B. aus einer anderen Software).
- *    Dann antwortet die Software trotzdem mit 200, damit WattFox den Aufruf nicht als Fehler führt.
+ *  - Jede Bestell-ID zu einem Lead von uns wird eine Transaktion. v502 (Wunsch vom 13.12.: „Es soll nur noch das getrackt werden bei Plattformen, was
+ *    tatsächlich über unsere Plattform rausgeht“): Passt die Meldung zu keinem Lead von uns (z. B. aus einer anderen Software), legt die Software nichts
+ *    an – keine Transaktion, keine Meldung in der Liste; nur der Stand am Konto („zuletzt gemeldet“) zieht nach. Sie antwortet trotzdem mit 200
+ *    (`counted: false`), damit WattFox den Aufruf nicht als Fehler führt. Bis v501 zählte das als „Bestellungen ohne Lead bei uns“.
  *  - Abgelehnt oder storniert → Storno; mit dem Schalter „Bei Storno automatisch reklamieren“ entsteht eine Reklamation – einmal je Storno.
  */
 export async function handleWattfoxCallback(db: Db, token: string, input: Record<string, unknown>, now = new Date()) {
@@ -285,21 +287,27 @@ export async function handleWattfoxCallback(db: Db, token: string, input: Record
   const params = cleanCallbackParams(input); const call = readWattfoxCallback(params);
   const lead = await findWattfoxLead(db, account.tenantId, call);
   const shown = call.status || (call.kind === "cancelled" ? "storniert" : "Rückmeldung");
-  const externalId = call.order || lead?.publicId || "";
-  const saved = externalId ? await upsertPartnerTransaction(db, account.tenantId, account.id, { externalId, reference: call.order || lead?.publicId || null, leadId: lead?.id ?? null, status: wattfoxTxStatus(call.kind), transactionAt: call.at, keepTransactionAt: true, processedAt: call.statusAt, paidAt: call.kind === "paid" ? call.statusAt : null, paidSince: call.kind === "paid" ? now : null, commission: call.commission, partnerCategory: call.category || null, subId: call.subId || null, campaignName: call.campaign || null, cancelReason: call.reason || null, raw: params }, now).catch((error) => { console.error("[WattFox] Transaktion speichern:", error instanceof Error ? error.message : error); return null; }) : null;
+  const hint = call.order || lead ? {} : { hint: "bestell_id fehlt – in der Ziel-Konfiguration bei WattFox den Platzhalter Bestell-ID in das Feld bestell_id ziehen" };
+  if (!lead) {
+    // v502: nicht über uns – nichts anlegen, nur „zuletzt gemeldet“ am Konto (die Adresse ist also richtig eingetragen)
+    await db.update(partnerAccounts).set({ lastSyncAt: now, lastSyncSummary: `${call.order ? `Bestell-ID ${call.order}` : "Ohne Bestell-ID"}: ${shown} – kein Lead von uns, zählt nicht`.slice(0, 500) }).where(eq(partnerAccounts.id, account.id)).catch(() => undefined);
+    return { status: 200, body: { ok: true, matched: false, counted: false, lead_id: null, status: call.kind, cancelled: call.kind === "cancelled", ...hint } };
+  }
+  const externalId = call.order || lead.publicId;
+  const saved = externalId ? await upsertPartnerTransaction(db, account.tenantId, account.id, { externalId, reference: call.order || lead.publicId || null, leadId: lead.id, status: wattfoxTxStatus(call.kind), transactionAt: call.at, keepTransactionAt: true, processedAt: call.statusAt, paidAt: call.kind === "paid" ? call.statusAt : null, paidSince: call.kind === "paid" ? now : null, commission: call.commission, partnerCategory: call.category || null, subId: call.subId || null, campaignName: call.campaign || null, cancelReason: call.reason || null, raw: params }, now).catch((error) => { console.error("[WattFox] Transaktion speichern:", error instanceof Error ? error.message : error); return null; }) : null;
   let claimId: number | null = null;
-  if (lead && call.kind === "cancelled" && (!saved || saved.newlyCancelled)) {
+  if (call.kind === "cancelled" && (!saved || saved.newlyCancelled)) {
     // ein Storno je Bestellung: Wiederholt WattFox denselben Aufruf, entsteht keine zweite Reklamation
     claimId = (await recordPartnerCancellation(db, account.tenantId, account, { lead, status: shown, reasonText: call.reason, payload: params })).claimId;
     if (!claimId) await db.insert(leadStatusEvents).values({ tenantId: account.tenantId, leadId: lead.id, previousStatus: lead.status, nextStatus: lead.status, actorUserId: null, note: `WattFox-Status: ${shown}${call.reason ? ` (${call.reason})` : ""}` });
   } else {
-    await db.insert(partnerCallbacks).values({ tenantId: account.tenantId, provider: "wattfox", accountId: account.id, leadId: lead?.id ?? null, status: shown.slice(0, 80), reasonText: call.reason || null, payload: params as never });
-    if (lead && (!saved || saved.changed)) await db.insert(leadStatusEvents).values({ tenantId: account.tenantId, leadId: lead.id, previousStatus: lead.status, nextStatus: lead.status, actorUserId: null, note: `WattFox-Status: ${shown}${call.reason ? ` (${call.reason})` : ""}${call.commission ? ` · Provision ${call.commission.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €` : ""}` });
+    await db.insert(partnerCallbacks).values({ tenantId: account.tenantId, provider: "wattfox", accountId: account.id, leadId: lead.id, status: shown.slice(0, 80), reasonText: call.reason || null, payload: params as never });
+    if (!saved || saved.changed) await db.insert(leadStatusEvents).values({ tenantId: account.tenantId, leadId: lead.id, previousStatus: lead.status, nextStatus: lead.status, actorUserId: null, note: `WattFox-Status: ${shown}${call.reason ? ` (${call.reason})` : ""}${call.commission ? ` · Provision ${call.commission.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €` : ""}` });
   }
   // Stand am Konto: Wann hat WattFox zuletzt gemeldet? (Kopf der Karte im Reiter „Plattformen“)
-  const summary = `${call.order ? `Bestell-ID ${call.order}` : "Ohne Bestell-ID"}: ${shown} → ${WATTFOX_KIND[call.kind].label.toLowerCase()}${lead ? ` (Lead ${lead.publicId})` : " (ohne Lead bei uns)"}`;
+  const summary = `${call.order ? `Bestell-ID ${call.order}` : "Ohne Bestell-ID"}: ${shown} → ${WATTFOX_KIND[call.kind].label.toLowerCase()} (Lead ${lead.publicId})`;
   await db.update(partnerAccounts).set({ lastSyncAt: now, lastSyncSummary: summary.slice(0, 500) }).where(eq(partnerAccounts.id, account.id)).catch(() => undefined);
-  return { status: 200, body: { ok: true, matched: Boolean(lead), lead_id: lead?.publicId ?? null, status: call.kind, cancelled: call.kind === "cancelled", ...(claimId ? { reclamation_id: claimId } : {}), ...(call.order || lead ? {} : { hint: "bestell_id fehlt – in der Ziel-Konfiguration bei WattFox den Platzhalter Bestell-ID in das Feld bestell_id ziehen" }) } };
+  return { status: 200, body: { ok: true, matched: true, counted: true, lead_id: lead.publicId, status: call.kind, cancelled: call.kind === "cancelled", ...(claimId ? { reclamation_id: claimId } : {}) } };
 }
 
 /**
@@ -314,17 +322,21 @@ export async function wattfoxConnection(db: Db, tenantId: number, input: { accou
   const account = found?.provider === "wattfox" ? found : undefined;
   const buyerUserId = found?.buyerUserId ?? (input.accountId < 0 ? -input.accountId : null);
   const base = input.appUrl.replace(/\/+$/, "");
-  if (!account) return { accountId: null as number | null, buyerUserId, hasAddress: false, enabled: false, canManage: input.canManage, address: null as string | null, total: 0, unmatched: 0, lastAt: null as Date | null, recent: [] as WattfoxCallbackRow[] };
+  if (!account) return { accountId: null as number | null, buyerUserId, hasAddress: false, enabled: false, canManage: input.canManage, address: null as string | null, total: 0, lastAt: null as Date | null, calledAt: null as Date | null, recent: [] as WattfoxCallbackRow[] };
+  // v502: nur Meldungen zu Leads von uns – ältere Meldungen ohne Lead (bis v501 gespeichert) bleiben in der Datenbank, zählen aber nicht mehr
+  const ours = and(eq(partnerCallbacks.tenantId, tenantId), eq(partnerCallbacks.accountId, account.id), isNotNull(partnerCallbacks.leadId));
   const [totals, rows] = await Promise.all([
-    db.select({ total: sql<number>`COUNT(*)`, unmatched: sql<number>`SUM(CASE WHEN ${partnerCallbacks.leadId} IS NULL THEN 1 ELSE 0 END)`, lastAt: sql<Date | string | null>`MAX(${partnerCallbacks.receivedAt})` }).from(partnerCallbacks).where(and(eq(partnerCallbacks.tenantId, tenantId), eq(partnerCallbacks.accountId, account.id))),
+    db.select({ total: sql<number>`COUNT(*)`, lastAt: sql<Date | string | null>`MAX(${partnerCallbacks.receivedAt})` }).from(partnerCallbacks).where(ours),
     db.select({ id: partnerCallbacks.id, receivedAt: partnerCallbacks.receivedAt, status: partnerCallbacks.status, reasonText: partnerCallbacks.reasonText, payload: partnerCallbacks.payload, leadId: partnerCallbacks.leadId, claimId: partnerCallbacks.claimId, publicId: leads.publicId, firstName: leads.firstName, lastName: leads.lastName, company: leads.company })
-      .from(partnerCallbacks).leftJoin(leads, eq(leads.id, partnerCallbacks.leadId)).where(and(eq(partnerCallbacks.tenantId, tenantId), eq(partnerCallbacks.accountId, account.id))).orderBy(desc(partnerCallbacks.receivedAt), desc(partnerCallbacks.id)).limit(Math.min(100, Math.max(1, input.limit ?? 25))),
+      .from(partnerCallbacks).leftJoin(leads, eq(leads.id, partnerCallbacks.leadId)).where(ours).orderBy(desc(partnerCallbacks.receivedAt), desc(partnerCallbacks.id)).limit(Math.min(100, Math.max(1, input.limit ?? 25))),
   ]);
   const sum = totals[0]; const lastAt = sum?.lastAt ? new Date(sum.lastAt) : null;
   return {
     accountId: account.id as number | null, buyerUserId, hasAddress: Boolean(account.trackingToken), enabled: account.enabled, canManage: input.canManage,
     address: input.canManage && account.trackingToken ? wattfoxWebhookAddress(`${base}/api/partner/wattfox/${account.trackingToken}`) : null,
-    total: Number(sum?.total ?? 0), unmatched: Number(sum?.unmatched ?? 0), lastAt: lastAt && !Number.isNaN(lastAt.getTime()) ? lastAt : null,
+    total: Number(sum?.total ?? 0), lastAt: lastAt && !Number.isNaN(lastAt.getTime()) ? lastAt : null,
+    /** v502: wann WattFox zuletzt irgendetwas gemeldet hat – auch zu Bestellungen ohne Lead von uns (die zählen nicht); zeigt, dass die Adresse stimmt */
+    calledAt: account.lastSyncAt ?? null,
     recent: rows.map((row): WattfoxCallbackRow => { const payload = row.payload && typeof row.payload === "object" ? (row.payload as Record<string, unknown>) : {}; const call = readWattfoxCallback(payload); const status = call.status || row.status || ""; return { id: row.id, at: row.receivedAt, order: call.order || null, status, kind: call.kind !== "unknown" ? call.kind : wattfoxStatusKind(row.status ?? ""), commission: call.commission, reason: call.reason || row.reasonText || null, leadPublicId: row.publicId ?? null, leadName: row.publicId ? [row.firstName, row.lastName].filter(Boolean).join(" ") || row.company || null : null, claimId: row.claimId ?? null }; }),
   };
 }
@@ -352,9 +364,9 @@ export async function syncAroundhomeAccount(db: Db, tenantId: number, id: number
   let stored = 0;
   for (const row of rows) {
     const lead = await findLeadForPartner(db, tenantId, { partnerReference: row.reference, leadPublicId: row.leadPublicId });
-    // Statistik „Integrationen“: jede Transaktion speichern oder aktualisieren – auch ohne passenden Lead („direkt beim Partner eingeliefert“)
+    // Statistik „Integrationen“: Transaktion speichern oder aktualisieren – v502: nur zu Leads von uns (bis v501 auch ohne Lead: „Direkt bei Aroundhome eingeliefert“)
     const externalId = row.reference || row.leadPublicId;
-    if (externalId) { const saved = await upsertPartnerTransaction(db, tenantId, account.id, { externalId, reference: row.leadPublicId || row.reference, leadId: lead?.id ?? null, status: transactionStatus(row), transactionAt: toDate(row.date), processedAt: toDate(row.processedAt), paidAt: toDate(row.paidAt), commission: row.commission, campaignId: row.campaignId, campaignName: row.campaignName, partnerCategory: row.category, subId: row.subId, cancelReason: row.reason, raw: row.raw }); if (saved.changed) stored += 1; }
+    if (externalId && lead) { const saved = await upsertPartnerTransaction(db, tenantId, account.id, { externalId, reference: row.leadPublicId || row.reference, leadId: lead?.id ?? null, status: transactionStatus(row), transactionAt: toDate(row.date), processedAt: toDate(row.processedAt), paidAt: toDate(row.paidAt), commission: row.commission, campaignId: row.campaignId, campaignName: row.campaignName, partnerCategory: row.category, subId: row.subId, cancelReason: row.reason, raw: row.raw }); if (saved.changed) stored += 1; }
     if (!lead) continue; matched += 1;
     if (!CANCEL_PATTERN.test(row.status)) continue; cancelled += 1;
     const alreadyLogged = (await db.select({ id: partnerCallbacks.id }).from(partnerCallbacks).where(and(eq(partnerCallbacks.tenantId, tenantId), eq(partnerCallbacks.provider, "aroundhome"), eq(partnerCallbacks.leadId, lead.id))).limit(1))[0];

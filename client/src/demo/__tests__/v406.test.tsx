@@ -48,7 +48,7 @@ describe("Version 406 – Plattformen kinderleicht", () => {
     const stats = Array.from(root.querySelectorAll<HTMLElement>(".pr-rail .pr-stat")); expect(stats.map((node) => clean(node.querySelector("span")?.textContent))).toEqual(["Gesendet", "Ausgeliefert", "Anerkannt", "Provision", "Noch nachschieben"]); /* v481: Wörter des Dashboards */
     const sum = (pick: (item: ReportCard) => number) => cards.reduce((total, item) => total + pick(item), 0);
     const delivered = sum((item) => item.counts.delivered); const accepted = sum((item) => item.counts.accepted); const rejected = sum((item) => item.counts.rejected); const confirmed = sum((item) => item.counts.confirmed); const undecided = sum((item) => item.counts.open);
-    const matched = sum((item) => item.counts.commission - item.unmatchedCommission);
+    const matched = sum((item) => item.counts.commission); // v502: Provision nur noch für Leads von uns (bis v501 abzüglich „ohne Lead bei uns“)
     expect(stats.map((node) => clean(node.querySelector("strong")?.firstChild?.textContent))).toEqual([delivered, accepted, confirmed].map((value) => value.toLocaleString("de-DE")).concat(clean(stats[3].querySelector("strong")?.textContent), clean(stats[4].querySelector("strong")?.textContent)));
     expect(clean(stats[0].querySelector("small")?.textContent)).toBe("Leads an alle 3 zusammen");
     const duplicates = sum((item) => item.counts.duplicates); // v481: nicht genommen – Dubletten und Abgelehnte getrennt (bis v480 „vorab abgelehnt – hatten die Partner schon“)
@@ -78,7 +78,8 @@ describe("Version 406 – Plattformen kinderleicht", () => {
     const titles = texts(node, ".pr-folds > details > summary span"); expect(titles[0]).toBe("Gesendete Leads"); expect(titles[titles.length - 1]).toBe("Meldungen von WattFox");
     const fold = node.querySelector<HTMLDetailsElement>(".wf-fold")!; await act(async () => { fold.open = true; fireEvent(fold, new Event("toggle")); }); await settle(300);
     const rows = Array.from(fold.querySelectorAll<HTMLTableRowElement>(".wf-calls tbody tr")); expect(rows.length).toBeGreaterThan(0);
-    rows.forEach((row, index) => { const item = connection.recent[index]; if (item.leadPublicId) { expect(clean(row.querySelector("td a b")?.textContent)).toBe(item.leadName ?? item.leadPublicId); expect(item.leadName).toBeTruthy(); } else expect(clean(row.querySelector("td")?.textContent)).toBe("ohne Lead bei uns"); });
+    rows.forEach((row, index) => { const item = connection.recent[index]; expect(item.leadPublicId).toBeTruthy(); expect(clean(row.querySelector("td a b")?.textContent)).toBe(item.leadName ?? item.leadPublicId); expect(item.leadName).toBeTruthy(); }); // v502: nur Meldungen zu Leads von uns
+    expect(fold.textContent).not.toContain("ohne Lead bei uns");
     // „Gesendete Leads“: dieselben Wörter für den Stand
     const sent = Array.from(node.querySelectorAll<HTMLDetailsElement>(".pr-fold")).find((item) => clean(item.querySelector("summary span")?.textContent) === "Gesendete Leads")!;
     expect(clean(sent.querySelector(".pr-note")?.textContent)).toBe("Jeder Lead, den wir an WattFox geschickt haben – mit seinem Stand bei WattFox.");

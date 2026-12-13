@@ -42,7 +42,7 @@ describe("Version 402 – WattFox verbinden im Reiter „Plattformen“", () => 
   it("WattFox hat schon gemeldet: Kopf mit der letzten Meldung, „Meldungen von WattFox“ (bis v405 „Verbindung zu WattFox“) mit der Liste, „Weitere anzeigen“, Adresse und Anleitung", async () => {
     const root = await open(STATS); await until(() => Boolean(card(root, "WattFox")?.querySelector(".wf-fold")));
     const node = card(root, "WattFox"); const connection = await call("leadops.wattfoxConnection", { accountId: 9003 });
-    expect(connection).toMatchObject({ hasAddress: true, enabled: true, canManage: true, unmatched: 0 }); expect(connection.total).toBeGreaterThan(10);
+    expect(connection).toMatchObject({ hasAddress: true, enabled: true, canManage: true }); expect(connection).not.toHaveProperty("unmatched"); expect(connection.total).toBeGreaterThan(10); // v502: nur Meldungen zu Leads von uns
     expect(connection.address).toMatch(/^https:\/\/leads\.tanesco\.example\/api\/partner\/wattfox\/[^?]+\?bestell_id=&status=&provision=&zeitpunkt=&grund=$/);
     expect(node.querySelector(".pr-sync")!.textContent).toMatch(/^WattFox meldet jede Änderung selbst – zuletzt (vor |gerade)/);
     expect(node.querySelector(":scope > .wf-connect")).toBeNull(); // schon verbunden: keine Anleitung oben auf der Karte

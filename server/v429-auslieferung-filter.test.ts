@@ -33,8 +33,9 @@ describe("Version 429 – überall „Auslieferung“ statt „Bestellung“", (
   });
   it("Meldungen beim Ausliefern: Leadmenge, Zeitraum, Status – WattFox behält sein Wort „Bestellung“", () => {
     expect(read("./order-eligibility.ts")).toContain('"Auslieferung ist deaktiviert"'); expect(read("../shared/order-quantity.ts")).not.toContain('"Bestellmenge erreicht');
-    expect(component("PartnerReport.tsx")).toContain("Bestellungen ohne Lead bei uns"); // so heißt es im Partnerportal von WattFox
-    const help = read("../shared/help-knowledge.ts"); expect(help).toContain("WattFox ruft die Adresse auf, sobald sich bei einer Bestellung etwas ändert."); expect(help).toContain("stehen in Tanesco Leads unter „Bestellungen ohne Lead bei uns“"); expect(help).not.toContain("Auslieferungen ohne Lead bei uns");
+    // v502: „Bestellungen ohne Lead bei uns“ gibt es nicht mehr (Wunsch vom 13.12.: nur zählen, was über uns rausgeht) – im Text bleibt WattFox bei „Bestellung“
+    expect(component("PartnerReport.tsx")).not.toContain("Bestellungen ohne Lead bei uns"); expect(component("WattfoxConnect.tsx")).toContain("bisher nur zu Bestellungen, die nicht von uns kommen");
+    const help = read("../shared/help-knowledge.ts"); expect(help).toContain("WattFox ruft die Adresse auf, sobald sich bei einer Bestellung etwas ändert."); expect(help).toContain("Meldungen zu Leads, die sie geliefert hat, zählen in Tanesco Leads nicht (seit Version 502)."); expect(help).not.toContain("Auslieferungen ohne Lead bei uns");
   });
   it("Ketten: neue heißen „Auslieferung …“ – ältere „Bestellung …“ erkennt die Software weiter (nichts wird umbenannt)", () => {
     expect(orderChainName("ORD-K1")).toBe("Auslieferung ORD-K1");

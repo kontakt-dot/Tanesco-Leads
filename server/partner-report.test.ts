@@ -36,7 +36,7 @@ describe("Statistik Integrationen – Kennzahlen", () => {
     expect(card.categories.reduce((sum, row) => sum + row.accepted, 0)).toBe(4987); expect(card.categories.reduce((sum, row) => sum + row.confirmed, 0)).toBe(1393); expect(card.categories[0].accepted).toBeGreaterThanOrEqual(card.categories[1].accepted);
     expect(card.campaigns).toEqual([{ name: "4711 · Solar Herbst", confirmed: 1393, paid: 62, commission: 129630.6 }]);
     expect(card.cancelReasons.slice(0, 2)).toEqual([{ reason: "Anderer Grund", count: 3007 - 617 - 517 }, { reason: "Erinnerungsmail", count: 617 }]); expect(card.cancelReasons.reduce((sum, row) => sum + row.count, 0)).toBe(3007);
-    expect(card.direct).toBeNull(); expect(card.unmatched).toBe(0);
+    expect(card).not.toHaveProperty("direct"); expect(card).not.toHaveProperty("unmatched"); // v502: gibt es nicht mehr
   });
   it("Zeitbasis: Transaktionsdatum zählt nur Leads mit Transaktion (abgelehnt 0), Bearbeitungsdatum nur entschiedene (offen 0), Auszahlungsdatum nur ausgezahlte", () => {
     const by = (basis: ReportFilter["basis"], from = "2026-10-28", to = "2026-11-26") => buildPartnerReport({ accounts: [account], ...data, filter: filter(from, to, basis) })[0].counts;
@@ -53,17 +53,20 @@ describe("Statistik Integrationen – Kennzahlen", () => {
     const [empty] = buildPartnerReport({ accounts: [{ ...account, id: 9, label: null, provider: "leadnodes", mode: "none", hasAccess: false }], deliveries: [], transactions: [], filter: filter("2026-10-28", "2026-11-26") });
     expect(empty.title).toBe("Leadnodes"); expect(empty.counts).toMatchObject({ delivered: 0, accepted: 0, rated: 0, commission: 0 }); expect(empty.buyers).toEqual([]);
   });
-  it("Direkt beim Partner eingeliefert (D2D): Transaktionen ohne Zustellung zählen in keinem Zähler – ihre Provision steckt in der Kachel; nach Sub-ID und nach Tag", () => {
+  // v502 (Wunsch vom 13.12.: „Es soll nur noch das getrackt werden bei Plattformen, was tatsächlich über unsere Plattform rausgeht“): bis v501 stand das als
+  // „Direkt bei … eingeliefert“ mit Sub-ID und Tag auf der Karte, die Provision zählte mit – jetzt zählt es gar nicht mehr
+  it("Direkt beim Partner eingeliefert (D2D): Transaktionen ohne Zustellung von uns zählen gar nicht – auch nicht bei der Provision", () => {
     // 218 eingeliefert: 77 qualifiziert (35,3 %), 121 storniert (55,5 %), 20 offen – 16 Sub-IDs, 15 Tage, 7.612,00 € Provision
     const transactions: ReportTransaction[] = [];
     for (let i = 0; i < 218; i += 1) { const status = i < 77 ? "confirmed" : i < 198 ? "cancelled" : "open"; const day = `2026-11-${String(10 + (i % 15)).padStart(2, "0")}`;
       transactions.push({ id: i + 1, accountId: 2, leadId: null, status, transactionAt: at(day), processedAt: status === "open" ? null : at(day, 18), paidAt: status === "confirmed" && i < 10 ? at(day, 20) : null, commission: status === "confirmed" ? (i === 0 ? 108 : 98.7368421053) : 0, campaignId: null, campaignName: null, partnerCategory: "solaranlagen", subId: `rep-${(i % 16) + 1}`, cancelReason: null }); }
     const sum = transactions.reduce((total, tx) => total + tx.commission, 0); const scale = 7612 / sum; for (const tx of transactions) tx.commission *= scale;
     const [card] = buildPartnerReport({ accounts: [{ ...account, id: 2, label: "D2D Account" }], deliveries: [], transactions, filter: filter("2026-10-28", "2026-11-26") });
-    expect(card.counts).toMatchObject({ delivered: 0, accepted: 0, confirmed: 0, commission: 7612 }); expect(card.unmatched).toBe(218); expect(card.unmatchedCommission).toBe(7612); expect(card.buyers).toEqual([]);
-    expect(card.direct).toMatchObject({ total: 218, qualified: 77, cancelled: 121, open: 20 }); expect(share(77, 218)).toBe("35,3 %"); expect(share(121, 218)).toBe("55,5 %");
-    expect(card.direct!.bySub).toHaveLength(16); expect(card.direct!.byDay).toHaveLength(15); expect(card.direct!.byDay[0].day).toBe("2026-11-24"); expect(card.direct!.bySub[0].total).toBeGreaterThanOrEqual(card.direct!.bySub[15].total);
-    expect(card.direct!.byDay.reduce((total, day) => total + day.paid, 0)).toBe(10); expect(card.direct!.byDay.reduce((total, day) => total + day.confirmed + day.paid, 0)).toBe(77);
+    expect(card.counts).toMatchObject({ delivered: 0, accepted: 0, confirmed: 0, open: 0, cancelled: 0, commission: 0 }); expect(card.buyers).toEqual([]);
+    expect(card).not.toHaveProperty("direct"); expect(card).not.toHaveProperty("unmatchedCommission");
+    // auch eine Transaktion mit Lead, den wir diesem Konto nie geschickt haben (z. B. derselbe Kunde kam über eine andere Software), zählt nicht
+    const [foreign] = buildPartnerReport({ accounts: [{ ...account, id: 2, label: "D2D Account" }], deliveries: [], transactions: [{ ...transactions[0], leadId: 777 }], filter: filter("2026-10-28", "2026-11-26") });
+    expect(foreign.counts.commission).toBe(0);
   });
   it("Status eines Kontakts und die Liste: Filter, Suche über alle Zeilen, Nachladen in Portionen", () => {
     expect(contactStatus({ result: "rejected" }, undefined)).toBe("rejected"); expect(contactStatus({ result: "accepted" }, undefined)).toBe("none"); expect(contactStatus({ result: "pending" }, undefined)).toBe("pending");

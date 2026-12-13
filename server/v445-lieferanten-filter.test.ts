@@ -66,7 +66,7 @@ describe("v445 – Lieferanten-Filter: Schlüssel, Wahl und Prüfer", () => {
     const transactions = [tx(1, 1, 40), tx(2, 2, 25), tx(3, 3, 10), tx(4, null, 5)];
     const base = { accounts, deliveries, transactions, from: new Date("2026-11-01T00:00:00Z"), until: new Date("2026-12-31T00:00:00Z") };
     const all = computePlatformMoney(base); const some = computePlatformMoney({ ...base, onlyLeadIds: new Set([1, 3]) });
-    expect(all.confirmed).toBe(80); expect(some.confirmed).toBe(50); expect(some.confirmedLeads).toBe(2); // die Rückmeldung ohne Lead zählt mit Filter nicht
+    expect(all.confirmed).toBe(75); expect(some.confirmed).toBe(50); expect(some.confirmedLeads).toBe(2); // die Rückmeldung ohne Lead (5 €) zählt seit v502 nie – nur, was über uns rausging (bis v501 ohne Filter mit: 80)
     expect(some.buyerUserIds).toEqual(all.buyerUserIds); expect(some.buyerNames).toEqual(all.buyerNames);
     expect(onlyLeads(transactions, new Set([2])).map((row) => row.id)).toEqual([2]); expect(onlyLeads(transactions, null)).toHaveLength(4);
   });
