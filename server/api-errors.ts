@@ -5,13 +5,14 @@
  *  - Als erledigt abhaken
  * Die Rechnung selbst steht in shared/api-errors.ts (dieselbe für die Vorschau); hier werden nur die Zeilen geladen und Änderungen gespeichert.
  */
-import { and, desc, eq, gte, inArray, like, or } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull, like, or } from "drizzle-orm";
 import { automationExecutionLogs, categoryFields, deliveryEndpoints, integrationEvents, leadCategories, leadDeliveries, leadStatusEvents, leads, memberships, partnerIntegrations, suppliers, users } from "../drizzle/schema";
 import { normalizePostcode } from "../shared/postcode";
-import { LEAD_FIELD_LABEL, NOT_POSSIBLE_PREFIX, PRECHECK_STATUS, buildApiErrorOverview, emailProblem, phoneProblem, plainReason, postcodeProblem, type ApiErrorOverview, type ApiNoteRow, type LeadContactField } from "../shared/api-errors";
-import { fieldOptions, leadDisplayName, tidySalutation } from "../shared/lead-fields";
-import { aroundhomePicked, endpointNeeds } from "./outbound-templates";
-import { isAroundhomeTemplate } from "../shared/aroundhome";
+import { LEAD_FIELD_LABEL, NOT_POSSIBLE_PREFIX, PRECHECK_STATUS, buildApiErrorOverview, emailProblem, hostOf, phoneProblem, plainReason, postcodeProblem, type ApiErrorOverview, type ApiNoteRow, type ApiProblem, type LeadContactField } from "../shared/api-errors";
+import { API_EXPORT_LIMIT, buildApiErrorExport, type ApiExportEvent, type ApiExportScope, type ApiExportTable } from "../shared/api-error-export";
+import { conversationFieldKeys, fieldOptions, leadDisplayName, tidySalutation } from "../shared/lead-fields";
+import { aroundhomePicked, endpointNeeds, sentPreview } from "./outbound-templates";
+import { aroundhomeTemplateOptions, isAroundhomeTemplate } from "../shared/aroundhome";
 import { deliverLeadNow, leadCampaignRulesFor, metadataOf, type Db, type LeadRow } from "./lead-pipeline";
 import type { LeadCampaignRules } from "../shared/dialer-campaign";
 
@@ -94,6 +95,58 @@ export async function apiErrorOverview(db: Db, tenantId: number, options: { days
     leads: leadRows.filter((lead) => lead.kind === "verkauf").map((lead) => ({ id: lead.id, publicId: lead.publicId, firstName: lead.firstName, lastName: lead.lastName, email: lead.email, phone: lead.phone, postcode: lead.postcode, city: lead.city, country: lead.country, status: lead.status, categoryId: lead.categoryId, supplierName: lead.supplierName ?? (lead.supplierId ? supplierName.get(lead.supplierId) ?? null : null), metadata: lead.metadata, createdAt: lead.createdAt })),
     endpoints: endpointRows.map((row) => ({ id: row.id, url: row.url, enabled: row.enabled, membershipId: row.membershipId, buyerName: row.company ?? row.name ?? "Käufer", categoryName: categoryName.get(row.categoryId) ?? null, categoryId: row.categoryId ?? null })),
   });
+}
+
+/** v497: höchstens so viele Übergaben lädt der Download der Absagen */
+const MAX_EXPORT_EVENTS = 20_000;
+/**
+ * v497: Download auf der Seite „API-Fehler“ – die Liste „Leads, die nicht rausgegangen sind“ (so gefiltert wie auf der Seite: `publicIds`) oder alle
+ * Absagen im Zeitraum, je Lead mit allen Angaben, der vollständigen Antwort des Empfängers, dem, was jetzt rausginge, und dem Verlauf.
+ * Die Rechnung steht in shared/api-error-export.ts (dieselbe für die Vorschau); hier werden nur die Zeilen geladen. Es wird nichts geändert und nichts gesendet.
+ */
+export async function apiErrorExport(db: Db, tenantId: number, options: { scope: ApiExportScope; from?: Date | null; until?: Date | null; categoryIds?: number[] | null; publicIds?: string[] | null; now?: Date }): Promise<ApiExportTable & { count: number }> {
+  const now = options.now ?? new Date(); const ranged = options.from !== undefined || options.until !== undefined;
+  const since = ranged ? (options.from ?? new Date(0)) : new Date(now.getTime() - 30 * 86_400_000); // ohne Zeitraum: die letzten 30 Tage – wie die Seite
+  const eventColumns = { id: integrationEvents.id, leadId: integrationEvents.leadId, integrationId: integrationEvents.integrationId, endpointId: integrationEvents.endpointId, eventType: integrationEvents.eventType, responseStatus: integrationEvents.responseStatus, responseBody: integrationEvents.responseBody, externalReference: integrationEvents.externalReference, occurredAt: integrationEvents.occurredAt };
+  let problems: ApiProblem[] = []; let leadIds: number[] = []; const events: ApiExportEvent[] = [];
+  if (options.scope === "probleme") {
+    const overview = await apiErrorOverview(db, tenantId, { now, ...(ranged ? { from: options.from ?? null, until: options.until ?? null } : {}), categoryIds: options.categoryIds ?? null });
+    const wanted = options.publicIds?.length ? new Set(options.publicIds) : null;
+    problems = overview.problems.filter((problem) => !wanted || wanted.has(problem.publicId)).slice(0, API_EXPORT_LIMIT);
+    leadIds = Array.from(new Set(problems.map((problem) => problem.leadId)));
+    for (let index = 0; index < leadIds.length; index += 800) events.push(...await db.select(eventColumns).from(integrationEvents).where(and(eq(integrationEvents.tenantId, tenantId), inArray(integrationEvents.leadId, leadIds.slice(index, index + 800)), gte(integrationEvents.occurredAt, since))).orderBy(desc(integrationEvents.occurredAt)).limit(MAX_EXPORT_EVENTS));
+  } else {
+    events.push(...await db.select(eventColumns).from(integrationEvents).where(and(eq(integrationEvents.tenantId, tenantId), gte(integrationEvents.occurredAt, since), isNotNull(integrationEvents.leadId))).orderBy(desc(integrationEvents.occurredAt)).limit(MAX_EXPORT_EVENTS));
+    leadIds = Array.from(new Set(events.map((event) => event.leadId).filter((id): id is number => typeof id === "number")));
+  }
+  const leadRows: LeadRow[] = []; const deliveryRows: Array<{ leadId: number; buyerName: string; occurredAt: Date }> = [];
+  for (let index = 0; index < leadIds.length; index += 800) {
+    const part = leadIds.slice(index, index + 800);
+    leadRows.push(...await db.select().from(leads).where(and(eq(leads.tenantId, tenantId), inArray(leads.id, part))));
+    deliveryRows.push(...await db.select({ leadId: leadDeliveries.leadId, buyerName: leadDeliveries.buyerName, occurredAt: leadDeliveries.occurredAt }).from(leadDeliveries).where(and(eq(leadDeliveries.tenantId, tenantId), inArray(leadDeliveries.leadId, part), inArray(leadDeliveries.result, ["angeboten", "angenommen", "reklamiert"]))).orderBy(desc(leadDeliveries.occurredAt)));
+  }
+  const [categories, fieldRows, endpointRows, integrations, supplierRows] = await Promise.all([
+    db.select({ id: leadCategories.id, name: leadCategories.name, shortcode: leadCategories.shortcode }).from(leadCategories).where(eq(leadCategories.tenantId, tenantId)).orderBy(asc(leadCategories.name)),
+    db.select({ categoryId: categoryFields.categoryId, fieldKey: categoryFields.fieldKey, label: categoryFields.label }).from(categoryFields).where(eq(categoryFields.tenantId, tenantId)).orderBy(asc(categoryFields.categoryId), asc(categoryFields.sortOrder), asc(categoryFields.id)),
+    db.select({ id: deliveryEndpoints.id, url: deliveryEndpoints.url, membershipId: deliveryEndpoints.membershipId, bodyTemplate: deliveryEndpoints.bodyTemplate, omitAutoFields: deliveryEndpoints.omitAutoFields, valueMappings: deliveryEndpoints.valueMappings, name: users.name, company: users.company })
+      .from(deliveryEndpoints).leftJoin(memberships, eq(memberships.id, deliveryEndpoints.membershipId)).leftJoin(users, eq(users.id, memberships.userId)).where(eq(deliveryEndpoints.tenantId, tenantId)),
+    db.select({ id: partnerIntegrations.id, name: partnerIntegrations.name }).from(partnerIntegrations).where(eq(partnerIntegrations.tenantId, tenantId)),
+    db.select({ id: suppliers.id, name: suppliers.name }).from(suppliers).where(eq(suppliers.tenantId, tenantId)),
+  ]);
+  const latest = new Map<number, typeof deliveryRows[number]>(); for (const row of deliveryRows) if (!latest.has(row.leadId)) latest.set(row.leadId, row);
+  const supplierName = new Map(supplierRows.map((row) => [row.id, row.name]));
+  const categoryById = new Map(categories.map((row) => [row.id, { name: row.name, shortcode: row.shortcode, conversationKeys: conversationFieldKeys(fieldRows.filter((field) => field.categoryId === row.id)) }]));
+  const endpointById = new Map(endpointRows.map((row) => [row.id, row])); const leadById = new Map(leadRows.map((lead) => [lead.id, lead]));
+  // Geheim bleibt auch die Projekt-ID von Aroundhome – falls sie in einer Antwort steht
+  const secrets = endpointRows.map((row) => (aroundhomeTemplateOptions(row.bodyTemplate)?.partner_id ?? "").replace(/\D/g, "")).filter((value) => value.length >= 4);
+  const table = buildApiErrorExport({
+    scope: options.scope, since: since.getTime(), until: options.until ? options.until.getTime() : Number.POSITIVE_INFINITY, categoryIds: options.categoryIds ?? null, problems,
+    leads: leadRows.map((lead) => ({ ...lead, supplierName: lead.supplierName ?? (lead.supplierId ? supplierName.get(lead.supplierId) ?? null : null), buyerName: latest.get(lead.id)?.buyerName ?? null, deliveredAt: latest.get(lead.id)?.occurredAt ?? null })),
+    events, endpoints: endpointRows.map((row) => ({ id: row.id, buyerName: row.company ?? row.name ?? "Käufer", membershipId: row.membershipId ?? null, host: hostOf(row.url) })),
+    integrations, categories, fields: fieldRows, secrets,
+    sentFor: (lead, endpointId) => { const endpoint = endpointById.get(endpointId); const row = leadById.get(lead.id); return endpoint && row ? sentPreview(endpoint, row, categoryById.get(row.categoryId) ?? null, secrets) : null; },
+  });
+  return { ...table, count: table.rows.length };
 }
 
 /** Zahl für das Menü: offene Probleme und gestörte Schnittstellen. Kurz gemerkt, damit das Menü die Datenbank nicht bei jedem Blick fragt. */

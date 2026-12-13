@@ -9,6 +9,7 @@ import { aroundhomeAnswers } from "../shared/aroundhome-questions";
 import { internationalPhone, nationalPhone, repairedPhone } from "../shared/phone";
 import { normalizePostcode } from "../shared/postcode";
 import { campaignDeliverySkip, type LeadCampaignRules } from "../shared/dialer-campaign";
+import { maskSecretText, maskSecrets, type ApiExportSent } from "../shared/api-error-export";
 
 export type TemplateLead = { id: number; publicId: string; firstName: string | null; lastName: string | null; email: string | null; phone: string | null; postcode: string | null; city: string | null; country: string | null; metadata: unknown; createdAt: Date | string };
 export type EndpointLike = { id: number; enabled: boolean; url: string; sourceFilterMode: "alle" | "nur" | "ausser"; sourceSupplierIds: unknown; fieldFilters: unknown; rotate: boolean; sentCount: number; position: number; bodyTemplate: string | null; omitAutoFields: boolean; valueMappings: unknown };
@@ -99,6 +100,19 @@ export function aroundhomePicked(endpoint: Pick<EndpointLike, "bodyTemplate" | "
   const product = aroundhomeProduct(values, options); if (!product) return null;
   const answers = aroundhomeAnswers(values, product);
   return { product, picked: answers.picked.map((item) => ({ question: item.question, answer: item.answer })) };
+}
+
+/**
+ * v497: Was jetzt an diese Schnittstelle ginge – für den Download auf „API-Fehler“. Gebaut wie beim Senden (dieselben Werte des Leads ohne
+ * Gesprächsdaten, dieselbe Vorlage und Wertersetzung), aber ohne Geheimes (Projekt-ID, Schlüssel) und ohne Auftragsnummer und Preis der
+ * Auslieferung (die Platzhalter bleiben stehen). Es geht nichts raus – nur gerechnet. Bei Aroundhome dazu die Antworten im Fragebogen in Worten.
+ */
+export function sentPreview(endpoint: Pick<EndpointLike, "bodyTemplate" | "omitAutoFields" | "valueMappings">, lead: TemplateLead, category: TemplateCategory | null | undefined, secrets: readonly string[] = []): ApiExportSent {
+  const built = buildEndpointBody(endpoint, leadTemplateValues(lead, category));
+  const masked = built.json ? maskSecrets(built.payload, secrets) : maskSecretText(built.body, secrets);
+  const text = typeof masked === "string" ? masked : JSON.stringify(masked);
+  const sheet = aroundhomePicked(endpoint, lead, category);
+  return { text: text.length > 8000 ? `${text.slice(0, 7999)}…` : text, missing: built.missing ?? [], questionnaire: sheet ? sheet.picked.map((item) => `${item.question}: ${item.answer}`).join(" | ") : "" };
 }
 
 /* ------------------------------------------------------------------ Filter & Auswahl */

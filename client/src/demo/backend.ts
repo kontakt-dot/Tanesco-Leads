@@ -60,7 +60,8 @@ import { endpointLabel } from "../../../server/lead-audit-format";
 import { computeDashboardKpis, makeCsv } from "../../../server/leadops";
 import { offerStatusAfterApprovedClaim } from "../../../server/marketplace";
 import { evaluateOrderEligibility, orderBlocks } from "../../../server/order-eligibility";
-import { PLACEHOLDERS, aroundhomePicked, buildEndpointBody, endpointGapReason, endpointNeeds, evaluateResponseRules, leadFilterValues, leadTemplateValues, selectEndpoints } from "../../../server/outbound-templates";
+import { PLACEHOLDERS, aroundhomePicked, buildEndpointBody, endpointGapReason, endpointNeeds, evaluateResponseRules, leadFilterValues, leadTemplateValues, selectEndpoints, sentPreview } from "../../../server/outbound-templates";
+import { API_EXPORT_LIMIT, buildApiErrorExport, type ApiExportScope } from "../../../shared/api-error-export";
 import { isTestAddress, isWattfoxTemplate, wattfoxTestLeads } from "../../../shared/wattfox";
 import { aroundhomeCredentials, aroundhomeExportUrl, assembleReport, berlinBound, berlinDay as partnerDay, buildPartnerReport, buildPlatformCancellations, type RawDeliveryRow, cleanQuotaRules, computePlatformMoney, guessProvider, isDay, listPartnerContacts, maskAroundhomeLink, platformIdentityOf, providerName as partnerProviderName, quickRange, readQuotaRules, customerKindChoice, type CustomerKindChoice, type QuotaPeriod, type ReportAccount, type ReportBasis } from "../../../shared/partner-report";
 import { accountBuyer, customerMatcher, customerOptions, isPlatformCustomer, matchesAny, type CustomerMatcher, type CustomerScope } from "../../../shared/customer-scope";
@@ -80,7 +81,7 @@ import { buildTerritoryDrafts, describePlan, detectTerritoryLayout, trimTable } 
 import { briefFallback, decideReply, describeAssessment, DEFAULT_REPLY_AI, isAutoReply, matchesAiFilter, type InboxAiFilter, type ReplyAction, type ReplyAiSettings, type ReplyAssessment, type ReplyKind } from "../../../shared/reply-ai";
 import { conditionsMatch, selectNextChain, type FieldCondition } from "../../../server/routing";
 import { byChainOrder, chainPlaces, reorderedPriorities, suggestChainName, supplierText } from "../../../shared/chain-rules";
-import { HEALTH_CHECK, LEAD_FIELD_LABEL, NOT_POSSIBLE_PREFIX, NO_BUYER_NOTE, buildApiErrorOverview, combineRefusals, emailProblem, isDataRejection, phoneProblem, refusedForGood, refusedStillWatched, plainReason, postcodeProblem, refusalStatus, type ApiNoteRow, type LeadContactField } from "../../../shared/api-errors";
+import { HEALTH_CHECK, LEAD_FIELD_LABEL, NOT_POSSIBLE_PREFIX, NO_BUYER_NOTE, buildApiErrorOverview, combineRefusals, emailProblem, hostOf, isDataRejection, phoneProblem, refusedForGood, refusedStillWatched, plainReason, postcodeProblem, refusalStatus, type ApiNoteRow, type LeadContactField } from "../../../shared/api-errors";
 import { LEAD_STATUSES } from "../../../shared/lead-status";
 import { finishBuilderDraft, STANDARD_RULE_FIELDS, type BuilderContext } from "../../../shared/automation-builder";
 import { checkRule, leadFieldFilled } from "../../../shared/automation-check"; // v441: Regel-Check
@@ -1615,6 +1616,38 @@ function apiErrorOverviewNow(daysInput: number | { days?: number; from?: Date | 
     categories: T().leadCategories.map((row) => ({ id: row.id, name: String(row.name) })),
   });
 }
+
+/**
+ * v497: Download auf „API-Fehler“ – dieselbe Rechnung wie auf dem Server (shared/api-error-export.ts), gefüttert aus den Tabellen der Vorschau.
+ * „probleme“ = die Liste (publicIds wie auf der Seite gefiltert), „absagen“ = alle Absagen im Zeitraum. Es wird nichts gesendet.
+ */
+function exportApiErrorsNow(input: { scope: ApiExportScope; from?: Date | string | null; until?: Date | string | null; categoryIds?: number[] | null; publicIds?: string[] | null }) {
+  const ranged = input.from !== undefined || input.until !== undefined; const now = Date.now();
+  const since = ranged ? (input.from ? new Date(input.from).getTime() : 0) : now - 30 * 86_400_000;
+  const wanted = input.publicIds?.length ? new Set(input.publicIds) : null;
+  const problems = input.scope === "probleme" ? apiErrorOverviewNow({ ...(ranged ? { from: input.from ?? null, until: input.until ?? null } : { days: 30 }), categoryIds: input.categoryIds?.length ? input.categoryIds : null }).problems.filter((problem) => !wanted || wanted.has(problem.publicId)).slice(0, API_EXPORT_LIMIT) : [];
+  const problemLeads = new Set(problems.map((problem) => problem.leadId));
+  const events = T().integrationEvents.filter((row) => row.leadId && new Date(row.occurredAt).getTime() >= since && (input.scope === "absagen" || problemLeads.has(row.leadId as number)))
+    .map((row) => ({ id: row.id, leadId: (row.leadId ?? null) as number | null, integrationId: (row.integrationId ?? null) as number | null, endpointId: (row.endpointId ?? null) as number | null, eventType: String(row.eventType), responseStatus: (row.responseStatus ?? null) as number | null, responseBody: (row.responseBody ?? null) as string | null, externalReference: (row.externalReference ?? null) as string | null, occurredAt: row.occurredAt as Date }));
+  const leadIds = new Set<number>(input.scope === "probleme" ? Array.from(problemLeads) : events.map((event) => event.leadId as number));
+  const latest = new Map<number, Row>(); for (const delivery of [...T().leadDeliveries].filter((row) => ["angeboten", "angenommen", "reklamiert"].includes(row.result)).sort(byDesc("occurredAt"))) if (!latest.has(delivery.leadId)) latest.set(delivery.leadId, delivery);
+  const rows = salesLeads().filter((lead) => leadIds.has(lead.id)).map((lead) => ({ ...lead, supplierName: lead.supplierName ?? (lead.supplierId ? (T().suppliers.find((row) => row.id === lead.supplierId)?.name as string | undefined) ?? null : null), buyerName: (latest.get(lead.id)?.buyerName ?? null) as string | null, deliveredAt: (latest.get(lead.id)?.occurredAt ?? null) as Date | null }));
+  const fields = [...T().categoryFields].sort((a, b) => a.categoryId - b.categoryId || (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || a.id - b.id).map((field) => ({ categoryId: field.categoryId as number, fieldKey: String(field.fieldKey), label: String(field.label) }));
+  const endpoints = T().deliveryEndpoints.map((row) => { const membership = T().memberships.find((item) => item.id === row.membershipId); const user = membership ? T().users.find((item) => item.id === membership.userId) : undefined; return { row, id: row.id as number, buyerName: String(user?.company ?? user?.name ?? "Käufer"), membershipId: (row.membershipId ?? null) as number | null, host: hostOf(row.url as string | null) }; });
+  const secrets = endpoints.map((endpoint) => (aroundhomeTemplateOptions((endpoint.row.bodyTemplate ?? null) as string | null)?.partner_id ?? "").replace(/\D/g, "")).filter((value) => value.length >= 4); // Projekt-ID von Aroundhome nie in der Datei
+  const table = buildApiErrorExport({
+    scope: input.scope, since, until: input.until ? new Date(input.until).getTime() : Number.POSITIVE_INFINITY, categoryIds: input.categoryIds ?? null, problems,
+    leads: rows as never, events, endpoints: endpoints.map(({ row: _row, ...endpoint }) => endpoint),
+    integrations: T().partnerIntegrations.map((row) => ({ id: row.id as number, name: String(row.name) })),
+    categories: [...T().leadCategories].sort(byName()).map((category) => ({ id: category.id as number, name: String(category.name) })), fields, secrets,
+    sentFor: (lead, endpointId) => {
+      const endpoint = endpoints.find((item) => item.id === endpointId)?.row; const row = salesLeads().find((item) => item.id === lead.id); if (!endpoint || !row) return null;
+      const category = T().leadCategories.find((item) => item.id === row.categoryId);
+      return sentPreview({ bodyTemplate: (endpoint.bodyTemplate ?? null) as string | null, omitAutoFields: Boolean(endpoint.omitAutoFields), valueMappings: endpoint.valueMappings }, row as never, category ? { name: String(category.name), shortcode: String(category.shortcode), conversationKeys: conversationFieldKeys(fields.filter((field) => field.categoryId === category.id)) } : null, secrets);
+    },
+  });
+  return { ...table, count: table.rows.length };
+}
 /** Lead von Hand korrigieren – geprüft wie auf dem Server; jede Änderung steht mit altem und neuem Wert im Lead-Log. */
 function correctLeadNow(lead: Row, input: Partial<Record<LeadContactField, string>> & { fields?: Record<string, string> }): string[] {
   const keys: LeadContactField[] = ["salutation", "firstName", "lastName", "email", "phone", "street", "postcode", "city"]; const max: Record<LeadContactField, number> = { salutation: 10, firstName: 120, lastName: 120, email: 320, phone: 48, street: 200, postcode: 24, city: 120 };
@@ -3062,6 +3095,8 @@ const procedures: Record<string, Handler> = {
   "leadops.deliverLead": (input) => deliverLeadNow(requireSalesLead(input.publicId), { chainId: input.chainId, orderId: input.orderId, allowRepeat: input.allowRepeat }),
   /* ---- API-Fehler (Spiegel von server/api-errors.ts): Übersicht, korrigieren, noch einmal ausliefern, abhaken, Schnittstellen prüfen */
   "leadops.apiErrorOverview": (input) => apiErrorOverviewNow(input ?? { days: 30 }),
+  /* v497: Download auf „API-Fehler“ – Liste oder alle Absagen, je Lead mit allen Angaben (wie am Server) */
+  "leadops.exportApiErrors": (input) => exportApiErrorsNow(input),
   /* v478: Speicher der Datenbank – in der Vorschau aus den Tabellen im Speicher des Browsers (Größe als Text), Binärprotokolle gibt es hier nicht */
   "leadops.databaseStorage": () => storageReport({ now: new Date(), volumeGb: 50, tables: Object.entries(store.tables as unknown as Record<string, Row[]>).filter(([, rows]) => Array.isArray(rows)).map(([name, rows]) => ({ name, bytes: new TextEncoder().encode(JSON.stringify(rows)).length, rows: rows.length })), innodbFilesBytes: null, binlogBytes: null, binlogFiles: null, redoBytes: null, settings: { logBin: false, expireSeconds: null, rowImage: null }, lastFullAt: null }),
   "leadops.apiErrorCount": () => { const overview = apiErrorOverviewNow(30); return { open: overview.counts.open, broken: overview.counts.schnittstellenGestoert }; },

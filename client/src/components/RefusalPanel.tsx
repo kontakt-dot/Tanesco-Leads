@@ -1,4 +1,5 @@
 import { ChevronDown, X } from "lucide-react";
+import DownloadMenu, { type DownloadFormat } from "@/components/DownloadMenu";
 import type { BuyerRefusals, RefusalAnalysis, RefusalSplit } from "../../../shared/refusal-analysis";
 
 /**
@@ -49,10 +50,12 @@ function BuyerCard({ buyer }: { buyer: BuyerRefusals }) {
   </li>;
 }
 
-export default function RefusalPanel({ analysis, loading, periodText, onClose }: { analysis: RefusalAnalysis | undefined; loading: boolean; periodText: string; onClose?: () => void }) {
+/** v497: `onDownload` – „Absagen herunterladen“ (Excel oder CSV): jede Absage im Zeitraum, je Lead und Käufer, mit allen Angaben des Leads */
+export default function RefusalPanel({ analysis, loading, periodText, onClose, onDownload, downloading }: { analysis: RefusalAnalysis | undefined; loading: boolean; periodText: string; onClose?: () => void; onDownload?: (format: DownloadFormat) => void; downloading?: boolean }) {
   const buyers = (analysis?.buyers ?? []).filter((buyer) => buyer.refused + buyer.duplicates > 0);
   return <section className="af-panel af-rf" aria-label="Absagen auswerten">
-    <header className="af-head"><div><h2>Absagen auswerten</h2><p>Warum ein Käufer Leads nicht genommen hat – {periodText}. Gerechnet aus den Antworten der Käufer. Jeder Lead zählt einmal, auch wenn er mehrmals gesendet wurde. Zeitraum und Lead-Kategorien kommen aus der Leiste der Seite „API-Fehler“.</p></div>{onClose && <button type="button" className="af-window-close" aria-label="Schließen" onClick={onClose}><X /></button>}</header>
+    <header className="af-head"><div><h2>Absagen auswerten</h2><p>Warum ein Käufer Leads nicht genommen hat – {periodText}. Gerechnet aus den Antworten der Käufer. Jeder Lead zählt einmal, auch wenn er mehrmals gesendet wurde. Zeitraum und Lead-Kategorien kommen aus der Leiste der Seite „API-Fehler“.</p></div>
+      {(onDownload || onClose) && <div className="af-head-actions">{onDownload && <DownloadMenu label="Absagen herunterladen" busy={Boolean(downloading)} disabled={!buyers.length || Boolean(downloading)} onPick={onDownload} note={`Jede Absage ${periodText} – je Lead und Käufer, mit allen Angaben des Leads, der Antwort des Käufers und dem Verlauf`} />}{onClose && <button type="button" className="af-window-close" aria-label="Schließen" onClick={onClose}><X /></button>}</div>}</header>
     {loading ? <p className="af-empty">Wird geladen …</p> : !buyers.length ? <p className="af-empty">{analysis?.sent ? "Kein Käufer hat in diesem Zeitraum einen Lead abgelehnt." : "In diesem Zeitraum ging kein Lead über eine Schnittstelle an einen Käufer."}</p>
       : <ul className="af-rf-list">{buyers.map((buyer) => <BuyerCard key={buyer.key} buyer={buyer} />)}</ul>}
   </section>;

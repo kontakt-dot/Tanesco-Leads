@@ -5,6 +5,9 @@ import { BarChart3, BookOpen, CalendarDays, Check, ChevronDown, ExternalLink, Pe
 import { dashboardRange, toDateInput, type DashboardPeriod } from "@/lib/dashboardPeriod";
 import CategoryMultiSelect, { categorySummary } from "@/components/CategoryMultiSelect";
 import RefusalPanel from "@/components/RefusalPanel";
+import DownloadMenu, { type DownloadFormat } from "@/components/DownloadMenu";
+import { downloadCsv, downloadXlsx } from "@/lib/table-download";
+import { problemKindLabel, type ApiExportScope } from "../../../shared/api-error-export";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { BlockContactButton, ContactBlockListButton } from "@/components/ContactBlocks"; // v474: Sperrliste für Leads
@@ -40,8 +43,8 @@ const STATUS_LABEL: Record<string, string> = LEAD_STATUS_LABEL; // v416: mit „
 
 const HEALTH_LABEL: Record<ApiHealthRow["state"], string> = { gut: "Läuft", warnung: "Wackelt", gestoert: "Gestört", unbekannt: "Noch keine Daten" };
 const CONTACT_FIELDS: LeadContactField[] = ["salutation", "firstName", "lastName", "phone", "email", "street", "postcode", "city"];
-/** „Angaben fehlen“, wenn nichts falsch ist, sondern nur etwas fehlt (E-Mail-Adresse, Anrede …) – sonst der Name der Art. */
-const kindLabel = (problem: ApiProblem) => problem.kind === "daten" && problem.dataProblems.length > 0 && problem.dataProblems.every((item) => item.missing) ? "Angaben fehlen" : API_ERROR_KIND_LABEL[problem.kind];
+/** „Angaben fehlen“, wenn nichts falsch ist, sondern nur etwas fehlt (E-Mail-Adresse, Anrede …) – sonst der Name der Art (seit v497 dieselbe Regel wie im Download). */
+const kindLabel = (problem: ApiProblem) => problemKindLabel(problem);
 
 const stamp = (value: string) => new Date(value).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" });
 /** „vor 5 Min“, „vor 3 Std“, „gestern“, sonst das Datum – die genaue Zeit steht im Hinweis beim Darüberfahren. */
@@ -95,6 +98,21 @@ export default function ApiErrorsWorkspace() {
   const onError = (error: { message: string }) => toast.error(error.message);
   const retry = trpc.leadops.retryLeadDeliveries.useMutation({ onSuccess: (result) => { refresh(); setResults(result.results); setSelected([]); if (result.failed === 0) toast.success(result.delivered === 1 ? `${result.results[0].name}: ${result.results[0].message}` : `${result.delivered} Leads ausgeliefert.`); else if (result.delivered === 0) toast.error(result.results.length === 1 ? `Noch nicht ausgeliefert: ${result.results[0].message}` : `Keiner der ${result.results.length} Leads ist rausgegangen – die Gründe stehen über der Liste.`); else toast.message(`${result.delivered} ausgeliefert, ${result.failed} nicht – die Gründe stehen über der Liste.`); }, onError });
   const dismiss = trpc.leadops.dismissApiErrors.useMutation({ onSuccess: (result) => { refresh(); setSelected([]); toast.success(result.dismissed === 1 ? "Als erledigt abgehakt." : `${result.dismissed} Probleme abgehakt.`); }, onError });
+  // v497 (Wunsch vom 13.12.: „ich will, dass ich hier die Absagen auch runterladen kann … als Excel oder CSV“): je Lead alle Angaben, die Antwort des Empfängers und der Verlauf
+  const exportErrors = trpc.leadops.exportApiErrors.useMutation(); const [exporting, setExporting] = useState<ApiExportScope | null>(null);
+  const download = async (scope: ApiExportScope, format: DownloadFormat) => {
+    if (exporting) return;
+    const publicIds = scope === "probleme" ? (selected.length ? selected : shown.map((problem) => problem.publicId)) : undefined;
+    if (publicIds && !publicIds.length) { toast.error("Es gibt keine Leads zum Herunterladen."); return; }
+    setExporting(scope);
+    try {
+      const table = await exportErrors.mutateAsync({ scope, from: range.from, until: range.until, categoryIds: categoryIds.length ? categoryIds : undefined, publicIds });
+      if (!table.rows.length) { toast.error(scope === "absagen" ? "In diesem Zeitraum hat kein Käufer einen Lead abgelehnt." : "Es gibt keine Leads zum Herunterladen."); return; }
+      const name = `${scope === "absagen" ? "Absagen" : "API-Fehler"} ${toDateInput(new Date())}`;
+      if (format === "xlsx") await downloadXlsx(table.columns, table.rows, name, scope === "absagen" ? "Absagen" : "API-Fehler"); else downloadCsv(table.columns, table.rows, name);
+      toast.success(`${count(table.rows.length, scope === "absagen" ? "Absage" : "Lead", scope === "absagen" ? "Absagen" : "Leads")} als ${format === "xlsx" ? "Excel-Datei" : "CSV-Datei"} gespeichert.`);
+    } catch (error) { toast.error(error instanceof Error ? error.message : "Das Herunterladen hat nicht geklappt."); } finally { setExporting(null); }
+  };
   const check = trpc.leadops.checkInterfacesNow.useMutation({ onSuccess: (result) => { refresh(); toast.success(result.checked ? `${count(result.checked, "Schnittstelle", "Schnittstellen")} geprüft: ${result.healthy} erreichbar${result.warnings ? `, ${result.warnings} nicht` : ""}.` : "Es ist noch keine Schnittstelle eingerichtet."); }, onError });
 
   const data = overview.data; const problems = data?.problems ?? NO_PROBLEMS;
@@ -155,6 +173,9 @@ export default function ApiErrorsWorkspace() {
 
     <section className="af-panel" aria-label="Leads, die nicht rausgegangen sind">
       <header className="af-head"><div><h2>Leads, die nicht rausgegangen sind</h2><p>{!data ? "Wird geladen …" : !problems.length ? "Im Moment hakt nichts." : `${count(shown.length, "Lead", "Leads")}${shown.length !== problems.length ? ` von ${problems.length}` : ""} – der neueste Fehler steht oben.`}</p></div>
+        {/* v497: die Liste herunterladen – so gefiltert wie hier (oder nur die ausgewählten), je Lead mit allen Angaben, der Antwort des Empfängers und dem Verlauf */}
+        <DownloadMenu label="Herunterladen" menuLabel="Liste herunterladen" busy={exporting === "probleme"} disabled={!shown.length || Boolean(exporting)} onPick={(format) => void download("probleme", format)}
+          note={`${selected.length ? (selected.length === 1 ? "Der ausgewählte Lead" : `Die ${selected.length.toLocaleString("de-DE")} ausgewählten Leads`) : `Alle ${count(shown.length, "Lead", "Leads")} der Liste`} – mit allen Angaben, Antworten, der Antwort des Empfängers und dem Verlauf`} />
 </header>
       {picked && <div className="af-picked" role="status"><div><p><b>Aus dem Dashboard:</b> {count(picked.length, "abgelehnter Lead", "abgelehnte Leads")}. {!data ? "Wird geladen …" : pickedOpen ? `${picked.length === 1 ? "Er steht" : pickedOpen === 1 ? "Einer davon steht" : `${pickedOpen.toLocaleString("de-DE")} davon stehen`} hier – korrigieren und noch einmal ausliefern.` : picked.length === 1 ? "Er ist hier nicht mehr offen." : "Keiner davon ist hier noch offen."}{data && pickedDone.length ? ` ${picked.length === 1 ? "Er ist" : pickedDone.length === 1 ? "Einer ist" : `${pickedDone.length.toLocaleString("de-DE")} sind`} schon erledigt – später ausgeliefert oder abgehakt.` : ""}</p>
         {data && pickedDone.length > 0 && <p className="af-picked-done">Schon erledigt: {pickedDone.slice(0, 12).map((id, index) => <span key={id}>{index ? ", " : ""}<a href={`/?page=Leads&lead=${encodeURIComponent(id)}`}>{id}</a></span>)}{pickedDone.length > 12 ? ` und ${(pickedDone.length - 12).toLocaleString("de-DE")} weitere` : ""}</p>}</div>
@@ -189,7 +210,7 @@ export default function ApiErrorsWorkspace() {
     {(data?.resolved.length ?? 0) > 0 && <details className="af-panel af-resolved"><summary><ChevronDown aria-hidden="true" /> Zuletzt gelöst <span>{data!.resolved.length}</span></summary><ul>{data!.resolved.map((row) => <li key={`${row.publicId}-${row.solvedAt}`}><Check aria-hidden="true" /><a href={`/?page=Leads&lead=${encodeURIComponent(row.publicId)}`}>{row.name}</a><span>{row.categoryName}</span><em>{row.title}</em><small title={stamp(row.solvedAt)}>{row.buyerName ? `angekommen bei ${row.buyerName}` : "angekommen"} · {ago(row.solvedAt)}</small></li>)}</ul></details>}
 
     {refusalsOpen && <div className="af-overlay" role="presentation" onClick={closeRefusals}><div className="af-window" role="dialog" aria-modal="true" aria-label="Absagen auswerten" onClick={(event) => event.stopPropagation()}>
-      <RefusalPanel analysis={data?.refusals} loading={overview.isLoading} periodText={periodText} onClose={closeRefusals} />
+      <RefusalPanel analysis={data?.refusals} loading={overview.isLoading} periodText={periodText} onClose={closeRefusals} downloading={exporting === "absagen"} onDownload={(format) => void download("absagen", format)} />
     </div></div>}
 
     {guideOpen && <div className="af-overlay" role="presentation" onClick={() => setGuideOpen(false)}><section className="af-guide" role="dialog" aria-modal="true" aria-label="Welche Fehler gibt es?" onClick={(event) => event.stopPropagation()}>

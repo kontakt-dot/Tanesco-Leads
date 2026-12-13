@@ -5729,3 +5729,13 @@ html.dark .lt-two small.lt-missed.is-nein{color:#c4b5fd}
 /* v495: gespeicherte Filter tragen eigene Namen – ein langer Name wird gekürzt (ganzer Name beim Drüberfahren), die Zeile bleibt so breit wie die Seite */
 .lt-views{min-width:0;max-width:100%}
 .lt-views .lt-chip{min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* v497: „Herunterladen“ auf „API-Fehler“ (über der Liste) und „Absagen herunterladen“ im Fenster „Absagen auswerten“ – das Menü öffnet nach links, damit es im Bild bleibt */
+.af-head-actions{display:flex;align-items:center;gap:8px;flex:none}
+.af-head .af-download .lt-export-menu{right:0;left:auto;text-align:left}
+@media (max-width:760px){
+  .af-window .af-head{flex-wrap:wrap}
+  .af-window .af-head>div:first-child{flex:1 1 calc(100% - 48px);min-width:0}
+  .af-head-actions{width:100%;justify-content:space-between}
+  .af-head-actions .af-window-close{order:2}
+  .af-head .af-download .lt-export-menu{right:auto;left:0;width:min(272px,calc(100vw - 48px))}
+}

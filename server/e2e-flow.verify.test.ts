@@ -11644,4 +11644,40 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await owner.leadops.saveCallQaSettings({ ...settings, instructions: settings.instructions ?? "" } as never).catch(() => undefined);
     }
   }, 240000);
+
+  it("v497. Download auf „API-Fehler“ (Wunsch vom 13.12.): die Liste wie auf der Seite (oder nur die Auswahl) und alle Absagen im Zeitraum – je Lead alle Angaben, die volle Antwort und der Verlauf, ohne Geheimes; Käufer dürfen es nicht", async () => {
+    const { deliveryEndpoints: endpointsTable, integrationEvents: eventsTable, leads: leadsTable, leadCategories: categoriesTable } = await import("../drizzle/schema");
+    const tenantId = S.tenantId; const stamp = Date.now().toString(36).slice(-6).toUpperCase();
+    // eine Absage eines Käufers (erfunden) – mit einem Schlüssel in seiner Antwort, der nie in der Datei stehen darf
+    const endpoint = (await db.select({ id: endpointsTable.id }).from(endpointsTable).where(eq(endpointsTable.tenantId, tenantId)).orderBy(asc(endpointsTable.id)).limit(1))[0];
+    const category = (await db.select({ id: categoriesTable.id }).from(categoriesTable).where(eq(categoriesTable.tenantId, tenantId)).orderBy(asc(categoriesTable.id)).limit(1))[0];
+    const publicId = `V497${stamp}`;
+    let leadId: number | null = null;
+    if (endpoint && category) {
+      leadId = Number((await db.insert(leadsTable).values({ tenantId, publicId, categoryId: category.id, firstName: "Erika", lastName: "Download", email: `erika.${stamp.toLowerCase()}@beispiel.example`, phone: "+49 30 1234567", postcode: "10115", city: "Berlin", country: "DE", status: "vorab_abgelehnt", kind: "verkauf", metadata: { salutation: "Frau", street: "Musterweg 3", stromverbrauch: "4500", recording: "https://aufnahme.example.invalid/v497.mp3" } }))[0].insertId);
+      await db.insert(eventsTable).values({ tenantId, endpointId: endpoint.id, leadId, categoryId: category.id, eventType: "abgelehnt", externalReference: publicId, responseStatus: 422, responseBody: JSON.stringify({ code: 4, error: "no partner available", token: "v497-geheim-123" }), occurredAt: new Date() });
+    }
+    const overview = await owner.leadops.apiErrorOverview({ from: null, until: null });
+    const head = ["Lead-Nummer", "Art", "Fehler", "Was tun", "Empfänger", "Schnittstelle", "Antwort-Code", "Antwort des Empfängers", "Zeitpunkt", "Versuche", "Gründe je Käufer", "Angaben falsch oder fehlend", "Nächster Versuch"];
+    const list = await owner.leadops.exportApiErrors({ scope: "probleme", from: null, until: null });
+    expect(list.columns.slice(0, head.length)).toEqual(head); expect(list.columns.slice(-3)).toEqual(["Fragebogen des Empfängers", "Daten an den Empfänger (so würden sie jetzt gesendet)", "Verlauf der Übergaben"]);
+    expect(list.rows.map((row) => row[0])).toEqual(overview.problems.map((problem) => problem.publicId)); expect(list.count).toBe(list.rows.length);
+    if (overview.problems.length) { const first = overview.problems[0].publicId; const one = await owner.leadops.exportApiErrors({ scope: "probleme", from: null, until: null, publicIds: [first] }); expect(one.rows.map((row) => row[0])).toEqual([first]); }
+    // Absagen: so viele Zeilen, wie „Absagen auswerten“ Absagen, Dubletten und technische Fehler zählt (je Lead und Käufer einmal)
+    const refusals = await owner.leadops.exportApiErrors({ scope: "absagen", from: null, until: null });
+    const counted = (overview.refusals?.buyers ?? []).reduce((sum, buyer) => sum + buyer.refused + buyer.duplicates + buyer.faults, 0);
+    expect(refusals.rows.length).toBe(counted);
+    const art = refusals.columns.indexOf("Art"); for (const row of refusals.rows) expect(["Abgelehnt", "Dublette", "Technischer Fehler"]).toContain(row[art]);
+    if (leadId) {
+      const mine = refusals.rows.find((row) => row[0] === publicId); expect(mine).toBeTruthy();
+      const cell = (name: string) => mine![refusals.columns.indexOf(name)];
+      expect(cell("Art")).toBe("Abgelehnt"); expect(cell("Antwort-Code")).toBe("422"); expect(cell("Antwort des Empfängers")).toContain("no partner available"); expect(cell("Vorname")).toBe("Erika");
+      expect(cell("Verlauf der Übergaben")).toMatch(/^\[1\] /); expect(cell("Daten an den Empfänger (so würden sie jetzt gesendet)").length).toBeGreaterThan(0);
+      expect(list.rows.some((row) => row[0] === publicId)).toBe(true); // steht auch in der Liste der offenen Probleme
+    }
+    const everything = [...list.rows, ...refusals.rows].map((row) => row.join(" ")).join(" ");
+    expect(everything).not.toContain("v497-geheim-123"); expect(everything).not.toContain("aufnahme.example.invalid"); expect(everything).not.toMatch(/fxb_[A-Za-z0-9]/);
+    // nur interne Zugänge – ein Käufer-Zugang darf nicht herunterladen
+    await expect(invitee.leadops.exportApiErrors({ scope: "absagen" })).rejects.toThrow();
+  }, 120000);
 });

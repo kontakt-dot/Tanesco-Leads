@@ -10,7 +10,7 @@ import { retryInfoOf, type RetryInfo } from "./delivery-retry"; // v494
 import { isPlaceholder, leadDisplayName, tidySalutation } from "./lead-fields";
 import { normalizePostcode } from "./postcode";
 import { WATTFOX_KEEP_FIELDS, wattfoxFieldLabel, wattfoxRejectedOption } from "./wattfox";
-import { buildRefusalAnalysis, type RefusalAnalysis, type RefusalCause, type RefusalInput } from "./refusal-analysis";
+import { buildRefusalAnalysis, type RefusalAnalysis, type RefusalCause, type RefusalInput, type RefusalOutcome } from "./refusal-analysis";
 
 /* ------------------------------------------------------------------ Arten von Fehlern */
 
@@ -466,6 +466,12 @@ export function isDuplicateOnlyNote(note: string | null | undefined): boolean {
 
 /** Absagen, die am Lead liegen (falsche Angabe, nicht gewünscht, schon bekannt) – die Schnittstelle selbst hat dabei geantwortet und funktioniert. */
 const LEAD_KINDS = new Set<ApiErrorKind>(["daten", "abgelehnt", "dublette"]);
+/** v497: Ergebnis einer Übergabe wie in „Absagen auswerten“ – angekommen, Dublette, abgelehnt (wegen des Leads) oder technischer Fehler der Schnittstelle. */
+export function deliveryOutcome(event: Pick<ApiEventRow, "eventType" | "responseStatus" | "responseBody">): RefusalOutcome {
+  if (isOk(event)) return "angenommen";
+  if (isDuplicateRefusal(event)) return "dublette";
+  return LEAD_KINDS.has(explainApiError({ status: event.responseStatus, body: event.responseBody }).kind) ? "abgelehnt" : "fehler";
+}
 
 /**
  * Zustand einer Schnittstelle. Maßgeblich sind Fehler der Schnittstelle selbst (kein Zugang, falsche Adresse, Störung, keine Antwort).
@@ -636,8 +642,8 @@ export function buildApiErrorOverview(input: {
   for (const event of windowEvents) {
     if (!event.endpointId || !event.leadId || isHealthCheck(event) || isSupplierReturn(event) || event.eventType === "storniert") continue;
     const endpoint = endpointById.get(event.endpointId); if (!endpoint) continue;
-    const lead = leadRow.get(event.leadId); const ok = isOk(event); const answer = { status: event.responseStatus, body: event.responseBody };
-    const outcome = ok ? "angenommen" as const : isDuplicateRefusal(event) ? "dublette" as const : LEAD_KINDS.has(explainApiError(answer).kind) ? "abgelehnt" as const : "fehler" as const;
+    const lead = leadRow.get(event.leadId); const answer = { status: event.responseStatus, body: event.responseBody };
+    const outcome = deliveryOutcome(event); // v497: dieselbe Einordnung wie im Download
     const sheet = sheetOf.get(`${event.leadId}|${event.endpointId}`);
     refusalRows.push({ buyerKey: endpoint.membershipId ? `m${endpoint.membershipId}` : `n:${endpoint.buyerName.trim().toLowerCase()}`, buyerName: endpoint.buyerName, membershipId: endpoint.membershipId ?? null, leadId: event.leadId /* v473: jeder Lead einmal */, outcome, cause: outcome === "abgelehnt" ? refusalCause(answer) : null, body: event.responseBody, at: event.occurredAt, postcode: lead?.postcode ?? null, country: lead?.country ?? null, categoryName: lead ? categoryName.get(lead.categoryId) ?? null : endpoint.categoryName, questionnaire: sheet ? { product: sheet.product, picked: sheet.picked } : null });
   }

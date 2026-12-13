@@ -225,7 +225,7 @@ describe("v472: Dashboard zeigt nur, was ankam – Push-Versuche stehen unter �
   it("„API-Fehler“ zeigt die Auswertung der Absagen – seit v476 als eigenes Fenster; die Push-Versuche (v472 bis v475) sind wieder raus", () => {
     const page = read("../client/src/components/ApiErrorsWorkspace.tsx"); const refusals = read("../client/src/components/RefusalPanel.tsx");
     expect(page).not.toContain("PushAttemptsPanel"); expect(existsSync(new URL("../client/src/components/PushAttemptsPanel.tsx", import.meta.url))).toBe(false);
-    expect(page).toContain("<RefusalPanel analysis={data?.refusals} loading={overview.isLoading} periodText={periodText} onClose={closeRefusals} />");
+    expect(page).toContain("<RefusalPanel analysis={data?.refusals} loading={overview.isLoading} periodText={periodText} onClose={closeRefusals}"); // v497: dahinter der Download der Absagen
     for (const part of ["Warum abgelehnt?", "Auffällig oft abgelehnt", "Nach Bundesland", "Nach Uhrzeit", "Nach den Antworten des Kunden", "Wortlaut des Käufers"]) expect(refusals).toContain(part);
   });
   it("klare Trennlinie zwischen den Kunden – in der Tabelle und auf dem Handy", () => {
