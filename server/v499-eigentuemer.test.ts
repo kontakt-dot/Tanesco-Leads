@@ -51,19 +51,17 @@ describe("Version 499 – Eigentümer: bei Photovoltaik das Feld der Photovoltai
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 describe("Version 499 – „KI heute“ und „Speicher“ in „Dialer & Bewertung“ (Wunsch vom 13.12.: „das bei Dialer und Bewertung soll gehen“)", () => {
-  it("oben über jedem Abschnitt von „Dialer & Bewertung“ – in der Liste nur noch die Warnung, wenn die KI-Grenze erreicht ist", () => {
+  // v501 (Wunsch vom 13.12., 22:09: „den Verbrauch und den Speicher in ein eigenes Menü“): nicht mehr über jedem Abschnitt, sondern im Punkt „Verbrauch & Speicher“
+  it("in „Dialer & Bewertung“ (seit v501 im eigenen Punkt) – in der Liste nur noch die Warnung, wenn die KI-Grenze erreicht ist", () => {
     const page = read("../client/src/components/CallQaWorkspace.tsx"); const chip = read("../client/src/components/CallAiChip.tsx"); const css = read("../client/src/bausteine.css");
-    expect(page).toContain('<div className="gs-main">\n      {/* v499');
-    expect(page).toContain('<div className="gs-usage" role="group" aria-label="Verbrauch"><CallAiChip /><StorageChip /></div>');
+    expect(page).not.toContain('className="gs-usage"'); expect(css).not.toContain(".gq-settings .gs-usage{");
+    expect(page).toContain('["verbrauch", Activity, USAGE_AREA]'); expect(page).toContain("<UsageStoragePanel />");
     expect(page).toContain("<CallAiChip onlyWhenFull /><button type=\"button\" className=\"cq-tool\"");
-    expect(page).not.toContain("<CallAiChip /><StorageChip /><button");
     expect(chip).toContain("if (!usage || (onlyWhenFull && !usage.reached)) return null;");
-    expect(css).toContain(".gq-settings .gs-usage{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px;margin:0 0 2px}");
-    expect(css).toContain(".gq-settings .gs-usage:empty{display:none}");
   });
   it("die Hilfe nennt den neuen Ort", () => {
-    expect(helpAnswer("Wo sehe ich den Speicher?")).toContain("Gespräche → „Dialer & Bewertung“ → oben rechts, direkt neben „KI heute“");
-    expect(helpAnswer("Was kostet die KI bei den Gesprächen?")).toContain("Gespräche → „Dialer & Bewertung“ → oben rechts der Knopf „KI heute“");
+    expect(helpAnswer("Wo sehe ich den Speicher?")).toContain("Gespräche → „Dialer & Bewertung“ → links der Punkt „Verbrauch & Speicher“");
+    expect(helpAnswer("Was kostet die KI bei den Gesprächen?")).toContain("Gespräche → „Dialer & Bewertung“ → links der Punkt „Verbrauch & Speicher“");
   });
 });
 

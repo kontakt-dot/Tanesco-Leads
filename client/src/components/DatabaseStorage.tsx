@@ -7,8 +7,8 @@ import { formatBytes, type StorageReport } from "../../../shared/db-storage";
 
 /**
  * v478 (nach dem 10.12.: Der Speicher der Datenbank bei Railway war voll – ab 11:55 Uhr ließ sich nichts mehr speichern):
- * Auf der Seite Gespräche steht der Speicher direkt neben „KI heute“ (Wunsch vom 10.12.: „da, wo wir auch die Kosten von den Gesprächen sehen“).
- * Ein Klick öffnet das Fenster „Speicher der Datenbank“: wie voll, was braucht am meisten Platz, was ist zu tun.
+ * Auf der Seite Gespräche steht der Speicher bei den Kosten der Gespräche (Wunsch vom 10.12.: „da, wo wir auch die Kosten von den Gesprächen sehen“) –
+ * seit v501 unter „Dialer & Bewertung“ → „Verbrauch & Speicher“ mit allem, was sonst im Fenster steht: wie voll, was braucht am meisten Platz, was ist zu tun.
  * Ab 80 % (oder wenn er voll war) steht zusätzlich oben im Dashboard eine Warnung – „Ansehen“ öffnet dasselbe Fenster.
  * Nur Inhaber und Admins sehen die Zahlen – für alle anderen bleibt alles leer.
  */
@@ -25,17 +25,14 @@ export function StorageMeter({ report }: { report: StorageReport }) {
   </div>;
 }
 
-/** Das Fenster „Speicher der Datenbank“ (aus Gespräche und aus der Warnung im Dashboard). */
-export function StorageDialog({ onClose }: { onClose: () => void }) {
+/** Was im Fenster „Speicher der Datenbank“ steht – v501: auch gleich unter „Dialer & Bewertung“ → „Verbrauch & Speicher“. */
+export function StorageDetails() {
   const utils = trpc.useUtils();
   const storage = trpc.leadops.databaseStorage.useQuery(undefined, QUERY);
   const [busy, setBusy] = useState(false);
   const report = storage.data;
   const measure = async () => { setBusy(true); try { utils.leadops.databaseStorage.setData(undefined, await utils.client.leadops.databaseStorage.query({ force: true })); } catch { /* bleibt beim letzten Stand */ } finally { setBusy(false); } };
-  return <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-    <DialogContent className="fx-scope db-storage-dialog">
-      <DialogHeader><DialogTitle>Speicher der Datenbank</DialogTitle><DialogDescription>Wie voll der Speicher bei Railway ist und was am meisten Platz braucht. Ist er voll, lässt sich nichts mehr speichern – kein Gespräch, keine Entscheidung, kein Lead.</DialogDescription></DialogHeader>
-      {storage.error ? <p className="af-empty">Die Zahlen sehen nur Inhaber und Admins.</p> : !report ? <p className="af-empty">Wird gemessen …</p> : <div className="af-storage-body">
+  return storage.error ? <p className="af-empty">Die Zahlen sehen nur Inhaber und Admins.</p> : !report ? <p className="af-empty">Wird gemessen …</p> : <div className="af-storage-body">
         <StorageMeter report={report} />
         {report.lastFullAt ? <p className="af-storage-full" role="status"><TriangleAlert aria-hidden="true" /> Am {measuredText(report.lastFullAt)} Uhr war der Speicher voll – da ließ sich nichts speichern.</p> : null}
         <ul className="af-storage-parts" aria-label="Was am meisten Platz braucht">{report.parts.map((part) => <li key={part.key}><span>{part.label}{part.hint ? <small>{part.hint}</small> : null}</span><b>{formatBytes(part.bytes)}</b></li>)}</ul>
@@ -44,26 +41,25 @@ export function StorageDialog({ onClose }: { onClose: () => void }) {
           <small className="af-storage-note">Gemessen am {measuredText(report.checkedAt)} Uhr. Die Größe ({report.volumeGb.toLocaleString("de-DE")} GB) ist bei Railway eingestellt; die belegten Zahlen sind ungefähr.{report.binlogBytes === null ? " Binärprotokolle: keine Angabe." : ""}</small>
           <Button variant="outline" size="sm" disabled={busy} onClick={() => void measure()}><RefreshCw className={`h-4 w-4 ${busy ? "animate-spin" : ""}`} /> {busy ? "Wird gemessen …" : "Neu messen"}</Button>
         </div>
-      </div>}
+      </div>;
+}
+
+/** Das Fenster „Speicher der Datenbank“ (aus der Warnung im Dashboard). */
+export function StorageDialog({ onClose }: { onClose: () => void }) {
+  return <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+    <DialogContent className="fx-scope db-storage-dialog">
+      <DialogHeader><DialogTitle>Speicher der Datenbank</DialogTitle><DialogDescription>Wie voll der Speicher bei Railway ist und was am meisten Platz braucht. Ist er voll, lässt sich nichts mehr speichern – kein Gespräch, keine Entscheidung, kein Lead.</DialogDescription></DialogHeader>
+      <StorageDetails />
     </DialogContent>
   </Dialog>;
 }
 
-/** Knopf in der Werkzeugzeile der Gespräche, direkt neben „KI heute“: belegt / Größe, ein kleiner Balken – ab 80 % mit „wird knapp“, ab 95 % „voll“. */
-export default function StorageChip() {
-  const storage = trpc.leadops.databaseStorage.useQuery(undefined, QUERY);
-  const [open, setOpen] = useState(false);
-  const report = storage.data;
-  if (storage.error || !report) return null; // nur Inhaber und Admins
-  const title = `Speicher der Datenbank: ${usedText(report)} (${percentText(report)}) – ${STATE_LABEL[report.state]}.\nKlick: was am meisten Platz braucht und was zu tun ist.`;
-  return <>
-    <button type="button" className={`cq-tool cq-storage is-${report.state}`} title={title} aria-haspopup="dialog" onClick={() => setOpen(true)}>
-      <HardDrive aria-hidden="true" /><span>Speicher <b>{formatBytes(report.usedBytes)}</b> / {report.volumeGb.toLocaleString("de-DE")} GB{report.state !== "gut" ? <em> · {STATE_LABEL[report.state]}</em> : null}</span>
-      <i className="cq-storage-bar" aria-hidden="true"><b style={{ width: `${Math.max(4, Math.min(100, report.percent))}%` }} /></i>
-    </button>
-    {open && <StorageDialog onClose={() => setOpen(false)} />}
-  </>;
+/** v501: kurz für die Leiste von „Dialer & Bewertung“ – „1,2 % belegt“, ab 80 % „wird knapp“; leer für alle außer Inhaber und Admins. */
+export function storageShort(report: StorageReport | undefined): { text: string; warn: boolean } | null {
+  if (!report) return null;
+  return { text: report.state === "gut" ? `${percentText(report)} belegt` : `${percentText(report)} · ${STATE_LABEL[report.state]}`, warn: report.state !== "gut" };
 }
+export const STORAGE_QUERY = QUERY;
 
 /** Warnung oben im Dashboard – erst ab 80 % (oder wenn der Speicher voll war). „Ansehen“ öffnet das Fenster gleich hier. */
 export function StorageWarning() {

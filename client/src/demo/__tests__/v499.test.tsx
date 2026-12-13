@@ -23,12 +23,11 @@ describe("Version 499 – „KI heute“ und „Speicher“ in „Dialer & Bewer
   beforeEach(() => { cleanup(); resetStore(); try { window.localStorage.clear(); } catch { /* ohne Speicher */ } vi.spyOn(console, "error").mockImplementation(() => {}); });
   afterEach(() => { cleanup(); vi.restoreAllMocks(); resetStore(); });
 
-  it("v499.1 oben rechts in „Dialer & Bewertung“ stehen beide Knöpfe nebeneinander – in der Liste der Gespräche nicht mehr", async () => {
-    const settings = await open("page=Gespräche&view=Einstellungen", 3000); await until(() => Boolean(settings.querySelector(".gs-usage .cq-storage")));
-    const row = settings.querySelector<HTMLElement>(".gq-settings .gs-main > .gs-usage")!; expect(row).toBeTruthy();
-    expect(row.getAttribute("aria-label")).toBe("Verbrauch");
-    expect(Array.from(row.children).map((node) => node.className.includes("cq-ai") ? "ki" : node.className.includes("cq-storage") ? "speicher" : node.tagName)).toEqual(["ki", "speicher"]);
-    expect(row.textContent).toContain("KI heute"); expect(row.textContent).toMatch(/Speicher [\d,]+ (MB|GB) \/ 50 GB/);
+  // v501 (Wunsch vom 13.12., 22:09): beide stehen im eigenen Punkt „Verbrauch & Speicher“ – nicht mehr als Knöpfe über jedem Abschnitt (Einzelheiten: v501.test.tsx)
+  it("v499.1 in „Dialer & Bewertung“ (seit v501 im eigenen Punkt) – in der Liste der Gespräche nicht mehr", async () => {
+    const settings = await open("page=Gespräche&view=Einstellungen", 3000); await until(() => Boolean(settings.querySelector(".gq-settings .gs-rail")));
+    expect(settings.querySelector(".gs-usage")).toBeNull(); expect(settings.querySelector(".gq-settings .cq-storage, .gq-settings .cq-ai")).toBeNull();
+    expect(Array.from(settings.querySelectorAll(".gs-rail .gs-nav b")).map((node) => node.textContent)).toContain("Verbrauch & Speicher");
     cleanup();
     const list = await open("page=Gespräche", 3000); await until(() => Boolean(list.querySelector(".gq-tools")));
     expect(list.querySelector(".gq-tools")).toBeTruthy();

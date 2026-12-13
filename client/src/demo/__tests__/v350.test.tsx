@@ -38,11 +38,13 @@ describe("Version 350", () => {
     expect(now.perCallCents).toBeCloseTo(now.spentCents / now.calls, 0); expect(now).toMatchObject({ capCents: 0, reached: false, waiting: 0 });
   });
 
-  it("Seite Gespräche: Knopf „KI heute“ zeigt die Kosten der Gespräche und öffnet den KI-Verbrauch mit eigener Zeile – Mitschreiben, Bewerten, Preis je Gespräch, Obergrenze", async () => {
-    const now = await today(); const root = await open("page=Gespräche&view=Einstellungen", 2500); /* v499: der Knopf steht in „Dialer & Bewertung“ */ await until(() => Boolean(root.querySelector(".cq-tool.cq-ai")));
-    const chip = root.querySelector<HTMLButtonElement>(".cq-tool.cq-ai")!; expect(chip).toBeTruthy(); expect(chip.textContent).toBe(`KI heute ${euro(now.spentCents)}`); expect(chip.classList.contains("is-full")).toBe(false);
-    expect(chip.getAttribute("title")).toContain(`Mitschreiben ${euro(now.transcriptCents)}, Bewerten ${euro(now.ratingCents)}`); expect(chip.getAttribute("title")).toContain("Keine Obergrenze eingestellt.");
-    await click(chip, 900); const dialog = document.querySelector<HTMLElement>(".ai-usage")!; expect(dialog).toBeTruthy();
+  // v501 (Wunsch vom 13.12., 22:09): die Kosten stehen in „Dialer & Bewertung“ → „Verbrauch & Speicher“ (v499: Knopf „KI heute“ oben rechts)
+  it("Seite Gespräche: „Verbrauch & Speicher“ zeigt die Kosten der Gespräche und öffnet den KI-Verbrauch mit eigener Zeile – Mitschreiben, Bewerten, Preis je Gespräch, Obergrenze", async () => {
+    const usageUrl = `page=Gespräche&view=Einstellungen&bereich=${encodeURIComponent("Verbrauch & Speicher")}`;
+    const now = await today(); const root = await open(usageUrl, 2500); await until(() => Boolean(root.querySelector(".gs-usage-ai .gs-usage-big strong")));
+    const card = root.querySelector<HTMLElement>(".gs-usage-ai")!; expect(card.querySelector(".gs-usage-big strong")!.textContent).toBe(euro(now.spentCents)); expect(card.classList.contains("is-full")).toBe(false);
+    expect(texts(card, ".gs-usage-facts dt")).toEqual(["Mitschreiben", "Bewerten", "Obergrenze am Tag"]); expect(texts(card, ".gs-usage-facts dd")).toEqual([euro(now.transcriptCents), euro(now.ratingCents), "keine"]); expect(card.querySelector(".gs-usage-big span")!.textContent).toBe("ohne Obergrenze");
+    await click(card.querySelector(".gs-usage-more"), 900); const dialog = document.querySelector<HTMLElement>(".ai-usage")!; expect(dialog).toBeTruthy();
     const line = dialog.querySelector<HTMLElement>('.au-calls[aria-label="KI bei Gesprächen heute"]')!; expect(line).toBeTruthy();
     expect(line.querySelector(".au-calls-main strong")!.textContent).toBe(euro(now.spentCents)); expect(line.querySelector(".au-calls-main small")!.textContent).toBe(`Mitschreiben ${euro(now.transcriptCents)} · Bewerten ${euro(now.ratingCents)}`);
     expect(texts(line, ".au-calls-fact span")).toEqual(["Je Gespräch", "Vom Dialer heute", "Obergrenze am Tag"]); expect(texts(line, ".au-calls-fact b")[0]).toMatch(/^etwa \d+(,\d)? Cent$/); expect(texts(line, ".au-calls-fact b")[2]).toBe("keine"); // v429: „Vom Dialer heute“ zum Abgleich
@@ -57,14 +59,14 @@ describe("Version 350", () => {
     await type("1"); await click(form().querySelector('button[type="submit"]'), 900);
     expect(await today()).toMatchObject({ capCents: 100, reached: now.spentCents >= 100 }); expect(document.querySelector(".au-calls .au-amount")).toBeNull();
     const after = document.querySelector<HTMLElement>(".au-calls")!; expect(texts(after, ".au-calls-fact b")[2]).toBe(euro(100)); // v429: davor „Vom Dialer heute“
-    if (now.spentCents >= 100) { expect(after.classList.contains("is-full")).toBe(true); expect(texts(after, ".au-calls-fact small")[2]).toContain("erreicht"); const button = root.querySelector(".cq-tool.cq-ai")!; expect(button.classList.contains("is-full")).toBe(true); expect(button.textContent).toContain(`/ ${euro(100)}`); expect(button.textContent).toContain("Grenze erreicht"); }
+    if (now.spentCents >= 100) { expect(after.classList.contains("is-full")).toBe(true); expect(texts(after, ".au-calls-fact small")[2]).toContain("erreicht"); await until(() => Boolean(root.querySelector(".gs-usage-ai.is-full"))); const shown = root.querySelector<HTMLElement>(".gs-usage-ai")!; expect(shown.classList.contains("is-full")).toBe(true); expect(texts(shown, ".gs-usage-facts dd")[2]).toBe(euro(100)); expect(shown.textContent).toContain("Die Obergrenze ist erreicht"); }
     // Abbrechen lässt alles, wie es ist
     await click(after.querySelector(".au-cap-btn"), 200); await type("7,5"); await click(Array.from(document.querySelectorAll(".au-calls .au-amount button")).find((button) => button.textContent === "Abbrechen"), 300); expect((await today()).capCents).toBe(100); expect(document.querySelector(".au-calls .au-amount")).toBeNull();
     // das Tagesbudget der E-Mail-Kampagnen lässt sich im selben Fenster ändern – Komma geht auch
     await click(Array.from(dialog.querySelectorAll(".au-foot button")).find((button) => button.textContent === "Tagesbudget ändern"), 200); const budget = dialog.querySelector<HTMLInputElement>(".au-foot .au-amount input")!; await act(async () => { fireEvent.change(budget, { target: { value: "12,5" } }); });
     await click(dialog.querySelector('.au-foot .au-amount button[type="submit"]'), 900); expect((await callProcedure("leadops.aiUsageToday", undefined) as { budgetCents: number }).budgetCents).toBe(1250); await callProcedure("leadops.setAiDailyBudget", { euros: 10 });
     // hohe Grenze: Platz frei
-    await callProcedure("leadops.setCallAiCap", { euros: 500 }); cleanup(); const second = await open("page=Gespräche&view=Einstellungen", 2500); await until(() => Boolean(second.querySelector(".cq-tool.cq-ai"))); const wide = second.querySelector(".cq-tool.cq-ai")!; expect(wide.classList.contains("is-full")).toBe(false); expect(wide.textContent).toBe(`KI heute ${euro(now.spentCents)} / ${euro(50_000)}`);
+    await callProcedure("leadops.setCallAiCap", { euros: 500 }); cleanup(); const second = await open(usageUrl, 2500); await until(() => Boolean(second.querySelector(".gs-usage-ai .gs-usage-big strong"))); const wide = second.querySelector<HTMLElement>(".gs-usage-ai")!; expect(wide.classList.contains("is-full")).toBe(false); expect(wide.querySelector(".gs-usage-big span")!.textContent).toBe(`von ${euro(50_000)} am Tag`); expect(Number(wide.querySelector(".gs-usage-meter")!.getAttribute("aria-valuenow"))).toBe(Math.min(100, Math.round((now.spentCents / 50_000) * 100)));
   }, 60_000);
 
   it("Der Knopf bei den E-Mail-Kampagnen öffnet dasselbe Fenster – auch dort steht die Zeile der Gespräche", async () => {

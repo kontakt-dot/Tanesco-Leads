@@ -47,11 +47,11 @@ describe("v478: Wo es steht und wer es sieht", () => {
     expect(read("./_core/trpc.ts")).toContain('if (database.kind === "speicher") noteStorageFull();');
   });
   it("Gespräche zeigt den Speicher direkt neben „KI heute“ (den Kosten der Gespräche) – nicht mehr auf API-Fehler; das Dashboard warnt ab 80 %", () => {
-    const calls = read("../client/src/components/CallQaWorkspace.tsx"); expect(calls).toContain('<div className="gs-usage" role="group" aria-label="Verbrauch"><CallAiChip /><StorageChip /></div>'); /* v499: in „Dialer & Bewertung“ */ expect(calls).toContain('import StorageChip from "@/components/DatabaseStorage";');
+    const calls = read("../client/src/components/CallQaWorkspace.tsx"); expect(calls).toContain("<UsageStoragePanel />"); /* v501: „Dialer & Bewertung“ → „Verbrauch & Speicher“ (v499: Knopf oben rechts) */ expect(read("../client/src/components/UsageStorage.tsx")).toContain("<StorageDetails />");
     expect(read("../client/src/components/ApiErrorsWorkspace.tsx")).not.toContain("DatabaseStorage");
     expect(read("../client/src/components/LiveDashboard.tsx")).toContain("<StorageWarning />");
-    const component = read("../client/src/components/DatabaseStorage.tsx"); expect(component).toContain('if (!report || report.state === "gut") return null;'); expect(component).toContain("if (storage.error || !report) return null; // nur Inhaber und Admins");
-    expect(component).toContain('<DialogContent className="fx-scope db-storage-dialog">'); expect(component.match(/\{open && <StorageDialog onClose=\{\(\) => setOpen\(false\)\} \/>\}/g)).toHaveLength(2); // Knopf und Warnung öffnen dasselbe Fenster
+    const component = read("../client/src/components/DatabaseStorage.tsx"); expect(component).toContain('if (!report || report.state === "gut") return null;'); expect(component).toContain('storage.error ? <p className="af-empty">Die Zahlen sehen nur Inhaber und Admins.</p>');
+    expect(component).toContain('<DialogContent className="fx-scope db-storage-dialog">'); expect(component.match(/\{open && <StorageDialog onClose=\{\(\) => setOpen\(false\)\} \/>\}/g)).toHaveLength(1); // v501: die Warnung öffnet das Fenster – in „Verbrauch & Speicher“ steht derselbe Inhalt gleich da
     const demo = read("../client/src/demo/" + "back" + "end.ts"); expect(demo).toContain('"leadops.databaseStorage": () => storageReport({');
   });
   it("Farben: rot nur im hellen, lila nur im dunklen Design", () => {
@@ -62,6 +62,6 @@ describe("v478: Wo es steht und wer es sieht", () => {
   it("die Hilfe erklärt den Speicher und den Weg bei Railway", () => {
     expect(HELP_TOPICS.some((topic) => topic.id === "datenbank-speicher")).toBe(true); expect(HELP_TOPICS.at(-2)!.id).toBe("einstellungen");
     for (const question of ["Wie voll ist der Speicher der Datenbank?", "Wie vergrößere ich das Volume bei Railway?", "Was sind Binärprotokolle?", "Wo sehe ich den Speicher?"]) expect(helpAnswer(question), question).toContain("Speicher der Datenbank (seit Version 478");
-    expect(helpAnswer("Wo sehe ich den Speicher?")).toContain("Gespräche → „Dialer & Bewertung“ → oben rechts, direkt neben „KI heute“"); /* v499: dorthin umgezogen */ expect(helpAnswer("Wo speichere ich die Einstellungen?")).not.toContain("Speicher der Datenbank (seit Version 478");
+    expect(helpAnswer("Wo sehe ich den Speicher?")).toContain("Gespräche → „Dialer & Bewertung“ → links der Punkt „Verbrauch & Speicher“"); /* v499: oben rechts, v501: eigener Punkt */ expect(helpAnswer("Wo speichere ich die Einstellungen?")).not.toContain("Speicher der Datenbank (seit Version 478");
   });
 });

@@ -1,7 +1,7 @@
 import AgentAliasSettings from "@/components/AgentAliasSettings";
 import { leadUrl, openInApp } from "@/lib/navigate";
 import CallAiChip from "@/components/CallAiChip";
-import StorageChip from "@/components/DatabaseStorage"; // v478: Speicher der Datenbank direkt neben „KI heute“
+import UsageStoragePanel, { useUsageStatus } from "@/components/UsageStorage"; // v501: „KI heute“ und „Speicher“ im eigenen Punkt „Verbrauch & Speicher“
 import CallRecheckNotice from "@/components/CallRecheckNotice";
 import DialerIntake from "@/components/DialerIntake";
 import { Badge } from "@/components/ui/badge";
@@ -20,7 +20,7 @@ import { CallLeadDataPanel } from "./CallLeadData"; // v464
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../server/routers";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useRef, type ReactNode } from "react";
-import { AlarmClock, BookOpenText, Cable, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, FileCheck2, FileText, FlaskConical, Gauge, Headphones, Inbox, Info, LayoutTemplate, ListOrdered, Megaphone, MessageSquareWarning, PhoneIncoming, Play, Plus, RefreshCw, Search, Send, Settings2, ShieldCheck, Sparkles, StickyNote, TextSearch, TriangleAlert, Upload, Users, X } from "lucide-react";
+import { Activity, AlarmClock, BookOpenText, Cable, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, FileCheck2, FileText, FlaskConical, Gauge, Headphones, Inbox, Info, LayoutTemplate, ListOrdered, Megaphone, MessageSquareWarning, PhoneIncoming, Play, Plus, RefreshCw, Search, Send, Settings2, ShieldCheck, Sparkles, StickyNote, TextSearch, TriangleAlert, Upload, Users, X } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { confirmAction } from "@/lib/confirm";
@@ -855,12 +855,14 @@ function Transcript({ text, fallback }: { text: string | null; fallback: string 
 }
 
 /* ─────────────── Dialer & Bewertung: links die Abschnitte mit ihrem Stand, rechts immer genau ein Abschnitt ─────────────── */
-type SettingsTab = "anbindung" | "alias" | "vorlagen" | "bewertung" | "regeln" | "daten" | "beispiele" | "abweichungen" | "testen";
+type SettingsTab = "anbindung" | "alias" | "vorlagen" | "bewertung" | "regeln" | "daten" | "beispiele" | "abweichungen" | "testen" | "verbrauch";
 /** v444 (Wunsch vom 06.12.: „Bau die KI-Abweichung bei Dialer und Bewertung ein – da soll es ein extra Menü geben“) */
 const DEVIATIONS_AREA = "KI-Abweichungen";
-const SETTINGS_TABS: Array<[SettingsTab, typeof Cable, string]> = [["anbindung", Cable, "Anbindung"], ["alias", Users, "Alias-Namen"], ["vorlagen", LayoutTemplate, "Vorlagen"], ["bewertung", Gauge, "Kriterien und Ampel"], ["regeln", ListOrdered, "Eigene Regeln"], ["daten", TextSearch, "Daten auslesen"], ["beispiele", BookOpenText, "Beispiele für die KI"], ["abweichungen", MessageSquareWarning, DEVIATIONS_AREA], ["testen", FlaskConical, "Ausprobieren"]];
+/** v501 (Wunsch vom 13.12.: „den Verbrauch und den Speicher in ein eigenes Menü packen“) – bis v500 zwei Knöpfe über jedem Abschnitt */
+const USAGE_AREA = "Verbrauch & Speicher";
+const SETTINGS_TABS: Array<[SettingsTab, typeof Cable, string]> = [["anbindung", Cable, "Anbindung"], ["alias", Users, "Alias-Namen"], ["vorlagen", LayoutTemplate, "Vorlagen"], ["bewertung", Gauge, "Kriterien und Ampel"], ["regeln", ListOrdered, "Eigene Regeln"], ["daten", TextSearch, "Daten auslesen"], ["beispiele", BookOpenText, "Beispiele für die KI"], ["abweichungen", MessageSquareWarning, DEVIATIONS_AREA], ["testen", FlaskConical, "Ausprobieren"], ["verbrauch", Activity, USAGE_AREA]];
 /** Abschnitt aus der Adresse (nur „KI-Abweichungen“ steht dort – so führt „Zurück“ aus einem Gespräch wieder dorthin) */
-const settingsTabFromUrl = (): SettingsTab | null => { const params = new URLSearchParams(window.location.search); return params.get("bereich") === DEVIATIONS_AREA || params.get("view") === DEVIATIONS_AREA ? "abweichungen" : null; }; // v473: wieder ein Abschnitt hier (v465–v472: eigener Punkt neben „Agenten“)
+const settingsTabFromUrl = (): SettingsTab | null => { const params = new URLSearchParams(window.location.search); return params.get("bereich") === DEVIATIONS_AREA || params.get("view") === DEVIATIONS_AREA ? "abweichungen" : params.get("bereich") === USAGE_AREA ? "verbrauch" : null; }; // v473: wieder ein Abschnitt hier (v465–v472: eigener Punkt neben „Agenten“)
 /** Welche Felder zu welchem Abschnitt gehören – daraus entsteht der Punkt „ungespeichert“ in der Leiste. */
 const SETTINGS_FIELDS: Partial<Record<SettingsTab, string[]>> = { anbindung: ["enabled", "autoDeliver", "trainingMode", "trainingCampaigns", /* v479 */ "trainingStartDay", "trainingRestart", "consentRequired", "fieldMapping", "recordingAuthHeader", "transcriptionProvider", "transcriptionLanguage"], bewertung: ["criteria", "instructions", "autoApproveThreshold", "autoRejectThreshold", "retentionDays"], regeln: ["decisionRules"], daten: ["extractFields"], beispiele: ["examples"] };
 const RULE_IDEAS = [{ label: "Warnsignal vorhanden", field: "redFlags", op: "any", value: "", decision: "zurueckgewiesen", then: "zurückweisen" }, { label: "Transkript enthält „Mieter“", field: "transcript", op: "contains", value: "Mieter", decision: "pruefen", then: "zur Prüfung" }, { label: "Gesamtpunkte höchstens 30", field: "score", op: "lte", value: "30", decision: "zurueckgewiesen", then: "zurückweisen" }] as const;
@@ -882,7 +884,7 @@ function CallQaSettings({ onOpenCall }: { onOpenCall: (callId: number) => void }
   const utils = trpc.useUtils();
   const settings = trpc.leadops.getCallQaSettings.useQuery(undefined, { retry: false });
   const [tab, setTabState] = useState<SettingsTab>(() => settingsTabFromUrl() ?? "anbindung"); // der gewählte Abschnitt bleibt stehen, auch wenn das Formular nach dem Speichern neu aufgebaut wird
-  const setTab = (next: SettingsTab) => { setTabState(next); try { const params = new URLSearchParams(window.location.search); if (next === "abweichungen") params.set("bereich", DEVIATIONS_AREA); else params.delete("bereich"); const url = `/?${params.toString()}`; if (`${window.location.pathname}${window.location.search}` !== url) window.history.replaceState(window.history.state, "", url); } catch { /* ohne Verlauf weiter */ } };
+  const setTab = (next: SettingsTab) => { setTabState(next); try { const params = new URLSearchParams(window.location.search); if (next === "abweichungen") params.set("bereich", DEVIATIONS_AREA); else if (next === "verbrauch") params.set("bereich", USAGE_AREA); else params.delete("bereich"); const url = `/?${params.toString()}`; if (`${window.location.pathname}${window.location.search}` !== url) window.history.replaceState(window.history.state, "", url); } catch { /* ohne Verlauf weiter */ } };
   if (settings.error) return <section className="surface-panel p-6 text-sm text-red-200">{settings.error.message}</section>;
   if (!settings.data) return <section className="surface-panel p-6 text-sm text-slate-400">Einstellungen werden geladen…</section>;
   return <SettingsForm key={settings.data.updatedAt ? String(settings.data.updatedAt) : "init"} data={settings.data} tab={tab} onTab={setTab} onOpenCall={onOpenCall} onDone={() => { utils.leadops.getCallQaSettings.invalidate(); utils.leadops.listCalls.invalidate(); utils.leadops.callStatistics.invalidate(); }} />;
@@ -970,6 +972,7 @@ function SettingsForm({ data, onDone, tab, onTab, onOpenCall }: { data: Settings
   const weightTotal = form.criteria.reduce((sum, criterion) => sum + (Number(criterion.weight) || 0), 0);
   const low = Math.max(0, Math.min(100, form.autoRejectThreshold)); const high = Math.max(0, Math.min(100, form.autoApproveThreshold)); const scaleOk = low < high;
   const activeRules = form.decisionRules.filter((rule) => rule.active).length;
+  const usage = useUsageStatus(); // v501: Kurzfassung für den Punkt „Verbrauch & Speicher“
   const status: Record<SettingsTab, string> = {
     anbindung: !form.enabled ? "Ausgeschaltet" : textService ? (form.trainingMode ? "Eingeschaltet · Einarbeitung" : "Eingeschaltet") : "Text-Dienst fehlt",
     alias: aliasCount === null ? "Name am Telefon → echter Name" : aliasCount ? `${aliasCount} ${aliasCount === 1 ? "Zuordnung" : "Zuordnungen"}` : "Noch keine",
@@ -980,8 +983,9 @@ function SettingsForm({ data, onDone, tab, onTab, onOpenCall }: { data: Settings
     beispiele: form.examples.length ? `${form.examples.length} ${form.examples.length === 1 ? "Beispiel" : "Beispiele"}` : "Noch keine",
     abweichungen: deviationsOpen === null ? "Wo Mensch und KI nicht einig sind" : deviationsOpen ? `${deviationsOpen.toLocaleString("de-DE")} offen` : "Nichts offen",
     testen: "Text einfügen und bewerten",
+    verbrauch: usage.text,
   };
-  const tone: Partial<Record<SettingsTab, string>> = { anbindung: !form.enabled ? "is-off" : textService ? "is-ok" : "is-warn" };
+  const tone: Partial<Record<SettingsTab, string>> = { anbindung: !form.enabled ? "is-off" : textService ? "is-ok" : "is-warn", verbrauch: usage.warn ? "is-warn" : "" };
   const tested = simulate.data ?? null; const testedMood = tested && tested.status === "bewertet" ? moodOf({ verdict: tested.verdict, decision: tested.aiDecision ?? tested.decision, status: tested.status, score: tested.score }) : null;
 
   return <div className="gq-settings">
@@ -992,8 +996,6 @@ function SettingsForm({ data, onDone, tab, onTab, onOpenCall }: { data: Settings
     </button>)}</nav>
 
     <div className="gs-main">
-      {/* v499 (Wunsch vom 13.12.: „das bei Dialer und Bewertung soll gehen“): „KI heute“ und „Speicher“ oben über jedem Abschnitt von „Dialer & Bewertung“ */}
-      <div className="gs-usage" role="group" aria-label="Verbrauch"><CallAiChip /><StorageChip /></div>
       {tab === "alias" && <AgentAliasSettings />}
       {tab === "abweichungen" && <CallAiDeviations onOpenCall={onOpenCall} />}
       {tab === "anbindung" && <section className="surface-panel operations-panel gs-card" aria-labelledby="gs-h">
@@ -1144,7 +1146,13 @@ function SettingsForm({ data, onDone, tab, onTab, onOpenCall }: { data: Settings
         {tested && (testedMood ? <div className={`gs-result is-${testedMood}`} role="status"><Face mood={testedMood} size={40} /><div><b>{MOOD[testedMood].label}{typeof tested.score === "number" ? `, Note ${tested.score} %` : ""}</b><span>Urteil der KI: {verdictLabel[tested.verdict ?? "unklar"]}. Entscheidung: {decisionLabel[tested.decision]}.</span></div><button type="button" className="gs-btn" onClick={() => onOpenCall(tested.callId)}>Gespräch öffnen<ChevronRight aria-hidden="true" /></button></div> : <p className="gs-note is-warn" role="status"><TriangleAlert aria-hidden="true" /><span>{tested.error ?? "Die Bewertung ist fehlgeschlagen."}</span></p>)}
       </section>}
 
-      {(tab !== "abweichungen" || dirty) && <div className={`gs-savebar ${dirty ? "is-dirty" : ""}`}>
+      {/* v501: „Verbrauch & Speicher“ – Zahlen zum Ansehen, nichts zu speichern (wie bei den KI-Abweichungen nur bei offenen Änderungen) */}
+      {tab === "verbrauch" && <section className="surface-panel operations-panel gs-card" aria-labelledby="gs-h">
+        <header className="gs-head"><div><h2 id="gs-h">{USAGE_AREA}</h2><p>Was die KI bei den Gesprächen heute gekostet hat – und wie voll der Speicher der Datenbank ist. Ist der Speicher voll, lässt sich nichts mehr speichern: kein Gespräch, keine Entscheidung, kein Lead.</p></div></header>
+        <UsageStoragePanel />
+      </section>}
+
+      {((tab !== "abweichungen" && tab !== "verbrauch") || dirty) && <div className={`gs-savebar ${dirty ? "is-dirty" : ""}`}>
         <span className="gs-save-state" role="status">{dirty ? <>Ungespeicherte Änderungen in <b>{dirtyTabs.map((key) => SETTINGS_TABS.find(([name]) => name === key)?.[2]).join(", ")}</b></> : "Alles gespeichert."}</span>
         {dirty && <button type="button" className="gs-btn" onClick={() => setForm(initial())}>Verwerfen</button>}
         <Button className="flux-button" size="sm" onClick={submit} disabled={!dirty || save.isPending}>{save.isPending ? "Speichert …" : "Änderungen speichern"}</Button>

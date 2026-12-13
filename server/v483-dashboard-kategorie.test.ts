@@ -20,7 +20,7 @@ const SPARTE = /(?<![A-Za-zÄÖÜäöüß„])(?:Sparten?|Leadsparten?|Lead-Spar
 describe("Version 483 – Kategorie statt Sparte, Auslieferungsverteilung neu aufgeteilt", () => {
   it("Spalte „Ausgeliefert“ mittig: Kopf und Zellen mit „db-center“ – Zahl und Anteil in der Mitte, der Balken links daneben", () => {
     const dashboard = read("../client/src/components/LiveDashboard.tsx"); const css = read("../client/src/bausteine.css");
-    expect(dashboard).toContain('<td className="num db-center"><span className="db-acc">'); expect(dashboard).toContain('className={`num${figure.key === "accepted" ? " db-center" : ""}');
+    expect(dashboard).toContain('<td className="num db-center"><span className="db-acc">'); expect(dashboard).toContain('className={`num db-center${startsGroup(index) ? " db-g-start" : ""}`}'); // v501: alle Zahlen-Spalten mittig
     expect(css).toContain(".db .db-orders td.num.db-center{text-align:center}"); expect(css).toContain(".db .db-orders .db-acc{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)");
   });
   it("Unterzeilen: links die Kategorie, daneben „Lieferant & Auslieferung“ mit dem Namen der Auslieferung (die Nummer beim Drüberfahren)", () => {

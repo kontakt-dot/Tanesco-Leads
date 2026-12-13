@@ -25,17 +25,15 @@ describe("Version 478 – Speicher der Datenbank", () => {
   beforeEach(() => { cleanup(); resetStore(); vi.spyOn(console, "error").mockImplementation(() => {}); try { window.localStorage.clear(); } catch { /* egal */ } });
   afterEach(() => { cleanup(); vi.restoreAllMocks(); resetStore(); });
 
-  it("Gespräche zeigt den Speicher direkt neben „KI heute“ – ein Klick öffnet das Fenster: wie voll, was braucht Platz, „Neu messen“", async () => {
+  // v501 (Wunsch vom 13.12., 22:09): „Dialer & Bewertung“ → eigener Punkt „Verbrauch & Speicher“ – der Inhalt des Fensters steht dort gleich da (v478–v500: Knopf „Speicher“)
+  it("Gespräche zeigt den Speicher bei den Kosten der Gespräche – wie voll, was braucht Platz, „Neu messen“", async () => {
     const report = await callProcedure("leadops.databaseStorage", {}) as { state: string; parts: Array<{ label: string }>; volumeGb: number };
     expect(report).toMatchObject({ state: "gut", volumeGb: 50 }); expect(report.parts.length).toBeGreaterThan(0);
-    const root = await open("page=Gespräche&view=Einstellungen", 3000); await until(() => Boolean(root.querySelector(".cq-tool.cq-storage"))); // v499: in „Dialer & Bewertung“
-    const chip = root.querySelector<HTMLButtonElement>(".cq-tool.cq-storage")!; expect(chip).toBeTruthy();
-    expect(chip.previousElementSibling?.className).toContain("cq-ai"); // gleich neben „KI heute“
-    expect(clean(chip.textContent)).toMatch(/^Speicher [\d,]+ MB \/ 50 GB$/); expect(chip.className).toContain("is-gut"); expect(chip.title).toContain("genug Platz");
-    expect(chip.querySelector(".cq-storage-bar b")).toBeTruthy();
-    await click(chip, 900); await until(() => Boolean(document.querySelector(".db-storage-dialog .af-storage-meter")));
-    const panel = document.querySelector(".db-storage-dialog")!; expect(panel).toBeTruthy();
-    expect(clean(panel.querySelector('[data-slot="dialog-title"]')?.textContent)).toBe("Speicher der Datenbank");
+    const root = await open(`page=Gespräche&view=Einstellungen&bereich=${encodeURIComponent("Verbrauch & Speicher")}`, 3000); await until(() => Boolean(root.querySelector(".gs-usage-db .af-storage-meter")));
+    const nav = Array.from(root.querySelectorAll<HTMLElement>(".gs-rail .gs-nav")).find((node) => node.querySelector("b")?.textContent === "Verbrauch & Speicher")!; expect(nav.getAttribute("aria-current")).toBe("true");
+    expect(clean(nav.querySelector("small")?.textContent)).toMatch(/^KI [\d,]+ € · [\d,]+ % belegt$/); expect(nav.querySelector("small")!.className).not.toContain("is-warn");
+    expect(root.querySelector(".gs-usage-db")!.previousElementSibling?.className).toContain("gs-usage-ai"); // gleich neben den Kosten der Gespräche
+    const panel = root.querySelector(".gs-usage-db")!; expect(clean(panel.querySelector("h3")?.textContent)).toBe("Speicher der Datenbank");
     expect(clean(panel.querySelector(".af-storage-top strong")?.textContent)).toMatch(/^[\d,]+ MB von 50 GB belegt$/);
     expect(clean(panel.querySelector(".af-storage-top span")?.textContent)).toMatch(/ % · genug Platz$/);
     expect(panel.querySelectorAll(".af-storage-parts li").length).toBe(report.parts.length);

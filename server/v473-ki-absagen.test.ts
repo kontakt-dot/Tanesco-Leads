@@ -230,7 +230,7 @@ describe("v473: KI-Abweichungen wieder unter „Dialer & Bewertung“; Zuordnung
     const page = read("../client/src/components/CallQaWorkspace.tsx");
     expect(page).toContain('type CqView = "liste" | "agenten" | "einstellungen";'); expect(page).toContain('["abweichungen", MessageSquareWarning, DEVIATIONS_AREA], ["testen"');
     expect(page).toContain('current.get("view") === "Einstellungen" || current.get("view") === DEVIATIONS_AREA /* Links aus v465–v472 */ ? "einstellungen"');
-    expect(page).toContain('return params.get("bereich") === DEVIATIONS_AREA || params.get("view") === DEVIATIONS_AREA ? "abweichungen" : null;');
+    expect(page).toContain('return params.get("bereich") === DEVIATIONS_AREA || params.get("view") === DEVIATIONS_AREA ? "abweichungen" : '); // v501: danach „Verbrauch & Speicher“
     expect(page).toContain("Dialer & Bewertung<DeviationsCount /></Button>"); expect(page).not.toContain("DeviationsButton");
     const css = read("../client/src/gespraeche.css");
     // die Zahl am (weißen) gewählten Knopf: Fläche in der Farbe des Designs, Schrift weiß – keine weiße Fläche auf dem weißen Knopf

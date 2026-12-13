@@ -5800,6 +5800,23 @@ html.dark .pr-mark.has-picture,html.dark .pr-card.has-brand .pr-mark.has-picture
 
 /* v499 (Wunsch vom 13.12.: „das bei Dialer und Bewertung soll gehen“): „KI heute“ und „Speicher“ stehen oben rechts in „Dialer & Bewertung“
    statt in der Liste der Gespräche (dort nur noch die Warnung, wenn die KI-Grenze erreicht ist). Ohne Recht auf beides bleibt die Zeile weg. */
-.gq-settings .gs-usage{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px;margin:0 0 2px}
-.gq-settings .gs-usage:empty{display:none}
-@media (max-width:760px){.gq-settings .gs-usage{justify-content:flex-start}}
+/* v501 (Wunsch vom 13.12.: „den Verbrauch und den Speicher in ein eigenes Menü“): „Dialer & Bewertung“ → „Verbrauch & Speicher“ – zwei Karten nebeneinander,
+   schmal untereinander. Bis v500 standen „KI heute“ und „Speicher“ als Knöpfe über jedem Abschnitt (.gs-usage). */
+.gq-settings .gs-usage-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+.gq-settings .gs-usage-part{display:grid;gap:14px;min-width:0;padding:18px 20px;border:1px solid var(--gl-line);border-radius:16px;background:var(--gl-card)}
+.gq-settings .gs-usage-title{display:flex;align-items:center;gap:10px}
+.gq-settings .gs-usage-title svg{flex:none;width:18px;height:18px;color:var(--gl-accent)}
+.gq-settings .gs-usage-title h3{margin:0;font-size:15px;font-weight:700;letter-spacing:-.01em;color:var(--gl-ink)}
+.gq-settings .gs-usage-big{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin:0}
+.gq-settings .gs-usage-big strong{font-size:30px;line-height:1.1;font-weight:800;letter-spacing:-.02em;color:var(--gl-ink);font-variant-numeric:tabular-nums}
+.gq-settings .gs-usage-big span{font-size:13px;color:var(--gl-dim)}
+.gq-settings .gs-usage-meter{display:block;height:8px;border-radius:999px;background:color-mix(in srgb,var(--gl-accent) 14%,transparent);overflow:hidden}
+.gq-settings .gs-usage-meter b{display:block;height:100%;border-radius:inherit;background:var(--gl-accent)}
+.gq-settings .gs-usage-ai.is-full .gs-usage-meter b{background:var(--fx-warn)}
+.gq-settings .gs-usage-facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0}
+.gq-settings .gs-usage-facts div{display:grid;gap:3px;min-width:0;padding:10px 12px;border:1px solid var(--gl-line);border-radius:12px}
+.gq-settings .gs-usage-facts dt{font-size:12px;font-weight:600;color:var(--gl-dim)}
+.gq-settings .gs-usage-facts dd{margin:0;font-size:15px;font-weight:700;color:var(--gl-ink);font-variant-numeric:tabular-nums}
+.gq-settings .gs-usage-more{justify-self:start}
+@media (max-width:1100px){.gq-settings .gs-usage-grid{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:520px){.gq-settings .gs-usage-facts{grid-template-columns:minmax(0,1fr)}.gq-settings .gs-usage-part{padding:16px}}
