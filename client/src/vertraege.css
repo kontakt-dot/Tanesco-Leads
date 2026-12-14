@@ -353,11 +353,13 @@ html:not(.dark) .vt-row:hover{box-shadow:var(--vt-lift)}
 .vt-stand-text{flex:1;min-width:0}
 .vt-stand-head h2{font-size:21px;letter-spacing:-.02em}
 .vt-stand-aside{display:flex;align-items:center;gap:16px;flex:none}
-.vt-stand-rate{position:relative;display:grid;place-items:center;align-content:center;width:96px;height:96px;border-radius:50%;text-align:center}
+/* v511 (Bild vom 14.12., 18:52: „Unterschrieben sieht man nicht komplett“): Der Ring ist überall 104 px groß (vorher 96, auf dem Handy 84) –
+   das Wort „unterschrieben“ passt ganz hinein und berührt den Ring nicht mehr; flex:none, damit er neben dem Knopf nie zum Oval gedrückt wird. */
+.vt-stand-rate{position:relative;display:grid;place-items:center;align-content:center;flex:none;width:104px;height:104px;border-radius:50%;text-align:center}
 .vt-stand-rate::before{content:"";position:absolute;inset:0;border-radius:50%;background:conic-gradient(var(--vt-green) var(--rate,0%),var(--vt-soft) 0);-webkit-mask:radial-gradient(closest-side,transparent 80%,#000 81%);mask:radial-gradient(closest-side,transparent 80%,#000 81%)}
 .vt-stand-rate b,.vt-stand-rate small{position:relative}
 .vt-stand-rate b{font-size:20px;font-weight:800;line-height:1;letter-spacing:-.02em;color:var(--vt-ink);font-variant-numeric:tabular-nums}
-.vt-stand-rate small{margin-top:3px;font-size:9px;font-weight:600;color:var(--vt-dim)}
+.vt-stand-rate small{margin-top:3px;font-size:9px;font-weight:600;white-space:nowrap;color:var(--vt-dim)}
 .vt-stations{margin-top:22px;padding-top:16px;border-top:1px solid var(--vt-line)}
 .vt-station{position:relative}
 .vt-station+.vt-station{border-left:0}
@@ -374,7 +376,7 @@ html:not(.dark) .vt-row:hover{box-shadow:var(--vt-lift)}
 .vt-row::before{content:"";position:absolute;inset:12px auto 12px 0;width:3px;border-radius:0 3px 3px 0;background:var(--vt-edge)}
 .vt-row.is-gesendet::before{background:var(--vt-blue)}.vt-row.is-angesehen::before{background:var(--vt-orange)}.vt-row.is-unterschrieben::before{background:var(--vt-green)}.vt-row.is-abgelehnt::before,.vt-row.is-storniert::before{background:var(--vt-red)}
 @media (max-width:900px){.vt-stand-head{flex-wrap:wrap}.vt-stand-aside{width:100%;justify-content:space-between}.vt-station+.vt-station::before{display:none}}
-@media (max-width:600px){.vt-stand{padding:18px 16px}.vt-stand-rate{width:84px;height:84px}.vt-stand-rate b{font-size:17px}}
+@media (max-width:600px){.vt-stand{padding:18px 16px}.vt-stand-rate b{font-size:19px}}
 /* v489: Kunde wählen – Gruppen „Kunden“ und „Kontakte aus den Leads“ */
 .ct-picker-list .ct-picker-group{padding:8px 10px 4px;font-size:11px;font-weight:650;letter-spacing:.02em}
 html.dark .ct-picker-list .ct-picker-group{color:#a5a1d7}

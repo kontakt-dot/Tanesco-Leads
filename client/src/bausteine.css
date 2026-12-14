@@ -1851,6 +1851,10 @@ html:not(.dark) .db-stat.is-warn .db-meter i{background:#d97706}
 .db .order-cards .order-group-head{grid-column:1/-1;list-style:none;padding:8px 2px 0}
 .db .order-cards .order-group-head .db-order strong{font-size:14.5px;font-weight:750;color:var(--lt-ink)}
 .db .order-cards .order-group-head .db-order small{font-size:12px;color:var(--lt-muted)}
+/* v511: Karte „Gesamt“ oben auf dem Handy – Rahmen in der Akzentfarbe (hell Rot, dunkel Lila über --lt-accent), keine farbige Fläche */
+.db .order-cards .order-card-total{border:2px solid var(--lt-accent)!important}
+.db .order-cards .order-card-total .order-card-head strong{font-size:15px;font-weight:800}
+.db .order-cards .order-card-total .order-card-count .db-pick{display:inline;width:auto;max-width:none;margin:0;padding:0;border:0;background:none;font:inherit;color:inherit;cursor:pointer}
 /* v469: die Filter des Dashboards noch einmal direkt in der Lead-Karte (dieselben Filter wie oben) */
 .db .lead-map-filters{margin:14px 0 2px}
 .db .lead-map-filters .db-filterbar.is-compact.is-hero{margin:0}
@@ -5205,7 +5209,7 @@ html:not(.dark) .lg,html:not(.dark) .lg-spark{--lg-ring:#ffffff;--lg-tip-bg:#fff
 .lg-grid{position:absolute;inset:0;pointer-events:none}
 .lg-grid span{position:absolute;left:0;right:0;border-top:1px dashed var(--lt-line)}
 .lg-grid span.is-base{border-top-style:solid}
-.lg-grid em{position:absolute;right:calc(100% + 8px);top:-7px;font-size:10.5px;font-style:normal;font-variant-numeric:tabular-nums;color:var(--lt-faint)}
+.lg-grid em{position:absolute;right:calc(100% + 8px);top:-7px;font-size:10.5px;font-style:normal;font-variant-numeric:tabular-nums;color:var(--lt-faint);white-space:nowrap}
 .lg-svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .lg-line{fill:none;stroke:var(--lt-accent);stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
 .lg-line.is-second{stroke:var(--lt-muted);stroke-width:1.75;stroke-dasharray:5 5}
@@ -5231,6 +5235,18 @@ html:not(.dark) .lg,html:not(.dark) .lg-spark{--lg-ring:#ffffff;--lg-tip-bg:#fff
 .lg-tip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lg-ticks{position:relative;height:16px;margin-left:30px}
 .lg-ticks span{position:absolute;transform:translateX(-50%);font-size:10.5px;font-variant-numeric:tabular-nums;color:var(--lt-faint);white-space:nowrap}
+/* v511: Beschriftung unten in zwei Teilen – am Rechner nebeneinander, auf dem Handy untereinander (Wochentag über dem Datum), damit nichts ineinanderläuft */
+.lg-ticks .lg-tick-a,.lg-ticks .lg-tick-b{font:inherit;font-weight:inherit;color:inherit}
+@media (max-width:760px){.lg-ticks{height:30px}.lg-ticks span{display:flex;flex-direction:column;align-items:center;line-height:1.25}.lg-ticks .lg-tick-b{font-size:10px}}
+/* v511: „kommt noch“ passt auch in einen schmalen Rest (Sonntag in der Woche, letzte Stunden am Abend): unter 68 px in zwei Zeilen,
+   unter 38 px nur die Schraffur – vorher lief das Wort rechts aus der Karte („kommt noc“). Der Tipp-Text am Punkt sagt es weiter. */
+.lg-future{container-type:inline-size}
+@container (max-width:68px){.lg-future em{left:4px;font-size:10px;line-height:1.15;white-space:normal}}
+@container (max-width:38px){.lg-future em{display:none}}
+/* v511: Liste des gewählten Tages unter dem Lead-Verlauf – Wörter nie mitten im Wort trennen („Photovoltai-k“, „ABGELEHN-T“ auf dem Handy);
+   passt eine Zeile nicht, rutscht „abgelehnt“ bzw. „Dublette“ rechtsbündig in die nächste Zeile. */
+.hourly-detail li{flex-wrap:wrap;row-gap:2px}
+.hourly-detail li,.hourly-detail li>*{overflow-wrap:break-word}
 .lg-key{display:flex;flex-wrap:wrap;gap:14px;margin-left:30px;font-size:11.5px;color:var(--lt-muted)}
 .lg-key span{display:inline-flex;align-items:center;gap:6px}
 .lg-key i{display:inline-block;width:18px;height:0;border-top:2.5px solid var(--lt-accent);border-radius:2px}

@@ -54,6 +54,15 @@ export function Sparkline({ values, className = "", title }: { values: number[];
 }
 
 /**
+ * v511 (Bild vom 14.12., 18:46, Handy: „das ist so zusammengeschoben, das Datum und sowas – mach das passend“): Die Beschriftung unten in zwei Teilen,
+ * z. B. „Mo.,“ und „16.11.“ – am Rechner nebeneinander wie bisher, auf dem Handy untereinander (siehe bausteine.css). Ohne Leerzeichen bleibt sie ein Teil („09:00“, „Jan“).
+ */
+export function tickParts(tick: string) {
+  const cut = tick.indexOf(" "); if (cut <= 0) return tick;
+  return <><b className="lg-tick-a">{tick.slice(0, cut)}</b> <small className="lg-tick-b">{tick.slice(cut + 1)}</small></>;
+}
+
+/**
  * Der große Graph: Hauptwerte als Linie (mit Fläche), wahlweise zweite Werte gestrichelt (z. B. „vorab abgelehnt“). Beschriftet werden nur der
  * höchste Punkt und der gewählte bzw. berührte – nicht jeder. Links leise Hilfslinien mit Zahlen, unten die Zeitpunkte („tick“).
  */
@@ -93,7 +102,7 @@ export function LineGraph({ points, label, mainName, secondName, selected = null
       <div className="lg-hits">{points.map((point, index) => <button key={point.key} type="button" className={`lg-hit${index === chosen ? " is-selected" : ""}${point.pending ? " is-pending" : ""}`} aria-label={point.title} aria-pressed={onSelect && !point.pending ? index === chosen : undefined} aria-disabled={point.pending || undefined} onMouseEnter={() => setHover(index)} onFocus={() => setHover(index)} onBlur={() => setHover(null)} onClick={() => { if (!point.pending) onSelect?.(point.key); }} />)}</div>
       {tip && hover !== null && <div className={`lg-tip${(hover + 0.5) / n > 0.62 ? " is-left" : ""}`} style={{ left: left(hover) }} role="status"><strong>{tipLines[0]}</strong>{tipLines.slice(1, 7).map((text, index) => <span key={index}>{text}</span>)}{tipLines.length > 7 && <span>+ {tipLines.length - 7} weitere</span>}</div>}
     </div>
-    <div className="lg-ticks" aria-hidden="true">{points.map((point, index) => point.tick ? <span key={point.key} style={{ left: left(index) }}>{point.tick}</span> : null)}</div>
+    <div className="lg-ticks" aria-hidden="true">{points.map((point, index) => point.tick ? <span key={point.key} style={{ left: left(index) }}>{tickParts(point.tick)}</span> : null)}</div>
     <div className="lg-key" aria-hidden="true"><span><i />{mainName}</span>{hasSecond && secondName && <span><i className="is-second" />{secondName}</span>}</div>
   </div>;
 }

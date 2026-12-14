@@ -58,9 +58,9 @@ describe("Version 348", () => {
 
     const root = await open("page=API-Fehler", 2500); await until(() => root.querySelectorAll(".af-row").length > 0);
     expect(root.querySelector("h1")!.textContent).toBe("API-Fehler");
-    // Menü: unter ANALYSE direkt nach „Gebietskarte“ (seit v365, vorher unter LEAD-OPERATIONS), mit der Zahl der offenen Probleme
+    // Menü: unter ANALYSE (seit v365, vorher unter LEAD-OPERATIONS) – seit v511 direkt nach „Dashboard“, vor „Gebietskarte“; mit der Zahl der offenen Probleme
     const group = Array.from(root.querySelectorAll(".nav-group")).find((node) => node.querySelector(".nav-group-label")?.textContent === "ANALYSE")!; const items = texts(group, ".nav-item > span");
-    expect(items.slice(0, 2)).toEqual(["Dashboard", "Gebietskarte"]); expect(items.indexOf("API-Fehler")).toBe(2);
+    expect(items.slice(0, 3)).toEqual(["Dashboard", "API-Fehler", "Gebietskarte"]);
     const operations = Array.from(root.querySelectorAll(".nav-group")).find((node) => node.querySelector(".nav-group-label")?.textContent === "LEAD-OPERATIONS")!; expect(texts(operations, ".nav-item > span")).not.toContain("API-Fehler");
     expect(root.querySelector(".page-intro .eyebrow")!.textContent).toBe("ANALYSE");
     const entry = Array.from(group.querySelectorAll<HTMLElement>(".nav-item")).find((node) => node.querySelector("span")?.textContent === "API-Fehler")!;
