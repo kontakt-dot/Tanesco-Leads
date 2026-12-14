@@ -6051,6 +6051,17 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await expect(owner.leadops.correctLead({ publicId: "GIBTSNICHT", changes: { city: "Kiel" } })).rejects.toThrow("Lead wurde nicht gefunden.");
       expect(await leadRow(wrong)).toMatchObject({ email: "p.hansen@.de", firstName: "Peter", postcode: "24103" }); expect(sentFor(wrong)).toHaveLength(1); // nichts halb gespeichert, nichts noch einmal gesendet
       expect(await owner.leadops.correctLead({ publicId: wrong, changes: { email: "p.hansen@.de", city: " Kiel " } })).toEqual({ publicId: wrong, changed: [], delivery: null }); // nichts geändert → kein Vermerk
+      // v504 (14.12.: „geht nicht“): Angaben ohne eigenes Feld der Kategorie – z. B. die Antworten vom Dialer – lassen sich korrigieren; nur, was der Lead schon hat
+      const fromDialer = (await owner.leadops.importLead({ categoryId, firstName: "Petra", lastName: `Dialer${stamp}`, email: `p.dialer-${stamp}@example.de`, phone: "+49 151 33489999", postcode: "24103", city: "Kiel", metadata: { street: "Hafenstraße 9" } })).publicId;
+      // so, wie die Antworten vom Dialer am Lead stehen (Text, Ja/Nein, Zahl) – dazu ein Aufnahme-Link
+      await db.update(leads).set({ metadata: { ...((await leadRow(fromDialer)).metadata as Record<string, unknown>), wp_geplantes_heizsystem: "Holz/Pellets", wp_ist_neubau: "Ja", pv_eigentuemer: false, wp_beheizte_flaeche: 120, recording_url: "https://aufnahmen.example/v504.mp3" } }).where(eq(leads.publicId, fromDialer));
+      await expect(owner.leadops.correctLead({ publicId: fromDialer, changes: { fields: { recording_url: "x" } } })).rejects.toThrow(/gehört nicht zur Kategorie/); // Gesprächsdaten nie
+      await expect(owner.leadops.correctLead({ publicId: fromDialer, changes: { fields: { wp_neu_erfunden: "x" } } })).rejects.toThrow(/gehört nicht zur Kategorie/); // nichts Neues anlegen
+      const dialerFixed = await owner.leadops.correctLead({ publicId: fromDialer, changes: { fields: { wp_geplantes_heizsystem: "Wärmepumpe", wp_ist_neubau: "Nein", pv_eigentuemer: "Ja", wp_beheizte_flaeche: "140" } } });
+      expect(dialerFixed).toEqual({ publicId: fromDialer, changed: ["WP Geplantes Heizsystem", "WP Neubau", "PV Eigentümer", "WP Beheizte Fläche"], delivery: null });
+      expect((await leadRow(fromDialer)).metadata).toMatchObject({ wp_geplantes_heizsystem: "Wärmepumpe", wp_ist_neubau: "Nein", pv_eigentuemer: true, wp_beheizte_flaeche: 140, recording_url: "https://aufnahmen.example/v504.mp3", street: "Hafenstraße 9" }); // Ja/Nein und Zahl behalten ihre Art
+      expect(await notesOf(fromDialer)).toContain("Von Hand korrigiert: WP Geplantes Heizsystem: „Holz/Pellets“ → „Wärmepumpe“ · WP Neubau: „Ja“ → „Nein“ · PV Eigentümer: „Nein“ → „Ja“ · WP Beheizte Fläche: „120“ → „140“");
+      expect(await owner.leadops.correctLead({ publicId: fromDialer, changes: { fields: { pv_eigentuemer: "Ja" } } })).toEqual({ publicId: fromDialer, changed: [], delivery: null }); // „Ja“ ist schon true
 
       // (c) E-Mail-Adresse und ein Feld der Kategorie korrigieren und gleich noch einmal ausliefern: Der Empfänger nimmt den Lead
       await older(wrong, 12); // die Ablehnung liegt zwölf Minuten zurück

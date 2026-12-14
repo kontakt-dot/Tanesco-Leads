@@ -32,7 +32,7 @@ const ORDER_STATION_LOCKED_TEXT = "Station 1 kommt aus der Auslieferung. Käufer
 import { deliversByItself, emptyLeadCounts, leadsOverview, overviewHints, PULSE_LIMIT, type LeadStatusKey, type OverviewHint } from "../../../shared/lead-overview";
 import { leadExportTable } from "../../../shared/lead-export";
 import { changedFields, checkLeadData, leadDataFields, leadDataPatch } from "../../../shared/call-lead-data"; // v464
-import { callAnswerList, cleanFieldValues, conversationFieldKeys, copyableLeadMetadata, extraMetaFields, fieldOptions, fieldsFromTranscript, fieldsToRead, isPlaceholder, leadDisplayName as shownLeadName, realText, tidySalutation, type LeadFieldDef } from "../../../shared/lead-fields";
+import { callAnswerList, cleanFieldValues, conversationFieldKeys, copyableLeadMetadata, editableExtraFields, extraFieldText, extraMetaFields, fieldOptions, fieldsFromTranscript, fieldsToRead, isPlaceholder, leadDisplayName as shownLeadName, realText, tidySalutation, type LeadFieldDef } from "../../../shared/lead-fields";
 import { matchesCallSearch } from "../../../shared/call-search";
 import { aliasesOf, aliasKey, aliasProblem, learnAliases, mergeAliases, readAliases, resolveAlias, sameSpelling, tidyAgentName, type AgentAlias, type AliasPair } from "../../../shared/agent-alias";
 import { isJunkAgentName } from "../../../shared/agent-names";
@@ -1665,12 +1665,18 @@ function correctLeadNow(lead: Row, input: Partial<Record<LeadContactField, strin
     if (key === "street") { if (value) nextMeta.street = value; else delete nextMeta.street; } else patch[key] = value || null;
     changed.push(LEAD_FIELD_LABEL[key]); log.push(`${LEAD_FIELD_LABEL[key]}: ${current[key] ? `„${current[key]}“` : "leer"} → ${value ? `„${value}“` : "leer"}`);
   }
+  // v504 (14.12.): wie der Server – dazu die Angaben, die der Lead schon hat, ohne eigenes Feld der Kategorie (z. B. die Antworten vom Dialer)
+  const ownFields = T().categoryFields.filter((field) => field.categoryId === lead.categoryId);
+  const extras = new Map(editableExtraFields(meta, ownFields.map((field) => field.fieldKey)).map((field) => [field.key, field]));
   for (const [key, raw] of Object.entries(input.fields ?? {})) {
-    const def = T().categoryFields.find((field) => field.categoryId === lead.categoryId && field.fieldKey === key) ?? fail(`Das Feld „${key}“ gehört nicht zur Kategorie dieses Leads.`);
-    const value = tidy(String(raw ?? "")).slice(0, 600); const before = meta[key] === undefined || meta[key] === null ? "" : String(meta[key]); if (value === tidy(before)) continue;
-    if (value && def.fieldType === "auswahl") { const options = fieldOptions(def as never); if (options.length && !options.includes(value)) fail(`${def.label}: Bitte eine der Antworten wählen (${options.slice(0, 8).join(", ")}).`); }
-    if (value) nextMeta[key] = value; else delete nextMeta[key];
-    changed.push(String(def.label)); log.push(`${def.label}: ${before ? `„${before}“` : "leer"} → ${value ? `„${value}“` : "leer"}`);
+    const def = ownFields.find((field) => field.fieldKey === key); const extra = def ? undefined : extras.get(key);
+    if (!def && !extra) fail(`Das Feld „${key}“ gehört nicht zur Kategorie dieses Leads.`);
+    const value = tidy(String(raw ?? "")).slice(0, 600); const before = def ? (meta[key] === undefined || meta[key] === null ? "" : String(meta[key])) : extraFieldText(meta[key]); if (value === tidy(before)) continue;
+    if (def && value && def.fieldType === "auswahl") { const options = fieldOptions(def as never); if (options.length && !options.includes(value)) fail(`${def.label}: Bitte eine der Antworten wählen (${options.slice(0, 8).join(", ")}).`); }
+    const stored: unknown = extra && typeof meta[key] === "boolean" && /^(ja|nein)$/i.test(value) ? /^ja$/i.test(value) : extra && typeof meta[key] === "number" && /^-?\d+(?:[.,]\d+)?$/.test(value) ? Number(value.replace(",", ".")) : value;
+    if (value) nextMeta[key] = stored; else delete nextMeta[key];
+    const label = def ? String(def.label) : extra!.label;
+    changed.push(label); log.push(`${label}: ${before ? `„${before}“` : "leer"} → ${value ? `„${value}“` : "leer"}`);
   }
   if (!changed.length) return changed;
   const nextFirst = "firstName" in patch ? patch.firstName : lead.firstName; const nextLast = "lastName" in patch ? patch.lastName : lead.lastName;

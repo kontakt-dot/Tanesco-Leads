@@ -505,7 +505,7 @@ export function wattfoxPayload(values: Values): { payload: WattfoxPayload; produ
 
   if (withWp) {
     const buildingRaw = fields.get("gebaeudetyp", "wp_gebaeudetyp", "hausart", "pv_hausart", "pv_gebaeudetyp"); const building = wattfoxBuilding(buildingRaw, "wp");
-    const heatingRaw = fields.get("aktuelles_heizsystem", "wp_aktuelles_heizsystem", "bisherige_heizung"); const heating = wattfoxHeating(heatingRaw);
+    const heatingRaw = fields.get("aktuelles_heizsystem", "wp_aktuelles_heizsystem", "aktuelle_heizsystem", "wp_aktuelle_heizsystem", "bisherige_heizung"); /* v504: auch „wp_aktuelle_heizsystem“ (so schickt es OnDialer oft) */ const heating = wattfoxHeating(heatingRaw);
     const newBuild = yes(fields.get("ist_neubau", "wp_ist_neubau")) || heating.firstInstall;
     const areaRaw = fields.get("beheizte_flaeche", "wp_beheizte_flaeche", "wohnflaeche"); const area = wattfoxArea(areaRaw);
     const pumpRaw = fields.get("bevorzugte_waermepumpe", "wp_bevorzugte_waermepumpe"); const plannedRaw = fields.get("geplantes_heizsystem", "wp_geplantes_heizsystem");

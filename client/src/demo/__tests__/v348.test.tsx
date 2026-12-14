@@ -138,7 +138,7 @@ describe("Version 348", () => {
     const row = rowOf(root, "Ilse Brenner")!; expect(row.querySelector(".af-title")!.textContent).toBe("Die Rufnummer ist nicht brauchbar."); expect(row.querySelector(".af-data code")!.textContent).toBe("0151 12");
     await click(button(row, "Korrigieren"), 300); const form = () => root.querySelector<HTMLFormElement>("form.af-edit")!; const input = (key: string) => form().querySelector<HTMLInputElement>(`.af-field.is-${key} input`)!;
     expect(input("phone").getAttribute("aria-invalid")).toBe("true"); expect(form().querySelector(".af-field.is-phone")!.className).toContain("is-wrong");
-    await click(button(form(), "Felder der Kategorie „Photovoltaik“ bearbeiten"), 600); await until(() => form().querySelectorAll(".af-more + .af-edit-grid select").length > 0);
+    await click(button(form(), "Felder der Kategorie „Photovoltaik“ und Angaben vom Dialer bearbeiten"), 600); /* v504: Knopf mit „Angaben vom Dialer“ */ await until(() => form().querySelectorAll(".af-more + .af-edit-grid select").length > 0);
     const select = form().querySelector<HTMLSelectElement>(".af-more + .af-edit-grid select")!; /* das erste Auswahlfeld oben ist seit v371 die Anrede */ const label = select.closest("label")!.querySelector("span")!.textContent!; const option = Array.from(select.options).map((item) => item.value).find((value) => value)!;
     await type(select, option); await type(input("phone"), "+49 151 23480055"); await type(input("city"), "Leipzig-Süd");
     expect(button(form(), "Nur speichern")!.disabled).toBe(false); await click(button(form(), "Nur speichern"), 1000);

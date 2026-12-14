@@ -241,6 +241,23 @@ export function extraMetaFields(metadata: unknown, knownKeys: Iterable<string> =
   return out;
 }
 
+/**
+ * v504 (14.12., Aroundhome-Absagen korrigieren – „geht nicht“): Angaben eines Leads ohne eigenes Feld der Kategorie – vor allem die Antworten vom
+ * Dialer („WP Geplantes Heizsystem“, „WP Neubau“, „PV Eigentümer“) –, die sich unter „API-Fehler“ → „Angaben korrigieren“ ändern lassen.
+ * Nur, was der Lead schon hat (neue Schlüssel lassen sich so nicht anlegen), nur einfache Werte (Text, Zahl, Ja/Nein – keine Listen),
+ * nie Vermerke der Software, Gesprächsdaten oder Opt-in, und nicht Anrede, Straße oder Firma (die stehen oben bei den Kontaktdaten).
+ * `yesNo`: Der Wert ist Ja oder Nein – die Maske zeigt dann eine Auswahl.
+ */
+const CONTACT_LIKE_META = /^(anrede|salutation|street|strasse|straße|company|firma|firstname|lastname|email|e_?mail|phone|telefon|postcode|plz|city|ort|country|land)$/i;
+export function editableExtraFields(metadata: unknown, categoryKeys: Iterable<string> = []): Array<{ key: string; label: string; value: string; yesNo: boolean }> {
+  const data = metadata && typeof metadata === "object" && !Array.isArray(metadata) ? metadata as Record<string, unknown> : {};
+  return extraMetaFields(data, categoryKeys)
+    .filter((field) => { const raw = data[field.key]; return ["string", "number", "boolean"].includes(typeof raw) && !NEVER_SENT.has(field.key) && !CONTACT_LIKE_META.test(field.key) && !isConversationKey(field.key) && !isOptInKey(field.key) && !isConversationValue(raw); })
+    .map((field) => ({ ...field, yesNo: typeof data[field.key] === "boolean" || /^(ja|nein)$/i.test(field.value.trim()) }));
+}
+/** v504: Der Wert so, wie ihn die Maske zeigt („Ja“/„Nein“ statt true/false) – zum Vergleichen, ob sich etwas geändert hat. */
+export const extraFieldText = (value: unknown): string => (typeof value === "boolean" ? (value ? "Ja" : "Nein") : value === null || value === undefined ? "" : String(value));
+
 /* ------------------------------------------------------------------ Felder der Kategorie aus dem Gespräch */
 
 /** Felder, die niemand am Telefon sagt (Aufnahme-Link, Nummern fremder Systeme, Lieferant) – die bleiben beim Lesen aus dem Gespräch außen vor. */

@@ -10,7 +10,7 @@ import { automationExecutionLogs, categoryFields, deliveryEndpoints, integration
 import { normalizePostcode } from "../shared/postcode";
 import { LEAD_FIELD_LABEL, NOT_POSSIBLE_PREFIX, PRECHECK_STATUS, apiHealthSummary, buildApiErrorOverview, type ApiHealthSummary, emailProblem, hostOf, phoneProblem, plainReason, postcodeProblem, type ApiErrorOverview, type ApiNoteRow, type ApiProblem, type LeadContactField } from "../shared/api-errors";
 import { API_EXPORT_LIMIT, buildApiErrorExport, type ApiExportEvent, type ApiExportScope, type ApiExportTable } from "../shared/api-error-export";
-import { conversationFieldKeys, fieldOptions, leadDisplayName, tidySalutation } from "../shared/lead-fields";
+import { conversationFieldKeys, editableExtraFields, extraFieldText, fieldOptions, leadDisplayName, tidySalutation } from "../shared/lead-fields";
 import { aroundhomePicked, endpointNeeds, sentPreview } from "./outbound-templates";
 import { aroundhomeTemplateOptions, isAroundhomeTemplate } from "../shared/aroundhome";
 import { deliverLeadNow, leadCampaignRulesFor, metadataOf, type Db, type LeadRow } from "./lead-pipeline";
@@ -195,13 +195,19 @@ export async function correctLead(db: Db, tenantId: number, actorUserId: number 
   const wanted = Object.entries(input.fields ?? {});
   if (wanted.length) {
     const defs = await db.select({ fieldKey: categoryFields.fieldKey, label: categoryFields.label, fieldType: categoryFields.fieldType, options: categoryFields.options }).from(categoryFields).where(and(eq(categoryFields.tenantId, tenantId), eq(categoryFields.categoryId, lead.categoryId)));
+    // v504 (14.12.): dazu die Angaben, die der Lead schon hat, ohne eigenes Feld der Kategorie – z. B. die Antworten vom Dialer („WP Geplantes Heizsystem“)
+    const extras = new Map(editableExtraFields(meta, defs.map((field) => field.fieldKey)).map((field) => [field.key, field]));
     for (const [key, raw] of wanted) {
-      const def = defs.find((field) => field.fieldKey === key); if (!def) throw new Error(`Das Feld „${key}“ gehört nicht zur Kategorie dieses Leads.`);
-      const value = tidy(String(raw ?? "")).slice(0, 600); const before = meta[key] === undefined || meta[key] === null ? "" : String(meta[key]);
+      const def = defs.find((field) => field.fieldKey === key); const extra = def ? undefined : extras.get(key);
+      if (!def && !extra) throw new Error(`Das Feld „${key}“ gehört nicht zur Kategorie dieses Leads.`);
+      const value = tidy(String(raw ?? "")).slice(0, 600); const before = def ? (meta[key] === undefined || meta[key] === null ? "" : String(meta[key])) : extraFieldText(meta[key]);
       if (value === tidy(before)) continue;
-      if (value && def.fieldType === "auswahl") { const options = fieldOptions(def); if (options.length && !options.includes(value)) throw new Error(`${def.label}: Bitte eine der Antworten wählen (${options.slice(0, 8).join(", ")}).`); }
-      if (value) nextMeta[key] = value; else delete nextMeta[key];
-      changed.push(def.label); log.push(`${def.label}: ${before ? `„${before}“` : "leer"} → ${value ? `„${value}“` : "leer"}`);
+      if (def && value && def.fieldType === "auswahl") { const options = fieldOptions(def); if (options.length && !options.includes(value)) throw new Error(`${def.label}: Bitte eine der Antworten wählen (${options.slice(0, 8).join(", ")}).`); }
+      // Ja/Nein bleibt Ja/Nein, eine Zahl bleibt eine Zahl – so lesen die Schnittstellen den Wert wie vorher
+      const stored: unknown = extra && typeof meta[key] === "boolean" && /^(ja|nein)$/i.test(value) ? /^ja$/i.test(value) : extra && typeof meta[key] === "number" && /^-?\d+(?:[.,]\d+)?$/.test(value) ? Number(value.replace(",", ".")) : value;
+      if (value) nextMeta[key] = stored; else delete nextMeta[key];
+      const label = def?.label ?? extra!.label;
+      changed.push(label); log.push(`${label}: ${before ? `„${before}“` : "leer"} → ${value ? `„${value}“` : "leer"}`);
     }
   }
   if (!changed.length) return { changed, lead };

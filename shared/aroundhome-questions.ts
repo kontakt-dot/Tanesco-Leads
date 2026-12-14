@@ -142,7 +142,7 @@ function heatingAnswers(fields: ReturnType<typeof leadFields>, values: Values, p
   const futureRaw = fields.get("geplantes_heizsystem", "wp_geplantes_heizsystem", "zukuenftige_heizung"); const fromCategory = categoryProducts(`${text(values.lead_type)} ${text(values.lead_type_shortcode)}`).wp;
   const future = futureRaw ? fuel(plain(futureRaw)) : fromCategory ? "Wärmepumpe" : null;
   pick(Q.future, future); // Flüssiggas und Brennstoffzelle stehen nicht (mehr) in der Liste – dann geht keine Antwort mit
-  const nowRaw = fields.get("aktuelles_heizsystem", "wp_aktuelles_heizsystem", "bisherige_heizung", "heizungsart"); const newBuild = yes(fields.get("ist_neubau", "wp_ist_neubau"));
+  const nowRaw = fields.get("aktuelles_heizsystem", "wp_aktuelles_heizsystem", "aktuelle_heizsystem", "wp_aktuelle_heizsystem", "bisherige_heizung", "heizungsart"); /* v504: OnDialer schickt es oft als „wp_aktuelle_heizsystem“ (ohne s) – bis v503 ging die heutige Heizung dann nicht mit */ const newBuild = yes(fields.get("ist_neubau", "wp_ist_neubau"));
   if (nowRaw || newBuild) { const value = nowRaw ? plain(nowRaw) : ""; pick(Q.now, newBuild || /erstinstallation|neubau/.test(value) ? "Erstinstallation/ Neubauprojekt" : fuel(value.split(/,|;| und |&/)[0] ?? "") ?? (/sonstig|fernwaerme|kohle|kamin|andere/.test(value) ? "Sonstiges" : null)); }
   const areaRaw = fields.get("beheizte_flaeche", "wp_beheizte_flaeche", "wohnflaeche"); const area = areaRaw ? (/mehr als|ueber/.test(plain(areaRaw)) ? Math.max(401, numberIn(areaRaw) ?? 401) : upperOf(areaRaw)) : null;
   if (area !== null) pick(Q.area, area <= 100 ? "Bis 100 m²" : area <= 140 ? "101 - 140 m²" : area <= 180 ? "141 - 180 m²" : area <= 250 ? "181 - 250 m²" : area <= 400 ? "251 - 400 m²" : "Mehr als 400 m²");
@@ -185,7 +185,7 @@ export const AROUNDHOME_FIELD_QUESTIONS: Record<number, Array<{ question: string
   ],
   586: [
     { question: "Womit möchten Sie in Zukunft heizen?", keys: ["geplantes_heizsystem", "wp_geplantes_heizsystem", "zukuenftige_heizung"] },
-    { question: "Womit heizen Sie aktuell?", keys: ["aktuelles_heizsystem", "wp_aktuelles_heizsystem", "bisherige_heizung", "heizungsart", "ist_neubau", "wp_ist_neubau"] },
+    { question: "Womit heizen Sie aktuell?", keys: ["aktuelles_heizsystem", "wp_aktuelles_heizsystem", "aktuelle_heizsystem", "wp_aktuelle_heizsystem", "bisherige_heizung", "heizungsart", "ist_neubau", "wp_ist_neubau"] },
     { question: "Wie groß ist die zu beheizende Fläche?", keys: ["beheizte_flaeche", "wp_beheizte_flaeche", "wohnflaeche"] },
     { question: "Wie werden die Räume derzeit beheizt?", keys: ["aktuelle_waermeverteilung", "wp_aktuelle_waermeverteilung", "waermeverteilung"] },
     { question: "Wie wird aktuell bei Ihnen Warmwasser erzeugt?", keys: ["warmwasser_system", "wp_warmwasser_system", "warmwasser"] },
