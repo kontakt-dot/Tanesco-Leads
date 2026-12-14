@@ -100,8 +100,8 @@ describe("v481: Die Karten unter „Plattformen“ zählen wie das Dashboard", (
     expect(CONTACT_FILTERS.map((item) => item.label)).toEqual(["Alle", "Nur anerkannt", "Nur ausgezahlt", "Nur storniert", "Nur offen", "Ohne Rückmeldung", "Nur Dubletten", "Nur abgelehnt"]);
     const quota = buildQuota({ accountId: 5, amount: 10, period: "week", deliveries: assembled().deliveries, today: "2026-12-04" })!;
     expect(quota).toMatchObject({ sent: 3, rejected: 1, duplicates: 1, accepted: 2, open: 8, daysLeft: 3 }); // Woche vom 30.11. bis 06.12. – v493: Lead 3 kam nach der Absage doch noch an
-    expect(quotaSentence(quota, "Aroundhome")).toBe("Du musst diese Woche noch 8 Leads nachschieben. 1 Lead hatte Aroundhome schon (Dublette) – er zählt nicht. Das sind 3 am Tag bis Sonntag (noch 3 Tage).");
-    expect(quotaSentence({ ...quota, rejected: 2 }, "Aroundhome")).toBe("Du musst diese Woche noch 8 Leads nachschieben. 1 Lead hatte Aroundhome schon (Dublette), 1 Lead hat Aroundhome abgelehnt – sie zählen nicht. Das sind 3 am Tag bis Sonntag (noch 3 Tage).");
+    expect(quotaSentence(quota, "Aroundhome")).toBe("Du musst diese Woche noch 8 Leads nachschieben. 1 Lead hatte Aroundhome schon (Dublette) – er zählt nicht.");
+    expect(quotaSentence({ ...quota, rejected: 2 }, "Aroundhome")).toBe("Du musst diese Woche noch 8 Leads nachschieben. 1 Lead hatte Aroundhome schon (Dublette), 1 Lead hat Aroundhome abgelehnt – sie zählen nicht.");
     const unknown: ReportQuota = { ...quota, rejected: 2, duplicates: undefined };
     expect(quotaSentence(unknown, "Aroundhome")).toContain("2 Leads hat Aroundhome nicht genommen – sie zählen nicht.");
     expect(quotaSentence({ ...quota, open: 0, over: 0, accepted: 10 }, "Aroundhome")).toBe("Kontingent erfüllt: 10 von 10 ausgeliefert.");

@@ -44,7 +44,7 @@ describe("Version 407 – Kontingente je Kategorie", () => {
     expect(buildQuota({ accountId: 7, amount: 50, period: "week", categoryIds: [SPEICHER], deliveries, today })).toMatchObject({ sent: 0, open: 50 });
     // der Satz nennt den Partner beim Namen (sonst „der Partner“ wie bisher)
     // v481: ohne Angabe, ob es Dubletten waren, „nicht genommen“ – „hatte … schon“ nur noch bei Dubletten
-    expect(quotaSentence(pv, "WattFox")).toBe("Du musst diese Woche noch 12 Leads nachschieben. 3 Leads hat WattFox nicht genommen – sie zählen nicht. Das sind 3 am Tag bis Sonntag (noch 5 Tage).");
+    expect(quotaSentence(pv, "WattFox")).toBe("Du musst diese Woche noch 12 Leads nachschieben. 3 Leads hat WattFox nicht genommen – sie zählen nicht.");
     expect(quotaSentence(pv)).toContain("3 Leads hat der Partner nicht genommen");
   });
 

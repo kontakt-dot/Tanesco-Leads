@@ -121,19 +121,21 @@ const daySpan = (from: string, to: string) => from === to ? longDay(from) : from
  * (große Zahl, vier Spalten, Balken, Satz) zwei schmale Zeilen: oben Zeitraum, Menge, Sparten und „ändern“; darunter was noch nachzuschieben ist
  * (mit dem Tempo bis zum Ende des Zeitraums), der Balken und die Zahlen – ausgeliefert von bestellt, gesendet, nicht genommen. Der ganze Satz
  * (`quotaSentence`) steht beim Drüberfahren über „noch nachschieben“. Gezählt wird wie bisher.
+ * v512 (Bild vom 14.12., 21:18: „das Ausgeliefert 20 von 100 muss besser erkennbar sein, mehr ins Auge fallen – bei allen Plattformen“): „Ausgeliefert … von …“
+ * steht jetzt vorn und groß, mit dem Anteil als Kapsel; daneben der Balken. In den Zahlen dahinter bleiben „Gesendet“ und „Nicht genommen“.
+ * v512 (21:20: „dieses 52 am Tag bis Sonntag verwirrt mich – mach das raus“): kein Tempo mehr – weder hinter „noch nachschieben“ noch im Satz beim Drüberfahren.
  */
 function QuotaBox({ quota, categories, who, onEdit }: { quota: ReportQuota; categories: Sparte[]; who: string; onEdit: () => void }) {
   const word = quotaPeriod(quota.period); const reached = Math.min(100, Math.round((quota.accepted / quota.amount) * 100)); const sparten = quotaSparten(quota.categoryIds, categories);
-  const pace = quota.open && quota.period !== "day" && quota.daysLeft > 1 ? `${count(quota.perDay)} am Tag ${word.until}` : "";
   const notCounted = quota.rejected === 1 ? "zählt nicht" : "zählen nicht"; const why = quota.rejected && quota.duplicates !== undefined ? notTakenText(quota.duplicates, quota.rejected - quota.duplicates) : "";
   const sentence = `${quotaSentence(quota, who)}${quota.pending ? ` ${count(quota.pending)} ${quota.pending === 1 ? "Lead ist" : "Leads sind"} noch ohne Ergebnis.` : ""}`;
   return <section className={`pr-quota ${quota.open ? "is-open" : "is-done"}`} aria-label={`Kontingent ${word.now} – ${sparten}`}>
     <header className="pr-quota-head"><h4>Kontingent {word.now}{" "}<span>{daySpan(quota.from, quota.to)} · {count(quota.amount)} Leads {word.label}</span></h4><span className={`pr-quota-sparten ${quota.categoryIds?.length ? "is-set" : ""}`} title="Für diese Kategorien gilt das Kontingent">{quota.categoryIds?.length ? sparten : "Alle Kategorien"}</span><button type="button" className="pr-quota-edit" onClick={onEdit}><Pencil aria-hidden="true" /> ändern</button></header>
     <div className="pr-quota-body">
-      <p className="pr-quota-main" title={sentence}>{quota.open ? <><strong>{count(quota.open)}</strong><span>noch nachschieben</span>{pace && <small>{pace}</small>}</> : <><strong><Check aria-hidden="true" /></strong><span>Kontingent erfüllt</span>{quota.over ? <small>{count(quota.over)} mehr als bestellt</small> : null}</>}</p>
+      <p className={`pr-quota-delivered${quota.accepted ? " is-accepted" : ""}`} title={`${count(quota.accepted)} von ${count(quota.amount)} bestellten Leads sind bei ${who} angekommen (${reached} %).`}><span>Ausgeliefert</span>{" "}<strong>{count(quota.accepted)}</strong>{" "}<span className="pr-quota-of">von {count(quota.amount)}</span>{" "}<b className="pr-quota-rate">{reached} %</b></p>
       <div className="pr-quota-bar" role="img" aria-label={`${count(quota.accepted)} von ${count(quota.amount)} ausgeliefert`}><i style={{ width: `${Math.max(quota.accepted ? 2 : 0, reached)}%` }} /></div>
+      <p className="pr-quota-main" title={sentence}>{quota.open ? <><strong>{count(quota.open)}</strong><span>noch nachschieben</span></> : <><strong><Check aria-hidden="true" /></strong><span>Kontingent erfüllt</span>{quota.over ? <small>{count(quota.over)} mehr als bestellt</small> : null}</>}</p>
       <dl className="pr-quota-steps">
-        <div className={quota.accepted ? "is-accepted" : ""}><dt>Ausgeliefert</dt><dd>{count(quota.accepted)}</dd><small>von {count(quota.amount)} · {reached} %</small></div>
         <div><dt>Gesendet</dt><dd>{count(quota.sent)}</dd></div>
         <div className={quota.rejected ? "is-rejected" : ""}><dt title={`${who} hat diese Leads beim Senden nicht genommen – als Dublette (hatte ${who} schon) oder abgelehnt (anderer Grund). Sie zählen nicht aufs Kontingent.`}>Nicht genommen</dt><dd>{count(quota.rejected)}</dd>{quota.rejected ? <small>({why ? `${why} – ` : ""}{notCounted})</small> : null}</div>
         {quota.pending ? <div><dt>Ohne Ergebnis</dt><dd>{count(quota.pending)}</dd></div> : null}

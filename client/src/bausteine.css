@@ -2761,6 +2761,16 @@ section.pr-quota{gap:6px;padding:9px 14px 10px;border-radius:12px}
 .pr-quota-steps .is-accepted dd{color:var(--pr-good)}
 .pr-quota-bar{flex:1 1 120px;min-width:90px;height:6px;border-radius:999px;background:var(--lt-chip);overflow:hidden}
 .pr-quota-bar i{display:block;height:100%;border-radius:999px;background:var(--pr-good);transition:width .3s}
+/* v512 (Bild vom 14.12.: „das Ausgeliefert 20 von 100 muss besser erkennbar sein, mehr ins Auge fallen – bei allen Plattformen“): „Ausgeliefert … von …“ vorn und groß –
+   die Zahl in Grün, „von …“ kräftig, der Anteil als Kapsel mit grünem Rand (keine farbige Fläche); der Balken daneben etwas dicker. „noch nachschieben“ bleibt grün, aber kleiner. */
+.pr-quota-delivered{display:flex;align-items:baseline;gap:7px;margin:0;white-space:nowrap}
+.pr-quota-delivered>span{font-size:13.5px;font-weight:650;color:var(--lt-ink)}
+.pr-quota-delivered strong{font-size:26px;font-weight:800;letter-spacing:-.025em;line-height:1;color:var(--lt-ink);font-variant-numeric:tabular-nums}
+.pr-quota-delivered.is-accepted strong{color:var(--pr-good)}
+.pr-quota-delivered .pr-quota-of{font-size:16px;font-weight:720;color:var(--lt-ink);font-variant-numeric:tabular-nums}
+.pr-quota-rate{display:inline-flex;align-self:center;align-items:center;padding:2px 9px;border:1.5px solid color-mix(in srgb,var(--pr-good) 65%,transparent);border-radius:999px;font-size:13px;font-weight:760;line-height:1.3;color:var(--pr-good);font-variant-numeric:tabular-nums}
+section.pr-quota .pr-quota-bar{height:8px}
+section.pr-quota .pr-quota-main strong{font-size:17px}
 .pr-quota.is-empty{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 12px;border-style:dashed;border-radius:12px;box-shadow:none;font-size:12.5px;line-height:1.45;color:var(--lt-muted)}
 .pr-quota.is-empty>svg{flex:none;width:18px;height:18px;color:var(--lt-muted)}
 .pr-quota.is-empty>span{flex:1 1 320px;min-width:0}
@@ -2784,7 +2794,7 @@ section.pr-quota{gap:6px;padding:9px 14px 10px;border-radius:12px}
   .pr-rail.has-quota{grid-template-columns:repeat(2,minmax(0,1fr))}
   .pr-rail.has-quota .pr-stat:nth-child(5){grid-column:1/-1;border-left:0}
 }
-@media (max-width:640px){.pr-quota-main{flex-wrap:wrap;white-space:normal}.pr-quota-bar{flex-basis:100%}.pr-quota-form label,.pr-quota-input,.pr-quota-form .filter-select{width:100%}.pr-quota-form label{flex:1 1 140px}.pr-quota-remove{margin-left:0}}
+@media (max-width:640px){.pr-quota-main,.pr-quota-delivered{flex-wrap:wrap;white-space:normal}.pr-quota-bar{flex-basis:100%}.pr-quota-form label,.pr-quota-input,.pr-quota-form .filter-select{width:100%}.pr-quota-form label{flex:1 1 140px}.pr-quota-remove{margin-left:0}}
 @media (prefers-reduced-motion:reduce){.pr-quota-bar i{transition:none}}
 
 /* ═══════════════════════════ Version 379 ═══════════════════════════

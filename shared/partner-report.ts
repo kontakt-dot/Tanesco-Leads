@@ -267,13 +267,13 @@ const dayParts = (day: string): [number, number, number] => { const [y, m, d] = 
 export function quotaSentence(quota: ReportQuota, who = "der Partner"): string {
   const word = quotaPeriod(quota.period); const leads = (count: number) => `${count.toLocaleString("de-DE")} ${count === 1 ? "Lead" : "Leads"}`;
   if (!quota.open) return quota.over ? `Kontingent erfüllt – ${leads(quota.over)} mehr ausgeliefert als bestellt.` : `Kontingent erfüllt: ${quota.accepted.toLocaleString("de-DE")} von ${quota.amount.toLocaleString("de-DE")} ausgeliefert.`;
-  const pace = quota.period === "day" || quota.daysLeft <= 1 ? "" : ` Das sind ${quota.perDay.toLocaleString("de-DE")} am Tag ${word.until} (noch ${quota.daysLeft} Tage).`;
+  // v512 (Wunsch vom 14.12.: „dieses 52 am Tag bis Sonntag verwirrt mich – mach das raus“): kein Tempo mehr im Satz („Das sind … am Tag bis Sonntag“)
   // v481: „hatte … schon“ stimmt nur für Dubletten – eine andere Absage heißt „abgelehnt“ (bis v480 stand für jede Absage „hatte … schon“)
   const counted = quota.rejected === 1 ? "er zählt" : "sie zählen";
   const dups = quota.duplicates; const refused = dups === undefined ? 0 : Math.max(0, quota.rejected - dups);
   const parts = dups === undefined ? (quota.rejected ? [`${leads(quota.rejected)} hat ${who} nicht genommen`] : []) : [dups ? `${leads(dups)} hatte ${who} schon (Dublette)` : "", refused ? `${leads(refused)} hat ${who} abgelehnt` : ""].filter(Boolean);
   const why = parts.length ? ` ${parts.join(", ")} – ${counted} nicht.` : "";
-  return `Du musst ${word.now} noch ${leads(quota.open)} nachschieben.${why}${pace}`;
+  return `Du musst ${word.now} noch ${leads(quota.open)} nachschieben.${why}`;
 }
 
 /* ------------------------------------------------------------------ Karten zusammenstellen (seit v383 auch je Käufer) */

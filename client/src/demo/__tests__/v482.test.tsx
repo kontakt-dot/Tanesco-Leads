@@ -47,18 +47,19 @@ describe("Version 482", () => {
     // zweite Zeile: nachschieben · Tempo
     const main = box.querySelector<HTMLElement>(".pr-quota-main")!; expect(main.tagName).toBe("P");
     expect(main.querySelector("strong")!.textContent).toBe(count(quota.open)); expect(main.querySelector("span")!.textContent).toBe("noch nachschieben");
-    expect(main.querySelector("small")!.textContent).toBe(`${count(quota.perDay)} am Tag bis Sonntag`);
+    expect(main.querySelector("small")).toBeNull(); // v512 (Wunsch vom 14.12.): kein „… am Tag bis Sonntag“ mehr
     expect(main.getAttribute("title")!.startsWith(quotaSentence(quota, "Aroundhome"))).toBe(true);
     // Balken und Zahlen in derselben Zeile – „Bestellt“ steht oben im Kopf und bei „von …“
-    const body = box.querySelector(".pr-quota-body")!; expect(Array.from(body.children).map((node) => node.className)).toEqual(["pr-quota-main", "pr-quota-bar", "pr-quota-steps"]);
+    // v512: „Ausgeliefert … von …“ vorn und groß, gleich daneben der Balken, dann „noch nachschieben“ und die Zahlen
+    const body = box.querySelector(".pr-quota-body")!; expect(Array.from(body.children).map((node) => node.className)).toEqual([quota.accepted ? "pr-quota-delivered is-accepted" : "pr-quota-delivered", "pr-quota-bar", "pr-quota-main", "pr-quota-steps"]);
     expect(body.querySelector(".pr-quota-bar")!.getAttribute("aria-label")).toBe(`${count(quota.accepted)} von 25 ausgeliefert`);
     const reached = Math.min(100, Math.round((quota.accepted / 25) * 100));
-    expect(texts(box, ".pr-quota-steps dt").slice(0, 3)).toEqual(["Ausgeliefert", "Gesendet", "Nicht genommen"]); expect(texts(box, ".pr-quota-steps dt")).not.toContain("Bestellt");
-    expect(texts(box, ".pr-quota-steps > div:first-child small")).toEqual([`von 25 · ${reached} %`]);
-    const notTaken = box.querySelector(".pr-quota-steps > div:nth-child(3)")!; expect(notTaken.querySelector("dd")!.textContent).toBe(count(quota.rejected));
+    expect(texts(box, ".pr-quota-steps dt").slice(0, 2)).toEqual(["Gesendet", "Nicht genommen"]); expect(texts(box, ".pr-quota-steps dt")).not.toContain("Bestellt");
+    expect(clean(box.querySelector(".pr-quota-delivered")?.textContent)).toBe(`Ausgeliefert ${count(quota.accepted)} von 25 ${reached} %`);
+    const notTaken = box.querySelector(".pr-quota-steps > div:nth-child(2)")!; expect(notTaken.querySelector("dd")!.textContent).toBe(count(quota.rejected));
     if (quota.rejected) expect(clean(notTaken.querySelector("small")?.textContent)).toMatch(quota.rejected === 1 ? /^\(.*zählt nicht\)$/ : /^\(.*zählen nicht\)$/); else expect(notTaken.querySelector("small")).toBeNull();
     // kein großer Block mehr: kein Satz darunter, keine vier Spalten
-    expect(box.querySelector(".pr-quota-text")).toBeNull(); expect(box.querySelectorAll(".pr-quota-steps > div").length).toBe(quota.pending ? 4 : 3);
+    expect(box.querySelector(".pr-quota-text")).toBeNull(); expect(box.querySelectorAll(".pr-quota-steps > div").length).toBe(quota.pending ? 3 : 2);
     // „Weiteres Kontingent“ kurz – das Beispiel steht beim Drüberfahren
     const add = root.querySelector<HTMLButtonElement>(".pr-card .pr-quota-add")!; expect(clean(add.textContent)).toBe("Weiteres Kontingent"); expect(add.title).toBe("Zum Beispiel für eine andere Kategorie");
   }, 30_000);
@@ -76,7 +77,7 @@ describe("Version 482", () => {
     const main = card().querySelector<HTMLElement>("section.pr-quota.is-done .pr-quota-main")!;
     expect(main.querySelector("strong svg")).toBeTruthy(); expect(main.querySelector("span")!.textContent).toBe("Kontingent erfüllt");
     expect(main.querySelector("small")?.textContent ?? "").toBe(quota.over ? `${count(quota.over)} mehr als bestellt` : "");
-    expect(texts(card(), "section.pr-quota .pr-quota-steps > div:first-child small")).toEqual([`von 1 · 100 %`]);
+    expect(texts(card(), "section.pr-quota .pr-quota-delivered .pr-quota-of")).toEqual(["von 1"]); expect(texts(card(), "section.pr-quota .pr-quota-delivered .pr-quota-rate")).toEqual(["100 %"]); // v512: vorn und groß
     // eine Karte ohne Kontingent: eine Zeile mit kurzem Satz und „Kontingent eintragen“
     const emptyIndex = cards.findIndex((item) => !item.quota && !(item.quotas ?? []).length);
     if (emptyIndex >= 0) {

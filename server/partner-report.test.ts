@@ -133,8 +133,9 @@ describe("Statistik Integrationen – Kontingent", () => {
     const quota = buildQuota({ accountId: 1, amount: 900, period: "week", deliveries, today })!;
     expect(quota).toEqual({ amount: 900, period: "week", categoryIds: null, from: "2026-11-23", to: "2026-11-29", sent: 900, rejected: 80, accepted: 820, pending: 0, open: 80, over: 0, daysLeft: 5, perDay: 16 }); // seit v407 mit Sparten (leer = alle)
     // v481: Ohne Angabe, ob es Dubletten waren, steht „nicht genommen“ – „hatte … schon“ nur noch bei Dubletten (bis v480 bei jeder Absage)
-    expect(quotaSentence(quota)).toBe("Du musst diese Woche noch 80 Leads nachschieben. 80 Leads hat der Partner nicht genommen – sie zählen nicht. Das sind 16 am Tag bis Sonntag (noch 5 Tage).");
-    expect(quotaSentence(buildQuota({ accountId: 1, amount: 900, period: "week", deliveries: deliveries.map((row) => ({ ...row, duplicate: row.result === "rejected" })), today })!)).toBe("Du musst diese Woche noch 80 Leads nachschieben. 80 Leads hatte der Partner schon (Dublette) – sie zählen nicht. Das sind 16 am Tag bis Sonntag (noch 5 Tage).");
+    // v512 (Wunsch vom 14.12.: „dieses … am Tag bis Sonntag verwirrt mich – mach das raus“): kein Tempo mehr im Satz (perDay wird weiter gerechnet)
+    expect(quotaSentence(quota)).toBe("Du musst diese Woche noch 80 Leads nachschieben. 80 Leads hat der Partner nicht genommen – sie zählen nicht.");
+    expect(quotaSentence(buildQuota({ accountId: 1, amount: 900, period: "week", deliveries: deliveries.map((row) => ({ ...row, duplicate: row.result === "rejected" })), today })!)).toBe("Du musst diese Woche noch 80 Leads nachschieben. 80 Leads hatte der Partner schon (Dublette) – sie zählen nicht.");
   });
 
   it("zählt nur den laufenden Zeitraum und nur dieses Konto – die Woche davor, die nächste Woche und andere Konten bleiben draußen", () => {

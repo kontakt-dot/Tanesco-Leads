@@ -66,8 +66,10 @@ describe("Version 378", () => {
     const box = root.querySelector<HTMLElement>(".pr-card .pr-quota")!; expect(box.className).toContain("is-open");
     expect(box.querySelector(".pr-quota-main strong")!.textContent).toBe(String(quota.open)); expect(box.querySelector(".pr-quota-main")!.textContent).toContain("noch nachschieben");
     // v482: kompakt – „Bestellt“ steht im Kopf („25 Leads je Woche“) und bei „Ausgeliefert“ („von 25“); „Ohne Ergebnis“ nur, wenn es welche gibt
-    expect(texts(box, ".pr-quota-steps dt")).toEqual(["Ausgeliefert", "Gesendet", "Nicht genommen", ...(quota.pending ? ["Ohne Ergebnis"] : [])]); expect(texts(box, ".pr-quota-steps dd")).toEqual([quota.accepted, quota.sent, quota.rejected, ...(quota.pending ? [quota.pending] : [])].map(String));
-    expect(box.querySelector(".pr-quota-steps .is-accepted small, .pr-quota-steps div:first-child small")!.textContent).toBe(`von 25 · ${Math.min(100, Math.round((quota.accepted / 25) * 100))} %`);
+    // v512: „Ausgeliefert … von …“ steht vorn groß (Wunsch vom 14.12.), dahinter nur noch „Gesendet“ und „Nicht genommen“
+    expect(texts(box, ".pr-quota-steps dt")).toEqual(["Gesendet", "Nicht genommen", ...(quota.pending ? ["Ohne Ergebnis"] : [])]); expect(texts(box, ".pr-quota-steps dd")).toEqual([quota.sent, quota.rejected, ...(quota.pending ? [quota.pending] : [])].map(String));
+    expect(box.querySelector(".pr-quota-delivered strong")!.textContent).toBe(String(quota.accepted)); expect(box.querySelector(".pr-quota-delivered .pr-quota-of")!.textContent).toBe("von 25");
+    expect(box.querySelector(".pr-quota-delivered .pr-quota-rate")!.textContent).toBe(`${Math.min(100, Math.round((quota.accepted / 25) * 100))} %`);
     expect(box.querySelector(".pr-quota-text")).toBeNull(); expect(box.querySelector(".pr-quota-main")!.getAttribute("title")!.startsWith(quotaSentence(quota, "Aroundhome"))).toBe(true); // v482: der Satz steht beim Drüberfahren expect(quotaSentence(quota)).toContain(`Du musst diese Woche noch ${quota.open} Leads nachschieben.`); // seit v407 mit dem Namen des Partners
     // unabhängig vom Zeitraum der Seite: Auch mit „Gestern“ zeigt die Karte das Kontingent der laufenden Woche
     expect((await cardsNow({ from: "2020-01-01", to: "2020-01-31" }))[0].quota).toEqual(quota);
