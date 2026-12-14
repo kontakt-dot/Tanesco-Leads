@@ -133,7 +133,7 @@ describe("Version 429 – Dialer: doppelte Meldungen, Abgleich „Vom Dialer heu
     expect(body).toContain("finally { if (flightKey) dialerInFlight.delete(flightKey); }");
   });
   it("„KI heute“ zeigt, was heute ankam – davon kurz und doppelt gemeldet", () => {
-    const source = read("./call-qa.ts"); expect(source).toContain("export const SHORT_CALL_SECONDS = 30;"); expect(source).toContain("received };");
+    const source = read("./call-qa.ts"); expect(source).toContain("export const SHORT_CALL_SECONDS = 30;"); expect(source).toContain("received, outage };"); // v507: dazu der Ausfall des KI-Dienstes
     const dialog = component("AiUsageDialog.tsx"); expect(dialog).toContain("Vom Dialer heute"); expect(dialog).toContain("doppelt gemeldet");
   });
 });

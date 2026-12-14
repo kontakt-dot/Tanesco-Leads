@@ -145,6 +145,7 @@ beforeAll(async () => {
     if (url.includes("recordings-later/")) return S.recordingReady ? new Response(new Uint8Array([73, 68, 51, 3, 0, 0]), { status: 200, headers: { "content-type": "audio/mpeg" } }) : new Response("not ready", { status: 404 }); // Dialer meldet das Gespräch, bevor die Datei fertig ist
     if (url.includes("getSound.aspx") && S.playerPage) return new Response(S.playerPage, { status: 200, headers: { "content-type": "text/html; charset=utf-8" } });
     if (url.includes("recordings/")) return new Response(new Uint8Array([73, 68, 51, 3, 0, 0]), { status: 200, headers: { "content-type": "audio/mpeg" } });
+    if (url.includes("api.openai.com/v1/audio/transcriptions") && S.openAiNoCredits) return new Response(JSON.stringify({ error: { message: "You have no credits remaining. Add credits to continue using the API.", type: "insufficient_quota", param: null, code: "insufficient_quota" } }), { status: 429, headers: { "content-type": "application/json" } }); // v507: Guthaben leer
     if (url.includes("api.openai.com/v1/audio/transcriptions")) { const text = S.transcriptForStub ?? "Agent: Hallo. Kunde: Ja gerne, ich bin Eigentümer und einverstanden."; return S.transcriptVerbose ? new Response(JSON.stringify({ text, duration: 187.4, segments: S.transcriptSegments ?? [{ end: 187.4 }] }), { status: 200, headers: { "content-type": "application/json" } }) : new Response(text, { status: 200, headers: { "content-type": "text/plain" } }); }
     if (url.includes("hlrlookup.com")) return new Response(JSON.stringify(url.includes("msisdn=491700000000") ? { status: "valid", network: "Telekom" } : { status: "invalid" }), { status: 200, headers: { "content-type": "application/json" } });
     if (url.startsWith("https://nominatim.openstreetmap.org/")) return new Response(JSON.stringify([{ lat: "50.1109", lon: "8.6821", display_name: "Frankfurt am Main, Hessen, Deutschland" }]), { status: 200, headers: { "content-type": "application/json" } });
@@ -4497,6 +4498,38 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     record = (await db.select().from(callsTable).where(eq(callsTable.id, record.id)))[0];
     expect(record).toMatchObject({ status: "bewertet", decision: "freigegeben" }); expect(record.leadId).toBeTruthy();
     const rawAfter = (await db.select().from(rawTable).where(eq(rawTable.id, raw.id)))[0]; expect(rawAfter.status).toBe("konvertiert"); expect(rawAfter.leadId).toBe(record.leadId); // Freigabe → Rohdaten-Kontakt ist jetzt Lead
+    // v507 (14.12.: „Transkription (OpenAI) fehlgeschlagen: HTTP 429 … no credits remaining“): Liegt es am KI-Dienst, wartet das Gespräch und geht nach dem Aufladen von selbst weiter
+    {
+      const { resumeOutageCalls, resetOutageProbe, callAiToday, processCall } = await import("./call-qa"); resetOutageProbe();
+      // Gespräche ohne Rufnummer: Sie werden bewertet, legen aber keinen Kontakt an – spätere Schritte des Ablaufs zählen die Kontakte vom Dialer
+      const tenantOf = (await db.select({ tenantId: callsTable.tenantId }).from(callsTable).where(eq(callsTable.externalCallId, "od-2001")))[0].tenantId;
+      const callRow = (externalCallId: string, values: Record<string, unknown>) => ({ tenantId: tenantOf, provider: "ondialer", externalCallId, phone: null, agentName: "Yilmaz", campaign: "PV Herbst", direction: "ausgehend" as const, startedAt: new Date(), durationSeconds: 180, recordingUrl: `https://dialer.example/recordings/${externalCallId}.mp3`, consent: true, consentSource: "Dialer-Feld consent", payload: {} as never, ...values });
+      S.openAiNoCredits = true;
+      const newest = (await db.insert(callsTable).values(callRow("od-507-1", { status: "eingegangen" }) as never))[0];
+      const waiting = await processCall(db, Number(newest.insertId), { auto: true });
+      expect(waiting).toMatchObject({ status: "wartet", decision: "offen", error: "KI-Dienst nicht verfügbar: Guthaben bei OpenAI leer – das Gespräch wird von selbst bewertet, sobald es wieder geht." });
+      let held = (await db.select().from(callsTable).where(eq(callsTable.externalCallId, "od-507-1")))[0];
+      expect(held.status).toBe("eingegangen"); expect(held.error).toMatch(/^KI-Dienst nicht verfügbar: Guthaben bei OpenAI leer – das Gespräch wird von selbst bewertet, sobald es wieder geht\. \(Transkription \(OpenAI\) fehlgeschlagen: HTTP 429/);
+      // vor v507 gescheitert: liegt als „fehlgeschlagen“ da – wird mit nachgeholt
+      const older = (await db.insert(callsTable).values(callRow("od-507-0", { status: "fehlgeschlagen", error: 'Transkription (OpenAI) fehlgeschlagen: HTTP 429 {"error":{"message":"You have no credits remaining.","type":"insufficient_quota"}}' }) as never))[0];
+      const olderId = Number(older.insertId);
+      const usage = await callAiToday(db, held.tenantId); expect(usage.outage).toMatchObject({ kind: "guthaben", service: "OpenAI", waiting: 1 });
+      expect(await resumeOutageCalls(db)).toEqual({ resumed: 0, done: 0, waiting: true }); // gerade erst gescheitert – die nächste Nachfrage in 10 Minuten
+      expect((await resumeOutageCalls(db, { now: Date.now() + 11 * 60_000 })).waiting).toBe(false); // nachgefragt: Guthaben immer noch leer
+      held = (await db.select().from(callsTable).where(eq(callsTable.externalCallId, "od-507-1")))[0]; expect(held.status).toBe("eingegangen"); expect(held.error).toContain("KI-Dienst nicht verfügbar: Guthaben bei OpenAI leer");
+      expect((await db.select().from(callsTable).where(eq(callsTable.id, olderId)))[0].status).toBe("fehlgeschlagen"); // nach der ersten erfolglosen Nachfrage hört die Runde auf
+      S.openAiNoCredits = false; resetOutageProbe(); // aufgeladen
+      const afterTopUp = await resumeOutageCalls(db, { max: 50 }); expect(afterTopUp.waiting).toBe(false); expect(afterTopUp.done).toBeGreaterThanOrEqual(2);
+      for (const id of [olderId]) { const row = (await db.select().from(callsTable).where(eq(callsTable.id, id)))[0]; expect(row.status).toBe("bewertet"); expect(row.error).toBeNull(); }
+      expect((await db.select().from(callsTable).where(eq(callsTable.externalCallId, "od-507-1")))[0].status).toBe("bewertet");
+      expect((await callAiToday(db, held.tenantId)).outage).toBeNull();
+      // „Fehlgeschlagene neu bewerten“: alle fehlgeschlagenen der Liste – nie ohne Einwilligung, nicht, was gerade von selbst nachgeholt wird
+      const failedAgain = (await db.insert(callsTable).values(callRow("od-507-2", { campaign: "PV 507", status: "fehlgeschlagen", error: "Unbekannter Fehler" }) as never))[0];
+      const retried = await owner.leadops.retryFailedCalls({ period: null, campaign: "PV 507" }); // eigene Kampagne – andere Gespräche des Ablaufs bleiben, wie sie sind
+      expect(retried.queued).toBe(1);
+      for (let tries = 0; tries < 40 && (await db.select().from(callsTable).where(eq(callsTable.id, Number(failedAgain.insertId))))[0].status !== "bewertet"; tries += 1) await new Promise((resolve) => setTimeout(resolve, 100));
+      expect((await db.select().from(callsTable).where(eq(callsTable.id, Number(failedAgain.insertId))))[0].status).toBe("bewertet");
+    }
     expect((await owner.leadops.listCalls({})).find((item) => item.externalCallId === "od-2001")).toMatchObject({ agentName: "Yilmaz", campaign: "PV Herbst", status: "bewertet" });
     // Duplikat (OnDialer schickt noch einmal) → nichts doppelt
     expect((await post({ call_id: "od-2001", phone: "+49 30 9177 6001", recording_url: "https://dialer.example/recordings-later/2001.mp3", consent: true })).json).toMatchObject({ ok: true, duplicate: true });

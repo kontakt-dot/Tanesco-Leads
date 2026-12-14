@@ -19,6 +19,7 @@ import { InfoTip } from "@/components/InfoTip";
 import { LineGraph, Sparkline } from "@/components/LineGraph";
 import CompanyCustomers from "@/components/CompanyCustomers";
 import { StorageWarning } from "@/components/DatabaseStorage"; // v478: Warnung, wenn der Speicher der Datenbank knapp wird
+import { CallServiceWarning } from "@/components/CallAiChip"; // v507: Warnung, wenn der KI-Dienst ausfällt (z. B. Guthaben bei OpenAI leer)
 import CustomerMultiSelect, { CustomerSideSelect } from "@/components/CustomerMultiSelect";
 import SupplierMultiSelect from "@/components/SupplierMultiSelect";
 import { normalizeSupplierPick, supplierPickLabel } from "../../../shared/supplier-scope";
@@ -413,6 +414,7 @@ export default function LiveDashboard({ setPage, initialTab = "uebersicht" }: { 
     : tab === "firmenkunden" ? <section id="dashboard-firmenkunden" className="dashboard-firms" aria-label="Firmenkunden"><CompanyCustomers range={range} categoryIds={scopeIds} customers={firmScope} ready={firmsReady && suppliersReady} suppliers={suppliers} days={days} categories={categories.data ?? []} look={look} onOpenLead={(publicId) => setPage("Leads", "lead", publicId)} /></section> : <>
     {/* v478 (nach dem 10.12.: Speicher der Datenbank voll – nichts ließ sich speichern): ab 80 % eine Warnung, nur für Inhaber und Admins */}
     <StorageWarning />
+    <CallServiceWarning />
     <section className="db-rail" aria-label="Kennzahlen im gewählten Zeitraum">
       <Stat icon={<Send aria-hidden="true" />} label="Ausgelieferte Leads" hint={REVENUE_HINTS.delivered} foot={deliveredSplit} scope={scopeChips} value={ready ? delivered.toLocaleString("de-DE") : "–"} note={!ready ? "wird geladen …" : !delivered ? "noch nichts ausgeliefert" : days > 1 ? `Ø ${(delivered / days).toLocaleString("de-DE", { maximumFractionDigits: 1 })} am Tag · ${days} Tage` : days === 1 ? "an diesem Tag" : "im gesamten Zeitraum"}><Sparkline values={hours} className="db-spark" title={sparkTitle} /></Stat>
       <Stat icon={<Building2 aria-hidden="true" />} label="Umsatz aus Firmenkunden" hint={REVENUE_HINTS.companies} value={split && sides.firms ? currency(split.companies) : "–"} note={!sides.firms ? "kein Firmenkunde gewählt" : !split ? waiting : split.companyLeads ? `${onlyName(companyRows)}Ø ${currency(split.companies / split.companyLeads)} je Lead · ${leadsWord(split.companyLeads)}` : "noch kein Umsatz"} foot={companyFoot} tone={split && split.companies > 0 ? "good" : undefined} />

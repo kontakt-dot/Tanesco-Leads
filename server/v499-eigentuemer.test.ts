@@ -57,7 +57,7 @@ describe("Version 499 – „KI heute“ und „Speicher“ in „Dialer & Bewer
     expect(page).not.toContain('className="gs-usage"'); expect(css).not.toContain(".gq-settings .gs-usage{");
     expect(page).toContain('["verbrauch", Activity, USAGE_AREA]'); expect(page).toContain("<UsageStoragePanel />");
     expect(page).toContain("<CallAiChip onlyWhenFull /><button type=\"button\" className=\"cq-tool\"");
-    expect(chip).toContain("if (!usage || (onlyWhenFull && !usage.reached)) return null;");
+    expect(chip).toContain("if (!usage || (onlyWhenFull && !usage.reached && !outage)) return null;"); // v507: auch, wenn der KI-Dienst ausfällt
   });
   it("die Hilfe nennt den neuen Ort", () => {
     expect(helpAnswer("Wo sehe ich den Speicher?")).toContain("Gespräche → „Dialer & Bewertung“ → links der Punkt „Verbrauch & Speicher“");

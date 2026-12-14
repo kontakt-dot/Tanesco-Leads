@@ -82,6 +82,7 @@ import { briefFallback, decideReply, describeAssessment, DEFAULT_REPLY_AI, isAut
 import { conditionsMatch, selectNextChain, type FieldCondition } from "../../../server/routing";
 import { byChainOrder, chainPlaces, reorderedPriorities, suggestChainName, supplierText } from "../../../shared/chain-rules";
 import { HEALTH_CHECK, LEAD_FIELD_LABEL, NOT_POSSIBLE_PREFIX, NO_BUYER_NOTE, apiHealthSummary, buildApiErrorOverview,combineRefusals, emailProblem, hostOf, isDataRejection, phoneProblem, refusedForGood, refusedStillWatched, plainReason, postcodeProblem, refusalStatus, type ApiNoteRow, type LeadContactField } from "../../../shared/api-errors";
+import { OUTAGE_WAIT_PREFIX, outageServiceOfNote, serviceOutageOf } from "../../../shared/call-outage"; // v507
 import { LEAD_STATUSES } from "../../../shared/lead-status";
 import { finishBuilderDraft, STANDARD_RULE_FIELDS, type BuilderContext } from "../../../shared/automation-builder";
 import { checkRule, leadFieldFilled } from "../../../shared/automation-check"; // v441: Regel-Check
@@ -3998,8 +3999,21 @@ procedures["leadops.callAiToday"] = () => { const today = demoAiDay(0); const ro
   const dayStart = new Date(); dayStart.setHours(0, 0, 0, 0); const todayCalls = T().callRecords.filter((row) => new Date(row.createdAt as Date).getTime() >= dayStart.getTime());
   const ids = todayCalls.map((row) => row.externalCallId as string | null).filter((id): id is string => Boolean(id));
   const received = { total: todayCalls.length, short: todayCalls.filter((row) => typeof row.durationSeconds === "number" && (row.durationSeconds as number) < 30).length, duplicates: ids.length - new Set(ids).size, shortSeconds: 30 };
-  return { spentCents: Math.round(all / 1000), transcriptCents: Math.round(transcript / 1000), ratingCents: Math.round((all - transcript) / 1000), calls: count, perCallCents: count ? Math.round((all / 1000 / count) * 10) / 10 : null, capCents: demoCallCapCents, reached, waiting: reached ? 3 : 0, received }; };
+  // v507 (wie am Server): Gespräche, die auf den KI-Dienst warten – Art, Dienst, Zahl (für die rote Warnung)
+  const outageRows = T().callRecords.filter((row) => (row.status === "eingegangen" || row.status === "transkribiert") && String(row.error ?? "").startsWith(OUTAGE_WAIT_PREFIX)).sort((a, b) => new Date(a.createdAt as Date).getTime() - new Date(b.createdAt as Date).getTime());
+  const newestOutage = outageRows[outageRows.length - 1]; const outageKind = newestOutage ? serviceOutageOf(String(newestOutage.error)) : null;
+  const outage = newestOutage && outageKind ? { kind: outageKind, service: outageServiceOfNote(String(newestOutage.error)), waiting: outageRows.length, since: outageRows[0].createdAt } : null;
+  return { spentCents: Math.round(all / 1000), transcriptCents: Math.round(transcript / 1000), ratingCents: Math.round((all - transcript) / 1000), calls: count, perCallCents: count ? Math.round((all / 1000 / count) * 10) / 10 : null, capCents: demoCallCapCents, reached, waiting: reached ? 3 : 0, received, outage }; };
 procedures["leadops.setCallAiCap"] = (input) => { const euros = Number(input.euros) || 0; demoCallCapCents = euros > 0 ? Math.max(100, Math.min(100_000, Math.round(euros * 100))) : 0; return { capCents: demoCallCapCents }; };
+// v507 (wie server/call-qa.ts: retryFailedCalls): alle fehlgeschlagenen Gespräche der Liste neu bewerten – derselbe Zeitraum und dieselben Filter; ohne Einwilligung nie,
+// was gerade von selbst nachgeholt wird, bleibt dabei. In der Vorschau gibt es keine Umwandlung in Text: neu bewertet wird, was schon einen Text hat.
+procedures["leadops.retryFailedCalls"] = async (input) => {
+  const listed = await procedures["leadops.listCalls"]({ ...(input ?? {}), decision: null, byHand: null, rechecked: null, search: null, limit: 1000 }) as Array<{ id: number; status: string; error: string | null }>;
+  const ids = new Set(listed.filter((row) => row.status === "fehlgeschlagen" && !/Neuer Versuch folgt automatisch/.test(row.error ?? "")).map((row) => row.id));
+  const todo = T().callRecords.filter((row) => ids.has(row.id as number) && row.status !== "ohne_einwilligung");
+  for (const row of todo) { update(store, "callRecords", (item) => item.id === row.id, { status: row.transcript ? "transkribiert" : "eingegangen", error: null }); await evaluateStoredCall(row.id as number); }
+  return { queued: todo.length };
+};
 // Prüffragen bei älteren Gesprächen nachholen (wie server/call-qa.ts: recheckCallAnswers). In der Vorschau gibt es keinen Minutentakt – jede Abfrage des Stands holt die nächsten 3 nach.
 const DEMO_RECHECK_RANK: Record<string, number> = { offen: 0, freigegeben: 0, pruefen: 1, zurueckgewiesen: 2 };
 const DEMO_RECHECK_STEP = 3; // wenige Beispiel-Gespräche mit Text – so ist der Fortschritt in der Vorschau zu sehen

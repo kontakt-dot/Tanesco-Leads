@@ -164,6 +164,10 @@ html:not(.dark) .gq-who.is-tone-3{--tone-bg:#fbe3f2;--tone-ink:#8f1d68}html:not(
 
 .gq-result-line,.gq-bulk{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:10px 14px;border-top:1px solid var(--gl-line);font-size:12.5px;color:var(--gl-dim)}
 .gq-result-line{background:var(--gl-softer)}
+/* v507: fehlgeschlagene Gespräche – ein Klick bewertet alle neu; Warnung, wenn der KI-Dienst ausfällt */
+.gq-failed-line span{flex:1 1 320px;line-height:1.45}
+.gq-failed-line b{font-weight:700;color:var(--gl-text,inherit)}
+.cq-outage-warning{margin:10px 14px}
 /* Prüffragen bei älteren Gesprächen nachholen */
 .gq-recheck{display:flex;flex-wrap:wrap;align-items:flex-start;gap:10px 14px;padding:12px 14px;border-top:1px solid var(--gl-line);background:var(--gl-softer)}
 .gq-recheck.is-running{box-shadow:inset 3px 0 0 var(--gl-accent)}

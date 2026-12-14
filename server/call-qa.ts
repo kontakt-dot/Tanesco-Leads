@@ -44,6 +44,7 @@ import { conversationFieldKeys, dialerFieldMatches, type LeadFieldDef } from "..
 import { changedFields, checkLeadData, leadDataFields, leadDataPatch, type LeadDataField } from "../shared/call-lead-data"; // v464
 import { CALL_QA_PRESETS, carriedFollowUp, dataOriginFollowUpOf, presetByKey, presetMatchingName } from "../shared/call-qa-presets";
 import { callPeriodRange, type CallPeriod } from "../shared/call-period";
+import { OUTAGE_WAIT_PREFIX, outageServiceOf, outageServiceOfNote, outageWaitNote, serviceOutageOf, type ServiceOutage } from "../shared/call-outage"; // v507
 import { detectTopic } from "../shared/call-topic";
 import { summarizeCalls } from "../shared/call-overview";
 import { locateByWords, markItems, normalizeSegments, parseClock, readTimeline, snapToSegment, timedTranscript, timelineStateOf, type CallSegment, type CallTimeline, type MarkItem, type TimelineState } from "../shared/call-timeline";
@@ -1087,6 +1088,51 @@ export async function resumeCappedCalls(db: Db, options: { fetchImpl?: typeof fe
   }
   return { resumed, done };
 }
+/**
+ * v507: Gespräche, die wegen eines Ausfalls des KI-Dienstes warten (oder vor v507 daran gescheitert sind – „Transkription (OpenAI) fehlgeschlagen: HTTP 429 … no credits“),
+ * der Reihe nach bewerten, sobald der Dienst wieder antwortet. Scheitert das erste wieder am Dienst, wird höchstens alle 10 Minuten neu nachgefragt –
+ * so kostet ein leeres Guthaben nichts und es geht nach dem Aufladen von selbst weiter. Nur die letzten 7 Tage; Gespräche ohne Einwilligung nie.
+ */
+export const OUTAGE_PROBE_MS = 10 * 60_000;
+let outageQuietUntil = 0;
+let lastOutage: { kind: ServiceOutage; service: string; at: number } | null = null;
+/** Merkt den letzten Ausfall (für die Warnung) und wartet mit dem nächsten Versuch. */
+function noteServiceOutage(kind: ServiceOutage, message: string) { lastOutage = { kind, service: outageServiceOf(message), at: Date.now() }; outageQuietUntil = Date.now() + OUTAGE_PROBE_MS; }
+/** Nur für Tests: Wartezeit zurücksetzen. */
+export function resetOutageProbe() { outageQuietUntil = 0; lastOutage = null; }
+const OUTAGE_ERRORS = [`${OUTAGE_WAIT_PREFIX}%`, "Transkription (%) fehlgeschlagen: HTTP%", "Die KI-Anfrage ist fehlgeschlagen (HTTP%", "Die KI ist gerade nicht erreichbar%", "Die KI hat nicht rechtzeitig geantwortet%"];
+export async function resumeOutageCalls(db: Db, options: { fetchImpl?: typeof fetch; max?: number; now?: number } = {}): Promise<{ resumed: number; done: number; waiting: boolean }> {
+  const now = options.now ?? Date.now(); if (now < outageQuietUntil) return { resumed: 0, done: 0, waiting: true };
+  const since = new Date(now - 7 * 86_400_000);
+  const rows = (await db.select({ id: callRecords.id, status: callRecords.status, error: callRecords.error, transcript: callRecords.transcript }).from(callRecords)
+    .where(and(inArray(callRecords.status, ["eingegangen", "transkribiert", "fehlgeschlagen"] as const), gte(callRecords.createdAt, since), or(...OUTAGE_ERRORS.map((pattern) => like(callRecords.error, pattern)))))
+    .orderBy(asc(callRecords.createdAt)).limit(60)).filter((row) => serviceOutageOf(row.error) !== null).slice(0, options.max ?? 5);
+  let resumed = 0; let done = 0;
+  for (const row of rows) {
+    if (retrying.has(row.id)) continue; retrying.add(row.id);
+    try {
+      // vor v507 gescheitert: wie „Neu bewerten“ – Status zurück, dann von vorn
+      if (row.status === "fehlgeschlagen") await db.update(callRecords).set({ status: row.transcript ? "transkribiert" : "eingegangen", error: null }).where(eq(callRecords.id, row.id));
+      const result = await processCall(db, row.id, { ...options, auto: true });
+      if (result.status === "wartet") break; // Dienst noch nicht da (die nächste Frage in 10 Minuten) oder Tagesgrenze
+      resumed += 1; if (result.status === "bewertet") done += 1;
+    } catch { /* bleibt liegen */ } finally { retrying.delete(row.id); }
+  }
+  return { resumed, done, waiting: false };
+}
+/**
+ * v507 (Wunsch vom 14.12.: „ich will, dass diese Leads nochmal kontrolliert werden“): alle fehlgeschlagenen Gespräche der Liste (derselbe Zeitraum und dieselben
+ * Filter) neu bewerten – in Blöcken zu 300, nacheinander im Hintergrund. Ohne Einwilligung nie; was gerade von selbst nachgeholt wird (Aufnahme noch nicht fertig), bleibt dabei.
+ */
+export async function retryFailedCalls(db: Db, tenantId: number, filter: Parameters<typeof listCalls>[2] = {}): Promise<{ queued: number }> {
+  const rows = await listCalls(db, tenantId, { ...filter, decision: null, byHand: null, rechecked: null, search: null, status: "fehlgeschlagen", limit: 1000 });
+  const ids = rows.filter((row) => !/Neuer Versuch folgt automatisch/.test(row.error ?? "")).map((row) => row.id);
+  if (!ids.length) return { queued: 0 };
+  const chunks: number[][] = []; for (let index = 0; index < ids.length; index += 300) chunks.push(ids.slice(index, index + 300));
+  // ein Block nach dem anderen – nie zwei gleichzeitig
+  void (async () => { for (const chunk of chunks) { try { await reevaluateCalls(db, tenantId, chunk, { waitFor: true }); } catch (error) { console.error("[Gespräche] Fehlgeschlagene neu bewerten:", error instanceof Error ? error.message : error); } } })();
+  return { queued: ids.length };
+}
 /** Unter so vielen Sekunden zählt ein Gespräch beim Abgleich als „kurz“ (Mailbox, sofort aufgelegt). */
 export const SHORT_CALL_SECONDS = 30;
 /** KI bei Gesprächen heute: Kosten (Abschrift und Bewertung), Obergrenze und was gerade wartet – für den Knopf „KI heute“ auf der Seite Gespräche. */
@@ -1098,7 +1144,11 @@ export async function callAiToday(db: Db, tenantId: number) {
   const todayRows = await db.select({ externalCallId: callRecords.externalCallId, durationSeconds: callRecords.durationSeconds }).from(callRecords).where(and(eq(callRecords.tenantId, tenantId), gte(callRecords.createdAt, berlinBound(berlinDay(new Date())))));
   const ids = todayRows.map((row) => row.externalCallId).filter((id): id is string => Boolean(id));
   const received = { total: todayRows.length, short: todayRows.filter((row) => row.durationSeconds !== null && row.durationSeconds < SHORT_CALL_SECONDS).length, duplicates: ids.length - new Set(ids).size, shortSeconds: SHORT_CALL_SECONDS };
-  return { spentCents, transcriptCents: Math.round(spent.transcriptCents), ratingCents: Math.round(spent.ratingCents), calls: count, perCallCents: count ? Math.round((spent.cents / count) * 10) / 10 : null, capCents, reached: capCents > 0 && spent.cents >= capCents, waiting: Number(waiting), received };
+  // v507: Ausfall des KI-Dienstes – wie viele Gespräche deshalb warten, seit wann und warum (für die rote Warnung)
+  const outageRows = await db.select({ error: callRecords.error, createdAt: callRecords.createdAt }).from(callRecords).where(and(eq(callRecords.tenantId, tenantId), inArray(callRecords.status, ["eingegangen", "transkribiert"] as const), like(callRecords.error, `${OUTAGE_WAIT_PREFIX}%`))).orderBy(asc(callRecords.createdAt));
+  const newest = outageRows[outageRows.length - 1]; const kind = newest ? serviceOutageOf(newest.error) : null;
+  const outage = newest && kind ? { kind, service: outageServiceOfNote(newest.error ?? ""), waiting: outageRows.length, since: outageRows[0].createdAt } : lastOutage && Date.now() - lastOutage.at < OUTAGE_PROBE_MS ? { kind: lastOutage.kind, service: lastOutage.service, waiting: 0, since: new Date(lastOutage.at) } : null;
+  return { spentCents, transcriptCents: Math.round(spent.transcriptCents), ratingCents: Math.round(spent.ratingCents), calls: count, perCallCents: count ? Math.round((spent.cents / count) * 10) / 10 : null, capCents, reached: capCents > 0 && spent.cents >= capCents, waiting: Number(waiting), received, outage };
 }
 /** Obergrenze je Tag für die KI bei Gesprächen setzen (Euro; 0 = keine Grenze). */
 export async function setCallAiCap(db: Db, tenantId: number, euros: number) {
@@ -1213,9 +1263,19 @@ export async function processCall(db: Db, callId: number, options: { fetchImpl?:
     // Alias-Namen: Nennt der Dialer den echten Namen, wird der Name der Vorstellung gemerkt (daraus lernt die Zuordnung). Läuft das Gespräch unter einem Alias, bekommt es den echten Namen.
     try { const { aliasAfterEvaluation } = await import("./agent-alias"); await aliasAfterEvaluation(db, callId, transcript, evaluation.agentName); } catch (error) { console.error("[Gespräche] Alias-Namen:", error instanceof Error ? error.message : error); }
     await noteAfterEvaluation(db, call.tenantId, callId); // automatische Gesprächsnotiz mit Transkript (Dialer-Anrufe)
+    if (lastOutage) { lastOutage = null; outageQuietUntil = 0; } // v507: der Dienst antwortet wieder – Wartende gleich nachholen
     return { status: "bewertet" as const, score: evaluation.unscored ? null : evaluation.score, verdict: evaluation.verdict, decision, aiDecision: aiDecision as typeof decision | null, error: null };
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unbekannter Fehler";
+    // v507 (14.12.: „Transkription (OpenAI) fehlgeschlagen: HTTP 429 … no credits remaining“): Liegt es am KI-Dienst (Guthaben leer, Schlüssel, Grenze, Störung),
+    // wartet das Gespräch wie bei der Tagesgrenze – resumeOutageCalls bewertet es von selbst, sobald der Dienst wieder antwortet. Bis v506 blieb es „fehlgeschlagen“.
+    const outage = serviceOutageOf(message);
+    if (outage) {
+      const note = outageWaitNote(outage, outageServiceOf(message)); const saved = (await db.select({ transcript: callRecords.transcript }).from(callRecords).where(eq(callRecords.id, callId)).limit(1))[0];
+      await db.update(callRecords).set({ status: saved?.transcript ? "transkribiert" : "eingegangen", error: `${note} (${message.slice(0, 160)})` }).where(eq(callRecords.id, callId));
+      noteServiceOutage(outage, message);
+      return { status: "wartet" as const, score: null, verdict: null, decision: "offen" as const, aiDecision: null, error: note };
+    }
     // Aufnahme (noch) nicht abrufbar: Dialer melden das Gespräch oft, bevor die Datei fertig ist – bis zu 8 Versuche mit wachsendem Abstand (2 min … 60 min)
     const attempt = (Number(/Versuch (\d+)\//.exec(call.error ?? "")?.[1]) || 0) + 1;
     const retryable = Boolean((error as { retryable?: boolean }).retryable) && attempt <= RECORDING_RETRIES;
