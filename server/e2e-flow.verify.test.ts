@@ -11612,11 +11612,19 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect(sentTo(fullAgain)).toBe(2); expect((await leadNow(fullAgain.id)).status).toBe("vorab_abgelehnt");
     expect((await owner.leadops.getLeadDetail({ publicId: fullAgain.publicId })).retry ?? null).toBeNull();
 
-    // ───────── 2) in der Arbeitszeit bleibt es beim Nein (wie seit v473) ─────────
+    // ───────── 2) v510 (14.12.: „immer an den selben Kunden nochmal versuchen“): auch in der Arbeitszeit – am nächsten Arbeitstag, einmal, dieselbe Auslieferung ─────────
     await saveOrder({ workDays: [...WORK_DAY_NAMES], workFrom: "00:00", workTo: "23:59" });
     const inside = await make("KeinPartner472c"); const insideAt = new Date();
-    expect(await assign(inside.publicId)).toMatchObject({ updated: 1, delivered: 0 });
-    expect((await metaOf(inside.id)).deliveryRetry === undefined).toBe(insideWorkHours(insideAt, readWorkHours({ workDays: [...WORK_DAY_NAMES], workFrom: "00:00", workTo: "23:59" })));
+    expect(await assign(inside.publicId)).toMatchObject({ updated: 1, delivered: 0 }); expect(sentTo(inside)).toBe(1);
+    const dayPlan = (await metaOf(inside.id)).deliveryRetry; const daytime = insideWorkHours(insideAt, readWorkHours({ workDays: [...WORK_DAY_NAMES], workFrom: "00:00", workTo: "23:59" }));
+    expect(dayPlan).toMatchObject({ kind: "platz", orderId: order.orderId, done: null }); expect(Boolean(dayPlan.daytime)).toBe(daytime); // bis v509: in der Arbeitszeit kein Plan
+    const dayDue = new Date(dayPlan.at); expect(dayDue.getTime()).toBeGreaterThan(insideAt.getTime());
+    if (daytime) { expect(berlin(dayDue, { day: "2-digit", month: "2-digit" })).not.toBe(berlin(insideAt, { day: "2-digit", month: "2-digit" })); expect(berlin(dayDue, { hour: "2-digit", minute: "2-digit" })).toBe("00:00"); } // der nächste Tag zur Anfangszeit
+    if (daytime) expect((await notesOf(inside.id)).some((note) => note.includes("hatte gerade keinen Platz. Die Software versucht es") && note.includes("– einmal, zu Beginn seiner Arbeitszeit"))).toBe(true);
+    await runAt(new Date(dayDue.getTime() - 60_000)); expect(sentTo(inside)).toBe(1); // vor der Zeit nichts
+    await runAt(new Date(dayDue.getTime() + 60_000)); expect(sentTo(inside)).toBe(2); // am nächsten Tag noch einmal – an dieselbe Auslieferung
+    expect((await leadNow(inside.id)).status).toBe("vorab_abgelehnt"); expect((await metaOf(inside.id)).deliveryRetry.done).toBeTruthy();
+    await runAt(new Date(dayDue.getTime() + 25 * 3_600_000)); expect(sentTo(inside)).toBe(2); // einmal – die Absage auf den neuen Versuch plant keinen weiteren
 
     // ───────── 3) ohne Nein des Käufers (Störung): alle 2½ Stunden, höchstens 2 Tage – dann „Hängend“ mit Grund ─────────
     const shaky = await make("Stoerung473a"); const recovers = await make("Stoerung473b");

@@ -445,7 +445,7 @@ export const PRECHECK_STATUS = new Set(["neu", "genehmigt", "hängend"]);
  * über „Kontakt sperren“ deaktiviert). Dann zählt sie auch im Dashboard („Abgelehnt“), im Lead-Verlauf und auf den Karten unter „Plattformen“ nicht mehr.
  * Bis v508 zählte dort jede Absage, nach der der Lead nicht mehr rausging – „API-Fehler“ zeigte aber nur die offenen. Ohne Angaben zum Lead bleibt alles wie bisher.
  */
-export function refusalSettled(refusal: { occurredAt: Date | string; leadStatus?: string | null; dismissedAt?: string | null }): boolean {
+export function refusalSettled(refusal: { occurredAt: Date | string; leadStatus?: string | null; /** v510: auch als Datum (die Vorschau liest gespeicherte Zeitpunkte so ein) */ dismissedAt?: string | Date | null }): boolean {
   if (refusal.leadStatus && !OPEN_LEAD_STATUS.has(refusal.leadStatus)) return true;
   const dismissed = refusal.dismissedAt ? time(refusal.dismissedAt) : Number.NaN; // wie unter „API-Fehler“: offen ist nur, was nach dem Abhaken scheiterte
   return Number.isFinite(dismissed) && dismissed > 0 && dismissed >= time(refusal.occurredAt);
@@ -564,7 +564,7 @@ export function buildApiErrorOverview(input: {
   for (const lead of input.leads) {
     if (onlyCategories && !onlyCategories.has(lead.categoryId)) continue;
     const meta = metaOf(lead.metadata);
-    const dismissedAt = typeof meta.apiErrorsDismissedAt === "string" ? time(meta.apiErrorsDismissedAt) || 0 : 0;
+    const dismissedAt = typeof meta.apiErrorsDismissedAt === "string" || meta.apiErrorsDismissedAt instanceof Date ? time(meta.apiErrorsDismissedAt) || 0 : 0; // v510: auch als Datum (Vorschau nach dem Neuladen)
     const events = (eventsByLead.get(lead.id) ?? []).slice().sort((a, b) => time(a.occurredAt) - time(b.occurredAt) || a.id - b.id);
     const deliveries = deliveriesByLead.get(lead.id) ?? [];
     const okDeliveries = deliveries.filter((row) => row.result === "angenommen" || row.result === "angeboten");

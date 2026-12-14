@@ -25,8 +25,8 @@ import { buyerEndpointGap, conversationKeysOf, extractPartnerReference, handOver
 import { suppliers } from "../drizzle/schema";
 import { logActivity } from "./activity";
 import { NOT_POSSIBLE_PREFIX, combineRefusals, isDataRejection, refusalCause, refusalStatus } from "../shared/api-errors";
-import { insideWorkHours, nextWorkStart, readWorkHours, workHoursText } from "../shared/work-hours"; // v494
-import { TECH_RETRY_DAYS, capacityRetryNote, techRetryOf } from "../shared/delivery-retry"; // v494
+import { insideWorkHours, nextDayWorkStart, nextWorkStart, readWorkHours, workHoursText } from "../shared/work-hours"; // v494, v510
+import { TECH_RETRY_DAYS, capacityPlanOf, capacityRetryNote, techRetryOf } from "../shared/delivery-retry"; // v494, v510
 import { LEAD_STATUSES } from "../shared/lead-status";
 import { normalizePostcode } from "../shared/postcode";
 import { restoredLeadStatus } from "../shared/claim-view";
@@ -329,16 +329,22 @@ export async function leadCampaignRulesFor(db: Db, tenantId: number, leadIds: nu
 /**
  * v494: Hat ein Käufer einer Auslieferung „gerade kein Platz“ gesagt (Kontingent voll, kein Fachbetrieb frei) und war das außerhalb seiner Arbeitszeit
  * (Einstellung der Auslieferung, ohne Angabe Mo–Fr 08:00–18:00), merkt sich der Lead einen neuen Versuch: am nächsten Arbeitstag zu Beginn der Arbeitszeit,
- * einmal. Der Zeitplaner (alle 15 Minuten) führt ihn aus. Innerhalb der Arbeitszeit bleibt es beim Nein (wie seit v473).
+ * einmal. Der Zeitplaner (alle 15 Minuten) führt ihn aus.
+ * v510 (Wunsch vom 14.12., 15:56: „immer an den selben Kunden nochmal versuchen“): auch nach einem „kein Platz“ in der Arbeitszeit – dann am nächsten
+ * Arbeitstag zu Beginn der Arbeitszeit, bei derselben Auslieferung (also demselben Kunden), einmal. Kam die Absage gerade auf diesen neuen Versuch, gibt es
+ * keinen weiteren. Nichts rückwirkend: nur für Absagen ab dem Update.
  */
 async function planCapacityRetry(db: Db, tenantId: number, leadId: number, attempts: DeliveryResult["attempts"], now: Date, actorUserId: number | null) {
   const capacity = [...attempts].reverse().find((attempt) => attempt.outcome === "abgelehnt" && attempt.orderId && refusalCause({ status: attempt.responseStatus ?? null, body: attempt.reason ?? "" }) === "kein_partner");
   if (!capacity?.orderId) return;
   const config = (await db.select({ advancedFilters: orderOperationalConfigs.advancedFilters }).from(orderOperationalConfigs).where(and(eq(orderOperationalConfigs.tenantId, tenantId), eq(orderOperationalConfigs.orderId, capacity.orderId))).limit(1))[0];
   const hours = readWorkHours(config?.advancedFilters);
-  if (insideWorkHours(now, hours)) return;
   const current = (await db.select().from(leads).where(eq(leads.id, leadId)).limit(1))[0]; if (!current || current.status !== "vorab_abgelehnt") return;
-  const plan = { kind: "platz" as const, orderId: capacity.orderId, at: nextWorkStart(now, hours).toISOString(), refusedAt: now.toISOString(), buyerName: capacity.buyerName, hours: workHoursText(hours), done: null };
+  // v510: Kam die Absage auf den geplanten neuen Versuch selbst (gerade erst ausgeführt), bleibt es beim Nein – einmal heißt einmal
+  const previous = capacityPlanOf(current.metadata);
+  if (previous && previous.orderId === capacity.orderId && previous.done && now.getTime() - new Date(previous.done).getTime() < 30 * 60_000) return;
+  const daytime = insideWorkHours(now, hours); // v510: in der Arbeitszeit – nächster Arbeitstag (bis v509: kein neuer Versuch)
+  const plan = { kind: "platz" as const, orderId: capacity.orderId, at: (daytime ? nextDayWorkStart(now, hours) : nextWorkStart(now, hours)).toISOString(), refusedAt: now.toISOString(), buyerName: capacity.buyerName, hours: workHoursText(hours), done: null, ...(daytime ? { daytime: true } : {}) };
   const order = (await db.select({ orderNumber: orders.orderNumber }).from(orders).where(eq(orders.id, capacity.orderId)).limit(1))[0];
   await db.update(leads).set({ metadata: { ...metadataOf(current), deliveryRetry: plan, assignedOrderId: capacity.orderId, ...(order ? { assignedOrderNumber: order.orderNumber } : {}) } }).where(eq(leads.id, leadId));
   await db.insert(leadStatusEvents).values({ tenantId, leadId, previousStatus: current.status, nextStatus: current.status, actorUserId, note: capacityRetryNote(plan) });

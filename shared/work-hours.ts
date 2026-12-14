@@ -32,6 +32,15 @@ export function readWorkHours(advanced: unknown): WorkHours {
 const windowOf = (hours: WorkHours): SendWindow => ({ enabled: true, weekdays: hours.days.map((day) => WEEKDAY_NAMES.indexOf(day as (typeof WEEKDAY_NAMES)[number])).filter((day) => day >= 0), from: hours.from, to: hours.to, timezone: "Europe/Berlin", days: null, pauseFrom: null, pauseTo: null });
 const minutesOf = (time: string) => { const [hours, minutes] = time.split(":").map(Number); return (hours || 0) * 60 + (minutes || 0); };
 
+/**
+ * v510 (Wunsch vom 14.12., 15:56: „immer an den selben Kunden nochmal versuchen“): Beginn der Arbeitszeit am nächsten Arbeitstag – auch wenn der Zeitpunkt
+ * selbst in der Arbeitszeit liegt (dann nicht „jetzt“, sondern morgen bzw. am nächsten Arbeitstag zur Anfangszeit, deutsche Zeit).
+ */
+export function nextDayWorkStart(at: Date, hours: WorkHours): Date {
+  const { minutes } = zonedParts(at, "Europe/Berlin");
+  const midnight = new Date(at.getTime() + (24 * 60 - minutes) * 60_000 - (at.getTime() % 60_000)); // 00:00 des nächsten Tages (deutsche Zeit, auf die Minute)
+  return nextWorkStart(midnight, hours);
+}
 /** Liegt der Zeitpunkt in der Arbeitszeit (deutsche Zeit)? */
 export const insideWorkHours = (at: Date, hours: WorkHours): boolean => nextSendSlot(at, windowOf(hours)) === null;
 /** Nächster Beginn der Arbeitszeit ab diesem Zeitpunkt – genau zur vollen Anfangszeit (z. B. Montag 08:00). In der Arbeitszeit: der Zeitpunkt selbst. */

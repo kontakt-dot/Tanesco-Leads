@@ -5,7 +5,7 @@ import { retryStamp } from "./work-hours";
  * Arbeitszeiten sind“ – „bei jedem Kunden, wo das auftritt“): Plan für einen neuen Versuch nach „gerade kein Platz“ außerhalb der Arbeitszeit des Kunden.
  * Steht am Lead unter `metadata.deliveryRetry`; der Zeitplaner führt ihn einmal aus (`done`). Nur für Absagen ab dem Update – ältere haben keinen Plan.
  */
-export type DeliveryRetryPlan = { kind: "platz"; orderId: number; at: string; refusedAt: string; buyerName: string; hours: string; done?: string | null };
+export type DeliveryRetryPlan = { kind: "platz"; orderId: number; at: string; refusedAt: string; buyerName: string; hours: string; done?: string | null; /** v510: die Absage kam in der Arbeitszeit – neuer Versuch am nächsten Arbeitstag */ daytime?: boolean };
 
 /** Zeitpunkt als Text (ISO) – auch, wenn er schon als Datum vorliegt (die Vorschau liest gespeicherte Zeitpunkte als Datum ein). */
 const isoOf = (value: unknown): string | null => value instanceof Date ? (Number.isFinite(value.getTime()) ? value.toISOString() : null) : typeof value === "string" && value && Number.isFinite(new Date(value).getTime()) ? value : null;
@@ -15,8 +15,10 @@ const planOf = (metadata: unknown): DeliveryRetryPlan | null => {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const plan = raw as Record<string, unknown>; const at = isoOf(plan.at);
   if (plan.kind !== "platz" || !Number.isInteger(Number(plan.orderId)) || !at) return null;
-  return { kind: "platz", orderId: Number(plan.orderId), at, refusedAt: isoOf(plan.refusedAt) ?? "", buyerName: String(plan.buyerName ?? ""), hours: String(plan.hours ?? ""), done: isoOf(plan.done) };
+  return { kind: "platz", orderId: Number(plan.orderId), at, refusedAt: isoOf(plan.refusedAt) ?? "", buyerName: String(plan.buyerName ?? ""), hours: String(plan.hours ?? ""), done: isoOf(plan.done), ...(plan.daytime === true ? { daytime: true } : {}) };
 };
+/** v510: der letzte Plan des Leads – auch ein schon ausgeführter (`done`); null ohne Plan. */
+export const capacityPlanOf = (metadata: unknown): DeliveryRetryPlan | null => planOf(metadata);
 /** Offener Plan dieses Leads für diese Auslieferung (noch nicht ausgeführt). */
 export function capacityRetryOf(lead: { metadata: unknown }, orderId: number | null | undefined): DeliveryRetryPlan | null {
   const plan = planOf(lead.metadata);
@@ -63,5 +65,7 @@ export function retryInfoOf(metadata: unknown, status: string | null | undefined
   return null;
 }
 /** Vermerk im Lead-Log, wenn der Plan entsteht. */
-export const capacityRetryNote = (plan: Pick<DeliveryRetryPlan, "at" | "buyerName" | "hours">) =>
-  `${plan.buyerName || "Der Käufer"} hatte gerade keinen Platz – außerhalb seiner Arbeitszeit (${plan.hours}). Die Software versucht es ${retryStamp(plan.at)} Uhr noch einmal, einmal.`;
+export const capacityRetryNote = (plan: Pick<DeliveryRetryPlan, "at" | "buyerName" | "hours" | "daytime">) =>
+  plan.daytime // v510: auch nach einer Absage in der Arbeitszeit – am nächsten Arbeitstag, beim selben Kunden
+    ? `${plan.buyerName || "Der Käufer"} hatte gerade keinen Platz. Die Software versucht es ${retryStamp(plan.at)} Uhr noch einmal bei ${plan.buyerName || "demselben Käufer"} – einmal, zu Beginn seiner Arbeitszeit (${plan.hours}).`
+    : `${plan.buyerName || "Der Käufer"} hatte gerade keinen Platz – außerhalb seiner Arbeitszeit (${plan.hours}). Die Software versucht es ${retryStamp(plan.at)} Uhr noch einmal, einmal.`;

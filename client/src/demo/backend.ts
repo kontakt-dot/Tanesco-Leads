@@ -4146,7 +4146,7 @@ function demoGeoEvents(input: Record<string, any> | undefined) {
 }
 /** Daten der Auslieferungsverteilung (Spiegel von orderDistributionData am Server): Auslieferungen mit Lead, Sparte, Kette und Reklamation; Reklamation je Lead. */
 /** v509: wann der Lead unter „API-Fehler“ als erledigt abgehakt wurde – Spiegel von metadata.apiErrorsDismissedAt am Server (refusalSettled) */
-function demoDismissedAt(metadata: unknown): string | null { const value = metadata && typeof metadata === "object" ? (metadata as Record<string, unknown>).apiErrorsDismissedAt : null; return typeof value === "string" ? value : null; }
+function demoDismissedAt(metadata: unknown): string | null { const value = metadata && typeof metadata === "object" ? (metadata as Record<string, unknown>).apiErrorsDismissedAt : null; return typeof value === "string" ? value : value instanceof Date && Number.isFinite(value.getTime()) ? value.toISOString() /* v510: nach dem Neuladen liest die Vorschau Zeitpunkte als Datum ein */ : null; }
 function demoOrderDistributionInput(deliveries: Row[] = T().leadDeliveries) {
   const leadById = new Map(T().leads.map((lead) => [lead.id, lead])); const orderById = new Map(T().orders.map((order) => [order.id, order])); const chainById = new Map(T().deliveryChains.map((chain) => [chain.id, chain])); const categoryById = new Map(T().leadCategories.map((row) => [row.id, row])); const claimById = new Map(T().claims.map((row) => [row.id, row]));
   // v399: wie am Server – mit Lead und Reklamation (Status, Eingang); Stornos der Käufer gibt es in der Vorschau nicht
