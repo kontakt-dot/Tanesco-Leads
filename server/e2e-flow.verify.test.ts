@@ -8882,12 +8882,13 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const { leadDeliveries: deliveriesTable } = await import("../drizzle/schema");
     const tenantId = S.tenantId; const stamp = Date.now().toString(36).slice(-6).toUpperCase(); const buyerName = `Grenzenlos ${stamp}`;
     const order = await owner.leadops.createOrder({ name: `Ohne Grenze ${stamp}`, buyerName, categoryId: S.pv.id, quantity: null, unitPrice: 25, status: "aktiv" });
-    const insertLead = async (suffix: string, metadata: Record<string, unknown> = {}) => {
+    // v509: Status wie im echten Ablauf – nach einer Absage steht ein Lead auf „Dublette“ bzw. „PrePing abgelehnt“ (nur offene Absagen zählen bei „Abgelehnt“, wie unter „API-Fehler“)
+    const insertLead = async (suffix: string, metadata: Record<string, unknown> = {}, status: "zugewiesen" | "dublette" | "vorab_abgelehnt" = "zugewiesen") => {
       const publicId = `V4${suffix}${stamp}`.slice(0, 12);
-      await db.insert(leads).values({ tenantId, publicId, categoryId: S.pv.id, kind: "verkauf", firstName: "Gina", lastName: `Grenze${suffix}`, phone: "+49 30 4220422", country: "DE", status: "zugewiesen", cost: "0.00", supplierName: `Quelle ${stamp}`, metadata });
+      await db.insert(leads).values({ tenantId, publicId, categoryId: S.pv.id, kind: "verkauf", firstName: "Gina", lastName: `Grenze${suffix}`, phone: "+49 30 4220422", country: "DE", status, cost: "0.00", supplierName: `Quelle ${stamp}`, metadata });
       return (await db.select().from(leads).where(eq(leads.publicId, publicId)))[0];
     };
-    const first = await insertLead("A"); const known = await insertLead("B", { partnerDuplicate: { buyerName, at: new Date().toISOString(), status: 400, message: "4032: Sorry, we already know this lead" } }); const other = await insertLead("C");
+    const first = await insertLead("A"); const known = await insertLead("B", { partnerDuplicate: { buyerName, at: new Date().toISOString(), status: 400, message: "4032: Sorry, we already know this lead" } }, "dublette"); const other = await insertLead("C", {}, "vorab_abgelehnt");
     const now = Date.now(); const row = (leadId: number, result: "angeboten" | "angenommen" | "abgelehnt", at: number) => ({ tenantId, leadId, orderId: order.orderId, buyerName, unitPrice: "25.00", result, occurredAt: new Date(at) });
     await db.insert(deliveriesTable).values([row(first.id, "angenommen", now), row(first.id, "angeboten", now - 3 * 86_400_000), row(known.id, "abgelehnt", now - 120_000), row(other.id, "abgelehnt", now - 180_000), row(other.id, "angenommen", now - 20 * 86_400_000)] as never);
     const listed = (await owner.leadops.listOrders({})).find((item) => item.id === order.orderId)!;
@@ -9222,8 +9223,8 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const firmA = await buyer(`V432 Nordhaus ${stamp}`, "v432-a"); const firmB = await buyer(`V432 Südblick ${stamp}`, "v432-b"); const portal = await buyer(`V432 Portal ${stamp}`, "v432-p");
     await owner.leadops.createWattfoxAccount({ label: "", reclaimOnCancel: false, reclaimReasonId: null, buyerUserId: portal.userId }); // eine Plattform mit Rückmeldung
     await owner.leadops.createCategory({ shortcode: `KF${tag}`, name: `V432 Kunden ${stamp}`, defaultLeadPrice: "40.00" }); const cat = (await owner.leadops.listCategories()).find((row) => row.shortcode === `KF${tag}`)!;
-    const lead = async (index: number) => { const inserted = await db.insert(leads).values({ tenantId, publicId: `V432${index}${tag}`.slice(0, 12), categoryId: cat.id, kind: "verkauf", firstName: "Kai", lastName: `Kunde${index}`, email: `v432-${index}-${stamp}@example.de`, phone: `+49 30 43200${index}`, postcode: "10115", city: "Berlin", country: "DE", status: "zugewiesen", cost: "0.00", supplierId: null, metadata: {} } as never); return Number(inserted[0].insertId); };
-    const [l1, l2, l3, l4] = [await lead(1), await lead(2), await lead(3), await lead(4)];
+    const lead = async (index: number, status = "zugewiesen") => { const inserted = await db.insert(leads).values({ tenantId, publicId: `V432${index}${tag}`.slice(0, 12), categoryId: cat.id, kind: "verkauf", firstName: "Kai", lastName: `Kunde${index}`, email: `v432-${index}-${stamp}@example.de`, phone: `+49 30 43200${index}`, postcode: "10115", city: "Berlin", country: "DE", status, cost: "0.00", supplierId: null, metadata: {} } as never); return Number(inserted[0].insertId); };
+    const [l1, l2, l3, l4] = [await lead(1), await lead(2), await lead(3), await lead(4, "vorab_abgelehnt") /* v509: abgelehnt – noch offen */];
     const deliver = (leadId: number, buyerName: string, result: string, price: string) => db.insert(deliveriesTable).values({ tenantId, leadId, chainId: null, orderId: null, buyerName, unitPrice: price, result, skipReason: null, occurredAt: new Date() } as never);
     await deliver(l1, firmA.company, "angenommen", "50.00"); await deliver(l2, firmB.company, "angenommen", "40.00"); await deliver(l3, portal.company, "angenommen", "0.00"); await deliver(l4, firmA.company, "abgelehnt", "50.00");
     forgetCustomerContext(tenantId);
@@ -10686,10 +10687,10 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const firmA = await buyer(`V469 Nordhaus ${stamp}`, "v469-a"); const firmB = await buyer(`V469 Südblick ${stamp}`, "v469-b");
     await owner.leadops.createCategory({ shortcode: `KA${tag}`, name: `V469 Sonne ${stamp}`, defaultLeadPrice: "40.00" }); await owner.leadops.createCategory({ shortcode: `KB${tag}`, name: `V469 Wärme ${stamp}`, defaultLeadPrice: "60.00" });
     const cats = await owner.leadops.listCategories(); const sun = cats.find((row) => row.shortcode === `KA${tag}`)!; const heat = cats.find((row) => row.shortcode === `KB${tag}`)!;
-    const lead = async (index: number, categoryId: number) => { const inserted = await db.insert(leads).values({ tenantId, publicId: `V469${index}${tag}`.slice(0, 12), categoryId, kind: "verkauf", firstName: "Kai", lastName: `Kunde${index}`, email: `v469-${index}-${stamp}@example.de`, phone: `+49 30 46900${index}`, postcode: "10115", city: "Berlin", country: "DE", status: "zugewiesen", cost: "0.00", supplierId: null, metadata: {} } as never); return Number(inserted[0].insertId); };
+    const lead = async (index: number, categoryId: number, status = "zugewiesen") => { const inserted = await db.insert(leads).values({ tenantId, publicId: `V469${index}${tag}`.slice(0, 12), categoryId, kind: "verkauf", firstName: "Kai", lastName: `Kunde${index}`, email: `v469-${index}-${stamp}@example.de`, phone: `+49 30 46900${index}`, postcode: "10115", city: "Berlin", country: "DE", status, cost: "0.00", supplierId: null, metadata: {} } as never); return Number(inserted[0].insertId); };
     const deliver = (leadId: number, buyerName: string, result: string, price: string) => db.insert(deliveriesTable).values({ tenantId, leadId, chainId: null, orderId: null, buyerName, unitPrice: price, result, skipReason: null, occurredAt: new Date() } as never);
     // Kunde A bekommt Leads aus zwei Sparten (zwei Zeilen), Kunde B aus einer (eine Zeile) – vom Server kommen die Zeilen nach Stärke, also durcheinander
-    const [a1, a2, a3, a4, b1, b2, b3] = [await lead(1, sun.id), await lead(2, sun.id), await lead(3, heat.id), await lead(4, heat.id), await lead(5, sun.id), await lead(6, sun.id), await lead(7, sun.id)];
+    const [a1, a2, a3, a4, b1, b2, b3] = [await lead(1, sun.id), await lead(2, sun.id, "vorab_abgelehnt") /* v509: abgelehnt – noch offen */, await lead(3, heat.id), await lead(4, heat.id), await lead(5, sun.id), await lead(6, sun.id), await lead(7, sun.id)];
     await deliver(a1, firmA.company, "angenommen", "40.00"); await deliver(a2, firmA.company, "abgelehnt", "40.00"); await deliver(a3, firmA.company, "angenommen", "60.00"); await deliver(a4, firmA.company, "angenommen", "60.00");
     await deliver(b1, firmB.company, "angenommen", "40.00"); await deliver(b2, firmB.company, "angenommen", "40.00"); await deliver(b3, firmB.company, "angenommen", "40.00");
     forgetCustomerContext(tenantId);
@@ -11203,8 +11204,8 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
   it("v476. Stundenverlauf (Wunsch vom 10.12.: „nicht akkurat mit dem, was wir tatsächlich ausliefern“): deutsche Zeit, gezählt wie die Auslieferungsverteilung – auch später reklamierte Lieferungen, Dubletten getrennt (Namen erfunden)", async () => {
     const stamp = Date.now().toString(36).slice(-6).toUpperCase();
     const cat = (await owner.leadops.createCategory({ shortcode: `S${stamp}`.slice(0, 12), name: `V476 Stunden ${stamp}`, defaultLeadPrice: "0.00" })).id!;
-    const lead = async (index: number) => { const result = await db.insert(leads).values({ tenantId: S.tenantId, publicId: `ST${stamp}${index}`.slice(0, 16), categoryId: cat, kind: "verkauf", firstName: "Stina", lastName: `Stunde${index}`, email: `stina${index}.${stamp.toLowerCase()}@st-e2e.example`, phone: `+49 40 4760${index}0`, postcode: "20095", city: "Hamburg", country: "DE", status: "zugewiesen", cost: "0.00" } as never); return Number((result as unknown as [{ insertId: number }])[0].insertId); };
-    const ids = [await lead(1), await lead(2), await lead(3), await lead(4), await lead(5)]; const buyer = `V476 Käufer ${stamp}`;
+    const lead = async (index: number, status = "zugewiesen") => { const result = await db.insert(leads).values({ tenantId: S.tenantId, publicId: `ST${stamp}${index}`.slice(0, 16), categoryId: cat, kind: "verkauf", firstName: "Stina", lastName: `Stunde${index}`, email: `stina${index}.${stamp.toLowerCase()}@st-e2e.example`, phone: `+49 40 4760${index}0`, postcode: "20095", city: "Hamburg", country: "DE", status, cost: "0.00" } as never); return Number((result as unknown as [{ insertId: number }])[0].insertId); };
+    const ids = [await lead(1), await lead(2), await lead(3, "dublette"), await lead(4, "vorab_abgelehnt") /* v509: Status wie nach einer Absage */, await lead(5)]; const buyer = `V476 Käufer ${stamp}`;
     await db.insert(leadDeliveries).values([
       { tenantId: S.tenantId, leadId: ids[0], buyerName: buyer, unitPrice: "30.00", result: "angenommen", occurredAt: new Date("2026-12-03T08:20:00Z") }, // 9:20 Uhr deutscher Zeit
       { tenantId: S.tenantId, leadId: ids[1], buyerName: buyer, unitPrice: "30.00", result: "reklamiert", occurredAt: new Date("2026-12-03T08:40:00Z") }, // 9:40 Uhr – später reklamiert
@@ -11223,6 +11224,25 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const { forgetApiErrorCount } = await import("./api-errors"); forgetApiErrorCount(); // frisch gerechnet, nicht aus dem Zwischenspeicher
     const count = await owner.leadops.apiErrorCount(); const page = await owner.leadops.apiErrorOverview({ days: 30 });
     expect(count.open).toBe(page.counts.open);
+  }, 60000);
+  it("v509. „Abgelehnt“ im Dashboard wie unter „API-Fehler“ (14.12.: „hier sitzt nur noch ein Fehler, es werden aber zwei angezeigt“): abgehakt oder Kontakt gesperrt zählt nicht mehr – Verteilung, Leads hinter der Zahl, Stunden- und Lead-Verlauf (Namen erfunden)", async () => {
+    const stamp = Date.now().toString(36).slice(-6).toUpperCase();
+    const cat = (await owner.leadops.createCategory({ shortcode: `R${stamp}`.slice(0, 12), name: `V509 Absagen ${stamp}`, defaultLeadPrice: "0.00" })).id!;
+    const lead = async (index: number) => { const publicId = `RB${stamp}${index}`.slice(0, 16); await db.insert(leads).values({ tenantId: S.tenantId, publicId, categoryId: cat, kind: "verkauf", firstName: "Rena", lastName: `Absage${index}`, email: `rena${index}.${stamp.toLowerCase()}@rb-e2e.example`, phone: `+49 40 5090${index}0`, postcode: "20095", city: "Hamburg", country: "DE", status: "vorab_abgelehnt", cost: "0.00" } as never); return (await db.select().from(leads).where(eq(leads.publicId, publicId)))[0]; };
+    const [open, dismissed, blocked] = [await lead(1), await lead(2), await lead(3)]; const buyer = `V509 Käufer ${stamp}`; const refusedAt = new Date(Date.now() - 30 * 60_000);
+    await db.insert(leadDeliveries).values([open, dismissed, blocked].map((row) => ({ tenantId: S.tenantId, leadId: row.id, buyerName: buyer, unitPrice: "30.00", result: "abgelehnt", skipReason: "Kein Partner verfügbar", occurredAt: refusedAt })) as never);
+    const scope = { from: new Date(Date.now() - 3_600_000), until: new Date(Date.now() + 60_000), categoryIds: [cat] };
+    const refused = async () => { const { totals } = await owner.leadops.orderDeliveryStatistics(scope); return totals.rejected - totals.duplicates; };
+    expect(await refused()).toBe(3);
+    // „Erledigt“ und „Kontakt sperren“ wie unter „API-Fehler“ – der Status kommt aus der Datenbank, das Abhaken aus den Angaben des Leads
+    expect(await owner.leadops.dismissApiErrors({ publicIds: [dismissed.publicId] })).toEqual({ dismissed: 1 });
+    await owner.leadops.blockContacts({ publicIds: [blocked.publicId], reason: "kein_interesse", source: "API-Fehler" });
+    expect((await db.select().from(leads).where(eq(leads.id, blocked.id)))[0].status).toBe("deaktiviert");
+    expect(await refused()).toBe(1);
+    const picked = await owner.leadops.orderDistributionLeads({ ...scope, rowKey: null, figure: "refused" });
+    expect(picked.items.map((item) => item.publicId)).toEqual([open.publicId]);
+    const hours = await owner.leadops.hourlyDeliverySeries(scope); expect(hours.reduce((sum, bucket) => sum + bucket.rejected, 0)).toBe(1);
+    const series = await owner.leadops.deliverySeries({ ...scope, unit: "day" }); expect(series.reduce((sum, bucket) => sum + bucket.rejected, 0)).toBe(1);
   }, 60000);
   it("v477. Fehler der Datenbank beim Freigeben (10.12.: „Failed query: update `callRecords` …“): echte Antworten von MySQL werden erkannt, eine kurze Sperre wird von selbst wiederholt, der Satz für den Bildschirm hat keine Werte (Namen erfunden)", async () => {
     const { dbErrorInfo, friendlyDbMessage, retryOnTransientDb, dbErrorLogLine } = await import("./db-errors");

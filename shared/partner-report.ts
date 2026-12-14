@@ -21,6 +21,7 @@
  * (zum Beispiel nach dem Löschen einer Auslieferung). So eine Übergabe zählt jetzt nicht mehr; die Karte nennt sie in einem Hinweis (`outside`).
  */
 import { isWattfoxTemplate } from "./wattfox";
+import { refusalSettled } from "./api-errors"; // v509
 
 export type ReportBasis = "delivery" | "transaction" | "processed" | "paid";
 export const REPORT_BASES: Array<{ key: ReportBasis; label: string; note: string }> = [
@@ -65,7 +66,7 @@ export type ReportAccount = {
  * Eine Zustellung: ein Lead an ein Konto. `pending` = noch kein Ergebnis. Seit v481 eine Zeile je Versuch aus den Auslieferungen (wie im Dashboard);
  * `duplicate`: die Absage war eine Dublette (der Käufer hatte den Kontakt schon) – sonst „Abgelehnt“. `key`: eindeutig je Versuch (Liste der Leads).
  */
-export type ReportDelivery = { accountId: number; leadId: number; buyerName: string; categoryId: number | null; deliveredAt: Date | string; result: "accepted" | "rejected" | "pending"; /** v481 */ duplicate?: boolean; /** v481 */ key?: string };
+export type ReportDelivery = { accountId: number; leadId: number; buyerName: string; categoryId: number | null; deliveredAt: Date | string; result: "accepted" | "rejected" | "pending"; /** v481 */ duplicate?: boolean; /** v481 */ key?: string; /** v509: die Absage ist unter „API-Fehler“ erledigt (abgehakt oder Lead nicht mehr offen) – zählt nicht bei „Abgelehnt“ */ settled?: boolean };
 /** v481: eine Übergabe an die Schnittstelle eines Käufers, zu der es keine Auslieferung gibt (zum Beispiel nach dem Löschen einer Auslieferung) – zählt nicht, steht im Hinweis der Karte. */
 export type ReportOutside = { accountId: number; leadId: number; categoryId: number | null; at: Date | string; result: "accepted" | "rejected" | "pending" };
 export type ReportTransaction = {
@@ -161,11 +162,12 @@ export function supersededRefusals(deliveries: ReportDelivery[], inWindow: (deli
     const before = last.get(key); if (!before || time(before.deliveredAt) <= time(row.deliveredAt)) last.set(key, row);
   }
   // v506 (Wunsch vom 14.12.: „die Zahl bei Abgelehnt soll runtergehen, wenn wir korrigieren und ausliefern“): wie im Dashboard zählt eine Absage (keine Dublette)
-  // auch dann nicht, wenn der Lead danach doch noch ankam – bei einem anderen Kunden oder erst nach dem Zeitraum
+  // auch dann nicht, wenn der Lead danach doch noch ankam – bei einem anderen Kunden oder erst nach dem Zeitraum. v509: auch nicht, wenn sie unter
+  // „API-Fehler“ erledigt ist (`settled`: abgehakt oder Lead nicht mehr offen)
   const arrivedLast = new Map<number, number>();
   for (const row of deliveries) if (row.result !== "rejected") { const at = time(row.deliveredAt); if ((arrivedLast.get(row.leadId) ?? Number.NEGATIVE_INFINITY) < at) arrivedLast.set(row.leadId, at); }
   const skip = new Set<ReportDelivery>();
-  for (const row of deliveries) if (row.result === "rejected" && inWindow(row)) { const key = keyOf(row); if (arrived.has(key) || last.get(key) !== row || (!row.duplicate && (arrivedLast.get(row.leadId) ?? Number.NEGATIVE_INFINITY) >= time(row.deliveredAt))) skip.add(row); }
+  for (const row of deliveries) if (row.result === "rejected" && inWindow(row)) { const key = keyOf(row); if (arrived.has(key) || last.get(key) !== row || (!row.duplicate && ((arrivedLast.get(row.leadId) ?? Number.NEGATIVE_INFINITY) >= time(row.deliveredAt) || row.settled === true))) skip.add(row); }
   return skip;
 }
 const finish = (target: ReportCounts): ReportCounts => ({ ...target, rated: target.open + target.confirmed + target.cancelled, silent: Math.max(0, target.accepted - (target.open + target.confirmed + target.cancelled)), commission: cents(target.commission) });
@@ -285,7 +287,7 @@ export type RawBuyer = { userId: number; membershipId: number | null; name: stri
  * v481: eine Auslieferung (Tabelle der Lieferungen) – dieselben Angaben, aus denen das Dashboard die Auslieferungsverteilung rechnet.
  * `categoryId` ist die Sparte des Leads (wie im Dashboard), `stopBuyerUserId`/`orderBuyerUserId` der Käufer der Station bzw. der Auslieferung.
  */
-export type RawDeliveryRow = { id?: number | null; leadId: number; orderId: number | null; orderBuyerName?: string | null; buyerName: string | null; categoryId: number | null; result: string; occurredAt: Date | string; skipReason?: string | null; duplicateBuyer?: string | null; stopBuyerUserId?: number | null; orderBuyerUserId?: number | null };
+export type RawDeliveryRow = { id?: number | null; leadId: number; orderId: number | null; orderBuyerName?: string | null; buyerName: string | null; categoryId: number | null; result: string; occurredAt: Date | string; skipReason?: string | null; duplicateBuyer?: string | null; stopBuyerUserId?: number | null; orderBuyerUserId?: number | null; /** v509 */ leadStatus?: string | null; dismissedAt?: string | null };
 /** v481: Ergebnisse, die als „an den Käufer gesendet“ zählen (im Dashboard „Gepusht“) – und die davon angekommenen („Ausgeliefert“). */
 export const SENT_DELIVERY_RESULTS: ReadonlySet<string> = new Set(["angeboten", "angenommen", "abgelehnt", "reklamiert"]);
 export const SHIPPED_DELIVERY_RESULTS: ReadonlySet<string> = new Set(["angeboten", "angenommen", "reklamiert"]);
@@ -380,8 +382,9 @@ export function assembleReport(input: { accounts: RawAccount[]; endpoints: RawEn
       const byId = orderBuyer ? row.orderBuyerUserId ?? null : row.stopBuyerUserId ?? row.orderBuyerUserId ?? null;
       const buyerUserId = byId ?? names.get(nameKey(customer)) ?? null; if (!buyerUserId) continue;
       const accountId = cardFor(buyerUserId); if (!accountId) continue;
-      const refused = row.result === "abgelehnt";
-      deliveries.push({ accountId, leadId: row.leadId, buyerName: customer.trim() || buyerName(buyerUserId) || "Käufer", categoryId: row.categoryId ?? null, deliveredAt: row.occurredAt, result: refused ? "rejected" : "accepted", duplicate: refused ? isDuplicateDelivery(row) : false, ...(typeof row.id === "number" ? { key: `d${row.id}` } : {}) });
+      const refused = row.result === "abgelehnt"; const duplicate = refused ? isDuplicateDelivery(row) : false;
+      const settled = refused && !duplicate && refusalSettled({ occurredAt: row.occurredAt, leadStatus: row.leadStatus, dismissedAt: row.dismissedAt }); // v509: wie im Dashboard
+      deliveries.push({ accountId, leadId: row.leadId, buyerName: customer.trim() || buyerName(buyerUserId) || "Käufer", categoryId: row.categoryId ?? null, deliveredAt: row.occurredAt, result: refused ? "rejected" : "accepted", duplicate, ...(typeof row.id === "number" ? { key: `d${row.id}` } : {}), ...(settled ? { settled: true } : {}) });
     }
     const known = new Set(deliveries.map((row) => `${row.accountId}:${row.leadId}`));
     outside = handedOver.filter((row) => !known.has(`${row.accountId}:${row.leadId}`)).map((row) => ({ accountId: row.accountId, leadId: row.leadId, categoryId: row.categoryId, at: row.deliveredAt, result: row.result }));

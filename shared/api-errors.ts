@@ -439,6 +439,17 @@ const isOk = (event: Pick<ApiEventRow, "eventType">): boolean => event.eventType
 export const OPEN_LEAD_STATUS = new Set(["neu", "genehmigt", "hängend", "reklamiert", "fehlerhaft", "dublette", "vorab_abgelehnt"]);
 /** Status, bei denen die Angaben schon vor dem Ausliefern geprüft werden. */
 export const PRECHECK_STATUS = new Set(["neu", "genehmigt", "hängend"]);
+/**
+ * v509 (Wunsch vom 14.12., 15:35: „hier sitzt nur noch ein Fehler, es werden aber zwei angezeigt – wieso? korrigier das“): Ist diese Absage unter
+ * „API-Fehler“ erledigt? Genau wie dort: als erledigt abgehakt (nach der Absage) – oder der Lead liegt nicht mehr zum Ausliefern bereit (zum Beispiel
+ * über „Kontakt sperren“ deaktiviert). Dann zählt sie auch im Dashboard („Abgelehnt“), im Lead-Verlauf und auf den Karten unter „Plattformen“ nicht mehr.
+ * Bis v508 zählte dort jede Absage, nach der der Lead nicht mehr rausging – „API-Fehler“ zeigte aber nur die offenen. Ohne Angaben zum Lead bleibt alles wie bisher.
+ */
+export function refusalSettled(refusal: { occurredAt: Date | string; leadStatus?: string | null; dismissedAt?: string | null }): boolean {
+  if (refusal.leadStatus && !OPEN_LEAD_STATUS.has(refusal.leadStatus)) return true;
+  const dismissed = refusal.dismissedAt ? time(refusal.dismissedAt) : Number.NaN; // wie unter „API-Fehler“: offen ist nur, was nach dem Abhaken scheiterte
+  return Number.isFinite(dismissed) && dismissed > 0 && dismissed >= time(refusal.occurredAt);
+}
 /** Vermerke im Lead-Log, die ein Problem beim Ausliefern festhalten. */
 export const NO_BUYER_NOTE = /^(?:Auslieferung ohne Abnehmer:|Auslieferung nicht möglich:|Auslieferung (?:an Bestellung )?.{1,60} aufgegeben)/; // v429: neu ohne „an Bestellung“
 export const NOT_POSSIBLE_PREFIX = "Auslieferung nicht möglich: ";

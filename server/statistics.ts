@@ -2,6 +2,7 @@ import { deliveryCustomerName, isDuplicateDelivery, type PlatformMoney } from ".
 import type { LeadStatus } from "../shared/lead-status";
 import { buyerGroupKey } from "../shared/order-groups";
 import { berlinDayKey, berlinHour } from "../shared/berlin-time";
+import { refusalSettled } from "../shared/api-errors"; // v509: eine Absage, die unter „API-Fehler“ erledigt ist, zählt nicht bei „Abgelehnt“
 
 export type StatisticsLead = {
   status: LeadStatus;
@@ -213,7 +214,7 @@ export type HourlyBucket = {
  *  - gezählt wie die Auslieferungsverteilung: später reklamierte Lieferungen zählen bei „geliefert“ mit (bis v475 fehlten sie), Käufer wie in der
  *    Zeile der Tabelle (der Käufer laut Bestellung), Dubletten getrennt – die Summe aller Stunden ist „Ausgeliefert“ bzw. „Dublette“ + „Abgelehnt“.
  */
-type SeriesEvent = HourlyDeliveryEvent & { categoryName?: string | null; buyerName?: string | null; orderId?: number | null; orderBuyerName?: string | null; skipReason?: string | null; duplicateBuyer?: string | null; /** v493 */ leadId?: number | null; supplierName?: string | null; chainName?: string | null };
+type SeriesEvent = HourlyDeliveryEvent & { categoryName?: string | null; buyerName?: string | null; orderId?: number | null; orderBuyerName?: string | null; skipReason?: string | null; duplicateBuyer?: string | null; /** v493 */ leadId?: number | null; supplierName?: string | null; chainName?: string | null; /** v509 */ leadStatus?: string | null; dismissedAt?: string | null };
 type SeriesCounts = Omit<HourlyBucket, "hour">;
 export function computeHourlyDeliverySeries(events: SeriesEvent[], from: Date, categoryId?: number, until?: Date): HourlyBucket[] {
   const buckets: HourlyBucket[] = Array.from({ length: 24 }, (_, hour) => ({ hour, delivered: 0, offered: 0, accepted: 0, claimed: 0, rejected: 0, duplicates: 0, breakdown: [] as HourlyBreakdown[] }));
@@ -279,7 +280,7 @@ function fillDeliveryBuckets(events: SeriesEvent[], from: Date, until: Date | un
     if (!shipped && !refused) continue; // übersprungen: nicht an den Käufer gegangen
     if (refused) { const key = leadRowKey(event); if (key && (shippedKeys.has(key) || lastRefusal.get(key) !== event)) continue; } // v493: frühere Absage desselben Leads oder doch noch angekommen
     const duplicate = refused && isDuplicateRefusal({ result: event.result, buyerName: event.buyerName ?? "", skipReason: event.skipReason ?? null, duplicateBuyer: event.duplicateBuyer ?? null });
-    if (refused && !duplicate && deliveredAfterRefusal(shippedLast, event)) continue; // v506: danach doch noch ausgeliefert – keine Absage mehr
+    if (refused && !duplicate && (deliveredAfterRefusal(shippedLast, event) || refusalSettled(event))) continue; // v506: danach doch noch ausgeliefert – keine Absage mehr; v509: unter „API-Fehler“ erledigt (abgehakt, Lead nicht mehr offen)
     if (shipped) bucket.delivered += 1;
     if (event.result === "angeboten") bucket.offered += 1;
     if (event.result === "angenommen") bucket.accepted += 1;
@@ -304,6 +305,7 @@ export type OrderDistributionEvent = {
   /** v422: Grund der Lieferung („Dublette bei …“ bei direkt gesendeten Leads) */ skipReason?: string | null;
   /** v422: bei welchem Käufer der Lead als Dublette vermerkt ist (metadata.partnerDuplicate) */ duplicateBuyer?: string | null;
   /** v424: Käufer laut Bestellung (seit v423 der Firmenname) – die Zeile der Bestellung nennt ihn, auch wenn ältere Lieferungen den Namen der Person tragen */ orderBuyerName?: string | null;
+  /** v509: Status des Leads und wann er unter „API-Fehler“ als erledigt abgehakt wurde (metadata.apiErrorsDismissedAt) – siehe refusalSettled */ leadStatus?: string | null; dismissedAt?: string | null;
 };
 /**
  * v422 (Wunsch vom 01.12.: „Splitte das mit PrePing abgelehnt – Dubletten direkt anzeigen und Abgelehnt dann die restlichen Gründe“):
@@ -410,7 +412,9 @@ export function computeOrderDistribution(events: OrderDistributionEvent[], optio
     if (shippedInRow.has(refusalKey)) continue;
     const { row, event, duplicate } = refusal; row.pushed += 1; // gepusht war er – auch wenn er danach woanders ankam
     // v506: nach der Absage doch noch ausgeliefert (korrigiert und neu gesendet, auch an einen anderen Kunden oder nach dem Zeitraum) – zählt nicht mehr bei „Abgelehnt“
-    const later = !duplicate && deliveredAfterRefusal(shippedLast, event);
+    // v509: ebenso, wenn die Absage unter „API-Fehler“ erledigt ist – abgehakt oder der Lead ist nicht mehr offen (z. B. Kontakt gesperrt). „Abgelehnt“ sind damit
+    // genau die Leads, die unter „API-Fehler“ noch stehen; gepusht waren sie trotzdem.
+    const later = !duplicate && (deliveredAfterRefusal(shippedLast, event) || refusalSettled(event));
     if (!later) { row.rejected += 1; if (duplicate) row.duplicates += 1; }
     if (refusal.picking && (pickFigure === "pushed" || (!later && ((pickFigure === "duplicates" && duplicate) || (pickFigure === "refused" && !duplicate))))) picked.push({ leadId: event.leadId, at: event.occurredAt, result: event.result, buyerName: row.buyerName, skipReason: event.skipReason ?? null, claimStatus: event.claimStatus ?? null, duplicate, rowKey: row.key });
   }

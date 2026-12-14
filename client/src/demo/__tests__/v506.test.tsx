@@ -48,6 +48,7 @@ describe("Version 506 – „Abgelehnt“ geht runter nach Korrektur und Auslief
     // die Tabelle im Dashboard zeigt die neue Zahl (Summe „Gesamt“ unten)
     const root = await open("page=Dashboard&period=all", 3000); await until(() => Boolean(root.querySelector("#dashboard-bestellverteilung tfoot")));
     const foot = root.querySelector("#dashboard-bestellverteilung tfoot")!;
-    expect(clean(foot.querySelector(".db-refused")?.textContent)).toBe(String(refusedOf(after)));
+    // v509: Absagen von Leads, die nicht mehr offen sind, zählen nicht mehr – in der Vorschau bleibt danach oft keine; bei 0 steht in der Tabelle „–“
+    expect(clean(foot.querySelector(".db-refused")?.textContent) || "0").toBe(String(refusedOf(after)));
   }, 60_000);
 });
