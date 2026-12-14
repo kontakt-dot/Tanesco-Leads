@@ -33,6 +33,8 @@ const PUMP = ["bevorzugte_waermepumpe", "wp_bevorzugte_waermepumpe", "art_waerme
 /** Eigentümer/Entscheider – je Sparte in der Reihenfolge, in der Aroundhome sie liest (die erste Angabe mit Wert geht raus) */
 const OWNER_PV = ["entscheider", "pv_entscheider", "pv_ist_eigentuemer", "pv_eigentuemer", "ist_eigentuemer", "eigentuemer", "wp_ist_eigentuemer"];
 const OWNER_WP = ["ist_eigentuemer", "wp_ist_eigentuemer", "entscheider", "wp_entscheider", "eigentuemer", "pv_ist_eigentuemer", "pv_eigentuemer"];
+/** Gebäudetyp bei der Wärmepumpe – Reihenfolge wie bei Aroundhome (heatingAnswers) */
+const BUILDING_WP = ["gebaeudetyp", "wp_gebaeudetyp", "hausart", "pv_hausart"];
 
 const fold = (value: string) => value.toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss");
 const YES = /^(ja|yes|true|wahr|1)$/i; const NO = /^(nein|no|false|falsch|0)$/i;
@@ -40,11 +42,17 @@ type Found = { key: string; value: unknown; text: string };
 const isYes = (found: Found) => (typeof found.value === "boolean" ? found.value : YES.test(found.text));
 const isNo = (found: Found) => (typeof found.value === "boolean" ? !found.value : NO.test(found.text));
 
-/** Die erste Angabe mit Wert aus einer Liste von Namen (Groß- und Kleinschreibung egal) */
+/**
+ * Name einer Angabe ohne Schreibweise: klein, ä = ae, nur Buchstaben und Ziffern – „PV_Eigentümer“ = „pv eigentuemer“ = „pv_eigentuemer“.
+ * v508: genau so liest auch Aroundhome die Angaben (shared/aroundhome-questions.ts) – bis v507 suchte die Korrektur nur die eine Schreibweise und fand
+ * bei OnDialer „PV Eigentümer: Nein“ nicht (14.12., zweite Datei „API-Fehler“: bei allen Photovoltaik-Leads fehlte der Hinweis).
+ */
+const bare = (value: string) => fold(value).replace(/[^a-z0-9]+/g, "");
+/** Die erste Angabe mit Wert aus einer Liste von Namen (Schreibweise egal) */
 function first(data: Record<string, unknown>, names: readonly string[]): Found | null {
-  const byLower = new Map(Object.keys(data).map((key) => [key.toLowerCase(), key]));
+  const byName = new Map<string, string>(); for (const key of Object.keys(data)) { const name = bare(key); if (!byName.has(name)) byName.set(name, key); }
   for (const name of names) {
-    const key = byLower.get(name); if (!key) continue;
+    const key = byName.get(bare(name)); if (!key) continue;
     const value = data[key]; if (value === null || value === undefined || typeof value === "object") continue;
     const text = extraFieldText(value).trim(); if (text) return { key, value, text };
   }
@@ -84,6 +92,13 @@ export function correctionHints(input: {
   if (heatPump && planned && !/waermepumpe|luft|erdwaerme|sole|grundwasser|wasser.?wasser/.test(fold(planned.text))) {
     const pump = first(data, PUMP); const wish = pump && !isNo(pump) ? ` (gewünscht: „${pump.text}“)` : "";
     hints.push({ key: planned.key, label: label(planned.key), from: planned.text, to: "Wärmepumpe", action: "setzen", why: `Der Lead ist für eine Wärmepumpe${wish} – als künftige Heizung steht aber „${planned.text}“. So passt er zu keinem Wärmepumpen-Betrieb.` });
+  }
+
+  // v508: Wärmepumpe in einer Eigentumswohnung – dafür fand Aroundhome am 14.12. keinen Betrieb (zwei Absagen trotz sonst passender Angaben). Nur prüfen.
+  const building = first(data, BUILDING_WP);
+  if (heatPump && !solar && building && /eigentumswohnung|^\s*(etagen)?wohnung\s*$/.test(fold(building.text))) {
+    const who = /aroundhome/i.test(input.buyerName ?? "") ? "Aroundhome" : "der Käufer";
+    hints.push({ key: building.key, label: label(building.key), from: building.text, to: null, action: "pruefen", why: `Für eine Wärmepumpe in einer Wohnung findet ${who} meist keinen Fachbetrieb. Gespräch anhören: Ist es doch ein Haus, den Gebäudetyp ändern – sonst abhaken oder an einen anderen Käufer geben.` });
   }
 
   // E-Mail-Adresse: vertippter Anbieter („gmai.com“) – oft der Grund für „spam detected“
