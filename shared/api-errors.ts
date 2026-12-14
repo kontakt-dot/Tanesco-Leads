@@ -11,6 +11,7 @@ import { isPlaceholder, leadDisplayName, tidySalutation } from "./lead-fields";
 import { normalizePostcode } from "./postcode";
 import { WATTFOX_KEEP_FIELDS, wattfoxFieldLabel, wattfoxRejectedOption } from "./wattfox";
 import { buildRefusalAnalysis, type RefusalAnalysis, type RefusalCause, type RefusalInput, type RefusalOutcome } from "./refusal-analysis";
+import { correctionHints, type CorrectionHint } from "./api-correction"; // v505
 
 /* ------------------------------------------------------------------ Arten von Fehlern */
 
@@ -386,6 +387,8 @@ export type ApiProblem = {
   parts: Array<{ who: string; why: string }>;
   /** v494: geplanter neuer Versuch – nach „gerade kein Platz“ außerhalb der Arbeitszeit (einmal) oder ohne Nein des Käufers (alle 2½ Stunden, höchstens 2 Tage) */ retry?: RetryInfo | null;
   reasons: ApiProblemReason[]; dataProblems: LeadDataProblem[];
+  /** v505 (14.12.: „die Korrektur direkt dabei“): was zu ändern oder zu prüfen ist – nur Vorschläge, siehe shared/api-correction.ts */
+  fixes?: CorrectionHint[];
   lead: { salutation: string; firstName: string; lastName: string; email: string; phone: string; street: string; postcode: string; city: string; country: string };
 };
 export type ApiResolved = { leadId: number; publicId: string; name: string; categoryName: string; title: string; failedAt: string; solvedAt: string; buyerName: string | null };
@@ -479,6 +482,8 @@ export function isDuplicateOnlyNote(note: string | null | undefined): boolean {
 
 /** Absagen, die am Lead liegen (falsche Angabe, nicht gewünscht, schon bekannt) – die Schnittstelle selbst hat dabei geantwortet und funktioniert. */
 const LEAD_KINDS = new Set<ApiErrorKind>(["daten", "abgelehnt", "dublette"]);
+/** v505: Bei diesen Arten kann es an den Angaben des Leads liegen – nur dort stehen Korrektur-Vorschläge */
+const FIX_KINDS = new Set<ApiErrorKind>(["daten", "abgelehnt", "kein_abnehmer", "unbekannt"]);
 /** v497: Ergebnis einer Übergabe wie in „Absagen auswerten“ – angekommen, Dublette, abgelehnt (wegen des Leads) oder technischer Fehler der Schnittstelle. */
 export function deliveryOutcome(event: Pick<ApiEventRow, "eventType" | "responseStatus" | "responseBody">): RefusalOutcome {
   if (isOk(event)) return "angenommen";
@@ -602,12 +607,14 @@ export function buildApiErrorOverview(input: {
     if (dataProblems.length && info.fix !== "schnittstelle" && info.kind !== "daten") info = { ...info, fix: "lead", field: info.field ?? dataProblems[0].field };
     if (info.kind === "daten" && !info.field && dataProblems.length) info = { ...info, field: dataProblems[0].field };
     if (time(occurredAt) > until) continue; // nach dem gewählten Zeitraum
+    // v505: Korrektur-Vorschläge – nur, wenn es an den Angaben liegen kann (nicht bei Störung, Zugang, Adresse, Zeit oder Einrichtung der Schnittstelle)
+    const fixes = FIX_KINDS.has(info.kind) ? correctionHints({ metadata: lead.metadata, categoryName: categoryName.get(lead.categoryId) ?? null, email: lead.email, emailSuggestion: suggestEmail(lead.email), refusal: lastFailure ? { status: lastFailure.responseStatus ?? null, body: lastFailure.responseBody ?? null } : null, buyerName: target.name }) : [];
     problems.push({
       leadId: lead.id, publicId: lead.publicId, name, categoryName: category, status: lead.status, supplierName: lead.supplierName ?? null,
       kind: info.kind, title: info.title, advice: info.advice, fix: info.fix, field: info.field,
       target: target.name, targetLink: target.link, httpStatus, detail, occurredAt, attempts: openFailures.length || openNotes.length, parts: lastNote ? noBuyerReasons(lastNote.note) : [], reasons: reasons.slice(0, 8), dataProblems,
       lead: { salutation, firstName: text(lead.firstName), lastName: text(lead.lastName), email: String(lead.email ?? "").trim(), phone: String(lead.phone ?? "").trim(), street: text(meta.street), postcode: String(lead.postcode ?? "").trim(), city: text(lead.city), country: String(lead.country ?? "DE") },
-      /** v494: geplanter neuer Versuch */ retry: retryInfoOf(lead.metadata, lead.status),
+      /** v494: geplanter neuer Versuch */ retry: retryInfoOf(lead.metadata, lead.status), fixes,
     });
   }
   problems.sort((a, b) => time(b.occurredAt) - time(a.occurredAt)); resolved.sort((a, b) => time(b.solvedAt) - time(a.solvedAt));

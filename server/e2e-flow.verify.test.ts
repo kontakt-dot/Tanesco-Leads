@@ -11660,7 +11660,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await db.insert(eventsTable).values({ tenantId, endpointId: endpoint.id, leadId, categoryId: category.id, eventType: "abgelehnt", externalReference: publicId, responseStatus: 422, responseBody: JSON.stringify({ code: 4, error: "no partner available", token: "v497-geheim-123" }), occurredAt: new Date() });
     }
     const overview = await owner.leadops.apiErrorOverview({ from: null, until: null });
-    const head = ["Lead-Nummer", "Art", "Fehler", "Was tun", "Empfänger", "Schnittstelle", "Antwort-Code", "Antwort des Empfängers", "Zeitpunkt", "Versuche", "Gründe je Käufer", "Angaben falsch oder fehlend", "Nächster Versuch"];
+    const head = ["Lead-Nummer", "Art", "Fehler", "Was tun", "Korrektur" /* v505 */, "Empfänger", "Schnittstelle", "Antwort-Code", "Antwort des Empfängers", "Zeitpunkt", "Versuche", "Gründe je Käufer", "Angaben falsch oder fehlend", "Nächster Versuch"];
     const list = await owner.leadops.exportApiErrors({ scope: "probleme", from: null, until: null });
     expect(list.columns.slice(0, head.length)).toEqual(head); expect(list.columns.slice(-3)).toEqual(["Fragebogen des Empfängers", "Daten an den Empfänger (so würden sie jetzt gesendet)", "Verlauf der Übergaben"]);
     expect(list.rows.map((row) => row[0])).toEqual(overview.problems.map((problem) => problem.publicId)); expect(list.count).toBe(list.rows.length);

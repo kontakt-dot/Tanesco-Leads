@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { trpc } from "@/lib/trpc";
-import { BarChart3, BookOpen, CalendarDays, Check, ChevronDown, ExternalLink, Pencil, RefreshCw, Search, Send, X } from "lucide-react";
+import { BarChart3, BookOpen, CalendarDays, Check, ChevronDown, ExternalLink, Pencil, RefreshCw, Search, Send, Wand2, X } from "lucide-react";
 import { dashboardRange, toDateInput, type DashboardPeriod } from "@/lib/dashboardPeriod";
 import CategoryMultiSelect, { categorySummary } from "@/components/CategoryMultiSelect";
 import RefusalPanel from "@/components/RefusalPanel";
@@ -13,6 +13,7 @@ import { toast } from "sonner";
 import { BlockContactButton, ContactBlockListButton } from "@/components/ContactBlocks"; // v474: Sperrliste für Leads
 import { LEAD_STATUS_LABEL } from "../../../shared/lead-status";
 import { editableExtraFields } from "../../../shared/lead-fields";
+import type { CorrectionHint } from "../../../shared/api-correction"; // v505
 import { API_ERROR_GUIDE, API_ERROR_KIND_LABEL, LEAD_FIELD_LABEL, apiReasonLabel as reasonLabel, emailProblem, phoneProblem, postcodeProblem, postcodeSuggestion, suggestEmail, type ApiErrorKind, type ApiHealthRow, type ApiProblem, type LeadContactField } from "../../../shared/api-errors";
 
 /**
@@ -224,7 +225,14 @@ export default function ApiErrorsWorkspace() {
 function ProblemRow({ problem, selected, onToggle, expanded, onExpand, editing, onEdit, busy, onRetry, onDismiss, onSaved }: { problem: ApiProblem; selected: boolean; onToggle: () => void; expanded: boolean; onExpand: () => void; editing: boolean; onEdit: () => void; busy: boolean; onRetry: () => void; onDismiss: () => void; onSaved: (result: RetryResult | null) => void }) {
   const group = groupOf(problem.kind);
   const targetHref = problem.targetLink?.kind === "kaeufer" ? `/?page=Kunden&member=${problem.targetLink.membershipId}&tab=integration` : problem.targetLink?.kind === "integration" ? "/?page=Integrationen" : null;
-  const primary = problem.fix === "lead" ? "korrigieren" : problem.fix === "schnittstelle" && targetHref ? "schnittstelle" : problem.fix === "lieferkette" ? "lieferkette" : problem.fix === "keine" ? "erledigt" : "ausliefern";
+  // v505 (14.12.: „die Korrektur direkt dabei“): Vorschläge aus den Angaben des Leads – mit Wert zum Übernehmen oder nur zum Prüfen
+  const fixes = problem.fixes ?? []; const settable = fixes.some((fix) => fix.action === "setzen" && fix.to !== null);
+  const [prefill, setPrefill] = useState(0);
+  const takeOver = () => { setPrefill((count) => count + 1); if (!editing) onEdit(); };
+  const edit = () => { setPrefill(0); onEdit(); }; // „Korrigieren“ öffnet das Formular ohne eingetragene Vorschläge
+  const base = problem.fix === "lead" ? "korrigieren" : problem.fix === "schnittstelle" && targetHref ? "schnittstelle" : problem.fix === "lieferkette" ? "lieferkette" : problem.fix === "keine" ? "erledigt" : "ausliefern";
+  // Liegt es an der Schnittstelle oder der Lieferkette, bleibt deren Knopf vorn – „Korrektur übernehmen“ steht dann daneben
+  const primary = settable && base !== "schnittstelle" && base !== "lieferkette" ? "uebernehmen" : base;
   return <li className={`af-row is-${group} ${selected ? "is-selected" : ""}`}>
     <label className="af-check"><input type="checkbox" aria-label={`${problem.name} auswählen`} checked={selected} onChange={onToggle} /></label>
     <div className="af-main">
@@ -234,14 +242,23 @@ function ProblemRow({ problem, selected, onToggle, expanded, onExpand, editing, 
       {problem.retry && <p className="af-retry" role="note"><b>{problem.retry.short[0].toUpperCase() + problem.retry.short.slice(1)}.</b> {problem.retry.long} Du musst nichts tun.</p>}
       {problem.dataProblems.length > 0 && <ul className="af-data">{problem.dataProblems.map((item) => <li key={`${item.field}-${item.title}`}><b>{LEAD_FIELD_LABEL[item.field]}</b>{problem.lead[item.field] ? <code>{problem.lead[item.field]}</code> : <code className="is-empty">leer</code>}<span>{item.hint}</span></li>)}</ul>}
       {group === "kein_abnehmer" && problem.parts.length > 0 && <ul className="af-parts">{problem.parts.map((part, index) => <li key={index}>{part.who && <b>{part.who}</b>}<span>{part.why}</span></li>)}</ul>}
+      {fixes.length > 0 && <div className="af-fix" role="note" aria-label="Korrektur">
+        <b className="af-fix-head">Korrektur</b>
+        <ul>{fixes.map((fix) => <li key={fix.key} className={`is-${fix.action}`}>
+          <span className="af-fix-what"><b>{fix.label}</b> <code>{fix.from || "leer"}</code>{fix.to !== null ? <> → <code className="is-new">{fix.to}</code></> : <em> – erst prüfen</em>}</span>
+          <span className="af-fix-why">{fix.why}</span>
+        </li>)}</ul>
+      </div>}
       <p className="af-advice">{problem.advice}</p>
       <div className="af-actions">
-        {primary === "korrigieren" && <Button size="sm" className="flux-button" onClick={onEdit}><Pencil className="h-4 w-4" /> {editing ? "Schließen" : "Korrigieren"}</Button>}
+        {primary === "uebernehmen" && <Button size="sm" className="flux-button" onClick={takeOver} title="Trägt die vorgeschlagenen Werte ins Formular ein – gespeichert wird erst, wenn du speicherst"><Wand2 className="h-4 w-4" /> Korrektur übernehmen</Button>}
+        {primary === "korrigieren" && <Button size="sm" className="flux-button" onClick={edit}><Pencil className="h-4 w-4" /> {editing ? "Schließen" : "Korrigieren"}</Button>}
         {primary === "schnittstelle" && targetHref && <a className="af-button flux-button" href={targetHref}>Schnittstelle prüfen <ExternalLink aria-hidden="true" /></a>}
         {primary === "lieferkette" && <a className="af-button flux-button" href="/?page=Bestellungen">Auslieferung öffnen <ExternalLink aria-hidden="true" /></a>}
         {primary === "ausliefern" && <Button size="sm" className="flux-button" disabled={busy} onClick={onRetry}><Send className="h-4 w-4" /> Erneut ausliefern</Button>}
         {primary === "erledigt" && <Button size="sm" className="flux-button" disabled={busy} onClick={onDismiss}><Check className="h-4 w-4" /> Als erledigt abhaken</Button>}
-        {primary !== "korrigieren" && <Button size="sm" variant="outline" onClick={onEdit}><Pencil className="h-4 w-4" /> {editing ? "Schließen" : "Korrigieren"}</Button>}
+        {settable && primary !== "uebernehmen" && <Button size="sm" variant="outline" onClick={takeOver}><Wand2 className="h-4 w-4" /> Korrektur übernehmen</Button>}
+        {primary !== "korrigieren" && <Button size="sm" variant="outline" onClick={edit}><Pencil className="h-4 w-4" /> {editing ? "Schließen" : "Korrigieren"}</Button>}
         {primary !== "ausliefern" && <Button size="sm" variant="outline" disabled={busy} onClick={onRetry}><Send className="h-4 w-4" /> Erneut ausliefern</Button>}
         {primary !== "erledigt" && <Button size="sm" variant="ghost" disabled={busy} onClick={onDismiss} title="Aus der Liste nehmen – scheitert der Lead wieder, steht er wieder da"><Check className="h-4 w-4" /> Erledigt</Button>}
         <BlockContactButton publicId={problem.publicId} source="API-Fehler" variant="ghost" label={problem.name} checkState={false} />
@@ -251,15 +268,18 @@ function ProblemRow({ problem, selected, onToggle, expanded, onExpand, editing, 
         {problem.detail && <div><h4>Antwort des Empfängers</h4><pre>{problem.detail}</pre></div>}
         {problem.reasons.length > 0 && <div><h4>Verlauf</h4><ol>{problem.reasons.map((reason, index) => <li key={`${reason.at}-${index}`}><time title={stamp(reason.at)}>{stamp(reason.at)}</time><span>{reason.title}{reason.target ? ` (${reason.target}${reason.httpStatus ? `, Antwort ${reason.httpStatus}` : ""})` : reason.httpStatus ? ` (Antwort ${reason.httpStatus})` : ""}</span>{reason.parts.length > 0 && <ul>{reason.parts.map((part, at) => <li key={at}>{part.who && <b>{part.who}: </b>}{part.why}</li>)}</ul>}</li>)}</ol></div>}
       </div>}
-      {editing && <LeadCorrection problem={problem} onSaved={onSaved} onCancel={onEdit} />}
+      {editing && <LeadCorrection key={prefill} problem={problem} prefill={prefill > 0} onSaved={onSaved} onCancel={onEdit} />}
     </div>
   </li>;
 }
 
 /** Lead korrigieren: Kontaktangaben und – wenn gewünscht – die Felder der Kategorie. Falsche Angaben werden schon beim Tippen gemeldet. */
-function LeadCorrection({ problem, onSaved, onCancel }: { problem: ApiProblem; onSaved: (result: RetryResult | null) => void; onCancel: () => void }) {
-  const [values, setValues] = useState<Record<LeadContactField, string>>({ salutation: problem.lead.salutation, firstName: problem.lead.firstName, lastName: problem.lead.lastName, email: problem.lead.email, phone: problem.lead.phone, street: problem.lead.street, postcode: problem.lead.postcode, city: problem.lead.city });
-  const [extraOpen, setExtraOpen] = useState(false); const [extra, setExtra] = useState<Record<string, string>>({});
+function LeadCorrection({ problem, prefill = false, onSaved, onCancel }: { problem: ApiProblem; prefill?: boolean; onSaved: (result: RetryResult | null) => void; onCancel: () => void }) {
+  // v505: „Korrektur übernehmen“ – die vorgeschlagenen Werte stehen schon drin (gespeichert wird erst von Hand); Vorschläge zum Prüfen bleiben, wie sie sind
+  const fixes: CorrectionHint[] = problem.fixes ?? []; const take = (fix: CorrectionHint) => prefill && fix.action === "setzen" && fix.to !== null;
+  const emailFix = fixes.find((fix) => fix.key === "email"); const answerFixes = fixes.filter((fix) => fix.key !== "email");
+  const [values, setValues] = useState<Record<LeadContactField, string>>({ salutation: problem.lead.salutation, firstName: problem.lead.firstName, lastName: problem.lead.lastName, email: emailFix && take(emailFix) ? emailFix.to! : problem.lead.email, phone: problem.lead.phone, street: problem.lead.street, postcode: problem.lead.postcode, city: problem.lead.city });
+  const [extraOpen, setExtraOpen] = useState(false); const [extra, setExtra] = useState<Record<string, string>>(() => Object.fromEntries(answerFixes.filter(take).map((fix) => [fix.key, fix.to!])));
   const detail = trpc.leadops.getLeadDetail.useQuery({ publicId: problem.publicId }, { enabled: extraOpen, retry: false });
   const save = trpc.leadops.correctLead.useMutation({
     onSuccess: (result, variables) => {
@@ -275,7 +295,7 @@ function LeadCorrection({ problem, onSaved, onCancel }: { problem: ApiProblem; o
   const invalid = CONTACT_FIELDS.some((key) => wrong(key)); const noName = !values.firstName.trim() && !values.lastName.trim();
   const changes = () => { const out: Partial<Record<LeadContactField, string>> & { fields?: Record<string, string> } = {}; for (const key of CONTACT_FIELDS) if (values[key].trim() !== problem.lead[key].trim()) out[key] = values[key]; if (Object.keys(extra).length) out.fields = extra; return out; };
   const submit = (deliver: boolean) => save.mutate({ publicId: problem.publicId, changes: changes(), deliver });
-  const suggestion = wrong("email") ? suggestEmail(values.email) : null;
+  const suggestion = wrong("email") ? suggestEmail(values.email) : emailFix?.to && values.email.trim() === emailFix.from ? emailFix.to : null;
   const plzSuggestion = wrong("postcode") ? postcodeSuggestion(values.postcode, problem.lead.country) : null; // „9633“ → „09633“
   const fields = detail.data?.fields ?? [];
   // v504 (14.12.: „geht nicht“): dazu die Angaben ohne eigenes Feld der Kategorie – z. B. vom Dialer („WP Geplantes Heizsystem“, „WP Neubau“, „PV Eigentümer“);
@@ -284,6 +304,15 @@ function LeadCorrection({ problem, onSaved, onCancel }: { problem: ApiProblem; o
   const extras = detail.data ? editableExtraFields(detail.data.metadata, fields.map((field) => field.key)).sort((a, b) => Number(Boolean(own) && !a.label.toUpperCase().startsWith(`${own} `)) - Number(Boolean(own) && !b.label.toUpperCase().startsWith(`${own} `))) : [];
   return <form className="af-edit" aria-label={`${problem.name} korrigieren`} onSubmit={(event) => { event.preventDefault(); if (!invalid && !noName) submit(true); }}>
     <h4>Angaben korrigieren</h4>
+    {answerFixes.length > 0 && <div className="af-edit-fix" role="group" aria-label="Vorgeschlagene Korrektur">
+      <p className="af-edit-sub"><b>Vorgeschlagene Korrektur</b> – {prefill && answerFixes.some(take) ? "schon eingetragen. Bitte prüfen und speichern." : "mit „Vorschlag übernehmen“ eintragen."}</p>
+      <div className="af-edit-grid">{answerFixes.map((fix) => { const current = fix.key in extra ? extra[fix.key] : fix.from; const set = (value: string) => setExtra({ ...extra, [fix.key]: value });
+        const yesNo = /^(ja|nein)$/i.test(fix.from.trim()) || (fix.to !== null && /^(ja|nein)$/i.test(fix.to));
+        return <label key={fix.key} className={`af-field is-fix is-${fix.action}`}><span>{fix.label}</span>
+          {yesNo ? <select className="filter-select" value={/^ja$/i.test(current.trim()) ? "Ja" : /^nein$/i.test(current.trim()) ? "Nein" : current} onChange={(event) => set(event.target.value)}>{!/^(ja|nein)$/i.test(current.trim()) && <option value={current}>{current || "– leer –"}</option>}<option value="Ja">Ja</option><option value="Nein">Nein</option></select> : <Input value={current} onChange={(event) => set(event.target.value)} />}
+          {fix.action === "pruefen" ? <small>Nur ändern, wenn du es im Gespräch gehört hast.</small> : fix.to !== null && current.trim() === fix.to ? <small>Vorher: „{fix.from}“</small> : fix.to !== null ? <button type="button" className="af-suggest" onClick={() => set(fix.to!)}>Vorschlag <b>{fix.to}</b> übernehmen</button> : null}
+        </label>; })}</div>
+    </div>}
     <div className="af-edit-grid">{CONTACT_FIELDS.map((key) => { const hint = wrong(key); return <label key={key} className={`af-field is-${key} ${hint ? "is-wrong" : marked.has(key) && values[key].trim() === problem.lead[key].trim() ? "is-marked" : ""}`}>
       <span>{LEAD_FIELD_LABEL[key]}</span>
       {key === "salutation" ? <select className="filter-select" aria-label="Anrede" value={values.salutation} onChange={(event) => setValues({ ...values, salutation: event.target.value })}><option value="">– leer –</option><option value="Herr">Herr</option><option value="Frau">Frau</option></select>

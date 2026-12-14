@@ -13,7 +13,8 @@
  * Passwörter, Tokens, Projekt-ID) – stehen sie in einer Antwort oder in den gesendeten Daten, steht dort „•••“.
  * Reine Rechnung ohne Datenbank: Server und Vorschau geben dieselben Zeilen hinein.
  */
-import { API_ERROR_KIND_LABEL, deliveryOutcome, explainApiError, isHealthCheck, isSupplierReturn, leadDataProblems, refusalCause, type ApiProblem } from "./api-errors";
+import { API_ERROR_KIND_LABEL, deliveryOutcome, explainApiError, isHealthCheck, isSupplierReturn, leadDataProblems, refusalCause, suggestEmail, type ApiProblem } from "./api-errors";
+import { correctionCell, correctionHints } from "./api-correction"; // v505
 import { leadExportTable, type ExportField, type ExportLead } from "./lead-export";
 import { isOptInKey, isOptInValue, tidySalutation } from "./lead-fields";
 import { REFUSAL_CAUSES, type RefusalOutcome } from "./refusal-analysis";
@@ -70,7 +71,8 @@ export const problemKindLabel = (problem: Pick<ApiProblem, "kind" | "dataProblem
 const OUTCOME_LABEL: Record<RefusalOutcome, string> = { angenommen: "Angenommen", dublette: "Dublette", abgelehnt: "Abgelehnt", fehler: "Technischer Fehler" };
 const EVENT_OUTCOME: Record<RefusalOutcome, string> = { angenommen: "angekommen", dublette: "Dublette", abgelehnt: "abgelehnt", fehler: "technischer Fehler" };
 
-export const API_EXPORT_HEAD = ["Lead-Nummer", "Art", "Fehler", "Was tun", "Empfänger", "Schnittstelle", "Antwort-Code", "Antwort des Empfängers", "Zeitpunkt", "Versuche", "Gründe je Käufer", "Angaben falsch oder fehlend", "Nächster Versuch"] as const;
+/** v505: „Korrektur“ – was zu ändern oder zu prüfen ist (dieselben Vorschläge wie auf der Seite) */
+export const API_EXPORT_HEAD = ["Lead-Nummer", "Art", "Fehler", "Was tun", "Korrektur", "Empfänger", "Schnittstelle", "Antwort-Code", "Antwort des Empfängers", "Zeitpunkt", "Versuche", "Gründe je Käufer", "Angaben falsch oder fehlend", "Nächster Versuch"] as const;
 export const API_EXPORT_TAIL = ["Fragebogen des Empfängers", "Daten an den Empfänger (so würden sie jetzt gesendet)", "Verlauf der Übergaben"] as const;
 /** Einträge im Verlauf je Lead (die neuesten) */
 const HISTORY_MAX = 25;
@@ -125,7 +127,7 @@ export function buildApiErrorExport(input: {
       const endpoint = failure?.endpointId ? endpointById.get(failure.endpointId) ?? null : null;
       const sent = failure?.endpointId && input.sentFor ? input.sentFor(lead, failure.endpointId) : null;
       drafts.push({ lead, sent, at: time(problem.occurredAt), head: [
-        problem.publicId, problemKindLabel(problem), problem.title, problem.advice, problem.target ?? "", endpoint?.host ?? "", problem.httpStatus === null ? "" : String(problem.httpStatus),
+        problem.publicId, problemKindLabel(problem), problem.title, problem.advice, correctionCell(problem.fixes ?? []), problem.target ?? "", endpoint?.host ?? "", problem.httpStatus === null ? "" : String(problem.httpStatus),
         maskedBody(failure?.responseBody ?? problem.detail, secrets), stamp(problem.occurredAt), String(problem.attempts),
         problem.parts.map((part) => `${part.who}: ${part.why}`).join(" | "),
         [...problem.dataProblems.map((item) => `${item.title} (${item.hint})`), ...missingFor(sent, problem.target ?? "den Empfänger")].join(" | "),
@@ -134,7 +136,7 @@ export function buildApiErrorExport(input: {
     }
   } else {
     // Absagen: je Lead und Käufer (alle seine Schnittstellen zusammen) die letzte Antwort im Zeitraum – wie „Absagen auswerten“
-    const only = input.categoryIds?.length ? new Set(input.categoryIds) : null;
+    const only = input.categoryIds?.length ? new Set(input.categoryIds) : null; const categoryNameOf = new Map(input.categories.map((row) => [row.id, row.name]));
     const groups = new Map<string, { lead: ApiExportLead; events: ApiExportEvent[] }>();
     for (const event of input.events) {
       if (!event.endpointId || !event.leadId || isHealthCheck(event) || isSupplierReturn(event) || event.eventType === "storniert") continue;
@@ -151,8 +153,9 @@ export function buildApiErrorExport(input: {
       const info = explainApiError(answer); const cause = outcome === "abgelehnt" ? REFUSAL_CAUSES[refusalCause(answer)] : null;
       const endpoint = endpointById.get(last.endpointId!)!;
       const sent = input.sentFor ? input.sentFor(lead, endpoint.id) : null;
+      const fixes = outcome === "abgelehnt" ? correctionHints({ metadata: lead.metadata, categoryName: categoryNameOf.get(lead.categoryId) ?? null, email: lead.email, emailSuggestion: suggestEmail(lead.email), refusal: { status: last.responseStatus ?? null, body: last.responseBody ?? null }, buyerName: endpoint.buyerName }) : [];
       drafts.push({ lead, sent, at: time(last.occurredAt), head: [
-        lead.publicId, OUTCOME_LABEL[outcome], cause?.label ?? (outcome === "dublette" ? "Der Käufer kennt den Kontakt schon." : info.title), cause?.hint ?? info.advice, endpoint.buyerName, endpoint.host ?? "",
+        lead.publicId, OUTCOME_LABEL[outcome], cause?.label ?? (outcome === "dublette" ? "Der Käufer kennt den Kontakt schon." : info.title), cause?.hint ?? info.advice, correctionCell(fixes), endpoint.buyerName, endpoint.host ?? "",
         last.responseStatus === null ? "" : String(last.responseStatus), maskedBody(last.responseBody, secrets), stamp(last.occurredAt), String(events.length), "",
         [...contactProblems(lead), ...missingFor(sent, endpoint.buyerName)].join(" | "), "",
       ] });
