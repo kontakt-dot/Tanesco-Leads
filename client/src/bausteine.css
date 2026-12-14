@@ -837,7 +837,7 @@ html:not(.dark) .fx-scope{--fx-warn:#b54708;--fx-warn-line:#fedf89;--fx-warn-bg:
 .af-fix ul{list-style:none;display:grid;gap:6px;margin:0;padding:0}
 .af-fix li{display:grid;gap:2px;font-size:12.5px;line-height:1.45;color:var(--lt-ink-2)}
 .af-fix-what b{font-weight:700;color:var(--lt-ink)}
-.af-fix-what code{padding:1px 6px;border:1px solid var(--lt-line-2);border-radius:5px;font-size:12px;color:var(--lt-ink);overflow-wrap:anywhere}
+.af-fix-what code{padding:1px 6px;border:1px solid var(--lt-line-2);border-radius:5px;font-family:inherit;font-size:12px;color:var(--lt-ink);overflow-wrap:anywhere}
 .af-fix-what code.is-new{border-color:var(--lt-accent);font-weight:700;color:var(--lt-accent)}
 .af-fix-what em{font-style:normal;font-weight:600;color:var(--fx-warn)}
 .af-fix-why{color:var(--lt-muted)}
@@ -873,7 +873,7 @@ html:not(.dark) .fx-scope{--fx-warn:#b54708;--fx-warn-line:#fedf89;--fx-warn-bg:
 .af-edit-sub{margin:0 0 8px;font-size:12px;line-height:1.45;color:var(--lt-muted)}
 .af-edit-sub b{font-weight:700;color:var(--lt-ink)}
 .af-edit-fix{margin:0 0 12px;padding:0 0 12px 12px;border-left:3px solid var(--lt-accent);border-bottom:1px dashed var(--lt-line-2)}
-.af-field.is-fix.is-setzen input,.af-field.is-fix.is-setzen select{border-color:var(--lt-accent)!important}
+.af-field.is-fix.is-setzen input,.af-field.is-fix.is-setzen select{border-color:var(--lt-accent)!important;box-shadow:0 0 0 1px var(--lt-accent)!important}
 .af-field.is-fix small{color:var(--lt-muted)}
 .af-field input,.af-field select{width:100%;min-width:0;height:38px;color:var(--lt-ink)}
 /* Eingabefelder der neuen Formulare: in beiden Designs mit sichtbarem Rand, eigenem Grund und voll lesbarer Schrift */

@@ -102,9 +102,11 @@ describe("v493: Dublette und Abgelehnt zählen jeden Lead einmal – wie „API-
     expect(new Set(refused.map((pick) => pick.leadId)).size).toBe(totals.rejected - totals.duplicates);
   });
 
-  it("Zeitraum: zählt die letzte Absage im Zeitraum; eine spätere Annahme außerhalb ändert nichts", () => {
+  it("Zeitraum: zählt die letzte Absage im Zeitraum – seit v506 nicht mehr, wenn der Lead danach doch noch ankam (auch nach dem Zeitraum)", () => {
     const { totals } = computeOrderDistribution(events, { from: at(-10), until: at(20) });
-    expect(totals).toMatchObject({ accepted: 1, rejected: 4, duplicates: 2 }); // Lead 2 kam erst um 18:31 an – im Zeitraum bis 18:20 war er abgelehnt
+    // Lead 2 kam erst um 18:31 an. Bis v505 stand er im Zeitraum bis 18:20 bei „Abgelehnt“ (rejected 4); seit v506 (Wunsch vom 14.12.: „die Zahl soll
+    // runtergehen, wenn wir korrigieren und ausliefern“) zählt eine Absage nicht mehr, nach der der Lead doch noch ausgeliefert wurde – wie auf „API-Fehler“
+    expect(totals).toMatchObject({ accepted: 1, rejected: 3, duplicates: 2 });
   });
 
   it("andere Zeile (anderer Käufer) zählt für sich", () => {

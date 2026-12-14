@@ -160,8 +160,12 @@ export function supersededRefusals(deliveries: ReportDelivery[], inWindow: (deli
     if (row.result !== "rejected") { arrived.add(key); continue; }
     const before = last.get(key); if (!before || time(before.deliveredAt) <= time(row.deliveredAt)) last.set(key, row);
   }
+  // v506 (Wunsch vom 14.12.: „die Zahl bei Abgelehnt soll runtergehen, wenn wir korrigieren und ausliefern“): wie im Dashboard zählt eine Absage (keine Dublette)
+  // auch dann nicht, wenn der Lead danach doch noch ankam – bei einem anderen Kunden oder erst nach dem Zeitraum
+  const arrivedLast = new Map<number, number>();
+  for (const row of deliveries) if (row.result !== "rejected") { const at = time(row.deliveredAt); if ((arrivedLast.get(row.leadId) ?? Number.NEGATIVE_INFINITY) < at) arrivedLast.set(row.leadId, at); }
   const skip = new Set<ReportDelivery>();
-  for (const row of deliveries) if (row.result === "rejected" && inWindow(row)) { const key = keyOf(row); if (arrived.has(key) || last.get(key) !== row) skip.add(row); }
+  for (const row of deliveries) if (row.result === "rejected" && inWindow(row)) { const key = keyOf(row); if (arrived.has(key) || last.get(key) !== row || (!row.duplicate && (arrivedLast.get(row.leadId) ?? Number.NEGATIVE_INFINITY) >= time(row.deliveredAt))) skip.add(row); }
   return skip;
 }
 const finish = (target: ReportCounts): ReportCounts => ({ ...target, rated: target.open + target.confirmed + target.cancelled, silent: Math.max(0, target.accepted - (target.open + target.confirmed + target.cancelled)), commission: cents(target.commission) });

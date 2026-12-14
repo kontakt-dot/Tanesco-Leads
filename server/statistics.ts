@@ -75,6 +75,20 @@ export type StatisticsClaimEvent = { leadId: number; createdAt: Date; categoryId
 /** Ergebnisse, bei denen ein Lead tatsächlich bei einem Käufer gelandet ist (auch wenn er später reklamiert wurde). */
 const SHIPPED_RESULTS = new Set(["angeboten", "angenommen", "reklamiert"]);
 /**
+ * v506 (Wunsch vom 14.12., 11:28: „ich will, dass dann bei Abgelehnt im Dashboard die Zahl runtergeht, wenn wir das korrigieren und ausliefern“):
+ * je Lead der Zeitpunkt seiner letzten Auslieferung (angeboten, angenommen, reklamiert) – über alle Zeilen und Zeiträume. Eine Absage, nach der derselbe
+ * Lead doch noch ausgeliefert wurde, zählt nicht mehr bei „Abgelehnt“ – egal an welchen Kunden und auch, wenn das erst nach dem gewählten Zeitraum war
+ * (gestern abgelehnt, heute korrigiert und ausgeliefert). Bis v505 nur, wenn er im Zeitraum bei derselben Zeile ankam. Dubletten zählen weiter:
+ * Der Käufer kannte den Kontakt – daran ändert eine spätere Auslieferung nichts.
+ */
+export function lastShippedByLead(events: ReadonlyArray<{ leadId?: number | null; result: string; occurredAt: Date }>): Map<number, number> {
+  const out = new Map<number, number>();
+  for (const event of events) { if (typeof event.leadId !== "number" || !SHIPPED_RESULTS.has(event.result)) continue; const at = event.occurredAt.getTime(); if ((out.get(event.leadId) ?? Number.NEGATIVE_INFINITY) < at) out.set(event.leadId, at); }
+  return out;
+}
+/** v506: Wurde der Lead nach dieser Absage (gleichzeitig oder später) doch noch ausgeliefert? */
+export const deliveredAfterRefusal = (shipped: ReadonlyMap<number, number>, event: { leadId?: number | null; occurredAt: Date }): boolean => typeof event.leadId === "number" && (shipped.get(event.leadId) ?? Number.NEGATIVE_INFINITY) >= event.occurredAt.getTime();
+/**
  * Was im Zeitraum wirklich passiert ist – nach dem Zeitpunkt der Auslieferung bzw. Reklamation, nicht nach dem Eingang des Leads:
  *  - delivered: ausgelieferte Leads (je Lead einmal; abgelehnte und übersprungene Versuche zählen nicht)
  *  - revenue: Preise dieser Auslieferungen – ohne Abgelehnte, Übersprungene und Reklamierte
@@ -249,7 +263,7 @@ export function autoSeriesUnit(events: SeriesEvent[], from: Date, until: Date): 
 function fillDeliveryBuckets(events: SeriesEvent[], from: Date, until: Date | undefined, categoryId: number | undefined, bucketOf: (event: SeriesEvent) => SeriesCounts | undefined) {
   const inWindow = (event: (typeof events)[number]) => !(event.occurredAt < from || (until && event.occurredAt > until) || (categoryId && event.categoryId !== categoryId)); // „Bis“ zählt für eigene Zeiträume und abgeschlossene Wochen
   // v493: wie die Auslieferungsverteilung – je Zeile und Lead nur die letzte Absage im Zeitraum, keine, wenn der Lead bei dieser Zeile doch noch ankam
-  const lastRefusal = new Map<string, (typeof events)[number]>(); const shippedKeys = new Set<string>();
+  const lastRefusal = new Map<string, (typeof events)[number]>(); const shippedKeys = new Set<string>(); const shippedLast = lastShippedByLead(events); // v506
   const leadRowKey = (event: (typeof events)[number]) => (typeof event.leadId === "number" ? `${distributionRowKey({ ...event, buyerName: event.buyerName ?? "" })}|${event.leadId}` : null);
   for (const event of events) {
     const key = inWindow(event) ? leadRowKey(event) : null; if (!key) continue;
@@ -265,6 +279,7 @@ function fillDeliveryBuckets(events: SeriesEvent[], from: Date, until: Date | un
     if (!shipped && !refused) continue; // übersprungen: nicht an den Käufer gegangen
     if (refused) { const key = leadRowKey(event); if (key && (shippedKeys.has(key) || lastRefusal.get(key) !== event)) continue; } // v493: frühere Absage desselben Leads oder doch noch angekommen
     const duplicate = refused && isDuplicateRefusal({ result: event.result, buyerName: event.buyerName ?? "", skipReason: event.skipReason ?? null, duplicateBuyer: event.duplicateBuyer ?? null });
+    if (refused && !duplicate && deliveredAfterRefusal(shippedLast, event)) continue; // v506: danach doch noch ausgeliefert – keine Absage mehr
     if (shipped) bucket.delivered += 1;
     if (event.result === "angeboten") bucket.offered += 1;
     if (event.result === "angenommen") bucket.accepted += 1;
@@ -348,7 +363,7 @@ export function computeOrderDistribution(events: OrderDistributionEvent[], optio
   // nur bei „Ausgeliefert“. Bis v492 zählte jeder Versuch: Ging ein Lead dreimal an denselben Käufer, stand er dreimal bei „Abgelehnt“ – „API-Fehler“
   // (und die Leads hinter der Zahl) zeigen ihn einmal. „Gepusht“ ist damit Ausgeliefert + Dublette + Abgelehnt.
   const refusals = new Map<string, { row: OrderDistributionRow & { claimIds: Set<number> }; event: OrderDistributionEvent; duplicate: boolean; picking: boolean }>();
-  const shippedInRow = new Set<string>();
+  const shippedInRow = new Set<string>(); const shippedLast = lastShippedByLead(events); // v506
   const picked: OrderPick[] = []; const pickFigure = options.pick?.figure ?? null; const pickBuyer = options.pick?.buyer ? buyerGroupKey(options.pick.buyer) : null; // v469
   const rowOf = (event: OrderDistributionEvent) => {
     const buyerName = deliveryCustomerName(event) || event.buyerName; // v481: derselbe Kunde wie auf den Karten unter „Plattformen“
@@ -393,8 +408,11 @@ export function computeOrderDistribution(events: OrderDistributionEvent[], optio
   // v493: je Zeile und Lead die letzte Absage – nicht, wenn der Lead bei dieser Zeile doch noch ankam
   for (const [refusalKey, refusal] of Array.from(refusals.entries())) {
     if (shippedInRow.has(refusalKey)) continue;
-    const { row, event, duplicate } = refusal; row.rejected += 1; row.pushed += 1; if (duplicate) row.duplicates += 1;
-    if (refusal.picking && (pickFigure === "pushed" || (pickFigure === "duplicates" && duplicate) || (pickFigure === "refused" && !duplicate))) picked.push({ leadId: event.leadId, at: event.occurredAt, result: event.result, buyerName: row.buyerName, skipReason: event.skipReason ?? null, claimStatus: event.claimStatus ?? null, duplicate, rowKey: row.key });
+    const { row, event, duplicate } = refusal; row.pushed += 1; // gepusht war er – auch wenn er danach woanders ankam
+    // v506: nach der Absage doch noch ausgeliefert (korrigiert und neu gesendet, auch an einen anderen Kunden oder nach dem Zeitraum) – zählt nicht mehr bei „Abgelehnt“
+    const later = !duplicate && deliveredAfterRefusal(shippedLast, event);
+    if (!later) { row.rejected += 1; if (duplicate) row.duplicates += 1; }
+    if (refusal.picking && (pickFigure === "pushed" || (!later && ((pickFigure === "duplicates" && duplicate) || (pickFigure === "refused" && !duplicate))))) picked.push({ leadId: event.leadId, at: event.occurredAt, result: event.result, buyerName: row.buyerName, skipReason: event.skipReason ?? null, claimStatus: event.claimStatus ?? null, duplicate, rowKey: row.key });
   }
   const rows: OrderDistributionRow[] = Array.from(grouped.values()).map(({ claimIds: _claimIds, ...row }) => ({ ...row, revenue: Math.round(row.revenue * 100) / 100 }))
     .sort((a, b) => b.pushed - a.pushed || b.accepted - a.accepted || b.claims - a.claims || a.orderName.localeCompare(b.orderName, "de"));
