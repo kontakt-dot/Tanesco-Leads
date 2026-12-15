@@ -1685,7 +1685,7 @@ html.dark .gq-ld-field input:focus,html.dark .gq-ld-field select:focus{outline-c
 /* ── v496 (Auswertung der KI-Abweichungen vom 11.12.) ──
    Kasten: der vorgeschlagene Grund aus der Begründung der KI („Vorschlag“) und der Hinweis bei „Sonstiges“ (Punkte 10 und 11).
    Übersicht: sechs Kacheln (dazu „Unsicher oder falsch“, Punkt 13) – breit drei je Reihe, schmaler zwei. */
-.ka-suggest-tag{margin-left:2px;padding:1px 7px;border:1px solid var(--gl-edge);border-radius:999px;font-style:normal;font-size:10.5px;font-weight:700;line-height:1.5;color:var(--gl-dim)}
+.ka-suggest-tag{flex:none;white-space:nowrap;margin-left:2px;padding:1px 7px;border:1px solid var(--gl-edge);border-radius:999px;font-style:normal;font-size:10.5px;font-weight:700;line-height:1.5;color:var(--gl-dim)} /* v514: „Vorschlag“ bricht auf dem Handy nicht mehr mitten im Wort um */
 .ka-chip.is-on .ka-suggest-tag{border-color:currentColor;color:inherit}
 .ka-suggest-hint,.ka-other-hint{margin:6px 0 0;font-size:12px;line-height:1.45;color:var(--gl-dim)}
 .ka-other-hint{color:var(--gl-ink)}
