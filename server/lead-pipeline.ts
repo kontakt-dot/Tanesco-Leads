@@ -26,7 +26,7 @@ import { suppliers } from "../drizzle/schema";
 import { logActivity } from "./activity";
 import { NOT_POSSIBLE_PREFIX, combineRefusals, isDataRejection, refusalCause, refusalStatus } from "../shared/api-errors";
 import { insideWorkHours, nextDayWorkStart, nextWorkStart, readWorkHours, workHoursText } from "../shared/work-hours"; // v494, v510
-import { TECH_RETRY_DAYS, capacityPlanOf, capacityRetryNote, techRetryOf } from "../shared/delivery-retry"; // v494, v510
+import { QUICK_RETRY_MINUTES, QUICK_RETRY_TRIES, TECH_RETRY_DAYS, capacityPlanOf, capacityRetryNote, quickRetryNote, quickRetryOf, techRetryOf } from "../shared/delivery-retry"; // v494, v510, v515
 import { LEAD_STATUSES } from "../shared/lead-status";
 import { normalizePostcode } from "../shared/postcode";
 import { restoredLeadStatus } from "../shared/claim-view";
@@ -373,6 +373,25 @@ async function noteTechRetry(db: Db, tenantId: number, leadId: number, attempts:
   await db.update(leads).set({ metadata: { ...meta, techRetry: { orderId, since: since.toISOString() } } }).where(eq(leads.id, leadId));
 }
 
+/**
+ * v515 (ergoflix: „höchstens 3 Versuche im Abstand von 5 Minuten“, auch bei einer Antwort 400 bis 599): Kam der Lead an einer Schnittstelle mit der Regel
+ * „kurz“ nicht an, merkt er sich den nächsten Versuch in 5 Minuten (`metadata.quickRetry`). Der Lauf jede Minute (runQuickRetries) schickt ihn dann noch einmal
+ * zu derselben Auslieferung. Nach dem 3. Fehlschlag steht er auf „Hängend“ (und unter „API-Fehler“). Schickt ein Mensch ihn los, beginnt die Zählung neu.
+ */
+async function noteQuickRetry(db: Db, tenantId: number, leadId: number, failure: { orderId: number | null; buyerName: string }, now: Date, human: boolean) {
+  if (!failure.orderId) return; // ohne Auslieferung (Station 2 einer Kette …) kein Zeitplan – wie bei der Regel für Störungen
+  const current = (await db.select().from(leads).where(eq(leads.id, leadId)).limit(1))[0]; if (!current) return;
+  const meta = metadataOf(current);
+  const running = quickRetryOf(current.metadata, failure.orderId);
+  const fresh = human || !running || !running.next || now.getTime() - new Date(running.since).getTime() > 60 * 60_000;
+  const tries = fresh ? 1 : running.tries + 1;
+  const done = tries >= QUICK_RETRY_TRIES;
+  const stamp = { orderId: failure.orderId, since: fresh ? now.toISOString() : running.since, tries, next: done ? null : new Date(now.getTime() + QUICK_RETRY_MINUTES * 60_000).toISOString(), buyerName: failure.buyerName };
+  const { techRetry: _techRetry, ...rest } = meta; // die Regel für Störungen (alle 2½ Stunden) gilt hier nicht
+  await db.update(leads).set({ metadata: { ...rest, quickRetry: stamp }, ...(done ? { status: "hängend" as const } : {}) }).where(eq(leads.id, leadId));
+  await db.insert(leadStatusEvents).values({ tenantId, leadId, previousStatus: current.status, nextStatus: done ? "hängend" : current.status, actorUserId: null, note: quickRetryNote(stamp) });
+}
+
 export async function deliverLeadNow(db: Db, input: DeliverLeadInput): Promise<DeliveryResult> {
   try { return await deliverLeadCore(db, input); }
   catch (error) {
@@ -509,6 +528,8 @@ async function deliverLeadCore(db: Db, input: DeliverLeadInput): Promise<Deliver
   let lastResult: DeliveryResult | null = null; let stopOnExhausted = false; let passedOn = input.passedOn ?? false;
   // v416: Absagen der Käufer in diesem Durchlauf – daraus wird der Status, wenn niemand den Lead nimmt („Dublette“ / „PrePing abgelehnt“)
   let refusal: "dublette" | "vorab_abgelehnt" | null = null; let mappedClaim = false;
+  /** v515: zuletzt an einer Schnittstelle mit „3 Versuche im Abstand von 5 Minuten“ gescheitert – dann gilt diese Regel statt der für Störungen */
+  let quickFailure: { orderId: number | null; buyerName: string } | null = null;
   const suppliersDelivered = new Set<number>();
   /** v426: „Ausgeliefert“ steht in diesem Durchlauf schon im Lead-Log (nur einmal – auch wenn mehrere Käufer annehmen) */
   let deliveredNoted = false;
@@ -568,13 +589,13 @@ async function deliverLeadCore(db: Db, input: DeliverLeadInput): Promise<Deliver
       };
 
       // Übergabe: API-Calls des Käufer-Kontos des Stops (Benutzer → Integration), sonst dessen Partnerintegration, sonst „angeboten“ (manuell)
-      let integration: IntegrationRow | undefined; let outcome: ExportOutcome | undefined; let handOverName = ""; let matchedRule: Awaited<ReturnType<typeof handOverToBuyerEndpoints>>["matchedRule"] = null;
+      let integration: IntegrationRow | undefined; let outcome: ExportOutcome | undefined; let handOverName = ""; let matchedRule: Awaited<ReturnType<typeof handOverToBuyerEndpoints>>["matchedRule"] = null; let quickHere = false;
       // v424 (Wunsch vom 02.12.: „Die Opt-in-Infos dürfen wie die Gespräche niemals an Kunden gehen“): Der Käufer bekommt keine Angaben zur Einwilligung –
       // weder Nummer, Art, Status noch den Link zum Nachweis. Bis v423 gingen sie als opt_in_number, opt_in_status, opt_in_proof_url und als Zusatzfelder mit.
       if (buyerUserId) {
         const handOver = await handOverToBuyerEndpoints(db, { tenantId, buyerUserId, lead: currentLead, extraValues: { order_number: target.order?.orderNumber ?? "", unit_price: stop.unitPrice }, skipEmptyFields: settings.skipEmptyApiFields });
         // v414: Bei einer Ablehnung zählt die Antwort des Empfängers (z. B. „4032: Sorry, we already know this lead“) – daran wird eine Dublette erkannt, und sie steht als Grund im Lead-Log
-        if (handOver.attempted) { outcome = { eventType: handOver.ok ? "geliefert" : "abgelehnt", externalReference: handOver.partnerReference ?? lead.publicId, responseStatus: handOver.status, responseBody: handOver.ok ? handOver.summary : handOver.failureText || handOver.summary }; handOverName = `API-Call${handOver.results.length > 1 ? "s" : ""} (${handOver.summary})`; matchedRule = handOver.matchedRule; }
+        if (handOver.attempted) { outcome = { eventType: handOver.ok ? "geliefert" : "abgelehnt", externalReference: handOver.partnerReference ?? lead.publicId, responseStatus: handOver.status, responseBody: handOver.ok ? handOver.summary : handOver.failureText || handOver.summary }; handOverName = `API-Call${handOver.results.length > 1 ? "s" : ""} (${handOver.summary})`; matchedRule = handOver.matchedRule; quickHere = Boolean(handOver.quickRetry && !handOver.ok); }
       }
       if (!outcome) {
         integration = await resolveBuyerIntegration(db, tenantId, buyerUserId ? { buyerUserId } : undefined);
@@ -604,7 +625,9 @@ async function deliverLeadCore(db: Db, input: DeliverLeadInput): Promise<Deliver
       if (deliveryId) await db.update(leadDeliveries).set({ result: "abgelehnt" }).where(eq(leadDeliveries.id, deliveryId));
       if (ownOrder) await db.update(orders).set({ deliveredCount: ownOrder.deliveredCount, status: ownOrder.status }).where(eq(orders.id, ownOrder.id));
       await db.insert(leadStatusEvents).values({ tenantId, leadId: lead.id, previousStatus: "zugewiesen", nextStatus: "zugewiesen", actorUserId: input.actorUserId, note: `API-Übergabe an ${handOverName}: abgelehnt (HTTP ${outcome.responseStatus ?? "–"})` });
-      const refusedAs = isPartnerDuplicate(outcome.responseStatus ?? null, outcome.responseBody ?? "") ? "dublette" : refusalStatus(outcome.responseStatus ?? null, outcome.responseBody ?? ""); refusal = combineRefusals(refusal, refusedAs);
+      // v515: An einer Schnittstelle mit „3 Versuche im Abstand von 5 Minuten“ ist jede Fehlerantwort eine Störung, kein Nein des Käufers (ergoflix prüft den Inhalt erst später)
+      const refusedAs = quickHere ? null : isPartnerDuplicate(outcome.responseStatus ?? null, outcome.responseBody ?? "") ? "dublette" : refusalStatus(outcome.responseStatus ?? null, outcome.responseBody ?? ""); refusal = combineRefusals(refusal, refusedAs);
+      if (quickHere) quickFailure = { orderId: rowOrderId, buyerName: stop.buyerName };
       if (refusedAs === "dublette") { const { markPartnerDuplicate } = await import("./direct-delivery"); await markPartnerDuplicate(db, { tenantId, lead, buyerName: stop.buyerName, status: outcome.responseStatus ?? null, message: (outcome.responseBody ?? "").slice(0, 300), actorUserId: input.actorUserId }).catch(() => undefined); }
       attempts.push({ chainId: target.chain.id, chainName: target.chain.name, stopId: stop.id, buyerName: stop.buyerName, orderId: rowOrderId, outcome: "abgelehnt", responseStatus: outcome.responseStatus, reason: matchedRule ? `${reason} → ${matchedRule.reasonName}` : reason });
       if (matchedRule) {
@@ -653,6 +676,8 @@ async function deliverLeadCore(db: Db, input: DeliverLeadInput): Promise<Deliver
   // v494: „gerade kein Platz“ außerhalb der Arbeitszeit des Kunden → einmal am nächsten Arbeitstag zu Beginn seiner Arbeitszeit noch einmal (für jeden Kunden)
   if (restoredStatus === "vorab_abgelehnt") await planCapacityRetry(db, tenantId, lead.id, attempts, now, input.actorUserId).catch((error) => console.error("[Auslieferung] Neuer Versuch nicht geplant:", error instanceof Error ? error.message : error));
   // v494: nicht angekommen ohne Nein (keine Verbindung, Störung …) → alle 2½ Stunden noch einmal, höchstens 2 Tage
+  // v515: an einer Schnittstelle mit „3 Versuche im Abstand von 5 Minuten“ gescheitert → in 5 Minuten noch einmal (höchstens 3 Versuche), sonst die Regel für Störungen
+  else if (!untouched && quickFailure && (restoredStatus === "genehmigt" || restoredStatus === "neu")) await noteQuickRetry(db, tenantId, lead.id, quickFailure, now, input.actorUserId != null).catch((error) => console.error("[Auslieferung] Kurzer neuer Versuch nicht vermerkt:", error instanceof Error ? error.message : error));
   else if (!untouched && (restoredStatus === "genehmigt" || restoredStatus === "neu")) await noteTechRetry(db, tenantId, lead.id, attempts, now, input.actorUserId != null).catch((error) => console.error("[Auslieferung] Neuer Versuch nicht vermerkt:", error instanceof Error ? error.message : error));
   const lastCandidate = pool.find((item) => item.chain.id === last.chainId);
   return { chainId: last.chainId, stopId: last.stopId, buyerName: last.buyerName, unitPrice: lastCandidate?.stops.find((stop) => stop.id === last.stopId)?.unitPrice ?? "0.00", orderId: last.orderId, result: "abgelehnt", export: null, attempts, claimId };

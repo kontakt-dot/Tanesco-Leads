@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/button";
+import { fieldKeyFromText } from "../../../shared/field-key";
 import { Input } from "@/components/ui/input";
 import { trpc } from "@/lib/trpc";
 import { BookOpen, Check, ChevronDown, FileText, Layers3, Loader2, PencilLine, Plus, Sparkles, Trash2, Upload, X } from "lucide-react";
@@ -18,7 +19,7 @@ const fieldTypeLabel: Record<FieldType, string> = { text: "Freitext", zahl: "Zah
 const fieldTypes = Object.keys(fieldTypeLabel) as FieldType[];
 
 function makeFieldKey(value: string, fallback: string) {
-  const normalized = value.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+  const normalized = fieldKeyFromText(value); // v515: Umlaute umgeschrieben („Größe“ → „groesse“, bis v514 „gr_e“)
   const candidate = normalized || fallback;
   return /^[a-z]/.test(candidate) ? candidate.slice(0, 120) : `feld_${candidate}`.slice(0, 120);
 }

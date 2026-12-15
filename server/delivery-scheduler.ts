@@ -20,7 +20,7 @@ import { and, asc, desc, eq, gte, inArray, or, sql } from "drizzle-orm";
 import { integrationEvents, leadDeliveries, leadStatusEvents, leads, orderOperationalConfigs, orders, tenants } from "../drizzle/schema";
 import { REFUSED_WATCH_DAYS, refusedForGood } from "../shared/api-errors";
 import { insideWorkHours, readWorkHours } from "../shared/work-hours";
-import { TECH_RETRY_DAYS, TECH_RETRY_MINUTES, capacityRetryOf, techRetryOf } from "../shared/delivery-retry";
+import { QUICK_RETRY_MINUTES, QUICK_RETRY_TRIES, TECH_RETRY_DAYS, TECH_RETRY_MINUTES, capacityRetryOf, quickRetryOf, techRetryOf } from "../shared/delivery-retry";
 import { getDb } from "./db";
 import { processDueEmails } from "./email-onboarding";
 import { syncInsights } from "./meta-ads";
@@ -93,6 +93,8 @@ export async function runScheduledDeliveries(db: Db, options: { tenantId?: numbe
         } catch (error) { summary.skipped += 1; summary.details.push(`${lead.publicId}: ${error instanceof Error ? error.message : "unbekannter Fehler"}`); }
         continue;
       }
+      // v515: Läuft die Regel „3 Versuche im Abstand von 5 Minuten“ einer Schnittstelle, versucht es der Lauf jede Minute (runQuickRetries) – hier nicht
+      if (lead.status !== "vorab_abgelehnt" && quickRetryOf(lead.metadata, orderId)?.next) { summary.skipped += 1; continue; }
       if (attempts.length && lead.status === "vorab_abgelehnt" && refusedForGood(attempts, answers.filter((row) => row.leadId === lead.id))) { summary.skipped += 1; summary.refused += 1; continue; }
       // v494: neue Regel für Fehlschläge ohne Nein des Käufers – alle 2½ Stunden, höchstens 2 Tage (siehe TECH_RETRY_*), nur mit Vermerk am Lead (nichts rückwirkend)
       const tech = techRetryOf(lead.metadata, orderId);
@@ -139,6 +141,36 @@ export async function runScheduledDeliveries(db: Db, options: { tenantId?: numbe
   return summaries;
 }
 
+/**
+ * v515 (ergoflix: „höchstens 3 Versuche im Abstand von 5 Minuten“): Leads, die an einer Schnittstelle mit dieser Regel nicht ankamen und deren nächster
+ * Versuch fällig ist, noch einmal zu derselben Auslieferung schicken. Läuft jede Minute (im Takt von startRecordingRetry). Nach dem 3. Fehlschlag steht der
+ * Lead auf „Hängend“ (das macht die Auslieferung selbst, siehe lead-pipeline noteQuickRetry). Geht ein Versuch gar nicht (Auslieferung beendet,
+ * ausgeschaltet …), hört die Regel für diesen Lead auf – mit einem Vermerk im Lead-Log.
+ */
+export async function runQuickRetries(db: Db, options: { tenantId?: number; now?: Date } = {}): Promise<{ retried: number; delivered: number; stopped: number }> {
+  const now = options.now ?? new Date();
+  const rows = await db.select().from(leads).where(and(...(options.tenantId ? [eq(leads.tenantId, options.tenantId)] : []), eq(leads.kind, "verkauf"), inArray(leads.status, ["neu", "genehmigt"]), sql`JSON_EXTRACT(${leads.metadata}, '$.quickRetry') IS NOT NULL`));
+  const settingsOf = new Map<number, Awaited<ReturnType<typeof loadDeliverySettings>>>();
+  const out = { retried: 0, delivered: 0, stopped: 0 };
+  for (const lead of rows) {
+    const stamp = quickRetryOf(lead.metadata); if (!stamp?.next || new Date(stamp.next).getTime() > now.getTime()) continue;
+    const settings = settingsOf.get(lead.tenantId) ?? await loadDeliverySettings(db, lead.tenantId); settingsOf.set(lead.tenantId, settings);
+    out.retried += 1;
+    let problem: string | null = null;
+    try { const result = await deliverLeadNow(db, { tenantId: lead.tenantId, actorUserId: null, lead, preferOrderId: stamp.orderId, now, settings }); if (result.result !== "abgelehnt") out.delivered += 1; }
+    catch (error) { problem = error instanceof Error ? error.message : "unbekannter Fehler"; }
+    // Hat der Versuch nichts am Plan geändert (nicht gesendet, Auslieferung nimmt den Lead gerade nicht), hört die Regel hier auf – sonst ginge es jede Minute weiter
+    const after = (await db.select({ metadata: leads.metadata, status: leads.status }).from(leads).where(eq(leads.id, lead.id)).limit(1))[0];
+    const again = after ? quickRetryOf(after.metadata) : null;
+    if (after && again?.next && again.next === stamp.next && again.tries === stamp.tries) {
+      await db.update(leads).set({ metadata: { ...metadataOf(after), quickRetry: { ...again, next: null } } }).where(eq(leads.id, lead.id));
+      await db.insert(leadStatusEvents).values({ tenantId: lead.tenantId, leadId: lead.id, previousStatus: after.status, nextStatus: after.status, actorUserId: null, note: `Neuer Versuch bei ${stamp.buyerName || "dem Käufer"} nicht möglich${problem ? `: ${problem}` : " – der Lead ging bei dieser Auslieferung nicht raus"}. Die Regel „${QUICK_RETRY_TRIES} Versuche im Abstand von ${QUICK_RETRY_MINUTES} Minuten“ endet hier – bitte unter „API-Fehler“ prüfen.`.slice(0, 900) });
+      out.stopped += 1;
+    }
+  }
+  return out;
+}
+
 let timer: ReturnType<typeof setInterval> | undefined;
 let lastInsightsSync = 0;
 let lastInboxSync = 0;
@@ -159,6 +191,8 @@ export function startRecordingRetry(intervalSeconds = Number(process.env.RECORDI
       const resumed = await resumeCappedCalls(db).catch(() => ({ resumed: 0, done: 0 })); if (resumed.resumed) console.log(`[Gespräche] Nach der Tagesgrenze nachgeholt: ${resumed.resumed}, ${resumed.done} bewertet`);
       // v507: Gespräche, die auf den KI-Dienst warten (Guthaben leer, Störung …): weiter, sobald er wieder antwortet – höchstens alle 10 Minuten eine Nachfrage
       const afterOutage = await import("./call-qa").then(({ resumeOutageCalls }) => resumeOutageCalls(db)).catch(() => ({ resumed: 0, done: 0, waiting: false })); if (afterOutage.resumed) console.log(`[Gespräche] Nach dem Ausfall des KI-Dienstes nachgeholt: ${afterOutage.resumed}, ${afterOutage.done} bewertet`);
+      // v515: Schnittstellen mit „3 Versuche im Abstand von 5 Minuten“ (ergoflix) – fällige Versuche jede Minute
+      const quick = await runQuickRetries(db).catch((error) => { console.error("[Auslieferung] Kurze neue Versuche:", error instanceof Error ? error.message : error); return { retried: 0, delivered: 0, stopped: 0 }; }); if (quick.retried) console.log(`[Auslieferung] Kurze neue Versuche: ${quick.retried}, angekommen ${quick.delivered}${quick.stopped ? `, beendet ${quick.stopped}` : ""}`);
       // v441: geplante Freigaben, deren Zeit gekommen ist (jede Minute)
       const planned = await import("./call-release-plan").then(({ runPlannedReleases }) => runPlannedReleases(db)).catch((error) => { console.error("[Gespräche] Geplante Freigaben:", error instanceof Error ? error.message : error); return { released: 0, failed: 0 }; }); if (planned.released || planned.failed) console.log(`[Gespräche] Geplante Freigaben: ${planned.released} freigegeben${planned.failed ? `, ${planned.failed} nicht möglich` : ""}`);
       // Neue Prüffragen bei älteren Gesprächen nachholen – ein paar je Minute (nicht abwarten: ein langsamer KI-Aufruf hält den Takt nicht auf)

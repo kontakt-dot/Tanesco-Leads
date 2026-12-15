@@ -41,7 +41,7 @@ describe("Version 398 – Gesprächsdaten gehen nie nach außen", () => {
     const plain = buildEndpointBody({ bodyTemplate: "", omitAutoFields: false, valueMappings: [] }, values);
     expect(leaks(plain.body)).toEqual([]); expect(plain.payload).toMatchObject({ lead_id: "AB12CD34", custom_data: { dachneigung: "30°", erreichbarkeit: "abends" } });
     const template = JSON.stringify({ aufnahme: "{{custom_data.recording}}", datei: "{{custom_data.pv_record_file}}", link: "{{custom_data.datei_link}}", punkte: "{{custom_data.callScore}}", agent: "{{custom_data.agent}}", notiz: "{{custom_data.dialerNote}}", dach: "{{custom_data.dachneigung}}", wer: "{{first_name}}", unbekannt: "{{custom_data.gibts_nicht}}" });
-    expect(JSON.parse(renderTemplate(template, values))).toEqual({ aufnahme: "", datei: "", link: "", punkte: "", agent: "", notiz: "", dach: "30°", wer: "Gerda", unbekannt: "{{custom_data.gibts_nicht}}" });
+    expect(JSON.parse(renderTemplate(template, values))).toEqual({ aufnahme: "", datei: "", link: "", punkte: "", agent: "", notiz: "", dach: "30°", wer: "Gerda", unbekannt: "" }); // v515: ein Feld der Kategorie ohne Wert geht leer raus (bis v514 blieb der Platzhalter stehen)
     // Filter dürfen nach Gesprächsfeldern fragen („nur freigegebene Gespräche“), gesendet wird trotzdem nichts davon
     const filterValues = leadFilterValues(lead, null);
     expect(filterValues["custom_data.callDecision"]).toBe("freigegeben"); expect(values["custom_data.callDecision"]).toBeUndefined();

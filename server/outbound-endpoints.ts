@@ -13,6 +13,7 @@ import { conversationFieldKeys, leadSalutation } from "../shared/lead-fields";
 import { isWattfoxTemplate, wattfoxProductName, wattfoxRejectedOption, wattfoxSwapMain, wattfoxWithoutField, type WattfoxPayload } from "../shared/wattfox";
 import { isAroundhomeTemplate } from "../shared/aroundhome";
 import { isPartnerDuplicate } from "../shared/partner-duplicate";
+import { QUICK_RETRY_POLICY } from "../shared/delivery-retry";
 import type { Db, LeadRow } from "./lead-pipeline";
 
 export { PLACEHOLDERS, leadTemplateValues, renderTemplate, buildEndpointBody, matchesFieldFilters, matchesSourceFilter, selectEndpoints, extractPartnerReference, evaluateResponseRules, type FieldFilter, type ValueMapping, type HeaderPair, type AuthConfig } from "./outbound-templates";
@@ -170,7 +171,7 @@ export async function buyerEndpointGap(db: Db, input: { tenantId: number; buyerU
   return endpointGapReason(all, { categoryId: input.lead.categoryId, supplierId: input.lead.supplierId }, leadFilterValues(input.lead, category, input.extraValues), { buyer: input.buyerName, category: category?.name ?? "diese Kategorie" });
 }
 
-export type BuyerHandOver = { attempted: boolean; ok: boolean; status: number | undefined; results: EndpointSendResult[]; partnerReference: string | null; matchedRule: (PartnerResponseRule & { reasonName: string; forwardToNextStop: boolean }) | null; summary: string; /** v414: Antwort des Empfängers bei einer Ablehnung (Dublette erkennen, Grund im Lead-Log) */ failureText?: string };
+export type BuyerHandOver = { attempted: boolean; ok: boolean; status: number | undefined; results: EndpointSendResult[]; partnerReference: string | null; matchedRule: (PartnerResponseRule & { reasonName: string; forwardToNextStop: boolean }) | null; summary: string; /** v414: Antwort des Empfängers bei einer Ablehnung (Dublette erkennen, Grund im Lead-Log) */ failureText?: string; /** v515: Die Schnittstelle, an der es scheiterte, hat die Regel „3 Versuche im Abstand von 5 Minuten“ – jede Antwort 400 bis 599 zählt dann als Störung, nicht als Nein */ quickRetry?: boolean };
 
 /** Übergabe eines Leads an alle passenden Endpoints des Käufers; protokolliert jede Antwort und speichert die Partner-Referenz. */
 export async function handOverToBuyerEndpoints(db: Db, input: { tenantId: number; buyerUserId: number; lead: LeadRow; extraValues?: Record<string, unknown>; skipEmptyFields?: boolean; fetchImpl?: typeof fetch }): Promise<BuyerHandOver> {
@@ -217,7 +218,10 @@ export async function handOverToBuyerEndpoints(db: Db, input: { tenantId: number
     if (rule) { const reason = (await db.select().from(reclamationReasons).where(eq(reclamationReasons.id, rule.reasonId)).limit(1))[0]; if (reason) matchedRule = { ...rule, reasonName: reason.name, forwardToNextStop: reason.forwardToNextStop }; }
   }
   const summary = results.map((result) => `${result.url.replace(/^https?:\/\//, "").slice(0, 40)}: HTTP ${result.status ?? "–"}${result.error ? ` (${result.error})` : ""}`).join("; ");
-  return { attempted: true, ok: !failed, status: (failed ?? results[0]).status, results, partnerReference, matchedRule, summary, ...(failed ? { failureText: (failed.error ?? failed.body ?? "").slice(0, 2000) } : {}) };
+  // v515: Regel der Schnittstelle „kurz“ (ergoflix): Fehlschlag → in 5 Minuten noch einmal, höchstens 3 Versuche – auch bei einer Antwort 400 bis 599.
+  // Eine fehlende Pflichtangabe (nichts gesendet, 422 von der Software selbst) zählt nicht dazu – da hilft kein neuer Versuch.
+  const quickRetry = Boolean(failed && targets.find((endpoint) => endpoint.id === failed.endpointId)?.retryPolicy === QUICK_RETRY_POLICY && !(failed.status === 422 && /– nicht gesendet$/.test(failed.error ?? "")));
+  return { attempted: true, ok: !failed, status: (failed ?? results[0]).status, results, partnerReference, matchedRule, summary, ...(failed ? { failureText: (failed.error ?? failed.body ?? "").slice(0, 2000) } : {}), ...(quickRetry ? { quickRetry: true } : {}) };
 }
 
 /* ------------------------------------------------------------------ Rückgabe-Webhooks (Lieferant) */

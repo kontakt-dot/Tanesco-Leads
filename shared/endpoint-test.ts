@@ -55,3 +55,21 @@ export function endpointTestNote(kind: EndpointTestKind): string {
   if (kind === "wattfox-test") return "Testumgebung von Wattfox: Es geht ein erfundener Lead ohne Kundendaten raus. Die drei Testleads je Kategorie sendest du beim Käufer unter „Integration“.";
   return "Es geht ein erfundener Lead ohne Kundendaten an diese Schnittstelle – mit den Feldern ihrer Kategorie.";
 }
+
+/**
+ * v515: Beispielwert eines Feldes für den Testlead – passend zur Art: Zahl (Größe 175, Gewicht 80, sonst 2), Datum (Geburtsdatum 14.03.1952, sonst in
+ * einer Woche), Ja/Nein („Ja“), Auswahl (die erste Möglichkeit, bei Pflegegrad „3“). Bis v514 stand überall „Beispiel <Feld>“ – damit ließen sich Zahlen
+ * und Daten beim Käufer nicht prüfen.
+ */
+export function testFieldValue(field: { fieldKey: string; fieldType?: string | null; label?: string | null; options?: unknown }, now = new Date()): string {
+  const options = Array.isArray(field.options) ? (field.options as unknown[]).map((option) => String(option)).filter(Boolean) : [];
+  const name = `${field.fieldKey} ${field.label ?? ""}`.toLowerCase();
+  const day = (date: Date) => `${String(date.getDate()).padStart(2, "0")}.${String(date.getMonth() + 1).padStart(2, "0")}.${date.getFullYear()}`;
+  switch (field.fieldType) {
+    case "zahl": return /gr(oe|ö)(ss|ß)e|koerper|körper|height/.test(name) ? "175" : /gewicht|weight|kg\b/.test(name) ? "80" : /fl(ae|ä)che|qm|m2|m²/.test(name) ? "120" : /verbrauch|kwh/.test(name) ? "4500" : "2";
+    case "datum": return /geburt|birth/.test(name) ? "14.03.1952" : day(new Date(now.getTime() + 7 * 86_400_000));
+    case "ja_nein": return options.find((option) => /^ja$/i.test(option)) ?? "Ja";
+    case "auswahl": return /pflegegrad/.test(name) && options.includes("3") ? "3" : options[0] ?? `Beispiel ${field.label || field.fieldKey}`;
+    default: return options[0] ?? `Beispiel ${field.label || field.fieldKey}`;
+  }
+}

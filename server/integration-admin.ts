@@ -12,7 +12,7 @@ import { SAVED_SECRET, headerSecretValue, isPlainCredential, keepSavedHeaders, p
 import { isTestAddress, isWattfoxTemplate, wattfoxTestLeads } from "../shared/wattfox";
 import { AROUNDHOME_TEST_EMAIL, aroundhomeAccessCheckBody, aroundhomeAccessResult, aroundhomeProduct, aroundhomeSentAnswers, aroundhomeTemplateOptions, aroundhomeTestFields, aroundhomeTestMessage, aroundhomeTestMissing, aroundhomeTestResult, aroundhomeTestTemplate, type AroundhomeTestContact } from "../shared/aroundhome";
 import { gluedAddressError, hasGluedAddress } from "../shared/endpoint-url";
-import { endpointTestTargets } from "../shared/endpoint-test";
+import { endpointTestTargets, testFieldValue } from "../shared/endpoint-test";
 import { PLACEHOLDERS, buildEndpointBody, checkEndpointLogin, decryptAuth, decryptHeaders, encryptJson, forgetEndpointToken, leadTemplateValues, sendToEndpoint, type AuthConfig, type FieldFilter, type HeaderPair, type ValueMapping } from "./outbound-endpoints";
 /** v459: Kennung eines Testleads („TEST-7KQ2MX“) – nur Großbuchstaben und Ziffern, ohne leicht verwechselbare (bisher konnten auch Binde- und Unterstriche vorkommen, etwa „TEST--AB_CD“). */
 const testTag = customAlphabet("ABCDEFGHJKLMNPQRSTUVWXYZ23456789", 6);
@@ -89,7 +89,7 @@ async function presentCredentials(credentials: Array<{ name: string; value: stri
 async function presentEndpoint(endpoint: DeliveryEndpoint, ownHashes: string[] = []) {
   const decrypted = decryptAuth(endpoint.authConfigEncrypted);
   const auth = decrypted ? { ...decrypted, credentials: await presentCredentials(decrypted.credentials, ownHashes) } : null;
-  return { id: endpoint.id, categoryId: endpoint.categoryId, enabled: endpoint.enabled, method: endpoint.method, url: endpoint.url, sourceFilterMode: endpoint.sourceFilterMode, sourceSupplierIds: Array.isArray(endpoint.sourceSupplierIds) ? (endpoint.sourceSupplierIds as number[]) : [], fieldFilters: Array.isArray(endpoint.fieldFilters) ? (endpoint.fieldFilters as FieldFilter[]) : [], headers: await presentEndpointHeaders(decryptHeaders(endpoint.headersEncrypted), ownHashes) /* v451: Schlüssel verdeckt; v458: eigenes Passwort markiert */, authEnabled: endpoint.authEnabled, auth, bodyTemplate: endpoint.bodyTemplate ?? "", omitAutoFields: endpoint.omitAutoFields, rotate: endpoint.rotate, valueMappings: Array.isArray(endpoint.valueMappings) ? (endpoint.valueMappings as ValueMapping[]) : [], sentCount: endpoint.sentCount, position: endpoint.position };
+  return { id: endpoint.id, categoryId: endpoint.categoryId, enabled: endpoint.enabled, method: endpoint.method, url: endpoint.url, sourceFilterMode: endpoint.sourceFilterMode, sourceSupplierIds: Array.isArray(endpoint.sourceSupplierIds) ? (endpoint.sourceSupplierIds as number[]) : [], fieldFilters: Array.isArray(endpoint.fieldFilters) ? (endpoint.fieldFilters as FieldFilter[]) : [], headers: await presentEndpointHeaders(decryptHeaders(endpoint.headersEncrypted), ownHashes) /* v451: Schlüssel verdeckt; v458: eigenes Passwort markiert */, authEnabled: endpoint.authEnabled, auth, bodyTemplate: endpoint.bodyTemplate ?? "", omitAutoFields: endpoint.omitAutoFields, rotate: endpoint.rotate, valueMappings: Array.isArray(endpoint.valueMappings) ? (endpoint.valueMappings as ValueMapping[]) : [], /** v515: „kurz“ = 3 Versuche im Abstand von 5 Minuten */ retryPolicy: endpoint.retryPolicy === "kurz" ? "kurz" as const : null, sentCount: endpoint.sentCount, position: endpoint.position };
 }
 
 export async function getMemberIntegration(db: Db, tenantId: number, membershipId: number, options: { /** wer schaut – sein Passwort in Zugangsdaten wird erkannt */ actorUserIds?: number[] } = {}) {
@@ -121,7 +121,7 @@ export async function getMemberIntegration(db: Db, tenantId: number, membershipI
   };
 }
 
-export type EndpointInput = { id?: number; categoryId: number; enabled: boolean; method: "POST" | "PUT" | "PATCH"; url: string; sourceFilterMode: "alle" | "nur" | "ausser"; sourceSupplierIds: number[]; fieldFilters: FieldFilter[]; headers: HeaderPair[]; authEnabled: boolean; auth: AuthConfig | null; bodyTemplate: string; omitAutoFields: boolean; rotate: boolean; valueMappings: ValueMapping[] };
+export type EndpointInput = { id?: number; categoryId: number; enabled: boolean; method: "POST" | "PUT" | "PATCH"; url: string; sourceFilterMode: "alle" | "nur" | "ausser"; sourceSupplierIds: number[]; fieldFilters: FieldFilter[]; headers: HeaderPair[]; authEnabled: boolean; auth: AuthConfig | null; bodyTemplate: string; omitAutoFields: boolean; rotate: boolean; valueMappings: ValueMapping[]; /** v515: „kurz“ = 3 Versuche im Abstand von 5 Minuten (auch bei 400–599); null = wie bisher; ohne Angabe bleibt die gespeicherte Regel */ retryPolicy?: "kurz" | null };
 
 export async function saveDeliveryEndpoint(db: Db, tenantId: number, membershipId: number, input: EndpointInput, options: { /** wer speichert – sein Passwort darf nicht in den Zugangsdaten stehen */ actorUserIds?: number[] } = {}) {
   await requireMembership(db, tenantId, membershipId);
@@ -136,7 +136,7 @@ export async function saveDeliveryEndpoint(db: Db, tenantId: number, membershipI
   if (auth) await assertNoOwnPassword(db, options.actorUserIds, auth.credentials);
   const headers = keepSavedHeaders(input.headers, existing ? decryptHeaders(existing.headersEncrypted) : []); // v451: verdeckte Schlüssel bleiben
   await assertNoOwnPassword(db, options.actorUserIds, headerSecrets(headers, input.bodyTemplate)); // v458: auch nicht als Schlüssel in einer Kopfzeile
-  const values = { tenantId, membershipId, categoryId: input.categoryId, enabled: input.enabled, method: input.method, url: input.url.trim(), sourceFilterMode: input.sourceFilterMode, sourceSupplierIds: input.sourceSupplierIds, fieldFilters: input.fieldFilters.filter((filter) => filter.field && filter.value !== undefined), headersEncrypted: headers.length ? encryptJson(headers) : null, authEnabled: input.authEnabled, authConfigEncrypted: auth ? encryptJson(auth) : null, bodyTemplate: input.bodyTemplate, omitAutoFields: input.omitAutoFields, rotate: input.rotate, valueMappings: input.valueMappings.filter((mapping) => mapping.field && mapping.ourValue) };
+  const values = { tenantId, membershipId, categoryId: input.categoryId, enabled: input.enabled, method: input.method, url: input.url.trim(), sourceFilterMode: input.sourceFilterMode, sourceSupplierIds: input.sourceSupplierIds, fieldFilters: input.fieldFilters.filter((filter) => filter.field && filter.value !== undefined), headersEncrypted: headers.length ? encryptJson(headers) : null, authEnabled: input.authEnabled, authConfigEncrypted: auth ? encryptJson(auth) : null, bodyTemplate: input.bodyTemplate, omitAutoFields: input.omitAutoFields, rotate: input.rotate, valueMappings: input.valueMappings.filter((mapping) => mapping.field && mapping.ourValue), retryPolicy: input.retryPolicy === undefined ? (existing?.retryPolicy ?? null) : input.retryPolicy === "kurz" ? "kurz" : null };
   if (existing) { await db.update(deliveryEndpoints).set(values).where(eq(deliveryEndpoints.id, existing.id)); forgetEndpointToken(existing.id); return { id: existing.id }; } // geänderte Zugangsdaten: neu anmelden
   const siblings = await db.select({ position: deliveryEndpoints.position }).from(deliveryEndpoints).where(and(eq(deliveryEndpoints.membershipId, membershipId), eq(deliveryEndpoints.categoryId, input.categoryId)));
   const inserted = await db.insert(deliveryEndpoints).values({ ...values, position: siblings.length });
@@ -188,10 +188,11 @@ export async function testDeliveryEndpoint(db: Db, tenantId: number, membershipI
     }
   }
   const category = (await db.select({ name: leadCategories.name, shortcode: leadCategories.shortcode }).from(leadCategories).where(eq(leadCategories.id, endpoint.categoryId)).limit(1))[0];
-  const fields = await db.select({ fieldKey: categoryFields.fieldKey, options: categoryFields.options }).from(categoryFields).where(eq(categoryFields.categoryId, endpoint.categoryId));
+  const fields = await db.select({ fieldKey: categoryFields.fieldKey, fieldType: categoryFields.fieldType, label: categoryFields.label, options: categoryFields.options }).from(categoryFields).where(eq(categoryFields.categoryId, endpoint.categoryId));
   const metadata: Record<string, unknown> = { salutation: "Herr", street: "Musterstraße 12", test: true };
-  for (const field of fields) metadata[field.fieldKey] = Array.isArray(field.options) && (field.options as unknown[]).length ? String((field.options as unknown[])[0]) : `Beispiel ${field.fieldKey}`;
-  const values = leadTemplateValues({ id: 0, publicId: `TEST-${testTag()}`, firstName: "Test", lastName: "Lead", email: "test@example.com", phone: "+49 30 0000000", postcode: "10115", city: "Berlin", country: "DE", metadata, createdAt: new Date() }, category, { test: true });
+  // v515: Beispielwerte passend zur Art des Feldes (Zahl, Datum, Ja/Nein, Auswahl) – so kann der Käufer Formate prüfen (ergoflix: Größe, Gewicht, Geburtsdatum …)
+  for (const field of fields) metadata[field.fieldKey] = testFieldValue(field);
+  const values = leadTemplateValues({ id: 0, publicId: `TEST-${testTag()}`, firstName: "Test", lastName: "Lead", email: "test@example.com", phone: "+49 30 0000000", postcode: "10115", city: "Berlin", country: "DE", metadata, createdAt: new Date() }, category, { test: true, unit_price: "0.00" /* Testlead: wird nicht berechnet */, order_number: "TEST" });
   const preview = buildEndpointBody(endpoint, values);
   const result = await sendToEndpoint(endpoint, values, { fetchImpl });
   return { ok: result.ok, status: result.status ?? 0, loginOnly: false, partner: null, responseBody: result.error ?? result.body.slice(0, 1500), requestBody: preview.body };

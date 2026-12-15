@@ -11,6 +11,7 @@ import { isBuyerAccount } from "../../../shared/member-label";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { confirmAction } from "@/lib/confirm";
+import ErgoflixSetup from "@/components/ErgoflixSetup";
 
 type Member = inferRouterOutputs<AppRouter>["leadops"]["listMembers"][number];
 
@@ -81,6 +82,8 @@ export default function MemberDirectory({ audience = "kunden" }: { audience?: Pe
   const [status, setStatus] = useState<"aktiv" | "inaktiv">("aktiv");
   const [query, setQuery] = useState("");
   const [dialogOpen, setDialogOpen] = useState(false);
+  /** v515: Fenster „ergoflix einrichten“ */
+  const [ergoflixOpen, setErgoflixOpen] = useState(false);
   const [view, setViewState] = useState<CustomerView>(() => initialMemberView(audience));
   const setView = (next: CustomerView) => { setViewState(next); try { window.localStorage.setItem(viewKeyOf(audience), next); } catch { /* privater Modus: dann gilt die Wahl bis zum Neuladen */ } };
   const viewSwitch = (label: string, one: string) => <div className="bn-view" role="group" aria-label={label}>
@@ -145,7 +148,7 @@ export default function MemberDirectory({ audience = "kunden" }: { audience?: Pe
   return <div className={`bn-page is-${audience}`}>
     {audience === "team"
       ? <header className="page-intro compact"><div><span className="eyebrow">ORGANISATION</span><h1>Team</h1><p>Owner, Admins, Vertriebler, Qualitätskontrolle und Agenten – wer bei dir mitarbeitet und Zugang zur Plattform hat.</p></div><div className="people-header-actions"><Button variant="outline" onClick={() => window.location.assign("/?page=Team&view=Einladungen")}>Einladungen</Button><Button className="flux-button" onClick={() => setDialogOpen(true)}><UserPlus /> Neues Teammitglied</Button></div></header>
-      : <header className="page-intro compact"><div><span className="eyebrow">ORGANISATION</span><h1>Kunden</h1><p>Deine Käufer – wer Leads bekommt, wie er zahlt und ob seine Schnittstelle läuft.</p></div><div className="people-header-actions"><Button variant="outline" onClick={() => window.location.assign("/?page=Kunden&view=Partnerprofile")}>Partnerprofile</Button><Button className="flux-button" onClick={() => setDialogOpen(true)}><UserPlus /> Neuer Kunde</Button></div></header>}
+      : <header className="page-intro compact"><div><span className="eyebrow">ORGANISATION</span><h1>Kunden</h1><p>Deine Käufer – wer Leads bekommt, wie er zahlt und ob seine Schnittstelle läuft.</p></div><div className="people-header-actions"><Button variant="outline" onClick={() => window.location.assign("/?page=Kunden&view=Partnerprofile")}>Partnerprofile</Button><Button variant="outline" className="ef-open" onClick={() => setErgoflixOpen(true)}><Plug /> ergoflix einrichten</Button><Button className="flux-button" onClick={() => setDialogOpen(true)}><UserPlus /> Neuer Kunde</Button></div></header>}
 
     <div className="bn-deck">
       <div className="bn-state" role="group" aria-label="Status">{([["aktiv", "Aktiv", activeCount], ["inaktiv", "Deaktiviert", inactiveCount]] as const).map(([key, label, count]) => <button key={key} type="button" aria-pressed={status === key} className={status === key ? "is-on" : ""} onClick={() => setStatus(key)}>{label} <span>{count}</span></button>)}</div>
@@ -206,6 +209,7 @@ export default function MemberDirectory({ audience = "kunden" }: { audience?: Pe
     </section> : null}
 
     {dialogOpen && <NewMemberDialog audience={audience} onClose={() => setDialogOpen(false)} />}
+    {ergoflixOpen && <ErgoflixSetup onClose={() => setErgoflixOpen(false)} />}
   </div>;
 }
 

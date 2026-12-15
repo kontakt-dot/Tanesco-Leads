@@ -22,7 +22,7 @@ import { ArrowLeft, CalendarDays, Cable, ClipboardList, Download, Eye, EyeOff, F
 import ShopPage from "@/components/ShopPage";
 import { euro as euroAmount, formatDate as formatDay, KIND_LABEL as INVOICE_KIND, periodLabel, STATUS_COLOR as INVOICE_STATUS_COLOR, STATUS_LABEL as INVOICE_STATUS_LABEL } from "../../../shared/invoices";
 import { orderProgress } from "../../../shared/order-quantity";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 type Access = inferRouterOutputs<AppRouter>["leadops"]["customerAccess"];
@@ -128,13 +128,19 @@ function DashboardPage({ access, showNumbers, onOpenLeads }: { access: Access; s
 
 /* ------------------------------------------------------------------ Leads */
 function LeadsPage({ access, showNumbers }: { access: Access; showNumbers: boolean }) {
-  const [query, setQuery] = useState("");
+  // v515 (ergoflix: „cancel_link – der direkte Link zum einzelnen Lead“): „?page=Leads&lead=<Lead-Nummer>“ zeigt genau diesen Lead und öffnet gleich „Reklamieren“
+  const [linked] = useState(() => { try { return (new URLSearchParams(window.location.search).get("lead") ?? "").trim().slice(0, 64); } catch { return ""; } });
+  const [query, setQuery] = useState(linked);
   const [claimFor, setClaimFor] = useState<{ id: number; publicId: string } | null>(null);
   const utils = trpc.useUtils();
   const leads = trpc.leadops.customerLeads.useQuery({ query: query || undefined }, { retry: false });
+  const linkedOpened = useRef(false);
+  const linkedLead = linked && leads.data ? leads.data.find((lead) => lead.publicId.toLowerCase() === linked.toLowerCase()) ?? null : null;
+  useEffect(() => { if (!linked || linkedOpened.current || !leads.data) return; linkedOpened.current = true; if (linkedLead && !linkedLead.claim && linkedLead.role === "käufer" && !access.uiRestricted) setClaimFor({ id: linkedLead.id, publicId: linkedLead.publicId }); }, [linked, leads.data, linkedLead, access.uiRestricted]);
   return <>
     <header className="page-intro compact"><div><span className="eyebrow">MEIN BEREICH</span><h1>Leads</h1><p>{access.partnerType === "lieferant" ? "Alle Leads, die du geliefert hast." : `Alle Leads, die dir zugestellt wurden. Reklamationen sind ${access.reclamationPeriodHours} Stunden nach Zustellung möglich.`}</p></div><Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Name, Ort, E-Mail, Telefon …" className="max-w-xs" /></header>
     {claimFor && <LeadClaimForm asBuyer leadId={claimFor.id} publicId={claimFor.publicId} onClose={() => setClaimFor(null)} onCreated={() => { setClaimFor(null); utils.leadops.customerLeads.invalidate(); utils.leadops.customerClaims.invalidate(); utils.leadops.customerDashboard.invalidate(); }} />}
+    {linked && leads.data && query === linked && <p className={`cw-linked-lead mb-3 rounded-md border px-3 py-2 text-sm ${linkedLead ? "border-white/10 text-slate-300" : "border-amber-400/25 bg-amber-500/10 text-amber-100"}`}>{!linkedLead ? `Den Lead ${linked} gibt es in deinem Bereich nicht – bitte den Link prüfen.` : linkedLead.claim ? `Lead ${linkedLead.publicId}: Die Reklamation ist schon erfasst (${claimStatusLabel[linkedLead.claim.status] ?? linkedLead.claim.status}).` : `Lead ${linkedLead.publicId} – über den Link aus eurem System geöffnet.`} <button type="button" className="ml-1 underline" onClick={() => { setQuery(""); window.history.replaceState(null, "", "/?page=Leads"); }}>Alle Leads zeigen</button></p>}
     <section className="surface-panel lead-panel overflow-hidden">{leads.isLoading ? <p className="p-6 text-sm text-slate-400">Wird geladen …</p> : leads.error ? <p className="p-6 text-sm text-red-200">{leads.error.message}</p> : !leads.data?.length ? <p className="p-6 text-sm text-slate-400">Noch keine Leads ausgeliefert.</p> :
       <div className="overflow-x-auto"><table className="flux-table"><thead><tr><th>Lead</th><th>Kontakt</th><th>Kategorie</th><th>Status</th><th>Zugestellt</th>{showNumbers && <th>Preis</th>}<th>Reklamation</th></tr></thead><tbody>{leads.data.map((lead) => <tr key={lead.id}><td><span className="block font-medium text-slate-100">{lead.name}</span><span className="text-xs text-slate-500">{[lead.postcode, lead.city].filter(Boolean).join(" ")} · {lead.publicId}</span></td><td className="text-xs text-slate-300"><span className="block">{lead.phone || "–"}</span><span className="block text-slate-500">{lead.email || "–"}</span></td><td>{lead.categoryName}</td><td><Badge variant="outline" className={badgeClass(lead.status)}>{leadStatusLabel[lead.status] ?? lead.status}</Badge></td><td className="whitespace-nowrap text-xs text-slate-400">{stamp(lead.deliveredAt)}</td>{showNumbers && <td className="whitespace-nowrap">{money(lead.unitPrice)}</td>}<td>{lead.claim ? <Badge variant="outline" className={badgeClass(lead.claim.status)}>{claimStatusLabel[lead.claim.status] ?? lead.claim.status} · {lead.claim.reason}</Badge> : lead.role === "käufer" && !access.uiRestricted ? <Button size="sm" variant="outline" onClick={() => setClaimFor({ id: lead.id, publicId: lead.publicId })}>Reklamieren</Button> : <span className="text-xs text-slate-500">–</span>}</td></tr>)}</tbody></table></div>}</section>
   </>;

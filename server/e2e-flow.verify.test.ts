@@ -191,6 +191,11 @@ beforeAll(async () => {
       if (headers["x-auth-token"] === "tok-12345" && notDigit) return new Response(JSON.stringify({ status: "error", error: `4034: ${notDigit}: ${String(sent[notDigit])} is not a valid digit` }), { status: 400, headers: { "content-type": "application/json" } });
     }
     if (url.includes("prelive.wattfox.net/v1/leads")) return headers["x-auth-token"] !== "tok-12345" ? new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 }) : new Response(JSON.stringify({ wf_leadid: 7000 + outbound.length, firstname: (parsedBody as { firstname?: string } | null)?.firstname ?? null }), { status: 200, headers: { "content-type": "application/json" } }); // Testumgebung von Wattfox
+    if (url.includes("ergoflix-hook-v515")) { // v515: wie die Adresse von ergoflix bei Make – „Accepted“; S.v515 = "voll" (400, Warteschlange voll) | "stoerung" (503)
+      if (S.v515 === "voll") return new Response("Queue is full.", { status: 400, headers: { "content-type": "text/plain" } });
+      if (S.v515 === "stoerung") return new Response("Service Unavailable", { status: 503 });
+      return new Response("Accepted", { status: 200, headers: { "content-type": "text/plain" } });
+    }
     if (url.includes("secured") && headers["x-auth-token"] !== "tok-12345") return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 });
     if (url.includes("duplicate")) return new Response(JSON.stringify({ code: 5, message: "Kunde existiert bereits" }), { status: 400, headers: { "content-type": "application/json" } });
     return new Response(JSON.stringify(url.includes("crm") ? { uuid: `ah-${outbound.length}`, ok: true } : { ok: true }), { status: url.includes("reject") ? 422 : 200, headers: { "content-type": "application/json", "x-request-id": `req-${outbound.length}` } });
@@ -11869,5 +11874,81 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect(byKey("eigentuemer")).toEqual(own); expect(after.presetKey).toBeNull();
     await refreshCampaignPresets(db); // beim nächsten Start bleibt es so
     expect((await db.select().from(campaignsTable).where(eq(campaignsTable.id, after.id)))[0].questions).toEqual(after.questions);
+  }, 240000);
+  it("v515. ergoflix anbinden: ein Klick legt Kategorien, Kunde, Auslieferungen und Schnittstellen an; Testlead mit passenden Beispielwerten; Formate, Preis und Link zum Reklamieren im Body; bei einem Fehler 3 Versuche im Abstand von 5 Minuten, dann „Hängend“ (Namen, Adressen und Nummern erfunden)", async () => {
+    const { setupErgoflix } = await import("../shared/ergoflix-setup"); const { isErgoflixTemplate } = await import("../shared/ergoflix"); const { runQuickRetries } = await import("./delivery-scheduler");
+    const tenantId = S.tenantId as number; const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase();
+    const hook = `https://ergoflix-hook-v515-${stamp}.example/hook`;
+    const api = { listCategories: () => owner.leadops.listCategories(), createCategoryFromBuilder: (input: unknown) => owner.leadops.createCategoryFromBuilder(input as never), listCategoryFields: (input: { categoryId: number }) => owner.leadops.listCategoryFields(input), addCategoryField: (input: unknown) => owner.leadops.addCategoryField(input as never), listMembers: () => owner.leadops.listMembers(), createMember: (input: unknown) => owner.leadops.createMember(input as never), listOrders: () => owner.leadops.listOrders({}), createOrder: (input: unknown) => owner.leadops.createOrder(input as never), saveOrderWorkspace: (input: unknown) => owner.leadops.saveOrderWorkspace(input as never), setOrderWorkspaceActive: (input: { orderId: number; active: boolean }) => owner.leadops.setOrderWorkspaceActive(input), getMemberIntegration: (input: { membershipId: number }) => owner.leadops.getMemberIntegration(input), saveDeliveryEndpoint: (input: unknown) => owner.leadops.saveDeliveryEndpoint(input as never) } as never;
+    const setup = await setupErgoflix(api, { url: hook, price: 45, contactEmail: `v515-ergoflix-${stamp}@kunde.example`, contactFirstName: "Erika", contactLastName: "Ergo", exclusive: true, password: "Sicher!Passwort2026", welcomeMail: false, activate: false });
+    expect(setup.createdMember).toBe(true); expect(setup.categories.map((item) => item.name)).toEqual(["Elektrorollstühle", "Rollatoren"]);
+    const categories = await owner.leadops.listCategories(); const ebike = categories.find((row) => row.id === setup.categories[0].id)!;
+    expect(ebike.name).toBe("Elektrorollstühle");
+    const fields = (await db.select().from(categoryFields).where(eq(categoryFields.categoryId, ebike.id))).sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id);
+    expect(fields.map((row) => [row.fieldKey, row.fieldType])).toEqual([["groesse", "zahl"], ["gewicht_kg", "zahl"], ["geburtsdatum", "datum"], ["pflegegrad", "auswahl"], ["rezept_krankenkasse", "ja_nein"], ["probefahrt_gewuenscht", "ja_nein"], ["modelle_schulung", "ja_nein"], ["versicherung", "auswahl"], ["krankenkasse", "text"]]);
+    const orderRows = (await owner.leadops.listOrders({})).filter((row) => setup.orders.some((item) => item.id === row.id));
+    expect(orderRows.map((row) => [row.name, row.status, Number(row.unitPrice)])).toEqual(expect.arrayContaining([["ergoflix Elektrorollstühle", "pausiert", 45], ["ergoflix Rollatoren", "pausiert", 45]]));
+    const integration = await owner.leadops.getMemberIntegration({ membershipId: setup.membershipId });
+    expect(integration.endpoints).toHaveLength(2);
+    for (const endpoint of integration.endpoints) { expect(endpoint.url).toBe(hook); expect(endpoint.retryPolicy).toBe("kurz"); expect(isErgoflixTemplate(endpoint.bodyTemplate)).toBe(true); expect(endpoint.omitAutoFields).toBe(true); }
+    // zweiter Klick: nichts doppelt
+    const again = await setupErgoflix(api, { url: hook, price: 45, contactEmail: `v515-ergoflix-${stamp}@kunde.example`, contactFirstName: "Erika", contactLastName: "Ergo", exclusive: true, password: "Sicher!Passwort2026", welcomeMail: false, activate: false });
+    expect(again.membershipId).toBe(setup.membershipId); expect(again.orders.map((item) => item.id)).toEqual(setup.orders.map((item) => item.id)); expect((await owner.leadops.getMemberIntegration({ membershipId: setup.membershipId })).endpoints).toHaveLength(2);
+    // Testlead: Beispielwerte passend zur Feldart, nicht berechnet (Preis 0,00), Link zum Reklamieren
+    const ebikeEndpoint = integration.endpoints.find((endpoint) => endpoint.categoryId === ebike.id)!;
+    const test = await owner.leadops.testDeliveryEndpoint({ membershipId: setup.membershipId, id: ebikeEndpoint.id });
+    expect(test.ok).toBe(true);
+    expect(JSON.parse(test.requestBody)).toMatchObject({ lead_id: 0, groesse: "175", gewicht_kg: "80", geburtsdatum: "14.03.1952", pflegegrad: "3", rezept_krankenkasse: "Ja", probefahrt_gewuenscht: "Ja", modelle_schulung: "Ja", versicherung: "gesetzlich", wheelchair_type: "Elektrorollstuhl", exclusive: "true", price: "0.00" });
+    expect(JSON.parse(test.requestBody).cancel_link).toMatch(/\?page=Leads&lead=TEST-[A-Z0-9]{6}$/);
+    // echte Auslieferung nach dem Einschalten: Formate, Preis, Link zum Reklamieren – ohne Gesprächsdaten
+    for (const order of setup.orders) await owner.leadops.setOrderWorkspaceActive({ orderId: order.id, active: true });
+    const ebikeOrder = setup.orders.find((order) => order.product === "elektrorollstuhl")!.id;
+    let seq = 0;
+    const makeLead = async (metadata: Record<string, unknown>) => { seq += 1; const inserted = await db.insert(leads).values({ tenantId, publicId: `E5${tag}${seq}`, categoryId: ebike.id, kind: "verkauf", firstName: "Gerda", lastName: `Ergo${seq}`, email: `v515-${seq}-${stamp}@beispiel.de`, phone: `+49 151 5150${seq} ${4000 + seq}`, postcode: "60311", city: "Frankfurt am Main", country: "DE", status: "genehmigt", cost: "0.00", supplierId: null, metadata: { salutation: "Frau", street: "Musterweg 5", ...metadata } } as never); return (await db.select().from(leads).where(eq(leads.id, Number(inserted[0].insertId))))[0]; };
+    const sentTo = (email: string) => outbound.filter((call) => call.url === hook && call.body?.email === email);
+    try {
+      const first = await makeLead({ groesse: "1,72 m", gewicht_kg: "90 kg", geburtsdatum: "1950-05-02", pflegegrad: "Pflegegrad 2", rezept_krankenkasse: "ja", probefahrt_gewuenscht: "nein", versicherung: "Gesetzlich", recording: "https://aufnahme.example/v515.mp3", agent: "Agent Alpha" });
+      const delivered = await owner.leadops.deliverLead({ publicId: first.publicId, orderId: ebikeOrder });
+      expect(delivered.result).toBe("angenommen");
+      const body = sentTo(first.email!)[0].body;
+      expect(body).toMatchObject({ lead_number: String(first.id), lead_id: first.id, salutation: "Frau", first_name: "Gerda", phone: expect.stringMatching(/^\+49151/), street: "Musterweg 5", zip_code: "60311", exclusive: "true", price: "45.00", wheelchair_type: "Elektrorollstuhl", groesse: "172", gewicht_kg: "90", geburtsdatum: "02.05.1950", pflegegrad: "2", rezept_krankenkasse: "Ja", probefahrt_gewuenscht: "Nein", modelle_schulung: "", versicherung: "gesetzlich", krankenkasse: "" });
+      expect(body.cancel_link).toMatch(new RegExp(`\\?page=Leads&lead=${first.publicId}$`));
+      expect(JSON.stringify(body)).not.toMatch(/aufnahme\.example|Agent Alpha/);
+      expect((await leadRow(first.publicId)).status).toBe("zugewiesen");
+      // Warteschlange voll (400): kein Nein des Käufers – 3 Versuche im Abstand von 5 Minuten, dann „Hängend“
+      S.v515 = "voll";
+      const second = await makeLead({ groesse: "180" });
+      const failed = await owner.leadops.deliverLead({ publicId: second.publicId, orderId: ebikeOrder });
+      expect(failed.result).toBe("abgelehnt");
+      let row = await leadRow(second.publicId);
+      expect(row.status).toBe("genehmigt");
+      const stampOf = (lead: typeof row) => (lead.metadata as { quickRetry?: { tries: number; next: string | null; orderId: number } }).quickRetry!;
+      expect(stampOf(row)).toMatchObject({ tries: 1, orderId: ebikeOrder }); expect(stampOf(row).next).toBeTruthy();
+      expect((row.metadata as Record<string, unknown>).techRetry).toBeUndefined();
+      const notes = async (id: number) => (await db.select({ note: leadStatusEvents.note }).from(leadStatusEvents).where(eq(leadStatusEvents.leadId, id))).map((item) => item.note ?? "");
+      expect((await notes(second.id)).some((note) => note.includes("(Versuch 1 von 3)"))).toBe(true);
+      const firstNext = new Date(stampOf(row).next!);
+      expect((await runQuickRetries(db, { tenantId, now: new Date(firstNext.getTime() - 60_000) })).retried).toBe(0); // noch nicht fällig
+      expect(await runQuickRetries(db, { tenantId, now: new Date(firstNext.getTime() + 1000) })).toMatchObject({ retried: 1, delivered: 0 });
+      row = await leadRow(second.publicId); expect(stampOf(row).tries).toBe(2); expect(row.status).toBe("genehmigt");
+      await runQuickRetries(db, { tenantId, now: new Date(new Date(stampOf(row).next!).getTime() + 1000) });
+      row = await leadRow(second.publicId);
+      expect(row.status).toBe("hängend"); expect(stampOf(row)).toMatchObject({ tries: 3, next: null });
+      expect(sentTo(second.email!)).toHaveLength(3);
+      expect((await notes(second.id)).some((note) => note.includes("auch beim 3. Versuch nicht an"))).toBe(true);
+      expect(await runQuickRetries(db, { tenantId, now: new Date(Date.now() + 3_600_000) })).toMatchObject({ retried: 0 }); // danach kein weiterer Versuch
+      // Störung beim ersten Versuch, beim zweiten klappt es
+      S.v515 = "stoerung";
+      const third = await makeLead({ groesse: "165" });
+      await owner.leadops.deliverLead({ publicId: third.publicId, orderId: ebikeOrder });
+      row = await leadRow(third.publicId); expect(row.status).toBe("genehmigt"); expect(stampOf(row).tries).toBe(1);
+      S.v515 = undefined;
+      expect(await runQuickRetries(db, { tenantId, now: new Date(new Date(stampOf(row).next!).getTime() + 1000) })).toMatchObject({ retried: 1, delivered: 1 });
+      expect((await leadRow(third.publicId)).status).toBe("zugewiesen");
+      expect(sentTo(third.email!)).toHaveLength(2);
+    } finally {
+      S.v515 = undefined;
+      for (const order of setup.orders) await owner.leadops.setOrderWorkspaceActive({ orderId: order.id, active: false }).catch(() => undefined);
+    }
   }, 240000);
 });

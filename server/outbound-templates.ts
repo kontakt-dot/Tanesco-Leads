@@ -10,6 +10,7 @@ import { internationalPhone, nationalPhone, repairedPhone } from "../shared/phon
 import { normalizePostcode } from "../shared/postcode";
 import { campaignDeliverySkip, type LeadCampaignRules } from "../shared/dialer-campaign";
 import { maskSecretText, maskSecrets, type ApiExportSent } from "../shared/api-error-export";
+import { formatTemplateValue, isTemplateFormat } from "../shared/template-format";
 
 export type TemplateLead = { id: number; publicId: string; firstName: string | null; lastName: string | null; email: string | null; phone: string | null; postcode: string | null; city: string | null; country: string | null; metadata: unknown; createdAt: Date | string };
 export type EndpointLike = { id: number; enabled: boolean; url: string; sourceFilterMode: "alle" | "nur" | "ausser"; sourceSupplierIds: unknown; fieldFilters: unknown; rotate: boolean; sentCount: number; position: number; bodyTemplate: string | null; omitAutoFields: boolean; valueMappings: unknown };
@@ -20,7 +21,19 @@ export type AuthConfig = { loginUrl: string; credentials: HeaderPair[]; tokenPat
 export type FieldFilter = { field: string; op: "gleich" | "enthaelt"; value: string };
 export type ValueMapping = { field: string; ourValue: string; customerCode: string };
 
-export const PLACEHOLDERS = ["lead_id", "lead_number", "salutation", "first_name", "last_name", "email", "phone", "phone_e164", "phone_national", "street", "street_name", "house_number", "postal_code", "city", "country_code", "lead_type", "lead_type_shortcode", "date"] as const;
+export const PLACEHOLDERS = ["lead_id", "lead_number", "salutation", "first_name", "last_name", "email", "phone", "phone_e164", "phone_national", "street", "street_name", "house_number", "postal_code", "city", "country_code", "lead_type", "lead_type_shortcode", "date", /* v515 */ "cancel_link", "unit_price", "order_number"] as const;
+
+/**
+ * v515 (Wunsch von ergoflix: „cancel_link – der direkte Link zum einzelnen Lead“): Link, der den Lead im Kundenbereich des Käufers öffnet – gleich mit
+ * „Reklamieren“. Der Käufer meldet sich dafür mit seinem Zugang an; ohne Anmeldung sieht niemand etwas. Grundadresse: APP_URL des Servers (in der
+ * Vorschau die Adresse der Seite).
+ */
+export function leadCancelLink(publicId: string, base?: string | null) {
+  const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.APP_URL;
+  const origin = typeof window !== "undefined" && window.location?.origin && window.location.origin !== "null" ? window.location.origin : "";
+  const root = (base ?? env ?? origin ?? "").trim().replace(/\/+$/, "");
+  return `${root}/?page=Leads&lead=${encodeURIComponent(publicId)}`;
+}
 
 /* ------------------------------------------------------------------ Vorlagen */
 
@@ -34,7 +47,7 @@ export function leadTemplateValues(lead: TemplateLead, category?: TemplateCatego
   const custom = outboundMeta(lead.metadata, category?.conversationKeys ?? []); // ohne die Merker der Software (z. B. „API-Fehler abgehakt am …“) und ohne Gesprächsdaten (v398)
   const street = String(custom.street ?? custom.strasse ?? "");
   const match = /^(.*?)[\s,]*(\d+[a-zA-Z]?(?:[-/]\d+[a-zA-Z]?)?)\s*$/.exec(street);
-  const values: Record<string, unknown> = { lead_id: lead.publicId, lead_number: lead.id, salutation: leadSalutation(custom) ?? realText(custom.salutation, 20) ?? realText(custom.anrede, 20) ?? "", /* v386: erkannte Anrede aus „salutation“ ODER „anrede“ – ein leerer Wert im ersten Feld verdeckt die echte Anrede nicht mehr */ first_name: lead.firstName ?? "", last_name: lead.lastName ?? "", email: lead.email ?? "", phone: repairedPhone(lead.phone, lead.country) /* v390: nie „49…“ ohne Plus – kaputte Formen werden „+49…“ */, phone_e164: internationalPhone(lead.phone, lead.country) ?? "", phone_national: nationalPhone(lead.phone, lead.country) ?? "", street, street_name: match ? match[1].trim() : street, house_number: match ? match[2] : "", postal_code: normalizePostcode(lead.postcode, lead.country) ?? "", city: lead.city ?? "", country_code: lead.country ?? "DE", lead_type: category?.name ?? "", lead_type_shortcode: category?.shortcode ?? "", date: new Date(lead.createdAt).toISOString(), ...withoutOptIn(extra) };
+  const values: Record<string, unknown> = { lead_id: lead.publicId, lead_number: lead.id, salutation: leadSalutation(custom) ?? realText(custom.salutation, 20) ?? realText(custom.anrede, 20) ?? "", /* v386: erkannte Anrede aus „salutation“ ODER „anrede“ – ein leerer Wert im ersten Feld verdeckt die echte Anrede nicht mehr */ first_name: lead.firstName ?? "", last_name: lead.lastName ?? "", email: lead.email ?? "", phone: repairedPhone(lead.phone, lead.country) /* v390: nie „49…“ ohne Plus – kaputte Formen werden „+49…“ */, phone_e164: internationalPhone(lead.phone, lead.country) ?? "", phone_national: nationalPhone(lead.phone, lead.country) ?? "", street, street_name: match ? match[1].trim() : street, house_number: match ? match[2] : "", postal_code: normalizePostcode(lead.postcode, lead.country) ?? "", city: lead.city ?? "", country_code: lead.country ?? "DE", lead_type: category?.name ?? "", lead_type_shortcode: category?.shortcode ?? "", date: new Date(lead.createdAt).toISOString(), cancel_link: leadCancelLink(lead.publicId) /* v515 */, ...withoutOptIn(extra) };
   for (const [key, value] of Object.entries(custom)) values[`custom_data.${key}`] = value;
   const raw = lead.metadata && typeof lead.metadata === "object" && !Array.isArray(lead.metadata) ? Object.keys(lead.metadata as Record<string, unknown>) : [];
   Object.defineProperty(values, WITHHELD, { value: new Set(raw.filter((key) => !(key in custom)).map((key) => `custom_data.${key}`)), enumerable: false });
@@ -58,7 +71,6 @@ const isConversationPlaceholder = (key: string) => { const name = key.startsWith
 
 const jsonEscape = (value: unknown) => JSON.stringify(value === undefined || value === null ? "" : typeof value === "object" ? JSON.stringify(value) : String(value)).slice(1, -1);
 
-/** Ersetzt {{platzhalter}} in einem JSON-Template; Werte werden JSON-sicher eingesetzt, unbekannte Platzhalter bleiben stehen. */
 /** Werte-Mapping anwenden: „unser Wert“ eines Feldes → Code des Käufers. */
 export function applyValueMappings(values: Record<string, unknown>, valueMappings: ValueMapping[] = []) {
   const mapped: Record<string, unknown> = { ...values };
@@ -66,10 +78,38 @@ export function applyValueMappings(values: Record<string, unknown>, valueMapping
   return mapped;
 }
 
+/** Platzhalter in einer Vorlage: {{name}} oder (v515) {{name|regel}} – die Regel bringt den Wert in eine feste Form (shared/template-format). */
+export const PLACEHOLDER_PATTERN = /\{\{\s*([a-zA-Z0-9_.]+)\s*(?:\|\s*([a-zA-Z_]+)\s*)?\}\}/g;
+
+/**
+ * Ersetzt {{platzhalter}} in einem JSON-Template; Werte werden JSON-sicher eingesetzt.
+ *  - Felder der Kategorie ohne Wert ({{custom_data.groesse}}, wenn der Lead keine Größe hat) gehen seit v515 leer raus ("") – bis v514 stand dann der
+ *    Platzhalter selbst im Body (Wunsch von ergoflix: „Fehlt eine Angabe, bleibt das Feld leer“).
+ *  - Andere unbekannte Platzhalter (Tippfehler wie {{frist_name}}) bleiben stehen – so fällt der Fehler beim Testlead auf.
+ *  - Mit Regel ({{custom_data.gewicht_kg|zahl}}) kommt der Wert in die Form der Regel – nach der Werte-Ersetzung. Passt er nicht, geht das Feld leer raus.
+ */
 export function renderTemplate(template: string, values: Record<string, unknown>, valueMappings: ValueMapping[] = []) {
   const mapped = applyValueMappings(values, valueMappings); const withheld = (values as Record<symbol, Set<string> | undefined>)[WITHHELD];
   const conversationPlaceholder = (key: string) => withheld?.has(key) || isConversationPlaceholder(key);
-  return template.replace(/\{\{\s*([a-zA-Z0-9_.]+)\s*\}\}/g, (whole, key: string) => (key in mapped ? jsonEscape(mapped[key]) : conversationPlaceholder(key) ? "" : whole));
+  return template.replace(PLACEHOLDER_PATTERN, (whole, key: string, rule: string | undefined) => {
+    if (conversationPlaceholder(key)) return "";
+    const format = rule ? rule.toLowerCase() : null;
+    if (key in mapped) return jsonEscape(format && isTemplateFormat(format) ? formatTemplateValue(mapped[key], format, key) : mapped[key]);
+    return key.startsWith("custom_data.") ? "" : whole;
+  });
+}
+
+/** v515: Platzhalter der Vorlage, die die Software nicht kennt (Tippfehler) – für den Hinweis im Editor. Felder der Kategorie (custom_data.…) zählen nicht dazu. */
+export function unknownPlaceholders(template: string | null | undefined, known: readonly string[]) {
+  const out: string[] = []; const set = new Set(known);
+  for (const match of Array.from((template ?? "").matchAll(PLACEHOLDER_PATTERN))) { const key = match[1]; if (!key.startsWith("custom_data.") && !set.has(key) && !isConversationPlaceholder(key) && !out.includes(key)) out.push(key); }
+  return out;
+}
+/** v515: Regeln hinter Platzhaltern, die es nicht gibt ({{x|zahlen}}) – für den Hinweis im Editor. */
+export function unknownFormats(template: string | null | undefined) {
+  const out: string[] = [];
+  for (const match of Array.from((template ?? "").matchAll(PLACEHOLDER_PATTERN))) { const rule = match[2]?.toLowerCase(); if (rule && !isTemplateFormat(rule) && !out.includes(rule)) out.push(rule); }
+  return out;
 }
 
 /** Baut den Request-Body: gerendertes Template (JSON) + automatische Felder lead_id/lead_number, sofern nicht abgeschaltet. */

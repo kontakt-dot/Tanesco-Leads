@@ -1072,6 +1072,13 @@
       "when": 1799491200000,
       "tag": "0152_ki_grund_stimmt",
       "breakpoints": true
+    },
+    {
+      "idx": 153,
+      "version": "5",
+      "when": 1799577600000,
+      "tag": "0153_schnittstelle_kurz_wiederholen",
+      "breakpoints": true
     }
   ]
 }
