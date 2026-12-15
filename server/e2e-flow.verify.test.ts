@@ -9614,7 +9614,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       let overview = await owner.leadops.callAiFeedbackOverview({ days: 30, search: stamp });
       expect(overview.rows.map((item) => item.kind).sort()).toEqual(["agent", "entscheidung", "entscheidung"]);
       expect(overview.rows.find((item) => item.kind === "agent")).toMatchObject({ author: "Ida Agentin", agentName, callDecision: "pruefen" });
-      expect(overview.stats.total).toBeGreaterThanOrEqual(3); expect(overview.stats.decided).toBeGreaterThanOrEqual(4); expect(overview.reasons).toHaveLength(15); // v484: 14 feste Gründe, v496: dazu „Schlusssatz oder Übergabe nicht erkannt“
+      expect(overview.stats.total).toBeGreaterThanOrEqual(3); expect(overview.stats.decided).toBeGreaterThanOrEqual(4); expect(overview.reasons).toHaveLength(18); // v484: 14 feste Gründe, v496: dazu „Schlusssatz oder Übergabe nicht erkannt“, v513: „telefonisch“, Zustimmung, Wärmepumpe
       expect((await owner.leadops.callAiFeedbackOverview({ days: 30, search: stamp, kind: "agent" })).rows).toHaveLength(1);
       expect((await owner.leadops.callAiFeedbackOverview({ days: 30, search: stamp, reason: "aufnahme" })).rows.map((item) => item.callId)).toEqual([first]);
       await owner.leadops.setCallAiFeedbackStatus({ ids: overview.rows.map((item) => item.id), status: "erledigt" });
@@ -10106,7 +10106,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       const sentBefore = outbound.length;
       expect((await processCall(db, liveCall)).decision).toBe("pruefen"); expect((await row(liveCall)).aiDecision).toBe("freigegeben");
       expect(Object.keys(await answersOf(liveCall)).filter((key) => ELEVEN.includes(key)).sort()).toEqual([...ELEVEN].sort()); // ein neues Gespräch bekommt alle elf Fragen
-      expect(stub.__qualSystem).toContain("Wochen sind keine Monate"); expect(stub.__qualSystem).toContain("Das Gespräch fand am 08.12.2026 statt."); expect(stub.__qualSystem).toContain("Pflicht ist das Wort „telefonisch“");
+      expect(stub.__qualSystem).toContain("Wochen sind keine Monate"); expect(stub.__qualSystem).toContain("Das Gespräch fand am 08.12.2026 statt."); expect(stub.__qualSystem).toContain("„telefonisch“, „ruft Sie an“, „Anruf“ und „per Telefon“ zählen gleich"); // v513 (Entscheidung A)
       expect((await db.select().from(leads).where(eq(leads.id, lead.id)))[0].status).toBe("hängend"); expect(outbound.slice(sentBefore).some((call) => call.url === AROUNDHOME.inquiriesUrl)).toBe(false);
       expect((await owner.leadops.reviewCall({ callId: liveCall, decision: "freigegeben" })).success).toBe(true);
       expect((await db.select().from(leads).where(eq(leads.id, lead.id)))[0].status).toBe("zugewiesen");
@@ -10119,9 +10119,9 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       // 2) Die neuen Regeln – ohne Einarbeitung entscheidet die KI selbst (nichts geht raus: kein Lead am Gespräch)
       await save({ trainingMode: false, autoDeliver: false });
       expect((await row(await evaluated(good))).decision).toBe("freigegeben");
-      // „telefonisch“ fehlt, die KI sagt trotzdem Ja → unklar → zur Prüfung (das Pflichtwort muss im Gesprächstext stehen)
+      // „telefonisch“ fehlt, die KI sagt trotzdem Ja → unklar → zur Prüfung (dass Aroundhome anruft, muss im Gesprächstext stehen – seit v513 auch „ruft Sie an“, „Anruf“)
       const noWord = await evaluated(good.replace("telefonisch ", ""));
-      expect((await answersOf(noWord)).anruf_aroundhome).toMatchObject({ answer: "unklar" }); expect((await answersOf(noWord)).anruf_aroundhome.note).toContain("Das Wort „telefonisch“ steht nicht im Gesprächstext");
+      expect((await answersOf(noWord)).anruf_aroundhome).toMatchObject({ answer: "unklar" }); expect((await answersOf(noWord)).anruf_aroundhome.note).toContain("Dass Aroundhome anruft („telefonisch“, „ruft Sie an“, „Anruf“), steht nicht im Gesprächstext");
       expect((await row(noWord)).decision).toBe("pruefen");
       // die KI sagt Nein (Satz fehlt oder der Kunde lehnt ab) → Pflichtfrage → zurückgewiesen
       const refused = await evaluated(good.replace("telefonisch ", ""), { anruf_aroundhome: "nein" });
@@ -10570,7 +10570,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       const noInterest = await evaluated(fresh, winterTalk, winterId, { interesse_produkt: "nein" });
       expect(noInterest.decision).toBe("zurueckgewiesen"); expect(await leadStatus(noInterest.lead.id)).toBe("fehlerhaft");
       const noPhoneWord = await evaluated(fresh, talk("Besteht noch Interesse an einem Wintergarten?", "Mitarbeiter: Was planen Sie? Kunde: Einen Kaltwintergarten.", "Wir tragen Ihre Anfrage im System ein und Aroundhome wird sich bei Ihnen melden."), winterId);
-      expect(noPhoneWord.decision).toBe("pruefen"); expect((await answersOf(noPhoneWord.id)).anruf_aroundhome).toMatchObject({ answer: "unklar" }); expect((await answersOf(noPhoneWord.id)).anruf_aroundhome.note).toContain("Das Wort „telefonisch“ steht nicht im Gesprächstext");
+      expect(noPhoneWord.decision).toBe("pruefen"); expect((await answersOf(noPhoneWord.id)).anruf_aroundhome).toMatchObject({ answer: "unklar" }); expect((await answersOf(noPhoneWord.id)).anruf_aroundhome.note).toContain("Dass Aroundhome anruft („telefonisch“, „ruft Sie an“, „Anruf“), steht nicht im Gesprächstext"); // v513
       expect(sentSince(beforeRules)).toHaveLength(0);
       const infoOnly = await evaluated(fresh, energyTalk, energyId, { bedarf_energieberatung: "nein" });
       expect(infoOnly.decision).toBe("freigegeben"); expect((await answersOf(infoOnly.id)).bedarf_energieberatung.answer).toBe("nein"); expect(sentSince(beforeRules)).toHaveLength(1);
@@ -11003,7 +11003,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
         expect(system).toContain("Frühjahr und Frühling beginnen im März"); expect(system).toContain("Das Gespräch fand am 09.12.2026 statt.");
         expect(system).toContain("Zum Nachrechnen: Vom Gespräch (Dezember 2026) aus ist in 1 Monat Januar 2027, in 3 Monaten März 2027, in 6 Monaten Juni 2027");
       }
-      expect(stub.__qualSystem).toContain("Den Namen nach dem Klang werten („Arend Ome“, „Auer und Horn“, „Euronorm“)."); // der Hinweis der Vorlage kommt mit an (v484: nach dem Klang)
+      expect(stub.__qualSystem).toContain("Den Namen nach dem Klang werten."); // der Hinweis der Vorlage kommt mit an (v484: nach dem Klang; v513: die Beispiele stehen in AROUNDHOME_SOUND_RULE)
       // lehnt der Kunde ab, bleibt es beim Nein; fehlt „telefonisch“, bleibt es ebenfalls
       const refusing = await evaluated(accent.replace("Kunde: Passt.", "Kunde: Bitte nicht anrufen."), { anruf_aroundhome: "nein" }, { anruf_aroundhome: "Der Kunde lehnt den Anruf ab." });
       expect((await answersOf(refusing)).anruf_aroundhome.answer).toBe("nein"); expect((await callRow(refusing)).decision).toBe("zurueckgewiesen");
@@ -11799,5 +11799,75 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     if (signed) expect((await owner.leadops.contractPreviewHtml({ id: signed.id, title: signed.title, blocks: [], values: null })).html.length).toBeGreaterThan(1000);
     // so wie bis v497 (alle Werte samt Unterschrift-Bild in der Abfrage) wird es abgelehnt – deshalb blieb die Vorschau leer
     await expect(owner.leadops.contractPreviewHtml({ id: draft.id, title: "V498 Vorschau", blocks: defaults.starter.blocks as never, values: { unterschrift: `data:image/png;base64,${"A".repeat(3000)}` } })).rejects.toThrow();
+  }, 240000);
+
+  it("v513. KI-Gespräche nach der Auswertung vom 14.12. (Go um 21:16): „ruft Sie an“ zählt wie „telefonisch“; „Stimmt der Grund der KI?“ wird gespeichert; gegen die Regel freigeben (Aroundhome-Satz fehlt) nur mit kurzem Grund – beim Freigeben und beim Planen; Kampagnen ohne Vorlage bekommen nie geänderte Fragen neu (Namen und Nummern erfunden)", async () => {
+    const { processCall, refreshCampaignPresets } = await import("./call-qa");
+    const { callRecords: callsTable, callAiFeedback: feedbackTable, callQaCampaigns: campaignsTable } = await import("../drizzle/schema");
+    const { AROUNDHOME_PRESET } = await import("../shared/call-qa-presets");
+    const { PAST_PRESET_QUESTIONS } = await import("../shared/call-qa-preset-history");
+    const tenantId = S.tenantId; const stamp = Date.now().toString(36).slice(-6).toLowerCase(); const campaign = `Aroundhome V513 ${stamp}`;
+    const stub = globalThis as { __answers?: Record<string, string>; __notes?: Record<string, string> }; const keyBefore = process.env.ANTHROPIC_API_KEY;
+    const settings = await owner.leadops.getCallQaSettings();
+    await owner.leadops.applyPresetToCampaign({ preset: "aroundhome-pv-wp", campaign });
+    const tail = String(Date.now()).slice(-5); let seq = 0;
+    const evaluated = async (transcript: string, answers: Record<string, string>, notes: Record<string, string> = {}) => {
+      seq += 1; stub.__answers = answers; stub.__notes = notes;
+      const id = Number((await db.insert(callsTable).values({ tenantId, provider: "ondialer", externalCallId: `v513-${stamp}-${seq}`, campaign, phone: `+49 40 59${tail}${String(seq).padStart(2, "0")}`, startedAt: new Date(), durationSeconds: 200, consent: true, status: "transkribiert", transcript } as never))[0].insertId);
+      const result = await processCall(db, id); stub.__answers = {}; stub.__notes = undefined;
+      return { id, decision: result.decision, answers: (await db.select().from(callsTable).where(eq(callsTable.id, id)))[0].qualificationAnswers as Record<string, { answer: string; note?: string }> };
+    };
+    const feedbackOf = async (callId: number) => (await db.select().from(feedbackTable).where(eq(feedbackTable.callId, callId)));
+    process.env.ANTHROPIC_API_KEY = "test-key"; stub.__answers = {}; // die KI sagt zu allem Ja, wenn nichts anderes vorgegeben ist
+    try {
+      await owner.leadops.saveCallQaSettings({ ...settings, instructions: settings.instructions ?? "", trainingMode: false, trainingCampaigns: null, autoDeliver: false } as never);
+      const base = "Mitarbeiter: Guten Tag, hier ist Mia Sommer von HausKompass. Haben Sie Interesse an einer Photovoltaikanlage? Kunde: Ja, gerne. Mitarbeiter: Und an einer Wärmepumpe? Kunde: Nein, danke. Mitarbeiter: Sind Sie Eigentümer? Kunde: Ja, ich bin Eigentümer. Mitarbeiter: Wann möchten Sie umsetzen? Kunde: So schnell wie möglich. Mitarbeiter: Darf ein Berater zu Ihnen nach Hause kommen? Kunde: Ja, gerne nachmittags.";
+      // 1) Entscheidung A: „ruft Sie an“ reicht – die KI sagt Ja, ohne das Wort „telefonisch“ bleibt es Ja (bis v512: unklar → Zur Prüfung)
+      const phoned = await evaluated(`${base} Mitarbeiter: Aroundhome ruft Sie dann an. Kunde: Okay.`, {});
+      expect(phoned.answers.anruf_aroundhome.answer).toBe("ja"); expect(phoned.decision).toBe("freigegeben");
+      // … ohne jedes Wort zum Anruf bleibt es unklar → Zur Prüfung
+      const silent = await evaluated(`${base} Mitarbeiter: Aroundhome meldet sich bei Ihnen. Kunde: Okay.`, {});
+      expect(silent.answers.anruf_aroundhome.answer).toBe("unklar"); expect(silent.decision).toBe("pruefen");
+      // 2) Entscheidung B: Laut KI fehlt der Aroundhome-Satz (Pflicht) → zurückgewiesen. „Stimmt – trotzdem freigeben“ geht nur mit kurzem Grund – auch beim Planen.
+      const noSentence = { anruf_aroundhome: "nein" }; const why = { anruf_aroundhome: "Ein Anruf von Aroundhome wird nicht angekündigt." };
+      const rejected = await evaluated(base, noSentence, why);
+      expect(rejected.answers.anruf_aroundhome.answer).toBe("nein"); expect(rejected.decision).toBe("zurueckgewiesen");
+      await expect(owner.leadops.reviewCall({ callId: rejected.id, decision: "freigegeben", disagreement: { reason: "telefonisch", note: "", aiCheck: "stimmt" } })).rejects.toThrow("bitte schreib kurz dazu, warum");
+      const at = new Date(Math.ceil((Date.now() + 2 * 3_600_000) / 60_000) * 60_000);
+      await expect(owner.leadops.planCallRelease({ callId: rejected.id, at: at.toISOString(), disagreement: { reason: "telefonisch", note: "", aiCheck: "stimmt" } })).rejects.toThrow("bitte schreib kurz dazu, warum");
+      expect(await feedbackOf(rejected.id)).toHaveLength(0); // abgelehnt – nichts gespeichert
+      await owner.leadops.reviewCall({ callId: rejected.id, decision: "freigegeben", disagreement: { reason: "telefonisch", note: "Der Kunde kennt Aroundhome schon.", aiCheck: "stimmt" } });
+      expect(await feedbackOf(rejected.id)).toMatchObject([{ kind: "entscheidung", aiValue: "zurueckgewiesen", humanValue: "freigegeben", reason: "telefonisch", aiCheck: "stimmt", note: "Der Kunde kennt Aroundhome schon." }]);
+      expect((await owner.leadops.getCall({ callId: rejected.id })).aiFeedback).toMatchObject([{ kind: "entscheidung", aiCheck: "stimmt" }]);
+      // „Stimmt nicht – war im Gespräch“ (die KI hat sich geirrt) braucht außerhalb der Einarbeitung keine Notiz; später lässt es sich ändern
+      const wrong = await evaluated(base, noSentence, why);
+      await owner.leadops.reviewCall({ callId: wrong.id, decision: "freigegeben", disagreement: { reason: "telefonisch", note: "", aiCheck: "stimmt_nicht" } });
+      const [wrongRow] = await feedbackOf(wrong.id); expect(wrongRow.aiCheck).toBe("stimmt_nicht");
+      await owner.leadops.noteCallAiFeedback({ id: wrongRow.id, note: "Der Anruf war doch angekündigt.", aiCheck: "stimmt_nicht" });
+      expect((await feedbackOf(wrong.id))[0]).toMatchObject({ aiCheck: "stimmt_nicht", note: "Der Anruf war doch angekündigt." });
+      // Übersicht „KI-Abweichungen“: gegen die Regel freigegeben extra gezählt, dazu wie oft der Grund der KI stimmt
+      const overview = await owner.leadops.callAiFeedbackOverview({ days: 30, search: stamp });
+      expect(overview.rows.map((row) => row.callId).sort()).toEqual([rejected.id, wrong.id].sort());
+      expect(overview.stats.againstRule).toBeGreaterThanOrEqual(1); expect(overview.stats.aiCheck.stimmt).toBeGreaterThanOrEqual(1); expect(overview.stats.aiCheck.stimmt_nicht).toBeGreaterThanOrEqual(1);
+      // die neue Spalte gibt es in der Datenbank (Migration 0152)
+      const [columns] = await db.execute(sql`SHOW COLUMNS FROM callAiFeedback LIKE 'aiCheck'`) as unknown as [Array<{ Field: string }>];
+      expect(columns.map((column) => column.Field)).toEqual(["aiCheck"]);
+    } finally {
+      stub.__answers = undefined; stub.__notes = undefined; if (keyBefore === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = keyBefore;
+      await owner.leadops.saveCallQaSettings({ ...settings, instructions: settings.instructions ?? "" } as never).catch(() => undefined);
+    }
+    // 3) Kampagne mit eigenen Fragen (von der Vorlage gelöst): eine nie geänderte frühere Fassung bekommt beim Start den Stand der Vorlage, selbst Geändertes bleibt
+    const detached = `Aroundhome Alt V513 ${stamp}`;
+    const old = PAST_PRESET_QUESTIONS.find((item) => item.preset === "aroundhome-pv-wp" && item.label.startsWith("Hat der Mitarbeiter am Ende gesagt"))!; const { preset: _from, ...oldQuestion } = old;
+    const own = { key: "eigentuemer", label: "Ist der Kunde Eigentümer? (eigene Fassung)", rule: "ko" as const };
+    const questions = AROUNDHOME_PRESET.questions.map((question) => (question.key === "anruf_aroundhome" ? oldQuestion : question.key === "eigentuemer" ? own : question));
+    await db.insert(campaignsTable).values({ tenantId, name: detached, questions, criteria: null, instructions: null, presetKey: null } as never);
+    expect(await refreshCampaignPresets(db)).toBeGreaterThanOrEqual(1);
+    const after = (await db.select().from(campaignsTable).where(and(eq(campaignsTable.tenantId, tenantId), eq(campaignsTable.name, detached))))[0];
+    const byKey = (key: string) => (after.questions as Array<{ key: string; label: string }>).find((question) => question.key === key);
+    expect(byKey("anruf_aroundhome")).toEqual(AROUNDHOME_PRESET.questions.find((question) => question.key === "anruf_aroundhome"));
+    expect(byKey("eigentuemer")).toEqual(own); expect(after.presetKey).toBeNull();
+    await refreshCampaignPresets(db); // beim nächsten Start bleibt es so
+    expect((await db.select().from(campaignsTable).where(eq(campaignsTable.id, after.id)))[0].questions).toEqual(after.questions);
   }, 240000);
 });

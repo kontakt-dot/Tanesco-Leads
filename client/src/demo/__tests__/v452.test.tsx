@@ -45,7 +45,7 @@ describe("Version 452 – Aroundhome mit neun Punkten und der Regel „Prüfen�
     expect(rule.value).toBe("review");
     expect(Array.from(rule.options).map((option) => option.textContent)).toEqual(["K.-o. (Nein = zurückgewiesen)", "Pflicht (Ja für Freigabe)", "Prüfen (Nein = zur Prüfung)", "Nur Auswertung"]);
     expect(clean(dialog.querySelector(".cq-fact.is-active small, .cq-fact small:not(:empty)")?.textContent ?? "")).toBeTruthy();
-    expect(Array.from(dialog.querySelectorAll(".cq-fact small")).map((node) => clean(node.textContent)).join(" | ")).toContain("3 K.-o. · 4 Pflicht · 2 Prüfen · 2 Info"); // v459: Asbest-Dach (K.-o.) und der Satz bei einem unsicheren Kunden (Prüfen) dazu
+    expect(Array.from(dialog.querySelectorAll(".cq-fact small")).map((node) => clean(node.textContent)).join(" | ")).toContain("3 K.-o. · 3 Pflicht · 2 Prüfen · 3 Info"); // v459: Asbest-Dach (K.-o.) und der Satz bei einem unsicheren Kunden (Prüfen) dazu; v513: „Nach der Wärmepumpe gefragt“ nur noch Info
   }, 60_000);
 
   it("Nachhaken = Nein → zur Prüfung (nicht zurückgewiesen); ein Nein bei einer K.-o.-Frage geht vor", async () => {

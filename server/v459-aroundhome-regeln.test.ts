@@ -29,7 +29,7 @@ const december = new Date("2026-12-08T18:00:00Z");
 describe("v459: Aroundhome – die Vorlage mit elf Punkten", () => {
   it("Punkte, Regeln und Reihenfolge", () => {
     expect(q.map((question) => [question.key, question.rule])).toEqual([
-      ["hauskompass_genannt", "required"], ["eigentuemer", "ko"], ["kein_asbest", "ko"], ["umsetzung_6_monate", "ko"], ["satz_bei_unsicherheit", "review"], ["waermepumpe_gefragt", "required"],
+      ["hauskompass_genannt", "required"], ["eigentuemer", "ko"], ["kein_asbest", "ko"], ["umsetzung_6_monate", "ko"], ["satz_bei_unsicherheit", "review"], ["waermepumpe_gefragt", "info" /* v513, Entscheidung C */],
       ["photovoltaik_gefragt", "info"], ["vor_ort_termin", "required"], ["anruf_aroundhome", "required"], ["herzensfrage", "info"], ["nachhaken", "review"],
     ]);
     expect(byKey("kein_asbest").onlyFor).toBe("photovoltaik");
@@ -43,10 +43,10 @@ describe("v459: Aroundhome – die Vorlage mit elf Punkten", () => {
   it("1. der Satz am Ende – Pflicht ist das Wort „telefonisch“ (dieselbe Frage wie bisher, nur strenger)", () => {
     const question = byKey("anruf_aroundhome");
     expect(question.label).toBe("Hat der Mitarbeiter gesagt, dass sich Aroundhome telefonisch meldet – und ist der Kunde einverstanden?"); // v484: Stelle egal (bis v483 „am Ende“)
-    expect(question.hint).toContain("„Wir tragen Ihre Anfrage ein und Aroundhome wird sich telefonisch bei Ihnen melden“"); expect(question.hint).toContain("Stelle und Wortlaut egal");
-    expect(question.hint).toContain("Pflicht ist das Wort „telefonisch“"); expect(question.hint).toContain("Nein, wenn „telefonisch“ fehlt oder der Kunde ablehnt");
-    expect(AROUNDHOME_PRESET.instructions).toContain("Fehlt „telefonisch“ oder lehnt der Kunde ab: nicht verkaufbar.");
-    expect(AROUNDHOME_PRESET.criteria.find((criterion) => criterion.key === "anruf_aroundhome")!.description).toContain("Volle Punktzahl nur mit „telefonisch“");
+    expect(question.hint).toContain("„… und Aroundhome wird sich telefonisch bei Ihnen melden“"); expect(question.hint).toContain("Stelle und Wortlaut egal");
+    expect(question.hint).toContain("Es muss klar werden, dass Aroundhome anruft"); expect(question.hint).toContain("Nein, wenn nichts zum Anruf fällt oder der Kunde ablehnt"); // v513 (Entscheidung A): auch „ruft Sie an“, „Anruf“, „per Telefon“
+    expect(AROUNDHOME_PRESET.instructions).toContain("Fällt nichts zum Anruf oder lehnt der Kunde ab: nicht verkaufbar.");
+    expect(AROUNDHOME_PRESET.criteria.find((criterion) => criterion.key === "anruf_aroundhome")!.description).toContain("Volle Punktzahl nur, wenn klar wird, dass Aroundhome anruft");
     expect(isPhoneHandoverQuestion(question)).toBe(true);
     expect(isPhoneHandoverQuestion({ label: "Ist eine telefonische Kontaktaufnahme erwünscht?" })).toBe(false); // andere Vorlagen bleiben, wie sie sind
     expect(isPhoneHandoverQuestion({ label: "Weiß der Kunde, dass sich Aroundhome bei ihm meldet – und ist er einverstanden?" })).toBe(false); // die Frage aus v452 (eigene Kampagnen)
@@ -54,7 +54,7 @@ describe("v459: Aroundhome – die Vorlage mit elf Punkten", () => {
   it("2. Umsetzung: nach „zeitnah“ fragen, am besten 1 bis 3 Monate, höchstens 6 – und der Satz bei einem unsicheren Kunden", () => {
     const frame = byKey("umsetzung_6_monate");
     expect(frame.label).toBe("Ist die Umsetzung innerhalb von höchstens 6 Monaten geplant?"); // unverändert – gleiche Frage, gleicher Schlüssel
-    expect(frame.hint).toContain("Der Mitarbeiter fragt nach der zeitnahen Umsetzung."); expect(frame.hint).toContain("Am besten 1 bis 3 Monate, höchstens 6 (ein halbes Jahr)."); // v473: kürzer gefasst – dazu die Jahreszeiten (höchstens 500 Zeichen)
+    expect(frame.hint).toContain("Unklar, wenn über den Zeitpunkt nicht gesprochen wurde"); expect(frame.hint).toContain("Am besten 1 bis 3 Monate, höchstens 6 (ein halbes Jahr)."); // v513: dazu „je nach Preis“, „hängt von der Förderung ab“ // v473: kürzer gefasst – dazu die Jahreszeiten (höchstens 500 Zeichen)
     expect(frame.hint).toContain("„in sechs Wochen“"); expect(frame.hint).toContain("der Kunde bis zum Schluss unsicher bleibt");
     const sentence = byKey("satz_bei_unsicherheit");
     expect(sentence.label).toBe("Kunde unsicher: Hat der Mitarbeiter gesagt „Im Endeffekt entscheiden Sie, ob Sie eine PV-Anlage besitzen wollen oder nicht“?");
@@ -88,7 +88,7 @@ describe("v459: Aroundhome – die Vorlage mit elf Punkten", () => {
 
 describe("v459: Entscheidung nach den neuen Regeln", () => {
   it("alles erfüllt → freigegeben; fehlt „telefonisch“ → zurückgewiesen; Asbest-Dach → K.-o.", () => {
-    expect(decideByQuestions(q, all())).toEqual({ decision: "freigegeben", reason: "Alle 7 entscheidenden Fragen erfüllt" });
+    expect(decideByQuestions(q, all())).toEqual({ decision: "freigegeben", reason: "Alle 6 entscheidenden Fragen erfüllt" }); // seit v513 ist „Nach der Wärmepumpe gefragt“ nur ein Hinweis
     expect(decideByQuestions(q, { ...all(), anruf_aroundhome: { answer: "nein" } })).toEqual({ decision: "zurueckgewiesen", reason: "Pflichtfrage „Hat der Mitarbeiter gesagt, dass sich Aroundhome telefonisch meldet – und ist der Kunde einverstanden?“ = Nein" });
     expect(decideByQuestions(q, { ...all(), kein_asbest: { answer: "nein" } })).toEqual({ decision: "zurueckgewiesen", reason: "K.-o.: „Photovoltaik: Ist das Dach frei von Asbest (kein Asbest-Dach)?“ = Nein" });
     expect(decideByQuestions(q, { ...all(), anruf_aroundhome: { answer: "unklar" } })?.decision).toBe("pruefen");
@@ -103,7 +103,7 @@ describe("v459: Gegenprüfungen nach der KI", () => {
   it("„telefonisch“: Ein Ja der KI zählt nur, wenn das Wort im Gesprächstext steht – sonst unklar (Zur Prüfung)", () => {
     const without = good.replace("telefonisch ", "");
     expect(requirePhoneWord(q, all(), good).anruf_aroundhome).toEqual({ answer: "ja" });
-    expect(requirePhoneWord(q, { ...all(), anruf_aroundhome: { answer: "ja", note: "Aroundhome meldet sich, der Kunde sagt „Passt“." } }, without).anruf_aroundhome).toEqual({ answer: "unklar", note: "Das Wort „telefonisch“ steht nicht im Gesprächstext – bitte reinhören. Einschätzung der KI: Aroundhome meldet sich, der Kunde sagt „Passt“." });
+    expect(requirePhoneWord(q, { ...all(), anruf_aroundhome: { answer: "ja", note: "Aroundhome meldet sich, der Kunde sagt „Passt“." } }, without).anruf_aroundhome).toEqual({ answer: "unklar", note: "Dass Aroundhome anruft („telefonisch“, „ruft Sie an“, „Anruf“), steht nicht im Gesprächstext – bitte reinhören. Einschätzung der KI: Aroundhome meldet sich, der Kunde sagt „Passt“." });
     expect(requirePhoneWord(q, { ...all(), anruf_aroundhome: { answer: "nein" } }, without).anruf_aroundhome).toEqual({ answer: "nein" }); // ein Nein bleibt
     for (const variant of ["telefonisch", "Telefonisch", "telephonisch", "telefonische Rückmeldung"]) expect(requirePhoneWord(q, all(), `Agent: Aroundhome meldet sich ${variant}.`).anruf_aroundhome.answer).toBe("ja");
     // andere Fragen mit „telefonisch“ (HausKompass) laufen nicht durch diese Regel
@@ -178,7 +178,7 @@ describe("v459: Stichwort-Regeln (ohne KI)", () => {
   it("Asbest, fehlendes „telefonisch“, unsicherer Kunde", () => {
     const bad = answerQuestionsHeuristically(q, good.replace("das Dach hat Ziegel.", "das Dach ist aus Asbest.").replace("telefonisch ", "").replace("In zwei Monaten.", "Weiß ich noch nicht, mal sehen."));
     expect(bad.kein_asbest).toEqual({ answer: "nein", note: "Der Kunde nennt ein Dach mit Asbest: „Ich bin Eigentümer, das Dach ist aus Asbest“" });
-    expect(bad.anruf_aroundhome).toEqual({ answer: "nein", note: "Aroundhome wurde angekündigt, aber ohne das Wort „telefonisch“" });
+    expect(bad.anruf_aroundhome).toEqual({ answer: "nein", note: "Aroundhome wurde angekündigt, aber nicht, dass Aroundhome anruft („telefonisch“, „ruft Sie an“, „Anruf“)" });
     expect(bad.satz_bei_unsicherheit).toEqual({ answer: "nein", note: "Der Kunde wirkt unsicher, der Satz „Im Endeffekt entscheiden Sie …“ fehlt" });
     expect(bad.umsetzung_6_monate.answer).toBe("unklar");
     const said = answerQuestionsHeuristically(q, good.replace("In zwei Monaten.", "Weiß ich noch nicht. Mitarbeiter: Im Endeffekt entscheiden Sie, ob Sie eine PV-Anlage besitzen wollen oder nicht. Kunde: Dann in drei Monaten."));
@@ -196,7 +196,8 @@ describe("v459: Stichwort-Regeln (ohne KI)", () => {
   });
   it("„telefonisch“: anderes Wort → unklar; Kunde lehnt ab → Nein; Aroundhome nicht angesprochen → unklar", () => {
     const only = [byKey("anruf_aroundhome")]; const ask = (text: string) => answerQuestionsHeuristically(only, text).anruf_aroundhome;
-    expect(ask("Agent: Aroundhome ruft Sie dann an. Kunde: Gut.")).toEqual({ answer: "unklar", note: "Aroundhome wurde angekündigt, das Wort „telefonisch“ fehlt – bitte reinhören" });
+    expect(ask("Agent: Aroundhome ruft Sie dann an. Kunde: Gut.")).toEqual({ answer: "ja", note: "Angekündigt: Aroundhome ruft an" }); // v513 (Entscheidung A): bis v512 unklar
+    expect(ask("Agent: Aroundhome meldet sich bei Ihnen. Kunde: Gut.").answer).toBe("nein");
     expect(ask("Agent: Around Home wird sich telefonisch bei Ihnen melden. Kunde: Ich möchte bitte nicht angerufen werden, keine Anrufe.").answer).toBe("nein");
     expect(ask("Agent: Wir melden uns. Kunde: Gut.")).toEqual({ answer: "unklar", note: "Aroundhome wurde nicht angesprochen" });
     expect(ask("Agent: Arround Home meldet sich telephonisch. Kunde: Passt.").answer).toBe("ja");
@@ -225,7 +226,7 @@ describe("v459: nichts wirkt rückwirkend – die zwei neuen Fragen gelten nur f
     expect(old.map((question) => question.key)).toEqual(Object.keys(nine)); expect(fresh.map((question) => question.key)).toEqual(q.map((question) => question.key));
     expect(withDataOriginCheck(q, nine).map((question) => question.key)).toEqual(q.map((question) => question.key)); // ohne Datum: wie bisher
     expect(decideByQuestions(old, nine)?.decision).toBe("freigegeben"); expect(decideByQuestions(fresh, nine)?.decision).toBe("pruefen"); // fehlende K.-o.-Antwort = unklar
-    expect(questionFulfilment(old, nine)).toMatchObject({ yes: 6, total: 6, percent: 100 }); expect(questionFulfilment(fresh, nine)).toMatchObject({ yes: 6, unclear: 1, total: 7 });
+    expect(questionFulfilment(old, nine)).toMatchObject({ yes: 5, total: 5, percent: 100 }); expect(questionFulfilment(fresh, nine)).toMatchObject({ yes: 5, unclear: 1, total: 6 }); // seit v513 entscheidet „Nach der Wärmepumpe gefragt“ nicht mehr
     // ein neues Gespräch (noch keine Antworten) bekommt alle elf – und die eingebaute Frage zur Herkunft der Daten
     expect(withDataOriginCheck(q, undefined, { createdAt: before }).map((question) => question.key)).toEqual([...q.map((question) => question.key), "_datenherkunft", "_kontakt", "_reetdach", "_genervt"]); // v484: dazu Kontakt, Reetdach, Stimmung
   });
@@ -314,7 +315,7 @@ describe("v459: Hilfe", () => {
 describe("v461 – „x von y erfüllt“ zählt alle Fragen, keine Prozentzahl", () => {
   it("alle Fragen des Gesprächs zählen – die Farbe kommt weiter nur von den entscheidenden", () => {
     const q = withDataOriginCheck(AROUNDHOME_PRESET.questions); const yes = Object.fromEntries(q.map((item) => [item.key, { answer: "ja" as const }]));
-    const all = questionFulfilment(q, yes)!; expect(all).toMatchObject({ allYes: 15, allTotal: 15, yes: 10, total: 10 }); // v484: dazu Kontakt und Reetdach (K.-o.) und die Stimmung (Info)
+    const all = questionFulfilment(q, yes)!; expect(all).toMatchObject({ allYes: 15, allTotal: 15, yes: 9, total: 9 }); // v513: „Nach der Wärmepumpe gefragt“ nur noch ein Hinweis // v484: dazu Kontakt und Reetdach (K.-o.) und die Stimmung (Info)
     expect(ampelText({ mood: "gruen", fulfilment: all })).toEqual({ head: "Alles erfüllt", sub: "15 von 15 erfüllt" });
     const info = questionFulfilment(q, { ...yes, herzensfrage: { answer: "nein" } })!; // Info-Frage mit Nein: bleibt grün, aber nicht „Alles erfüllt“
     expect(decideByQuestions(q, { ...yes, herzensfrage: { answer: "nein" } })?.decision).toBe("freigegeben");

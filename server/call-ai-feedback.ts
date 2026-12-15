@@ -4,7 +4,7 @@
  */
 import { and, desc, eq, gte, inArray, isNotNull, sql } from "drizzle-orm";
 import { callAiFeedback, callRecords, leadCategories, partnerTransactions, users } from "../drizzle/schema";
-import { CHOICE_TEXT, FEEDBACK_REASONS, NOTE_MIN, aiViewOf, filterFeedback, isFeedbackReason, reasonForQuestion, reasonFromAiNote, stornoCompare, summarizeFeedback, type AiViewSource, type CallChoice, type FeedbackKind } from "../shared/call-ai-feedback";
+import { CHOICE_TEXT, FEEDBACK_REASONS, NOTE_MIN, aiViewOf, filterFeedback, isAiCheck, isFeedbackReason, reasonForQuestion, reasonFromAiNote, stornoCompare, summarizeFeedback, type AiViewSource, type CallChoice, type FeedbackKind } from "../shared/call-ai-feedback";
 import { agreementPercent } from "../shared/call-training";
 import type { CallRecord } from "../drizzle/schema";
 import type { Db } from "./lead-pipeline";
@@ -26,18 +26,18 @@ async function upsert(db: Db, tenantId: number, where: { callId: number; kind: F
 }
 
 /** Entscheidung von Hand: anders als die KI → Zeile (mit Grund und Notiz, falls da); wieder einig → Zeile weg. */
-export async function recordDecisionFeedback(db: Db, tenantId: number, call: Snapshot & AiViewSource, userId: number | null, decision: CallChoice, input?: { reason?: string | null; note?: string | null } | null) {
+export async function recordDecisionFeedback(db: Db, tenantId: number, call: Snapshot & AiViewSource, userId: number | null, decision: CallChoice, input?: { reason?: string | null; note?: string | null; /** v513 */ aiCheck?: string | null } | null) {
   const ai = aiViewOf(call);
   if (!ai || ai === decision) return upsert(db, tenantId, { callId: call.id, kind: "entscheidung" }, null);
   // v496 (Punkt 11): ohne gewählten Grund steht der Grund aus der Begründung der KI da (z. B. K.-o. „Umsetzung in 6 Monaten“ → „Zeitrahmen falsch erkannt“)
-  return upsert(db, tenantId, { callId: call.id, kind: "entscheidung" }, { userId, aiValue: ai, humanValue: decision, reason: isFeedbackReason(input?.reason) ? input!.reason : reasonFromAiNote(aiReasonOf(call)), note: input?.note?.trim().slice(0, 1000) || null, ...snapshotOf(call) }, { aiNote: aiReasonOf(call) });
+  return upsert(db, tenantId, { callId: call.id, kind: "entscheidung" }, { userId, aiValue: ai, humanValue: decision, reason: isFeedbackReason(input?.reason) ? input!.reason : reasonFromAiNote(aiReasonOf(call)), note: input?.note?.trim().slice(0, 1000) || null, aiCheck: isAiCheck(input?.aiCheck) ? input!.aiCheck : null /* v513: stimmt der Grund der KI? */, ...snapshotOf(call) }, { aiNote: aiReasonOf(call) });
 }
 
 /** Prüffrage von Hand geändert: Antwort der KI → Antwort des Menschen (die Antwort der KI bleibt so erhalten). Wieder wie die KI → Zeile weg. */
 export async function recordAnswerFeedback(db: Db, tenantId: number, call: Snapshot, userId: number | null, question: { key: string; label: string }, aiAnswer: string | null, answer: string, note?: string | null, /** v484: Beleg der KI zu dieser Frage */ aiNote?: string | null) {
   if ((aiAnswer ?? "keine") === answer) return upsert(db, tenantId, { callId: call.id, kind: "prueffrage", questionKey: question.key }, null);
   // v484: Grund von selbst aus der Frage (z. B. „Firmenname nicht erkannt“) und der Beleg der KI – beides nur beim ersten Eintrag
-  return upsert(db, tenantId, { callId: call.id, kind: "prueffrage", questionKey: question.key }, { userId, questionLabel: question.label.slice(0, 300), aiValue: aiAnswer ?? "keine", humanValue: answer, note: note?.trim().slice(0, 1000) || null, ...snapshotOf(call) }, { reason: reasonForQuestion(question), aiNote: aiNote?.trim().slice(0, 1000) || null });
+  return upsert(db, tenantId, { callId: call.id, kind: "prueffrage", questionKey: question.key }, { userId, questionLabel: question.label.slice(0, 300), aiValue: aiAnswer ?? "keine", humanValue: answer, note: note?.trim().slice(0, 1000) || null, ...snapshotOf(call) }, { reason: reasonForQuestion(question, aiNote) /* v513: beim Aroundhome-Satz entscheidet der Beleg der KI */, aiNote: aiNote?.trim().slice(0, 1000) || null });
 }
 /** Die Antwort der KI zu einer Frage – auch nachdem sie von Hand geändert wurde (aus der Sammlung). */
 export async function aiAnswerOf(db: Db, tenantId: number, callId: number, key: string): Promise<string | null | undefined> {
@@ -55,13 +55,13 @@ export async function addAgentFeedback(db: Db, tenantId: number, userId: number,
 }
 
 /** Notiz (und Grund) zu einer Zeile ergänzen oder ändern – z. B. warum eine Prüffrage anders beantwortet wurde. Agenten nur ihre eigenen. Danach wieder „offen“. */
-export async function noteFeedback(db: Db, tenantId: number, userId: number, id: number, input: { reason?: string | null; note: string }, options: { onlyOwn?: boolean } = {}) {
+export async function noteFeedback(db: Db, tenantId: number, userId: number, id: number, input: { reason?: string | null; note: string; /** v513 */ aiCheck?: string | null }, options: { onlyOwn?: boolean } = {}) {
   const row = (await db.select({ id: callAiFeedback.id, userId: callAiFeedback.userId }).from(callAiFeedback).where(and(eq(callAiFeedback.tenantId, tenantId), eq(callAiFeedback.id, id))).limit(1))[0];
   if (!row || (options.onlyOwn && row.userId !== userId)) throw new Error("Diese Notiz gibt es nicht (mehr).");
   if (input.reason && !isFeedbackReason(input.reason)) throw new Error("Diesen Grund gibt es nicht.");
   const note = input.note.trim().slice(0, 1000);
   if (note.length < NOTE_MIN) throw new Error("Bitte schreib kurz dazu, warum (ein Satz reicht).");
-  await db.update(callAiFeedback).set({ note, ...(input.reason !== undefined ? { reason: input.reason || null } : {}), userId: row.userId ?? userId, status: "offen", handledAt: null, handledByUserId: null }).where(eq(callAiFeedback.id, row.id));
+  await db.update(callAiFeedback).set({ note, ...(input.reason !== undefined ? { reason: input.reason || null } : {}), ...(input.aiCheck !== undefined ? { aiCheck: isAiCheck(input.aiCheck) ? input.aiCheck : null } : {}) /* v513 */, userId: row.userId ?? userId, status: "offen", handledAt: null, handledByUserId: null }).where(eq(callAiFeedback.id, row.id));
   return { success: true as const };
 }
 
@@ -102,5 +102,5 @@ export async function setFeedbackStatus(db: Db, tenantId: number, userId: number
 export async function feedbackForCall(db: Db, tenantId: number, callId: number, onlyUserId?: number | null) {
   const rows = await db.select({ row: callAiFeedback, author: users.name }).from(callAiFeedback).leftJoin(users, eq(users.id, callAiFeedback.userId))
     .where(and(eq(callAiFeedback.tenantId, tenantId), eq(callAiFeedback.callId, callId), ...(onlyUserId ? [eq(callAiFeedback.userId, onlyUserId)] : []))).orderBy(desc(callAiFeedback.createdAt));
-  return rows.map(({ row, author }) => ({ id: row.id, kind: row.kind, questionKey: row.questionKey, questionLabel: row.questionLabel, aiValue: row.aiValue, humanValue: row.humanValue, reason: row.reason, note: row.note, status: row.status, author: author ?? null, createdAt: row.createdAt }));
+  return rows.map(({ row, author }) => ({ id: row.id, kind: row.kind, questionKey: row.questionKey, questionLabel: row.questionLabel, aiValue: row.aiValue, humanValue: row.humanValue, reason: row.reason, note: row.note, aiCheck: row.aiCheck ?? null /* v513 */, status: row.status, author: author ?? null, createdAt: row.createdAt }));
 }

@@ -95,7 +95,7 @@ describe("Version 498 – Wärmekraft: am Anfang HausKompass, am Ende Wärmekraf
     const all = Object.fromEntries(WAERMEKRAFT_PRESET.questions.map((question) => [question.key, { answer: "ja" as const, note: "Beleg der KI." }]));
     expect(crossCheckAnswers(WAERMEKRAFT_PRESET.questions, { ...all, waermekraft_genannt: { answer: "nein", note: "Der Firmenname Wärmekraft fehlt am Ende." } }, late, { callDate: DAY }).waermekraft_genannt.answer).toBe("ja");
     expect(AROUNDHOME_SOUND_RULE).toContain("Ebenso bei „Wärmekraft“ (am Ende: „… meldet sich bei Ihnen“): „Wärme Kraft“, „Werme Kraft“, „Warmekraft“");
-    expect(read("./call-qa.ts")).toContain("return applyWaermekraftSound(questions, applyInterestRule(questions, applyOwnerRule(questions, checked, transcript), transcript), transcript);");
+    expect(read("./call-qa.ts")).toContain("return applyHeatPumpAskedRule(questions, applyWaermekraftSound(questions, applyInterestRule(questions, applyOwnerRule(questions, checked, transcript), transcript), transcript), transcript);"); // v513: am Ende die Frage nach der Wärmepumpe
   });
 });
 

@@ -1692,3 +1692,25 @@ html.dark .gq-ld-field input:focus,html.dark .gq-ld-field select:focus{outline-c
 .ka-stats{grid-template-columns:repeat(3,minmax(0,1fr))}
 @media(max-width:1100px){.ka-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.ka-stats>div.ka-storno{grid-column:auto}}
 .ka-cert{font-weight:700;color:var(--gl-ink)}
+/* v513 (Auswertung der KI-Abweichungen vom 14.12., Punkt 10 und Entscheidung B): im Kasten der Grund der KI in Worten und zwei Knöpfe –
+   „Stimmt nicht – war im Gespräch“ (die KI hat sich geirrt) und „Stimmt – trotzdem …“ (bewusst anders entschieden). Rahmen statt Flächen, Farben je Modus. */
+.ka-check{display:grid;gap:8px;margin:0;padding:10px 12px;border:1px solid var(--gl-edge);border-radius:12px}
+.ka-check-reason{display:grid;gap:2px;margin:0;font-size:13px;line-height:1.45;font-weight:600;color:var(--gl-ink)}
+.ka-check-reason>span{font-size:11.5px;font-weight:700;color:var(--gl-dim)}
+.ka-check-buttons{display:flex;flex-wrap:wrap;gap:8px}
+.ka-check-btn{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:5px 12px;border:1.5px solid var(--gl-edge);border-radius:999px;background:transparent;color:var(--gl-ink);font-family:inherit;font-size:12.5px;font-weight:650;cursor:pointer}
+.ka-check-btn svg{width:14px;height:14px}
+.ka-check-btn.is-wrong.is-on{border-color:var(--gt-green);color:var(--gt-green)}
+.ka-check-btn.is-right.is-on{border-color:var(--gl-warn);color:var(--gl-warn)}
+.ka-check-btn:hover{border-color:var(--gl-accent)}
+.ka-check-btn:focus-visible{outline:2px solid var(--gl-accent);outline-offset:2px}
+.ka-check-hint{margin:0;font-size:12px;line-height:1.45;color:var(--gl-dim)}
+.ka-check-hint.is-rule{font-weight:650;color:var(--gl-warn)}
+/* Übersicht: Kachel „Gegen die Regel freigegeben“; in der Liste die Markierung – sieben Kacheln, „Storno gegen die KI“ über die ganze Breite */
+.ka-stats>div.ka-storno{grid-column:1/-1}
+@media(max-width:1100px){.ka-stats>div.ka-storno{grid-column:1/-1}}
+.ka-check-tag{display:inline-flex;align-self:flex-start;padding:1px 8px;border:1px solid var(--gl-edge);border-radius:999px;font-size:11.5px;font-weight:650;line-height:1.5;color:var(--gl-dim)}
+.ka-check-tag.is-stimmt_nicht{border-color:var(--gt-green);color:var(--gt-green)}
+.ka-check-tag.is-rule{border-color:var(--gl-warn);color:var(--gl-warn)}
+/* v513: beim Planen einer Freigabe – was noch fehlt (wie im Kasten beim Freigeben) */
+.ka-plan-missing{margin:0;font-size:12px;line-height:1.45;font-weight:650;color:var(--gl-warn)}

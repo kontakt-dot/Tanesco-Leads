@@ -109,8 +109,9 @@ export function answerQuestionsHeuristically(questions: QualificationQuestion[],
     if (mentions(/nicht anrufen|nicht mehr anrufen|keine anrufe|nicht telefonisch|keine weitergabe|nicht gewünscht|nicht erwünscht/)) return { answer: "nein", note: "Der Kunde möchte nicht angerufen werden" };
     const near = spots.map((at) => text.slice(Math.max(0, at - 160), at + 220)).join(" … ");
     if (PHONE_WORD.test(near)) return { answer: "ja", note: `Angekündigt: Aroundhome meldet sich telefonisch${heardAs}` };
-    if (/\bruft\b[^.?!]{0,30}\ban\b|anruf|per telefon|am telefon/.test(near)) return { answer: "unklar", note: "Aroundhome wurde angekündigt, das Wort „telefonisch“ fehlt – bitte reinhören" };
-    return { answer: "nein", note: "Aroundhome wurde angekündigt, aber ohne das Wort „telefonisch“" };
+    // v513 (Entscheidung A vom 14.12.): „ruft Sie an“, „Anruf“, „per Telefon“ zählen wie „telefonisch“ – der Sinn bleibt: Aroundhome ruft an
+    if (PHONE_SENSE.test(near)) return { answer: "ja", note: `Angekündigt: Aroundhome ruft an${heardAs}` };
+    return { answer: "nein", note: "Aroundhome wurde angekündigt, aber nicht, dass Aroundhome anruft („telefonisch“, „ruft Sie an“, „Anruf“)" };
   };
   /** v459 – „Im Endeffekt entscheiden Sie, ob Sie eine PV-Anlage besitzen wollen oder nicht“: nötig nur bei einem unsicheren Kunden */
   const decideSentenceAnswer = (): QualificationAnswer => saysDecideSentence(text) ? { answer: "ja", note: "Der Satz ist gefallen" } : UNSURE_CUSTOMER.test(customer) ? { answer: "nein", note: "Der Kunde wirkt unsicher, der Satz „Im Endeffekt entscheiden Sie …“ fehlt" } : { answer: "ja", note: "Entfällt – der Kunde wirkt nicht unsicher" };
@@ -247,6 +248,13 @@ export function questionAppliesTo(question: Pick<QualificationQuestion, "key">, 
 const AROUNDHOME_WORD = /ar+ound[\s-]?hom/i;
 /** Das Pflichtwort im Satz am Ende: „Wir tragen Ihre Anfrage im System ein und Aroundhome wird sich telefonisch bei Ihnen melden.“ (v473: auch „telefonish“, „telefonnisch“ – Akzent oder Abschrift) */
 const PHONE_WORD = /tele(?:f|ph)on+i(?:sch|sh|ch)/i;
+/**
+ * v513 (Auswertung der KI-Abweichungen vom 14.12., Entscheidung A des Nutzers: „Auch ‚ruft Sie an‘, ‚Anruf‘ oder ‚per Telefon‘ zählen“): Der Sinn bleibt –
+ * Aroundhome ruft an. Am 14.12. hatte die KI 87 Gespräche am Aroundhome-Satz angehalten, in 53 davon fehlte ihr das Wort „telefonisch“.
+ */
+const PHONE_SENSE = /tele(?:f|ph)on+i(?:sch|sh|ch)|\b(?:ruft|rufen|ruf)\s+(?:sie|ihnen|euch|dich)\s+(?:[\wäöüß-]+\s+){0,4}?an\b|\banruf(?:e|en|t)?\b|\bangerufen\b|\b(?:per|am|übers|über|via)\s+telefon\b/i;
+/** Steht im Text, dass angerufen wird – „telefonisch“, „ruft Sie an“, „Anruf“, „per Telefon“? (v513) */
+export const saysPhoneSense = (text: string) => PHONE_SENSE.test(String(text ?? ""));
 /* ───────── v473: „Aroundhome“ mit Akzent (Wunsch vom 09.12.) ─────────
  * „Manchmal sagt der Agent Aroundhome mit Akzent – so etwas wie ‚Arend Ome‘ oder ‚Ar Home‘. Das geht auch durch: Nicht jeder Agent kann das perfekt
  * aussprechen. Es reicht, wenn es sich vermutlich um diese Firma handelt.“
@@ -262,10 +270,16 @@ const AROUNDHOME_SOUND = new RegExp(
   + "|a[ah]?r{1,2}[\\s-]{1,2}(?:home|hom|ome|ohm)" // Ar Home – die Mitte verschluckt
   + ")(?![a-zäöüß])(?![\\s-]?(?:office|page|story|kino|cinema|trainer|staging|entertainment|assistant))"
   + "|(?<![a-zäöüß])[ae]r{1,2}(?:ou|au)n[dt](?![a-zäöüß])", "gi"); // „Around“ allein
+/**
+ * v513 (Auswertung vom 14.12., Punkt 6): Hörfehler, die der Klang allein nicht findet – „Alarm.com“ (für „aroundhome.de“) und „Fachpartner von AOL“.
+ * „Raumturm“, „Aarons“, „AWATOM“ und „Norm und Tom“ findet der Klang an der Stelle des Namens schon (shared/brand-sound.ts).
+ */
+const AROUNDHOME_HEARD = /\balarm\s?\.?\s?(?:com|de)\b|(?<=\b(?:fachpartner|partner|partnerfirma|firma)\s+(?:von\s+|bei\s+)?)aol\b/gi;
 /** Wo in der Abschrift vermutlich „Aroundhome“ gesagt wird – im Wortlaut der Abschrift. */
 export function aroundhomeMentions(transcript: string): Array<{ index: number; said: string }> {
   const text = String(transcript ?? ""); const out: Array<{ index: number; said: string }> = []; const scan = new RegExp(AROUNDHOME_SOUND.source, "gi"); let match: RegExpExecArray | null;
   while ((match = scan.exec(text))) { if (!match[0].length) { scan.lastIndex += 1; continue; } out.push({ index: match.index, said: match[0].replace(/\s+/g, " ").trim() }); }
+  const heard = new RegExp(AROUNDHOME_HEARD.source, "gi"); while ((match = heard.exec(text))) if (!out.some((item) => match!.index < item.index + item.said.length && item.index < match!.index + match![0].length)) out.push({ index: match.index, said: match[0].replace(/\s+/g, " ").trim() });
   // v484 (Wunsch vom 10.12.: „baut es so um, dass es anhand des Wortklangs erkannt wird“): dazu alles, was nach dem KLANG „Aroundhome“ ist – „Auer und Horn“,
   // „Ahornthon“, „Oranthon“, „Euronorm“, „eurem Home“ … (Kölner Phonetik, shared/brand-sound.ts). Ähnlich klingende Wörter nur an der Stelle des Namens („… wird sich telefonisch melden“).
   for (const spot of brandSoundSpots(text, "aroundhome")) if (!out.some((item) => spot.index < item.index + item.said.length && item.index < spot.index + spot.said.length)) out.push({ index: spot.index, said: spot.said });
@@ -290,7 +304,7 @@ const NO_CALLS = /nicht anrufen|nicht mehr anrufen|keine anrufe|nicht telefonisc
 export function applyAroundhomeSound(questions: QualificationQuestion[], answers: Record<string, QualificationAnswer>, transcript: string): Record<string, QualificationAnswer> {
   const mentions = aroundhomeMentions(transcript); if (!mentions.length) return answers;
   const text = String(transcript ?? ""); const out = { ...answers };
-  const announced = mentions.find((spot) => PHONE_WORD.test(text.slice(Math.max(0, spot.index - 160), spot.index + spot.said.length + 220)));
+  const announced = mentions.find((spot) => PHONE_SENSE.test(text.slice(Math.max(0, spot.index - 160), spot.index + spot.said.length + 220))); // v513: auch „ruft Sie an“, „Anruf“, „per Telefon“
   const refusedInCall = NO_CALLS.test(withoutAgent(text));
   for (const question of questions) {
     const current = out[question.key];
@@ -300,7 +314,7 @@ export function applyAroundhomeSound(questions: QualificationQuestion[], answers
     const note = current.note ?? "";
     if (refusedInCall || CONSENT_ISSUE.test(note)) continue; // es liegt am Kunden – das bleibt
     const how = AROUNDHOME_WORD.test(heard.said) ? `„${heard.said}“` : `„${heard.said}“ – das klingt nach Aroundhome (mit Akzent gesprochen oder von der Abschrift verzerrt)`;
-    const also = phone ? ", und das Wort „telefonisch“ fällt" : ""; const view = note ? ` Einschätzung der KI: ${note.slice(0, 200)}` : "";
+    const also = phone ? ", und es wird gesagt, dass Aroundhome anruft" : ""; const view = note ? ` Einschätzung der KI: ${note.slice(0, 200)}` : "";
     if (NAME_MISSED.test(note)) out[question.key] = { answer: "ja", note: `Im Gesprächstext steht ${how}${also}. Es reicht, wenn vermutlich diese Firma gemeint ist.${view}` };
     else if (phone && current.answer === "nein") out[question.key] = { answer: "unklar", note: `Im Gesprächstext steht ${how}${also} – die KI meint trotzdem Nein. Bitte reinhören.${view}` }; // nur beim Satz am Ende: Er ist belegt
   }
@@ -440,14 +454,15 @@ export const isPhoneHandoverQuestion = (question: Pick<QualificationQuestion, "l
 /**
  * „telefonisch“ ist Pflicht: Ein „Ja“ der KI zählt nur, wenn das Wort im Gesprächstext steht. Fehlt es dort (überhört – oder von der Spracherkennung
  * verschluckt), ist die Frage unklar: Das Gespräch geht zur Prüfung, ein Mensch hört rein. Ein „Nein“ der KI bleibt. Antworten von Hand laufen nicht hier durch.
+ * v513 (Entscheidung A vom 14.12.): „ruft Sie an“, „Anruf“ und „per Telefon“ zählen wie „telefonisch“.
  */
 export function requirePhoneWord(questions: QualificationQuestion[], answers: Record<string, QualificationAnswer>, transcript: string): Record<string, QualificationAnswer> {
-  if (saysPhoneWord(transcript)) return answers;
+  if (saysPhoneSense(transcript)) return answers;
   const out = { ...answers };
   for (const question of questions) {
     const current = out[question.key];
     if (!isPhoneHandoverQuestion(question) || current?.answer !== "ja") continue;
-    out[question.key] = { answer: "unklar", note: `Das Wort „telefonisch“ steht nicht im Gesprächstext – bitte reinhören.${current.note ? ` Einschätzung der KI: ${current.note}` : ""}` };
+    out[question.key] = { answer: "unklar", note: `Dass Aroundhome anruft („telefonisch“, „ruft Sie an“, „Anruf“), steht nicht im Gesprächstext – bitte reinhören.${current.note ? ` Einschätzung der KI: ${current.note}` : ""}` };
   }
   return out;
 }
@@ -690,7 +705,7 @@ export function citedTimeframe(note: string | null | undefined, limitMonths = 6,
   return { within: unique(within), beyond: unique(beyond), later: facts.later };
 }
 /** v484 (Wunsch vom 10.12.): „Kommt auf das Angebot / den Preis an“ – ohne späteren Zeitpunkt zählt das als Ja (der Kunde setzt um, wenn das Angebot passt). */
-const OFFER_DEPENDS = /kommt (?:ganz )?(?:drauf|darauf) an,? (?:wie|was|ob|welches)?[^.?!]{0,30}(?:angebot|preis|kosten)|kommt (?:ganz )?(?:auf|aufs) (?:das |den |die )?(?:angebot|preis|kosten)(?:\s+an)?|h(?:ä|ae)ngt (?:vom|von dem|von den|von der) (?:angebot|preis|kosten)(?:\s+ab)?|wenn (?:das |der |die )?(?:angebot|preis|kosten) (?:passt|stimmt|gut ist|stimmen|passen)/i;
+const OFFER_DEPENDS = /kommt (?:ganz )?(?:drauf|darauf) an,? (?:wie|was|ob|welches)?[^.?!]{0,30}(?:angebot|preis|kosten)|kommt (?:ganz )?(?:auf|aufs) (?:das |den |die )?(?:angebot|preis|kosten)(?:\s+an)?|h(?:ä|ae)ngt (?:vom|von dem|von den|von der) (?:angebot|preis|kosten)(?:\s+ab)?|wenn (?:das |der |die )?(?:angebot|preis|kosten) (?:passt|stimmt|gut ist|stimmen|passen)|kommt (?:ganz )?(?:drauf|darauf) an,? (?:was|wie ?viel) (?:es|das|sie|die) (?:kostet|kosten)|je\s+nach(?:dem)?,?\s+(?:was\s+(?:es|das)\s+kostet|wie\s+teuer|(?:dem\s+|den\s+)?(?:angebot|preis|kosten)|(?:der\s+)?(?:förderung|foerderung|finanzierung))|h(?:ä|ae)ngt (?:von der|vom|von den|von dem) (?:förderung|foerderung|finanzierung|zuschuss|zuschüssen|zuschuessen)(?:\s+ab)?|(?:erst\s*mal|erstmal|zuerst)\s+(?:die\s+)?(?:angebote|preise)\s+(?:vergleichen|sehen|anschauen|ansehen|abwarten)/i; // v513 (Auswertung vom 14.12., Punkt 3)
 /** Der Beleg der KI sagt, dass der Kunde unsicher ist oder gar nicht über den Zeitpunkt gesprochen wurde – dann bleibt ein „unklar“. */
 const UNSURE_NOTE = /unsicher|wei(?:ß|ss)[^.]{0,24}nicht|mal sehen|überleg|ueberleg|unentschlossen|vielleicht|eventuell|abwarten|kommt darauf an|hängt[^.]{0,40}\bab\b|nicht (?:danach |nach dem zeitpunkt |nach der umsetzung )?gefragt|nicht (?:besprochen|thematisiert|angesprochen)|kein(?:e|en)? (?:angabe|aussage|zeitangabe)/i;
 /** v473: Kalender zum Nachrechnen für die KI – vom Tag des Gesprächs aus: welcher Monat in 1, 3, 6 und 12 Monaten ist und wann die Jahreszeiten beginnen. */
@@ -1001,6 +1016,8 @@ const DELETION_WISH: RegExp[] = [
   /\bwiderrufe\b[^.?!]{0,40}\b(?:einwilligung|zustimmung|einverständnis)/i,
 ];
 const CONTACT_SOFT = /nicht\s+(?:mehr\s+)?an(?:ge)?ruf|keine\s+anrufe|lösch|nur\s+(?:per\s+)?(?:e-?mail|mail|post)|schriftlich|in\s+ruhe|belästig|widersp|widerruf/i;
+/** v513: Der Beleg der KI sagt, dass der Kunde es sich anders überlegt hat („nach dem Nachhaken doch einverstanden“). */
+const MIND_CHANGED = /\b(?:dann\s+doch|doch\s+noch|doch\s+einverstanden|später|zuletzt|am\s+ende|schließlich|letztlich|überzeug\w*|zugestimmt|letzte\s+(?:aussage|antwort))\b|nach\s+(?:dem|einem|kurzem|erneutem)?\s*nachhak\w*|nach\s+der\s+argumentation|lässt\s+sich\s+(?:[\wäöüß]+\s+){0,2}?ein\b|willigt\s+(?:[\wäöüß]+\s+){0,3}?ein\b|stimmt\s+(?:[\wäöüß]+\s+){0,4}?zu\b/i;
 /** Will der Kunde keine Anrufe mehr oder seine Daten gelöscht haben? Gibt die Stelle im Gespräch zurück (nur was der Kunde sagt), sonst null. */
 export function contactRefusal(transcript: string): { quote: string; deletion: boolean } | null {
   const text = withoutAgent(transcript);
@@ -1016,6 +1033,9 @@ export function contactRefusal(transcript: string): { quote: string; deletion: b
 export function applyContactRule(answers: Record<string, QualificationAnswer>, transcript: string): Record<string, QualificationAnswer> {
   const found = contactRefusal(transcript); const current = answers[CONTACT_KEY]; const view = current?.note ? ` Einschätzung der KI: ${current.note.slice(0, 200)}` : "";
   if (found?.deletion) return { ...answers, [CONTACT_KEY]: { answer: "nein", note: `Der Kunde will, dass seine Daten gelöscht werden: „${found.quote.slice(0, 160)}“.` } };
+  // v513 (Auswertung vom 14.12., Punkt 9): Es zählt die letzte Aussage – lehnt der Kunde Anrufe erst ab und ist nach dem Nachhaken doch einverstanden, und die KI
+  // schreibt genau das in ihren Beleg, bleibt ihr Ja. Eine verlangte Löschung bleibt Nein (oben).
+  if (found && current?.answer === "ja" && MIND_CHANGED.test(current.note ?? "")) return { ...answers, [CONTACT_KEY]: { answer: "ja", note: `Der Kunde hat Anrufe zuerst abgelehnt („${found.quote.slice(0, 120)}“), war danach aber einverstanden – es zählt die letzte Aussage.${view}` } };
   if (found) return { ...answers, [CONTACT_KEY]: current?.answer === "ja" ? { answer: "unklar", note: `Der Kunde sagt: „${found.quote.slice(0, 160)}“ – die KI meint trotzdem Ja. Bitte reinhören.${view}` } : { answer: "nein", note: `Der Kunde will keine Anrufe: „${found.quote.slice(0, 160)}“.` } };
   const hinted = CONTACT_SOFT.test(withoutAgent(transcript));
   if (current?.answer === "nein") return hinted ? answers : { ...answers, [CONTACT_KEY]: { answer: "unklar", note: `Die KI meint Nein${current.note ? ` („${current.note.slice(0, 140)}“)` : ""}, ein passender Satz des Kunden fehlt aber – bitte reinhören.` } };
@@ -1094,13 +1114,54 @@ export function ownerQuote(transcript: string): string | null { const hit = OWNE
 /** Schiebt der Kunde die Entscheidung ab („Das entscheidet mein Sohn“, „Da müssen Sie mit meinem Mann sprechen“)? */
 export function deferralQuote(transcript: string): string | null { const hit = DEFERS.exec(withoutAgent(transcript)); return hit ? hit[0].replace(/\s+/g, " ").trim() : null; }
 const isOwnerQuestion = (question: Pick<QualificationQuestion, "label">) => /eigentümer|eigentuemer/i.test(question.label);
+/**
+ * v513 (Auswertung der KI-Abweichungen vom 14.12., Punkt 4 – 26 Gespräche): Eigentümer ist auch Ja, wenn
+ *  - der Ehepartner, ein Kind, ein Elternteil oder Geschwister die Angebote für den Eigentümer einholt („mein Mann kümmert sich darum“, „ich hole die Angebote für meine Mutter ein“),
+ *  - das Haus gerade gekauft oder übertragen wird (Notartermin, Schlüsselübergabe),
+ *  - es aus dem Gespräch klar ist („unser Haus“, „unser Dach“, „wir haben gebaut“) – das allein macht nur aus „unklar“ ein Ja, nie aus einem Nein.
+ * Mieter und ein Kunde, der die Entscheidung abschiebt, bleiben Nein.
+ */
+const OWNER_FAMILY = /\b(?:mein|meine|unser|unsere)\s+(?:mann|frau|ehemann|ehefrau|gatte|gattin|sohn|tochter|vater|mutter|papa|mama|eltern|bruder|schwester|partner\w*|lebensgefährt\w*)\s+(?:kümmert\s+sich|macht\s+das|holt\s+(?:sich\s+)?(?:die\s+)?angebote|ist\s+(?:auch\s+)?(?:dabei|einverstanden)|entscheidet\s+mit)\b|\b(?:ich\s+)?(?:hole|frage)\s+(?:mir\s+)?(?:die\s+)?angebote\s+für\s+(?:meine[nmrs]?|unsere[nmrs]?)\s+[a-zäöüß]+(?:\s+ein)?\b/i;
+const OWNER_BUYING = /\bnotar(?:termin)?\b|\bschlüsselübergabe\b|\b(?:das\s+)?(?:haus|immobilie|eigenheim)\s+(?:wird|ist)\s+(?:gerade\s+|bald\s+|jetzt\s+|uns\s+|mir\s+)?(?:übertragen|überschrieben|gekauft|übergeben)\b|\b(?:wir|ich)\s+(?:kaufen|kaufe|übernehmen|übernehme)\s+(?:gerade\s+)?(?:das|ein|unser)\s+(?:haus|eigenheim)\b|\b(?:wir|ich)\s+(?:haben|habe)\s+(?:gerade\s+|eben\s+|jetzt\s+)?(?:das|ein)\s+haus\s+gekauft\b/i;
+const OWNER_CONTEXT = /\b(?:unser(?:em|en)?|mein(?:em|en)?)\s+(?:eigene[mn]?\s+)?(?:haus|dach|einfamilienhaus|eigenheim|zweifamilienhaus|doppelhaushälfte|reihenhaus)\b|\bwir\s+haben\s+(?:das\s+haus\s+|hier\s+)?(?:gebaut|gekauft|geerbt)\b/i;
+const TENANT = /\bmiet(?:e|er|erin|wohnung|vertrag)\b|\bzur\s+miete\b|\bvermieter\w*|\bgehört\s+(?:mir|uns)\s+nicht\b/i;
+const statementsOf = (transcript: string) => withoutAgent(transcript).replace(/[^.?!\n]*\?/g, " "); // nur Aussagen des Kunden, keine Fragen
 /** Sagt die KI Nein oder unklar, der Kunde sagt aber ausdrücklich „Ich bin Eigentümer“ (und schiebt die Entscheidung nicht ab), gilt Ja. Mieter bleiben Nein. */
 export function applyOwnerRule(questions: QualificationQuestion[], answers: Record<string, QualificationAnswer>, transcript: string): Record<string, QualificationAnswer> {
-  const said = ownerQuote(transcript); if (!said || deferralQuote(transcript)) return answers; const out = { ...answers };
+  if (deferralQuote(transcript)) return answers;
+  const said = ownerQuote(transcript); const customer = statementsOf(transcript); const tenant = TENANT.test(customer);
+  const family = tenant ? null : OWNER_FAMILY.exec(customer) ?? OWNER_BUYING.exec(customer); const context = tenant ? null : OWNER_CONTEXT.exec(customer);
+  if (!said && !family && !context) return answers;
+  const out = { ...answers };
   for (const question of questions) {
     const current = out[question.key];
     if (!isOwnerQuestion(question) || !current || current.answer === "ja" || /^Entfällt/i.test(current.note ?? "") || /mieter|vermiet|zur miete/i.test(current.note ?? "")) continue;
-    out[question.key] = { answer: "ja", note: `Der Kunde sagt ausdrücklich „${said}“ – das zählt als Ja.${current.note ? ` Einschätzung der KI: ${current.note.slice(0, 200)}` : ""}` };
+    const view = current.note ? ` Einschätzung der KI: ${current.note.slice(0, 200)}` : "";
+    if (said) out[question.key] = { answer: "ja", note: `Der Kunde sagt ausdrücklich „${said}“ – das zählt als Ja.${view}` };
+    else if (family) out[question.key] = { answer: "ja", note: `Der Kunde sagt „${family[0].replace(/\s+/g, " ").trim()}“ – holt die Familie die Angebote für den Eigentümer ein oder wird das Haus gerade gekauft, zählt das als Ja.${view}` };
+    else if (context && current.answer === "unklar") out[question.key] = { answer: "ja", note: `Der Kunde sagt „${context[0].replace(/\s+/g, " ").trim()}“ – aus dem Gespräch ist klar, dass es sein Haus ist. Das zählt als Ja.${view}` };
+  }
+  return out;
+}
+
+/* ───────── v513 (Auswertung vom 14.12., Punkt 5): die Frage nach der Wärmepumpe ─────────
+ * Die KI hatte 31 Photovoltaik-Gespräche zurückgewiesen, weil sie die Frage nach der Wärmepumpe nicht fand – 10-mal stand in der Notiz „Wärmepumpe wurde erfragt“.
+ * Seit v513 ist die Frage bei Aroundhome nur noch ein Hinweis für die Schulung (Entscheidung C des Nutzers). Die Erkennung: auch „Wärme Pumpe“, „WP“, „neue Heizung“,
+ * „Wie heizen Sie?“. Steht eine Frage dazu im Gesprächstext, gilt Ja; fällt das Wort nur so, wird aus einem Nein „unklar“.
+ */
+const HEAT_PUMP_ASKED = /nach\s+(?:einer\s+)?w(?:ä|ae)rme[\s-]?pumpe\s+gefragt/i;
+const HEAT_PUMP_WORD = /w(?:ä|ae)rme[\s-]?pump\w*|\bwp\b|\bheizungs?tausch\w*|\bneue[nrs]?\s+heizung\w*|\bwie\s+heizen\s+sie\b|\bheizen\s+sie\s+(?:aktuell|derzeit|momentan|noch|mit)\b/i;
+const HEAT_PUMP_QUESTION = /[^.?!\n]{0,120}(?:w(?:ä|ae)rme[\s-]?pump\w*|\bwp\b|heizung\w*|\bheizen\b)[^.?!\n]{0,80}\?/i;
+export const isHeatPumpAskedQuestion = (question: Pick<QualificationQuestion, "label">) => HEAT_PUMP_ASKED.test(question.label);
+export function applyHeatPumpAskedRule(questions: QualificationQuestion[], answers: Record<string, QualificationAnswer>, transcript: string): Record<string, QualificationAnswer> {
+  const text = String(transcript ?? ""); if (!HEAT_PUMP_WORD.test(text)) return answers;
+  const asked = HEAT_PUMP_QUESTION.exec(text); const out = { ...answers };
+  for (const question of questions) {
+    const current = out[question.key];
+    if (!isHeatPumpAskedQuestion(question) || !current || current.answer === "ja" || /^Entfällt/i.test(current.note ?? "")) continue;
+    const view = current.note ? ` Einschätzung der KI: ${current.note.slice(0, 200)}` : "";
+    if (asked) out[question.key] = { answer: "ja", note: `Im Gespräch fällt die Frage „${asked[0].replace(/\s+/g, " ").trim().slice(0, 160)}“ – das zählt als Frage nach der Wärmepumpe.${view}` };
+    else if (current.answer === "nein") out[question.key] = { answer: "unklar", note: `Im Gespräch ist von einer Wärmepumpe oder einer neuen Heizung die Rede – ob danach gefragt wurde, bitte reinhören.${view}` };
   }
   return out;
 }
@@ -1171,7 +1232,22 @@ const OTHER_ROOF = /\b(?:schiefer\w*|(?:dach)?ziegel\w*|dachstein\w*|betondach\w
  *  - Alle entscheidenden Fragen sind erfüllt, die KI meint aber „nicht verkaufbar“ oder „unklar“ – oder sie notiert im Beleg einer Ja-Antwort Zweifel.
  * Die eingebauten Fragen (Herkunft der Daten, Kontakt, Reetdach) bleiben, wie sie sind – sie beruhen auf einem Satz des Kunden.
  */
-export type AiVerdictView = { verdict?: string | null; unscored?: boolean | null; nextStep?: string | null };
+export type AiVerdictView = { verdict?: string | null; unscored?: boolean | null; nextStep?: string | null; /** v513 */ redFlags?: string[] | null };
+/**
+ * v513 (Auswertung vom 14.12., Punkt 8 – 17 Gespräche „Widerspruch“, 16 davon freigegeben): Sagt die KI selbst, der Lead könne weitergegeben werden („Lead an
+ * Aroundhome übergeben“, „grundsätzlich verkaufbar“), und gibt es kein ernstes Warnsignal, ist „nicht verkaufbar“ kein Widerspruch – dann ging es um Hinweise
+ * für die Schulung (Herzensfrage, Formulierungen, eine Adresse zum Korrigieren). Ernste Warnsignale bleiben: Minderjährig, Widerruf, keine Anrufe, Löschung, Druck …
+ */
+const SELLABLE_STEP = /\b(?:ist|wäre)\s+(?:grundsätzlich\s+|durchaus\s+|damit\s+)?verkaufbar\b|\bkann\s+(?:(?:mit\s+einschränkungen|grundsätzlich|so|direkt|daher|also)\s+)?(?:an\s+[\wäöüß„“-]+(?:\s+[\wäöüß„“-]+)?\s+)?weiter(?:ge)?(?:geben|leitet)\s+werden\b|\blead\s+(?:an\s+[\wäöüß„“-]+(?:\s+[\wäöüß„“-]+)?\s+)?(?:weitergeben|übergeben|weiterleiten)\b/i;
+const SERIOUS_FLAG = /minderjährig|widerruf|widersprich|widerspricht|nicht\s+(?:mehr\s+)?(?:kontaktiert|angerufen)|keine\s+anrufe|lösch|ohne\s+einwilligung|einwilligung\s+fehlt|unzulässig|druck|bedräng|falsche\s+(?:person|daten|nummer|angaben)|daten\s+(?:sind\s+)?falsch|kein\s+interesse|lehnt[^.]{0,40}\bab\b|abgelehnt|falsch(?:es)?\s+versprochen|irreführ|täusch/i;
+/** v513 (Punkte 6 und 8): Hinweise für die Schulung und der Hörfehler „verbindlich“ (statt „unverbindlich“) sind kein Warnsignal (redFlag). */
+const TRAINING_FLAG = /herzensfrage|liegt\s+ihnen\s+noch\s+etwas\s+am\s+herzen|eigene[nm]?\s+namen|namen\s+(?:des\s+mitarbeiters\s+)?(?:nicht\s+)?(?:genannt|vorgestellt)|satz\s+bei\s+unsicherheit|im\s+endeffekt\s+entscheiden\s+sie|formulier\w*|adresse\s+(?:[\wäöüß]+\s+){0,2}?(?:korrigier|prüf|aktualisier)\w*|frage\s+nach\s+(?:der\s+|einer\s+)?wärmepumpe/i;
+export function minorFlag(flag: string): boolean {
+  const text = String(flag ?? "");
+  if (/\b(?:un)?verbindlich/i.test(text)) return !SERIOUS_FLAG.test(text.replace(/\b(?:un)?verbindlich\w*|falsch(?:es)?\s+versprochen|irreführ\w*|täusch\w*/gi, " ")); // „kostenlos und verbindlich“ = Hörfehler
+  return TRAINING_FLAG.test(text) && !SERIOUS_FLAG.test(text);
+}
+export const sellableDespiteVerdict = (view: AiVerdictView) => SELLABLE_STEP.test(String(view.nextStep ?? "").replace(/nicht[\s_-]+(?:[\wäöüß]+\s+){0,3}?(?:verkaufbar|weiter(?:ge)?geben|übergeben)/gi, " ")) && !(view.redFlags ?? []).some((flag) => SERIOUS_FLAG.test(flag));
 const VERDICT_WORD: Record<string, string> = { nicht_verkaufbar: "nicht verkaufbar", unklar: "unklar" };
 const saysSellable = (text: string | null | undefined) => /\bverkaufbar\b/i.test(String(text ?? "").replace(/nicht[\s_-]+(?:[\wäöüß]+\s+)?verkaufbar|unverk(?:ä|ae)uflich/gi, " "));
 const DOUBT = /skeptisch\w*|zweifel\w*|zögerlich\w*|zurückhaltend\w*|unsicher\w*|unentschlossen\w*|nicht\s+(?:ganz\s+|wirklich\s+|eindeutig\s+|sicher\s+|so\s+)?(?:klar|eindeutig|sicher|überzeugt|ernsthaft)\b|eher\s+(?:kein|nicht)\b|fraglich\w*|\bvage\b|nur\s+(?:preise|infos?|informationen|unterlagen)\b|keine\s+beratung|kein\s+echtes\s+interesse/i;
@@ -1199,7 +1275,7 @@ export function resolveAiContradiction(questions: QualificationQuestion[], answe
     return { decision: "pruefen", reason: `Widerspruch: Die KI hält den Lead für verkaufbar, aber „${failing.label}“ = Nein – bitte reinhören` };
   }
   if (decided.decision === "freigegeben") {
-    if (scored && view.verdict && VERDICT_WORD[view.verdict]) return { decision: "pruefen", reason: `Widerspruch: Alle entscheidenden Fragen sind erfüllt, aber die KI meint „${VERDICT_WORD[view.verdict]}“ – bitte reinhören` };
+    if (scored && view.verdict && VERDICT_WORD[view.verdict] && !sellableDespiteVerdict(view)) return { decision: "pruefen", reason: `Widerspruch: Alle entscheidenden Fragen sind erfüllt, aber die KI meint „${VERDICT_WORD[view.verdict]}“ – bitte reinhören` }; // v513: sagt die KI selbst „weitergeben“, ist es kein Widerspruch
     for (const question of decisive) {
       if (value(question.key) !== "ja" || BUILT_IN_KEYS.has(question.key)) continue;
       const doubt = doubtIn(answers?.[question.key]?.note); if (doubt) return { decision: "pruefen", reason: `Widerspruch: „${question.label}“ = Ja, aber die KI notiert Zweifel („${doubt}“) – bitte reinhören` };

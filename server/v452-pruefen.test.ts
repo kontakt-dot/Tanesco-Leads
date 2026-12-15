@@ -56,7 +56,7 @@ describe("v452: Regel „Prüfen“ – Nein heißt zur Prüfung", () => {
 describe("v452: Aroundhome mit den neun Punkten (seit v459 elf)", () => {
   it("Punkte und Regeln wie gewünscht", () => {
     expect(AROUNDHOME_PRESET.questions.map((question) => [question.key, question.rule])).toEqual([
-      ["hauskompass_genannt", "required"], ["eigentuemer", "ko"], ["kein_asbest", "ko"], ["umsetzung_6_monate", "ko"], ["satz_bei_unsicherheit", "review"], ["waermepumpe_gefragt", "required"], ["photovoltaik_gefragt", "info"],
+      ["hauskompass_genannt", "required"], ["eigentuemer", "ko"], ["kein_asbest", "ko"], ["umsetzung_6_monate", "ko"], ["satz_bei_unsicherheit", "review"], ["waermepumpe_gefragt", "info" /* v513, Entscheidung C */], ["photovoltaik_gefragt", "info"],
       ["vor_ort_termin", "required"], ["anruf_aroundhome", "required"], ["herzensfrage", "info"], ["nachhaken", "review"], // v459: Asbest-Dach und der Satz bei einem unsicheren Kunden dazu
     ]);
     const byKey = (key: string) => AROUNDHOME_PRESET.questions.find((question) => question.key === key)!;
@@ -78,6 +78,6 @@ describe("v452: Aroundhome mit den neun Punkten (seit v459 elf)", () => {
   });
   it("Hilfe kennt die Regel „Prüfen“ und die neuen Punkte", () => {
     expect(helpAnswer("Was heißt einmal nachbohren, mehr als zweimal individuell prüfen?")).toContain("Prüfen (seit Version 452): Nein = zur Prüfung");
-    expect(helpAnswer("Welche Punkte prüft die Kampagne Aroundhome?")).toContain("nach der Wärmepumpe gefragt (Pflicht)");
+    expect(helpAnswer("Welche Punkte prüft die Kampagne Aroundhome?")).toContain("nach der Wärmepumpe gefragt (seit Version 513 nur ein Hinweis für die Schulung"); // v513 (Entscheidung C vom 14.12.): bis v512 Pflicht
   });
 });

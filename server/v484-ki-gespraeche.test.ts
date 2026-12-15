@@ -41,9 +41,10 @@ describe("v484 – Aroundhome und HausKompass nach dem Klang", () => {
     expect(aroundhomeMentions("Agent: Unser Partner meldet sich trotzdem telefonisch bei Ihnen. Kunde: Ja.")).toEqual([]);
     expect(aroundhomeMentions("Agent: Guten Tag Herr Arendt, Sie werden telefonisch kontaktiert. Kunde: Okay.")).toEqual([]);
     expect(brandSoundSpots("Agent: Ein Fachbetrieb wird sich telefonisch melden.", "aroundhome")).toEqual([]);
-    // der Name ohne „telefonisch“ in der Nähe: beim Satz am Ende bleibt das Pflichtwort Pflicht
-    const out = applyAroundhomeSound([PHONE_Q], { anruf_aroundhome: { answer: "nein", note: "Aroundhome wurde nicht genannt." } }, "Agent: Oranthon ruft Sie dann an. Kunde: Ja.");
+    // der Name ohne ein Wort zum Anruf in der Nähe: beim Satz am Ende bleibt es (seit v513 zählen „ruft Sie an“, „Anruf“, „per Telefon“ wie „telefonisch“)
+    const out = applyAroundhomeSound([PHONE_Q], { anruf_aroundhome: { answer: "nein", note: "Aroundhome wurde nicht genannt." } }, "Agent: Oranthon meldet sich bei Ihnen. Kunde: Ja.");
     expect(out.anruf_aroundhome.answer).toBe("nein");
+    expect(applyAroundhomeSound([PHONE_Q], { anruf_aroundhome: { answer: "nein", note: "Aroundhome wurde nicht genannt." } }, "Agent: Oranthon ruft Sie dann an. Kunde: Ja.").anruf_aroundhome.answer).toBe("ja"); // v513 (Entscheidung A)
   });
   it("HausKompass: „Haus Campus“, „House Compass“, „Auskompass“ in der Vorstellung – fehlt der Name laut KI, gilt Ja; ein anderer Grund bleibt", () => {
     for (const said of ["Haus Campus", "House Compass", "Auskompass", "Hauskompas"]) {
@@ -97,7 +98,8 @@ describe("v484 – neue eingebaute Fragen: Kontakt (K.-o.), Reetdach (K.-o., nur
   it("Kontakt: verlangte Löschung = Nein; „Rufen Sie mich nicht mehr an“ = Nein – meint die KI Ja, zur Prüfung; ein Nein ohne Satz geht zur Prüfung", () => {
     expect(applyContactRule({ _kontakt: { answer: "ja" } }, "Kunde: Löschen Sie bitte sofort meine Daten.")._kontakt).toMatchObject({ answer: "nein" });
     expect(applyContactRule({ _kontakt: { answer: "unklar" } }, "Kunde: Rufen Sie mich nicht mehr an, bitte nur per E-Mail.")._kontakt.answer).toBe("nein");
-    expect(applyContactRule({ _kontakt: { answer: "ja", note: "später einverstanden" } }, "Kunde: Rufen Sie mich nicht mehr an. Agent: Darf ich kurz erklären? Kunde: Na gut.")._kontakt.answer).toBe("unklar");
+    expect(applyContactRule({ _kontakt: { answer: "ja", note: "Der Kunde ist offen." } }, "Kunde: Rufen Sie mich nicht mehr an. Agent: Darf ich kurz erklären? Kunde: Na gut.")._kontakt.answer).toBe("unklar");
+    expect(applyContactRule({ _kontakt: { answer: "ja", note: "später einverstanden" } }, "Kunde: Rufen Sie mich nicht mehr an. Agent: Darf ich kurz erklären? Kunde: Na gut.")._kontakt.answer).toBe("ja"); // v513 (Punkt 9): es zählt die letzte Aussage
     expect(applyContactRule({ _kontakt: { answer: "nein", note: "?" } }, "Kunde: Ja, gerne, schicken Sie das Angebot.")._kontakt.answer).toBe("unklar");
     expect(applyContactRule({}, "Kunde: Schicken Sie mir die Infos bitte per E-Mail, und rufen Sie gern an.")._kontakt.answer).toBe("ja");
   });
@@ -147,7 +149,7 @@ describe("v484 – Zeitrahmen, Eigentümer, Vor-Ort-Termin, Schlusssatz", () => 
   it("Vorlagen: Aroundhome-Satz – Stelle und Wortlaut egal, Pflichtwort „telefonisch“ bleibt; Eigentümer mit Familie; Wattfox-Schlusssatz nach dem Sinn; Grenzen der Texte", () => {
     const phone = AROUNDHOME_PRESET.questions.find((question) => question.key === "anruf_aroundhome")!;
     expect(phone.label).toBe("Hat der Mitarbeiter gesagt, dass sich Aroundhome telefonisch meldet – und ist der Kunde einverstanden?");
-    expect(phone.hint).toContain("Stelle und Wortlaut egal"); expect(phone.hint).toContain("Pflicht ist das Wort „telefonisch“"); expect(phone.hint).toContain("„mhm“");
+    expect(phone.hint).toContain("Stelle und Wortlaut egal"); expect(phone.hint).toContain("„telefonisch“, „ruft Sie an“, „Anruf“ und „per Telefon“ zählen gleich"); /* v513 (Entscheidung A) */ expect(phone.hint).toContain("„mhm“");
     expect(AROUNDHOME_EW_PRESET.questions.find((question) => question.key === "anruf_aroundhome")!.label).toBe(phone.label); // derselbe Kunde
     expect(AROUNDHOME_EW_PRESET.instructions).toContain("9) Aroundhome meldet sich telefonisch: Der Mitarbeiter sagt – Stelle und Wortlaut egal –");
     expect(AROUNDHOME_PRESET.questions.find((question) => question.key === "eigentuemer")!.hint).toContain("den Eltern oder Kindern gehört und der Kunde mitentscheidet");
@@ -175,8 +177,9 @@ describe("v484 – geteilte Gespräche, KI-Abweichungen (Begründung, feste Grü
     expect(source).toContain("const qualificationAnswers = applyBuiltInRules(questions, answered, judged, { followUp });");
   });
   it("feste Gründe statt „Sonstiges“ – eine geänderte Prüffrage bekommt ihren Grund von selbst", () => {
-    expect(FEEDBACK_REASONS.map((item) => item.key)).toEqual(["name", "schlusssatz" /* v496 */, "zeitrahmen", "interesse", "eigentuemer", "vor_ort", "einwilligung", "woher", "kontakt", "geteilt", "prueffrage", "daten", "entscheider", "aufnahme", "sonstiges"]);
-    expect(reasonForQuestion({ key: "anruf_aroundhome", label: "Hat der Mitarbeiter gesagt, dass sich Aroundhome telefonisch meldet – und ist der Kunde einverstanden?" })).toBe("name");
+    expect(FEEDBACK_REASONS.map((item) => item.key)).toEqual(["name", "telefonisch", "zustimmung", "schlusssatz", "zeitrahmen", "interesse", "eigentuemer", "vor_ort", "waermepumpe", "einwilligung", "woher", "kontakt", "geteilt", "prueffrage", "daten", "entscheider", "aufnahme", "sonstiges"] /* v513: dazu „telefonisch“, Zustimmung, Wärmepumpe */);
+    expect(reasonForQuestion({ key: "anruf_aroundhome", label: "Hat der Mitarbeiter gesagt, dass sich Aroundhome telefonisch meldet – und ist der Kunde einverstanden?" })).toBe("zustimmung"); // seit v513: beim Aroundhome-Satz entscheidet der Beleg der KI – ohne Beleg „Zustimmung“
+    expect(reasonForQuestion({ key: "anruf_aroundhome", label: "Hat der Mitarbeiter gesagt, dass sich Aroundhome telefonisch meldet – und ist der Kunde einverstanden?" }, "Aroundhome wird nicht genannt.")).toBe("name");
     expect(reasonForQuestion({ key: "hauskompass_genannt", label: "Hat der Mitarbeiter HausKompass genannt?" })).toBe("name");
     expect(reasonForQuestion({ key: "umsetzung_6_monate", label: "Ist die Umsetzung innerhalb von höchstens 6 Monaten geplant?" })).toBe("zeitrahmen");
     expect(reasonForQuestion({ key: "eigentuemer", label: "Ist der Kunde Eigentümer der Immobilie?" })).toBe("eigentuemer");
@@ -186,9 +189,9 @@ describe("v484 – geteilte Gespräche, KI-Abweichungen (Begründung, feste Grü
     expect(reasonForQuestion({ key: "x", label: "Wurden alle Fragen gestellt?" })).toBe("prueffrage");
   });
   it("Excel: Spalte „Begründung der KI“ – bei einer Prüffrage ihr Beleg, bei einer Entscheidung ihr Grund", () => {
-    expect(FEEDBACK_COLUMNS).toEqual(["Datum", "Gespräch", "Art", "Prüffrage", "KI", "Mensch", "Richtung", "KI unsicher oder falsch" /* v496 */, "Begründung der KI", "Grund", "Notiz", "Agent", "Kampagne", "Kategorie", "Von", "Status"]);
+    expect(FEEDBACK_COLUMNS).toEqual(["Datum", "Gespräch", "Art", "Prüffrage", "KI", "Mensch", "Richtung", "KI unsicher oder falsch" /* v496 */, "Begründung der KI", "Grund der KI stimmt?" /* v513 */, "Grund", "Notiz", "Agent", "Kampagne", "Kategorie", "Von", "Status"]);
     const [row] = feedbackTable([{ createdAt: "2026-12-10T09:00:00Z", callId: 3, kind: "prueffrage", questionLabel: "Ist der Kunde Eigentümer der Immobilie?", aiValue: "nein", humanValue: "ja", reason: "eigentuemer", note: "Das Haus gehört der Ehefrau, er entscheidet mit.", aiNote: "Der Kunde sagt, das Haus gehöre seiner Frau.", status: "offen" }]);
-    expect(row[8]).toBe("Der Kunde sagt, das Haus gehöre seiner Frau."); expect(row[9]).toBe("Eigentümer oder Entscheider falsch erkannt"); // v496: eine Spalte weiter
+    expect(row[8]).toBe("Der Kunde sagt, das Haus gehöre seiner Frau."); expect(row[9]).toBe(""); expect(row[10]).toBe("Eigentümer oder Entscheider falsch erkannt"); // v496: eine Spalte weiter, v513: noch eine („Grund der KI stimmt?“)
   });
   it("Storno-Quote: gegen die KI freigegeben im Vergleich zu mit der KI – je Lead einmal", () => {
     const compare = stornoCompare([{ ai: "zurueckgewiesen", decision: "freigegeben", leadId: 1 }, { ai: "pruefen", decision: "freigegeben", leadId: 2 }, { ai: "freigegeben", decision: "freigegeben", leadId: 3 }, { ai: "freigegeben", decision: "freigegeben", leadId: 3 }, { ai: null, decision: "zurueckgewiesen", leadId: 4 }], new Set([2, 3]));
@@ -197,7 +200,7 @@ describe("v484 – geteilte Gespräche, KI-Abweichungen (Begründung, feste Grü
   });
   it("Server: die Begründung der KI wird beim ersten Eintrag gemerkt (Spalte „aiNote“, Migration 0149) – die Übersicht zeigt die Storno-Quote", () => {
     const feedback = read("./call-ai-feedback.ts");
-    expect(feedback).toContain("{ reason: reasonForQuestion(question), aiNote: aiNote?.trim().slice(0, 1000) || null }");
+    expect(feedback).toContain("{ reason: reasonForQuestion(question, aiNote) /* v513: beim Aroundhome-Satz entscheidet der Beleg der KI */, aiNote: aiNote?.trim().slice(0, 1000) || null }");
     expect(feedback).toContain("{ aiNote: aiReasonOf(call) }"); expect(feedback).toContain("const storno = stornoCompare(released, new Set(");
     expect(read("../drizzle/0149_ki_begruendung.sql")).toContain("ALTER TABLE `callAiFeedback` ADD `aiNote` text;");
     expect(read("../drizzle/meta/_journal.json")).toContain('"tag": "0149_ki_begruendung"');

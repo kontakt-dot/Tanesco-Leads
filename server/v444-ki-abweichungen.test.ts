@@ -33,7 +33,7 @@ describe("Version 444 – der eigene Vorschlag der KI", () => {
     expect(disagreementProblem(null, false)).toBeNull();
     expect(disagreementProblem({ reason: "erfunden" }, false)).toBe("Diesen Grund gibt es nicht.");
     expect(NOTE_MIN).toBe(5);
-    expect(FEEDBACK_REASONS.map((item) => item.key)).toEqual(["name", "schlusssatz", "zeitrahmen", "interesse", "eigentuemer", "vor_ort", "einwilligung", "woher", "kontakt", "geteilt", "prueffrage", "daten", "entscheider", "aufnahme", "sonstiges"]); // v484: 14 feste Gründe, v496: 15 (Schlusssatz)
+    expect(FEEDBACK_REASONS.map((item) => item.key)).toEqual(["name", "telefonisch", "zustimmung", "schlusssatz", "zeitrahmen", "interesse", "eigentuemer", "vor_ort", "waermepumpe", "einwilligung", "woher", "kontakt", "geteilt", "prueffrage", "daten", "entscheider", "aufnahme", "sonstiges"] /* v513: dazu „telefonisch“, Zustimmung, Wärmepumpe */); // v484: 14 feste Gründe, v496: 15 (Schlusssatz)
     expect(isFeedbackReason("aufnahme")).toBe(true); expect(reasonLabel("daten")).toBe("Kontaktdaten falsch oder fehlen");
   });
 });
@@ -65,9 +65,9 @@ describe("Version 444 – Zahlen, Filter, Herunterladen", () => {
   });
 
   it("Herunterladen: eine Zeile je Notiz, deutsche Zeit, Semikolon – Formeln werden entschärft", () => {
-    expect(FEEDBACK_COLUMNS).toEqual(["Datum", "Gespräch", "Art", "Prüffrage", "KI", "Mensch", "Richtung", "KI unsicher oder falsch" /* v496 */, "Begründung der KI" /* v484 */, "Grund", "Notiz", "Agent", "Kampagne", "Kategorie", "Von", "Status"]);
+    expect(FEEDBACK_COLUMNS).toEqual(["Datum", "Gespräch", "Art", "Prüffrage", "KI", "Mensch", "Richtung", "KI unsicher oder falsch" /* v496 */, "Begründung der KI" /* v484 */, "Grund der KI stimmt?" /* v513 */, "Grund", "Notiz", "Agent", "Kampagne", "Kategorie", "Von", "Status"]);
     const [first] = feedbackTable([row()]);
-    expect(first).toEqual(["06.12.2026 14:32", "41", "Entscheidung", "", "Freigeben", "Zurückweisen", "KI zu locker", "KI falsch", "", "Interesse falsch eingeschätzt", "Kunde wollte nur Infos.", "Mara Lindner", "PV Herbst", "Photovoltaik", "Jonas Keller", "offen"]);
+    expect(first).toEqual(["06.12.2026 14:32", "41", "Entscheidung", "", "Freigeben", "Zurückweisen", "KI zu locker", "KI falsch", "", "" /* v513: Grund der KI stimmt? */, "Interesse falsch eingeschätzt", "Kunde wollte nur Infos.", "Mara Lindner", "PV Herbst", "Photovoltaik", "Jonas Keller", "offen"]);
     const csv = feedbackCsv([row({ note: "=HYPERLINK(\"x\"); sagt \"nein\"" })]);
     expect(csv.split("\r\n")[0]).toBe(FEEDBACK_COLUMNS.join(";"));
     expect(csv).toContain(`"'=HYPERLINK(""x""); sagt ""nein"""`);

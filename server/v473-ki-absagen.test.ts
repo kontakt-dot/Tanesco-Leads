@@ -38,12 +38,12 @@ describe("v473: „Aroundhome“ mit Akzent – es reicht, wenn vermutlich diese
     const missed = { ...all(), anruf_aroundhome: { answer: "nein" as const, note: "Der Mitarbeiter sagt nicht, dass sich Aroundhome telefonisch meldet – es fällt nur „Arend Ome“." } };
     for (const name of ["Arend Ome", "Ar Home", "Araund Hom", "Erand Home", "A Round Home"]) {
       const fixed = applyAroundhomeSound(q, missed, accent(name)).anruf_aroundhome;
-      expect(fixed.answer, name).toBe("ja"); expect(fixed.note).toContain(`„${name}“ – das klingt nach Aroundhome (mit Akzent gesprochen oder von der Abschrift verzerrt), und das Wort „telefonisch“ fällt.`);
+      expect(fixed.answer, name).toBe("ja"); expect(fixed.note).toContain(`„${name}“ – das klingt nach Aroundhome (mit Akzent gesprochen oder von der Abschrift verzerrt), und es wird gesagt, dass Aroundhome anruft.`); // v513: auch „ruft Sie an“, „Anruf“
       expect(fixed.note).toContain("Es reicht, wenn vermutlich diese Firma gemeint ist."); expect(fixed.note).toContain("Einschätzung der KI: Der Mitarbeiter sagt nicht");
     }
     // auch ein „unklar“ der KI („nicht angesprochen“) wird Ja – und die genaue Schreibweise, wenn die KI sie überlesen hat
     expect(applyAroundhomeSound(q, { ...all(), anruf_aroundhome: { answer: "unklar", note: "Aroundhome wurde nicht angesprochen." } }, accent("Arend Ome")).anruf_aroundhome.answer).toBe("ja");
-    expect(applyAroundhomeSound(q, { ...all(), anruf_aroundhome: { answer: "nein", note: "Die Firma Aroundhome wird nicht genannt." } }, good).anruf_aroundhome.note).toContain("Im Gesprächstext steht „Aroundhome“, und das Wort „telefonisch“ fällt.");
+    expect(applyAroundhomeSound(q, { ...all(), anruf_aroundhome: { answer: "nein", note: "Die Firma Aroundhome wird nicht genannt." } }, good).anruf_aroundhome.note).toContain("Im Gesprächstext steht „Aroundhome“, und es wird gesagt, dass Aroundhome anruft."); // v513
     expect(decideByQuestions(q, applyAroundhomeSound(q, missed, accent("Arend Ome")))?.decision).toBe("freigegeben");
   });
   it("es bleibt bei der Antwort der KI, wenn es am Kunden liegt, „telefonisch“ fehlt oder der Name gar nicht fällt", () => {
@@ -80,7 +80,7 @@ describe("v473: „Aroundhome“ mit Akzent – es reicht, wenn vermutlich diese
     for (const example of ["„Arend Ome“", "„Ar Home“", "„Araund Hom“", "„A Round Home“"]) expect(AROUNDHOME_SOUND_RULE).toContain(example);
     expect(AROUNDHOME_SOUND_RULE).toContain("Es reicht, wenn vermutlich diese Firma gemeint ist – dann gilt „Aroundhome“ als genannt");
     expect(source).toContain("applyBrandRule(questions, applyAroundhomeSound(questions, requirePhoneWord(questions, applyTimeframeRule(");
-    expect(byKey("anruf_aroundhome").hint).toContain("Den Namen nach dem Klang werten („Arend Ome“, „Auer und Horn“, „Euronorm“)."); expect(AROUNDHOME_PRESET.instructions).toContain("Den Namen nach dem Klang werten („Around Home“, „Arend Ome“, „Auer und Horn“) – KEIN Mangel."); // v484: nach dem Klang
+    expect(byKey("anruf_aroundhome").hint).toContain("Den Namen nach dem Klang werten."); /* v513: die Beispiele stehen in AROUNDHOME_SOUND_RULE */ expect(AROUNDHOME_PRESET.instructions).toContain("Den Namen nach dem Klang werten („Around Home“, „Arend Ome“, „Auer und Horn“) – KEIN Mangel."); // v484: nach dem Klang
     // die Grenzen der Eingabefelder bleiben eingehalten (sonst ließe sich „Kampagne einstellen“ nicht mehr speichern)
     for (const preset of CALL_QA_PRESETS) { expect(preset.instructions.length, preset.key).toBeLessThanOrEqual(4000); for (const question of preset.questions) { expect((question.hint ?? "").length, `${preset.key}/${question.key}`).toBeLessThanOrEqual(500); expect(question.label.length).toBeLessThanOrEqual(200); } for (const criterion of preset.criteria) expect(criterion.description.length).toBeLessThanOrEqual(2000); }
     expect(AROUNDHOME_EW_PRESET.questions.find((question) => question.key === "anruf_aroundhome")?.hint).toBe(byKey("anruf_aroundhome").hint);

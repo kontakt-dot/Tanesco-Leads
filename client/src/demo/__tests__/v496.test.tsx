@@ -87,7 +87,7 @@ describe("Version 496 – KI-Gespräche nach der Auswertung vom 11.12.", () => {
     const root = await open("page=Gespräche&view=Einstellungen&bereich=KI-Abweichungen", 3000); await until(() => Boolean(root.querySelector(".ka-page .ka-table")));
     const page = root.querySelector(".ka-page")!;
     const stats = Array.from(page.querySelectorAll(".ka-stats > div")).map((node) => clean(node.textContent));
-    expect(stats).toHaveLength(6);
+    expect(stats).toHaveLength(7); // seit v513 mit „Gegen die Regel freigegeben“
     expect(stats[4]).toBe("Unsicher oder falsch1 KI unsicher1 KI falschunsicher: Die KI wollte „Zur Prüfung“ · falsch: Freigeben statt Zurückweisen oder umgekehrt");
     const tags = Array.from(page.querySelectorAll(".ka-table .ka-cert")).map((node) => clean(node.textContent)).sort();
     expect(tags).toEqual(["· KI falsch", "· KI unsicher"]);

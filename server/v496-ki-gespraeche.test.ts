@@ -216,10 +216,10 @@ describe("v496 Punkt 8 – Photovoltaik-Fragen nur bei Photovoltaik-Leads; Schie
 
 describe("v496 Punkte 9 bis 13 – Prüferin und KI-Abweichungen", () => {
   it("Punkt 11: neuer Grund „Schlusssatz oder Übergabe nicht erkannt“ – und der Grund aus der Begründung der KI", () => {
-    expect(FEEDBACK_REASONS.map((item) => item.key).slice(0, 2)).toEqual(["name", "schlusssatz"]);
+    expect(FEEDBACK_REASONS.map((item) => item.key).slice(0, 4)).toEqual(["name", "telefonisch", "zustimmung", "schlusssatz"]); // v513: zwei neue Gründe davor
     expect(FEEDBACK_REASONS.find((item) => item.key === "schlusssatz")?.label).toBe("Schlusssatz oder Übergabe nicht erkannt");
     expect(reasonForQuestion(HANDOVER)).toBe("schlusssatz"); expect(reasonForQuestion({ key: "uebergabe_fachbetrieb", label: "Wurde angekündigt, dass sich ein Fachbetrieb meldet?" })).toBe("schlusssatz");
-    expect(reasonForQuestion({ key: "anruf_aroundhome", label: "Hat der Mitarbeiter gesagt, dass sich Aroundhome telefonisch meldet – und ist der Kunde einverstanden?" })).toBe("name"); // wie seit v484
+    expect(reasonForQuestion({ key: "anruf_aroundhome", label: "Hat der Mitarbeiter gesagt, dass sich Aroundhome telefonisch meldet – und ist der Kunde einverstanden?" }, "Der Name Aroundhome wird nicht genannt.")).toBe("name"); // seit v513 nach dem Beleg der KI
     expect(reasonFromAiNote("K.-o.: „Ist die Umsetzung innerhalb von höchstens 6 Monaten geplant?“ = Nein · Kunde will erst 2028.")).toBe("zeitrahmen");
     expect(reasonFromAiNote("Pflichtfrage „Hat der Mitarbeiter HausKompass genannt?“ = Nein")).toBe("name");
     expect(reasonFromAiNote("„Ist der Kunde Eigentümer bzw. Entscheider?“ ist unklar – bitte reinhören")).toBe("eigentuemer");
@@ -238,7 +238,7 @@ describe("v496 Punkte 9 bis 13 – Prüferin und KI-Abweichungen", () => {
     expect(summarizeFeedback(rows).certainty).toEqual({ unsicher: 11, falsch: 10 });
     expect(FEEDBACK_COLUMNS[7]).toBe("KI unsicher oder falsch");
     const [line] = feedbackTable([{ createdAt: "2026-12-11T09:00:00Z", callId: 7, kind: "entscheidung", aiValue: "pruefen", humanValue: "freigegeben", reason: "schlusssatz", note: "Satz war da.", status: "offen" }]);
-    expect(line[7]).toBe(CERTAINTY_TEXT.unsicher); expect(line[9]).toBe("Schlusssatz oder Übergabe nicht erkannt");
+    expect(line[7]).toBe(CERTAINTY_TEXT.unsicher); expect(line[10]).toBe("Schlusssatz oder Übergabe nicht erkannt"); // seit v513 steht davor „Grund der KI stimmt?“
   });
   it("Punkte 9, 10 und 12: Kasten mit Warnung beim Freigeben ohne HausKompass, Vorschlag im Kasten, Hinweis bei „Sonstiges“, Kachel „Unsicher oder falsch“", () => {
     const page = read("../client/src/components/CallQaWorkspace.tsx"); const box = read("../client/src/components/CallAiFeedback.tsx");

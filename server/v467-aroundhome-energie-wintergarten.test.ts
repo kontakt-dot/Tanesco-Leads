@@ -92,7 +92,7 @@ describe("v467 – Vorlage „Aroundhome – Energieberatung & Wintergarten“",
     for (const start of ["HausKompass genannt:", "Eigentümer:", "Umsetzung:", "Termin vor Ort:", "Aroundhome meldet sich telefonisch:" /* v484: Stelle egal */, "Am Ende fragt der Mitarbeiter", "Der Mitarbeiter darf sagen", "Der Service ist", "Schreibe die Belege"]) {
       const wanted = base.find((line) => line.startsWith(start)); expect(wanted, start).toBeTruthy(); expect(EW.instructions, start).toContain(wanted!);
     }
-    expect(lines[0]).toContain("Energieberatung, Wintergarten oder beides"); expect(EW.instructions).toContain("Pflicht ist das Wort „telefonisch“");
+    expect(lines[0]).toContain("Energieberatung, Wintergarten oder beides"); expect(EW.instructions).toContain("Klar werden muss, dass Aroundhome anruft („telefonisch“, „ruft Sie an“, „Anruf“)"); /* v513 (Entscheidung A) */
     expect(EW.instructions).toContain("Photovoltaik, Wärmepumpe, Dachfläche, Asbest, die Zahl der Angebote oder „alle Fragen gestellt“ werden in dieser Kampagne NICHT geprüft");
     expect(EW.instructions).not.toContain("undefined");
   });

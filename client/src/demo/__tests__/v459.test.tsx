@@ -53,7 +53,7 @@ describe("Version 459 – Aroundhome nach den Wünschen vom 08.12., Liste in Wor
     expect(good.decision).toBe("freigegeben"); expect(Object.keys(good.qualificationAnswers).filter((key) => ELEVEN.includes(key)).sort()).toEqual([...ELEVEN].sort());
     expect(answer(good, "anruf_aroundhome")).toEqual({ answer: "ja", note: "Angekündigt: Aroundhome meldet sich telefonisch" });
     const noWord = await evaluated(GOOD.replace("telefonisch ", ""));
-    expect(answer(noWord, "anruf_aroundhome")).toEqual({ answer: "nein", note: "Aroundhome wurde angekündigt, aber ohne das Wort „telefonisch“" });
+    expect(answer(noWord, "anruf_aroundhome")).toEqual({ answer: "nein", note: "Aroundhome wurde angekündigt, aber nicht, dass Aroundhome anruft („telefonisch“, „ruft Sie an“, „Anruf“)" }); // v513
     expect(noWord.decision).toBe("zurueckgewiesen"); expect(String(noWord.nextStep)).toContain("Pflichtfrage „Hat der Mitarbeiter gesagt, dass sich Aroundhome telefonisch meldet – und ist der Kunde einverstanden?“ = Nein");
     const asbestos = await evaluated(GOOD.replace("das Dach hat Ziegel.", "das Dach ist aus Asbest."));
     expect(answer(asbestos, "kein_asbest").answer).toBe("nein"); expect(asbestos.decision).toBe("zurueckgewiesen");
@@ -90,7 +90,7 @@ describe("Version 459 – Aroundhome nach den Wünschen vom 08.12., Liste in Wor
     await evaluated(GOOD);
     await evaluated(GOOD.replace("das Dach hat Ziegel.", "das Dach ist aus Asbest."));
     await evaluated(GOOD.replace("telefonisch ", ""));
-    await evaluated(GOOD.replace("Wir tragen Ihre Anfrage im System ein und Aroundhome wird sich telefonisch bei Ihnen melden.", "Aroundhome ruft Sie dann an."));
+    await evaluated(GOOD.replace("Wir tragen Ihre Anfrage im System ein und Aroundhome wird sich telefonisch bei Ihnen melden.", "Wir tragen Ihre Anfrage im System ein.")); // Aroundhome gar nicht angesprochen → unklar (seit v513 zählt „ruft Sie an“ wie „telefonisch“)
     const root = await open("page=Gespräche", 3200);
     const cells = Array.from(root.querySelectorAll("tr.gq-call .cq-mood.is-row")).map((cell) => ({ mood: ["is-gruen", "is-gelb", "is-rot"].find((name) => cell.classList.contains(name)) ?? "", head: clean(cell.querySelector(".cq-reason")?.textContent), sub: clean(cell.querySelector(".cq-fraction")?.textContent) }));
     // seit v461: alle Fragen zählen (elf der Kampagne und die eingebauten – seit v484 vier: Herkunft der Daten, Kontakt, Reetdach, Stimmung) – ohne Prozentzahl
@@ -118,7 +118,7 @@ describe("Version 459 – Aroundhome nach den Wünschen vom 08.12., Liste in Wor
     expect(labels.join(" | ")).toContain("Photovoltaik: Ist das Dach frei von Asbest (kein Asbest-Dach)?");
     expect(labels.join(" | ")).toContain("Hat der Mitarbeiter gesagt, dass sich Aroundhome telefonisch meldet – und ist der Kunde einverstanden?");
     expect(labels.join(" | ")).toContain("Hat der Mitarbeiter gefragt, ob noch Interesse an einer Photovoltaikanlage besteht?");
-    expect(Array.from(dialog.querySelectorAll(".cq-fact small")).map((node) => clean(node.textContent)).join(" | ")).toContain("3 K.-o. · 4 Pflicht · 2 Prüfen · 2 Info");
+    expect(Array.from(dialog.querySelectorAll(".cq-fact small")).map((node) => clean(node.textContent)).join(" | ")).toContain("3 K.-o. · 3 Pflicht · 2 Prüfen · 3 Info"); // seit v513 ist „Nach der Wärmepumpe gefragt“ nur ein Hinweis
   }, 60_000);
 
   it("Zugang zu Aroundhome abgelehnt: Die Meldung sagt, was zu tun ist", async () => {

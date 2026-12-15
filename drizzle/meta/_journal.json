@@ -1065,6 +1065,13 @@
       "when": 1799404800000,
       "tag": "0151_einarbeitung_stufe",
       "breakpoints": true
+    },
+    {
+      "idx": 152,
+      "version": "5",
+      "when": 1799491200000,
+      "tag": "0152_ki_grund_stimmt",
+      "breakpoints": true
     }
   ]
 }

@@ -46,7 +46,7 @@ describe("Version 451 – Kampagne Aroundhome, Einarbeitung je Kampagne, Schnitt
     const card = Array.from(root.querySelectorAll(".gs-preset")).find((node) => clean(node.textContent).includes("Aroundhome – Photovoltaik & Wärmepumpe"))!;
     expect(card).toBeTruthy();
     const text = clean(card.textContent);
-    for (const point of ["Umsetzung in höchstens 6 Monaten", "Aroundhome meldet sich", "Einverstanden mit einem Vor-Ort-Termin", "Eigentümer", "HausKompass genannt", "Nach der Wärmepumpe gefragt (Pflicht)", "„Liegt Ihnen noch etwas am Herzen?“", "Nach einem Nein höchstens zweimal nachgehakt"]) expect(text).toContain(point);
+    for (const point of ["Umsetzung in höchstens 6 Monaten", "Aroundhome meldet sich", "Einverstanden mit einem Vor-Ort-Termin", "Eigentümer", "HausKompass genannt", "Nach der Wärmepumpe gefragt (Hinweis für die Schulung)" /* v513, Entscheidung C */, "„Liegt Ihnen noch etwas am Herzen?“", "Nach einem Nein höchstens zweimal nachgehakt"]) expect(text).toContain(point);
     expect(text).toContain("11 Kriterien, 11 Prüffragen"); // seit v459 (v452: neun)
     expect(byText(card, "button", "Vorlage übernehmen")).toBeUndefined(); // nie für alles – nur als eigene Kampagne
     await click(card.querySelector(".gs-preset-campaign"));

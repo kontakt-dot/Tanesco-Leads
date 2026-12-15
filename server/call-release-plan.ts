@@ -11,10 +11,10 @@ import { recordDecisionFeedback } from "./call-ai-feedback";
 import { PLANNED_RELEASE_NOTE, berlinMoment, planWindowError } from "../shared/call-release";
 import { dbErrorInfo, friendlyDbMessage } from "./db-errors";
 import { trainingCovers } from "../shared/call-training";
-import { ensureCallQaConfig, listenerSkips, listenGate } from "./call-qa";
+import { againstRuleCheck, ensureCallQaConfig, listenerSkips, listenGate } from "./call-qa";
 import type { Db } from "./lead-pipeline";
 
-export async function planCallRelease(db: Db, tenantId: number, userId: number, input: { callId: number; at: Date; note?: string | null; /** v444: anders als die KI – warum */ disagreement?: { reason?: string | null; note?: string | null } | null; /** v444: dann gleich verkaufen (auch bei „Nur empfangen“) */ sell?: boolean }, options: { mayDecideUnheard?: boolean; now?: Date } = {}) {
+export async function planCallRelease(db: Db, tenantId: number, userId: number, input: { callId: number; at: Date; note?: string | null; /** v444: anders als die KI – warum; v513: stimmt der Grund der KI? */ disagreement?: { reason?: string | null; note?: string | null; aiCheck?: string | null } | null; /** v444: dann gleich verkaufen (auch bei „Nur empfangen“) */ sell?: boolean }, options: { mayDecideUnheard?: boolean; now?: Date } = {}) {
   const call = (await db.select().from(callRecords).where(and(eq(callRecords.id, input.callId), eq(callRecords.tenantId, tenantId))).limit(1))[0];
   if (!call) throw new Error("Gespräch wurde nicht gefunden.");
   if (call.decision === "freigegeben") throw new Error("Das Gespräch ist schon freigegeben.");
@@ -25,6 +25,7 @@ export async function planCallRelease(db: Db, tenantId: number, userId: number, 
   // v444: Freigeben, obwohl die KI anders vorschlägt – in der Einarbeitung mit Notiz (gesammelt schon beim Planen; die Freigabe später fragt nicht noch einmal)
   const config = await ensureCallQaConfig(db, tenantId);
   const missing = disagreementProblem(input.disagreement, trainingCovers(config, call.campaign) && differsFromAi(call, "freigegeben")); if (missing) throw new Error(missing);
+  const againstRule = await againstRuleCheck(db, tenantId, call, "freigegeben", input.disagreement); if (againstRule) throw new Error(againstRule); // v513 (Entscheidung B): wie beim Freigeben
   if (differsFromAi(call, "freigegeben")) await recordDecisionFeedback(db, tenantId, call, userId, "freigegeben", input.disagreement);
   await db.update(callRecords).set({ plannedReleaseAt: input.at, plannedReleaseBy: userId, plannedReleaseNote: input.note?.trim().slice(0, 500) || null, plannedReleaseError: null, plannedReleaseSell: Boolean(input.sell) && !config.autoDeliver }).where(eq(callRecords.id, call.id));
   return { success: true as const, at: input.at.toISOString(), label: berlinMoment(input.at), sell: Boolean(input.sell) || config.autoDeliver };
