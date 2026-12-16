@@ -48,6 +48,24 @@ export function buyerPullItem(input: { deliveryId: number; deliveredAt: Date | s
   };
 }
 
+/**
+ * v516 (Wunsch vom 16.12., 10:22 – Wärmekraft schickt eine eigene Eingangs-Adresse: Leads per Push statt Abholen): Vorlage „wie beim Abholen“ für die
+ * Schnittstelle zu einem Käufer. Steht in der Vorlage nur dieser Platzhalter, baut die Software den Body selbst – genau wie einen Eintrag beim Abholen
+ * (lead_id, lead_number, delivered_at, category, price_net, test, Kontakt mit Straße und Hausnummer, „answers“). Nur delivery_id und reported fehlen: die gibt
+ * es nur beim Abholen. So muss die IT eines Käufers, die das Abholen schon kennt, nichts umbauen. Nie dabei: Gespräch, Aufnahme, Agent, Einwilligung
+ * (dieselben Werte wie beim Abholen: leadTemplateValues).
+ */
+export const PULL_FORMAT_TEMPLATE = "{{lead_wie_beim_abholen}}";
+export const isPullFormatTemplate = (template: string | null | undefined) => (template ?? "").trim() === PULL_FORMAT_TEMPLATE;
+export type BuyerPushItem = Omit<BuyerPullItem, "delivery_id" | "reported">;
+/** Ein Lead für den Push „wie beim Abholen“ – aus denselben Werten wie jede Schnittstelle (Preis aus der Auslieferung, Testlead: test true). */
+export function buyerPushItem(values: Record<string, unknown>, now = new Date()): BuyerPushItem {
+  const category = typeof values.lead_type === "string" && values.lead_type.trim() ? values.lead_type : null;
+  const { delivery_id: _delivery, reported: _reported, ...item } = buyerPullItem({ deliveryId: 0, deliveredAt: now, price: values.unit_price ?? 0, categoryName: category, reported: null, values, test: values.test === true });
+  const { test: _testMark, ...answers } = item.answers; // die Kennzeichnung des Testleads steht oben („test“), nicht unter den Antworten
+  return { ...item, answers };
+}
+
 /*
  * v488 – Testleads zum Abholen (Wunsch vom 11.12.: „Wir brauchen da Testleads auch für die“): Hängt der Käufer „?test=1“ an die Adresse, bekommt er
  * drei erfundene Leads – mit den Feldern seiner Lead-Kategorie, so wie ein echter Lead aussieht, aber mit test: true. Nichts wird berechnet, nichts

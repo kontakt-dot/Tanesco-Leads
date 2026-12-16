@@ -127,7 +127,7 @@ describe("v515 Drei Versuche im Abstand von 5 Minuten", () => {
   it("ist an Auslieferung, Zeitplaner und Minutentakt angeschlossen", () => {
     const pipeline = read("./lead-pipeline.ts"); const scheduler = read("./delivery-scheduler.ts"); const endpoints = read("./outbound-endpoints.ts");
     expect(endpoints).toContain("retryPolicy === QUICK_RETRY_POLICY");
-    expect(pipeline).toContain("const refusedAs = quickHere ? null :");
+    expect(pipeline).toContain("const refusedAs = quickHere && !duplicateAnswer ? null :"); // v516: eine ausdrückliche Dublette bleibt eine Dublette
     expect(pipeline).toContain("await noteQuickRetry(db, tenantId, lead.id, quickFailure, now, input.actorUserId != null)");
     expect(scheduler).toContain('if (lead.status !== "vorab_abgelehnt" && quickRetryOf(lead.metadata, orderId)?.next) { summary.skipped += 1; continue; }');
     expect(scheduler).toContain("const quick = await runQuickRetries(db)");

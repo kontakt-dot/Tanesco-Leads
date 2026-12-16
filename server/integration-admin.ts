@@ -13,6 +13,8 @@ import { isTestAddress, isWattfoxTemplate, wattfoxTestLeads } from "../shared/wa
 import { AROUNDHOME_TEST_EMAIL, aroundhomeAccessCheckBody, aroundhomeAccessResult, aroundhomeProduct, aroundhomeSentAnswers, aroundhomeTemplateOptions, aroundhomeTestFields, aroundhomeTestMessage, aroundhomeTestMissing, aroundhomeTestResult, aroundhomeTestTemplate, type AroundhomeTestContact } from "../shared/aroundhome";
 import { gluedAddressError, hasGluedAddress } from "../shared/endpoint-url";
 import { endpointTestTargets, testFieldValue } from "../shared/endpoint-test";
+import { isPullFormatTemplate } from "../shared/buyer-pull";
+import { buyerTestItems, buyerTestSource } from "./buyer-pull";
 import { PLACEHOLDERS, buildEndpointBody, checkEndpointLogin, decryptAuth, decryptHeaders, encryptJson, forgetEndpointToken, leadTemplateValues, sendToEndpoint, type AuthConfig, type FieldFilter, type HeaderPair, type ValueMapping } from "./outbound-endpoints";
 /** v459: Kennung eines Testleads („TEST-7KQ2MX“) – nur Großbuchstaben und Ziffern, ohne leicht verwechselbare (bisher konnten auch Binde- und Unterstriche vorkommen, etwa „TEST--AB_CD“). */
 const testTag = customAlphabet("ABCDEFGHJKLMNPQRSTUVWXYZ23456789", 6);
@@ -190,8 +192,13 @@ export async function testDeliveryEndpoint(db: Db, tenantId: number, membershipI
   const category = (await db.select({ name: leadCategories.name, shortcode: leadCategories.shortcode }).from(leadCategories).where(eq(leadCategories.id, endpoint.categoryId)).limit(1))[0];
   const fields = await db.select({ fieldKey: categoryFields.fieldKey, fieldType: categoryFields.fieldType, label: categoryFields.label, options: categoryFields.options }).from(categoryFields).where(eq(categoryFields.categoryId, endpoint.categoryId));
   const metadata: Record<string, unknown> = { salutation: "Herr", street: "Musterstraße 12", test: true };
+  // v516: Vorlage „wie beim Abholen“ – ist der Käufer der feste Käufer einer Kampagne mit Vorlage (Wärmekraft), hat der Testlead genau deren Fragen mit
+  // Beispielantworten – wie der erste Testlead beim Abholen (?test=1). Sonst die Felder der Kategorie.
+  const pullSource = isPullFormatTemplate(endpoint.bodyTemplate) ? await buyerTestSource(db, tenantId, membershipId).catch(() => null) : null;
+  const pullFields = pullSource?.fields.length ? pullSource.fields : null;
+  if (pullFields) { const sample = buyerTestItems({ ...pullSource!, now: new Date() })[0]; for (const [key, value] of Object.entries(sample.answers)) metadata[key] = value; }
   // v515: Beispielwerte passend zur Art des Feldes (Zahl, Datum, Ja/Nein, Auswahl) – so kann der Käufer Formate prüfen (ergoflix: Größe, Gewicht, Geburtsdatum …)
-  for (const field of fields) metadata[field.fieldKey] = testFieldValue(field);
+  else for (const field of fields) metadata[field.fieldKey] = testFieldValue(field);
   const values = leadTemplateValues({ id: 0, publicId: `TEST-${testTag()}`, firstName: "Test", lastName: "Lead", email: "test@example.com", phone: "+49 30 0000000", postcode: "10115", city: "Berlin", country: "DE", metadata, createdAt: new Date() }, category, { test: true, unit_price: "0.00" /* Testlead: wird nicht berechnet */, order_number: "TEST" });
   const preview = buildEndpointBody(endpoint, values);
   const result = await sendToEndpoint(endpoint, values, { fetchImpl });

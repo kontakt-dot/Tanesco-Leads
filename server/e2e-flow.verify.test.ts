@@ -191,6 +191,11 @@ beforeAll(async () => {
       if (headers["x-auth-token"] === "tok-12345" && notDigit) return new Response(JSON.stringify({ status: "error", error: `4034: ${notDigit}: ${String(sent[notDigit])} is not a valid digit` }), { status: 400, headers: { "content-type": "application/json" } });
     }
     if (url.includes("prelive.wattfox.net/v1/leads")) return headers["x-auth-token"] !== "tok-12345" ? new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 }) : new Response(JSON.stringify({ wf_leadid: 7000 + outbound.length, firstname: (parsedBody as { firstname?: string } | null)?.firstname ?? null }), { status: 200, headers: { "content-type": "application/json" } }); // Testumgebung von Wattfox
+    if (url.includes("waermekraft-intake-v516")) { // v516: wie die Eingangs-Adresse von Wärmekraft – 201; bei einer Dublette 409 „duplicate“ (erkannt an der E-Mail des erfundenen Leads)
+      const sent = (parsedBody ?? {}) as { email?: string };
+      if (String(sent.email ?? "").includes("dublette")) return new Response(JSON.stringify({ error: "duplicate" }), { status: 409, headers: { "content-type": "application/json" } });
+      return new Response(JSON.stringify({ status: "ok" }), { status: 201, headers: { "content-type": "application/json" } });
+    }
     if (url.includes("ergoflix-hook-v515")) { // v515: wie die Adresse von ergoflix bei Make – „Accepted“; S.v515 = "voll" (400, Warteschlange voll) | "stoerung" (503)
       if (S.v515 === "voll") return new Response("Queue is full.", { status: 400, headers: { "content-type": "text/plain" } });
       if (S.v515 === "stoerung") return new Response("Service Unavailable", { status: 503 });
@@ -11949,6 +11954,55 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     } finally {
       S.v515 = undefined;
       for (const order of setup.orders) await owner.leadops.setOrderWorkspaceActive({ orderId: order.id, active: false }).catch(() => undefined);
+    }
+  }, 240000);
+  it("v516. Push „wie beim Abholen“ (Wärmekraft gibt eine Eingangs-Adresse): Body wie beim Abholen, Testlead mit den Fragen der Kampagne, Dublette (409) auch bei „3 Versuche“ sofort kostenlos (Namen, Adressen und Nummern erfunden)", async () => {
+    const { PULL_FORMAT_TEMPLATE } = await import("../shared/buyer-pull"); const { buyerLeadsPage } = await import("./buyer-pull");
+    const { WAERMEKRAFT_LEAD_FIELDS } = await import("../shared/call-qa-presets"); const { callQaCampaigns: campaignsTable } = await import("../drizzle/schema");
+    const tenantId = S.tenantId as number; const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase();
+    const intake = `https://waermekraft-intake-v516-${stamp}.example/functions/v1/lead-api-intake/beispiel`;
+    const buyer = await owner.leadops.createMember({ firstName: "Wanda", lastName: "Wärme", company: `Wärmekraft V516 ${stamp}`, email: `v516-wk-${stamp}@kunde.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv", welcomeMail: false } as never) as { membershipId: number; userId: number };
+    // Kampagne mit Vorlage Wärmekraft, fester Käufer – so wie bei Wärmekraft
+    const campaign = `Wärmekraft V516 ${stamp}`;
+    await owner.leadops.applyPresetToCampaign({ preset: "waermekraft-wp", campaign });
+    await db.update(campaignsTable).set({ buyerUserId: buyer.userId }).where(and(eq(campaignsTable.tenantId, tenantId), eq(campaignsTable.name, campaign)));
+    const order = await owner.leadops.createOrder({ name: `Wärmekraft V516 ${stamp}`, buyerName: `Wärmekraft V516 ${stamp}`, categoryId: S.wp.id, quantity: null, unitPrice: 45, status: "aktiv" } as never) as { orderId: number };
+    await owner.leadops.saveOrderWorkspace({ orderId: order.orderId, name: `Wärmekraft V516 ${stamp}`, buyerName: `Wärmekraft V516 ${stamp}`, buyerUserId: buyer.userId, categoryId: S.wp.id, categoryIds: [S.wp.id], quantity: null, unitPrice: 45, supplierId: null, supplierMode: "alle", supplierIds: [], compensateClaims: true, priority: 1, startsAt: null, endsAt: null, ongoing: true, deliveryDays: ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"], deliveryArea: "landesweit", pauses: [], advancedFilters: { minAgeDays: null, maxLeadPrice: null, postcodes: null } } as never);
+    await owner.leadops.setOrderWorkspaceActive({ orderId: order.orderId, active: true });
+    const saved = await owner.leadops.saveDeliveryEndpoint({ membershipId: buyer.membershipId, categoryId: S.wp.id, enabled: true, method: "POST", url: intake, sourceFilterMode: "alle", sourceSupplierIds: [], fieldFilters: [], headers: [], authEnabled: false, auth: null, bodyTemplate: PULL_FORMAT_TEMPLATE, omitAutoFields: true, rotate: false, valueMappings: [], retryPolicy: "kurz" } as never) as { id: number };
+    try {
+      // Testlead: die Fragen der Kampagne mit Beispielantworten, „test“: true, nicht berechnet
+      const test = await owner.leadops.testDeliveryEndpoint({ membershipId: buyer.membershipId, id: saved.id });
+      expect(test.ok).toBe(true);
+      const testBody = JSON.parse(test.requestBody) as Record<string, any>;
+      expect(testBody).toMatchObject({ test: true, price_net: "0.00", first_name: "Test", last_name: "Lead", street: "Musterstraße", house_number: "12", category: S.wp.name });
+      expect(Object.keys(testBody)).not.toContain("delivery_id");
+      expect(Object.keys(testBody.answers).sort()).toEqual(WAERMEKRAFT_LEAD_FIELDS.map((field) => field.fieldKey).filter((key) => !["salutation", "street"].includes(key)).sort());
+      expect(Object.keys(testBody.answers)).not.toContain("test");
+      // echter Lead: Body wie beim Abholen – dieselben Angaben wie der abgeholte Eintrag (ohne delivery_id und reported)
+      let seq = 0;
+      const makeLead = async (prefix: string, metadata: Record<string, unknown>) => { seq += 1; const inserted = await db.insert(leads).values({ tenantId, publicId: `W6${tag}${seq}`, categoryId: S.wp.id, kind: "verkauf", firstName: "Wilma", lastName: `Wärme${seq}`, email: `${prefix}-v516-${seq}-${stamp}@beispiel.de`, phone: `+49 171 5160${seq} ${3000 + seq}`, postcode: "64283", city: "Darmstadt", country: "DE", status: "genehmigt", cost: "0.00", supplierId: null, metadata: { salutation: "Frau", street: "Rheinstraße 12a", ...metadata } } as never); return (await db.select().from(leads).where(eq(leads.id, Number(inserted[0].insertId))))[0]; };
+      const sentTo = (email: string) => outbound.filter((call) => call.url === intake && call.body?.email === email);
+      const first = await makeLead("ok", { gebaeudetyp: "Ein-/Zweifamilienhaus", ist_eigentuemer: "Ja", installationszeitraum: "in 1 bis 3 Monaten", recording: "https://aufnahme.example/v516.mp3", agent: "Agent Gamma" });
+      expect((await owner.leadops.deliverLead({ publicId: first.publicId, orderId: order.orderId })).result).toBe("angenommen");
+      const body = sentTo(first.email!)[0].body as Record<string, any>;
+      expect(body).toMatchObject({ lead_id: first.publicId, lead_number: first.id, category: S.wp.name, price_net: "45.00", test: false, salutation: "Frau", first_name: "Wilma", street: "Rheinstraße", house_number: "12a", postal_code: "64283", city: "Darmstadt", country_code: "DE", answers: { gebaeudetyp: "Ein-/Zweifamilienhaus", ist_eigentuemer: "Ja", installationszeitraum: "in 1 bis 3 Monaten" } });
+      expect(JSON.stringify(body)).not.toMatch(/aufnahme\.example|Agent Gamma/);
+      const pulled = (await buyerLeadsPage(db, tenantId, buyer.membershipId, { limit: 100 })).leads.find((item) => item.lead_id === first.publicId)!;
+      const { delivery_id: _d, reported: _r, delivered_at: _a, ...samePart } = pulled;
+      const { delivered_at: _b, ...pushedPart } = body;
+      expect(pushedPart).toEqual(samePart); // genau wie beim Abholen
+      expect((await leadRow(first.publicId)).status).toBe("zugewiesen");
+      // Dublette (409 „duplicate“) – auch mit „3 Versuche“: sofort Dublette, kein neuer Versuch, nicht berechnet
+      const second = await makeLead("dublette", { gebaeudetyp: "Mehrfamilienhaus" });
+      expect((await owner.leadops.deliverLead({ publicId: second.publicId, orderId: order.orderId })).result).toBe("abgelehnt");
+      const row = await leadRow(second.publicId);
+      expect(row.status).toBe("dublette");
+      expect((row.metadata as Record<string, unknown>).quickRetry).toBeUndefined();
+      expect(sentTo(second.email!)).toHaveLength(1);
+      expect((await db.select().from(leadDeliveries).where(eq(leadDeliveries.leadId, second.id))).map((item) => item.result)).toEqual(["abgelehnt"]); // nicht berechnet
+    } finally {
+      await owner.leadops.setOrderWorkspaceActive({ orderId: order.orderId, active: false }).catch(() => undefined);
     }
   }, 240000);
 });

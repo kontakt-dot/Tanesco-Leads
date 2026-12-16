@@ -626,8 +626,10 @@ async function deliverLeadCore(db: Db, input: DeliverLeadInput): Promise<Deliver
       if (ownOrder) await db.update(orders).set({ deliveredCount: ownOrder.deliveredCount, status: ownOrder.status }).where(eq(orders.id, ownOrder.id));
       await db.insert(leadStatusEvents).values({ tenantId, leadId: lead.id, previousStatus: "zugewiesen", nextStatus: "zugewiesen", actorUserId: input.actorUserId, note: `API-Übergabe an ${handOverName}: abgelehnt (HTTP ${outcome.responseStatus ?? "–"})` });
       // v515: An einer Schnittstelle mit „3 Versuche im Abstand von 5 Minuten“ ist jede Fehlerantwort eine Störung, kein Nein des Käufers (ergoflix prüft den Inhalt erst später)
-      const refusedAs = quickHere ? null : isPartnerDuplicate(outcome.responseStatus ?? null, outcome.responseBody ?? "") ? "dublette" : refusalStatus(outcome.responseStatus ?? null, outcome.responseBody ?? ""); refusal = combineRefusals(refusal, refusedAs);
-      if (quickHere) quickFailure = { orderId: rowOrderId, buyerName: stop.buyerName };
+      // v516: Sagt der Käufer ausdrücklich „Dublette“ (409 oder „duplicate“ in der Antwort), ist das auch bei „3 Versuche“ eine Dublette – kein neuer Versuch
+      const duplicateAnswer = isPartnerDuplicate(outcome.responseStatus ?? null, outcome.responseBody ?? "");
+      const refusedAs = quickHere && !duplicateAnswer ? null : duplicateAnswer ? "dublette" : refusalStatus(outcome.responseStatus ?? null, outcome.responseBody ?? ""); refusal = combineRefusals(refusal, refusedAs);
+      if (quickHere && !duplicateAnswer) quickFailure = { orderId: rowOrderId, buyerName: stop.buyerName };
       if (refusedAs === "dublette") { const { markPartnerDuplicate } = await import("./direct-delivery"); await markPartnerDuplicate(db, { tenantId, lead, buyerName: stop.buyerName, status: outcome.responseStatus ?? null, message: (outcome.responseBody ?? "").slice(0, 300), actorUserId: input.actorUserId }).catch(() => undefined); }
       attempts.push({ chainId: target.chain.id, chainName: target.chain.name, stopId: stop.id, buyerName: stop.buyerName, orderId: rowOrderId, outcome: "abgelehnt", responseStatus: outcome.responseStatus, reason: matchedRule ? `${reason} → ${matchedRule.reasonName}` : reason });
       if (matchedRule) {

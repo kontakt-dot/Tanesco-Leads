@@ -11,6 +11,7 @@ import { normalizePostcode } from "../shared/postcode";
 import { campaignDeliverySkip, type LeadCampaignRules } from "../shared/dialer-campaign";
 import { maskSecretText, maskSecrets, type ApiExportSent } from "../shared/api-error-export";
 import { formatTemplateValue, isTemplateFormat } from "../shared/template-format";
+import { buyerPushItem, isPullFormatTemplate } from "../shared/buyer-pull";
 
 export type TemplateLead = { id: number; publicId: string; firstName: string | null; lastName: string | null; email: string | null; phone: string | null; postcode: string | null; city: string | null; country: string | null; metadata: unknown; createdAt: Date | string };
 export type EndpointLike = { id: number; enabled: boolean; url: string; sourceFilterMode: "alle" | "nur" | "ausser"; sourceSupplierIds: unknown; fieldFilters: unknown; rotate: boolean; sentCount: number; position: number; bodyTemplate: string | null; omitAutoFields: boolean; valueMappings: unknown };
@@ -121,6 +122,8 @@ export function buildEndpointBody(endpoint: Pick<EndpointLike, "bodyTemplate" | 
   // v451: Aroundhome-Vorlage – die Anfrage baut die Software selbst (Projekt-ID, Produkt, Kontakt, Sub-ID); aus dem Body kommen nur diese Angaben
   const aroundhome = aroundhomeTemplateOptions(endpoint.bodyTemplate);
   if (aroundhome) { const built = aroundhomePayload(applyValueMappings(values, mappings), aroundhome); return { body: JSON.stringify(built.payload), json: true as const, payload: built.payload, missing: built.missing }; }
+  // v516: Vorlage „wie beim Abholen“ – der Body ist ein Eintrag wie beim Abholen per Schnittstelle (Wärmekraft: Push statt Abholen)
+  if (isPullFormatTemplate(endpoint.bodyTemplate)) { const payload = buyerPushItem(applyValueMappings(values, mappings)); return { body: JSON.stringify(payload), json: true as const, payload }; }
   const rendered = endpoint.bodyTemplate?.trim() ? renderTemplate(endpoint.bodyTemplate, values, mappings) : JSON.stringify({ first_name: values.first_name, last_name: values.last_name, email: values.email, phone: values.phone, postal_code: values.postal_code, city: values.city, country_code: values.country_code, custom_data: Object.fromEntries(Object.entries(values).filter(([key]) => key.startsWith("custom_data.")).map(([key, value]) => [key.slice(12), value])) });
   let payload: unknown;
   try { payload = JSON.parse(rendered); } catch { return { body: rendered, json: false as const }; }

@@ -117,7 +117,7 @@ export function buyerTestItems(input: { category: (TemplateCategory & { name: st
 }
 
 /** Kategorie, Felder und Preis für die Testleads: aus der Bestellung des Käufers (aktive zuerst, sonst die neueste, die nicht storniert ist). */
-async function buyerTestSource(db: Db, tenantId: number, membershipId: number) {
+export async function buyerTestSource(db: Db, tenantId: number, membershipId: number) { // v516: auch für den Testlead „wie beim Abholen“
   const membership = await buyerMembership(db, tenantId, membershipId);
   const rows = await db.select({ order: orders, config: orderOperationalConfigs }).from(orders)
     .innerJoin(orderOperationalConfigs, eq(orderOperationalConfigs.orderId, orders.id))
