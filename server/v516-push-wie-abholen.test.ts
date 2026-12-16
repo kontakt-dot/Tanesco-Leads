@@ -41,7 +41,8 @@ describe("v516 Push „wie beim Abholen“", () => {
 
   it("Testlead der Schnittstelle nimmt die Fragen der Kampagne (wie beim Abholen mit ?test=1); Dublette auch bei „3 Versuche“", () => {
     const admin = read("./integration-admin.ts");
-    expect(admin).toContain("const pullSource = isPullFormatTemplate(endpoint.bodyTemplate) ? await buyerTestSource(db, tenantId, membershipId).catch(() => null) : null;");
+    // seit v519 auch bei der Vorlage „GoHighLevel“
+    expect(admin).toContain("const pullSource = isPullFormatTemplate(endpoint.bodyTemplate) || isGhlTemplate(endpoint.bodyTemplate) ? await buyerTestSource(db, tenantId, membershipId).catch(() => null) : null;");
     expect(read("./buyer-pull.ts")).toContain("export async function buyerTestSource(");
     const pipeline = read("./lead-pipeline.ts");
     expect(pipeline).toContain('const refusedAs = quickHere && !duplicateAnswer ? null : duplicateAnswer ? "dublette" :');

@@ -144,7 +144,10 @@ export function registerPublicApiRoutes(app: Express) {
     const settings = (await auth.db.select().from(memberOperationalSettings).where(eq(memberOperationalSettings.membershipId, membership.id)).limit(1))[0];
     // Lead auflösen
     const leadNumber = Number(body.lead_number); const leadId = text(body.lead_id ?? body.leadId); const partnerRef = text(body.partner_lead_id);
-    let lead = Number.isInteger(leadNumber) && leadNumber > 0 ? (await auth.db.select().from(leads).where(and(eq(leads.tenantId, auth.tenantId), eq(leads.kind, "verkauf"), eq(leads.id, leadNumber))).limit(1))[0] : undefined;
+    // v519: Testlead („TEST-…“ – z. B. die Testkarte bei GoHighLevel in die Phase für Dubletten gezogen): Der Rückweg klappt, gespeichert und berechnet wird nichts
+    const testNumber = [text(body.lead_number), leadId].find((value) => /^TEST-/i.test(value));
+    if (testNumber) return res.status(200).json({ ok: true, test: true, lead: testNumber, message: "Testlead erkannt – der Rückweg klappt. Es wurde nichts gespeichert und nichts berechnet." });
+    let lead =Number.isInteger(leadNumber) && leadNumber > 0 ? (await auth.db.select().from(leads).where(and(eq(leads.tenantId, auth.tenantId), eq(leads.kind, "verkauf"), eq(leads.id, leadNumber))).limit(1))[0] : undefined;
     if (!lead && leadId) lead = (await auth.db.select().from(leads).where(and(eq(leads.tenantId, auth.tenantId), eq(leads.kind, "verkauf"), eq(leads.publicId, leadId))).limit(1))[0];
     if (!lead && partnerRef) lead = (await auth.db.select().from(leads).where(and(eq(leads.tenantId, auth.tenantId), eq(leads.kind, "verkauf"), sql`JSON_UNQUOTE(JSON_EXTRACT(${leads.metadata}, '$.partnerReference')) = ${partnerRef}`)).limit(1))[0];
     if (!lead) return res.status(404).json({ error: "no matching lead assigned to this buyer" });

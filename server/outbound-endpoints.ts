@@ -14,6 +14,9 @@ import { isWattfoxTemplate, wattfoxProductName, wattfoxRejectedOption, wattfoxSw
 import { isAroundhomeTemplate } from "../shared/aroundhome";
 import { isPartnerDuplicate } from "../shared/partner-duplicate";
 import { QUICK_RETRY_POLICY } from "../shared/delivery-retry";
+import { isGhlTemplate } from "../shared/gohighlevel";
+import type { BuyerPushItem } from "../shared/buyer-pull";
+import { sendToGhl } from "./gohighlevel";
 import type { Db, LeadRow } from "./lead-pipeline";
 
 export { PLACEHOLDERS, leadTemplateValues, renderTemplate, buildEndpointBody, matchesFieldFilters, matchesSourceFilter, selectEndpoints, extractPartnerReference, evaluateResponseRules, type FieldFilter, type ValueMapping, type HeaderPair, type AuthConfig } from "./outbound-templates";
@@ -63,7 +66,7 @@ export const encryptJson = (value: unknown) => encryptIntegrationSecret(JSON.str
 
 /** v414: Zusatzangabe, die Wattfox nicht kannte – ohne das Feld gesendet. Seit v475 steht der Wert nicht mehr im Hinweisfeld (von v471 bis v474: `noted`). */
 export type DroppedField = { field: string; label: string; value: string };
-export type EndpointSendResult = { endpointId: number; url: string; status: number | undefined; ok: boolean; body: string; partnerReference: string | null; error?: string; requestBody?: string; /** v414 */ dropped?: DroppedField[]; /** v416: Wattfox kannte den Kunden schon für das Hauptprodukt – mit dem anderen Produkt vorn noch einmal gesendet */ switched?: { from: string; to: string } };
+export type EndpointSendResult = { endpointId: number; url: string; status: number | undefined; ok: boolean; body: string; partnerReference: string | null; error?: string; requestBody?: string; /** v414 */ dropped?: DroppedField[]; /** v416: Wattfox kannte den Kunden schon für das Hauptprodukt – mit dem anderen Produkt vorn noch einmal gesendet */ switched?: { from: string; to: string }; /** v519: geliefert, aber mit Hinweis fürs Lead-Log (GoHighLevel: Kontakt da, Karte fehlt) */ notice?: string };
 
 /**
  * v414: Werte, die Wattfox schon einmal nicht kannte (Feld → Werte). Solange der Server läuft, geht der Lead gleich ohne dieses Feld raus –
@@ -93,6 +96,11 @@ export async function sendToEndpoint(endpoint: DeliveryEndpoint, values: Record<
   const headers: Record<string, string> = { "content-type": "application/json", accept: "application/json" };
   for (const pair of decryptHeaders(endpoint.headersEncrypted)) if (pair.name) headers[pair.name.toLowerCase()] = pair.value;
   const auth = endpoint.authEnabled ? decryptAuth(endpoint.authConfigEncrypted) : null;
+  // v519: Vorlage „GoHighLevel“ – mehrere Aufrufe je Lead (Kontakt suchen, anlegen, Karte, Notiz); der Schlüssel steht in der Kopfzeile „Authorization“
+  if (isGhlTemplate(endpoint.bodyTemplate)) {
+    try { const sent = await sendToGhl(endpoint, payload as BuyerPushItem, headers, fetchImpl); return { endpointId: endpoint.id, url: endpoint.url, ...sent }; }
+    catch (error) { return { endpointId: endpoint.id, url: endpoint.url, status: undefined, ok: false, body: "", partnerReference: null, error: error instanceof Error ? error.message : "Unbekannter Fehler", requestBody: body }; }
+  }
   const attempt = async (forceLogin: boolean) => {
     if (auth?.loginUrl) { const token = await obtainToken(endpoint, auth, fetchImpl, forceLogin); headers[(auth.headerName || "authorization").toLowerCase()] = `${auth.prefix ? `${auth.prefix} ` : ""}${token}`; }
     const response = await fetchImpl(endpoint.url, { method: endpoint.method, headers, body });
@@ -196,6 +204,8 @@ export async function handOverToBuyerEndpoints(db: Db, input: { tenantId: number
     await db.update(deliveryEndpoints).set({ sentCount: endpoint.sentCount + 1 }).where(eq(deliveryEndpoints.id, endpoint.id));
     await db.insert(integrationEvents).values({ tenantId: input.tenantId, endpointId: endpoint.id, leadId: input.lead.id, categoryId: input.lead.categoryId, eventType: result.ok ? "geliefert" : "abgelehnt", externalReference: result.partnerReference ?? input.lead.publicId, responseStatus: result.status, responseBody: result.error ?? result.body });
     // v416: Im Lead-Log steht, dass Wattfox den Kunden für das eine Produkt schon kannte und der Lead mit dem anderen vorn rausging
+    // v519: GoHighLevel – Kontakt angelegt, aber Karte oder Notiz fehlen: steht im Lead-Log (der Lead gilt als geliefert)
+    if (result.ok && result.notice) await db.insert(leadStatusEvents).values({ tenantId: input.tenantId, leadId: input.lead.id, previousStatus: input.lead.status, nextStatus: input.lead.status, actorUserId: null, note: result.notice.slice(0, 900) });
     if (result.switched) await db.insert(leadStatusEvents).values({ tenantId: input.tenantId, leadId: input.lead.id, previousStatus: input.lead.status, nextStatus: input.lead.status, actorUserId: null, note: `Wattfox kannte den Kunden schon für ${result.switched.from} – noch einmal als ${result.switched.to} mit ${result.switched.from} als Zusatzinteresse gesendet: ${result.ok ? "angenommen" : `wieder abgelehnt (HTTP ${result.status ?? "–"})`}.` });
     // v414: Im Lead-Log steht, welche Angabe Wattfox nicht kannte und dass der Lead ohne das Feld rausging (von v471 bis v474 stand der Wert dazu im Hinweisfeld)
     if (result.dropped?.length) {

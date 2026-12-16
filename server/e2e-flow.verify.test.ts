@@ -201,6 +201,21 @@ beforeAll(async () => {
       if (S.v515 === "stoerung") return new Response("Service Unavailable", { status: 503 });
       return new Response("Accepted", { status: 200, headers: { "content-type": "text/plain" } });
     }
+    if (url.startsWith("https://ghl-v519.example/")) { // v519: nachgestelltes GoHighLevel – Schlüssel „pit-v519-test“, Sub-Account „loc_v519“; Kontakt „gibt es schon“, wenn die E-Mail des erfundenen Leads mit „schonda“ beginnt
+      const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+      if (headers.authorization !== "Bearer pit-v519-test") return json(401, { statusCode: 401, message: "Invalid JWT" });
+      if (headers.version !== "2021-07-28") return json(400, { message: "Version header missing" });
+      const address = new URL(url); const path = address.pathname; const method = init?.method ?? "GET";
+      if (path === "/locations/loc_v519/customFields") return json(200, { customFields: [{ id: "cf_v519_nr", name: "Tanesco Lead Nummer", fieldKey: "contact.tanesco_lead_nummer", dataType: "TEXT", model: "contact" }, { id: "cf_v519_heiz", name: "Heizungsart", fieldKey: "contact.heizungsart", dataType: "TEXT", model: "contact" }] });
+      if (path === "/locations/loc_v519") return json(200, { location: { id: "loc_v519", name: "Hyper V519 Test" } });
+      if (path.startsWith("/locations/")) return json(400, { message: "Location not found" });
+      if (path === "/opportunities/pipelines") return json(200, { pipelines: [{ id: "pl_v519", name: "Lead Eingang", stages: [{ id: "st_v519_neu", name: "Neu" }, { id: "st_v519_dub", name: "Dublette" }] }] });
+      if (path === "/contacts/search/duplicate") return json(200, { contact: String(address.searchParams.get("email") ?? "").startsWith("schonda") ? { id: "c_v519_alt" } : null, matchingField: "email" });
+      if (path === "/contacts/" && method === "POST") return json(201, { contact: { id: `c_v519_${outbound.length}` } });
+      if (path === "/opportunities/" && method === "POST") return json(201, { opportunity: { id: `o_v519_${outbound.length}` } });
+      if (/^\/contacts\/[^/]+\/notes$/.test(path) && method === "POST") return json(201, { note: { id: `n_v519_${outbound.length}` } });
+      return json(404, { message: "not found" });
+    }
     if (url.includes("secured") && headers["x-auth-token"] !== "tok-12345") return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 });
     if (url.includes("duplicate")) return new Response(JSON.stringify({ code: 5, message: "Kunde existiert bereits" }), { status: 400, headers: { "content-type": "application/json" } });
     return new Response(JSON.stringify(url.includes("crm") ? { uuid: `ah-${outbound.length}`, ok: true } : { ok: true }), { status: url.includes("reject") ? 422 : 200, headers: { "content-type": "application/json", "x-request-id": `req-${outbound.length}` } });
@@ -12047,4 +12062,93 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await owner.leadops.saveCallQaSettings({ ...settings, instructions: settings.instructions ?? "" } as never).catch(() => undefined);
     }
   }, 120000);
+  it("v519. GoHighLevel anbinden (Hyper Energie, Wunsch vom 16.12.): Vorlage mit Location-ID und Schlüssel, „Verbindung prüfen“ lädt Pipelines und Felder, Testlead legt Kontakt, Karte und Notiz an; echter Lead mit Lead-Nummer und Feld; Kontakt gibt es schon → Dublette, nichts angelegt; Rückweg erkennt den Testlead (Namen, Adressen, Nummern und Schlüssel erfunden)", async () => {
+    const { ghlTemplateWith, ghlConfigOf } = await import("../shared/gohighlevel"); const { SAVED_SECRET } = await import("../shared/credentials"); const { internationalPhone } = await import("../shared/phone");
+    const tenantId = S.tenantId as number; const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase();
+    const base = "https://ghl-v519.example/";
+    const buyer = await owner.leadops.createMember({ firstName: "Hanna", lastName: "Hyper", company: `Hyper V519 ${stamp}`, email: `v519-hy-${stamp}@kunde.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv", welcomeMail: false } as never) as { membershipId: number; userId: number };
+    const order = await owner.leadops.createOrder({ name: `Hyper V519 ${stamp}`, buyerName: `Hyper V519 ${stamp}`, categoryId: S.wp.id, quantity: null, unitPrice: 45, status: "aktiv" } as never) as { orderId: number };
+    await owner.leadops.saveOrderWorkspace({ orderId: order.orderId, name: `Hyper V519 ${stamp}`, buyerName: `Hyper V519 ${stamp}`, buyerUserId: buyer.userId, categoryId: S.wp.id, categoryIds: [S.wp.id], quantity: null, unitPrice: 45, supplierId: null, supplierMode: "alle", supplierIds: [], compensateClaims: true, priority: 1, startsAt: null, endsAt: null, ongoing: true, deliveryDays: ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"], deliveryArea: "landesweit", pauses: [], advancedFilters: { minAgeDays: null, maxLeadPrice: null, postcodes: null } } as never);
+    await owner.leadops.setOrderWorkspaceActive({ orderId: order.orderId, active: true });
+    const input = (bodyTemplate: string, headers: Array<{ name: string; value: string }>, options: { id?: number; enabled?: boolean } = {}) => ({ membershipId: buyer.membershipId, ...(options.id ? { id: options.id } : {}), categoryId: S.wp.id, enabled: options.enabled ?? true, method: "POST", url: base, sourceFilterMode: "alle", sourceSupplierIds: [], fieldFilters: [], headers, authEnabled: false, auth: null, bodyTemplate, omitAutoFields: true, rotate: false, valueMappings: [] }) as never;
+    const ghlOnly = (from: number) => outbound.slice(from).filter((call) => call.url.startsWith(base));
+    const saved = await owner.leadops.saveDeliveryEndpoint(input(ghlTemplateWith(null, { location_id: "loc_v519" }), [{ name: "Authorization", value: "Bearer pit-v519-test" }])) as { id: number };
+    try {
+      // der Schlüssel steht nach dem Speichern nur verdeckt da
+      expect((await owner.leadops.getMemberIntegration({ membershipId: buyer.membershipId })).endpoints.find((item) => item.id === saved.id)!.headers).toEqual([{ name: "Authorization", value: SAVED_SECRET }]);
+      // ohne Pipeline und Phase geht kein Testlead raus – bei GoHighLevel wird nichts angelegt
+      const early = outbound.length;
+      const notReady = await owner.leadops.testDeliveryEndpoint({ membershipId: buyer.membershipId, id: saved.id });
+      expect(notReady).toMatchObject({ ok: false, status: 422, partner: "gohighlevel" }); expect(notReady.responseBody).toContain("Pipeline und Phase");
+      expect(ghlOnly(early)).toHaveLength(0);
+      // „Verbindung prüfen“: Name des Sub-Accounts, Pipelines mit Phasen, Felder am Kontakt – nur Abfragen
+      const before = outbound.length;
+      const check = await owner.leadops.checkGhlEndpoint({ membershipId: buyer.membershipId, id: saved.id });
+      expect(check).toMatchObject({ ok: true, status: 200, problem: null, location: { id: "loc_v519", name: "Hyper V519 Test" } });
+      expect(check.pipelines).toEqual([{ id: "pl_v519", name: "Lead Eingang", stages: [{ id: "st_v519_neu", name: "Neu" }, { id: "st_v519_dub", name: "Dublette" }] }]);
+      expect(check.fields.map((field) => field.name)).toEqual(["Tanesco Lead Nummer", "Heizungsart"]);
+      expect(Array.isArray(check.answers)).toBe(true);
+      const checkCalls = ghlOnly(before);
+      expect(checkCalls.map((call) => call.method)).toEqual(["GET", "GET", "GET"]);
+      expect(checkCalls[0].headers).toMatchObject({ authorization: "Bearer pit-v519-test", version: "2021-07-28" });
+      // Pipeline, Phase, Feld für die Lead-Nummer und ein Feld zuordnen – der gespeicherte Schlüssel bleibt
+      const chosen = ghlTemplateWith(ghlTemplateWith(null, { location_id: "loc_v519" }), { pipeline_id: "pl_v519", stage_id: "st_v519_neu", lead_number_field: "cf_v519_nr", fields: { heizungsart: "cf_v519_heiz" }, names: { pipeline: "Lead Eingang", stage: "Neu", lead_number_field: "Tanesco Lead Nummer", lead_number_key: "contact.tanesco_lead_nummer" } });
+      await owner.leadops.saveDeliveryEndpoint(input(chosen, [{ name: "Authorization", value: SAVED_SECRET }], { id: saved.id }));
+      expect(ghlConfigOf((await owner.leadops.getMemberIntegration({ membershipId: buyer.membershipId })).endpoints.find((item) => item.id === saved.id)!.bodyTemplate)).toMatchObject({ pipeline_id: "pl_v519", stage_id: "st_v519_neu", lead_number_field: "cf_v519_nr" });
+      // Testlead: Kontakt „Test Lead“ mit Tag „Test“ und Lead-Nummer „TEST-…“, Karte in „Neu“, Notiz
+      const testStart = outbound.length;
+      const test = await owner.leadops.testDeliveryEndpoint({ membershipId: buyer.membershipId, id: saved.id });
+      expect(test).toMatchObject({ ok: true, status: 201, partner: "gohighlevel" });
+      const testCalls = ghlOnly(testStart);
+      expect(testCalls.map((call) => `${call.method} ${new URL(call.url).pathname}`)).toEqual(["GET /contacts/search/duplicate", "POST /contacts/", "POST /opportunities/", `POST /contacts/${JSON.parse(test.responseBody).contact.id}/notes`]);
+      for (const call of testCalls) expect(call.headers).toMatchObject({ authorization: "Bearer pit-v519-test", version: "2021-07-28" });
+      const testContact = testCalls[1].body as Record<string, any>;
+      expect(testContact).toMatchObject({ locationId: "loc_v519", firstName: "Test", lastName: "Lead", source: "Tanesco Leads" });
+      expect(testContact.tags).toEqual(["Tanesco", S.wp.name, "Test"]);
+      expect(testContact.customFields[0].id).toBe("cf_v519_nr"); expect(String(testContact.customFields[0].fieldValue)).toMatch(/^TEST-/);
+      expect(testCalls[2].body).toMatchObject({ pipelineId: "pl_v519", pipelineStageId: "st_v519_neu", status: "open", locationId: "loc_v519" }); expect(String(testCalls[2].body.name)).toMatch(/^TEST – /);
+      expect(JSON.parse(test.requestBody)).toMatchObject({ firstName: "Test", locationId: "loc_v519" });
+      // Rückweg: Testkarte in die Phase „Dublette“ gezogen → /api/reclaim mit „TEST-…“: klappt, nichts gespeichert, nichts berechnet
+      const token = await owner.leadops.issueBuyerToken({ membershipId: buyer.membershipId });
+      const testNumber = String(testContact.customFields[0].fieldValue);
+      const reclaimTest = await fetch(`${apiBase}/api/reclaim`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token.token}` }, body: JSON.stringify({ reason: "duplikat", lead_number: testNumber, comment: "Dublette laut Käufer" }) });
+      expect(reclaimTest.status).toBe(200);
+      expect(await reclaimTest.json()).toEqual({ ok: true, test: true, lead: testNumber, message: "Testlead erkannt – der Rückweg klappt. Es wurde nichts gespeichert und nichts berechnet." });
+      // echter Lead: Telefon international, Lead-Nummer und zugeordnetes Feld; Karte mit Preis; Nummer beim Käufer = Kontakt bei GoHighLevel
+      let seq = 0;
+      const makeLead = async (prefix: string, metadata: Record<string, unknown>) => { seq += 1; const inserted = await db.insert(leads).values({ tenantId, publicId: `H9${tag}${seq}`, categoryId: S.wp.id, kind: "verkauf", firstName: "Hanno", lastName: `Hyper${seq}`, email: `${prefix}-v519-${seq}-${stamp}@beispiel.de`, phone: `0171 5190${seq}${300 + seq}`, postcode: "64283", city: "Darmstadt", country: "DE", status: "genehmigt", cost: "0.00", supplierId: null, metadata: { salutation: "Herr", street: "Rheinstraße 12a", ...metadata } } as never); return (await db.select().from(leads).where(eq(leads.id, Number(inserted[0].insertId))))[0]; };
+      const first = await makeLead("neu", { heizungsart: "Öl", recording: "https://aufnahme.example/v519.mp3", agent: "Agent Delta" });
+      const realStart = outbound.length;
+      expect((await owner.leadops.deliverLead({ publicId: first.publicId, orderId: order.orderId })).result).toBe("angenommen");
+      const realCalls = ghlOnly(realStart);
+      expect(realCalls.map((call) => `${call.method} ${new URL(call.url).pathname.replace(/^\/contacts\/[^/]+\/notes$/, "/contacts/…/notes")}`)).toEqual(["GET /contacts/search/duplicate", "POST /contacts/", "POST /opportunities/", "POST /contacts/…/notes"]);
+      expect(new URL(realCalls[0].url).searchParams.get("number")).toBe(internationalPhone(first.phone));
+      expect(realCalls[1].body).toMatchObject({ firstName: "Hanno", lastName: "Hyper1", email: first.email, phone: internationalPhone(first.phone), address1: "Rheinstraße 12a", postalCode: "64283", city: "Darmstadt", country: "DE", source: "Tanesco Leads", tags: ["Tanesco", S.wp.name] });
+      expect(realCalls[1].body.customFields).toEqual([{ id: "cf_v519_nr", fieldValue: String(first.id) }, { id: "cf_v519_heiz", fieldValue: "Öl" }]);
+      expect(realCalls[2].body).toMatchObject({ pipelineId: "pl_v519", pipelineStageId: "st_v519_neu", monetaryValue: 45, name: `Hanno Hyper1 – ${S.wp.name}` });
+      expect(String(realCalls[3].body.body)).toContain(`Tanesco Lead-Nummer: ${first.id}`);
+      expect(JSON.stringify(realCalls)).not.toMatch(/aufnahme\.example|Agent Delta/);
+      const firstRow = await leadRow(first.publicId);
+      expect(firstRow.status).toBe("zugewiesen");
+      expect(String((firstRow.metadata as { partnerReference?: string }).partnerReference)).toMatch(/^c_v519_/);
+      // Kontakt gibt es bei GoHighLevel schon: nur gesucht, nichts angelegt – Dublette, nicht berechnet
+      const known = await makeLead("schonda", { heizungsart: "Gas" });
+      const dupStart = outbound.length;
+      expect((await owner.leadops.deliverLead({ publicId: known.publicId, orderId: order.orderId })).result).toBe("abgelehnt");
+      expect(ghlOnly(dupStart).map((call) => call.method)).toEqual(["GET"]);
+      expect((await leadRow(known.publicId)).status).toBe("dublette");
+      expect((await db.select().from(leadDeliveries).where(eq(leadDeliveries.leadId, known.id))).map((item) => item.result)).toEqual(["abgelehnt"]);
+      // falscher Schlüssel: „Verbindung prüfen“ sagt es in Worten (zweite Schnittstelle, ausgeschaltet)
+      const wrong = await owner.leadops.saveDeliveryEndpoint(input(ghlTemplateWith(null, { location_id: "loc_v519" }), [{ name: "Authorization", value: "Bearer pit-v519-falsch" }], { enabled: false })) as { id: number };
+      const denied = await owner.leadops.checkGhlEndpoint({ membershipId: buyer.membershipId, id: wrong.id });
+      expect(denied).toMatchObject({ ok: false, status: 401 }); expect(denied.problem).toContain("Schlüssel");
+      await owner.leadops.deleteDeliveryEndpoint({ membershipId: buyer.membershipId, id: wrong.id });
+      // eine Schnittstelle ohne die Vorlage lässt sich nicht prüfen
+      const plain = await owner.leadops.saveDeliveryEndpoint(input('{"first_name":"{{first_name}}"}', [], { enabled: false })) as { id: number };
+      await expect(owner.leadops.checkGhlEndpoint({ membershipId: buyer.membershipId, id: plain.id })).rejects.toThrow("Diese Schnittstelle hat nicht die Vorlage GoHighLevel.");
+      await owner.leadops.deleteDeliveryEndpoint({ membershipId: buyer.membershipId, id: plain.id });
+    } finally {
+      await owner.leadops.setOrderWorkspaceActive({ orderId: order.orderId, active: false }).catch(() => undefined);
+    }
+  }, 240000);
 });

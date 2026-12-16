@@ -43,7 +43,10 @@ export default function BuyerFeedback({ membershipId }: { membershipId: number }
 function FeedbackSetup({ data, first, onClose, onDone }: { data: Feedback; first: boolean; onClose: () => void; onDone: () => void }) {
   // je Käufer eine Adresse für WattFox: Gibt es sie schon, steht dieser Weg nicht noch einmal zur Wahl
   const kindsLeft = FEEDBACK_KINDS.filter((item) => !(item.key === "wattfox" && data.accounts.some((account) => account.provider === "wattfox")));
-  const suggested = feedbackKind(data.suggested); const guess = suggested && kindsLeft.some((item) => item.key === suggested) ? suggested : null;
+  // v519 (Frage vom 16.12., Hyper: „was ist damit?“): Bei GoHighLevel kommen Dubletten über den Ablauf beim Käufer (Vorlage „GoHighLevel“ → „Rückweg für Dubletten“) –
+  // hier ist dafür nichts nötig, deshalb wird auch nichts als „passt zur Schnittstelle“ vorgeschlagen
+  const ghlBuyer = data.suggested === "gohighlevel";
+  const suggested = feedbackKind(data.suggested); const guess = suggested && !ghlBuyer && kindsLeft.some((item) => item.key === suggested) ? suggested : null;
   const [kind, setKind] = useState<FeedbackKind>(guess ?? kindsLeft[0].key);
   const [form, setForm] = useState({ publisherId: "", accessToken: "", exportUrl: "", platform: (data.suggested === "enpal" || data.suggested === "gohighlevel" ? data.suggested : "leadnodes") as "leadnodes" | "enpal" | "gohighlevel", token: "" });
   useEffect(() => { if (guess) setKind(guess); }, [guess]);
@@ -64,6 +67,7 @@ function FeedbackSetup({ data, first, onClose, onDone }: { data: Feedback; first
   return <form className="bf-setup" onSubmit={submit} aria-label="Rückmeldung einrichten">
     {first && <p className="bf-state"><Info aria-hidden="true" /><span><b>Noch keine Rückmeldung eingerichtet.</b> Das ist in Ordnung: Das Dashboard zeigt für diesen Käufer trotzdem, was geliefert, abgelehnt und angenommen wurde. Mit einer Rückmeldung kommen Stornos und Provisionen dazu.</span></p>}
     {!data.hasEndpoint && <p className="bf-note">Dieser Käufer hat noch keine Schnittstelle. Richte sie zuerst oben ein – die Rückmeldung gehört zu den Leads, die darüber rausgehen.</p>}
+    {ghlBuyer && <p className="bf-note bf-ghl">Schnittstelle mit GoHighLevel: Dubletten meldet dieser Käufer über einen Ablauf in seinem GoHighLevel zurück – den Block dafür findest du oben im Kasten der Vorlage („Rückweg für Dubletten“). Hier musst du dafür nichts einrichten.</p>}
     {data.unassigned.length > 0 && <div className="bf-existing"><b>Schon vorhanden, aber noch keinem Käufer zugeordnet</b><ul>{data.unassigned.map((account) => <li key={account.id}><span className="bf-mark" style={{ "--brand": BRAND[account.provider] } as CSSProperties} aria-hidden="true">{providerName(account.provider).slice(0, 2)}</span><span>{title(account)}</span><Button type="button" size="sm" variant="outline" disabled={assign.isPending} onClick={() => assign.mutate({ id: account.id, buyerUserId: data.buyerUserId })}><Link2 aria-hidden="true" /> Diesem Käufer zuordnen</Button></li>)}</ul></div>}
     <fieldset className={`bf-kinds ${kindsLeft.length < FEEDBACK_KINDS.length ? "is-two" : ""}`}><legend>{first ? "Wie meldet dieser Käufer zurück?" : "Welche Rückmeldung kommt dazu?"}</legend>{kindsLeft.map((item) => <label key={item.key} className={kind === item.key ? "is-on" : ""}><input type="radio" name="bf-kind" value={item.key} checked={kind === item.key} onChange={() => setKind(item.key)} /><span><b>{item.title}</b><small>{item.text}</small></span>{guess === item.key && <em>passt zur Schnittstelle</em>}</label>)}</fieldset>
     {kind === "aroundhome" && <div className="bf-fields"><AroundhomeFields publisherId={form.publisherId} secret={form.accessToken} onChange={(next) => setForm({ ...form, publisherId: next.publisherId, accessToken: next.secret })} /></div>}
