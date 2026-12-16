@@ -43,9 +43,9 @@ describe("Version 499 – „KI heute“ und „Speicher“ in „Dialer & Bewer
     const root = await open("page=Dashboard", 3000); await until(() => /stabil|Keine aktive API/.test(root.querySelector(".focus-panel h2")?.textContent ?? ""));
     const card = root.querySelector<HTMLElement>(".focus-panel")!;
     expect(card.querySelector("h2")!.textContent).toBe(`${summary.good + summary.waiting}/${summary.total} stabil`);
-    const items = Array.from(card.querySelectorAll<HTMLElement>(".db-apis li")); expect(items).toHaveLength(Math.min(4, summary.total));
+    const items = Array.from(card.querySelectorAll<HTMLElement>(".db-apis li")); expect(items).toHaveLength(summary.total); // v518: alle (bis v517 höchstens 4)
     const word: Record<string, string> = { gut: "läuft", unbekannt: "wartet", warnung: "prüfen", gestoert: "gestört" };
     items.forEach((item, index) => { expect(item.querySelector("em")!.textContent).toBe(word[summary.rows[index].state]); expect(item.querySelector("span")!.textContent).toContain(summary.rows[index].name); });
-    if (summary.total > 4) expect(card.querySelector(".db-apis-more")!.textContent).toBe(`und ${summary.total - 4} weitere`);
+    expect(card.querySelector(".db-apis-more")).toBeNull(); // v518: kein „und … weitere“ mehr
   }, 60_000);
 });

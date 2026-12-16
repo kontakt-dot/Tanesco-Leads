@@ -24,7 +24,7 @@ describe("v499 – Karte „Integrationsgesundheit“ zählt die Schnittstellen 
     expect(summary.rows[0]).toEqual({ key: "c", kind: "kaeufer", name: "Käufer c", detail: "Photovoltaik", state: "gestoert", stateText: "Zustand gestoert" });
     expect(apiHealthSummary([])).toEqual({ total: 0, good: 0, waiting: 0, shaky: 0, broken: 0, rows: [] });
     expect(apiHealthSummary([row("x", "gut", false)]).total).toBe(0); // ausgeschaltet zählt nicht
-    expect(apiHealthSummary(Array.from({ length: 9 }, (_, index) => row(`k${index}`, "gut"))).rows).toHaveLength(6);
+    expect(apiHealthSummary(Array.from({ length: 9 }, (_, index) => row(`k${index}`, "gut"))).rows).toHaveLength(9); // v518: alle (bis v517 höchstens 6)
   });
 
   it("Server: aus demselben kurz gemerkten Ergebnis wie die Zahl unter „API-Fehler“ – nur für interne Zugänge", () => {

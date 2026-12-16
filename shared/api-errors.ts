@@ -416,7 +416,8 @@ export type ApiErrorOverview = {
  * gestörte und wackelnde zuerst. `waiting` = eingeschaltet, aber im Zeitraum nichts gesendet (kein Fehler).
  */
 export type ApiHealthSummary = { total: number; good: number; waiting: number; shaky: number; broken: number; rows: Array<Pick<ApiHealthRow, "key" | "kind" | "name" | "detail" | "state" | "stateText">> };
-export function apiHealthSummary(health: ReadonlyArray<ApiHealthRow>, limit = 6): ApiHealthSummary {
+/** v518 (Wunsch vom 16.12.: „Ich will, dass wir hier alle API-Schnittstellen sehen“): alle eingeschalteten Schnittstellen – bis v517 höchstens 6 */
+export function apiHealthSummary(health: ReadonlyArray<ApiHealthRow>, limit = Number.POSITIVE_INFINITY): ApiHealthSummary {
   const order: Record<ApiHealthState, number> = { gestoert: 0, warnung: 1, gut: 2, unbekannt: 3 };
   const active = health.filter((row) => row.active).sort((a, b) => order[a.state] - order[b.state]);
   const counted = (state: ApiHealthState) => active.filter((row) => row.state === state).length;

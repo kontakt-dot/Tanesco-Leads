@@ -1880,6 +1880,8 @@ html:not(.dark) .db-stat.is-warn .db-meter i{background:#d97706}
 .db-ring.is-warn::before{background:conic-gradient(#f59e0b var(--rate),color-mix(in srgb,var(--fx-bad) 55%,var(--lt-chip)) 0)}
 .db-ring b{font-size:15px;font-weight:780;color:var(--lt-ink);font-variant-numeric:tabular-nums}
 .db-apis{display:grid;gap:6px;margin:0;padding:0;list-style:none}
+/* v518: alle Schnittstellen stehen in der Liste – sind es sehr viele, scrollt nur die Liste, die Karte bleibt gleich hoch */
+.db-apis{max-height:344px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding-right:2px}
 .db-apis li{display:flex;align-items:center;gap:9px;padding:8px 11px;border:1px solid var(--lt-line);border-radius:12px;background:var(--lt-head);font-size:12.5px;color:var(--lt-ink-2)}
 .db-apis li i{flex:none;width:8px;height:8px;border-radius:50%;background:var(--lt-good);box-shadow:0 0 0 3px color-mix(in srgb,var(--lt-good) 22%,transparent)}
 .db-apis li.is-warn i{background:#f59e0b;box-shadow:0 0 0 3px color-mix(in srgb,#f59e0b 22%,transparent)}
