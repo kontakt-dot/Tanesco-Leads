@@ -483,11 +483,31 @@ async function fillRawContactFromDialer(db: Db, rawContactId: number, contact: D
   if (!Object.keys(patch).length) return false;
   await db.update(rawContacts).set(patch).where(eq(rawContacts.id, row.id)); return true;
 }
-/** Kontakt aus der Dialer-Liste ohne eigene Kategorie: die Kategorie des Gesprächs (Thema laut KI) nehmen und für die Liste freigeben. */
+/**
+ * v517 (Meldung vom 16.12.: „Der ist als PV angekommen, aber eigentlich ist das WP“): Die Lead-Kategorie, die der Dialer für DIESES Gespräch
+ * ausdrücklich nennt (Feld „category“, z. B. „WP“) – nur, wenn sie eindeutig zu einer Kategorie passt und die Kategorie des Gesprächs ist.
+ * Sonst null: aus den Feldern des Dialers geschlossen, aus dem Gespräch erkannt oder gar nicht genannt.
+ */
+async function explicitDialerCategory(db: Db, tenantId: number, callId: number): Promise<number | null> {
+  const call = (await db.select({ leadCategoryId: callRecords.leadCategoryId, payload: callRecords.payload }).from(callRecords).where(and(eq(callRecords.id, callId), eq(callRecords.tenantId, tenantId))).limit(1))[0];
+  if (!call?.leadCategoryId) return null;
+  const config = (await db.select({ fieldMapping: callQaConfigs.fieldMapping }).from(callQaConfigs).where(eq(callQaConfigs.tenantId, tenantId)).limit(1))[0];
+  const categories = await db.select({ id: leadCategories.id, name: leadCategories.name, shortcode: leadCategories.shortcode }).from(leadCategories).where(eq(leadCategories.tenantId, tenantId));
+  return callCategorySource(call.payload, { ...DEFAULT_MAPPING, ...((config?.fieldMapping ?? {}) as Record<string, string>) }, categories, call.leadCategoryId) === "dialer" ? call.leadCategoryId : null;
+}
+/**
+ * Kategorie für den Lead aus einem Kontakt der Listen (bei der Freigabe des Gesprächs). null = die Kategorie des Kontakts (sonst der Liste) bleibt.
+ * - v517: Nennt der Dialer die Lead-Kategorie dieses Gesprächs ausdrücklich, gilt sie – auch wenn der Kontakt eine andere hat (z. B. von einem
+ *   früheren Anrufversuch mit „PV“ oder aus einer hochgeladenen Liste). Bis v516 blieb die des Kontakts: Aus einem WP-Gespräch wurde ein PV-Lead.
+ * - Sonst wie bisher: Kontakt der Dialer-Liste ohne eigene Kategorie → die Kategorie des Gesprächs (Thema laut KI), für die Liste freigegeben.
+ */
 async function dialerContactCategory(db: Db, tenantId: number, rawContactId: number, callId: number): Promise<number | null> {
   const contact = (await db.select({ categoryId: rawContacts.categoryId, batchId: rawContacts.batchId }).from(rawContacts).where(and(eq(rawContacts.id, rawContactId), eq(rawContacts.tenantId, tenantId))).limit(1))[0];
-  if (!contact || contact.categoryId) return null;
-  const batch = (await db.select().from(rawBatches).where(eq(rawBatches.id, contact.batchId)).limit(1))[0]; if (!batch || !isDialerBatch(batch)) return null;
+  if (!contact) return null;
+  const batch = (await db.select().from(rawBatches).where(eq(rawBatches.id, contact.batchId)).limit(1))[0]; if (!batch) return null;
+  const named = await explicitDialerCategory(db, tenantId, callId).catch(() => null);
+  if (named) { if (named === contact.categoryId) return null; await allowBatchCategory(db, batch, named); return named; } // die Liste erlaubt die Kategorie danach – sonst ließe sich der Kontakt nicht übernehmen
+  if (contact.categoryId || !isDialerBatch(batch)) return null;
   const call = (await db.select({ leadCategoryId: callRecords.leadCategoryId }).from(callRecords).where(eq(callRecords.id, callId)).limit(1))[0]; if (!call?.leadCategoryId) return null;
   await allowBatchCategory(db, batch, call.leadCategoryId); return call.leadCategoryId;
 }

@@ -12005,4 +12005,46 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await owner.leadops.setOrderWorkspaceActive({ orderId: order.orderId, active: false }).catch(() => undefined);
     }
   }, 240000);
+  it("v517. Kategorie laut Dialer gilt bei der Freigabe (Meldung vom 16.12.: „als PV angekommen, eigentlich WP“): Kontakt mit Photovoltaik aus einem früheren Anrufversuch oder aus einer hochgeladenen Liste – nennt der Dialer im freigegebenen Gespräch „WP“, wird der Lead Wärmepumpe; ohne Angabe des Dialers bleibt die Kategorie des Kontakts (Namen und Nummern erfunden)", async () => {
+    const { rawContacts: rawTable, rawBatches: batchTable } = await import("../drizzle/schema");
+    const settings = await owner.leadops.getCallQaSettings(); const keyBefore = process.env.ANTHROPIC_API_KEY;
+    const dialerUrl = settings.webhookUrl.replace(/^https?:\/\/[^/]+/, apiBase).replace("/api/partner/dialer/", "/api/partner/ondialer/");
+    const post = async (body: Record<string, unknown>) => { const response = await fetch(dialerUrl, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }); return { status: response.status, json: await response.json() as Record<string, any> }; };
+    const stamp = String(Date.now()).slice(-5); const phone = (n: number) => `+49 30 517${stamp}${n}`; const stored = (n: number) => `+4930517${stamp}${n}`;
+    const waiting = "Agent: Hallo. Kunde: Ich überlege noch."; // wird nicht von selbst grün – freigegeben wird von Hand
+    const rawOf = async (n: number) => (await db.select().from(rawTable).where(and(eq(rawTable.tenantId, S.tenantId), eq(rawTable.phone, stored(n)))))[0];
+    const leadOf = async (n: number) => { const raw = await rawOf(n); expect(raw?.status).toBe("konvertiert"); return (await db.select().from(leads).where(eq(leads.id, raw!.leadId!)))[0]; };
+    const release = async (callId: number) => owner.leadops.reviewCall({ callId, decision: "freigegeben", note: "v517" });
+    try {
+      delete process.env.ANTHROPIC_API_KEY;
+      await owner.leadops.saveCallQaSettings({ ...settings, instructions: settings.instructions ?? "", trainingMode: false, trainingCampaigns: null, autoDeliver: false } as never);
+      // (a) früherer Anrufversuch mit „PV“: Der Kontakt entsteht mit Photovoltaik und wartet weiter (wie nach einem Versuch ohne echtes Gespräch)
+      const attempt = await post({ call_id: `v517-${stamp}-1`, phone: phone(1), agent: "Deniz Kaya", category: S.pv.name, campaign: "V517 PV & WP", consent: true, transcript: waiting, contact: { first_name: "Vera", last_name: "Versuch" } });
+      expect(attempt.json).toMatchObject({ ok: true, contact: "created", lead_id: null }); expect(attempt.json.decision).not.toBe("freigegeben");
+      const earlier = await rawOf(1); expect(earlier?.categoryId).toBe(S.pv.id); // Kategorie laut Dialer beim Anlegen
+      await db.update(rawTable).set({ status: "in_liste" } as never).where(eq(rawTable.id, earlier!.id)); // die Bewertung des Versuchs spielt hier keine Rolle – der Kontakt wartet weiter
+      // (b) das eigentliche Gespräch mit „WP“ (dazu leere pv_-Felder aus dem Formular des Dialers) – von Hand freigegeben: Der Lead wird Wärmepumpe
+      const talk = await post({ call_id: `v517-${stamp}-2`, phone: phone(1), agent: "Deniz Kaya", category: S.wp.shortcode, campaign: "V517 PV & WP", consent: true, transcript: waiting, contact: { first_name: "Vera", last_name: "Versuch", fields: { pv_dachart: null, pv_stromverbrauch: null } } });
+      expect(talk.json.lead_id).toBeNull(); expect(talk.json.decision).not.toBe("freigegeben");
+      await release(Number(talk.json.call_id));
+      expect((await leadOf(1)).categoryId).toBe(S.wp.id); // bis v516: Photovoltaik vom Kontakt
+      expect(await owner.leadops.getCall({ callId: Number(talk.json.call_id) })).toMatchObject({ categorySource: "dialer", category: { id: S.wp.id }, leadCategory: null });
+      // (c) hochgeladene Liste mit Photovoltaik: „WP“ vom Dialer gilt – die Liste erlaubt Wärmepumpe danach
+      const batchId = Number((await db.insert(batchTable).values({ tenantId: S.tenantId, name: `V517 Liste ${stamp}`, categoryId: S.pv.id, categoryIds: [S.pv.id], sourceName: "Hochgeladen", mapping: {}, rowCount: 1, createdByUserId: null } as never))[0].insertId);
+      await db.insert(rawTable).values({ tenantId: S.tenantId, batchId, categoryId: S.pv.id, firstName: "Lia", lastName: "Liste", phone: stored(2), country: "DE", data: {}, status: "in_liste" } as never);
+      const listed = await post({ call_id: `v517-${stamp}-3`, phone: phone(2), agent: "Deniz Kaya", category: S.wp.shortcode, campaign: "V517 PV & WP", consent: true, transcript: waiting });
+      expect(listed.json.lead_id).toBeNull(); await release(Number(listed.json.call_id));
+      expect((await leadOf(2)).categoryId).toBe(S.wp.id);
+      expect((await db.select().from(batchTable).where(eq(batchTable.id, batchId)))[0].categoryIds).toEqual(expect.arrayContaining([S.pv.id, S.wp.id]));
+      // (d) ohne Angabe des Dialers: Die Kategorie des Kontakts bleibt
+      await post({ call_id: `v517-${stamp}-4`, phone: phone(3), agent: "Deniz Kaya", category: S.pv.name, campaign: "V517 PV & WP", consent: true, transcript: waiting, contact: { first_name: "Olaf", last_name: "Ohne" } });
+      const plain = await rawOf(3); expect(plain?.categoryId).toBe(S.pv.id); await db.update(rawTable).set({ status: "in_liste" } as never).where(eq(rawTable.id, plain!.id));
+      const without = await post({ call_id: `v517-${stamp}-5`, phone: phone(3), agent: "Deniz Kaya", campaign: "V517 PV & WP", consent: true, transcript: waiting });
+      expect(without.json.lead_id).toBeNull(); await release(Number(without.json.call_id));
+      expect((await leadOf(3)).categoryId).toBe(S.pv.id);
+    } finally {
+      if (keyBefore === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = keyBefore;
+      await owner.leadops.saveCallQaSettings({ ...settings, instructions: settings.instructions ?? "" } as never).catch(() => undefined);
+    }
+  }, 120000);
 });

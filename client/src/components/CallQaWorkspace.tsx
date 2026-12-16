@@ -73,8 +73,10 @@ const decisionClass = (decision: string) => decision === "freigegeben" ? "border
 type CategoryRef = { name: string; emoji: string | null };
 function CategoryFact({ category, leadCategory, source, dialerCategory }: { category: CategoryRef | null; leadCategory: CategoryRef | null; source: CallCategorySource | null; dialerCategory: string | null }) {
   const label = (item: CategoryRef) => `${item.emoji ? `${item.emoji} ` : ""}${item.name}`;
-  const why = source === "dialer" ? `Der Dialer nennt die Lead-Kategorie „${dialerCategory ?? ""}“ – daraus wird die Kategorie.` : source === "dialer-felder" ? "Der Dialer nennt keine Lead-Kategorie, hat aber ausgefüllte Felder dieser Kategorie geschickt (z. B. „pv_dachart“) – daraus erkannt." : "Der Dialer nennt keine Lead-Kategorie – die Software hat aus dem Gespräch erkannt, worum es hauptsächlich ging.";
-  const note = source ? ` (${CALL_CATEGORY_SOURCE_LABEL[source]})` : "";
+  // v517: Nennt der Dialer eine Kategorie, die zu keiner Lead-Kategorie eindeutig passt (z. B. „Heizung“), steht das jetzt dabei – bis v516 hieß es „nennt keine“
+  const unmatched = source === "gespraech" && dialerCategory ? dialerCategory : null;
+  const why = source === "dialer" ? `Der Dialer nennt die Lead-Kategorie „${dialerCategory ?? ""}“ – daraus wird die Kategorie.` : source === "dialer-felder" ? "Der Dialer nennt keine Lead-Kategorie, hat aber ausgefüllte Felder dieser Kategorie geschickt (z. B. „pv_dachart“) – daraus erkannt." : unmatched ? `Der Dialer nennt „${unmatched}“ – dazu passt aber keine Lead-Kategorie eindeutig. Die Software hat aus dem Gespräch erkannt, worum es hauptsächlich ging.` : "Der Dialer nennt keine Lead-Kategorie – die Software hat aus dem Gespräch erkannt, worum es hauptsächlich ging.";
+  const note = source ? ` (${CALL_CATEGORY_SOURCE_LABEL[source]}${unmatched ? ` – „${unmatched}“ vom Dialer passt zu keiner Kategorie` : ""})` : "";
   if (leadCategory) return <dd className="gq-cat-fact" title="Den Kunden gab es schon (als Lead oder Kontakt) – der Lead behält seine Kategorie. Für die Auslieferung zählt die Kategorie des Leads.">{label(leadCategory)}{category ? <small className="gq-dialer-campaign" title={why}>im Gespräch: {label(category)}{note}</small> : null}</dd>;
   return <dd className="gq-cat-fact" title={why}>{category ? label(category) : ""}{note}</dd>;
 }
