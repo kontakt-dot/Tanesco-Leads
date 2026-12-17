@@ -6,6 +6,9 @@
  * Kategorievorlagen) werden direkt aus /server wiederverwendet.
  */
 import { holdReasonOf } from "../../../shared/lead-hold"; // v494
+import { callLeadOutcome as v520Outcome, summarizeOutcomes as v520Summarize, type CallLeadOutcome as V520Outcome, type LeadOwnerFacts as V520Facts } from "../../../shared/call-lead-owner"; // v520
+import { buyerIdentity as v520BuyerIdentity, type BuyerIdentity as V520Buyer } from "../../../shared/lead-list-filter"; // v520
+import { campaignKey as v520CampaignKey } from "../../../shared/dialer-campaign"; // v520
 import { retryInfoOf } from "../../../shared/delivery-retry"; // v494
 import { websiteLinkOf, websiteOf } from "../../../shared/website";
 import { storageReport } from "../../../shared/db-storage";
@@ -199,7 +202,8 @@ function orderEvent(orderId: number, eventType: string, note: string) { insert(s
 
 function getDuplicateLeadIds(rows: Row[]) {
   const occurrences = new Map<string, number[]>();
-  for (const row of rows) for (const value of [row.email?.trim().toLowerCase(), row.phone?.replace(/\D/g, "")]) if (value && value.length > 2) occurrences.set(value, [...(occurrences.get(value) ?? []), row.id]);
+  // v520: derselbe Kunde als eigener Lead für einen anderen Käufer (erst Aroundhome, dann Wattfox) ist keine Dublette
+  for (const row of rows) { if (row.metadata && typeof row.metadata === "object" && (row.metadata as Record<string, unknown>).sameCustomerLeadId) continue; for (const value of [row.email?.trim().toLowerCase(), row.phone?.replace(/\D/g, "")]) if (value && value.length > 2) occurrences.set(value, [...(occurrences.get(value) ?? []), row.id]); }
   return new Set(Array.from(occurrences.values()).filter((ids) => ids.length > 1).flat());
 }
 
@@ -4359,6 +4363,49 @@ function demoRecordAnswerFeedback(call: Row, key: string, previous: { answer?: s
 function demoFeedbackForCall(callId: number, onlyUserId: number | null) {
   return (T().callAiFeedback as Row[]).filter((row) => row.callId === callId && (!onlyUserId || row.userId === onlyUserId)).sort(byDesc("createdAt")).map((row) => ({ id: row.id, kind: row.kind, questionKey: row.questionKey ?? null, questionLabel: row.questionLabel ?? null, aiValue: row.aiValue ?? null, humanValue: row.humanValue ?? null, reason: row.reason ?? null, note: row.note ?? null, aiCheck: (row.aiCheck as string | null | undefined) ?? null /* v513 */, status: row.status, author: ((T().users as Row[]).find((user) => user.id === row.userId)?.name as string | undefined) ?? null, createdAt: row.createdAt }));
 }
+/* v520 (Meldung vom 17.12.: „150 Gespräche freigegeben, aber nur 80 bei Wattfox ausgeliefert“) wie am Server (server/call-lead-owner.ts):
+   wo die freigegebenen Gespräche gelandet sind – und „Jetzt an … senden“ für die, deren Lead schon bei einem anderen Käufer liegt. */
+function v520CampaignBuyers(): Map<string, { buyerUserId: number; buyerName: string; identity: V520Buyer }> {
+  const out = new Map<string, { buyerUserId: number; buyerName: string; identity: V520Buyer }>();
+  for (const row of (T().callQaCampaigns as Row[] | undefined) ?? []) { const id = Number(row.buyerUserId); if (!(id > 0)) continue; const user = ((T().users as Row[] | undefined) ?? []).find((item) => item.id === id); const buyerName = String(user?.company || user?.name || `Käufer ${id}`).trim(); out.set(v520CampaignKey(row.name), { buyerUserId: id, buyerName, identity: v520BuyerIdentity(id, [user?.company as string | null, user?.name as string | null]) }); }
+  return out;
+}
+function v520Facts(leadId: number, buyers: ReturnType<typeof v520CampaignBuyers>): (V520Facts & { publicId: string }) | null {
+  const lead = ((T().leads as Row[] | undefined) ?? []).find((row) => row.id === leadId); if (!lead) return null;
+  const stops = (T().deliveryStops as Row[] | undefined) ?? []; const configs = (T().orderOperationalConfigs as Row[] | undefined) ?? [];
+  const deliveries = ((T().leadDeliveries as Row[] | undefined) ?? []).filter((row) => row.leadId === leadId).map((row) => ({ buyerName: (row.buyerName as string | null) ?? null, buyerUserId: (stops.find((stop) => stop.id === row.stopId)?.buyerUserId as number | null | undefined) ?? (configs.find((config) => config.orderId === row.orderId)?.buyerUserId as number | null | undefined) ?? null, result: String(row.result), occurredAt: row.occurredAt as Date | string }));
+  const origin = ((T().callRecords as Row[] | undefined) ?? []).filter((row) => row.leadId === leadId && row.campaign).sort((a, b) => a.id - b.id)[0];
+  return { publicId: String(lead.publicId), status: String(lead.status), assignedUserId: (lead.assignedUserId as number | null | undefined) ?? null, deliveries, campaignBuyerUserId: origin ? buyers.get(v520CampaignKey(origin.campaign))?.buyerUserId ?? null : null };
+}
+function v520WithOutcomes(rows: Row[]): Row[] {
+  const buyers = v520CampaignBuyers();
+  // Kampagne ohne festen Käufer: Käufer anderer Kampagnen bekommen ihre Leads nicht (wie am Server: boundElsewhereOf)
+  const elsewhereOf = (campaign: unknown): V520Buyer | null => { if (!campaign || buyers.has(v520CampaignKey(campaign)) || !buyers.size) return null; const others = Array.from(buyers.entries()).filter(([key]) => key !== v520CampaignKey(campaign)).map(([, item]) => item.identity); return others.length ? { userIds: Array.from(new Set(others.flatMap((item) => item.userIds))), names: Array.from(new Set(others.flatMap((item) => item.names))) } : null; };
+  return rows.map((row) => { if (row.decision !== "freigegeben") return { ...row, leadOutcome: null }; const buyer = buyers.get(v520CampaignKey(row.campaign)); const outcome: V520Outcome = v520Outcome({ lead: row.leadId ? v520Facts(Number(row.leadId), buyers) : null, buyer: buyer ? { identity: buyer.identity, buyerName: buyer.buyerName } : null, boundElsewhere: buyer ? null : elsewhereOf(row.campaign) }); return { ...row, leadOutcome: outcome }; });
+}
+procedures["leadops.callOutcomeSummary"] = async (input: unknown) => {
+  const rows = v520WithOutcomes(await procedures["leadops.listCalls"]({ ...((input as Row | null | undefined) ?? {}), decision: "freigegeben", limit: 1000 }) as Row[]);
+  return { ...v520Summarize(rows.map((row) => row.leadOutcome as V520Outcome | null).filter((outcome): outcome is V520Outcome => Boolean(outcome))), sending: false, capped: rows.length >= 1000 };
+};
+procedures["leadops.sendCallsToCampaignBuyer"] = async (input: unknown) => {
+  const rows = v520WithOutcomes(await procedures["leadops.listCalls"]({ ...((input as Row | null | undefined) ?? {}), decision: "freigegeben", limit: 1000 }) as Row[]);
+  const buyers = v520CampaignBuyers(); let queued = 0;
+  for (const row of rows.filter((item) => (item.leadOutcome as V520Outcome | null)?.kind === "anderer_kaeufer").reverse()) {
+    const call = (T().callRecords as Row[]).find((item) => item.id === row.id); const old = call ? (T().leads as Row[]).find((item) => item.id === call.leadId) : undefined; const buyer = call ? buyers.get(v520CampaignKey(call.campaign)) : undefined;
+    if (!call || !old || !buyer) continue;
+    const { id: _oldId, ...copy } = old; void _oldId;
+    const publicId = `N${Math.random().toString(36).slice(2, 9).toUpperCase()}`.padEnd(8, "0").slice(0, 8);
+    const meta = old.metadata && typeof old.metadata === "object" ? { ...(old.metadata as Row) } : {};
+    const created = insert(store, "leads", { ...copy, publicId, status: "zugewiesen", assignedUserId: buyer.buyerUserId, categoryId: call.leadCategoryId ?? old.categoryId, metadata: { ...meta, sameCustomerLeadId: old.id, sameCustomerLeadPublicId: old.publicId, callRecordId: call.id }, createdAt: call.startedAt ?? new Date() });
+    update(store, "callRecords", (item) => item.id === call.id, { leadId: created.id, rawContactId: null });
+    update(store, "optIns", (item) => item.callRecordId === call.id, { leadId: created.id });
+    insert(store, "leadDeliveries", { tenantId: tenant().id, leadId: created.id, buyerName: buyer.buyerName, result: "angenommen", occurredAt: new Date(), acceptedAt: new Date(), unitPrice: 0, chainId: null, stopId: null, orderId: null });
+    statusEvent(Number(old.id), String(old.status), String(old.status), `Gespräch (Kampagne „${call.campaign}“) gehört nicht zu diesem Lead: Der Lead liegt schon bei einem anderen Käufer. Das Gespräch bekommt einen eigenen Lead für ${buyer.buyerName} (v520).`);
+    statusEvent(created.id, null, "zugewiesen", `Nachgesendet an ${buyer.buyerName}`);
+    queued += 1;
+  }
+  return { queued, running: false };
+};
 /** v441: geplante Freigaben, deren Zeit gekommen ist – wie der Takt am Server (jede Minute); in der Vorschau vor dem Lesen der Gespräche */
 let planRun = false;
 async function releaseDuePlans() {
@@ -4388,6 +4435,7 @@ export async function callProcedure(path: string, input: unknown) {
   let result = await handler(input);
   if (hidesContacts) result = maskContacts(result, demoKnownContact(input)); // v483
   if (path === "leadops.listCallQaCampaigns" && Array.isArray(result)) { const visible = demoVisibleCampaigns(); if (visible) result = (result as Row[]).filter((row) => seesCampaign(visible, String(row.name ?? ""))); } // v468: nur die zugeordneten Kampagnen
+  if (path === "leadops.listCalls" && Array.isArray(result)) result = asAgent || demoQuality() ? (result as Row[]).map((row) => ({ ...row, leadOutcome: null })) : v520WithOutcomes(result as Row[]); // v520: wohin der Lead ging – nur für Inhaber und Admins
   if (asAgent && path === "leadops.dialerAgentReport" && result && typeof result === "object") result = { ...(result as Row), hiddenAgents: [] }; // v438: nicht, wer wen gelöscht hat
   if (asAgent && path === "leadops.listCallQaCampaigns" && Array.isArray(result)) result = (result as Row[]).map((row) => ({ ...row, instructions: null })); // v438: ohne die Anweisungen an die KI
   if (tracked && before) { const id = (demoUndo[0]?.id ?? 0) + 1; demoUndo.unshift({ id, kind: tracked.kind, label: tracked.label, title: tracked.title((input ?? {}) as Record<string, unknown>, before), count: 1, createdAt: new Date(), undoneAt: null, actor: (currentUser().name ?? "").split(" ")[0] || null, snapshot: before }); if (demoUndo.length > 25) demoUndo.pop(); if (result && typeof result === "object" && !Array.isArray(result)) result = { ...(result as object), undoId: id }; }

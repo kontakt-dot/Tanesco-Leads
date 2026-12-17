@@ -20,6 +20,8 @@ import { callQaConfigs, callRecords, leadCategories, leadStatusEvents, leads, me
 import { campaignKey, campaignName, dialerCampaignOf, dialerNamesOf, pickRulesSource, resolveDialerCampaign, rulesSourceFor } from "../shared/dialer-campaign";
 import { campaignByLead, campaignChoices } from "../shared/lead-campaign-filter";
 import { batchCategoryIds, convertRawContact, normalizeRawPhone } from "./raw-data";
+import { adoptDetachedCall, approvedCallOutcomes, boundElsewhereOf, buyerOfCampaign, campaignBuyers, detachFromOtherBuyerLead, leadOfOtherBuyerFor } from "./call-lead-owner";
+import { summarizeOutcomes, type CallLeadOutcome } from "../shared/call-lead-owner";
 import { CONTACT_MAPPING, callCategorySource, dialerInfo, extractDialerContact, matchDialerCategory, mergeDialerData, type DialerContact } from "../shared/dialer-contact";
 import { invokeLLM } from "./_core/llm";
 import { cleanSpokenContact, contactFromTranscript, contactParts, EMPTY_INTAKE, intakeVerdict, payloadFieldNames, withSpokenContact, type IntakeCounts, type SpokenContact } from "../shared/dialer-intake";
@@ -269,12 +271,15 @@ async function leadFollowsAnswer(db: Db, tenantId: number, callId: number, by: {
   const call = (await db.select().from(callRecords).where(and(eq(callRecords.id, callId), eq(callRecords.tenantId, tenantId))).limit(1))[0]; if (!call) return null;
   const config = await ensureCallQaConfig(db, tenantId);
   const why = `Prüffrage von Hand geändert: ${by.reason}`.slice(0, 300);
+  // v520: wie bei „Freigeben“ – ein Lead, der schon einem anderen Käufer gehört (erst Aroundhome, dann Wattfox), ist nicht der Lead dieses Gesprächs
+  const detached = await detachFromOtherBuyerLead(db, tenantId, call, userId).catch(() => null); if (detached) { call.leadId = null; call.rawContactId = null; }
   let lead = call.leadId ? (await db.select().from(leads).where(eq(leads.id, call.leadId)).limit(1))[0] : undefined;
   if (by.decision === "freigegeben") {
     const fresh = { created: false };
     if (!lead && call.rawContactId) { const categoryId = await dialerContactCategory(db, tenantId, call.rawContactId, call.id); const converted = await convertRawContact(db, tenantId, call.rawContactId, { actorUserId: userId, initialStatus: "genehmigt", note: why, skipAutomations: true, ...(categoryId ? { categoryId } : {}) }); fresh.created = !converted.alreadyConverted; await db.update(callRecords).set({ leadId: converted.leadId }).where(eq(callRecords.id, call.id)); lead = (await db.select().from(leads).where(eq(leads.id, converted.leadId)).limit(1))[0]; }
     if (!lead && !call.rawContactId) lead = await leadFromApprovedCall(db, config, call.id, { actorUserId: userId, note: why, out: fresh });
     if (!lead) return null; // z. B. ein Probe-Gespräch oder ein Gespräch ohne Rufnummer – wie bei „Freigeben“
+    if (detached) await adoptDetachedCall(db, tenantId, call.id, lead.id, detached.fromLeadId, fresh.created); // v520
     // wie bei „Freigeben“ (reviewCall): erst die Angaben aus dem Gespräch (höchstens 12 Sekunden warten), dann weiterleiten
     const fill = await fillApprovedLead(db, tenantId, lead.id, call.id, userId, 12_000);
     const waitForFields = Boolean(!fill.done && config.autoDeliver);
@@ -387,16 +392,28 @@ async function rawContactByPhone(db: Db, tenantId: number, phone: string) {
   const rows = await db.select({ id: rawContacts.id, phone: rawContacts.phone, status: rawContacts.status, leadId: rawContacts.leadId }).from(rawContacts).where(and(eq(rawContacts.tenantId, tenantId), inArray(rawContacts.status, ["neu", "in_liste"]), or(...variants.map((value) => eq(rawContacts.phone, value))))).orderBy(desc(rawContacts.createdAt)).limit(5);
   return rows.find((row) => row.phone && normalizeRawPhone(row.phone) === normalized && !row.leadId) ?? rows.find((row) => !row.leadId);
 }
-/** Lead oder Rohdaten-Kontakt zur Meldung: erst unsere Lead-Nummer, dann die Rufnummer. */
-async function findDialerTarget(db: Db, tenantId: number, leadRef: string, phone: string) {
+/**
+ * Lead oder Rohdaten-Kontakt zur Meldung: erst unsere Lead-Nummer, dann die Rufnummer.
+ * v520 (Meldung vom 17.12.: „150 Gespräche freigegeben, aber nur 80 bei Wattfox ausgeliefert“): Hat die Kampagne des Gesprächs einen festen Käufer,
+ * zählt kein Lead, der schon einem anderen Käufer gehört (erst Aroundhome, dann das Gespräch für Wattfox) – das Gespräch bekommt einen eigenen Lead.
+ * Bis v519 hing es an dem alten Lead, und die Freigabe lieferte nichts an den Käufer der Kampagne. Ohne festen Käufer: wie bisher.
+ */
+async function findDialerTarget(db: Db, tenantId: number, leadRef: string, phone: string, campaign: string | null = null) {
+  const buyers = campaign ? await campaignBuyers(db, tenantId).catch(() => null) : null; const bound = buyers && (buyerOfCampaign(buyers, campaign) || boundElsewhereOf(buyers, campaign)) ? buyers : null; // auch ohne eigenen Käufer: Käufer anderer Kampagnen zählen nicht
+  const usable = async (row: typeof leads.$inferSelect | undefined): Promise<boolean> => Boolean(row) && (!bound || !(await leadOfOtherBuyerFor(db, tenantId, row!, campaign, bound).catch(() => ({ other: false }))).other);
   let lead = leadRef ? (await db.select().from(leads).where(and(eq(leads.tenantId, tenantId), eq(leads.kind, "verkauf"), or(eq(leads.publicId, leadRef), ...(Number.isInteger(Number(leadRef)) && Number(leadRef) > 0 ? [eq(leads.id, Number(leadRef))] : [])))).limit(1))[0] : undefined;
+  if (lead && bound && !(await usable(lead))) lead = undefined; // v520: Lead eines anderen Käufers – weiter mit der Rufnummer
   if (!lead && phone) {
     // Rufnummern stehen in vielen Schreibweisen im Bestand (+49 40 …, 040-…, 0049…) – verglichen wird ohne Trennzeichen, in jeder gängigen Form
     const digits = normalizePhone(phone); const e164 = normalizeRawPhone(phone);
     const forms = e164 ? Array.from(new Set([e164, e164.replace(/^\+/, "00"), e164.replace(/^\+49/, "0"), e164.replace(/^\+/, "")])) : [];
     const bare = sql`REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(${leads.phone}, ' ', ''), '-', ''), '/', ''), '(', ''), ')', ''), '.', '')`;
     const candidates = await db.select().from(leads).where(and(eq(leads.tenantId, tenantId), eq(leads.kind, "verkauf"), or(eq(leads.phone, phone), eq(leads.phone, `+${digits}`), eq(leads.phone, `0${digits.replace(/^49/, "")}`), ...(forms.length ? [inArray(bare, forms)] : [])))).orderBy(desc(leads.createdAt)).limit(5);
-    lead = candidates.find((row) => row.phone && normalizePhone(row.phone) === digits) ?? candidates[0];
+    if (!bound) lead = candidates.find((row) => row.phone && normalizePhone(row.phone) === digits) ?? candidates[0];
+    else { // v520: der erste Lead derselben Nummer, der nicht einem anderen Käufer gehört (z. B. ein Rückruf zum Lead dieses Käufers)
+      const ordered = [...candidates.filter((row) => row.phone && normalizePhone(row.phone) === digits), ...candidates.filter((row) => !(row.phone && normalizePhone(row.phone) === digits))];
+      lead = undefined; for (const row of ordered) if (await usable(row)) { lead = row; break; }
+    }
   }
   // Kein Lead zur Nummer, aber ein Rohdaten-Kontakt (hochgeladene Callcenter-Liste): merken – „freigegeben“ macht ihn zum Lead, „zurückgewiesen“ verwirft ihn
   const rawContact = !lead && phone ? await rawContactByPhone(db, tenantId, phone) : undefined;
@@ -631,7 +648,7 @@ export async function ingestDialerCall(db: Db, token: string, payload: Record<st
       catch (error) { recording = { checked: true, reachable: false, error: error instanceof Error ? error.message : String(error) }; }
     }
     const consent = truthy(get("consent")) || !config.consentRequired;
-    const known = phone || leadRef ? await findDialerTarget(db, config.tenantId, leadRef, phone) : { lead: undefined, rawContact: undefined };
+    const known = phone || leadRef ? await findDialerTarget(db, config.tenantId, leadRef, phone, campaignTarget.campaign) : { lead: undefined, rawContact: undefined };
     const would = known.lead || known.rawContact ? (contact.hasData ? "updated" : "matched") : phone && contact.hasIdentity ? "created" : "none";
     return { status: 200, body: { ok: required.length === 0 && (recording.reachable !== false), test: true, stored: false, enabled: config.enabled, fields_found: found, fields_missing: missing, required_missing: required, recording, contact: { found: contact.found, would }, agent: agentGiven ? text(get("agent")) : null, category: contact.category ? { value: contact.category, recognised: Boolean(namedCategory), as: namedCategory?.name ?? null } : null, recommended_missing: [...(contact.category ? [] : [mapping.category]), ...(dialerCampaign ? [] : [mapping.campaign])], campaign: dialerCampaign ? { value: dialerCampaign, lands_in: campaignTarget.campaign } : null, would_evaluate: config.enabled && consent && technical.length === 0 && recording.reachable !== false, reason: !config.enabled ? "Gesprächsbewertung ist in der App ausgeschaltet" : required.length ? `Pflichtfelder fehlen: ${required.join(", ")}` : recording.reachable === false ? "Aufnahme-Link nicht abrufbar" : !consent ? `Einwilligung erforderlich – Feld „${mapping.consent}“ muss true sein` : "alles in Ordnung", transcription: transcriptionService(config) } };
   }
@@ -650,7 +667,7 @@ export async function ingestDialerCall(db: Db, token: string, payload: Record<st
 /** Der Rest von ingestDialerCall: Kontakt übernehmen, Gespräch anlegen und bewerten (seit v429 eigene Funktion – unter der Sperre der Gesprächs-ID). */
 async function ingestNewDialerCall(db: Db, config: CallQaConfig, payload: Record<string, unknown>, input: { externalCallId: string | null; get: (key: keyof typeof CALL_MAPPING) => unknown; contact: DialerContact; recordingOf: () => string; phone: string; leadRef: string; dialerCampaign: string | null; campaignTarget: Awaited<ReturnType<typeof campaignTargetFor>>; mapping: Record<string, string> }, options: { fetchImpl?: typeof fetch }) {
   const { externalCallId, get, contact, recordingOf, phone, leadRef, dialerCampaign, campaignTarget, mapping } = input;
-  const target = await findDialerTarget(db, config.tenantId, leadRef, phone); const lead = target.lead; let rawContact = target.rawContact;
+  const target = await findDialerTarget(db, config.tenantId, leadRef, phone, campaignTarget.campaign); const lead = target.lead; let rawContact = target.rawContact; // v520: mit der Kampagne – kein Lead eines anderen Käufers
   const campaign = campaignTarget.campaign;
   // Kontakt-Daten übernehmen: bekannten Lead oder Kontakt ergänzen – oder (Rufnummer unbekannt, Name oder Firma da) den Kontakt anlegen
   let contactState: "created" | "updated" | "matched" | "none" = lead || rawContact ? "matched" : "none";
@@ -1454,7 +1471,7 @@ export async function leadFromApprovedCall(db: Db, config: CallQaConfig, callId:
     const phone = call.phone?.trim() || ""; if (!phone && !call.rawContactId) return undefined; // ohne Rufnummer gibt es niemanden, den man erreichen könnte
     let rawContactId = call.rawContactId;
     if (!rawContactId) {
-      const known = await findDialerTarget(db, config.tenantId, "", phone);
+      const known = await findDialerTarget(db, config.tenantId, "", phone, call.campaign); // v520: kein Lead eines anderen Käufers
       if (known.lead) { await db.update(callRecords).set({ leadId: known.lead.id }).where(eq(callRecords.id, call.id)); return known.lead; } // dieselbe Rufnummer: kein zweiter Lead
       if (known.rawContact) rawContactId = known.rawContact.id;
       else {
@@ -1491,6 +1508,46 @@ export async function leadsFromApprovedCalls(db: Db, options: { tenantId?: numbe
     made += 1;
   }
   return { checked: rows.length, leads: made };
+}
+/**
+ * v520 – Knopf „Jetzt an … senden“ (Meldung vom 17.12., 09:49: „150 Gespräche freigegeben, aber nur 80 bei Wattfox ausgeliefert“; 10:12: „ja wir wollen die
+ * leads an aroundhome senden und an wattfox danach das soll so funktionieren“): Freigegebene Gespräche, deren Lead schon einem anderen Käufer gehört, bekommen
+ * ihren eigenen Lead und gehen an den Käufer ihrer Kampagne – wie bei „Freigeben & verkaufen“. Nur, wenn jemand den Knopf drückt (nie von selbst, nie rückwirkend).
+ * Der neue Lead gehört zum Tag des Gesprächs. Läuft im Hintergrund, ein Gespräch nach dem anderen (älteste zuerst); die Liste zeigt den Fortschritt.
+ */
+const sendingToCampaignBuyer = new Set<number>();
+export async function sendCallsToCampaignBuyer(db: Db, tenantId: number, userId: number, filter: Parameters<typeof listCalls>[2] = {}): Promise<{ queued: number; running: boolean }> {
+  if (sendingToCampaignBuyer.has(tenantId)) return { queued: 0, running: true };
+  const rows = await listCalls(db, tenantId, { ...filter, decision: "freigegeben", byHand: null, rechecked: null, search: null, status: null, limit: 1000 });
+  const ids = rows.filter((row) => row.leadOutcome?.kind === "anderer_kaeufer").map((row) => row.id).reverse();
+  if (!ids.length) return { queued: 0, running: false };
+  sendingToCampaignBuyer.add(tenantId);
+  void (async () => {
+    try { for (const id of ids) { try { await sendCallToCampaignBuyer(db, tenantId, userId, id); } catch (error) { console.error("[Gespräche] Nachsenden an den Käufer der Kampagne:", id, error instanceof Error ? error.message : error); } } }
+    finally { sendingToCampaignBuyer.delete(tenantId); }
+  })();
+  return { queued: ids.length, running: true };
+}
+/** Ein Gespräch nachsenden: vom Lead des anderen Käufers lösen, eigener Lead, Angaben aus dem Gespräch, freigeben, an den Käufer der Kampagne. */
+export async function sendCallToCampaignBuyer(db: Db, tenantId: number, userId: number | null, callId: number): Promise<"ausgeliefert" | "abgelehnt" | "übersprungen"> {
+  const call = (await db.select().from(callRecords).where(and(eq(callRecords.id, callId), eq(callRecords.tenantId, tenantId))).limit(1))[0];
+  if (!call || call.decision !== "freigegeben") return "übersprungen";
+  const detached = await detachFromOtherBuyerLead(db, tenantId, call, userId); if (!detached) return "übersprungen";
+  const config = { ...(await ensureCallQaConfig(db, tenantId)), autoDeliver: true }; const fresh = { created: false };
+  // quiet: nur, damit der neue Lead zum Tag des Gesprächs gehört – weitergeleitet wird gleich unten
+  const lead = await leadFromApprovedCall(db, config, call.id, { actorUserId: userId, note: `Nachgesendet an ${detached.buyerName}`, quiet: true, out: fresh });
+  if (!lead) return "übersprungen";
+  await adoptDetachedCall(db, tenantId, call.id, lead.id, detached.fromLeadId, fresh.created);
+  await fillApprovedLead(db, tenantId, lead.id, call.id, userId);
+  const decidedAt = new Date();
+  await applyDecision(db, config, call.id, lead, "freigegeben", { score: call.score ?? 0, unscored: call.score === null, verdict: call.verdict ?? "unklar", summary: call.summary ?? "" }, userId);
+  if (fresh.created) await runNewLeadAutomations(db, tenantId, lead.id, userId);
+  return deliverAfterApproval(db, tenantId, lead.id, userId, decidedAt);
+}
+/** v520: die Zahlen über der Liste – wo die freigegebenen Gespräche gelandet sind (dieselben Filter wie die Liste, ohne Ergebnis-Filter und Suche). */
+export async function callOutcomeSummary(db: Db, tenantId: number, filter: Parameters<typeof listCalls>[2] = {}) {
+  const rows = await listCalls(db, tenantId, { ...filter, decision: "freigegeben", byHand: null, rechecked: null, search: null, status: null, limit: 1000 });
+  return { ...summarizeOutcomes(rows.map((row) => row.leadOutcome).filter((outcome): outcome is CallLeadOutcome => Boolean(outcome))), sending: sendingToCampaignBuyer.has(tenantId), capped: rows.length >= 1000 };
 }
 /** Was kommt vom Dialer an? Zahlen für heute und 7 Tage, die Felder der letzten Meldung und ein Urteil in einem Satz. */
 export async function dialerIntake(db: Db, tenantId: number, now: Date = new Date()) {
@@ -1535,12 +1592,18 @@ export async function reviewCall(db: Db, tenantId: number, userId: number, input
   // bricht die Datenbank einen der beiden ab – die Entscheidung setzt die Zeile auf denselben Stand und wird deshalb bis zu dreimal versucht.
   const decisionAt = new Date();
   await retryOnTransientDb(() => db.update(callRecords).set({ decision: input.decision, decidedBy: "manuell", reviewedByUserId: userId, reviewedAt: decisionAt, decidedAt: decisionAt, /* v441: eine Entscheidung von Hand hebt eine geplante Freigabe auf */ plannedReleaseAt: null, plannedReleaseBy: null, plannedReleaseNote: null, plannedReleaseSell: false, plannedReleaseError: null, reviewNote: input.note?.slice(0, 500) ?? null, recheckFrom: null, /* v444: den Vorschlag der KI festhalten (ältere Gespräche: ihre Entscheidung) – sonst wüsste eine spätere Entscheidung ihn nicht mehr */ ...(!call.aiFirstDecision && aiViewOf(call) ? { aiFirstDecision: aiViewOf(call) } : {}) }).where(eq(callRecords.id, call.id)), { label: `Entscheidung zum Gespräch ${call.id}` });
+  // v520 (Meldung vom 17.12.: „150 Gespräche freigegeben, aber nur 80 bei Wattfox ausgeliefert“): Hängt das Gespräch an einem Lead, der schon einem anderen
+  // Käufer gehört (erst Aroundhome, dann das Gespräch für Wattfox), wird es gelöst – es bekommt gleich einen eigenen Lead und geht mit der Freigabe an den Käufer
+  // seiner Kampagne. Bis v519 änderte die Freigabe dann nichts (der alte Lead stand schon auf „Ausgeliefert“); „Zurückweisen“ machte den fremden Lead sogar „fehlerhaft“.
+  const detached = await detachFromOtherBuyerLead(db, tenantId, call, userId).catch((error) => { console.error("[Gespräche] Lead eines anderen Käufers nicht gelöst:", error instanceof Error ? error.message : error); return null; });
+  if (detached) { call.leadId = null; call.rawContactId = null; }
   let lead = call.leadId ? (await db.select().from(leads).where(eq(leads.id, call.leadId)).limit(1))[0] : undefined; const fresh = { created: false };
   if (!lead && call.rawContactId) {
     if (input.decision === "freigegeben") { const categoryId = await dialerContactCategory(db, tenantId, call.rawContactId, call.id); const converted = await convertRawContact(db, tenantId, call.rawContactId, { actorUserId: userId, initialStatus: "genehmigt", note: `Manuelle Freigabe${input.note ? `: ${input.note}` : ""}`, skipAutomations: true, ...(categoryId ? { categoryId } : {}) }); fresh.created = !converted.alreadyConverted; await db.update(callRecords).set({ leadId: converted.leadId }).where(eq(callRecords.id, call.id)); lead = (await db.select().from(leads).where(eq(leads.id, converted.leadId)).limit(1))[0]; }
     else if (input.decision === "zurueckgewiesen") await db.update(rawContacts).set({ status: "verworfen", note: `Manuell zurückgewiesen${input.note ? `: ${input.note}` : ""}` }).where(and(eq(rawContacts.id, call.rawContactId), inArray(rawContacts.status, ["neu", "in_liste"])));
   }
   if (!lead && !call.rawContactId && input.decision === "freigegeben") lead = await leadFromApprovedCall(db, config, call.id, { actorUserId: userId, note: `Manuelle Freigabe${input.note ? `: ${input.note}` : ""}`, out: fresh });
+  if (lead && detached) await adoptDetachedCall(db, tenantId, call.id, lead.id, detached.fromLeadId, fresh.created); // v520: Opt-in des Gesprächs zum neuen Lead
   if (lead) {
     // Freigabe von Hand: Felder aus dem Gespräch übernehmen (höchstens 12 Sekunden warten), dann erst weiterleiten.
     // v419: Sind sie nach 12 Sekunden noch nicht drin, gilt die Freigabe sofort – Regeln und Auslieferung warten aber, bis die Felder da sind
@@ -2045,7 +2108,10 @@ export async function listCalls(db: Db, tenantId: number, filter: { decision?: s
   const defaults = await defaultQuestionsFor(db, tenantId); const questionSets = new Map<string, QualificationQuestion[]>();
   for (const row of await db.select({ name: callQaCampaigns.name, questions: callQaCampaigns.questions }).from(callQaCampaigns).where(eq(callQaCampaigns.tenantId, tenantId))) { const qs = normalizeQuestions(row.questions as QualificationQuestion[] | null); if (qs.length) questionSets.set(row.name, qs); }
   const questionsOf = (campaign: string | null) => (campaign ? questionSets.get(campaign) : undefined) ?? defaults;
-  return rows.map(({ call, leadPublicId, leadName, leadLastName, leadStatus, reviewer, rawFirst, rawLast, rawCompany, categoryName, categoryEmoji }) => ({ id: call.id, /** v441: geplante Freigabe (Liste: „geplant · Mo 08:00“) */ plannedReleaseAt: call.plannedReleaseAt ?? null, recheckFrom: (call.recheckFrom ?? null) as CallRecord["decision"] | null, fulfilment: questionFulfilment(withDataOriginCheck(questionsOf(call.campaign), call.qualificationAnswers as Record<string, QualificationAnswer> | null, { createdAt: call.createdAt }), call.qualificationAnswers as Record<string, QualificationAnswer> | null), optIn: optInOf(call.leadId, call.id), leadCategoryId: call.leadCategoryId, category: categoryName ? { id: call.leadCategoryId!, name: categoryName, emoji: categoryEmoji ?? null } : null, externalCallId: call.externalCallId, dialerCampaign: call.dialerCampaign ?? null, provider: call.provider, leadId: call.leadId, rawContactId: call.rawContactId, rawContactName: call.rawContactId ? [rawFirst, rawLast].filter(Boolean).join(" ") || rawCompany || "Rohdaten-Kontakt" : null, leadPublicId, leadName: [leadName, leadLastName].filter(Boolean).join(" ") || null, leadStatus, phone: call.phone, agentName: call.agentName, campaign: call.campaign, direction: call.direction, startedAt: call.startedAt, durationSeconds: call.durationSeconds, consent: call.consent, status: call.status, score: call.score, verdict: call.verdict, decision: call.decision, aiDecision: (call.aiDecision ?? null) as CallRecord["aiDecision"], decidedBy: call.decidedBy, reviewer, reviewedAt: call.reviewedAt, summary: call.summary, nextStep: call.nextStep, error: call.error, createdAt: call.createdAt, qualificationAnswers: (call.qualificationAnswers ?? null) as Record<string, QualificationAnswer> | null }));
+  // v520 (Meldung vom 17.12.: „150 Gespräche freigegeben, aber nur 80 bei Wattfox“): was aus jedem freigegebenen Gespräch wurde – beim Käufer der Kampagne,
+  // bei einem anderen Käufer (z. B. Aroundhome), abgelehnt, wartet oder noch ohne Lead. Ein Fehler dabei hält die Liste nicht auf.
+  const outcomes = await approvedCallOutcomes(db, tenantId, rows.map(({ call }) => ({ id: call.id, decision: call.decision, leadId: call.leadId, campaign: call.campaign, phone: call.phone }))).catch((error) => { console.error("[Gespräche] Ergebnis je Gespräch:", error instanceof Error ? error.message : error); return new Map<number, CallLeadOutcome>(); });
+  return rows.map(({ call, leadPublicId, leadName, leadLastName, leadStatus, reviewer, rawFirst, rawLast, rawCompany, categoryName, categoryEmoji }) => ({ id: call.id, leadOutcome: outcomes.get(call.id) ?? null, /** v441: geplante Freigabe (Liste: „geplant · Mo 08:00“) */ plannedReleaseAt: call.plannedReleaseAt ?? null, recheckFrom: (call.recheckFrom ?? null) as CallRecord["decision"] | null, fulfilment: questionFulfilment(withDataOriginCheck(questionsOf(call.campaign), call.qualificationAnswers as Record<string, QualificationAnswer> | null, { createdAt: call.createdAt }), call.qualificationAnswers as Record<string, QualificationAnswer> | null), optIn: optInOf(call.leadId, call.id), leadCategoryId: call.leadCategoryId, category: categoryName ? { id: call.leadCategoryId!, name: categoryName, emoji: categoryEmoji ?? null } : null, externalCallId: call.externalCallId, dialerCampaign: call.dialerCampaign ?? null, provider: call.provider, leadId: call.leadId, rawContactId: call.rawContactId, rawContactName: call.rawContactId ? [rawFirst, rawLast].filter(Boolean).join(" ") || rawCompany || "Rohdaten-Kontakt" : null, leadPublicId, leadName: [leadName, leadLastName].filter(Boolean).join(" ") || null, leadStatus, phone: call.phone, agentName: call.agentName, campaign: call.campaign, direction: call.direction, startedAt: call.startedAt, durationSeconds: call.durationSeconds, consent: call.consent, status: call.status, score: call.score, verdict: call.verdict, decision: call.decision, aiDecision: (call.aiDecision ?? null) as CallRecord["aiDecision"], decidedBy: call.decidedBy, reviewer, reviewedAt: call.reviewedAt, summary: call.summary, nextStep: call.nextStep, error: call.error, createdAt: call.createdAt, qualificationAnswers: (call.qualificationAnswers ?? null) as Record<string, QualificationAnswer> | null }));
 }
 
 export async function getCall(db: Db, tenantId: number, callId: number, viewer?: { userId: number; /** Inhaber und Admins: entscheiden auch ohne Anhören */ mayDecideUnheard: boolean }) {

@@ -12151,4 +12151,55 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await owner.leadops.setOrderWorkspaceActive({ orderId: order.orderId, active: false }).catch(() => undefined);
     }
   }, 240000);
+  it("v520. Erst Aroundhome, dann Wattfox (Meldung vom 17.12.: „150 Gespräche freigegeben, aber nur 80 bei Wattfox“): Gespräch der zweiten Kampagne am Lead des ersten Käufers → „liegt bei anderem Käufer“; Nachsenden gibt dem Gespräch einen eigenen Lead, der erste Lead bleibt; noch einmal → nichts (Namen und Nummern erfunden)", async () => {
+    const { callQaCampaigns } = await import("../drizzle/schema"); const owner520 = await import("./call-lead-owner"); const qa = await import("./call-qa");
+    const tenantId = S.tenantId as number; const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase(); const phone = `0171 ${String(Date.now()).slice(-7)}`;
+    const member = (first: string, company: string) => owner.leadops.createMember({ firstName: first, lastName: "Käufer", company, email: `v520-${first.toLowerCase()}-${stamp}@kunde.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv", welcomeMail: false } as never) as Promise<{ membershipId: number; userId: number }>;
+    const first = await member("Arno", `Erster V520 ${stamp}`); const second = await member("Wanda", `Zweiter V520 ${stamp}`);
+    const firstCampaign = `Erste V520 ${stamp}`; const secondCampaign = `Zweite V520 ${stamp}`;
+    await db.insert(callQaCampaigns).values([{ tenantId, name: firstCampaign, buyerUserId: first.userId }, { tenantId, name: secondCampaign, buyerUserId: second.userId }] as never);
+    const leadInsert = await db.insert(leads).values({ tenantId, publicId: `V5${tag}A`, categoryId: S.wp.id, kind: "verkauf", firstName: "Karla", lastName: "Kunde", email: `v520-${stamp}@beispiel.de`, phone, postcode: "64283", city: "Darmstadt", country: "DE", status: "zugewiesen", assignedUserId: first.userId, cost: "0.00", supplierId: null, metadata: { street: "Lindenweg 3" } } as never);
+    const firstLeadId = Number(leadInsert[0].insertId);
+    await db.insert(leadDeliveries).values({ tenantId, leadId: firstLeadId, buyerName: `Erster V520 ${stamp}`, unitPrice: "0.00", result: "angenommen", occurredAt: new Date(Date.now() - 3 * 3_600_000) } as never);
+    const addCall = async (campaign: string, minutesAgo: number) => Number((await db.insert(callRecords).values({ tenantId, provider: "ondialer", externalCallId: `v520-${stamp}-${minutesAgo}`, leadId: firstLeadId, phone, campaign, status: "bewertet", decision: "freigegeben", decidedBy: "manuell", startedAt: new Date(Date.now() - minutesAgo * 60_000), consent: true, transcript: "Guten Tag, hier ist Lena. Kunde: Ja, gern, rufen Sie mich an." } as never))[0].insertId);
+    const firstCall = await addCall(firstCampaign, 240);
+    const secondCall = await addCall(secondCampaign, 60); // so stand es bis v519: am Lead des ersten Käufers
+    await db.update(leads).set({ metadata: { street: "Lindenweg 3", callRecordId: secondCall, callDecision: "freigegeben" } }).where(eq(leads.id, firstLeadId));
+    // Kampagnen mit festem Käufer
+    const buyers = await owner520.campaignBuyers(db, tenantId);
+    expect(owner520.buyerOfCampaign(buyers, secondCampaign)).toMatchObject({ buyerUserId: second.userId, buyerName: `Zweiter V520 ${stamp}` });
+    // vorher: das erste Gespräch ist beim ersten Käufer, das zweite liegt beim anderen Käufer
+    const before = await owner520.approvedCallOutcomes(db, tenantId, [{ id: firstCall, decision: "freigegeben", leadId: firstLeadId, campaign: firstCampaign, phone }, { id: secondCall, decision: "freigegeben", leadId: firstLeadId, campaign: secondCampaign, phone }]);
+    expect(before.get(firstCall)).toMatchObject({ kind: "beim_kaeufer", buyerName: `Erster V520 ${stamp}` });
+    expect(before.get(secondCall)).toMatchObject({ kind: "anderer_kaeufer", buyerName: `Zweiter V520 ${stamp}`, otherBuyer: `Erster V520 ${stamp}` });
+    // dasselbe über die Liste und die Zahlen darüber
+    const listed = await owner.leadops.listCalls({ campaign: secondCampaign } as never);
+    expect(listed.find((row) => row.id === secondCall)?.leadOutcome).toMatchObject({ kind: "anderer_kaeufer" });
+    const summary = await owner.leadops.callOutcomeSummary({ campaign: secondCampaign } as never);
+    expect(summary).toMatchObject({ approved: 1, otherBuyer: 1, missingFor: [{ name: `Zweiter V520 ${stamp}`, count: 1 }], otherBuyers: [{ name: `Erster V520 ${stamp}`, count: 1 }] });
+    // Nachsenden: eigener Lead für das zweite Gespräch, der erste Lead bleibt beim ersten Käufer
+    const result = await qa.sendCallToCampaignBuyer(db, tenantId, null, secondCall);
+    expect(["ausgeliefert", "abgelehnt"]).toContain(result);
+    const moved = (await db.select().from(callRecords).where(eq(callRecords.id, secondCall)))[0];
+    expect(moved.leadId).toBeTruthy(); expect(moved.leadId).not.toBe(firstLeadId);
+    const own = (await db.select().from(leads).where(eq(leads.id, moved.leadId!)))[0];
+    expect(String(own.phone).replace(/\D/g, "").slice(-7)).toBe(phone.replace(/\D/g, "").slice(-7));
+    expect((own.metadata as Record<string, unknown>).sameCustomerLeadId).toBe(firstLeadId);
+    const firstAfter = (await db.select().from(leads).where(eq(leads.id, firstLeadId)))[0];
+    expect(firstAfter.status).toBe("zugewiesen"); expect(firstAfter.assignedUserId).toBe(first.userId);
+    expect((firstAfter.metadata as Record<string, unknown>).callRecordId).toBe(firstCall);
+    expect((await db.select().from(callRecords).where(eq(callRecords.id, firstCall)))[0].leadId).toBe(firstLeadId);
+    expect((await db.select().from(leadStatusEvents).where(eq(leadStatusEvents.leadId, firstLeadId))).some((event) => String(event.note).includes("eigenen Lead für Zweiter V520"))).toBe(true);
+    // danach liegt das zweite Gespräch nicht mehr beim anderen Käufer – ein zweiter Klick tut nichts
+    const after = await owner520.approvedCallOutcomes(db, tenantId, [{ id: secondCall, decision: "freigegeben", leadId: moved.leadId, campaign: secondCampaign, phone }]);
+    expect(after.get(secondCall)?.kind).not.toBe("anderer_kaeufer");
+    expect(await qa.sendCallToCampaignBuyer(db, tenantId, null, secondCall)).toBe("übersprungen");
+    expect((await owner.leadops.callOutcomeSummary({ campaign: secondCampaign } as never)).otherBuyer).toBe(0);
+    // Kampagne ohne festen Käufer: Der erste Käufer ist an seine Kampagne gebunden und bekommt ihre Leads nicht – sein Lead gehört also nicht dazu
+    expect((await owner520.leadOfOtherBuyerFor(db, tenantId, { id: firstLeadId, publicId: `V5${tag}A`, status: "zugewiesen", assignedUserId: first.userId }, `Ohne Käufer V520 ${stamp}`)).other).toBe(true);
+    expect(owner520.boundElsewhereOf(buyers, `Ohne Käufer V520 ${stamp}`)?.userIds).toEqual(expect.arrayContaining([first.userId, second.userId]));
+    expect(owner520.boundElsewhereOf(buyers, secondCampaign)).toBeNull(); // eigener Käufer: dann zählt nur er
+    expect((await owner520.leadOfOtherBuyerFor(db, tenantId, { id: firstLeadId, publicId: `V5${tag}A`, status: "zugewiesen", assignedUserId: first.userId }, secondCampaign)).other).toBe(true);
+    expect((await owner520.leadOfOtherBuyerFor(db, tenantId, { id: firstLeadId, publicId: `V5${tag}A`, status: "zugewiesen", assignedUserId: first.userId }, firstCampaign)).other).toBe(false);
+  }, 120000);
 });
