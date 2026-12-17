@@ -53,7 +53,7 @@ describe("v507 – Server, Zeitplaner und Oberfläche", () => {
     expect(calls).toContain("export const OUTAGE_PROBE_MS = 10 * 60_000;");
     expect(calls).toContain('inArray(callRecords.status, ["eingegangen", "transkribiert", "fehlgeschlagen"] as const), gte(callRecords.createdAt, since)');
     expect(calls).toContain("export async function retryFailedCalls(");
-    expect(calls).toContain('rows.filter((row) => !autoRetryPending(row.error, row.createdAt, now))'); // v523: nur, was gerade wirklich von selbst neu versucht wird
+    expect(calls).toContain('rows.filter((row) => !row.failedDoneAt && !autoRetryPending(row.error, row.createdAt, now))'); // v523: nur, was gerade wirklich von selbst neu versucht wird; v525: ohne als erledigt markierte
     const scheduler = read("./delivery-scheduler.ts"); expect(scheduler).toContain("resumeOutageCalls(db)");
     const routers = read("./routers.ts"); expect(routers).toContain("retryFailedCalls: leadopsProcedure.input(");
     expect(routers).toContain("callQa.retryFailedCalls(db, tenant.id, { ...(ownCallFilter(tenant, input) ?? {}), campaigns: await visibleCampaignsOf(db, tenant) })");

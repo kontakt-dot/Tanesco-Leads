@@ -1194,7 +1194,7 @@ const FAILED_RETRY_SHOWN_MS = 30 * 60_000;
 export async function retryFailedCalls(db: Db, tenantId: number, filter: Parameters<typeof listCalls>[2] = {}): Promise<{ queued: number; running?: boolean }> {
   if (failedRetries.get(tenantId)?.running) return { queued: 0, running: true };
   const rows = await failedCallRows(db, tenantId, filter); const now = Date.now();
-  const ids = rows.filter((row) => !autoRetryPending(row.error, row.createdAt, now)).map((row) => row.id);
+  const ids = rows.filter((row) => !row.failedDoneAt && !autoRetryPending(row.error, row.createdAt, now)).map((row) => row.id); // v525: als erledigt markierte bleiben draußen
   if (!ids.length) return { queued: 0 };
   const state: FailedRetry = { running: true, total: ids.length, done: 0, failedAgain: 0, finishedAt: null }; failedRetries.set(tenantId, state);
   void (async () => {
@@ -1219,13 +1219,34 @@ function lightCallConditions(tenantId: number, filter: NonNullable<Parameters<ty
   return conditions;
 }
 async function failedCallRows(db: Db, tenantId: number, filter: Parameters<typeof listCalls>[2]) {
-  return db.select({ id: callRecords.id, error: callRecords.error, createdAt: callRecords.createdAt }).from(callRecords).where(and(...lightCallConditions(tenantId, filter), eq(callRecords.status, "fehlgeschlagen"))).orderBy(desc(callRecords.createdAt));
+  return db.select({ id: callRecords.id, error: callRecords.error, createdAt: callRecords.createdAt, failedDoneAt: callRecords.failedDoneAt }).from(callRecords).where(and(...lightCallConditions(tenantId, filter), eq(callRecords.status, "fehlgeschlagen"))).orderBy(desc(callRecords.createdAt));
 }
 /** v523: Zentrale – fehlgeschlagene Gespräche der Auswahl: warum, was hilft, was gerade von selbst neu versucht wird, Fortschritt von „Neu bewerten“. */
 export async function failedCallsOverview(db: Db, tenantId: number, filter: Parameters<typeof listCalls>[2] = {}): Promise<FailedOverview> {
   const rows = await failedCallRows(db, tenantId, filter); const state = failedRetries.get(tenantId);
   const shown = state && (state.running || (state.finishedAt && Date.now() - state.finishedAt < FAILED_RETRY_SHOWN_MS)) ? { running: state.running, total: state.total, done: state.done, failedAgain: state.failedAgain } : null;
   return summarizeFailed(rows, shown);
+}
+/**
+ * v525 (Wunsch vom 17.12., 15:30: „die werden als fehlgeschlagen angezeigt, ich will dass man das erledigen kann“): Knopf „Erledigt“ in der Zentrale.
+ * Alle fehlgeschlagenen Gespräche der Auswahl (Zeitraum und Filter oben), die nicht gerade von selbst neu versucht werden, zählen danach nicht mehr.
+ * Nichts wird gelöscht; in der Liste steht „erledigt“. „zurücknehmen“ macht sie wieder offen – „Neu bewerten“ auch.
+ */
+export async function markFailedCallsDone(db: Db, tenantId: number, userId: number, filter: Parameters<typeof listCalls>[2] = {}): Promise<{ marked: number }> {
+  const rows = await failedCallRows(db, tenantId, filter); const now = Date.now();
+  const ids = rows.filter((row) => !row.failedDoneAt && !autoRetryPending(row.error, row.createdAt, now)).map((row) => row.id);
+  for (let index = 0; index < ids.length; index += 500) await db.update(callRecords).set({ failedDoneAt: new Date(now), failedDoneBy: userId }).where(and(eq(callRecords.tenantId, tenantId), eq(callRecords.status, "fehlgeschlagen"), inArray(callRecords.id, ids.slice(index, index + 500))));
+  return { marked: ids.length };
+}
+/** v525: Ein Gespräch von Hand neu bewerten macht „erledigt“ rückgängig – scheitert es wieder, zählt es wieder in der Zentrale. */
+export async function reopenFailedCall(db: Db, tenantId: number, callId: number): Promise<void> {
+  await db.update(callRecords).set({ failedDoneAt: null, failedDoneBy: null }).where(and(eq(callRecords.tenantId, tenantId), eq(callRecords.id, callId)));
+}
+/** v525: „zurücknehmen“ – die als erledigt markierten fehlgeschlagenen Gespräche der Auswahl zählen wieder. */
+export async function undoFailedCallsDone(db: Db, tenantId: number, filter: Parameters<typeof listCalls>[2] = {}): Promise<{ undone: number }> {
+  const ids = (await failedCallRows(db, tenantId, filter)).filter((row) => row.failedDoneAt).map((row) => row.id);
+  for (let index = 0; index < ids.length; index += 500) await db.update(callRecords).set({ failedDoneAt: null, failedDoneBy: null }).where(and(eq(callRecords.tenantId, tenantId), inArray(callRecords.id, ids.slice(index, index + 500))));
+  return { undone: ids.length };
 }
 /** v523: alle freigegebenen Gespräche der Auswahl mit ihrem Ergebnis – ohne die Grenze von 1000 (Wunsch vom 17.12.: „Die letzten 1.000 Gespräche macht auch keinen Sinn“). */
 async function approvedRowsWithOutcome(db: Db, tenantId: number, filter: Parameters<typeof listCalls>[2]) {
@@ -1606,10 +1627,14 @@ export async function sendCallToCampaignBuyer(db: Db, tenantId: number, userId: 
   if (fresh.created) await runNewLeadAutomations(db, tenantId, lead.id, userId);
   return deliverAfterApproval(db, tenantId, lead.id, userId, decidedAt);
 }
+/** v525: so viele Gespräche beim falschen Käufer stehen in der Zentrale mit Zeit zum Öffnen (die neuesten) */
+export const WRONG_CALLS_SHOWN = 30;
 /** v520: die Zahlen über der Liste – wo die freigegebenen Gespräche gelandet sind (dieselben Filter wie die Liste, ohne Ergebnis-Filter und Suche). */
 export async function callOutcomeSummary(db: Db, tenantId: number, filter: Parameters<typeof listCalls>[2] = {}) {
   const rows = await approvedRowsWithOutcome(db, tenantId, filter); // v523: alle der Auswahl – keine Grenze, kein „die letzten 1000“ mehr
-  return { ...summarizeOutcomes(rows.map((row) => row.leadOutcome).filter((outcome): outcome is CallLeadOutcome => Boolean(outcome))), sending: sendingToCampaignBuyer.has(tenantId), capped: false };
+  // v525 (17.12., 15:27, Bild „1 Gespräch für Wattfox GmbH ging an Around Home GmbH“: „diese Anzeige kommt immer noch – wieso?“): welche Gespräche es sind – mit Zeit, zum Öffnen
+  const wrongCalls = rows.filter((row) => row.leadOutcome?.kind === "anderer_kaeufer").slice(0, WRONG_CALLS_SHOWN).map((row) => ({ id: row.id, startedAt: row.startedAt ? new Date(row.startedAt).toISOString() : null, target: row.leadOutcome!.buyerName ?? "", otherBuyer: row.leadOutcome!.otherBuyer ?? null }));
+  return { ...summarizeOutcomes(rows.map((row) => row.leadOutcome).filter((outcome): outcome is CallLeadOutcome => Boolean(outcome))), sending: sendingToCampaignBuyer.has(tenantId), capped: false, wrongCalls };
 }
 /** Was kommt vom Dialer an? Zahlen für heute und 7 Tage, die Felder der letzten Meldung und ein Urteil in einem Satz. */
 export async function dialerIntake(db: Db, tenantId: number, now: Date = new Date()) {
@@ -2015,7 +2040,7 @@ export async function reevaluateCalls(db: Db, tenantId: number, callIds: number[
   const ids = Array.from(new Set(callIds)).slice(0, 300); if (!ids.length) return { queued: 0 };
   const rows = await db.select({ id: callRecords.id, transcript: callRecords.transcript, status: callRecords.status }).from(callRecords).where(and(eq(callRecords.tenantId, tenantId), inArray(callRecords.id, ids)));
   const todo = rows.filter((row) => row.status !== "ohne_einwilligung");
-  for (const row of todo) await db.update(callRecords).set({ status: row.transcript ? "transkribiert" : "eingegangen", error: null }).where(eq(callRecords.id, row.id));
+  for (const row of todo) await db.update(callRecords).set({ status: row.transcript ? "transkribiert" : "eingegangen", error: null, failedDoneAt: null, failedDoneBy: null }).where(eq(callRecords.id, row.id)); // v525: neu bewertet = wieder offen
   const run = async () => { for (const row of todo) { try { await processCall(db, row.id, options); } catch (error) { console.error("[Gespräche] Neu bewerten:", row.id, error instanceof Error ? error.message : error); } } };
   if (options.waitFor) await run(); else void run();
   return { queued: todo.length };

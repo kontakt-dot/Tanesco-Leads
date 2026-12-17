@@ -1079,6 +1079,13 @@
       "when": 1799577600000,
       "tag": "0153_schnittstelle_kurz_wiederholen",
       "breakpoints": true
+    },
+    {
+      "idx": 154,
+      "version": "5",
+      "when": 1799664000000,
+      "tag": "0154_fehlgeschlagen_erledigt",
+      "breakpoints": true
     }
   ]
 }

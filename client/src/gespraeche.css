@@ -1748,3 +1748,9 @@ html.dark .gq-ld-field input:focus,html.dark .gq-ld-field select:focus{outline-c
 .gq-failed-kinds li span{color:var(--gl-dim)}
 .gq-failed-note,.gq-failed-progress{flex:1 1 100%;margin:0;font-size:12.5px;color:var(--gl-dim)}
 .gq-failed-progress{font-weight:600;color:inherit}
+/* v525: welche Gespräche beim falschen Käufer liegen (Tag und Uhrzeit, ein Klick öffnet) – und „Erledigt“ für fehlgeschlagene (Wünsche vom 17.12., 15:27 und 15:30) */
+.gq-outcome-calls{flex:1 1 100%;font-size:12.5px;line-height:1.55;color:var(--gl-dim)}
+.gq-outcome-open{padding:0;border:0;background:none;font:inherit;font-weight:600;color:var(--gl-ink);text-decoration:underline;text-underline-offset:2px;cursor:pointer}
+.gq-outcome-open:focus-visible{outline:2px solid currentColor;outline-offset:2px;border-radius:3px}
+.gq-failed-done{flex:1 1 100%;margin:0;font-size:12.5px;color:var(--gl-dim)}
+.gq-failed-line .gq-outcome-actions{flex:1 1 100%}

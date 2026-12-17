@@ -12253,4 +12253,27 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect((await db.select().from(callRecords).where(eq(callRecords.id, fresh)))[0].error).toContain("Neuer Versuch folgt automatisch (Versuch 1/8)"); // läuft von selbst – unberührt
     expect((await owner.leadops.callOutcomeSummary({ campaign } as never)).capped).toBe(false);
   }, 120000);
+  it("v525. Fehlgeschlagene als erledigt markieren (17.12., 15:30: „ich will dass man das erledigen kann“) – zurücknehmen, „Neu bewerten“ macht sie wieder offen; welche Gespräche beim falschen Käufer liegen (Werte erfunden)", async () => {
+    const tenantId = S.tenantId as number; const stamp = Date.now().toString(36).slice(-6); const campaign = `Erledigt V525 ${stamp}`;
+    const add = async (key: string, error: string, hoursAgo: number) => Number((await db.insert(callRecords).values({ tenantId, provider: "ondialer", externalCallId: `v525-${stamp}-${key}`, phone: "0173 5550125", campaign, status: "fehlgeschlagen", decision: "offen", startedAt: new Date(Date.now() - hoursAgo * 3_600_000), createdAt: new Date(Date.now() - hoursAgo * 3_600_000), consent: true, error } as never))[0].insertId);
+    const row = async (id: number) => (await db.select().from(callRecords).where(eq(callRecords.id, id)))[0];
+    const gone = await add("gone", "Aufzeichnung konnte nicht geladen werden (HTTP 404).", 50);
+    const nourl = await add("nourl", "Keine Aufzeichnungs-URL übergeben.", 5);
+    const fresh = await add("fresh", "Die Aufnahme ist unter dem Link noch nicht abrufbar: Die Seite enthält (noch) keine Audio-Datei. Neuer Versuch folgt automatisch (Versuch 1/8).", 1);
+    expect(await owner.leadops.markFailedCallsDone({ campaign } as never)).toEqual({ marked: 2 }); // was gerade von selbst neu versucht wird, nicht
+    expect(await owner.leadops.failedCallsOverview({ campaign } as never)).toMatchObject({ total: 1, actionable: 0, autoRetrying: 1, done: 2, kinds: [] });
+    expect((await row(gone)).failedDoneAt).toBeTruthy(); expect(Number((await row(gone)).failedDoneBy)).toBeGreaterThan(0); expect((await row(fresh)).failedDoneAt).toBeNull();
+    expect((await row(gone)).status).toBe("fehlgeschlagen"); // nichts gelöscht, nichts entschieden
+    expect((await owner.leadops.retryFailedCalls({ campaign } as never)).queued).toBe(0); // erledigte und laufende automatische Versuche bleiben draußen
+    expect(await owner.leadops.undoFailedCallsDone({ campaign } as never)).toEqual({ undone: 2 });
+    expect(await owner.leadops.failedCallsOverview({ campaign } as never)).toMatchObject({ total: 3, actionable: 2, done: 0 });
+    // „Neu bewerten“ (von Hand) macht „erledigt“ rückgängig – scheitert es wieder, zählt es wieder
+    expect(await owner.leadops.markFailedCallsDone({ campaign } as never)).toEqual({ marked: 2 });
+    await owner.leadops.reevaluateCalls({ callIds: [nourl] });
+    expect((await row(nourl)).failedDoneAt).toBeNull(); expect((await row(gone)).failedDoneAt).toBeTruthy();
+    for (let tries = 0; tries < 100 && (await row(nourl)).status !== "fehlgeschlagen"; tries += 1) await new Promise((resolve) => setTimeout(resolve, 100));
+    expect((await owner.leadops.failedCallsOverview({ campaign } as never)).done).toBe(1);
+    // die Zahlen der freigegebenen bringen die Gespräche beim falschen Käufer mit (hier keine)
+    expect((await owner.leadops.callOutcomeSummary({ campaign } as never)).wrongCalls).toEqual([]);
+  }, 120000);
 });

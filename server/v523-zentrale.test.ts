@@ -45,7 +45,7 @@ describe("v523 – Ablauf", () => {
   it("„Neu bewerten“: alle der Auswahl ohne Grenze, nur gerade laufende automatische Versuche bleiben draußen, Fortschritt je Gespräch", () => {
     const retry = body(qa, "export async function retryFailedCalls(", "\n}\n");
     expect(retry).toContain("const rows = await failedCallRows(db, tenantId, filter);");
-    expect(retry).toContain("rows.filter((row) => !autoRetryPending(row.error, row.createdAt, now))");
+    expect(retry).toContain("rows.filter((row) => !row.failedDoneAt && !autoRetryPending(row.error, row.createdAt, now))"); // v525: ohne als erledigt markierte
     expect(retry).toContain("if (after?.status === \"fehlgeschlagen\") state.failedAgain += 1;");
     expect(retry).not.toContain("limit: 1000");
   });

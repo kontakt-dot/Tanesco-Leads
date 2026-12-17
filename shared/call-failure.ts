@@ -45,7 +45,7 @@ export function autoRetryPending(error: string | null | undefined, createdAt: Da
 }
 
 export type FailedOverview = {
-  /** alle fehlgeschlagenen der Auswahl */
+  /** alle fehlgeschlagenen der Auswahl, die noch offen sind (v525: ohne die als erledigt markierten) */
   total: number;
   /** davon lassen sich jetzt neu bewerten (alle außer denen, die gerade von selbst neu versucht werden) */
   actionable: number;
@@ -55,14 +55,25 @@ export type FailedOverview = {
   kinds: Array<{ kind: FailureKind; label: string; hint: string; count: number }>;
   /** „Neu bewerten“ läuft gerade oder lief vor Kurzem */
   retry: { running: boolean; total: number; done: number; failedAgain: number } | null;
+  /** v525: als erledigt markiert (zählen nicht mehr; „zurücknehmen“ macht sie wieder offen) */
+  done: number;
 };
 
-export function summarizeFailed(rows: ReadonlyArray<{ error: string | null; createdAt: Date | string | null }>, retry: FailedOverview["retry"] = null, now: number = Date.now()): FailedOverview {
-  const counts = new Map<FailureKind, number>(); let autoRetrying = 0;
-  for (const row of rows) { if (autoRetryPending(row.error, row.createdAt, now)) { autoRetrying += 1; continue; } const kind = failureKindOf(row.error); counts.set(kind, (counts.get(kind) ?? 0) + 1); }
+export function summarizeFailed(rows: ReadonlyArray<{ error: string | null; createdAt: Date | string | null; /** v525 */ failedDoneAt?: Date | string | null }>, retry: FailedOverview["retry"] = null, now: number = Date.now()): FailedOverview {
+  const counts = new Map<FailureKind, number>(); let autoRetrying = 0; let done = 0;
+  for (const row of rows) { if (row.failedDoneAt) { done += 1; continue; } if (autoRetryPending(row.error, row.createdAt, now)) { autoRetrying += 1; continue; } const kind = failureKindOf(row.error); counts.set(kind, (counts.get(kind) ?? 0) + 1); }
   const kinds = FAILURE_ORDER.filter((kind) => counts.get(kind)).map((kind) => ({ kind, label: FAILURE_LABEL[kind], hint: FAILURE_HINT[kind], count: counts.get(kind)! })).sort((a, b) => b.count - a.count || FAILURE_ORDER.indexOf(a.kind) - FAILURE_ORDER.indexOf(b.kind));
-  return { total: rows.length, actionable: rows.length - autoRetrying, autoRetrying, kinds, retry };
+  const open = rows.length - done;
+  return { total: open, actionable: open - autoRetrying, autoRetrying, kinds, retry, done };
 }
+
+/**
+ * v525 (Wunsch vom 17.12., 15:30: „die werden als fehlgeschlagen angezeigt, ich will dass man das erledigen kann“): Fehlgeschlagene als erledigt markieren –
+ * z. B. wenn der Dialer die Aufnahme nicht mehr hat. Sie zählen dann nicht mehr in der Zentrale; in der Liste steht „erledigt“. „Neu bewerten“ macht sie wieder offen.
+ */
+export const FAILED_DONE_HINT = "Zählen nicht mehr in der Zentrale. In der Liste bleiben sie, mit „erledigt“.";
+export const failedDoneLine = (done: number) => (done === 1 ? "1 fehlgeschlagenes Gespräch ist als erledigt markiert" : `${done.toLocaleString("de-DE")} fehlgeschlagene Gespräche sind als erledigt markiert`);
+export const failedDoneQuestion = (count: number) => `${count === 1 ? "Dieses fehlgeschlagene Gespräch" : `Diese ${count.toLocaleString("de-DE")} fehlgeschlagenen Gespräche`} als erledigt markieren? ${count === 1 ? "Es zählt" : "Sie zählen"} dann nicht mehr in der Zentrale. In der Liste ${count === 1 ? "bleibt es" : "bleiben sie"}, mit „erledigt“ – „zurücknehmen“ macht ${count === 1 ? "es" : "sie"} wieder offen.`;
 
 /** Fortschritt von „Neu bewerten“ in Worten. */
 export function retryProgressLine(retry: NonNullable<FailedOverview["retry"]>): string {

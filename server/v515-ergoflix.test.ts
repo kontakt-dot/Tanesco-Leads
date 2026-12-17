@@ -133,7 +133,7 @@ describe("v515 Drei Versuche im Abstand von 5 Minuten", () => {
     expect(scheduler).toContain("const quick = await runQuickRetries(db)");
     expect(existsSync(new URL("../drizzle/0153_schnittstelle_kurz_wiederholen.sql", import.meta.url))).toBe(true);
     expect(read("../drizzle/0153_schnittstelle_kurz_wiederholen.sql")).toContain("ALTER TABLE `deliveryEndpoints` ADD `retryPolicy` varchar(16) NULL;");
-    expect(JSON.parse(read("../drizzle/meta/_journal.json")).entries.at(-1)).toMatchObject({ idx: 153, tag: "0153_schnittstelle_kurz_wiederholen" });
+    expect(JSON.parse(read("../drizzle/meta/_journal.json")).entries.find((entry: { tag: string }) => entry.tag === "0153_schnittstelle_kurz_wiederholen")).toMatchObject({ idx: 153 }); // v525: danach kommt 0154
     expect(read("../drizzle/schema.ts")).toContain('retryPolicy: varchar("retryPolicy", { length: 16 })');
     expect(read("./routers.ts")).toContain('retryPolicy: z.enum(["kurz"]).nullable().optional()');
     expect(read("../client/src/components/IntegrationTab.tsx")).toContain('label="Bei einem Fehler: 3 Versuche im Abstand von 5 Minuten"');

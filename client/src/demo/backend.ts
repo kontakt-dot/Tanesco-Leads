@@ -9,7 +9,7 @@ import { holdReasonOf } from "../../../shared/lead-hold"; // v494
 import { callLeadOutcome as v520Outcome, summarizeOutcomes as v520Summarize, type CallLeadOutcome as V520Outcome, type LeadOwnerFacts as V520Facts } from "../../../shared/call-lead-owner"; // v520
 import { buyerIdentity as v520BuyerIdentity, type BuyerIdentity as V520Buyer } from "../../../shared/lead-list-filter"; // v520
 import { campaignKey as v520CampaignKey } from "../../../shared/dialer-campaign"; // v520
-import { summarizeFailed as v523SummarizeFailed } from "../../../shared/call-failure"; // v523
+import { autoRetryPending as v525AutoRetryPending, summarizeFailed as v523SummarizeFailed } from "../../../shared/call-failure"; // v523, v525
 import { retryInfoOf } from "../../../shared/delivery-retry"; // v494
 import { websiteLinkOf, websiteOf } from "../../../shared/website";
 import { storageReport } from "../../../shared/db-storage";
@@ -4401,13 +4401,39 @@ function v522SetDone(calls: Row[], done: boolean): number {
 procedures["leadops.callOutcomeSummary"] = async (input: unknown) => {
   // v523: alle der Auswahl – keine Grenze, kein „die letzten 1000“ mehr (wie am Server)
   const rows = v520WithOutcomes(await procedures["leadops.listCalls"]({ ...((input as Row | null | undefined) ?? {}), decision: "freigegeben", limit: 100000 }) as Row[]);
-  return { ...v520Summarize(rows.map((row) => row.leadOutcome as V520Outcome | null).filter((outcome): outcome is V520Outcome => Boolean(outcome))), sending: false, capped: false };
+  // v525: welche Gespräche beim falschen Käufer liegen – mit Zeit, zum Öffnen (die neuesten 30, wie am Server)
+  const wrongCalls = rows.filter((row) => (row.leadOutcome as V520Outcome | null)?.kind === "anderer_kaeufer").slice(0, 30).map((row) => ({ id: Number(row.id), startedAt: row.startedAt ? new Date(row.startedAt as string).toISOString() : null, target: (row.leadOutcome as V520Outcome).buyerName ?? "", otherBuyer: (row.leadOutcome as V520Outcome).otherBuyer ?? null }));
+  return { ...v520Summarize(rows.map((row) => row.leadOutcome as V520Outcome | null).filter((outcome): outcome is V520Outcome => Boolean(outcome))), sending: false, capped: false, wrongCalls };
 };
-// v523: Zentrale – fehlgeschlagene Gespräche nach Grund (wie am Server: failedCallsOverview)
+// v523: Zentrale – fehlgeschlagene Gespräche nach Grund (wie am Server: failedCallsOverview); v525: als erledigt markierte zählen extra
+const v525Failed = async (input: unknown) => { const rows = await procedures["leadops.listCalls"]({ ...((input as Row | null | undefined) ?? {}), decision: null, status: "fehlgeschlagen", limit: 100000 }) as Row[]; const byId = new Map((T().callRecords as Row[]).map((row) => [row.id, row])); return rows.map((row) => ({ ...row, failedDoneAt: byId.get(row.id)?.failedDoneAt ?? null }) as Row); }; // die Zeilen der Liste tragen „erledigt“ erst nach callProcedure
 procedures["leadops.failedCallsOverview"] = async (input: unknown) => {
-  const rows = await procedures["leadops.listCalls"]({ ...((input as Row | null | undefined) ?? {}), decision: null, status: "fehlgeschlagen", limit: 100000 }) as Row[];
-  return v523SummarizeFailed(rows.map((row) => ({ error: (row.error as string | null) ?? null, createdAt: (row.createdAt ?? row.startedAt ?? null) as Date | string | null })), null);
+  const rows = await v525Failed(input);
+  return v523SummarizeFailed(rows.map((row) => ({ error: (row.error as string | null) ?? null, createdAt: (row.createdAt ?? row.startedAt ?? null) as Date | string | null, failedDoneAt: (row.failedDoneAt ?? null) as Date | string | null })), null);
 };
+// v525 (Wunsch vom 17.12., 15:30: „die werden als fehlgeschlagen angezeigt, ich will dass man das erledigen kann“) – wie am Server
+const v525Open = (row: Row, now: number) => row.status === "fehlgeschlagen" && !row.failedDoneAt && !v525AutoRetryPending((row.error as string | null) ?? null, (row.createdAt ?? row.startedAt ?? null) as Date | string | null, now);
+procedures["leadops.markFailedCallsDone"] = async (input: unknown) => {
+  const now = Date.now(); const ids = (await v525Failed(input)).filter((row) => v525Open(row, now)).map((row) => Number(row.id));
+  for (const id of ids) update(store, "callRecords", (item) => item.id === id, { failedDoneAt: new Date(now), failedDoneBy: currentUser().id ?? null });
+  return { marked: ids.length };
+};
+procedures["leadops.undoFailedCallsDone"] = async (input: unknown) => {
+  const ids = (await v525Failed(input)).filter((row) => row.failedDoneAt).map((row) => Number(row.id));
+  for (const id of ids) update(store, "callRecords", (item) => item.id === id, { failedDoneAt: null, failedDoneBy: null });
+  return { undone: ids.length };
+};
+{ // v525: Neu bewerten macht „erledigt“ rückgängig; „Fehlgeschlagene neu bewerten“ nimmt alle der Auswahl außer erledigten und gerade laufenden automatischen Versuchen (wie am Server)
+  const reevaluateOne = procedures["leadops.reevaluateCall"]; const reevaluateMany = procedures["leadops.reevaluateCalls"];
+  const reopen = (id: number) => update(store, "callRecords", (item) => item.id === id, { failedDoneAt: null, failedDoneBy: null });
+  procedures["leadops.reevaluateCall"] = async (input: unknown) => { reopen(Number((input as { callId?: unknown } | null | undefined)?.callId)); return reevaluateOne(input); };
+  procedures["leadops.reevaluateCalls"] = async (input: unknown) => { for (const id of ((input as { callIds?: unknown[] } | null | undefined)?.callIds ?? []).map(Number)) reopen(id); return reevaluateMany(input); };
+  procedures["leadops.retryFailedCalls"] = async (input: unknown) => {
+    const now = Date.now(); const rows = (await v525Failed(input)).filter((row) => v525Open(row, now));
+    for (const row of rows) { const call = (T().callRecords as Row[]).find((item) => item.id === row.id); if (!call || call.status === "ohne_einwilligung") continue; update(store, "callRecords", (item) => item.id === call.id, { status: call.transcript ? "transkribiert" : "eingegangen", error: null }); try { await reevaluateOne({ callId: call.id }); } catch { /* bleibt fehlgeschlagen – der Grund steht in der Zentrale */ } }
+    return { queued: rows.length };
+  };
+}
 procedures["leadops.markOtherBuyerCallsDone"] = async (input: unknown) => { // v522: „Erledigt“
   const rows = v520WithOutcomes(await procedures["leadops.listCalls"]({ ...((input as Row | null | undefined) ?? {}), decision: "freigegeben", limit: 100000 }) as Row[]); // v523: alle der Auswahl
   const target = (input as { target?: string | null } | null | undefined)?.target;
@@ -4464,6 +4490,7 @@ export async function callProcedure(path: string, input: unknown) {
   if (hidesContacts) result = maskContacts(result, demoKnownContact(input)); // v483
   if (path === "leadops.listCallQaCampaigns" && Array.isArray(result)) { const visible = demoVisibleCampaigns(); if (visible) result = (result as Row[]).filter((row) => seesCampaign(visible, String(row.name ?? ""))); } // v468: nur die zugeordneten Kampagnen
   if (path === "leadops.listCalls" && Array.isArray(result)) result = asAgent || demoQuality() ? (result as Row[]).map((row) => ({ ...row, leadOutcome: null })) : v520WithOutcomes(result as Row[]); // v520: wohin der Lead ging – nur für Inhaber und Admins
+  if (path === "leadops.listCalls" && Array.isArray(result)) { const doneAt = new Map((T().callRecords as Row[]).filter((row) => row.failedDoneAt).map((row) => [row.id, row.failedDoneAt])); result = (result as Row[]).map((row) => ({ ...row, failedDoneAt: doneAt.get(row.id) ?? null })); } // v525: „Erledigt“ bei fehlgeschlagenen (wie am Server)
   if (asAgent && path === "leadops.dialerAgentReport" && result && typeof result === "object") result = { ...(result as Row), hiddenAgents: [] }; // v438: nicht, wer wen gelöscht hat
   if (asAgent && path === "leadops.listCallQaCampaigns" && Array.isArray(result)) result = (result as Row[]).map((row) => ({ ...row, instructions: null })); // v438: ohne die Anweisungen an die KI
   if (tracked && before) { const id = (demoUndo[0]?.id ?? 0) + 1; demoUndo.unshift({ id, kind: tracked.kind, label: tracked.label, title: tracked.title((input ?? {}) as Record<string, unknown>, before), count: 1, createdAt: new Date(), undoneAt: null, actor: (currentUser().name ?? "").split(" ")[0] || null, snapshot: before }); if (demoUndo.length > 25) demoUndo.pop(); if (result && typeof result === "object" && !Array.isArray(result)) result = { ...(result as object), undoId: id }; }
