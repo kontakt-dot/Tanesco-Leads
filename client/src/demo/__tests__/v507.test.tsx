@@ -34,7 +34,7 @@ describe("Version 507 – KI-Dienst fällt aus", () => {
   it("„Fehlgeschlagene neu bewerten“: ein Klick bewertet alle fehlgeschlagenen Gespräche der Liste neu", async () => {
     const [failed] = todaysCalls(); expect(failed).toBeTruthy();
     Object.assign(failed, { status: "fehlgeschlagen", error: NO_CREDITS, decision: "offen", score: null });
-    const root = await open("page=Gespräche", 3000); await until(() => Boolean(root.querySelector(".gq-failed-line")));
+    const root = await open("page=Gespräche", 3000); await until(() => Boolean(root.querySelector(".gq-hub-button"))); await click(root.querySelector(".gq-hub-button"), 900); await until(() => Boolean(root.querySelector(".gq-failed-line"))); // v523: steht in der Zentrale
     const line = root.querySelector(".gq-failed-line")!;
     expect(clean(line.querySelector("b")?.textContent)).toMatch(/^\d+ Gespräche? (ist|sind) fehlgeschlagen$/);
     const button = Array.from(line.querySelectorAll("button")).find((node) => clean(node.textContent) === "Fehlgeschlagene neu bewerten");

@@ -57,7 +57,7 @@ describe("Version 520 – erst der eine Käufer, dann der andere", () => {
     expect((await callProcedure("leadops.listCalls", { campaign: "Erste V520" }) as Row[]).find((row) => row.id === firstCall.id)?.leadOutcome).toMatchObject({ kind: "beim_kaeufer" });
     expect(await callProcedure("leadops.callOutcomeSummary", { campaign: "Zweite V520" })).toMatchObject({ approved: 1, otherBuyer: 1, missingFor: [{ name: "Zweiter Käufer V520", count: 1 }] });
 
-    const root = await open("page=Gespräche", 3000); await until(() => Boolean(root.querySelector(".gq-outcome-line")));
+    const root = await open("page=Gespräche", 3000); await until(() => Boolean(root.querySelector(".gq-hub-button"))); await click(root.querySelector(".gq-hub-button"), 900); await until(() => Boolean(root.querySelector(".gq-outcome-line"))); // v523: steht in der Zentrale
     const line = root.querySelector(".gq-outcome-line")!;
     expect(clean(line.textContent)).toMatch(/Falscher Käufer: \d+/); expect(clean(line.textContent)).toContain("1 Gespräch für Zweiter Käufer V520 ging an Erster Käufer V520."); // v521: je Käufer eine Zeile, v522: einfache Wörter
     expect(Array.from(root.querySelectorAll(".gq-outcome.is-warn")).some((node) => clean(node.textContent) === "Ging an Erster Käufer V520 statt an Zweiter Käufer V520")).toBe(true);

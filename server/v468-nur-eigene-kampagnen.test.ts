@@ -72,7 +72,7 @@ describe("v468 – der Server lässt nichts anderes zu", () => {
     expect(routers).toContain("const visible = await visibleCampaignsOf(db, tenant); const rows = (await callQa.listCampaigns(db, tenant.id)).filter((row) => seesCampaign(visible, row.name));");
     expect(routers).toContain("const member = memberRoles.get(tenant); if (!member || !campaignScopeApplies(member)) return null;");
     expect(routers).toContain("memberRoles.set(tenant, { role: String(context.membership.role), partnerType: partnerType ?? null, userId }); // v468");
-    expect(qa.split("if (filter.campaigns) conditions.push(filter.campaigns.length ? inArray(callRecords.campaign, filter.campaigns) : sql`1 = 0`);").length - 1).toBe(2); // Liste und Zahlen
+    expect(qa.split("if (filter.campaigns) conditions.push(filter.campaigns.length ? inArray(callRecords.campaign, filter.campaigns) : sql`1 = 0`);").length - 1).toBe(3); // Liste, Zahlen und (v523) Zentrale
     expect(qa).toContain("export async function visibleCampaignsFor(db: Db, tenantId: number, userId: number): Promise<string[] | null> {");
     expect(qa).toContain("if (!config?.trainingMode) return null;"); expect(qa).toContain("return !call || seesCampaign(visible, call.campaign);");
   });

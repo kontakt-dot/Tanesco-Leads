@@ -1731,3 +1731,20 @@ html.dark .gq-ld-field input:focus,html.dark .gq-ld-field select:focus{outline-c
 .gq-outcome-actions{display:flex;flex-wrap:wrap;gap:6px}
 .gq-outcome-undo{margin-left:8px;padding:0;border:0;background:none;font:inherit;font-weight:600;color:inherit;text-decoration:underline;cursor:pointer}
 .gq-outcome-undo:disabled{opacity:.5;cursor:default}
+/* v523: Knopf „Zentrale“ mit Zahl – ein Klick zeigt darunter, was zu prüfen ist (Wunsch vom 17.12.: „nicht einfach so random oben eingeblendet“) */
+.gq-hub-count{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:9px;font-size:11px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums;background:var(--gl-accent);color:var(--gt-ink)} /* dunkel Lila, hell Tanesco-Rot – aus den Werten des Schemas */
+.gq-hub{display:grid;gap:12px;padding:12px 14px 14px;border-top:1px solid var(--gl-line);background:var(--gl-softer)}
+.gq-hub-head{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap}
+.gq-hub-head b{font-size:14px}
+.gq-hub-head span{flex:1 1 220px;font-size:12.5px;color:var(--gl-dim)}
+.gq-hub-close{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:8px;border:0;background:none;color:var(--gl-dim);cursor:pointer}
+.gq-hub-close svg{width:16px;height:16px}
+.gq-hub-close:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.gq-hub-block{display:grid;gap:6px}
+.gq-hub-block h3{margin:0;font-size:12.5px;font-weight:700;color:var(--gl-dim)}
+.gq-hub-block .gq-outcome-line,.gq-hub-block .gq-result-line{border:1px solid var(--gl-line);border-radius:10px;background:transparent}
+.gq-hub-empty{margin:0;font-size:12.5px;color:var(--gl-dim)}
+.gq-failed-kinds{flex:1 1 100%;margin:0;padding:0;list-style:none;display:grid;gap:3px;font-size:12.5px}
+.gq-failed-kinds li span{color:var(--gl-dim)}
+.gq-failed-note,.gq-failed-progress{flex:1 1 100%;margin:0;font-size:12.5px;color:var(--gl-dim)}
+.gq-failed-progress{font-weight:600;color:inherit}

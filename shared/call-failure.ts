@@ -1,0 +1,72 @@
+/**
+ * v523 (Meldung vom 17.12., 14:33: „Diese Anzeige mit den 108 fehlgeschlagenen funktioniert irgendwie auch nicht. Korrigier das mal.“):
+ * Warum ein Gespräch fehlgeschlagen ist – in einfachen Worten, mit dem, was hilft. Für die Zentrale unter „Gespräche“.
+ * Die Fehlertexte kommen aus server/call-qa.ts (Aufnahme holen, Text erstellen, Bewertung).
+ */
+export type FailureKind = "aufnahme" | "keine_aufnahme" | "leer" | "text" | "ki" | "sonst";
+
+export const FAILURE_LABEL: Record<FailureKind, string> = {
+  aufnahme: "Aufnahme beim Dialer nicht abrufbar",
+  keine_aufnahme: "Keine Aufnahme mitgeschickt",
+  leer: "Aufnahme ohne Gespräch",
+  text: "Text konnte nicht erstellt werden",
+  ki: "Bewertung durch die KI hat nicht geklappt",
+  sonst: "Anderer Fehler",
+};
+export const FAILURE_HINT: Record<FailureKind, string> = {
+  aufnahme: "„Neu bewerten“ holt die Aufnahme noch einmal. Hat der Dialer sie schon gelöscht, geht es nicht mehr.",
+  keine_aufnahme: "Ohne Aufnahme kann die KI nicht bewerten. In OnDialer prüfen, ob die Aufnahme mitgeschickt wird.",
+  leer: "In der Aufnahme ist nichts zu hören – meist Mailbox oder sofort aufgelegt.",
+  text: "„Neu bewerten“ versucht es noch einmal.",
+  ki: "„Neu bewerten“ versucht es noch einmal.",
+  sonst: "„Neu bewerten“ versucht es noch einmal.",
+};
+
+/** Reihenfolge in der Zentrale: das Häufigste zuerst, bei Gleichstand in dieser Reihenfolge. */
+export const FAILURE_ORDER: FailureKind[] = ["aufnahme", "keine_aufnahme", "leer", "text", "ki", "sonst"];
+
+export function failureKindOf(error: string | null | undefined): FailureKind {
+  const text = (error ?? "").trim();
+  if (!text) return "sonst";
+  if (/Keine Aufzeichnungs-URL|keine Aufnahme mitgeschickt/i.test(text)) return "keine_aufnahme";
+  if (/Aufzeichnung konnte nicht geladen werden|Aufnahme ist unter dem Link noch nicht abrufbar|Aufnahme-Datei hinter der Player-Seite|Player-Seite kam wieder eine Webseite|Aufnahme-Link liefert keine Audiodatei|liefert eine Webseite \(Player\)/i.test(text)) return "aufnahme";
+  if (/Transkript ist leer/i.test(text)) return "leer";
+  if (/Transkription|Transkriptionsdienst|Kein Transkript/i.test(text)) return "text";
+  if (/KI-Anfrage|Die KI |KI hat nicht|Bewertung/i.test(text)) return "ki";
+  return "sonst";
+}
+
+/** Läuft für dieses Gespräch gerade noch ein automatischer neuer Versuch (Aufnahme noch nicht fertig, bis zu 24 Stunden nach dem Eingang)? */
+export const AUTO_RETRY_HOURS = 24;
+export function autoRetryPending(error: string | null | undefined, createdAt: Date | string | null | undefined, now: number = Date.now()): boolean {
+  if (!/Neuer Versuch folgt automatisch/.test(error ?? "")) return false;
+  const at = createdAt ? new Date(createdAt).getTime() : NaN;
+  return Number.isFinite(at) && now - at < AUTO_RETRY_HOURS * 3_600_000;
+}
+
+export type FailedOverview = {
+  /** alle fehlgeschlagenen der Auswahl */
+  total: number;
+  /** davon lassen sich jetzt neu bewerten (alle außer denen, die gerade von selbst neu versucht werden) */
+  actionable: number;
+  /** werden gerade von selbst neu versucht (Aufnahme noch nicht fertig) */
+  autoRetrying: number;
+  /** je Grund – ohne die, die gerade von selbst neu versucht werden */
+  kinds: Array<{ kind: FailureKind; label: string; hint: string; count: number }>;
+  /** „Neu bewerten“ läuft gerade oder lief vor Kurzem */
+  retry: { running: boolean; total: number; done: number; failedAgain: number } | null;
+};
+
+export function summarizeFailed(rows: ReadonlyArray<{ error: string | null; createdAt: Date | string | null }>, retry: FailedOverview["retry"] = null, now: number = Date.now()): FailedOverview {
+  const counts = new Map<FailureKind, number>(); let autoRetrying = 0;
+  for (const row of rows) { if (autoRetryPending(row.error, row.createdAt, now)) { autoRetrying += 1; continue; } const kind = failureKindOf(row.error); counts.set(kind, (counts.get(kind) ?? 0) + 1); }
+  const kinds = FAILURE_ORDER.filter((kind) => counts.get(kind)).map((kind) => ({ kind, label: FAILURE_LABEL[kind], hint: FAILURE_HINT[kind], count: counts.get(kind)! })).sort((a, b) => b.count - a.count || FAILURE_ORDER.indexOf(a.kind) - FAILURE_ORDER.indexOf(b.kind));
+  return { total: rows.length, actionable: rows.length - autoRetrying, autoRetrying, kinds, retry };
+}
+
+/** Fortschritt von „Neu bewerten“ in Worten. */
+export function retryProgressLine(retry: NonNullable<FailedOverview["retry"]>): string {
+  if (retry.running) return `Wird neu bewertet: ${retry.done} von ${retry.total}${retry.failedAgain ? ` – ${retry.failedAgain} wieder fehlgeschlagen` : ""} …`;
+  const ok = retry.total - retry.failedAgain;
+  return `Neu bewertet: ${retry.total}. ${ok === 1 ? "1 hat geklappt" : `${ok} haben geklappt`}${retry.failedAgain ? `, ${retry.failedAgain} wieder fehlgeschlagen (Grund oben)` : ""}.`;
+}

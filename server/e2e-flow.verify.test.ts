@@ -12234,4 +12234,23 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect(await owner.leadops.callOutcomeSummary({ campaign: wantedCampaign } as never)).toMatchObject({ otherBuyer: 1, done: 0 });
     expect(await owner.leadops.undoOtherBuyerCallDone({ callId })).toEqual({ undone: 0 });
   }, 120000);
+  it("v523. Zentrale (17.12.: „Diese Anzeige mit den 108 fehlgeschlagenen funktioniert irgendwie auch nicht“): Gründe, gerade laufende automatische Versuche getrennt, „Neu bewerten“ nimmt hängengebliebene mit und zeigt den Fortschritt; Zahlen ohne Grenze (Werte erfunden)", async () => {
+    const tenantId = S.tenantId as number; const stamp = Date.now().toString(36).slice(-6); const campaign = `Zentrale V523 ${stamp}`;
+    const add = async (key: string, error: string, hoursAgo: number) => Number((await db.insert(callRecords).values({ tenantId, provider: "ondialer", externalCallId: `v523-${stamp}-${key}`, phone: "0173 5550123", campaign, status: "fehlgeschlagen", decision: "offen", startedAt: new Date(Date.now() - hoursAgo * 3_600_000), createdAt: new Date(Date.now() - hoursAgo * 3_600_000), consent: true, error } as never))[0].insertId);
+    await add("gone", "Aufzeichnung konnte nicht geladen werden (HTTP 404).", 50);
+    const stuck = await add("stuck", "Aufzeichnung konnte nicht geladen werden (HTTP 404). Neuer Versuch folgt automatisch (Versuch 3/8).", 30);
+    const fresh = await add("fresh", "Die Aufnahme ist unter dem Link noch nicht abrufbar: Die Seite enthält (noch) keine Audio-Datei. Neuer Versuch folgt automatisch (Versuch 1/8).", 1);
+    await add("nourl", "Keine Aufzeichnungs-URL übergeben.", 5);
+    const overview = await owner.leadops.failedCallsOverview({ campaign } as never);
+    expect(overview).toMatchObject({ total: 4, actionable: 3, autoRetrying: 1 }); expect(overview.retry?.running ?? false).toBe(false); // der Stand eines früheren „Neu bewerten“ bleibt 30 Minuten sichtbar
+    expect(overview.kinds.map((item) => [item.kind, item.count])).toEqual([["aufnahme", 2], ["keine_aufnahme", 1]]);
+    const retried = await owner.leadops.retryFailedCalls({ campaign } as never);
+    expect(retried.queued).toBe(3); // bis v522: 2 – das hängengebliebene (Eingang älter als 24 Stunden) blieb für immer draußen
+    for (let tries = 0; tries < 100 && (await owner.leadops.failedCallsOverview({ campaign } as never)).retry?.running; tries += 1) await new Promise((resolve) => setTimeout(resolve, 100));
+    const after = await owner.leadops.failedCallsOverview({ campaign } as never);
+    expect(after.retry).toMatchObject({ running: false, total: 3, done: 3 }); // ohne Aufnahme scheitern sie wieder – das steht dann als Grund da
+    expect((await db.select().from(callRecords).where(eq(callRecords.id, stuck)))[0].error).not.toContain("Neuer Versuch folgt automatisch (Versuch 3/8)");
+    expect((await db.select().from(callRecords).where(eq(callRecords.id, fresh)))[0].error).toContain("Neuer Versuch folgt automatisch (Versuch 1/8)"); // läuft von selbst – unberührt
+    expect((await owner.leadops.callOutcomeSummary({ campaign } as never)).capped).toBe(false);
+  }, 120000);
 });

@@ -51,7 +51,7 @@ describe("Version 522 – Erledigt", () => {
 
   it("„Erledigt“ lässt den Lead beim anderen Käufer – Zeile „Bleibt bei … (erledigt)“, „zurücknehmen“ macht es rückgängig", async () => {
     const { lead, secondCall } = scene();
-    const root = await open("page=Gespräche", 3000); await until(() => Boolean(root.querySelector(".gq-outcome-missing")));
+    const root = await open("page=Gespräche", 3000); await until(() => Boolean(root.querySelector(".gq-hub-button"))); await click(root.querySelector(".gq-hub-button"), 900); await until(() => Boolean(root.querySelector(".gq-outcome-missing"))); // v523: steht in der Zentrale
     const line = root.querySelector(".gq-outcome-line")!;
     const done = Array.from(line.querySelectorAll(".gq-outcome-missing button")).find((node) => clean(node.textContent) === "Erledigt");
     await click(done, 900);
