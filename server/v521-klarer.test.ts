@@ -26,18 +26,18 @@ describe("v521 – die Zeile über den Gesprächen, klarer", () => {
   ];
   const sum = summarizeOutcomes(outcomes);
   it("oben nur die Zahl – darunter je Käufer der Kampagne, wo die Leads liegen („noch bei keinem“ zuletzt)", () => {
-    expect(summaryParts(sum).map((part) => part.text)).toEqual(["9 beim falschen Käufer"]);
+    expect(summaryParts(sum).map((part) => part.text)).toEqual(["Falscher Käufer: 9"]); // v522: einfache Wörter
     expect(sum.missing).toEqual([
       { name: "Zweiter Käufer GmbH", count: 8, at: [{ name: "Erster Käufer GmbH", count: 5 }, { name: "Dritter Käufer GmbH", count: 2 }, { name: "", count: 1 }] },
       { name: "Erster Käufer GmbH", count: 1, at: [{ name: "Zweiter Käufer GmbH", count: 1 }] },
     ]);
     expect(sum.missing.map(missingLine)).toEqual([
-      "Für Zweiter Käufer GmbH fehlen 8 Gespräche: 5 liegen bei Erster Käufer GmbH, 2 bei Dritter Käufer GmbH, 1 noch bei keinem Käufer.",
-      "Für Erster Käufer GmbH fehlt 1 Gespräch: 1 liegt bei Zweiter Käufer GmbH.",
+      "8 Gespräche für Zweiter Käufer GmbH gingen woanders hin: 5 an Erster Käufer GmbH, 2 an Dritter Käufer GmbH, 1 noch an keinen Käufer.",
+      "1 Gespräch für Erster Käufer GmbH ging an Zweiter Käufer GmbH.",
     ]);
-    expect(missingLine({ name: "", count: 3, at: [{ name: "", count: 3 }] })).toBe("Aus Kampagnen ohne festen Käufer fehlen 3 Gespräche: 3 sind noch bei keinem Käufer.");
-    expect(sum.missing.map((item) => sendLabelFor(item.name))).toEqual(["An Zweiter Käufer GmbH senden", "An Erster Käufer GmbH senden"]);
-    expect(sendLabelFor("")).toBe("An den Käufer der Kampagne senden");
+    expect(missingLine({ name: "", count: 3, at: [{ name: "", count: 3 }] })).toBe("3 Gespräche aus Kampagnen ohne festen Käufer gingen noch an keinen Käufer.");
+    expect(sum.missing.map((item) => sendLabelFor(item.name))).toEqual(["An Zweiter Käufer GmbH schicken", "An Erster Käufer GmbH schicken"]);
+    expect(sendLabelFor("")).toBe("An den Käufer der Kampagne schicken");
   });
   it("Knopf je Käufer: der Server schickt nur die Gespräche dieses Käufers", () => {
     const qa = readFileSync(new URL("./call-qa.ts", import.meta.url), "utf8"); const routers = readFileSync(new URL("./routers.ts", import.meta.url), "utf8");

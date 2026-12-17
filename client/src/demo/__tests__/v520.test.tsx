@@ -59,11 +59,11 @@ describe("Version 520 – erst der eine Käufer, dann der andere", () => {
 
     const root = await open("page=Gespräche", 3000); await until(() => Boolean(root.querySelector(".gq-outcome-line")));
     const line = root.querySelector(".gq-outcome-line")!;
-    expect(clean(line.textContent)).toMatch(/\d+ beim falschen Käufer/); expect(clean(line.textContent)).toContain("Für Zweiter Käufer V520 fehlt 1 Gespräch: 1 liegt bei Erster Käufer V520."); // v521: je Käufer eine Zeile
-    expect(Array.from(root.querySelectorAll(".gq-outcome.is-warn")).some((node) => clean(node.textContent) === "Lead liegt bei Erster Käufer V520 – nicht bei Zweiter Käufer V520")).toBe(true);
-    const button = Array.from(line.querySelectorAll("button")).find((node) => clean(node.textContent) === "An Zweiter Käufer V520 senden"); // v521: Knopf je Käufer
+    expect(clean(line.textContent)).toMatch(/Falscher Käufer: \d+/); expect(clean(line.textContent)).toContain("1 Gespräch für Zweiter Käufer V520 ging an Erster Käufer V520."); // v521: je Käufer eine Zeile, v522: einfache Wörter
+    expect(Array.from(root.querySelectorAll(".gq-outcome.is-warn")).some((node) => clean(node.textContent) === "Ging an Erster Käufer V520 statt an Zweiter Käufer V520")).toBe(true);
+    const button = Array.from(line.querySelectorAll("button")).find((node) => clean(node.textContent) === "An Zweiter Käufer V520 schicken"); // v521: Knopf je Käufer
     await click(button, 900);
-    const ok = document.querySelector<HTMLButtonElement>(".app-confirm .app-confirm-ok"); expect(clean(document.querySelector(".app-confirm")?.textContent)).toContain("Der Lead bei Erster Käufer V520 bleibt, wie er ist.");
+    const ok = document.querySelector<HTMLButtonElement>(".app-confirm .app-confirm-ok"); expect(clean(document.querySelector(".app-confirm")?.textContent)).toContain("Der Lead bei Erster Käufer V520 bleibt.");
     await click(ok, 1500);
     await until(() => table("callRecords").find((row) => row.id === secondCall.id)?.leadId !== lead.id);
     const moved = table("callRecords").find((row) => row.id === secondCall.id)!;

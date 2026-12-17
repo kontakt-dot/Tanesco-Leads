@@ -12,7 +12,9 @@ import { normalizeRawPhone } from "./raw-data";
 import type { Db } from "./lead-pipeline";
 
 export type CampaignBuyer = { campaign: string; buyerUserId: number; buyerName: string; identity: BuyerIdentity };
-type LeadRow = { id: number; publicId: string; status: string; assignedUserId: number | null; phone?: string | null };
+type LeadRow = { id: number; publicId: string; status: string; assignedUserId: number | null; phone?: string | null; metadata?: unknown };
+/** v522: Gespräche, für die „Erledigt“ gedrückt wurde – am Lead vermerkt (der Lead bleibt beim anderen Käufer). */
+export const doneCallIds = (metadata: unknown): number[] => { const value = metadata && typeof metadata === "object" && !Array.isArray(metadata) ? (metadata as Record<string, unknown>).otherCampaignCallsDone : null; return Array.isArray(value) ? value.map(Number).filter((id) => Number.isInteger(id) && id > 0) : []; };
 
 /** Kampagnen mit festem Käufer („Leads aus dieser Kampagne gehen an“) – Schlüssel: campaignKey(Name). */
 export async function campaignBuyers(db: Db, tenantId: number): Promise<Map<string, CampaignBuyer>> {
@@ -158,7 +160,7 @@ export async function approvedCallOutcomes(db: Db, tenantId: number, calls: Read
   const buyers = await campaignBuyers(db, tenantId);
   const leadIds = Array.from(new Set(approved.map((call) => call.leadId).filter((id): id is number => typeof id === "number")));
   const leadRows: LeadRow[] = [];
-  for (let index = 0; index < leadIds.length; index += 800) leadRows.push(...await db.select({ id: leads.id, publicId: leads.publicId, status: leads.status, assignedUserId: leads.assignedUserId, phone: leads.phone }).from(leads).where(and(eq(leads.tenantId, tenantId), inArray(leads.id, leadIds.slice(index, index + 800)))));
+  for (let index = 0; index < leadIds.length; index += 800) leadRows.push(...await db.select({ id: leads.id, publicId: leads.publicId, status: leads.status, assignedUserId: leads.assignedUserId, phone: leads.phone, metadata: leads.metadata }).from(leads).where(and(eq(leads.tenantId, tenantId), inArray(leads.id, leadIds.slice(index, index + 800)))));
   const facts = await ownerFacts(db, tenantId, leadRows, buyers); const leadById = new Map(leadRows.map((row) => [row.id, row]));
   // Ging der Lead an einen anderen Käufer: Hatte der Käufer der Kampagne denselben Kunden schon über einen anderen Lead?
   const isForeign = (call: (typeof approved)[number]) => { const buyer = buyerOfCampaign(buyers, call.campaign); const fact = call.leadId ? facts.get(call.leadId) : undefined; if (!fact) return false; if (buyer) return leadOfOtherBuyer(fact, buyer.identity); const elsewhere = boundElsewhereOf(buyers, call.campaign); return Boolean(elsewhere && leadBoundElsewhere(fact, elsewhere)); };
@@ -180,8 +182,32 @@ export async function approvedCallOutcomes(db: Db, tenantId: number, calls: Read
   }
   for (const call of approved) {
     const row = call.leadId ? leadById.get(call.leadId) : undefined; const fact = row ? facts.get(row.id) : undefined; const buyer = buyerOfCampaign(buyers, call.campaign);
-    out.set(call.id, callLeadOutcome({ lead: row && fact ? { ...fact, publicId: row.publicId } : null, buyer: buyer ? { identity: buyer.identity, buyerName: buyer.buyerName } : null, sameCustomerAtBuyer: sameCustomer.get(call.id) ?? null, boundElsewhere: buyer ? null : boundElsewhereOf(buyers, call.campaign) }));
+    out.set(call.id, callLeadOutcome({ lead: row && fact ? { ...fact, publicId: row.publicId } : null, buyer: buyer ? { identity: buyer.identity, buyerName: buyer.buyerName } : null, sameCustomerAtBuyer: sameCustomer.get(call.id) ?? null, boundElsewhere: buyer ? null : boundElsewhereOf(buyers, call.campaign), done: row ? doneCallIds(row.metadata).includes(call.id) : false }));
   }
   return out;
 }
 export { summarizeOutcomes };
+
+/**
+ * v522 (Wunsch vom 17.12.: „das mit Wärmekraft passt, ich will auch dass man es als erledigt markieren kann“): Knopf „Erledigt“.
+ * Der Lead bleibt beim anderen Käufer, nichts wird gesendet; das Gespräch zählt nicht mehr als „falscher Käufer“. Vermerkt am Lead
+ * (Gesprächsnummern in otherCampaignCallsDone) mit Eintrag im Lead-Log; „zurücknehmen“ entfernt den Vermerk wieder. Gibt die Zahl der geänderten Gespräche zurück.
+ */
+export async function setOtherBuyerCallsDone(db: Db, tenantId: number, actorUserId: number | null, calls: ReadonlyArray<{ id: number; leadId: number | null; campaign: string | null; startedAt?: Date | string | null }>, done: boolean): Promise<number> {
+  const byLead = new Map<number, Array<(typeof calls)[number]>>();
+  for (const call of calls) if (call.leadId) byLead.set(call.leadId, [...(byLead.get(call.leadId) ?? []), call]);
+  let changed = 0;
+  for (const [leadId, list] of Array.from(byLead)) {
+    const lead = (await db.select({ id: leads.id, status: leads.status, metadata: leads.metadata }).from(leads).where(and(eq(leads.id, leadId), eq(leads.tenantId, tenantId))).limit(1))[0]; if (!lead) continue;
+    const meta = lead.metadata && typeof lead.metadata === "object" && !Array.isArray(lead.metadata) ? { ...(lead.metadata as Record<string, unknown>) } : {};
+    const ids = new Set(doneCallIds(meta)); const before = ids.size;
+    for (const call of list) { if (done) ids.add(call.id); else ids.delete(call.id); }
+    if (ids.size === before) continue;
+    changed += Math.abs(ids.size - before);
+    if (ids.size) meta.otherCampaignCallsDone = Array.from(ids).sort((a, b) => a - b); else delete meta.otherCampaignCallsDone;
+    await db.update(leads).set({ metadata: meta }).where(eq(leads.id, leadId));
+    const moments = list.map((call) => `${callMoment(call.startedAt ? new Date(call.startedAt) : null)}${call.campaign ? ` (Kampagne „${call.campaign}“)` : ""}`).join(", ");
+    await db.insert(leadStatusEvents).values({ tenantId, leadId, previousStatus: lead.status as typeof leads.$inferSelect.status, nextStatus: lead.status as typeof leads.$inferSelect.status, actorUserId, note: (done ? `Als erledigt markiert: Gespräch vom ${moments} – der Lead bleibt hier, an den Käufer dieser Kampagne geht nichts (v522).` : `„Erledigt“ zurückgenommen: Gespräch vom ${moments} zählt wieder als „falscher Käufer“ (v522).`).slice(0, 900) });
+  }
+  return changed;
+}

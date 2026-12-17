@@ -12205,4 +12205,33 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect((await owner520.leadOfOtherBuyerFor(db, tenantId, { id: firstLeadId, publicId: `V5${tag}A`, status: "zugewiesen", assignedUserId: first.userId }, secondCampaign)).other).toBe(true);
     expect((await owner520.leadOfOtherBuyerFor(db, tenantId, { id: firstLeadId, publicId: `V5${tag}A`, status: "zugewiesen", assignedUserId: first.userId }, firstCampaign)).other).toBe(false);
   }, 120000);
+  it("v522. „Erledigt“ (Wunsch vom 17.12.: „das mit Wärmekraft passt, ich will auch dass man es als erledigt markieren kann“): Lead bleibt beim anderen Käufer, zählt nicht mehr als falscher Käufer, Nachsenden lässt es aus; „zurücknehmen“ macht es rückgängig (Namen erfunden)", async () => {
+    const { callQaCampaigns } = await import("../drizzle/schema");
+    const tenantId = S.tenantId as number; const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase(); const phone = `0172 ${String(Date.now()).slice(-7)}`;
+    const member = (first: string, company: string) => owner.leadops.createMember({ firstName: first, lastName: "Käufer", company, email: `v522-${first.toLowerCase()}-${stamp}@kunde.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv", welcomeMail: false } as never) as Promise<{ membershipId: number; userId: number }>;
+    const keeper = await member("Kira", `Behalter V522 ${stamp}`); const wanted = await member("Wolf", `Wunsch V522 ${stamp}`);
+    const keeperCampaign = `Behalter V522 ${stamp}`; const wantedCampaign = `Wunsch V522 ${stamp}`;
+    await db.insert(callQaCampaigns).values([{ tenantId, name: keeperCampaign, buyerUserId: keeper.userId }, { tenantId, name: wantedCampaign, buyerUserId: wanted.userId }] as never);
+    const leadId = Number((await db.insert(leads).values({ tenantId, publicId: `V6${tag}B`, categoryId: S.wp.id, kind: "verkauf", firstName: "Lotte", lastName: "Kunde", email: `v522-${stamp}@beispiel.de`, phone, postcode: "64283", city: "Darmstadt", country: "DE", status: "zugewiesen", assignedUserId: keeper.userId, cost: "0.00", supplierId: null, metadata: {} } as never))[0].insertId);
+    await db.insert(leadDeliveries).values({ tenantId, leadId, buyerName: `Behalter V522 ${stamp}`, unitPrice: "0.00", result: "angenommen", occurredAt: new Date(Date.now() - 2 * 3_600_000) } as never);
+    const callId = Number((await db.insert(callRecords).values({ tenantId, provider: "ondialer", externalCallId: `v522-${stamp}`, leadId, phone, campaign: wantedCampaign, status: "bewertet", decision: "freigegeben", decidedBy: "manuell", startedAt: new Date(Date.now() - 30 * 60_000), consent: true, transcript: "Guten Tag. Kunde: Ja, gern." } as never))[0].insertId);
+    expect(await owner.leadops.callOutcomeSummary({ campaign: wantedCampaign } as never)).toMatchObject({ otherBuyer: 1, done: 0, missing: [{ name: `Wunsch V522 ${stamp}`, count: 1, at: [{ name: `Behalter V522 ${stamp}`, count: 1 }] }] });
+    // ein anderer Käufer → nichts markiert
+    expect(await owner.leadops.markOtherBuyerCallsDone({ campaign: wantedCampaign, target: `Niemand V522 ${stamp}` } as never)).toEqual({ marked: 0 });
+    expect(await owner.leadops.markOtherBuyerCallsDone({ campaign: wantedCampaign, target: `Wunsch V522 ${stamp}` } as never)).toEqual({ marked: 1 });
+    const marked = (await db.select().from(leads).where(eq(leads.id, leadId)))[0];
+    expect((marked.metadata as Record<string, unknown>).otherCampaignCallsDone).toEqual([callId]);
+    expect(marked.status).toBe("zugewiesen"); expect(marked.assignedUserId).toBe(keeper.userId);
+    expect((await db.select().from(leadStatusEvents).where(eq(leadStatusEvents.leadId, leadId))).some((event) => String(event.note).startsWith("Als erledigt markiert"))).toBe(true);
+    expect(await owner.leadops.callOutcomeSummary({ campaign: wantedCampaign } as never)).toMatchObject({ otherBuyer: 0, done: 1, missing: [] });
+    expect((await owner.leadops.listCalls({ campaign: wantedCampaign } as never)).find((row) => row.id === callId)?.leadOutcome).toMatchObject({ kind: "erledigt", otherBuyer: `Behalter V522 ${stamp}` });
+    // Nachsenden lässt erledigte aus – es entsteht kein neuer Lead
+    expect(await owner.leadops.sendCallsToCampaignBuyer({ campaign: wantedCampaign } as never)).toEqual({ queued: 0, running: false });
+    expect((await db.select().from(callRecords).where(eq(callRecords.id, callId)))[0].leadId).toBe(leadId);
+    // zurücknehmen
+    expect(await owner.leadops.undoOtherBuyerCallDone({ callId })).toEqual({ undone: 1 });
+    expect((await db.select().from(leads).where(eq(leads.id, leadId)))[0].metadata).not.toHaveProperty("otherCampaignCallsDone");
+    expect(await owner.leadops.callOutcomeSummary({ campaign: wantedCampaign } as never)).toMatchObject({ otherBuyer: 1, done: 0 });
+    expect(await owner.leadops.undoOtherBuyerCallDone({ callId })).toEqual({ undone: 0 });
+  }, 120000);
 });

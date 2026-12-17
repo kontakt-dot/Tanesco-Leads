@@ -20,7 +20,7 @@ import { callQaConfigs, callRecords, leadCategories, leadStatusEvents, leads, me
 import { campaignKey, campaignName, dialerCampaignOf, dialerNamesOf, pickRulesSource, resolveDialerCampaign, rulesSourceFor } from "../shared/dialer-campaign";
 import { campaignByLead, campaignChoices } from "../shared/lead-campaign-filter";
 import { batchCategoryIds, convertRawContact, normalizeRawPhone } from "./raw-data";
-import { adoptDetachedCall, approvedCallOutcomes, boundElsewhereOf, buyerOfCampaign, campaignBuyers, detachFromOtherBuyerLead, leadOfOtherBuyerFor } from "./call-lead-owner";
+import { adoptDetachedCall, approvedCallOutcomes, boundElsewhereOf, buyerOfCampaign, campaignBuyers, detachFromOtherBuyerLead, leadOfOtherBuyerFor, setOtherBuyerCallsDone } from "./call-lead-owner";
 import { summarizeOutcomes, type CallLeadOutcome } from "../shared/call-lead-owner";
 import { CONTACT_MAPPING, callCategorySource, dialerInfo, extractDialerContact, matchDialerCategory, mergeDialerData, type DialerContact } from "../shared/dialer-contact";
 import { invokeLLM } from "./_core/llm";
@@ -1528,6 +1528,22 @@ export async function sendCallsToCampaignBuyer(db: Db, tenantId: number, userId:
     finally { sendingToCampaignBuyer.delete(tenantId); }
   })();
   return { queued: ids.length, running: true };
+}
+/**
+ * v522 – Knopf „Erledigt“ (Wunsch vom 17.12.: „das mit Wärmekraft passt, ich will auch dass man es als erledigt markieren kann“): Die Gespräche dieser
+ * Auswahl (je Käufer der Kampagne), deren Lead bei einem anderen Käufer liegt, zählen nicht mehr als „falscher Käufer“. Es wird nichts gesendet.
+ */
+export async function markOtherBuyerCallsDone(db: Db, tenantId: number, userId: number, filter: Parameters<typeof listCalls>[2] & { target?: string | null } = {}): Promise<{ marked: number }> {
+  const rows = await listCalls(db, tenantId, { ...filter, decision: "freigegeben", byHand: null, rechecked: null, search: null, status: null, limit: 1000 });
+  const forTarget = (name: string | null | undefined) => filter.target === undefined || filter.target === null || (name ?? "") === filter.target;
+  const picked = rows.filter((row) => row.leadOutcome?.kind === "anderer_kaeufer" && forTarget(row.leadOutcome.buyerName));
+  return { marked: await setOtherBuyerCallsDone(db, tenantId, userId, picked.map((row) => ({ id: row.id, leadId: row.leadId, campaign: row.campaign, startedAt: row.startedAt })), true) };
+}
+/** v522: „zurücknehmen“ am Gespräch – es zählt wieder als „falscher Käufer“. */
+export async function undoOtherBuyerCallDone(db: Db, tenantId: number, userId: number, callId: number): Promise<{ undone: number }> {
+  const call = (await db.select({ id: callRecords.id, leadId: callRecords.leadId, campaign: callRecords.campaign, startedAt: callRecords.startedAt }).from(callRecords).where(and(eq(callRecords.id, callId), eq(callRecords.tenantId, tenantId))).limit(1))[0];
+  if (!call?.leadId) return { undone: 0 };
+  return { undone: await setOtherBuyerCallsDone(db, tenantId, userId, [call], false) };
 }
 /** Ein Gespräch nachsenden: vom Lead des anderen Käufers lösen, eigener Lead, Angaben aus dem Gespräch, freigeben, an den Käufer der Kampagne. */
 export async function sendCallToCampaignBuyer(db: Db, tenantId: number, userId: number | null, callId: number): Promise<"ausgeliefert" | "abgelehnt" | "übersprungen"> {

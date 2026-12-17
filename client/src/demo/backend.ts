@@ -4381,12 +4381,33 @@ function v520WithOutcomes(rows: Row[]): Row[] {
   const buyers = v520CampaignBuyers();
   // Kampagne ohne festen Käufer: Käufer anderer Kampagnen bekommen ihre Leads nicht (wie am Server: boundElsewhereOf)
   const elsewhereOf = (campaign: unknown): V520Buyer | null => { if (!campaign || buyers.has(v520CampaignKey(campaign)) || !buyers.size) return null; const others = Array.from(buyers.entries()).filter(([key]) => key !== v520CampaignKey(campaign)).map(([, item]) => item.identity); return others.length ? { userIds: Array.from(new Set(others.flatMap((item) => item.userIds))), names: Array.from(new Set(others.flatMap((item) => item.names))) } : null; };
-  return rows.map((row) => { if (row.decision !== "freigegeben") return { ...row, leadOutcome: null }; const buyer = buyers.get(v520CampaignKey(row.campaign)); const outcome: V520Outcome = v520Outcome({ lead: row.leadId ? v520Facts(Number(row.leadId), buyers) : null, buyer: buyer ? { identity: buyer.identity, buyerName: buyer.buyerName } : null, boundElsewhere: buyer ? null : elsewhereOf(row.campaign) }); return { ...row, leadOutcome: outcome }; });
+  return rows.map((row) => { if (row.decision !== "freigegeben") return { ...row, leadOutcome: null }; const buyer = buyers.get(v520CampaignKey(row.campaign)); const outcome: V520Outcome = v520Outcome({ lead: row.leadId ? v520Facts(Number(row.leadId), buyers) : null, buyer: buyer ? { identity: buyer.identity, buyerName: buyer.buyerName } : null, boundElsewhere: buyer ? null : elsewhereOf(row.campaign), done: row.leadId ? v522DoneIds(Number(row.leadId)).includes(Number(row.id)) : false }); return { ...row, leadOutcome: outcome }; });
+}
+/** v522: „Erledigt“ – am Lead vermerkte Gespräche (wie am Server: otherCampaignCallsDone) */
+function v522DoneIds(leadId: number): number[] { const lead = ((T().leads as Row[] | undefined) ?? []).find((row) => row.id === leadId); const value = lead?.metadata && typeof lead.metadata === "object" ? (lead.metadata as Row).otherCampaignCallsDone : null; return Array.isArray(value) ? value.map(Number) : []; }
+function v522SetDone(calls: Row[], done: boolean): number {
+  let changed = 0;
+  for (const call of calls) {
+    const lead = (T().leads as Row[]).find((row) => row.id === call.leadId); if (!lead) continue;
+    const ids = new Set(v522DoneIds(Number(lead.id))); const before = ids.size; if (done) ids.add(Number(call.id)); else ids.delete(Number(call.id)); if (ids.size === before) continue;
+    changed += 1; const meta: Record<string, unknown> = lead.metadata && typeof lead.metadata === "object" ? { ...(lead.metadata as Record<string, unknown>) } : {};
+    if (ids.size) meta.otherCampaignCallsDone = Array.from(ids).sort((a, b) => a - b); else delete meta.otherCampaignCallsDone;
+    update(store, "leads", (row) => row.id === lead.id, { metadata: meta });
+    statusEvent(Number(lead.id), String(lead.status), String(lead.status), done ? `Als erledigt markiert: Gespräch (Kampagne „${call.campaign ?? ""}“) – der Lead bleibt hier, an den Käufer dieser Kampagne geht nichts (v522).` : `„Erledigt“ zurückgenommen: Gespräch (Kampagne „${call.campaign ?? ""}“) zählt wieder als „falscher Käufer“ (v522).`);
+  }
+  return changed;
 }
 procedures["leadops.callOutcomeSummary"] = async (input: unknown) => {
   const rows = v520WithOutcomes(await procedures["leadops.listCalls"]({ ...((input as Row | null | undefined) ?? {}), decision: "freigegeben", limit: 1000 }) as Row[]);
   return { ...v520Summarize(rows.map((row) => row.leadOutcome as V520Outcome | null).filter((outcome): outcome is V520Outcome => Boolean(outcome))), sending: false, capped: rows.length >= 1000 };
 };
+procedures["leadops.markOtherBuyerCallsDone"] = async (input: unknown) => { // v522: „Erledigt“
+  const rows = v520WithOutcomes(await procedures["leadops.listCalls"]({ ...((input as Row | null | undefined) ?? {}), decision: "freigegeben", limit: 1000 }) as Row[]);
+  const target = (input as { target?: string | null } | null | undefined)?.target;
+  const picked = rows.filter((item) => (item.leadOutcome as V520Outcome | null)?.kind === "anderer_kaeufer" && (target === undefined || target === null || ((item.leadOutcome as V520Outcome).buyerName ?? "") === target));
+  return { marked: v522SetDone(picked.map((item) => (T().callRecords as Row[]).find((call) => call.id === item.id)).filter((call): call is Row => Boolean(call)), true) };
+};
+procedures["leadops.undoOtherBuyerCallDone"] = async (input: unknown) => { const call = (T().callRecords as Row[]).find((item) => item.id === (input as { callId?: number } | null)?.callId); return { undone: call ? v522SetDone([call], false) : 0 }; };
 procedures["leadops.sendCallsToCampaignBuyer"] = async (input: unknown) => {
   const rows = v520WithOutcomes(await procedures["leadops.listCalls"]({ ...((input as Row | null | undefined) ?? {}), decision: "freigegeben", limit: 1000 }) as Row[]);
   const buyers = v520CampaignBuyers(); let queued = 0; const target = (input as { target?: string | null } | null | undefined)?.target; // v521: Knopf je Käufer der Kampagne

@@ -50,10 +50,10 @@ describe("v520 – Kampagne ohne festen Käufer", () => {
   it("Anzeige und Zahlen ohne Namen des Käufers der Kampagne", () => {
     const outcome = callLeadOutcome({ lead: { ...atFirst, publicId: "AB12CD34" }, buyer: null, boundElsewhere: first });
     expect(outcome).toMatchObject({ kind: "anderer_kaeufer", otherBuyer: "Erster Käufer GmbH", buyerName: null });
-    expect(outcomeLine(outcome).text).toBe("Lead liegt bei Erster Käufer GmbH – nicht beim Käufer der Kampagne");
+    expect(outcomeLine(outcome).text).toBe("Ging an Erster Käufer GmbH statt an den Käufer der Kampagne");
     const sum = summarizeOutcomes([outcome]);
-    expect(summaryParts(sum)[0].text).toBe("1 beim falschen Käufer"); // v521: wo genau, steht je Käufer darunter
-    expect(sendToBuyerLabel(sum)).toBe("Jetzt an den Käufer der Kampagne senden");
+    expect(summaryParts(sum)[0].text).toBe("Falscher Käufer: 1"); // v521/v522: wo genau, steht je Käufer darunter
+    expect(sendToBuyerLabel(sum)).toBe("Jetzt an den Käufer der Kampagne schicken");
     // bei einem freien Käufer angekommen → dort
     expect(callLeadOutcome({ lead: { ...facts({ deliveries: [{ buyerName: "Freier Käufer", buyerUserId: 33, result: "angenommen", occurredAt: at(12) }, { buyerName: "Erster Käufer GmbH", buyerUserId: 11, result: "angenommen", occurredAt: at(14) }] }), publicId: "AB12CD34" }, buyer: null, boundElsewhere: first })).toMatchObject({ kind: "beim_kaeufer", buyerName: "Freier Käufer" });
   });
@@ -82,17 +82,17 @@ describe("v520 – was aus einem freigegebenen Gespräch wurde", () => {
     ];
     const sum = summarizeOutcomes(outcomes);
     expect(sum).toMatchObject({ approved: 7, atBuyer: 3, otherBuyer: 2, refused: 1, duplicates: 1, noLead: 1, otherBuyers: [{ name: "Erster Käufer GmbH", count: 2 }], missingFor: [{ name: "Zweiter Käufer GmbH", count: 2 }] });
-    expect(summaryParts(sum).map((part) => part.text)).toEqual(["3 bei Zweiter Käufer GmbH", "2 beim falschen Käufer", "1 Dublette", "1 ohne Lead"]);
+    expect(summaryParts(sum).map((part) => part.text)).toEqual(["Geliefert: 3 an Zweiter Käufer GmbH", "Falscher Käufer: 2", "Abgelehnt: 1 Kunde schon bekannt", "Ohne Lead: 1"]); // v522: einfache Wörter
     expect(summaryParts(sum)[1].warn).toBe(true);
-    expect(sendToBuyerLabel(sum)).toBe("Jetzt an Zweiter Käufer GmbH senden");
-    expect(sendToBuyerLabel({ missingFor: [{ name: "A", count: 1 }, { name: "B", count: 1 }] })).toBe("Jetzt an den Käufer der Kampagne senden");
-    expect(outcomeLine(outcomes[3], at(18))).toEqual({ text: "Lead liegt bei Erster Käufer GmbH – nicht bei Zweiter Käufer GmbH", tone: "warn" });
-    expect(outcomeLine(outcomes[0], at(18))).toEqual({ text: "→ Zweiter Käufer GmbH · 17:00", tone: "ok" });
-    expect(outcomeLine(outcomes[0], at(40)).text).toBe("→ Zweiter Käufer GmbH · 16.12. 17:00");
+    expect(sendToBuyerLabel(sum)).toBe("Jetzt an Zweiter Käufer GmbH schicken");
+    expect(sendToBuyerLabel({ missingFor: [{ name: "A", count: 1 }, { name: "B", count: 1 }] })).toBe("Jetzt an den Käufer der Kampagne schicken");
+    expect(outcomeLine(outcomes[3], at(18))).toEqual({ text: "Ging an Erster Käufer GmbH statt an Zweiter Käufer GmbH", tone: "warn" });
+    expect(outcomeLine(outcomes[0], at(18))).toEqual({ text: "Geliefert an Zweiter Käufer GmbH · 17:00", tone: "ok" });
+    expect(outcomeLine(outcomes[0], at(40)).text).toBe("Geliefert an Zweiter Käufer GmbH · 16.12. 17:00");
     // der Lead ging noch nirgends hin, kommt aber aus der Kampagne eines anderen Käufers
     const unplaced = callLeadOutcome({ lead: lead({ status: "vorab_abgelehnt", campaignBuyerUserId: 11 }), buyer });
-    expect(unplaced.kind).toBe("anderer_kaeufer"); expect(outcomeLine(unplaced).text).toBe("Lead noch bei keinem Käufer (andere Kampagne) – nicht bei Zweiter Käufer GmbH");
-    expect(summaryParts(summarizeOutcomes([unplaced]))[0].text).toBe("1 beim falschen Käufer");
+    expect(unplaced.kind).toBe("anderer_kaeufer"); expect(outcomeLine(unplaced).text).toBe("Noch nicht an Zweiter Käufer GmbH geliefert");
+    expect(summaryParts(summarizeOutcomes([unplaced]))[0].text).toBe("Falscher Käufer: 1");
   });
 });
 
