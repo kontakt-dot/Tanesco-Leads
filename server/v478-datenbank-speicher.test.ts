@@ -62,6 +62,6 @@ describe("v478: Wo es steht und wer es sieht", () => {
   it("die Hilfe erklärt den Speicher und den Weg bei Railway", () => {
     expect(HELP_TOPICS.some((topic) => topic.id === "datenbank-speicher")).toBe(true); expect(HELP_TOPICS.at(-2)!.id).toBe("einstellungen");
     for (const question of ["Wie voll ist der Speicher der Datenbank?", "Wie vergrößere ich das Volume bei Railway?", "Was sind Binärprotokolle?", "Wo sehe ich den Speicher?"]) expect(helpAnswer(question), question).toContain("Speicher der Datenbank (seit Version 478");
-    expect(helpAnswer("Wo sehe ich den Speicher?")).toContain("Gespräche → „Dialer & Bewertung“ → links der Punkt „Verbrauch & Speicher“"); /* v499: oben rechts, v501: eigener Punkt */ expect(helpAnswer("Wo speichere ich die Einstellungen?")).not.toContain("Speicher der Datenbank (seit Version 478");
+    expect(helpAnswer("Wo sehe ich den Speicher?")).toContain("Gespräche → „Einrichtung“ → links der Punkt „Verbrauch & Speicher“"); /* v499: oben rechts, v501: eigener Punkt, v524: „Einrichtung“ statt „Dialer & Bewertung“ */ expect(helpAnswer("Wo speichere ich die Einstellungen?")).not.toContain("Speicher der Datenbank (seit Version 478");
   });
 });

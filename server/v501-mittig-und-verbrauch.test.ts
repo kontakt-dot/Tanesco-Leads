@@ -26,7 +26,7 @@ describe("v501 – „Dialer & Bewertung“ → eigener Punkt „Verbrauch & Spe
   it("eigener Punkt in der Leiste, auch über die Adresse erreichbar; nicht mehr über jedem Abschnitt", () => {
     expect(page).toContain('const USAGE_AREA = "Verbrauch & Speicher";');
     expect(page).toContain('["testen", FlaskConical, "Ausprobieren"], ["verbrauch", Activity, USAGE_AREA]];');
-    expect(page).toContain('params.get("bereich") === USAGE_AREA ? "verbrauch" : null');
+    expect(page).toContain('params.get("bereich") === USAGE_AREA ? "verbrauch" : params.get("bereich") === IMPORT_AREA ? "aufnahmen" : null'); // v524: auch „Aufnahmen testen“
     expect(page).toContain('else if (next === "verbrauch") params.set("bereich", USAGE_AREA);');
     expect(page).toContain("verbrauch: usage.text,"); expect(page).toContain('verbrauch: usage.warn ? "is-warn" : ""');
     expect(page).toContain('{tab === "verbrauch" && <section className="surface-panel operations-panel gs-card" aria-labelledby="gs-h">');

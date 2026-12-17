@@ -127,7 +127,9 @@ const daySpan = (from: string, to: string) => from === to ? longDay(from) : from
  */
 function QuotaBox({ quota, categories, who, onEdit }: { quota: ReportQuota; categories: Sparte[]; who: string; onEdit: () => void }) {
   const word = quotaPeriod(quota.period); const reached = Math.min(100, Math.round((quota.accepted / quota.amount) * 100)); const sparten = quotaSparten(quota.categoryIds, categories);
-  const notCounted = quota.rejected === 1 ? "zählt nicht" : "zählen nicht"; const why = quota.rejected && quota.duplicates !== undefined ? notTakenText(quota.duplicates, quota.rejected - quota.duplicates) : "";
+  const notCounted = quota.rejected === 1 ? "zählt nicht" : "zählen nicht";
+  // v524 (Wunsch vom 17.12., 15:25: „mach die Zahlen hier alle gleich groß“): auch die Zahlen in der Klammer – jede Zahl für sich, so groß wie die anderen
+  const why: Array<[number, string]> = quota.rejected && quota.duplicates !== undefined ? ([[quota.duplicates, quota.duplicates === 1 ? "Dublette" : "Dubletten"], [quota.rejected - quota.duplicates, "abgelehnt"]] as Array<[number, string]>).filter(([amount]) => amount > 0) : [];
   const sentence = `${quotaSentence(quota, who)}${quota.pending ? ` ${count(quota.pending)} ${quota.pending === 1 ? "Lead ist" : "Leads sind"} noch ohne Ergebnis.` : ""}`;
   return <section className={`pr-quota ${quota.open ? "is-open" : "is-done"}`} aria-label={`Kontingent ${word.now} – ${sparten}`}>
     <header className="pr-quota-head"><h4>Kontingent {word.now}{" "}<span>{daySpan(quota.from, quota.to)} · {count(quota.amount)} Leads {word.label}</span></h4><span className={`pr-quota-sparten ${quota.categoryIds?.length ? "is-set" : ""}`} title="Für diese Kategorien gilt das Kontingent">{quota.categoryIds?.length ? sparten : "Alle Kategorien"}</span><button type="button" className="pr-quota-edit" onClick={onEdit}><Pencil aria-hidden="true" /> ändern</button></header>
@@ -137,7 +139,7 @@ function QuotaBox({ quota, categories, who, onEdit }: { quota: ReportQuota; cate
       <p className="pr-quota-main" title={sentence}>{quota.open ? <><strong>{count(quota.open)}</strong><span>noch nachschieben</span></> : <><strong><Check aria-hidden="true" /></strong><span>Kontingent erfüllt</span>{quota.over ? <small>{count(quota.over)} mehr als bestellt</small> : null}</>}</p>
       <dl className="pr-quota-steps">
         <div><dt>Gesendet</dt><dd>{count(quota.sent)}</dd></div>
-        <div className={quota.rejected ? "is-rejected" : ""}><dt title={`${who} hat diese Leads beim Senden nicht genommen – als Dublette (hatte ${who} schon) oder abgelehnt (anderer Grund). Sie zählen nicht aufs Kontingent.`}>Nicht genommen</dt><dd>{count(quota.rejected)}</dd>{quota.rejected ? <small>({why ? `${why} – ` : ""}{notCounted})</small> : null}</div>
+        <div className={quota.rejected ? "is-rejected" : ""}><dt title={`${who} hat diese Leads beim Senden nicht genommen – als Dublette (hatte ${who} schon) oder abgelehnt (anderer Grund). Sie zählen nicht aufs Kontingent.`}>Nicht genommen</dt><dd>{count(quota.rejected)}</dd>{quota.rejected ? <small>({why.map(([amount, word], index) => <span key={word}>{index ? " · " : ""}<b>{count(amount)}</b> {word}</span>)}{why.length ? " – " : ""}{notCounted})</small> : null}</div>
         {quota.pending ? <div><dt>Ohne Ergebnis</dt><dd>{count(quota.pending)}</dd></div> : null}
       </dl>
     </div>

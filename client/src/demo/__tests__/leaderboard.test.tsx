@@ -269,8 +269,8 @@ describe("Gespräche – Bestenliste der Agenten", () => {
     expect(names.map((item) => item.name)).toEqual([...names.map((item) => item.name)].sort((a, b) => a.localeCompare(b, "de"))); expect(names.some((item) => /^ohne agent$/i.test(item.name))).toBe(false);
     expect(names.find((item) => item.name === "Deniz Kaya")).toEqual({ name: "Deniz Kaya", userId: null }); expect(names.find((item) => item.name === "Taner Tanesco")?.userId).toBeGreaterThan(0); // eigener Dialer: mit Benutzer
     expect(new Set(names.map((item) => item.name)).size).toBe(names.length);
-    window.history.replaceState(null, "", "/?page=Gespräche"); const { view } = mount(); await settle(900);
-    await click(Array.from(view.container.querySelectorAll<HTMLButtonElement>("button")).find((button) => /Aufnahmen testen/.test(button.textContent ?? "")), 500);
+    window.history.replaceState(null, "", "/?page=Gespräche&view=Einstellungen"); const { view } = mount(); await settle(900); // v524: „Aufnahmen testen“ steht in „Einrichtung“
+    await click(Array.from(view.container.querySelectorAll<HTMLButtonElement>(".gs-rail .gs-nav")).find((button) => /Aufnahmen testen/.test(button.textContent ?? "")), 500);
     expect(Array.from(document.body.querySelectorAll("#gi-agents option")).map((node) => node.getAttribute("value"))).toEqual(names.map((item) => item.name));
   });
 });

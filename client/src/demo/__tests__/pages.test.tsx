@@ -188,7 +188,7 @@ describe("Gespräche – Transkriptionsstand sichtbar", () => {
     window.history.replaceState(null, "", "/?page=Gespräche");
     const { view } = mount();
     await settle(400);
-    fireEvent.click(view.getByRole("button", { name: /^Dialer & Bewertung$/ }));
+    fireEvent.click(view.getByRole("button", { name: /^Einrichtung$/ })); // v524: vorher „Dialer & Bewertung“
     await settle(300);
     const state = view.container.querySelector(".cq-transcription-state");
     expect(state?.textContent).toContain("Kein Transkriptionsdienst eingerichtet");
@@ -198,22 +198,26 @@ describe("Gespräche – Transkriptionsstand sichtbar", () => {
 
 describe("Gespräche – Aufnahmen per Link testen (Prototyp)", () => {
   it("legt je Link ein Gespräch an, bewertet es und zeigt es in der Liste", async () => {
-    window.history.replaceState(null, "", "/?page=Gespräche");
+    // v524: „Aufnahmen testen“ steht in „Einrichtung“ (bis v523 ein kleiner Knopf über der Liste mit Fenster) – das Ergebnis steht danach in der Liste
+    window.history.replaceState(null, "", "/?page=Gespräche&view=Einstellungen&bereich=Aufnahmen%20testen");
     const { view } = mount();
     await settle(400);
-    await act(async () => { fireEvent.click(Array.from(view.container.querySelectorAll<HTMLButtonElement>(".cq-tool")).find((node) => /Aufnahmen testen/.test(node.textContent ?? ""))!); }); await settle(300); // Import ist zweitrangig: kleiner Knopf öffnet ein Fenster
-    const box = document.querySelector<HTMLTextAreaElement>(".cq-links textarea")!; expect(box).toBeTruthy();
+    for (let i = 0; i < 30 && !view.container.querySelector(".gs-import .cq-links textarea"); i += 1) await settle(150); // die Einstellungen laden erst
+    const box = view.container.querySelector<HTMLTextAreaElement>(".gs-import .cq-links textarea")!; expect(box).toBeTruthy();
     fireEvent.change(box, { target: { value: "https://download.example.de/getSound.aspx?token=abc&a=1\nkein link\nhttps://download.example.de/getSound.aspx?token=def&a=2 | +49 170 1234567 | Termin" } });
-    const button = Array.from(document.querySelectorAll<HTMLButtonElement>(".cq-links button")).find((node) => /Aufnahmen holen/.test(node.textContent ?? ""))!;
+    const button = Array.from(view.container.querySelectorAll<HTMLButtonElement>(".gs-import .cq-links button")).find((node) => /Aufnahmen holen/.test(node.textContent ?? ""))!;
     await act(async () => { fireEvent.click(button); }); await settle(600);
-    const testRows = () => Array.from(view.container.querySelectorAll(".flux-table tbody tr.gq-call")).map((row) => row.textContent ?? "").filter((text) => text.includes("Aufnahmen-Test"));
-    for (let i = 0; i < 20 && testRows().length < 2; i += 1) await settle(200); // die Liste lädt nach dem Anlegen neu – unter Last dauert das länger
-    const rows = Array.from(view.container.querySelectorAll(".flux-table tbody tr.gq-call")).map((row) => row.textContent ?? "");
-    expect(rows.filter((text) => text.includes("Aufnahmen-Test")).length).toBe(2);
+    const tests = () => getStore().tables.callRecords.filter((row: any) => row.campaign === "Aufnahmen-Test");
+    for (let i = 0; i < 20 && tests().filter((row: any) => row.status !== "eingegangen").length < 2; i += 1) await settle(200); // unter Last dauert das Bewerten länger
+    expect(tests().length).toBe(2);
     // nochmal dieselben Links → nichts doppelt
     fireEvent.change(box, { target: { value: "https://download.example.de/getSound.aspx?token=abc&a=1" } });
     await act(async () => { fireEvent.click(button); }); await settle(400);
-    expect(Array.from(view.container.querySelectorAll(".flux-table tbody tr.gq-call")).filter((row) => (row.textContent ?? "").includes("Aufnahmen-Test")).length).toBe(2);
+    expect(tests().length).toBe(2);
+    await act(async () => { fireEvent.click(Array.from(view.container.querySelectorAll<HTMLButtonElement>(".people-header-actions button")).find((node) => (node.textContent ?? "").trim() === "Gespräche")!); }); await settle(400); // der Knopf oben (im Menü links heißt ein Punkt genauso)
+    const testRows = () => Array.from(view.container.querySelectorAll(".flux-table tbody tr.gq-call")).map((row) => row.textContent ?? "").filter((text) => text.includes("Aufnahmen-Test"));
+    for (let i = 0; i < 20 && testRows().length < 2; i += 1) await settle(200); // die Liste lädt neu – unter Last dauert das länger
+    expect(testRows().length).toBe(2);
   });
 
   it("löscht ausgewählte Gespräche aus der Liste", async () => {
@@ -901,7 +905,7 @@ describe("Gespräche – Dialer & Bewertung: Abschnitte mit Stand, ein Abschnitt
 
   it("links stehen die Abschnitte mit ihrem Stand, rechts genau einer – der Weg eines Gesprächs zeigt, was fehlt", async () => {
     const root = await open();
-    expect(Array.from(root.querySelectorAll(".gs-rail .gs-nav b")).map((node) => node.textContent)).toEqual(["Anbindung", "Alias-Namen", "Vorlagen", "Kriterien und Ampel", "Eigene Regeln", "Daten auslesen", "Beispiele für die KI", "KI-Abweichungen", "Ausprobieren", "Verbrauch & Speicher"]); // v501: „Verbrauch & Speicher“ als eigener Punkt (Wunsch vom 13.12.) // seit v473 steht „KI-Abweichungen“ wieder hier (v465–v472: eigener Knopf oben) // v444: „KI-Abweichungen“ als eigener Menüpunkt
+    expect(Array.from(root.querySelectorAll(".gs-rail .gs-nav b")).map((node) => node.textContent)).toEqual(["Anbindung", "Alias-Namen", "Vorlagen", "Kriterien und Ampel", "Eigene Regeln", "Daten auslesen", "Beispiele für die KI", "KI-Abweichungen", "Aufnahmen testen", "Ausprobieren", "Verbrauch & Speicher"]); // v524: „Aufnahmen testen“ (bis v523 ein Knopf über der Liste) // v501: „Verbrauch & Speicher“ als eigener Punkt (Wunsch vom 13.12.) // seit v473 steht „KI-Abweichungen“ wieder hier (v465–v472: eigener Knopf oben) // v444: „KI-Abweichungen“ als eigener Menüpunkt
     expect(root.querySelectorAll(".gs-main .gs-card").length).toBe(1); expect(heading(root)).toBe("Anbindung an den Dialer");
     expect(root.querySelector(".gq-settings .eyebrow")).toBeNull(); // keine Schilder mehr als Überschrift
     const steps = Array.from(root.querySelectorAll<HTMLElement>(".gs-flow li")); expect(steps.length).toBe(4);
@@ -1015,9 +1019,10 @@ describe("Gespräche – Dialer & Bewertung: Abschnitte mit Stand, ein Abschnitt
 describe("Gespräche – Fenster „Aufnahmen testen“ und Opt-in-Nachweise im neuen Stil", () => {
   beforeEach(() => { cleanup(); resetStore(); }); afterEach(() => { cleanup(); resetStore(); });
   it("Aufnahmen testen: zwei Wege nebeneinander – Datei hochladen und Link einfügen", async () => {
-    window.history.replaceState(null, "", "/?page=Gespräche"); const { view } = mount(); await settle(500);
-    await act(async () => { fireEvent.click(Array.from(view.container.querySelectorAll<HTMLButtonElement>(".cq-tool")).find((node) => /Aufnahmen testen/.test(node.textContent ?? ""))!); }); await settle(400);
-    const ways = Array.from(document.querySelectorAll<HTMLElement>(".gi-dialog .gi-way")); expect(ways.map((node) => node.querySelector("h3")!.childNodes[0].textContent)).toEqual(["Datei hochladen", "Link einfügen"]);
+    window.history.replaceState(null, "", "/?page=Gespräche&view=Einstellungen"); const { view } = mount(); await settle(500); // v524: in „Einrichtung“ statt im Fenster über der Liste
+    await act(async () => { fireEvent.click(Array.from(view.container.querySelectorAll<HTMLButtonElement>(".gs-rail .gs-nav")).find((node) => /Aufnahmen testen/.test(node.textContent ?? ""))!); }); await settle(400);
+    expect(view.container.querySelector(".gs-main .gs-card h2")?.textContent).toBe("Aufnahmen testen");
+    const ways = Array.from(view.container.querySelectorAll<HTMLElement>(".gs-import .gi-way")); expect(ways.map((node) => node.querySelector("h3")!.childNodes[0].textContent)).toEqual(["Datei hochladen", "Link einfügen"]);
     expect(ways[0].querySelector(".gi-drop input[type=file]")).toBeTruthy(); expect(ways[0].querySelector(".gi-drop button")?.textContent).toBe("Datei auswählen");
     const fetchButton = ways[1].querySelector<HTMLButtonElement>("button")!; expect(fetchButton.textContent).toBe("Aufnahmen holen und bewerten"); expect(fetchButton.disabled).toBe(true);
     await act(async () => { fireEvent.change(ways[1].querySelector("textarea")!, { target: { value: "https://download.example.de/aufnahme-1.mp3" } }); }); await settle(150);

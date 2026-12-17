@@ -40,7 +40,7 @@ describe("Version 473 – KI-Abweichungen unter „Dialer & Bewertung“, Dialer
 
   it("KI-Abweichungen: ein Abschnitt in „Dialer & Bewertung“ – kein eigener Knopf mehr; ein alter Link führt hin", async () => {
     const root = await open("page=Gespräche&view=KI-Abweichungen", 3000); await until(() => Boolean(root.querySelector(".gs-rail")));
-    expect(Array.from(root.querySelectorAll(".people-header-actions button")).map((node) => clean(node.textContent).replace(/\d+$/, ""))).toEqual(["Gespräche", "Agenten", "Dialer & Bewertung"]);
+    expect(Array.from(root.querySelectorAll(".people-header-actions button")).map((node) => clean(node.textContent).replace(/\d+$/, ""))).toEqual(["Gespräche", "Agenten", "Einrichtung"]); // v524: vorher „Dialer & Bewertung“
     expect(clean(root.querySelector(".gs-rail .gs-nav.is-on b")?.textContent)).toBe("KI-Abweichungen");
     await until(() => Boolean(root.querySelector(".gs-main .ka-page"))); expect(root.querySelector(".gs-main .ka-page")).toBeTruthy(); expect(root.querySelector(".gs-savebar")).toBeNull();
     // ein anderer Abschnitt und zurück – die Adresse merkt sich den Abschnitt

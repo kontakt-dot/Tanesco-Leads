@@ -44,7 +44,7 @@ describe("Version 439 – Agent ohne Admin-Reiter", () => {
     const root = await open("page=Gespräche", 3000);
     expect(clean(root.querySelector(".page-intro h1")?.textContent)).toBe("Meine Gespräche");
     expect(root.querySelector(".people-header-actions")).toBeNull();
-    expect(buttonWith(root, "Dialer & Bewertung")).toBeUndefined(); expect(buttonWith(root, "Agenten")).toBeUndefined();
+    expect(buttonWith(root, "Einrichtung")).toBeUndefined(); /* v524: vorher „Dialer & Bewertung“ */ expect(buttonWith(root, "Agenten")).toBeUndefined();
     expect((root.querySelector("#gq-search") as HTMLInputElement).placeholder).toBe("Name, Rufnummer, Kampagne oder ein Wort aus dem Gespräch …");
     // ein Link mit „view=Einstellungen“ führt trotzdem nur zur Liste
     cleanup(); const settings = await open("page=Gespräche&view=Einstellungen", 3000);
@@ -53,13 +53,13 @@ describe("Version 439 – Agent ohne Admin-Reiter", () => {
     cleanup(); const detail = await open(`page=Gespräche&callId=${own.id}`, 3000);
     await until(() => Boolean(detail.querySelector(".gq-call-stage")));
     expect(detail.querySelector(".people-header-actions")).toBeNull();
-    expect(buttonWith(detail, "Dialer & Bewertung")).toBeUndefined();
+    expect(buttonWith(detail, "Einrichtung")).toBeUndefined();
     expect(forbidden()).toEqual([]);
   }, 60_000);
 
   it("als Admin: die Reiter stehen wie bisher da, die Suche nennt auch den Agenten", async () => {
     const root = await open("page=Gespräche", 3000);
-    expect(Array.from(root.querySelectorAll(".people-header-actions button")).map((node) => clean(node.textContent).replace(/\d+$/, ""))).toEqual(["Gespräche", "Agenten", "Dialer & Bewertung" /* v473: „KI-Abweichungen“ steht wieder dort als Abschnitt (am Knopf ggf. die Zahl der offenen) */]);
+    expect(Array.from(root.querySelectorAll(".people-header-actions button")).map((node) => clean(node.textContent).replace(/\d+$/, ""))).toEqual(["Gespräche", "Agenten", "Einrichtung" /* v524: vorher „Dialer & Bewertung“ – v473: „KI-Abweichungen“ steht wieder dort als Abschnitt (am Knopf ggf. die Zahl der offenen) */]);
     expect((root.querySelector("#gq-search") as HTMLInputElement).placeholder).toBe("Name, Rufnummer, Agent, Kampagne oder ein Wort aus dem Gespräch …");
   }, 60_000);
 });

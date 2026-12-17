@@ -2773,6 +2773,15 @@ section.pr-quota{gap:6px;padding:9px 14px 10px;border-radius:12px}
 .pr-quota-rate{display:inline-flex;align-self:center;align-items:center;padding:2px 9px;border:1.5px solid color-mix(in srgb,var(--pr-good) 65%,transparent);border-radius:999px;font-size:13px;font-weight:760;line-height:1.3;color:var(--pr-good);font-variant-numeric:tabular-nums}
 section.pr-quota .pr-quota-bar{height:8px}
 section.pr-quota .pr-quota-main strong{font-size:17px}
+/* v524 (Wunsch vom 17.12., 15:25: „mach die Zahlen hier alle gleich groß“): Alle Zahlen im Kontingent gleich groß – Ausgeliefert, „von …“, Anteil,
+   noch nachschieben, Gesendet, Nicht genommen und die Zahlen in der Klammer. Farben wie bisher; die Wörter dazwischen bleiben kleiner und alle gleich. */
+section.pr-quota .pr-quota-delivered strong,section.pr-quota .pr-quota-delivered .pr-quota-of,section.pr-quota .pr-quota-rate,section.pr-quota .pr-quota-main strong,section.pr-quota .pr-quota-steps dd,section.pr-quota .pr-quota-steps small b{font-size:18px;line-height:1.25;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+section.pr-quota .pr-quota-delivered strong,section.pr-quota .pr-quota-main strong,section.pr-quota .pr-quota-steps dd{font-weight:760}
+section.pr-quota .pr-quota-delivered .pr-quota-of{font-weight:700}
+section.pr-quota .pr-quota-rate{align-self:baseline;padding:0 8px;line-height:1.3}
+section.pr-quota .pr-quota-steps small b{font-weight:650;color:var(--lt-ink-2)}
+section.pr-quota .pr-quota-delivered>span:first-child,section.pr-quota .pr-quota-main span,section.pr-quota .pr-quota-steps dt,section.pr-quota .pr-quota-steps small{font-size:13px}
+section.pr-quota .pr-quota-steps>div{align-items:baseline}
 .pr-quota.is-empty{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 12px;border-style:dashed;border-radius:12px;box-shadow:none;font-size:12.5px;line-height:1.45;color:var(--lt-muted)}
 .pr-quota.is-empty>svg{flex:none;width:18px;height:18px;color:var(--lt-muted)}
 .pr-quota.is-empty>span{flex:1 1 320px;min-width:0}

@@ -65,7 +65,7 @@ describe("Version 466 – eine Zeile für alle Filter, „Von Hand freigegeben�
     expect(panel.querySelector(".gq-tally-row")!.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(panel.querySelector(".cq-campaign-row")).toBeNull(); expect(panel.querySelector(".gq-pick")).toBeNull(); expect(panel.querySelector(".gq-search-row")).toBeNull();
     expect(texts(panel, ".gq-toolbar .gq-label")).toEqual(["Ergebnis"]);
-    expect(texts(panel, ".gq-tools-row .cq-tool").map((label) => label.replace(/\d+$/, ""))).toEqual([/* v499: „KI heute“ und „Speicher“ stehen seit dem 13.12. in „Dialer & Bewertung“ */ "Einstellen", "Aufnahmen testen", /* v523: Knopf „Zentrale“ (mit Zahl) */ "Zentrale"]);
+    expect(texts(panel, ".gq-tools-row .cq-tool").map((label) => label.replace(/\d+$/, ""))).toEqual([/* v499: „KI heute“ und „Speicher“ stehen seit dem 13.12. in „Dialer & Bewertung“ */ "Einstellen", /* v523: Knopf „Zentrale“ (mit Zahl) – v524: „Aufnahmen testen“ steht in „Einrichtung“ */ "Zentrale"]);
     expect(texts(panel, ".gq-tally-item b")).toEqual(["Freigegeben", "Zur Prüfung", "Zurückgewiesen", "Offen", "Von Hand freigegeben"]);
     expect(bar.querySelector(".db-reset")).toBeNull();
     // Kampagne wählen: Auswahl wie beim Zeitraum – die Liste zeigt nur noch diese Kampagne

@@ -228,14 +228,14 @@ describe("v473: „Absagen auswerten“ zählt jeden Lead einmal", () => {
 describe("v473: KI-Abweichungen wieder unter „Dialer & Bewertung“; Zuordnung der Dialer-Kampagnen bleibt beim Umstellen", () => {
   it("ein Abschnitt in „Dialer & Bewertung“ – die Zahl der offenen steht am Knopf, alte Links führen weiter hin", () => {
     const page = read("../client/src/components/CallQaWorkspace.tsx");
-    expect(page).toContain('type CqView = "liste" | "agenten" | "einstellungen";'); expect(page).toContain('["abweichungen", MessageSquareWarning, DEVIATIONS_AREA], ["testen"');
+    expect(page).toContain('type CqView = "liste" | "agenten" | "einstellungen";'); expect(page).toContain('["abweichungen", MessageSquareWarning, DEVIATIONS_AREA], ["aufnahmen", Upload, IMPORT_AREA], ["testen"'); // v524: „Aufnahmen testen“ dazwischen
     expect(page).toContain('current.get("view") === "Einstellungen" || current.get("view") === DEVIATIONS_AREA /* Links aus v465–v472 */ ? "einstellungen"');
     expect(page).toContain('return params.get("bereich") === DEVIATIONS_AREA || params.get("view") === DEVIATIONS_AREA ? "abweichungen" : '); // v501: danach „Verbrauch & Speicher“
-    expect(page).toContain("Dialer & Bewertung<DeviationsCount /></Button>"); expect(page).not.toContain("DeviationsButton");
+    expect(page).toContain("Einrichtung<DeviationsCount /></Button>"); /* v524: „Einrichtung“ statt „Dialer & Bewertung“ */ expect(page).not.toContain("DeviationsButton");
     const css = read("../client/src/gespraeche.css");
     // die Zahl am (weißen) gewählten Knopf: Fläche in der Farbe des Designs, Schrift weiß – keine weiße Fläche auf dem weißen Knopf
     expect(css).toContain("html:not(.dark) .gq-dev-count{background:#c8102e;color:#fff}"); expect(css).toContain("html.dark .gq-dev-count{background:#8b7cf6;color:#fff}"); expect(css).not.toContain(".flux-button .gq-dev-count");
-    expect(helpAnswer("Wo sehe ich die KI-Abweichungen?")).toContain("„Gespräche“ → „Dialer & Bewertung“ → links „KI-Abweichungen“");
+    expect(helpAnswer("Wo sehe ich die KI-Abweichungen?")).toContain("„Gespräche“ → „Einrichtung“ → links „KI-Abweichungen“"); // v524: neuer Name
   });
   it("Feld „Neue Gespräche vom Dialer landen in“ umstellen: Was bisher nur über „Standard“ ankam, wird fest zugeordnet", () => {
     const qa = read("./call-qa.ts");
