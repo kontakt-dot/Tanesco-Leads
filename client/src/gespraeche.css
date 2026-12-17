@@ -1724,3 +1724,6 @@ html.dark .gq-ld-field input:focus,html.dark .gq-ld-field select:focus{outline-c
 .gq-outcome-line b{font-weight:700;color:var(--gl-text,inherit)}
 .gq-outcome-line .gq-outcome-warn{color:var(--gp-orange);font-weight:700}
 .gq-outcome-line .gq-outcome-busy{font-style:italic}
+/* v521: je Käufer der Kampagne eine Zeile – wie viele ihm fehlen und wo ihre Leads liegen – mit eigenem Knopf */
+.gq-outcome-missing{flex:1 1 100%;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 14px;padding-top:8px;border-top:1px dashed var(--gl-line)}
+.gq-outcome-missing>span{flex:1 1 300px;line-height:1.45;color:var(--gp-orange);font-weight:600}

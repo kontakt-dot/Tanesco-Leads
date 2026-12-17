@@ -12177,6 +12177,9 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect(listed.find((row) => row.id === secondCall)?.leadOutcome).toMatchObject({ kind: "anderer_kaeufer" });
     const summary = await owner.leadops.callOutcomeSummary({ campaign: secondCampaign } as never);
     expect(summary).toMatchObject({ approved: 1, otherBuyer: 1, missingFor: [{ name: `Zweiter V520 ${stamp}`, count: 1 }], otherBuyers: [{ name: `Erster V520 ${stamp}`, count: 1 }] });
+    // v521 („Ja mach sie klarer“): je Käufer der Kampagne, wo die Leads liegen – und der Knopf je Käufer schickt nur dessen Gespräche
+    expect(summary.missing).toEqual([{ name: `Zweiter V520 ${stamp}`, count: 1, at: [{ name: `Erster V520 ${stamp}`, count: 1 }] }]);
+    expect(await owner.leadops.sendCallsToCampaignBuyer({ campaign: secondCampaign, target: `Niemand V521 ${stamp}` } as never)).toEqual({ queued: 0, running: false });
     // Nachsenden: eigener Lead für das zweite Gespräch, der erste Lead bleibt beim ersten Käufer
     const result = await qa.sendCallToCampaignBuyer(db, tenantId, null, secondCall);
     expect(["ausgeliefert", "abgelehnt"]).toContain(result);

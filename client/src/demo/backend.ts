@@ -4389,8 +4389,8 @@ procedures["leadops.callOutcomeSummary"] = async (input: unknown) => {
 };
 procedures["leadops.sendCallsToCampaignBuyer"] = async (input: unknown) => {
   const rows = v520WithOutcomes(await procedures["leadops.listCalls"]({ ...((input as Row | null | undefined) ?? {}), decision: "freigegeben", limit: 1000 }) as Row[]);
-  const buyers = v520CampaignBuyers(); let queued = 0;
-  for (const row of rows.filter((item) => (item.leadOutcome as V520Outcome | null)?.kind === "anderer_kaeufer").reverse()) {
+  const buyers = v520CampaignBuyers(); let queued = 0; const target = (input as { target?: string | null } | null | undefined)?.target; // v521: Knopf je Käufer der Kampagne
+  for (const row of rows.filter((item) => (item.leadOutcome as V520Outcome | null)?.kind === "anderer_kaeufer" && (target === undefined || target === null || ((item.leadOutcome as V520Outcome).buyerName ?? "") === target)).reverse()) {
     const call = (T().callRecords as Row[]).find((item) => item.id === row.id); const old = call ? (T().leads as Row[]).find((item) => item.id === call.leadId) : undefined; const buyer = call ? buyers.get(v520CampaignKey(call.campaign)) : undefined;
     if (!call || !old || !buyer) continue;
     const { id: _oldId, ...copy } = old; void _oldId;

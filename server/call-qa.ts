@@ -1516,10 +1516,11 @@ export async function leadsFromApprovedCalls(db: Db, options: { tenantId?: numbe
  * Der neue Lead gehört zum Tag des Gesprächs. Läuft im Hintergrund, ein Gespräch nach dem anderen (älteste zuerst); die Liste zeigt den Fortschritt.
  */
 const sendingToCampaignBuyer = new Set<number>();
-export async function sendCallsToCampaignBuyer(db: Db, tenantId: number, userId: number, filter: Parameters<typeof listCalls>[2] = {}): Promise<{ queued: number; running: boolean }> {
+export async function sendCallsToCampaignBuyer(db: Db, tenantId: number, userId: number, filter: Parameters<typeof listCalls>[2] & { /** v521: nur für diesen Käufer der Kampagne („“ = Kampagnen ohne festen Käufer); leer = alle */ target?: string | null } = {}): Promise<{ queued: number; running: boolean }> {
   if (sendingToCampaignBuyer.has(tenantId)) return { queued: 0, running: true };
   const rows = await listCalls(db, tenantId, { ...filter, decision: "freigegeben", byHand: null, rechecked: null, search: null, status: null, limit: 1000 });
-  const ids = rows.filter((row) => row.leadOutcome?.kind === "anderer_kaeufer").map((row) => row.id).reverse();
+  const forTarget = (name: string | null | undefined) => filter.target === undefined || filter.target === null || (name ?? "") === filter.target; // v521: Knopf je Käufer
+  const ids = rows.filter((row) => row.leadOutcome?.kind === "anderer_kaeufer" && forTarget(row.leadOutcome.buyerName)).map((row) => row.id).reverse();
   if (!ids.length) return { queued: 0, running: false };
   sendingToCampaignBuyer.add(tenantId);
   void (async () => {

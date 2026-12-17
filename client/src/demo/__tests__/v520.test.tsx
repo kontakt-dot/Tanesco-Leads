@@ -59,9 +59,9 @@ describe("Version 520 – erst der eine Käufer, dann der andere", () => {
 
     const root = await open("page=Gespräche", 3000); await until(() => Boolean(root.querySelector(".gq-outcome-line")));
     const line = root.querySelector(".gq-outcome-line")!;
-    expect(clean(line.textContent)).toMatch(/\d+ (liegt|liegen) bei Erster Käufer V520 – nicht bei Zweiter Käufer V520/);
+    expect(clean(line.textContent)).toMatch(/\d+ beim falschen Käufer/); expect(clean(line.textContent)).toContain("Für Zweiter Käufer V520 fehlt 1 Gespräch: 1 liegt bei Erster Käufer V520."); // v521: je Käufer eine Zeile
     expect(Array.from(root.querySelectorAll(".gq-outcome.is-warn")).some((node) => clean(node.textContent) === "Lead liegt bei Erster Käufer V520 – nicht bei Zweiter Käufer V520")).toBe(true);
-    const button = Array.from(line.querySelectorAll("button")).find((node) => clean(node.textContent) === "Jetzt an Zweiter Käufer V520 senden");
+    const button = Array.from(line.querySelectorAll("button")).find((node) => clean(node.textContent) === "An Zweiter Käufer V520 senden"); // v521: Knopf je Käufer
     await click(button, 900);
     const ok = document.querySelector<HTMLButtonElement>(".app-confirm .app-confirm-ok"); expect(clean(document.querySelector(".app-confirm")?.textContent)).toContain("Der Lead bei Erster Käufer V520 bleibt, wie er ist.");
     await click(ok, 1500);

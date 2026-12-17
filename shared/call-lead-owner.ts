@@ -126,13 +126,15 @@ export function callLeadOutcome(input: {
 }
 
 /** Die Zahlen über der Liste: wie viele freigegebene Gespräche wo gelandet sind. */
-export type CallOutcomeSummary = { approved: number; atBuyer: number; otherBuyer: number; refused: number; duplicates: number; waiting: number; noLead: number; other: number; /** je anderer Käufer (z. B. Aroundhome): so viele */ otherBuyers: Array<{ name: string; count: number }>; /** je Käufer: so viele kamen an */ buyers: Array<{ name: string; count: number }>; /** je Käufer der Kampagne: so viele fehlen ihm (Lead liegt bei einem anderen) */ missingFor: Array<{ name: string; count: number }> };
+export type CallOutcomeSummary = { approved: number; atBuyer: number; otherBuyer: number; refused: number; duplicates: number; waiting: number; noLead: number; other: number; /** je anderer Käufer (z. B. Aroundhome): so viele */ otherBuyers: Array<{ name: string; count: number }>; /** je Käufer: so viele kamen an */ buyers: Array<{ name: string; count: number }>; /** je Käufer der Kampagne: so viele fehlen ihm (Lead liegt bei einem anderen) */ missingFor: Array<{ name: string; count: number }>; /** v521: je Käufer der Kampagne, wo die fehlenden stattdessen liegen („“ = noch bei keinem Käufer bzw. Kampagne ohne festen Käufer) */ missing: MissingForBuyer[] };
+/** v521 (Wunsch vom 17.12.: „Ja mach sie klarer“): Für einen Käufer der Kampagne fehlen so viele Gespräche – und dort liegen ihre Leads stattdessen. */
+export type MissingForBuyer = { name: string; count: number; at: Array<{ name: string; count: number }> };
 export function summarizeOutcomes(outcomes: readonly CallLeadOutcome[]): CallOutcomeSummary {
-  const sum: CallOutcomeSummary = { approved: outcomes.length, atBuyer: 0, otherBuyer: 0, refused: 0, duplicates: 0, waiting: 0, noLead: 0, other: 0, otherBuyers: [], buyers: [], missingFor: [] };
-  const others = new Map<string, number>(); const buyers = new Map<string, number>(); const missing = new Map<string, number>();
+  const sum: CallOutcomeSummary = { approved: outcomes.length, atBuyer: 0, otherBuyer: 0, refused: 0, duplicates: 0, waiting: 0, noLead: 0, other: 0, otherBuyers: [], buyers: [], missingFor: [], missing: [] };
+  const others = new Map<string, number>(); const buyers = new Map<string, number>(); const missing = new Map<string, number>(); const where = new Map<string, Map<string, number>>();
   for (const outcome of outcomes) {
     if (outcome.kind === "beim_kaeufer") { sum.atBuyer += 1; const name = outcome.buyerName || "Käufer"; buyers.set(name, (buyers.get(name) ?? 0) + 1); }
-    else if (outcome.kind === "anderer_kaeufer") { sum.otherBuyer += 1; const name = outcome.otherBuyer || "einem anderen Käufer"; others.set(name, (others.get(name) ?? 0) + 1); const target = outcome.buyerName || ""; missing.set(target, (missing.get(target) ?? 0) + 1); /* "" = Kampagne ohne festen Käufer */ }
+    else if (outcome.kind === "anderer_kaeufer") { sum.otherBuyer += 1; const name = outcome.otherBuyer || "einem anderen Käufer"; others.set(name, (others.get(name) ?? 0) + 1); const target = outcome.buyerName || ""; missing.set(target, (missing.get(target) ?? 0) + 1); /* "" = Kampagne ohne festen Käufer */ const at = where.get(target) ?? new Map<string, number>(); const place = outcome.otherBuyer || ""; at.set(place, (at.get(place) ?? 0) + 1); where.set(target, at); }
     else if (outcome.kind === "abgelehnt") { sum.refused += 1; if (outcome.duplicate) sum.duplicates += 1; }
     else if (outcome.kind === "wartet") sum.waiting += 1;
     else if (outcome.kind === "ohne_lead") sum.noLead += 1;
@@ -140,6 +142,8 @@ export function summarizeOutcomes(outcomes: readonly CallLeadOutcome[]): CallOut
   }
   const sorted = (map: Map<string, number>) => Array.from(map, ([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, "de"));
   sum.otherBuyers = sorted(others); sum.buyers = sorted(buyers); sum.missingFor = sorted(missing);
+  // „noch bei keinem Käufer“ ("") zuletzt, sonst die meisten zuerst
+  sum.missing = sum.missingFor.map((item) => ({ ...item, at: sorted(where.get(item.name) ?? new Map()).sort((a, b) => Number(a.name === "") - Number(b.name === "") || b.count - a.count || a.name.localeCompare(b.name, "de")) }));
   return sum;
 }
 
@@ -151,7 +155,7 @@ export function outcomeLine(outcome: CallLeadOutcome, now: Date = new Date()): {
   const when = (at: string | null) => (!at ? "" : day(at) === day(now.toISOString()) ? ` · ${clock(at)}` : ` · ${day(at)} ${clock(at)}`);
   switch (outcome.kind) {
     case "beim_kaeufer": return { text: `→ ${outcome.buyerName ?? "Käufer"}${when(outcome.at)}${outcome.viaOtherLead ? " (schon vorher, anderer Lead)" : ""}`, tone: "ok" };
-    case "anderer_kaeufer": return { text: `${outcome.otherBuyer ? `Lead liegt bei ${outcome.otherBuyer}` : "Lead gehört zur Kampagne eines anderen Käufers"} – nicht ${outcome.buyerName ? `bei ${outcome.buyerName}` : "beim Käufer der Kampagne"}`, tone: "warn" };
+    case "anderer_kaeufer": return { text: `${outcome.otherBuyer ? `Lead liegt bei ${outcome.otherBuyer}` : "Lead noch bei keinem Käufer (andere Kampagne)"} – nicht ${outcome.buyerName ? `bei ${outcome.buyerName}` : "beim Käufer der Kampagne"}`, tone: "warn" };
     case "abgelehnt": return { text: `${outcome.buyerName ? `${outcome.buyerName}: ` : ""}${outcome.duplicate ? "Dublette" : "abgelehnt"}${when(outcome.at)}`, tone: "info" };
     case "wartet": return { text: "Lead wartet auf Auslieferung", tone: "info" };
     case "ohne_lead": return { text: "noch kein Lead", tone: "info" };
@@ -162,7 +166,7 @@ export function outcomeLine(outcome: CallLeadOutcome, now: Date = new Date()): {
 /** Die Zahlen über der Liste in Worten – Teile, die mit „ · “ verbunden werden; `warn` = da fehlt dem Käufer der Kampagne etwas. */
 export function summaryParts(sum: CallOutcomeSummary): Array<{ text: string; warn?: boolean }> {
   const parts: Array<{ text: string; warn?: boolean }> = sum.buyers.map((buyer) => ({ text: `${buyer.count} bei ${buyer.name}` }));
-  if (sum.otherBuyer) parts.push({ text: `${sum.otherBuyer} ${sum.otherBuyer === 1 ? "liegt" : "liegen"} bei ${sum.otherBuyers.map((buyer) => buyer.name).join(", ")} – nicht ${sum.missingFor.length === 1 && sum.missingFor[0].name ? `bei ${sum.missingFor[0].name}` : "beim Käufer ihrer Kampagne"}`, warn: true });
+  if (sum.otherBuyer) parts.push({ text: `${sum.otherBuyer} beim falschen Käufer`, warn: true }); // v521: wo genau – je Käufer eine Zeile darunter (missingLine)
   if (sum.duplicates) parts.push({ text: `${sum.duplicates} ${sum.duplicates === 1 ? "Dublette" : "Dubletten"}` });
   if (sum.refused - sum.duplicates > 0) parts.push({ text: `${sum.refused - sum.duplicates} abgelehnt` });
   if (sum.waiting) parts.push({ text: `${sum.waiting} ${sum.waiting === 1 ? "wartet" : "warten"} auf Auslieferung` });
@@ -170,5 +174,16 @@ export function summaryParts(sum: CallOutcomeSummary): Array<{ text: string; war
   if (sum.other) parts.push({ text: `${sum.other} nicht ausgeliefert` });
   return parts;
 }
+/**
+ * v521: eine Zeile je Käufer der Kampagne, dem Gespräche fehlen – und wo ihre Leads stattdessen liegen.
+ * Beispiel: „Für Wattfox GmbH fehlen 60 Gespräche: 55 liegen bei Around Home GmbH, 3 bei Wärmekraft GmbH, 2 noch bei keinem Käufer.“
+ */
+export function missingLine(item: MissingForBuyer): string {
+  const places = item.at.map((place, index) => `${place.count} ${place.name ? `${index === 0 ? (place.count === 1 ? "liegt " : "liegen ") : ""}bei ${place.name}` : `${index === 0 ? (place.count === 1 ? "ist " : "sind ") : ""}noch bei keinem Käufer`}`).join(", ");
+  const head = item.name ? `Für ${item.name} ${item.count === 1 ? "fehlt 1 Gespräch" : `fehlen ${item.count} Gespräche`}` : `Aus Kampagnen ohne festen Käufer ${item.count === 1 ? "fehlt 1 Gespräch" : `fehlen ${item.count} Gespräche`}`;
+  return `${head}: ${places}.`;
+}
+/** v521: Knopf je Käufer der Kampagne. */
+export const sendLabelFor = (name: string): string => (name ? `An ${name} senden` : "An den Käufer der Kampagne senden");
 /** Beschriftung des Knopfs zum Nachsenden. */
 export const sendToBuyerLabel = (sum: Pick<CallOutcomeSummary, "missingFor">): string => (sum.missingFor.length === 1 && sum.missingFor[0].name ? `Jetzt an ${sum.missingFor[0].name} senden` : "Jetzt an den Käufer der Kampagne senden");
