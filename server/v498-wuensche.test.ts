@@ -121,7 +121,7 @@ const hy = decideWith(HYPER_PRESET.questions);
 
 describe("Version 498 – Vorlage „Hyper Energie Solutions – Photovoltaik“ (Wunsch vom 13.12.)", () => {
   it("steht als sechste Vorlage bereit, für eine eigene Kampagne – die acht Fragen in der Reihenfolge des Wunsches, K.-o.: Stromverbrauch und Entscheider", () => {
-    expect(CALL_QA_PRESETS).toHaveLength(6); expect(CALL_QA_PRESETS.at(-1)).toBe(HYPER_PRESET);
+    expect(CALL_QA_PRESETS).toHaveLength(7) /* v526: dazu Aroundhome – Alarmanlage & Treppenlift */; expect(CALL_QA_PRESETS.at(-1)).toBe(HYPER_PRESET);
     expect(HYPER_PRESET).toMatchObject({ key: "hyper-energie-pv", label: "Hyper Energie Solutions – Photovoltaik", campaignName: "Hyper Energie Solutions" });
     for (const name of ["Hyper Energie Solutions", "Hyper Energy", "HYPER PV"]) expect(presetMatchingName(name), name).toBe(HYPER_PRESET);
     expect(presetMatchingName("Wärmekraft")).toBe(WAERMEKRAFT_PRESET);

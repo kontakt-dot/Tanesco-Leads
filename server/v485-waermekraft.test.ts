@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { AROUNDHOME_EW_PRESET, AROUNDHOME_PRESET, CALL_QA_PRESETS, PV_HAUSKOMPASS_PRESET, WAERMEKRAFT_MIRROR, WAERMEKRAFT_PRESET, WATTFOX_PRESET, dataOriginFollowUpOf, presetForCampaign, presetMatchingName } from "../shared/call-qa-presets";
+import { AROUNDHOME_AT_PRESET, AROUNDHOME_EW_PRESET, AROUNDHOME_PRESET, CALL_QA_PRESETS, PV_HAUSKOMPASS_PRESET, WAERMEKRAFT_MIRROR, WAERMEKRAFT_PRESET, WATTFOX_PRESET, dataOriginFollowUpOf, presetForCampaign, presetMatchingName } from "../shared/call-qa-presets";
 import { answerQuestionsHeuristically, applyBuiltInRules, decideByQuestions, isTimeframeQuestion, timeframeFacts, withDataOriginCheck } from "../shared/call-qualification";
 import { helpAnswer } from "../shared/help-knowledge";
 
@@ -31,7 +31,7 @@ const decide = (transcript: string) => { const answers = applyBuiltInRules(quest
 
 describe("Version 485 – Vorlage „Wärmekraft – Wärmepumpe“", () => {
   it("steht als fünfte Vorlage bereit, für eine eigene Kampagne „Wärmekraft“ – die vier bisherigen bleiben an ihrem Platz", () => {
-    expect(CALL_QA_PRESETS.slice(0, 5)).toEqual([PV_HAUSKOMPASS_PRESET, WATTFOX_PRESET, AROUNDHOME_PRESET, AROUNDHOME_EW_PRESET, WAERMEKRAFT_PRESET]); // v498: dahinter Hyper Energie Solutions
+    expect(CALL_QA_PRESETS.slice(0, 6)).toEqual([PV_HAUSKOMPASS_PRESET, WATTFOX_PRESET, AROUNDHOME_PRESET, AROUNDHOME_EW_PRESET, AROUNDHOME_AT_PRESET /* v526: bei den anderen Aroundhome-Vorlagen */, WAERMEKRAFT_PRESET]); // v498: dahinter Hyper Energie Solutions
     expect(WAERMEKRAFT_PRESET).toMatchObject({ key: "waermekraft-wp", label: "Wärmekraft – Wärmepumpe", campaignName: "Wärmekraft" });
     expect(WAERMEKRAFT_PRESET.description.startsWith("Für eine eigene Kampagne – die Leads gehen an die Wärmekraft GmbH. ")).toBe(true);
     for (const name of ["Wärmekraft", "Waermekraft WP", "WÄRMEKRAFT GmbH"]) expect(presetMatchingName(name), name).toBe(WAERMEKRAFT_PRESET);

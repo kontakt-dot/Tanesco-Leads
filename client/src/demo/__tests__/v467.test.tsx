@@ -46,10 +46,10 @@ describe("Version 467 – Aroundhome: Energieberatung und Wintergarten", () => {
 
   it("Vorlagen: eine vierte Karte – „Als Kampagne anlegen“ legt eine eigene Kampagne an, alle anderen Kampagnen bleiben, wie sie sind", async () => {
     const root = await open("page=Gespräche&view=Einstellungen", 3000);
-    expect(clean(byText(root, ".gs-nav", /^Vorlagen/)?.textContent)).toContain("6 fertige Vorlagen"); // v485: dazu Wärmekraft; v498: dazu Hyper Energie Solutions
+    expect(clean(byText(root, ".gs-nav", /^Vorlagen/)?.textContent)).toContain("7 fertige Vorlagen"); // v485: dazu Wärmekraft; v498: dazu Hyper Energie Solutions; v526: dazu Alarmanlage & Treppenlift
     await click(byText(root, ".gs-nav", /^Vorlagen/));
     const cards = () => Array.from(root.querySelectorAll<HTMLElement>(".gs-preset"));
-    expect(cards().map((card) => clean(card.querySelector(".gs-preset-text > b")?.textContent))).toEqual(["Photovoltaik & Wärmepumpe – HausKompass", "Wattfox – Photovoltaik & Wärmepumpe", "Aroundhome – Photovoltaik & Wärmepumpe", LABEL, "Wärmekraft – Wärmepumpe" /* v485 */, "Hyper Energie Solutions – Photovoltaik" /* v498 */]);
+    expect(cards().map((card) => clean(card.querySelector(".gs-preset-text > b")?.textContent))).toEqual(["Photovoltaik & Wärmepumpe – HausKompass", "Wattfox – Photovoltaik & Wärmepumpe", "Aroundhome – Photovoltaik & Wärmepumpe", LABEL, "Aroundhome – Alarmanlage & Treppenlift" /* v526 */, "Wärmekraft – Wärmepumpe" /* v485 */, "Hyper Energie Solutions – Photovoltaik" /* v498 */]);
     const text = clean(cards()[3].textContent);
     expect(text).toContain("Für eine eigene Kampagne – die Leads gehen an Aroundhome.");
     for (const point of ["HausKompass genannt", "Eigentümer", "Interesse an einer Energieberatung oder einem Wintergarten (eines reicht, K.-o.)", "Energieberatung: Anlass geklärt", "Wintergarten: Vorhaben geklärt", "Umsetzung in höchstens 6 Monaten, am besten in 1 bis 3", "Einverstanden mit einem Vor-Ort-Termin", "Aroundhome meldet sich telefonisch („telefonisch“, „ruft Sie an“ oder „Anruf“, Stelle egal)" /* v484, v513 */, "„Liegt Ihnen noch etwas am Herzen?“", "Nach einem Nein höchstens zweimal nachgehakt"]) expect(text, point).toContain(point);
@@ -88,7 +88,7 @@ describe("Version 467 – Aroundhome: Energieberatung und Wintergarten", () => {
     await until(() => dialog.querySelectorAll('select[aria-label="Gilt für"]').length === 11);
     const scopes = () => Array.from(dialog.querySelectorAll<HTMLSelectElement>('select[aria-label="Gilt für"]'));
     expect(scopes()).toHaveLength(11);
-    expect(Array.from(scopes()[0].options).map((option) => clean(option.textContent))).toEqual(["gilt immer", "nur Photovoltaik", "nur Wärmepumpe", "nur Energieberatung", "nur Wintergarten"]);
+    expect(Array.from(scopes()[0].options).map((option) => clean(option.textContent))).toEqual(["gilt immer", "nur Photovoltaik", "nur Wärmepumpe", "nur Energieberatung", "nur Wintergarten", "nur Alarmanlage", "nur Treppenlift" /* v526 */]);
     expect(scopes().map((select) => select.value)).toEqual(["", "", "", "energieberatung", "wintergarten", "", "", "", "", "", ""]);
     expect(clean(dialog.querySelector(".cq-preset-now")?.textContent)).toBe(`Diese Kampagne nutzt die Vorlage „${LABEL}“.`);
     expect((dialog.querySelector(".cq-preset-pick") as HTMLSelectElement).value).toBe("aroundhome-energie-wintergarten");

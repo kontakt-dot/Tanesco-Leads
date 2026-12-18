@@ -60,17 +60,17 @@ describe("Version 498 – Wärmekraft, Hyper Energie Solutions und die Plattform
 
   it("v498.1 Vorlagen: eine sechste Karte „Hyper Energie Solutions – Photovoltaik“ – „Als Kampagne anlegen“ legt die Kampagne mit den acht Fragen an", async () => {
     const root = await open("page=Gespräche&view=Einstellungen", 3000);
-    expect(clean(byText(root, ".gs-nav", /^Vorlagen/)?.textContent)).toContain("6 fertige Vorlagen");
+    expect(clean(byText(root, ".gs-nav", /^Vorlagen/)?.textContent)).toContain("7 fertige Vorlagen"); // v526: dazu Alarmanlage & Treppenlift
     await click(byText(root, ".gs-nav", /^Vorlagen/));
     const cards = () => Array.from(root.querySelectorAll<HTMLElement>(".gs-preset"));
-    expect(cards()).toHaveLength(6);
-    const card = () => cards()[5];
+    expect(cards()).toHaveLength(7); // v526: dazu „Aroundhome – Alarmanlage & Treppenlift“
+    const card = () => cards()[6]; // v526: davor „Aroundhome – Alarmanlage & Treppenlift“
     expect(clean(card().querySelector(".gs-preset-text > b")?.textContent)).toBe("Hyper Energie Solutions – Photovoltaik");
     const text = clean(card().textContent);
     expect(text).toContain("Für eine eigene Kampagne – die Leads gehen an Hyper Energie Solutions.");
     for (const point of ["Stromverbrauch mindestens 2.500 kWh im Jahr", "Entscheider", "Abgefragt: Dachart, Hausart, Gebäudetyp"]) expect(text, point).toContain(point);
     expect(text).toContain("8 Kriterien, 8 Prüffragen");
-    expect(clean(cards()[4].textContent)).toContain("9 Kriterien, 9 Prüffragen"); // Wärmekraft: dazu HausKompass am Anfang und Wärmekraft am Ende
+    expect(clean(cards()[5].textContent)).toContain("9 Kriterien, 9 Prüffragen"); // Wärmekraft: dazu HausKompass am Anfang und Wärmekraft am Ende
     const before = JSON.stringify(table("callQaCampaigns"));
     await click(card().querySelector(".gs-preset-campaign"));
     await confirm("Anlegen");

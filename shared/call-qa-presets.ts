@@ -267,6 +267,73 @@ export const AROUNDHOME_EW_PRESET: CallQaPreset = {
 export const AROUNDHOME_EW_MIRROR: Array<[question: string, criterion: string]> = [["hauskompass_genannt", "hauskompass"], ["eigentuemer", "eigentuemer"], ["interesse_produkt", "interesse"], ["bedarf_energieberatung", "bedarf_energieberatung"], ["bedarf_wintergarten", "bedarf_wintergarten"], ["umsetzung_6_monate", "zeitrahmen"], ["satz_bei_unsicherheit", "satz_bei_unsicherheit"], ["vor_ort_termin", "vor_ort_termin"], ["anruf_aroundhome", "anruf_aroundhome"], ["herzensfrage", "herzensfrage"], ["nachhaken", "nachhaken"]];
 
 /**
+ * v526 (Wunsch vom 18.12.: „bei Aroundhome … Alarmanlage, Treppenlifts – diese Leads will ich jetzt auch ausliefern … die kommen auch von OnDialer“).
+ * Eigene Vorlage für eine eigene Kampagne – wie „Energieberatung & Wintergarten“ (v467): die allgemeinen Punkte wörtlich aus „Aroundhome – Photovoltaik
+ * & Wärmepumpe“, dazu je Produkt das Interesse (EINE Frage für beide, K.-o.) und was der Kunde braucht (nur Auswertung, je Produkt eine Frage).
+ * Anders als dort: Eigentümer ist hier KEIN K.-o., sondern „Prüfen“ – laut Aroundhome geht ein Treppenlift auch zur Miete (mit Zustimmung von Vermieter
+ * oder Eigentümergemeinschaft) und eine Alarmanlage auch in der Wohnung. Ein Nein geht deshalb zu einem Menschen. Will Aroundhome nur Eigentümer: Regel
+ * unter „Einstellen“ auf K.-o. stellen. Die Fragen je Produkt sind ein Vorschlag – die Vorgaben von Aroundhome für diese zwei Produkte liegen noch nicht vor.
+ */
+export const AROUNDHOME_AT_PRESET: CallQaPreset = {
+  key: "aroundhome-alarmanlage-treppenlift",
+  label: "Aroundhome – Alarmanlage & Treppenlift",
+  productWords: ["alarmanlage", "treppenlift"], productOf: AROUNDHOME_PRESET.key,
+  campaignName: "Aroundhome Alarmanlage und Treppenlift",
+  dataOriginFollowUp: true, // wie bei Aroundhome (v454): einmal nachhaken bei „Woher haben Sie meine Daten?“
+  description: "Für eine eigene Kampagne – die Leads gehen an Aroundhome. HausKompass genannt · Eigentümer oder Zustimmung des Eigentümers (Prüfen – bei Treppenlift und Alarmanlage geht es auch zur Miete) · Interesse an einer Alarmanlage oder einem Treppenlift (eines reicht, K.-o.) · Alarmanlage: Vorhaben geklärt · Treppenlift: Bedarf geklärt · Umsetzung in höchstens 6 Monaten, am besten in 1 bis 3 · Unsicherer Kunde: „Im Endeffekt entscheiden Sie …“ · Einverstanden mit einem Vor-Ort-Termin · Aroundhome meldet sich telefonisch · „Liegt Ihnen noch etwas am Herzen?“ · Nach einem Nein höchstens zweimal nachgehakt",
+  criteria: [
+    aroundhomeCriterion("hauskompass", 10),
+    { key: "eigentuemer", label: "Eigentümer oder Zustimmung des Eigentümers", weight: 15, description: "Der Gesprächspartner ist Eigentümer der Immobilie – auch Miteigentümer oder wenn das Haus Ehepartner, Eltern oder Kindern gehört und er mitentscheidet oder die Angebote für sie einholt. Bei Treppenlift und Alarmanlage reicht auch: Er wohnt zur Miete und der Vermieter (bzw. die Eigentümergemeinschaft) ist einverstanden oder er klärt das. Nicht erfüllt, wenn der Vermieter ablehnt." },
+    { key: "interesse", label: "Interesse am Produkt (Alarmanlage bzw. Treppenlift)", weight: 15, description: "Der Kunde hat echtes Interesse an einer Alarmanlage ODER an einem Treppenlift (auch Plattform- oder Hublift) – eines reicht für die volle Punktzahl. Es zählt, was der Kunde am Ende sagt. Nicht erfüllt nur, wenn er bis zum Schluss ablehnt." },
+    { key: "bedarf_alarmanlage", label: "Alarmanlage: Vorhaben geklärt", weight: 5, description: "Nur bei Alarmanlage: Der Mitarbeiter klärt, wo die Anlage hin soll (Haus, Wohnung, Gewerbe) oder was sie können soll (z. B. Funk oder Kabel, Kamera, Aufschaltung). Eine Angabe reicht. Geht es nicht um eine Alarmanlage: voll erfüllt (5 Punkte)." },
+    { key: "bedarf_treppenlift", label: "Treppenlift: Bedarf geklärt", weight: 5, description: "Nur bei Treppenlift: Der Mitarbeiter klärt, für wen der Lift ist oder welcher passt (Sitz-, Plattform- oder Hublift, gerade oder kurvige Treppe, innen oder außen, wie viele Etagen). Eine Angabe reicht. Geht es nicht um einen Treppenlift: voll erfüllt (5 Punkte)." },
+    aroundhomeCriterion("zeitrahmen", 15),
+    { key: "satz_bei_unsicherheit", label: "Unsicherer Kunde: „Im Endeffekt entscheiden Sie …“ gesagt", weight: 5, description: "Ist der Kunde unsicher, ob oder wann er umsetzen will, sagt der Mitarbeiter: „Im Endeffekt entscheiden Sie, ob Sie das möchten oder nicht.“ – auch mit dem Produkt, z. B. „… ob Sie einen Treppenlift haben wollen oder nicht“. Volle Punktzahl, wenn der Satz gefallen ist oder der Kunde nicht unsicher war. 0 Punkte, wenn der Kunde unsicher war und der Satz fehlt." },
+    aroundhomeCriterion("vor_ort_termin", 10),
+    aroundhomeCriterion("anruf_aroundhome", 10),
+    aroundhomeCriterion("herzensfrage", 5),
+    aroundhomeCriterion("nachhaken", 5),
+  ],
+  instructions: [
+    "Kampagne Aroundhome – Alarmanlage und Treppenlift. Der Mitarbeiter ruft im Namen von HausKompass an. Die Leads gehen an Aroundhome: Aroundhome meldet sich danach telefonisch beim Kunden, und es gibt einen Termin vor Ort. Erkenne zuerst, worum es geht: Alarmanlage, Treppenlift oder beides.",
+    "Geprüft wird – dieselben Punkte als Kriterien und als Prüffragen:",
+    `1) ${aroundhomeRule("HausKompass genannt:")}`,
+    "2) Eigentümer: Der Kunde ist Eigentümer – auch Miteigentümer oder wenn das Haus Ehepartner, Eltern oder Kindern gehört und er mitentscheidet. Bei Treppenlift und Alarmanlage geht es auch zur Miete: Ja, wenn Vermieter bzw. Eigentümergemeinschaft einverstanden sind oder der Kunde das klärt. Nein, wenn der Vermieter ablehnt. Ein Nein prüft ein Mensch.",
+    "3) Interesse am Produkt: Der Kunde hat Interesse an einer Alarmanlage ODER an einem Treppenlift – eines reicht. Es zählt, was er am Ende sagt. Nicht verkaufbar nur, wenn er bis zum Schluss ablehnt.",
+    "4) Nur bei Alarmanlage – Vorhaben: Der Mitarbeiter klärt, wo sie hin soll (Haus, Wohnung, Gewerbe) oder was sie können soll (Funk, Kabel, Kamera). Zählt nur für die Qualitätsnote, nicht für die Freigabe. Sonst: entfällt (voll erfüllt).",
+    "5) Nur bei Treppenlift – Bedarf: Der Mitarbeiter klärt, für wen er ist oder welcher passt (Sitz-, Plattform-, Hublift, gerade oder kurvige Treppe, innen oder außen). Zählt nur für die Qualitätsnote, nicht für die Freigabe. Sonst: entfällt (voll erfüllt).",
+    `6) ${aroundhomeRule("Umsetzung:")}`,
+    "7) Unsicherer Kunde: Ist er unsicher, ob oder wann er umsetzen will, muss der Mitarbeiter sagen: „Im Endeffekt entscheiden Sie, ob Sie das möchten oder nicht.“ (auch mit dem Produkt). Kleine Abweichungen zählen. War er nicht unsicher, entfällt der Punkt – KEIN Mangel.",
+    `8) ${aroundhomeRule("Termin vor Ort:")}`,
+    `9) ${aroundhomeRule("Aroundhome meldet sich telefonisch:")}`,
+    `10) ${aroundhomeRule("Am Ende fragt der Mitarbeiter")}`,
+    "11) Nachhaken: Nach einem Nein soll der Mitarbeiter einmal nachhaken – erwünscht, KEIN Mangel; zweimal ist noch in Ordnung. Öfter als zweimal nach demselben Nein: Ein Mensch muss prüfen. Es zählt die letzte Antwort des Kunden.",
+    aroundhomeRule("Der Mitarbeiter darf sagen"),
+    aroundhomeRule("Der Service ist"),
+    "Photovoltaik, Wärmepumpe, Dachfläche, Asbest, die Zahl der Angebote oder „alle Fragen gestellt“ werden hier NICHT geprüft – kein Mangel.",
+    aroundhomeRule("Schreibe die Belege"),
+  ].join("\n"),
+  questions: [
+    aroundhomeQuestion("hauskompass_genannt"),
+    // anders als bei Photovoltaik & Wärmepumpe: kein K.-o. – ein Nein (z. B. Mieter ohne Zustimmung) geht zu einem Menschen
+    { key: "eigentuemer", label: "Ist der Kunde Eigentümer der Immobilie (oder ist der Eigentümer einverstanden)?", rule: "review", hint: "Ja wie bei Aroundhome: Eigentümer, Miteigentümer, das Haus gehört Ehepartner, Freundin oder Freund, Eltern oder Kindern und der Kunde entscheidet mit oder holt die Angebote für sie ein, oder der Eigentümer ist dabei oder einverstanden. Bei Treppenlift und Alarmanlage auch Ja, wenn der Kunde zur Miete wohnt und der Vermieter bzw. die Eigentümergemeinschaft einverstanden ist oder er das klärt. Nein, wenn der Vermieter ablehnt. Ein Nein prüft ein Mensch – kein K.-o." },
+    // EINE Frage für beide Produkte: Ein Nein zu dem Produkt, nach dem nur nebenbei gefragt wurde, ist kein K.-o.
+    { key: "interesse_produkt", label: "Hat der Kunde Interesse am Produkt (Alarmanlage bzw. Treppenlift)?", rule: "ko", hint: "Interesse an einer Alarmanlage ODER an einem Treppenlift (auch Plattform- oder Hublift) – eines reicht für Ja. Es zählt, was der Kunde am Ende sagt: Lehnt er zuerst ab, beantwortet dann aber die Fragen und ist mit dem Anruf von Aroundhome einverstanden, ist das Ja. Nein nur, wenn er bis zum Schluss ablehnt. „Schicken Sie mir was zu“, „nur Preise“ oder Skepsis im ganzen Gespräch: unklar, nicht Ja." },
+    { key: "bedarf_alarmanlage", label: "Alarmanlage: Wurde geklärt, wo sie hin soll oder was sie können soll (z. B. Haus oder Wohnung, Funk, Kamera)?", rule: "info", onlyFor: "alarmanlage", hint: "Nur bei Alarmanlage, nur zur Auswertung – entscheidet nicht. Ja, wenn mindestens eine Angabe fällt: Haus, Wohnung oder Gewerbe, Funk oder Kabel, Kamera, Aufschaltung auf eine Leitstelle. Nein, wenn nicht darüber gesprochen wurde. Geht es nicht um eine Alarmanlage: Ja mit Hinweis „entfällt“." },
+    { key: "bedarf_treppenlift", label: "Treppenlift: Wurde geklärt, für wen er ist oder welcher passt (z. B. Sitz- oder Plattformlift, gerade oder kurvige Treppe)?", rule: "info", onlyFor: "treppenlift", hint: "Nur bei Treppenlift, nur zur Auswertung – entscheidet nicht. Ja, wenn mindestens eine Angabe fällt: für wen (z. B. für die Mutter), Sitz-, Plattform- oder Hublift, gerade oder kurvige Treppe, innen oder außen, wie viele Etagen. Nein, wenn nicht darüber gesprochen wurde. Geht es nicht um einen Treppenlift: Ja mit Hinweis „entfällt“." },
+    aroundhomeQuestion("umsetzung_6_monate"),
+    // der Satz bei einem unsicheren Kunden – erkannt am Wortlaut „entscheiden Sie“ (isDecideSentenceQuestion)
+    { key: "satz_bei_unsicherheit", label: "Kunde unsicher: Hat der Mitarbeiter gesagt „Im Endeffekt entscheiden Sie, ob Sie das möchten oder nicht“?", rule: "review", hint: "Nur wenn der Kunde unsicher ist, ob oder wann er umsetzen will (z. B. „weiß ich noch nicht“, „mal sehen“, „muss ich überlegen“): Dann muss dieser Satz fallen – auch mit dem Produkt, z. B. „… ob Sie einen Treppenlift haben wollen oder nicht“. Kleine Abweichungen zählen. Ja, wenn der Satz gefallen ist – oder der Kunde gar nicht unsicher war (Hinweis „entfällt“). Nein, wenn der Kunde unsicher war und der Satz fehlt – dann prüft ein Mensch." },
+    aroundhomeQuestion("vor_ort_termin"),
+    aroundhomeQuestion("anruf_aroundhome"),
+    aroundhomeQuestion("herzensfrage"),
+    aroundhomeQuestion("nachhaken"),
+  ],
+};
+/** Welche Prüffrage gehört zu welchem Kriterium (Aroundhome – Alarmanlage & Treppenlift): dieselben Punkte in derselben Reihenfolge. */
+export const AROUNDHOME_AT_MIRROR: Array<[question: string, criterion: string]> = [["hauskompass_genannt", "hauskompass"], ["eigentuemer", "eigentuemer"], ["interesse_produkt", "interesse"], ["bedarf_alarmanlage", "bedarf_alarmanlage"], ["bedarf_treppenlift", "bedarf_treppenlift"], ["umsetzung_6_monate", "zeitrahmen"], ["satz_bei_unsicherheit", "satz_bei_unsicherheit"], ["vor_ort_termin", "vor_ort_termin"], ["anruf_aroundhome", "anruf_aroundhome"], ["herzensfrage", "herzensfrage"], ["nachhaken", "nachhaken"]];
+
+/**
  * v488 – Die Angaben zum Lead für Wärmekraft (Filterkriterien vom 11.12.). Der Dialer schickt sie in `contact.fields` genau unter diesen Namen und mit
  * diesen Antworten; Wärmekraft bekommt sie so unter „answers“. Wärmekraft nimmt nur Eigentümer und einen Projektstart in höchstens 6 Monaten – das prüft
  * die Bewertung des Gesprächs, der Dialer schickt trotzdem jede Antwort.
@@ -418,7 +485,7 @@ export const HYPER_PRESET: CallQaPreset = {
 /** Welche Prüffrage gehört zu welchem Kriterium (Hyper Energie Solutions): links und rechts dieselben Punkte in derselben Reihenfolge. */
 export const HYPER_MIRROR: Array<[question: string, criterion: string]> = [["stromverbrauch_2500", "stromverbrauch"], ["dachart_abgefragt", "dachart"], ["hausart_abgefragt", "hausart"], ["umsetzung_abgefragt", "umsetzung"], ["angebote_abgefragt", "anzahl_angebote"], ["entscheider", "entscheider"], ["bestandsanlage_abgefragt", "bestandsanlage"], ["gebaeudetyp_abgefragt", "gebaeudetyp"]];
 
-export const CALL_QA_PRESETS: CallQaPreset[] = [PV_HAUSKOMPASS_PRESET, WATTFOX_PRESET, AROUNDHOME_PRESET, AROUNDHOME_EW_PRESET, WAERMEKRAFT_PRESET, HYPER_PRESET];
+export const CALL_QA_PRESETS: CallQaPreset[] = [PV_HAUSKOMPASS_PRESET, WATTFOX_PRESET, AROUNDHOME_PRESET, AROUNDHOME_EW_PRESET, /* v526 */ AROUNDHOME_AT_PRESET, WAERMEKRAFT_PRESET, HYPER_PRESET];
 export const presetByKey = (key: string) => CALL_QA_PRESETS.find((preset) => preset.key === key) ?? null;
 /** Name ohne Leerzeichen und Zeichen dazwischen, klein: „Around Home PV“ → „aroundhomepv“. */
 const compactName = (value: string) => value.toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss").replace(/[^a-z0-9]/g, "");

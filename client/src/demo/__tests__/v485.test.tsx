@@ -52,11 +52,11 @@ describe("Version 485 – Vorlage „Wärmekraft – Wärmepumpe“", () => {
 
   it("v485.1 Vorlagen: eine fünfte Karte – „Als Kampagne anlegen“ legt die Kampagne „Wärmekraft“ an, alle anderen Kampagnen bleiben, wie sie sind", async () => {
     const root = await open("page=Gespräche&view=Einstellungen", 3000);
-    expect(clean(byText(root, ".gs-nav", /^Vorlagen/)?.textContent)).toContain("6 fertige Vorlagen"); // v498: dazu Hyper Energie Solutions
+    expect(clean(byText(root, ".gs-nav", /^Vorlagen/)?.textContent)).toContain("7 fertige Vorlagen"); // v498: dazu Hyper Energie Solutions; v526: dazu Alarmanlage & Treppenlift
     await click(byText(root, ".gs-nav", /^Vorlagen/));
     const cards = () => Array.from(root.querySelectorAll<HTMLElement>(".gs-preset"));
-    expect(cards()).toHaveLength(6);
-    const card = () => cards()[4];
+    expect(cards()).toHaveLength(7); // v526: dazu „Aroundhome – Alarmanlage & Treppenlift“
+    const card = () => cards()[5]; // v526: davor „Aroundhome – Alarmanlage & Treppenlift“
     expect(clean(card().querySelector(".gs-preset-text > b")?.textContent)).toBe(LABEL);
     const text = clean(card().textContent);
     expect(text).toContain("Für eine eigene Kampagne – die Leads gehen an die Wärmekraft GmbH.");

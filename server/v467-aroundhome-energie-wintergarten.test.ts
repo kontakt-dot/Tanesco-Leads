@@ -119,8 +119,8 @@ describe("v467 – Vorlage „Aroundhome – Energieberatung & Wintergarten“",
 
 describe("v467 – „gilt nur bei“ kennt Energieberatung und Wintergarten", () => {
   it("vier Produkte, in fester Reihenfolge", () => {
-    expect(QUESTION_SCOPES).toEqual(["photovoltaik", "waermepumpe", "energieberatung", "wintergarten"]);
-    expect(SCOPE_LABEL).toEqual({ photovoltaik: "Photovoltaik", waermepumpe: "Wärmepumpe", energieberatung: "Energieberatung", wintergarten: "Wintergarten" });
+    expect(QUESTION_SCOPES).toEqual(["photovoltaik", "waermepumpe", "energieberatung", "wintergarten", "alarmanlage", "treppenlift" /* v526 */]);
+    expect(SCOPE_LABEL).toEqual({ photovoltaik: "Photovoltaik", waermepumpe: "Wärmepumpe", energieberatung: "Energieberatung", wintergarten: "Wintergarten", alarmanlage: "Alarmanlage", treppenlift: "Treppenlift" /* v526 */ });
   });
 
   it("die Software erkennt am Gesprächstext, um welches Produkt es geht", () => {
@@ -142,7 +142,7 @@ describe("v467 – „gilt nur bei“ kennt Energieberatung und Wintergarten", (
   });
 
   it("Speichern behält die neuen Werte und verwirft Unbekanntes", () => {
-    const saved = normalizeQuestions([{ label: "Frage A", onlyFor: "energieberatung" }, { label: "Frage B", onlyFor: "wintergarten" }, { label: "Frage C", onlyFor: "photovoltaik" }, { label: "Frage D", onlyFor: "treppenlift" as never }, { label: "Frage E", onlyFor: null }]);
+    const saved = normalizeQuestions([{ label: "Frage A", onlyFor: "energieberatung" }, { label: "Frage B", onlyFor: "wintergarten" }, { label: "Frage C", onlyFor: "photovoltaik" }, { label: "Frage D", onlyFor: "klimaanlage" as never /* v526: Treppenlift gibt es seit Version 526 */ }, { label: "Frage E", onlyFor: null }]);
     expect(saved.map((item) => item.onlyFor ?? null)).toEqual(["energieberatung", "wintergarten", "photovoltaik", null, null]);
   });
 
@@ -169,7 +169,7 @@ describe("v467 – welche Vorlage passt zum Namen einer Kampagne?", () => {
     for (const name of ["Aroundhome Energieberatung und Wintergarten", "Aroundhome Wintergarten", "Golden Leads Energieberatung", "golden leads winter-garten", "Energieberater Kampagne", "AROUNDHOME ENERGIEBERATUNG"]) expect(presetMatchingName(name)?.key, name).toBe("aroundhome-energie-wintergarten");
     for (const name of ["Aroundhome", "Aroundhome PV", "Around Home Wärmepumpe"]) expect(presetMatchingName(name)?.key, name).toBe("aroundhome-pv-wp");
     for (const name of ["Wattfox PV und WP", "Wattfox Wintergarten", "Wattfox Energieberatung"]) expect(presetMatchingName(name)?.key, name).toBe("wattfox-pv-wp");
-    for (const name of ["Golden Leads", "Treppenlift", ""]) expect(presetMatchingName(name), name).toBeNull();
+    for (const name of ["Golden Leads", "Klimaanlage" /* v526: „Treppenlift“ hat seit Version 526 eine eigene Vorlage */, ""]) expect(presetMatchingName(name), name).toBeNull();
     expect(presetForCampaign("Golden Leads Wintergarten")).toBe(EW); expect(presetForCampaign("Golden Leads")).toBe(PV_HAUSKOMPASS_PRESET);
   });
 
@@ -221,7 +221,7 @@ describe("v467 – Produkt bei Aroundhome aus der Lead-Kategorie", () => {
 describe("v467 – Schnittstelle und Oberfläche", () => {
   it("beide Stellen, an denen Prüffragen gespeichert werden, nehmen die neuen Werte an", () => {
     const routers = read("./routers.ts");
-    expect(routers.split('onlyFor: z.enum(["photovoltaik", "waermepumpe", "energieberatung", "wintergarten"])').length - 1).toBe(2);
+    expect(routers.split('onlyFor: z.enum(["photovoltaik", "waermepumpe", "energieberatung", "wintergarten", "alarmanlage", "treppenlift"])').length - 1).toBe(2); // v526: dazu Alarmanlage und Treppenlift
     expect(routers).not.toContain('onlyFor: z.enum(["photovoltaik", "waermepumpe"])');
   });
 

@@ -9,12 +9,12 @@ import { brandSoundSpots } from "./brand-sound";
 export type QualificationRule = "ko" | "required" | "review" | "info";
 export const QUALIFICATION_RULES: readonly QualificationRule[] = ["ko", "required", "review", "info"];
 /** „onlyFor“: Frage gilt nur, wenn es im Gespräch um dieses Produkt geht – sonst entfällt sie (zählt als erfüllt). */
-export type QuestionScope = "photovoltaik" | "waermepumpe" | "energieberatung" | "wintergarten";
-/** v467: alle Produkte, für die eine Frage allein gelten kann – Energieberatung und Wintergarten kamen für die Vorlage von Aroundhome dazu. */
-export const QUESTION_SCOPES: readonly QuestionScope[] = ["photovoltaik", "waermepumpe", "energieberatung", "wintergarten"];
+export type QuestionScope = "photovoltaik" | "waermepumpe" | "energieberatung" | "wintergarten" | /** v526 */ "alarmanlage" | "treppenlift";
+/** v467: alle Produkte, für die eine Frage allein gelten kann – Energieberatung und Wintergarten kamen für die Vorlage von Aroundhome dazu, v526 Alarmanlage und Treppenlift. */
+export const QUESTION_SCOPES: readonly QuestionScope[] = ["photovoltaik", "waermepumpe", "energieberatung", "wintergarten", "alarmanlage", "treppenlift"];
 export type QualificationQuestion = { key: string; label: string; hint?: string; rule?: QualificationRule; onlyFor?: QuestionScope | null };
-export const SCOPE_LABEL: Record<QuestionScope, string> = { photovoltaik: "Photovoltaik", waermepumpe: "Wärmepumpe", energieberatung: "Energieberatung", wintergarten: "Wintergarten" };
-const SCOPE_PATTERN: Record<QuestionScope, RegExp> = { photovoltaik: /photovoltaik|pv-?anlage|solaranlage|solarstrom|solarmodul|\bpv\b/i, waermepumpe: /wärmepumpe|waermepumpe/i, energieberatung: /energieberat|sanierungsfahrplan|energieausweis/i, wintergarten: /wintergarten|wintergärten|wintergaerten/i };
+export const SCOPE_LABEL: Record<QuestionScope, string> = { photovoltaik: "Photovoltaik", waermepumpe: "Wärmepumpe", energieberatung: "Energieberatung", wintergarten: "Wintergarten", alarmanlage: "Alarmanlage", treppenlift: "Treppenlift" };
+const SCOPE_PATTERN: Record<QuestionScope, RegExp> = { photovoltaik: /photovoltaik|pv-?anlage|solaranlage|solarstrom|solarmodul|\bpv\b/i, waermepumpe: /wärmepumpe|waermepumpe/i, energieberatung: /energieberat|sanierungsfahrplan|energieausweis/i, wintergarten: /wintergarten|wintergärten|wintergaerten/i , /* v526 (Wunsch vom 18.12.: Alarmanlage und Treppenlift an Aroundhome) */ alarmanlage: /alarmanlage|alarmsystem|einbruchmelde|einbruchschutz/i, treppenlift: /treppenlift|treppen-lift|sitzlift|plattformlift|hublift|rollstuhllift/i };
 /**
  * v496 (Punkt 8 der Auswertung vom 11.12.: „PV-Fragen nur bei PV-Leads“): „Photovoltaik Angebotsvergleich“ ist nur der Firmenname im Schlusssatz (Wattfox) –
  * fällt er in einem Wärmepumpen-Gespräch, geht es deswegen noch nicht um Photovoltaik. Bis v495 bekam so ein Wärmepumpen-Lead die Reetdach-Frage.
@@ -166,6 +166,9 @@ export function answerQuestionsHeuristically(questions: QualificationQuestion[],
     else if (/wärmepumpe|waermepumpe/.test(label)) answer = { answer: mentions(/wärmepumpe|waermepumpe/) ? "ja" : "nein", note: mentions(/wärmepumpe|waermepumpe/) ? "Wärmepumpe wurde angesprochen" : "Kein Hinweis auf Wärmepumpe" };
     else if (/energieberat/.test(label)) answer = mentions(/sanier|dämm|daemm|förder|foerder|energieausweis|sanierungsfahrplan|energiekosten|heizkosten/) ? { answer: "ja", note: "Der Anlass für die Energieberatung wurde besprochen" } : mentions(/energieberat/) ? { answer: "nein", note: "Worum es dem Kunden bei der Energieberatung geht, wurde nicht geklärt" } : { answer: "unklar" }; // v467 (nur Auswertung)
     else if (/wintergarten/.test(label)) answer = { answer: mentions(/wintergarten|glashaus|terrassenüberdachung/) ? "ja" : "nein", note: mentions(/wintergarten/) ? "Wintergarten wurde angesprochen" : "Kein Hinweis auf Wintergarten" };
+    // v526 – Aroundhome Alarmanlage & Treppenlift (nur Auswertung): wurde das Vorhaben bzw. der Bedarf geklärt?
+    else if (/alarmanlage/.test(label)) answer = mentions(/wohnung|einfamilienhaus|reihenhaus|doppelhaus|gewerbe|büro|ladenlokal|funk|kabel|kamera|video|aufschalt|leitstelle|bewegungsmelder|sirene|einbruch/) ? { answer: "ja", note: "Das Vorhaben für die Alarmanlage wurde besprochen" } : mentions(/alarmanlage/) ? { answer: "nein", note: "Wo die Alarmanlage hin soll oder was sie können soll, wurde nicht geklärt" } : { answer: "unklar" };
+    else if (/treppenlift/.test(label)) answer = mentions(/sitzlift|plattformlift|hublift|rollstuhl|kurvig|wendeltreppe|gerade[nr]?\s+treppe|treppe\s+(?:ist\s+)?(?:gerade|kurvig)|etage|stockwerk|obergeschoss|keller|\binnen\b|\baußen\b|\baussen\b|für\s+(?:meine|meinen|unsere|unseren|mich)\b/) ? { answer: "ja", note: "Der Bedarf für den Treppenlift wurde besprochen" } : mentions(/treppenlift/) ? { answer: "nein", note: "Für wen der Treppenlift ist oder welcher passt, wurde nicht geklärt" } : { answer: "unklar" };
     else if (/vor-ort|vor ort|termin/.test(label)) answer = mentions(/kein termin|keinen termin|nicht vor ort/) ? { answer: "nein", note: "Kunde lehnt Termin ab" } : mentions(/termin|vor ort|vorbeikommen|besichtigung|aufmaß/) && mentions(/monat|woche|tage|nächste|kommende|zeitnah|bald|ja,? gerne|passt/) ? { answer: "ja", note: "Termin innerhalb eines Monats zugesagt" } : mentions(/termin|vor ort/) ? { answer: "unklar", note: "Termin angesprochen, Zeitraum unklar" } : { answer: "unklar" };
     else if (/telefon|kontaktaufnahme|rückruf|anruf/.test(label)) answer = mentions(/nicht anrufen|nicht mehr anrufen|nicht angerufen|keine anrufe|nicht telefonisch|keine weitergabe/) ? { answer: "nein", note: "Kunde möchte nicht angerufen werden" } : mentions(/anrufen|rückruf|telefonisch|erreichbar|melden sie sich|kontakt aufnehmen/) ? { answer: "ja", note: "Telefonische Kontaktaufnahme gewünscht" } : { answer: "unklar" };
     else if (/alle fragen/.test(label)) { const pool = questions.filter((item) => !BUILT_IN_KEYS.has(item.key)); /* v433: die eingebauten Fragen zählen hier nicht mit (seit v484 auch Kontakt, Reetdach, Stimmung) */ const asked = pool.filter((item) => item.key !== key && answers[item.key]?.answer !== "unklar" && answers[item.key]?.answer !== undefined).length; answer = asked >= Math.max(1, pool.length - 2) ? { answer: "ja", note: `${asked} von ${pool.length - 1} Fragen belegt` } : { answer: "nein", note: `${asked} von ${pool.length - 1} Fragen belegt` }; }
@@ -794,6 +797,8 @@ export function questionTopic(label: string): string {
   if (has(/monat/)) return has(/\b6\b|sechs/) ? "Umsetzung in 6 Monaten" : "Umsetzung";
   if (has(/umsetzung|zeitrahmen/)) return "Umsetzung";
   if (has(/wintergarten/)) return has(/gefragt/) ? "Nach Wintergarten gefragt" : "Wintergarten";
+  if (has(/alarmanlage/) && !has(/interesse/)) return "Alarmanlage: Vorhaben"; // v526
+  if (has(/treppenlift/) && !has(/interesse/)) return "Treppenlift: Bedarf"; // v526
   if (has(/gefragt/) && has(/wärmepumpe|waermepumpe/)) return "Nach Wärmepumpe gefragt";
   if (has(/gefragt/) && has(/photovoltaik|\bpv\b/)) return "Nach Photovoltaik gefragt";
   if (has(/interesse/)) return "Interesse";

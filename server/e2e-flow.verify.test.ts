@@ -10604,7 +10604,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await owner.leadops.saveCallQaCampaign({ id: freshRow.id, name: fresh, questions: own });
       const stored = (await campaignRow(fresh)).questions as Array<{ key: string; label: string; onlyFor?: string }>;
       expect(stored).toHaveLength(12); expect(stored.filter((item) => item.onlyFor).map((item) => item.onlyFor)).toEqual(["energieberatung", "wintergarten", "wintergarten"]);
-      await expect(owner.leadops.saveCallQaCampaign({ id: freshRow.id, name: fresh, questions: [{ label: "Frage mit unbekanntem Produkt", rule: "info", onlyFor: "treppenlift" as never }] })).rejects.toThrow();
+      await expect(owner.leadops.saveCallQaCampaign({ id: freshRow.id, name: fresh, questions: [{ label: "Frage mit unbekanntem Produkt", rule: "info", onlyFor: "klimaanlage" as never /* v526: Treppenlift kennt „Gilt für“ seit Version 526 */ }] })).rejects.toThrow();
       //    die eigene Frage entfällt beim Energieberatungs-Gespräch und gilt beim Wintergarten
       const extraKey = stored[11].key;
       const energyOwn = await evaluated(fresh, energyTalk, energyId); expect((await answersOf(energyOwn.id))[extraKey]).toEqual({ answer: "ja", note: "Entfällt – im Gespräch geht es nicht um Wintergarten." });
@@ -12276,4 +12276,83 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     // die Zahlen der freigegebenen bringen die Gespräche beim falschen Käufer mit (hier keine)
     expect((await owner.leadops.callOutcomeSummary({ campaign } as never)).wrongCalls).toEqual([]);
   }, 120000);
+  it("v526. Aroundhome – Alarmanlage & Treppenlift (Wunsch vom 18.12.: „diese Leads will ich jetzt auch ausliefern“): eigene Vorlage für eine eigene Kampagne; die Frage zum anderen Produkt entfällt; ein Mieter geht zur Prüfung statt in die Zurückweisung; der Lead geht mit dem Produkt aus der Lead-Kategorie an Aroundhome (450 bzw. 441), ohne Fragebogen (Namen und Nummern erfunden)", async () => {
+    const { processCall } = await import("./call-qa");
+    const { AROUNDHOME, AROUNDHOME_TEMPLATE, aroundhomeTemplateWith } = await import("../shared/aroundhome");
+    const { AROUNDHOME_AT_PRESET } = await import("../shared/call-qa-presets");
+    const { callRecords: callsTable, callQaCampaigns: campaignsTable, leadCategories: categoriesTable } = await import("../drizzle/schema");
+    const tenantId = S.tenantId; const stamp = Date.now().toString(36).slice(-6).toLowerCase();
+    const fresh = `V526 Alarm und Lift ${stamp}`; const company = `V526 Beispielkäufer ${stamp}`;
+    const stub = globalThis as { __answers?: Record<string, string> }; const keyBefore = process.env.ANTHROPIC_API_KEY;
+    const settings = await owner.leadops.getCallQaSettings(); const save = (changes: Record<string, unknown>) => owner.leadops.saveCallQaSettings({ ...settings, instructions: settings.instructions ?? "", ...changes } as never);
+    const campaignRow = async (name: string) => (await db.select().from(campaignsTable).where(and(eq(campaignsTable.tenantId, tenantId), eq(campaignsTable.name, name))))[0];
+    // Lead-Kategorien „Alarmanlage“ und „Treppenlift“ (gibt es sie in dieser Datenbank schon, werden sie benutzt)
+    const category = async (name: string, shortcode: string) => (await db.select().from(categoriesTable).where(and(eq(categoriesTable.tenantId, tenantId), eq(categoriesTable.name, name))))[0]?.id ?? (await owner.leadops.createCategory({ shortcode, name, defaultLeadPrice: "30.00" })).id!;
+    const alarmId = await category("Alarmanlage", `AA${stamp}`.toUpperCase()); const liftId = await category("Treppenlift", `TL${stamp}`.toUpperCase());
+    // Käufer mit der Schnittstelle von Aroundhome (erfundene Projekt-ID der Test-Gegenstelle): je Kategorie ein Endpoint, Produkt „aus der Lead-Kategorie“
+    const created = await owner.leadops.createMember({ firstName: "Ari", lastName: "Beispiel", company, email: `v526-test-${stamp}@beispiel.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
+    const endpointFor = (categoryId: number) => owner.leadops.saveDeliveryEndpoint({ membershipId: created.membershipId, categoryId, enabled: true, method: "POST", url: AROUNDHOME.inquiriesUrl, sourceFilterMode: "alle", sourceSupplierIds: [], fieldFilters: [], headers: [], authEnabled: false, auth: null, bodyTemplate: aroundhomeTemplateWith(AROUNDHOME_TEMPLATE, { partner_id: "98765" }), omitAutoFields: true, rotate: false, valueMappings: [] });
+    const endpoints = [await endpointFor(alarmId), await endpointFor(liftId)];
+    const order = await owner.leadops.createOrder({ name: `V526 ${stamp}`, buyerName: company, categoryId: alarmId, quantity: 50, unitPrice: 30, status: "aktiv" });
+    await owner.leadops.saveOrderWorkspace({ orderId: order.orderId, name: `V526 ${stamp}`, buyerName: company, buyerUserId: created.userId, categoryId: alarmId, categoryIds: [alarmId, liftId], quantity: 50, unitPrice: 30, supplierId: null, supplierMode: "alle", supplierIds: [], deliveryInterval: "sofort", compensateClaims: true, priority: 1, realtimeDelivery: true, startsAt: null, endsAt: null, ongoing: true, deliveryDays: ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"], deliveryArea: "landesweit", pauses: [], advancedFilters: { minAgeDays: null, maxLeadPrice: null, postcodes: null } });
+    const talk = (ask: string, ownerLine: string, need: string) => `Mitarbeiter: Guten Tag, hier ist HausKompass. ${ask} Kunde: Ja. ${ownerLine} ${need} Mitarbeiter: Wann möchten Sie umsetzen? Kunde: In zwei Monaten. Mitarbeiter: Passt ein Termin vor Ort? Kunde: Ja, gerne. Mitarbeiter: Wir tragen Ihre Anfrage im System ein und Aroundhome wird sich telefonisch bei Ihnen melden. Kunde: Passt.`;
+    const liftTalk = talk("Besteht noch Interesse an einem Treppenlift?", "Ich bin Eigentümer.", "Mitarbeiter: Für wen ist der Lift? Kunde: Für meine Mutter, die Treppe ist kurvig.");
+    const alarmTalk = talk("Besteht noch Interesse an einer Alarmanlage?", "Ich bin Eigentümer.", "Mitarbeiter: Wo soll die Anlage hin? Kunde: Ins Einfamilienhaus, per Funk.");
+    const tenantTalk = talk("Besteht noch Interesse an einem Treppenlift?", "Wir wohnen zur Miete, der Vermieter ist einverstanden.", "Mitarbeiter: Für wen ist der Lift? Kunde: Für meinen Mann.");
+    const row = async (id: number) => (await db.select().from(callsTable).where(eq(callsTable.id, id)))[0];
+    const answersOf = async (id: number) => ((await row(id)).qualificationAnswers ?? {}) as Record<string, { answer: string; note?: string }>;
+    const tail = String(Date.now()).slice(-5); let seq = 0; let leadSeq = 0;
+    const phoneFor = (index: number) => `+49 30 526${tail}${String(index).padStart(2, "0")}`;
+    const insertCall = async (campaign: string, transcript: string, extra: Record<string, unknown> = {}) => { seq += 1; return Number((await db.insert(callsTable).values({ tenantId, provider: "ondialer", externalCallId: `v526-${stamp}-${seq}`, campaign, phone: phoneFor(50 + seq), startedAt: new Date(), durationSeconds: 200, consent: true, status: "transkribiert", transcript, recordingUrl: `https://player.e2e.example/v526/${seq}.mp3`, ...extra } as never))[0].insertId); };
+    const newLead = async (categoryId: number) => { leadSeq += 1; const publicId = `AT${stamp}${leadSeq}`.toUpperCase().slice(0, 16); await db.insert(leads).values({ tenantId, publicId, categoryId, kind: "verkauf", firstName: "Erika", lastName: "Beispiel", email: `v526-kunde-${leadSeq}-${stamp}@beispiel.example`, phone: phoneFor(leadSeq), postcode: "10115", city: "Berlin", country: "DE", status: "neu", cost: "0.00", metadata: { anrede: "Frau", street: "Beispielweg 4" } }); return (await db.select().from(leads).where(eq(leads.publicId, publicId)))[0]; };
+    const leadStatus = async (id: number) => (await db.select().from(leads).where(eq(leads.id, id)))[0].status;
+    const sentSince = (from: number) => outbound.slice(from).filter((call) => call.url === AROUNDHOME.inquiriesUrl);
+    /** Ein Gespräch mit Lead anlegen und von der KI bewerten lassen (die Antworten gibt der Test vor; ohne Vorgabe: alles Ja). */
+    const evaluated = async (campaign: string, transcript: string, categoryId: number, answers: Record<string, string> = {}) => { const lead = await newLead(categoryId); stub.__answers = answers; const id = await insertCall(campaign, transcript, { leadId: lead.id, phone: lead.phone }); const result = await processCall(db, id); stub.__answers = {}; return { id, lead, decision: result.decision }; };
+    type Inquiry = { partner_id: number; product: { id: number }; contact: { email: string; first_name: string; zip_code: string }; questions?: Record<string, unknown>; texts?: Record<string, unknown>; tracking?: { subid?: string; origin_url?: string }; note?: string };
+    process.env.ANTHROPIC_API_KEY = "test-key"; stub.__answers = {};
+    try {
+      // 1) Die Vorlage kommt in eine eigene Kampagne – mit den Leads nur für diesen Käufer
+      expect(await owner.leadops.applyPresetToCampaign({ preset: "aroundhome-alarmanlage-treppenlift", campaign: fresh })).toEqual({ success: true, questions: 11, criteria: 11 });
+      const freshRow = await campaignRow(fresh);
+      expect(freshRow).toMatchObject({ presetKey: "aroundhome-alarmanlage-treppenlift", questions: AROUNDHOME_AT_PRESET.questions, criteria: AROUNDHOME_AT_PRESET.criteria, instructions: AROUNDHOME_AT_PRESET.instructions });
+      await owner.leadops.setCallQaCampaignBuyer({ campaign: fresh, buyerUserId: created.userId });
+      await save({ trainingMode: false, trainingCampaigns: null, autoDeliver: true });
+      // 2) Treppenlift: alles erfüllt → freigegeben, die Frage zur Alarmanlage entfällt; der Lead geht als Produkt 441 an Aroundhome – ohne Fragebogen
+      const beforeLift = outbound.length;
+      const lift = await evaluated(fresh, liftTalk, liftId);
+      expect(lift.decision).toBe("freigegeben");
+      const liftAnswers = await answersOf(lift.id);
+      expect(liftAnswers.bedarf_alarmanlage).toEqual({ answer: "ja", note: "Entfällt – im Gespräch geht es nicht um Alarmanlage." }); expect(liftAnswers.bedarf_treppenlift.note ?? "").not.toContain("Entfällt");
+      expect(Object.keys(liftAnswers).filter((key) => !key.startsWith("_")).sort()).toEqual(AROUNDHOME_AT_PRESET.questions.map((item) => item.key).sort());
+      expect(await leadStatus(lift.lead.id)).toBe("zugewiesen"); expect(sentSince(beforeLift)).toHaveLength(1);
+      const liftInquiry = (sentSince(beforeLift)[0].body as { inquiry: Inquiry }).inquiry;
+      expect(liftInquiry).toMatchObject({ partner_id: 98765, product: { id: 441 }, contact: { email: lift.lead.email, first_name: "Erika", zip_code: "10115" }, tracking: { subid: lift.lead.publicId, origin_url: "https://hauskompass.org/" } });
+      expect(liftInquiry.questions).toBeUndefined(); expect(liftInquiry.note).toContain("Telefonische Vorqualifizierung: Ja");
+      expect((await db.select().from(leadDeliveries).where(eq(leadDeliveries.leadId, lift.lead.id))).some((item) => item.orderId === order.orderId && item.result === "angenommen")).toBe(true);
+      // 3) Alarmanlage: dasselbe mit Produkt 450 – hier entfällt die Frage zum Treppenlift
+      const beforeAlarm = outbound.length;
+      const alarm = await evaluated(fresh, alarmTalk, alarmId);
+      expect(alarm.decision).toBe("freigegeben");
+      expect((await answersOf(alarm.id)).bedarf_treppenlift).toEqual({ answer: "ja", note: "Entfällt – im Gespräch geht es nicht um Treppenlift." });
+      expect(sentSince(beforeAlarm)).toHaveLength(1); expect((sentSince(beforeAlarm)[0].body as { inquiry: Inquiry }).inquiry).toMatchObject({ partner_id: 98765, product: { id: 450 }, contact: { email: alarm.lead.email } });
+      // 4) Mieter: kein K.-o. – das Gespräch geht zur Prüfung; kein Interesse bleibt K.-o. – nichts davon geht raus
+      const beforeRules = outbound.length;
+      const tenant = await evaluated(fresh, tenantTalk, liftId, { eigentuemer: "nein" });
+      expect(tenant.decision).toBe("pruefen"); expect(await leadStatus(tenant.lead.id)).not.toBe("zugewiesen");
+      const noInterest = await evaluated(fresh, liftTalk, liftId, { interesse_produkt: "nein" });
+      expect(noInterest.decision).toBe("zurueckgewiesen"); expect(await leadStatus(noInterest.lead.id)).toBe("fehlerhaft");
+      expect(sentSince(beforeRules)).toHaveLength(0);
+      // 5) Eigene Fragen der Kampagne: „Gilt für“ nimmt Alarmanlage und Treppenlift an
+      const own = [...AROUNDHOME_AT_PRESET.questions.map((item) => ({ key: item.key, label: item.label, rule: item.rule, hint: item.hint, onlyFor: item.onlyFor ?? null })), { label: "Treppenlift: Wurde nach der Zahl der Etagen gefragt?", rule: "info" as const, onlyFor: "treppenlift" as const }];
+      await owner.leadops.saveCallQaCampaign({ id: freshRow.id, name: fresh, questions: own });
+      const stored = (await campaignRow(fresh)).questions as Array<{ key: string; onlyFor?: string }>;
+      expect(stored).toHaveLength(12); expect(stored.filter((item) => item.onlyFor).map((item) => item.onlyFor)).toEqual(["alarmanlage", "treppenlift", "treppenlift"]);
+    } finally {
+      stub.__answers = undefined; if (keyBefore === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = keyBefore;
+      await owner.leadops.saveCallQaSettings({ ...settings, instructions: settings.instructions ?? "" } as never).catch(() => undefined);
+      for (const endpoint of endpoints) await owner.leadops.deleteDeliveryEndpoint({ membershipId: created.membershipId, id: endpoint.id }).catch(() => undefined);
+      await owner.leadops.deleteCallCampaign({ name: fresh }).catch(() => undefined);
+    }
+  }, 240000);
 });
