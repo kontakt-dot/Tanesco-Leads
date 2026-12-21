@@ -50,7 +50,8 @@ describe("Version 408 – Gesamtumsatz, Zeilen je Kunde, Kategorien je Seite", (
     expect(view).toContain('const companyFoot = companyRows.length > 1 ? <MoneyRows rows={companyRows} label="Umsatz je Firmenkunde" /> : null;');
     expect(view).toContain('const platformFoot = platformRows.length > 1 ? <MoneyRows rows={platformRows} label="Geld je Plattform" /> : null;');
     expect(view).not.toContain("totalFoot"); expect(view).not.toContain("Gesamtumsatz aus Firmenkunden und Plattformen");
-    expect(view).toContain('<span className="db-split-whom" role="list">{rows.map((row) => <span key={row.name} role="listitem"><span className="db-split-whom-name">{row.name}</span><span className="db-split-whom-count"><b>{row.leads.toLocaleString("de-DE")} {row.leads === 1 ? "Lead" : "Leads"}</b>{whomCategories(row.byCategory)}</span></span>)}</span>'); // seit v464 alle Kunden; v481 mit ihren Sparten
+    expect(view).toContain('<span className="db-split-whom" role="list">{rows.map((row) => { const share = many ? whomShare(row.leads, sum) : ""; return <span key={row.name} role="listitem" className="db-whom-row" data-mono={whomMono(row.name)}'); // v534: je Kunde eine eigene Zeile – Name, Zahl, Sparten wie bisher
+    expect(view).toContain('<span className="db-split-whom-name">{row.name}</span><span className="db-split-whom-count" data-share={share || undefined}><b>{row.leads.toLocaleString("de-DE")}<span className="db-whom-unit"> {row.leads === 1 ? "Lead" : "Leads"}</span></b></span>{whomCategories(row.byCategory)}');
     expect(view).not.toContain("catPills("); // v481 (Wunsch vom 10.12.: „nicht unten alles zusammen“): die Sparten stehen je Kunde hinter seiner Zahl
     expect(view).toContain('"noch nichts anerkannt"'); // Plattformen stehen auch mit 0 € da
     expect(view).not.toContain("const paying ="); // die alten Schilder der zahlenden Plattformen sind durch die Zeilen ersetzt

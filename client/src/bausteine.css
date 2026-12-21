@@ -5939,3 +5939,30 @@ html.dark .pr-mark.has-picture,html.dark .pr-card.has-brand .pr-mark.has-picture
 /* Version 530 – Bild vom 21.12., 18:31 („Wärmekraft Heizsysteme …“: „Hier ist auch der Firmenname nicht komplett ausgeschrieben“): Der Name des Kunden in
    der Tabelle „Welche Auslieferung bekommt welche Leads?“ bricht in eine zweite Zeile um, statt mit „…“ abgeschnitten zu werden (bis Version 529 höchstens 190 px). */
 .db .db-orders.is-grouped .db-customer strong{max-width:280px;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:break-word;line-height:1.25}
+
+/* Version 534 – Kachel „Ausgelieferte Leads“: die Kunden unter „an Firmenkunden“ und „an Plattformen“ (Wunsch vom 21.12., 19:36: „mach hier diese Darstellung
+   moderner, professioneller, epischer“). Je Kunde eine Zeile: Kürzel-Schild, Name, darunter groß die Zahl mit dem Anteil an dieser Seite, die Sparten als Schilder
+   in ihrer Farbe und unten eine feine Linie mit dem Anteil. Ist eine Seite breit genug, steht die Zahl rechts neben dem Namen. Nur Farben aus dem Schema – die
+   Farbe einer Sparte kommt aus der Sparte selbst (--c). */
+.db-split-whom:has(>.db-whom-row){grid-template-columns:minmax(0,1fr);row-gap:8px;margin-top:8px}
+.db-split-whom>.db-whom-row{display:grid;grid-column:1/-1;grid-template-columns:30px minmax(0,1fr);grid-template-areas:"mono name" "mono fig" "cats cats" "line line";column-gap:9px;row-gap:5px;align-items:center;padding:9px 10px 10px;border:1px solid var(--lt-line);border-radius:12px;font-size:13px}
+.db-whom-row::before{content:attr(data-mono);grid-area:mono;align-self:center;display:grid;place-items:center;width:30px;height:30px;border-radius:9px;font-size:10.5px;font-weight:800;letter-spacing:.04em;color:var(--lt-accent-ink);background:linear-gradient(150deg,color-mix(in srgb,var(--lt-accent-strong) 72%,white),var(--lt-accent-strong) 52%,color-mix(in srgb,var(--lt-accent-strong) 82%,black));box-shadow:0 6px 14px -8px var(--lt-accent-strong)}
+.db-split-whom>.db-whom-row .db-split-whom-name{grid-area:name;align-self:end;font-size:13px;font-weight:700;line-height:1.25;color:var(--lt-ink);overflow-wrap:break-word;word-break:normal}
+.db-split-whom>.db-whom-row .db-split-whom-count{grid-area:fig;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;min-width:0}
+.db-split-part .db-split-whom>.db-whom-row .db-split-whom-count b{grid-column:auto;font-size:18px;font-weight:800;line-height:1.1;letter-spacing:-.01em;text-align:left;color:var(--lt-ink);white-space:nowrap}
+.db-whom-unit{font-size:11px;font-weight:650;letter-spacing:0;color:var(--lt-muted)}
+.db-split-whom>.db-whom-row .db-split-whom-count[data-share]::after{content:attr(data-share);font-size:11px;font-weight:750;line-height:1;color:var(--lt-accent-strong);font-variant-numeric:tabular-nums;white-space:nowrap}
+.db-split-part .db-split-whom>.db-whom-row .db-split-whom-cats{grid-column:auto;grid-area:cats;display:flex;flex-wrap:wrap;gap:4px;margin-top:1px;font-size:11px;white-space:normal}
+.db-whom-sep{display:none}
+.db-whom-chip{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 7px;border-radius:999px;border:1px solid color-mix(in srgb,var(--c,var(--lt-muted)) 55%,transparent);font-size:11px;font-weight:700;line-height:1;color:var(--lt-ink-2);font-variant-numeric:tabular-nums;white-space:nowrap}
+.db-whom-chip[data-emoji]::before{content:attr(data-emoji);font-size:11px;line-height:1}
+.db-whom-line{grid-area:line;display:block;height:3px;margin-top:2px;border-radius:999px;overflow:hidden;background:color-mix(in srgb,var(--lt-accent-strong) 14%,transparent)}
+.db-whom-line i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,color-mix(in srgb,var(--lt-accent-strong) 55%,white),var(--lt-accent-strong))}
+@container (min-width:300px){
+  .db-split-whom>.db-whom-row{grid-template-columns:32px minmax(0,1fr) auto;grid-template-areas:"mono name fig" "mono cats fig" "line line line";column-gap:11px}
+  .db-whom-row::before{width:32px;height:32px;border-radius:10px;font-size:11px}
+  .db-split-whom>.db-whom-row .db-split-whom-name{font-size:13.5px}
+  .db-split-part .db-split-whom>.db-whom-row .db-split-whom-cats{grid-column:auto;grid-area:cats}
+  .db-split-whom>.db-whom-row .db-split-whom-count{flex-direction:column;flex-wrap:nowrap;align-items:flex-end;justify-content:center;gap:3px}
+  .db-split-part .db-split-whom>.db-whom-row .db-split-whom-count b{font-size:19px;text-align:right}
+}
