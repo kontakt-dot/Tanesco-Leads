@@ -35,10 +35,11 @@ describe("Version 531 – „Fehlgeschlagene Gespräche“ oben bei den Smileys"
     await until(() => Boolean(root.querySelector(".gq-tally .gq-hub-button")));
     const tally = root.querySelector(".gq-tally")!;
     const items = Array.from(tally.querySelectorAll(".gq-tally-item")).map((node) => clean(node.querySelector("b")?.textContent));
-    expect(items).toEqual(["Freigegeben", "Zur Prüfung", "Zurückgewiesen", "Offen", "Von Hand freigegeben", "Fehlgeschlagene Gespräche"]);
+    expect(items).toEqual(["Freigegeben", "Zur Prüfung", "Zurückgewiesen", "Offen", "Von Hand freigegeben", "Für später geplant" /* v533 */, "Fehlgeschlagene Gespräche"]);
     const button = tally.querySelector<HTMLButtonElement>(".gq-hub-button")!;
     await until(() => Number(clean(button.querySelector(".gq-hub-count")?.textContent)) >= 2); // die Zahl kommt mit den Daten
-    expect(button.previousElementSibling?.classList.contains("gq-tally-sep")).toBe(true); // ein Strich davor wie bei „Von Hand freigegeben“
+    expect(button.previousElementSibling?.classList.contains("gq-planned-button")).toBe(true); // v533: davor „Für später geplant“ …
+    expect(button.previousElementSibling?.previousElementSibling?.classList.contains("gq-tally-sep")).toBe(true); // … und davor ein Strich wie bei „Von Hand freigegeben“
     expect(clean(button.textContent)).toMatch(/^Fehlgeschlagene Gespräche\d+$/); expect(Number(clean(button.querySelector(".gq-hub-count")?.textContent))).toBeGreaterThanOrEqual(2);
     expect(button.classList.contains("has-items")).toBe(true);
     expect(root.querySelector(".gq-tools .gq-hub-button")).toBeNull(); expect(root.querySelectorAll(".gq-hub-button").length).toBe(1);

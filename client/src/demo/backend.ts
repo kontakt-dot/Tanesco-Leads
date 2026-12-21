@@ -11,7 +11,7 @@ import { buyerIdentity as v520BuyerIdentity, type BuyerIdentity as V520Buyer } f
 import { campaignKey as v520CampaignKey } from "../../../shared/dialer-campaign"; // v520
 import { autoRetryPending as v525AutoRetryPending, summarizeFailed as v523SummarizeFailed } from "../../../shared/call-failure"; // v523, v525
 import { firmQuotaTargets as v528FirmQuotaTargets, accountItems as v530AccountItems, platformQuotaTargets as v530PlatformQuotaTargets, quotaItems as v527QuotaItems } from "../../../shared/order-quota";
-import { failedCallLists as v528FailedCallLists } from "../../../shared/call-failure"; // v527: Kontingente in der Tabelle „Lead-Auslieferung“
+import { failedCallLists as v528FailedCallLists, plannedCallLists as v533PlannedCallLists } from "../../../shared/call-failure"; // v527: Kontingente in der Tabelle „Lead-Auslieferung“
 import { customerKey as v527CustomerKey } from "../../../shared/customer-scope"; // v527
 import { retryInfoOf } from "../../../shared/delivery-retry"; // v494
 import { websiteLinkOf, websiteOf } from "../../../shared/website";
@@ -4466,6 +4466,13 @@ procedures["leadops.failedCallsList"] = async (input: unknown) => {
     const own = records.get(Number(row.id)) ?? {};
     return { id: Number(row.id), error: (row.error ?? own.error ?? null) as string | null, createdAt: (row.createdAt ?? own.createdAt ?? row.startedAt ?? null) as Date | string | null, startedAt: (row.startedAt ?? own.startedAt ?? null) as Date | string | null, failedDoneAt: (own.failedDoneAt ?? null) as Date | string | null, campaign: (row.campaign ?? own.campaign ?? null) as string | null };
   }));
+};
+// v533 (Wunsch vom 21.12., 18:30: „… ein eigenes Menü, wo man sieht, welche für später geplant sind“): wie am Server (plannedCallsList) – alle geplanten
+// Freigaben (früheste zuerst, unabhängig vom Zeitraum) und die, deren geplante Freigabe nicht geklappt hat; fällige gibt die Vorschau vorher frei wie der Takt
+procedures["leadops.plannedCallsList"] = async () => {
+  await releaseDuePlans();
+  const rows = ((getStore().tables as unknown as Record<string, Array<Record<string, unknown>>>).callRecords ?? []);
+  return v533PlannedCallLists(rows.map((row) => ({ id: Number(row.id), plannedReleaseAt: (row.plannedReleaseAt ?? null) as Date | string | null, plannedReleaseSell: Boolean(row.plannedReleaseSell), plannedReleaseError: (row.plannedReleaseError ?? null) as string | null, decision: (row.decision ?? null) as string | null, startedAt: (row.startedAt ?? null) as Date | string | null, createdAt: (row.createdAt ?? null) as Date | string | null, campaign: (row.campaign ?? null) as string | null, agentName: (row.agentName ?? null) as string | null })));
 };
 procedures["leadops.dashboardQuotas"] =async () => {
   const report = await procedures["leadops.partnerReport"]({}) as { today?: string | null; cards: Parameters<typeof v527QuotaItems>[0] };

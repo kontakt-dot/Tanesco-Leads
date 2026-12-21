@@ -107,3 +107,33 @@ export function retryProgressLine(retry: NonNullable<FailedOverview["retry"]>): 
   const ok = retry.total - retry.failedAgain;
   return `Neu bewertet: ${retry.total}. ${ok === 1 ? "1 hat geklappt" : `${ok} haben geklappt`}${retry.failedAgain ? `, ${retry.failedAgain} wieder fehlgeschlagen (Grund oben)` : ""}.`;
 }
+
+/**
+ * v533 (Wunsch vom 21.12., 18:30: „… bei Zur Prüfung … da sind ja welche für später geplant. Dort will ich, dass du auch ein eigenes Menü machst, wo man
+ * sieht, welche für später geplant sind, neben oder vor Fehlgeschlagene Gespräche“): die geplanten Freigaben – die früheste zuerst, unabhängig vom Zeitraum
+ * oben. Dazu die, deren geplante Freigabe nicht geklappt hat und die noch zu prüfen sind (nicht freigegeben, nicht zurückgewiesen).
+ */
+export const PLANNED_CALLS_SHOWN = 50;
+export type PlannedCall = { id: number; plannedAt: string; sell: boolean; at: string | null; campaign: string | null; agent: string | null };
+export type PlannedFailedCall = { id: number; error: string; at: string | null; campaign: string | null; agent: string | null };
+export type PlannedCallLists = { total: number; calls: PlannedCall[]; more: number; failed: PlannedFailedCall[] };
+type PlannedRow = { id: number; plannedReleaseAt: Date | string | null; plannedReleaseSell?: boolean | null; plannedReleaseError?: string | null; decision?: string | null; startedAt?: Date | string | null; createdAt?: Date | string | null; campaign?: string | null; agentName?: string | null };
+const plannedIso = (value: Date | string | null | undefined) => { if (!value) return null; const date = new Date(value); return Number.isNaN(date.getTime()) ? null : date.toISOString(); };
+export function plannedCallLists(rows: ReadonlyArray<PlannedRow>, shown = PLANNED_CALLS_SHOWN): PlannedCallLists {
+  const pending = rows.filter((row) => plannedIso(row.plannedReleaseAt)).map((row) => ({ id: row.id, plannedAt: plannedIso(row.plannedReleaseAt)!, sell: Boolean(row.plannedReleaseSell), at: plannedIso(row.startedAt ?? row.createdAt ?? null), campaign: row.campaign ?? null, agent: row.agentName ?? null }))
+    .sort((a, b) => a.plannedAt.localeCompare(b.plannedAt) || a.id - b.id);
+  const failed = rows.filter((row) => !plannedIso(row.plannedReleaseAt) && (row.plannedReleaseError ?? "").trim() && row.decision !== "freigegeben" && row.decision !== "zurueckgewiesen")
+    .map((row) => ({ id: row.id, error: (row.plannedReleaseError ?? "").trim(), at: plannedIso(row.startedAt ?? row.createdAt ?? null), campaign: row.campaign ?? null, agent: row.agentName ?? null }))
+    .sort((a, b) => (b.at ?? "").localeCompare(a.at ?? "") || b.id - a.id).slice(0, shown);
+  return { total: pending.length, calls: pending.slice(0, shown), more: Math.max(0, pending.length - shown), failed };
+}
+/** v533: so heißen Knopf und Bereich */
+export const PLANNED_LABEL = "Für später geplant";
+/** v533: „Mo 22.12., 08:00 Uhr“ – Zeitpunkt der geplanten Freigabe (deutsche Zeit) */
+export function plannedWhen(value: Date | string): string {
+  const date = new Date(value); if (Number.isNaN(date.getTime())) return "ohne Zeit";
+  const day = date.toLocaleDateString("de-DE", { timeZone: "Europe/Berlin", weekday: "short" }).replace(".", "");
+  const dm = date.toLocaleDateString("de-DE", { timeZone: "Europe/Berlin", day: "2-digit", month: "2-digit" });
+  const time = date.toLocaleTimeString("de-DE", { timeZone: "Europe/Berlin", hour: "2-digit", minute: "2-digit" });
+  return `${day} ${dm}, ${time} Uhr`;
+}

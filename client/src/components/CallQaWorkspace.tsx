@@ -37,7 +37,7 @@ import { PeriodCategoryBar } from "@/components/PeriodCategoryBar";
 import { CALL_BAR_CATEGORY, CALL_BAR_LABELS, callBarOfRange, callBarRange, callBarStart, callRangeOfBar, type CallBar } from "@/lib/callBar";
 import { clockText } from "../../../shared/call-overview";
 import { DONE_LABEL, missingLine, outcomeLine, sendLabelFor, summaryParts, summaryTitle, type MissingForBuyer } from "../../../shared/call-lead-owner"; // v520, v521: je Käufer eine Zeile, v522: einfache Wörter und „Erledigt“
-import { FAILED_DONE_HINT, HUB_LABEL, failedDoneLine, failedDoneQuestion, retryProgressLine, type FailedCallGroup, type FailedCallLists, type FailedOverview } from "../../../shared/call-failure"; // v523: Zentrale – warum Gespräche fehlgeschlagen sind; v525: „Erledigt“
+import { FAILED_DONE_HINT, HUB_LABEL, failedDoneLine, failedDoneQuestion, retryProgressLine, type FailedCallGroup, type FailedCallLists, type FailedOverview, PLANNED_LABEL, plannedWhen, type PlannedCallLists } from "../../../shared/call-failure"; // v523: Zentrale – warum Gespräche fehlgeschlagen sind; v525: „Erledigt“
 import { chosenTrainingCampaign, ListenMeter, MilestoneParty, TrainingCard, useListenTracker } from "@/components/CallTraining";
 import { berlinDayOf, CHOICE_DONE, CHOICE_LABEL, heldByTraining, shownDecision, trainingCampaignList, trainingCovers, trainingScopeText, type ListenNeed } from "../../../shared/call-training";
 import { shiftDay } from "../../../shared/call-period"; // v479: Grenzen für „Beginn der Einarbeitung“
@@ -235,6 +235,12 @@ function CallList({ onOpen, agent, onAgent, campaign, onCampaign, range, bar, on
   // wie so 'ne Art Zentrale, wo ich das direkt überprüfen kann. Die sollen aber nicht einfach so random oben eingeblendet werden“): Knopf „Zentrale“ mit Zahl,
   // ein Klick zeigt alles, was zu prüfen ist – über der Liste wird nichts mehr eingeblendet.
   const [showHub, setShowHub] = useState(false);
+  // v533 (Wunsch vom 21.12., 18:30: „… da sind ja welche für später geplant … ein eigenes Menü, wo man sieht, welche für später geplant sind, neben oder vor
+  // Fehlgeschlagene Gespräche“): Knopf „Für später geplant“ in der Reihe mit den Smileys – alle geplanten Freigaben, unabhängig vom Zeitraum oben
+  const [showPlanned, setShowPlanned] = useState(false);
+  const planned = trpc.leadops.plannedCallsList.useQuery(undefined, { retry: false, enabled: !agentView && !quality, placeholderData: (previous) => previous, refetchInterval: 60_000 }).data as PlannedCallLists | undefined;
+  const plannedCount = planned?.total ?? 0;
+  const togglePlanned = () => { if (!showPlanned) void utils.leadops.plannedCallsList.invalidate(); setShowPlanned(!showPlanned); setShowHub(false); };
   const failedInfo = trpc.leadops.failedCallsOverview.useQuery(outcomeFilter, { retry: false, enabled: !agentView && !quality, placeholderData: (previous) => previous, refetchInterval: (query) => ((query.state.data as FailedOverview | undefined)?.retry?.running ? 5_000 : 60_000) }).data as FailedOverview | undefined;
   // v528 (Wunsch vom 21.12., 16:04: „welche Gespräche fehlgeschlagen sind, damit ich das nachvollziehen kann“): je Grund die Gespräche – nur bei offener Übersicht
   const failedCalls = trpc.leadops.failedCallsList.useQuery(outcomeFilter, { retry: false, enabled: showHub && !agentView && !quality, placeholderData: (previous) => previous }).data as FailedCallLists | undefined;
@@ -242,7 +248,7 @@ function CallList({ onOpen, agent, onAgent, campaign, onCampaign, range, bar, on
   const failed = failedInfo ?? null; const failedTotal = failed ? failed.total : failedCount; // dieselben Gespräche wie „Neu bewerten“ (Zeitraum und Filter oben, ohne die Suche)
   const hubCount = (outcome?.otherBuyer ?? 0) + (failed ? failed.actionable : failedCount);
   // Beim Öffnen holt die Zentrale die Zahlen neu – sonst wären sie bis zu einer Minute alt
-  const toggleHub = () => { if (!showHub) { void utils.leadops.callOutcomeSummary.invalidate(); void utils.leadops.failedCallsOverview.invalidate(); void utils.leadops.failedCallsList.invalidate(); void utils.leadops.callStatistics.invalidate(); } setShowHub(!showHub); };
+  const toggleHub = () => { if (!showHub) { void utils.leadops.callOutcomeSummary.invalidate(); void utils.leadops.failedCallsOverview.invalidate(); void utils.leadops.failedCallsList.invalidate(); void utils.leadops.callStatistics.invalidate(); } setShowHub(!showHub); setShowPlanned(false); /* v533: nur eine Übersicht offen */ };
   // v525: fehlgeschlagene als erledigt markieren (z. B. wenn der Dialer die Aufnahme nicht mehr hat) – und zurücknehmen
   const afterFailedDone = () => { void utils.leadops.failedCallsOverview.invalidate(); void utils.leadops.failedCallsList.invalidate(); void utils.leadops.listCalls.invalidate(); void utils.leadops.callStatistics.invalidate(); };
   const markFailedDone = trpc.leadops.markFailedCallsDone.useMutation({ onSuccess: (result) => { toast.success(result.marked ? `${result.marked === 1 ? "1 fehlgeschlagenes Gespräch" : `${result.marked.toLocaleString("de-DE")} fehlgeschlagene Gespräche`} als erledigt markiert.` : "Hier war nichts mehr offen."); afterFailedDone(); }, onError: (error) => toast.error(error.message) });
@@ -294,7 +300,7 @@ function CallList({ onOpen, agent, onAgent, campaign, onCampaign, range, bar, on
         <div className="gq-tally-row">
           <span className="gq-label">Ergebnis</span>
           {/* v531 (Wunsch vom 21.12., 17:56): „Fehlgeschlagene Gespräche“ steht oben in der Reihe mit den Smileys – bis Version 530 unten neben „Einstellen“ */}
-          <CallTally overview={overview} decision={decision} onDecision={onDecision} extra={!agentView && !quality ? <button type="button" className={`gq-tally-item is-failed gq-hub-button${hubCount ? " has-items" : ""}${showHub ? " is-open" : ""}`} aria-expanded={showHub} aria-controls="gq-hub" title={hubCount ? `${hubCount} ${hubCount === 1 ? "Punkt" : "Punkte"} zu prüfen – für den Zeitraum und die Filter oben` : "Nichts zu prüfen"} onClick={toggleHub}><span className="gq-tally-failed" aria-hidden="true"><TriangleAlert /></span><b>{HUB_LABEL}</b><strong className="gq-hub-count">{hubCount.toLocaleString("de-DE")}</strong></button> : undefined} />
+          <CallTally overview={overview} decision={decision} onDecision={onDecision} extra={!agentView && !quality ? <><button type="button" className={`gq-tally-item is-planned gq-planned-button${plannedCount ? " has-items" : ""}${showPlanned ? " is-open" : ""}`} aria-expanded={showPlanned} aria-controls="gq-planned" title={plannedCount ? `${plannedCount} ${plannedCount === 1 ? "Gespräch ist" : "Gespräche sind"} für später zur Freigabe geplant – unabhängig vom Zeitraum oben` : "Keine Freigabe für später geplant"} onClick={togglePlanned}><span className="gq-tally-planned" aria-hidden="true"><AlarmClock /></span><b>{PLANNED_LABEL}</b><strong className="gq-planned-count">{plannedCount.toLocaleString("de-DE")}</strong></button><button type="button" className={`gq-tally-item is-failed gq-hub-button${hubCount ? " has-items" : ""}${showHub ? " is-open" : ""}`} aria-expanded={showHub} aria-controls="gq-hub" title={hubCount ? `${hubCount} ${hubCount === 1 ? "Punkt" : "Punkte"} zu prüfen – für den Zeitraum und die Filter oben` : "Nichts zu prüfen"} onClick={toggleHub}><span className="gq-tally-failed" aria-hidden="true"><TriangleAlert /></span><b>{HUB_LABEL}</b><strong className="gq-hub-count">{hubCount.toLocaleString("de-DE")}</strong></button></> : undefined} />
         </div>
         <div className="gq-tools-row">
           {/* v469 (Wunsch vom 09.12.: „Bau die Suche doch wieder unter den Smileys ein“): Von v466 bis v468 stand sie rechts neben der Filterzeile. */}
@@ -305,6 +311,15 @@ function CallList({ onOpen, agent, onAgent, campaign, onCampaign, range, bar, on
       </div>
       {!agentView && <CallRecheckNotice active={rechecked} onShow={setRechecked} />}
       {!agentView && !quality && <CallServiceWarning />}
+      {showPlanned && !agentView && !quality && <section className="gq-planned-panel" id="gq-planned" aria-label={PLANNED_LABEL}>
+        <div className="gq-hub-head"><b>{PLANNED_LABEL}</b><span>{!planned ? "Wird geladen …" : planned.total ? `${planned.total.toLocaleString("de-DE")} ${planned.total === 1 ? "Gespräch ist" : "Gespräche sind"} zur Freigabe geplant – die früheste zuerst, unabhängig vom Zeitraum oben` : "Keine Freigabe geplant – unabhängig vom Zeitraum oben"}</span><button type="button" className="gq-hub-close" aria-label={`${PLANNED_LABEL} schließen`} onClick={() => setShowPlanned(false)}><X aria-hidden="true" /></button></div>
+        <div className="gq-hub-block">
+          {planned?.calls.length ? <ul className="gq-planned-list">{planned.calls.map((call) => <li key={call.id}><button type="button" className="gq-outcome-open gq-planned-when" title="Gespräch öffnen" onClick={() => onOpen(call.id)}>{plannedWhen(call.plannedAt)}</button><span className="gq-planned-left">{untilText(call.plannedAt)}</span><span className="gq-planned-what">{call.sell ? "Freigabe & Verkauf" : "Freigabe"}</span><span className="gq-planned-meta">{[call.at ? `Gespräch vom ${wrongMoment(call.at)}` : null, call.campaign, call.agent].filter(Boolean).join(" · ")}</span></li>)}</ul>
+            : <p className="gq-hub-empty">{planned ? "Gerade ist keine Freigabe für später geplant. Planen geht im Gespräch unter „Freigabe planen“." : "Wird geladen …"}</p>}
+          {planned?.more ? <p className="gq-hub-empty">und {planned.more.toLocaleString("de-DE")} weitere – die frühesten {planned.calls.length} stehen hier.</p> : null}
+        </div>
+        {planned?.failed.length ? <div className="gq-hub-block"><h3>Geplante Freigabe hat nicht geklappt</h3><ul className="gq-planned-list is-failed">{planned.failed.map((call) => <li key={call.id}><button type="button" className="gq-outcome-open" title="Gespräch öffnen" onClick={() => onOpen(call.id)}>{call.at ? `Gespräch vom ${wrongMoment(call.at)}` : "Gespräch öffnen"}</button><span className="gq-planned-meta">{[call.campaign, call.agent].filter(Boolean).join(" · ")}</span><span className="gq-planned-error">{call.error}</span></li>)}</ul><p className="gq-hub-empty">Bitte von Hand freigeben oder neu planen.</p></div> : null}
+      </section>}
       {showHub && !agentView && !quality && <section className="gq-hub" id="gq-hub" aria-label={HUB_LABEL}>
         <div className="gq-hub-head"><b>{HUB_LABEL}</b><span>{hubCount ? `${hubCount} ${hubCount === 1 ? "Punkt" : "Punkte"} zu prüfen` : "Nichts zu prüfen"} – für den Zeitraum und die Filter oben</span><button type="button" className="gq-hub-close" aria-label={`${HUB_LABEL} schließen`} onClick={() => setShowHub(false)}><X aria-hidden="true" /></button></div>
         <div className="gq-hub-block"><h3>Freigegebene Gespräche</h3>
@@ -1269,8 +1284,9 @@ function ReleasePlan({ callId, decision, plannedAt, plannedBy, plannedNote, plan
   const againstRule = differs && ruleMissing && Boolean(aiReason);
   const [, setTick] = useState(0); const planned = plannedAt ? new Date(plannedAt) : null; const plannedMs = planned?.getTime() ?? 0;
   useEffect(() => { if (!plannedMs) return; const timer = window.setInterval(() => setTick((value) => value + 1), 30_000); return () => window.clearInterval(timer); }, [plannedMs]);
-  const plan = trpc.leadops.planCallRelease.useMutation({ onSuccess: (result) => { toast.success(`${!autoDeliver && result.sell ? "Freigabe & Verkauf" : "Freigabe"} geplant: ${result.label}.`); setOpen(false); onChanged(); }, onError: (error) => toast.error(error.message) });
-  const cancel = trpc.leadops.cancelCallRelease.useMutation({ onSuccess: () => { toast.success("Planung aufgehoben – das Gespräch wartet wieder auf deine Entscheidung."); onChanged(); }, onError: (error) => toast.error(error.message) });
+  const plannedUtils = trpc.useUtils(); // v533: „Für später geplant“ gleich neu holen
+  const plan = trpc.leadops.planCallRelease.useMutation({ onSuccess: (result) => { toast.success(`${!autoDeliver && result.sell ? "Freigabe & Verkauf" : "Freigabe"} geplant: ${result.label}.`); setOpen(false); void plannedUtils.leadops.plannedCallsList.invalidate(); onChanged(); }, onError: (error) => toast.error(error.message) });
+  const cancel = trpc.leadops.cancelCallRelease.useMutation({ onSuccess: () => { toast.success("Planung aufgehoben – das Gespräch wartet wieder auf deine Entscheidung."); void plannedUtils.leadops.plannedCallsList.invalidate(); onChanged(); }, onError: (error) => toast.error(error.message) });
   if (planned) return <div className="gq-plan is-set" role="status"><AlarmClock aria-hidden="true" />
     <p><b>{plannedSell ? "Freigabe & Verkauf geplant:" : "Freigabe geplant:"}</b> {berlinMoment(planned)} <span className="gq-plan-left">({untilText(planned)})</span>{plannedBy ? ` – von ${plannedBy}` : ""}{plannedNote ? ` · Notiz: ${plannedNote}` : ""}. Bis dahin bleibt der Lead stehen{plannedSell ? ", dann geht er gleich an die passende Auslieferung" : ""}.</p>
     <button type="button" className="gq-link" disabled={cancel.isPending} onClick={() => cancel.mutate({ callId })}>Planung aufheben</button>

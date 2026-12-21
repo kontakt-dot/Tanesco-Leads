@@ -66,7 +66,7 @@ describe("Version 466 – eine Zeile für alle Filter, „Von Hand freigegeben�
     expect(panel.querySelector(".cq-campaign-row")).toBeNull(); expect(panel.querySelector(".gq-pick")).toBeNull(); expect(panel.querySelector(".gq-search-row")).toBeNull();
     expect(texts(panel, ".gq-toolbar .gq-label")).toEqual(["Ergebnis"]);
     expect(texts(panel, ".gq-tools-row .cq-tool").map((label) => label.replace(/\d+$/, ""))).toEqual(["Einstellen" /* v531: „Fehlgeschlagene Gespräche“ steht seitdem oben bei den Smileys – davor: v499 „KI heute“ und „Speicher“ in „Dialer & Bewertung“, v523 Knopf „Zentrale“, v524 „Aufnahmen testen“ in „Einrichtung“ */]);
-    expect(texts(panel, ".gq-tally-item b")).toEqual(["Freigegeben", "Zur Prüfung", "Zurückgewiesen", "Offen", "Von Hand freigegeben", "Fehlgeschlagene Gespräche" /* v531: oben bei den Smileys */]);
+    expect(texts(panel, ".gq-tally-item b")).toEqual(["Freigegeben", "Zur Prüfung", "Zurückgewiesen", "Offen", "Von Hand freigegeben", "Für später geplant" /* v533 */, "Fehlgeschlagene Gespräche" /* v531: oben bei den Smileys */]);
     expect(bar.querySelector(".db-reset")).toBeNull();
     // Kampagne wählen: Auswahl wie beim Zeitraum – die Liste zeigt nur noch diese Kampagne
     const select = bar.querySelector<HTMLSelectElement>('select[aria-label="Kampagne"]')!; expect(clean(select.options[0].textContent)).toBe("Alle Kampagnen"); expect(select.value).toBe("");
