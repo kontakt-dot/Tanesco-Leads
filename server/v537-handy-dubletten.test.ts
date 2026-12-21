@@ -1,0 +1,18 @@
+/**
+ * v537 – Wunsch vom 21.12., 22:39: „Ich möchte noch, dass man beim Dashboard, bei der mobilen Ansicht, auch die gesamtprozentuale Anzahl der Dubletten sieht.“
+ */
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+
+describe("Version 537 – Handy: Anteil der Dubletten insgesamt", () => {
+  it("Karte „Gesamt“ und der Kopf eines Kunden mit mehreren Zeilen – antippen zeigt die Leads", () => {
+    const board = read("../client/src/components/LiveDashboard.tsx");
+    expect(board).toContain("sent > 0 && duplicatesOf(totals) > 0 ? ` · ${rate(duplicatesOf(totals), sent)} Dubletten` : \"\"");
+    expect(board).toContain('return <small className="order-group-facts">{part("Dubletten insgesamt", duplicatesOf(group.totals), "duplicates")}{part("Abgelehnt insgesamt", refusedOf(group.totals), "refused")}</small>;');
+    expect(board).toContain("const pick = (figure: PickFigure) => openFigure({ rowKey: null, buyer: group.buyerName, figure, context: `${group.buyerName} · alle ${group.rows.length} Zeilen` });");
+    const css = read("../client/src/bausteine.css"); const part = css.slice(css.indexOf("/* Version 537")); expect(part).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+    expect(part).toContain(".db .order-cards .order-group-head .order-group-facts{");
+  });
+});

@@ -5966,3 +5966,9 @@ html.dark .pr-mark.has-picture,html.dark .pr-card.has-brand .pr-mark.has-picture
 /* Version 536 – Wunsch vom 21.12., 20:13: „… bei Kontingent, die Zahlen sind einfach größer als die anderen auf dem Dashboard. Macht das einfach alles, dass es
    homogen und gleichmäßig wirkt“: die Zahl im Kontingent so groß und so kräftig wie die anderen Zahlen der Tabelle (bis Version 535 14 px). */
 .db .db-orders .db-quota .db-quota-num{font-size:12.5px;font-weight:750;line-height:1.5}
+
+/* Version 537 – Dashboard auf dem Handy (Wunsch vom 21.12., 22:39: „… bei der mobilen Ansicht auch die gesamtprozentuale Anzahl der Dubletten“): im Kopf eines
+   Kunden mit mehreren Zeilen „Dubletten insgesamt“ und „Abgelehnt insgesamt“ mit Anteil – wie am Rechner in seiner Summe. Nur Farben aus dem Schema. */
+.db .order-cards .order-group-head .order-group-facts{display:flex;flex-wrap:wrap;gap:2px 12px;margin-top:3px;font-size:12px;color:var(--lt-muted)}
+.db .order-cards .order-group-head .order-group-facts b{font-weight:700;color:var(--lt-ink);font-variant-numeric:tabular-nums}
+.db .order-cards .order-group-head .order-group-facts .db-pick{display:inline;width:auto;max-width:none;margin:0;padding:0}

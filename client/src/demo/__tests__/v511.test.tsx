@@ -37,7 +37,7 @@ describe("Version 511 – Dashboard auf dem Handy: „Gesamt“ in der Ausliefer
     const card = list.querySelector<HTMLElement>(".order-card-total")!; expect(card).toBeTruthy();
     expect(list.firstElementChild).toBe(card); // ganz oben, vor dem ersten Kunden
     expect(clean(card.querySelector(".order-card-head strong")?.textContent)).toBe("Gesamt");
-    expect(clean(card.querySelector(".order-card-head small")?.textContent)).toMatch(/^alle \d+ Kunden · [\d,]+ % angekommen$/);
+    expect(clean(card.querySelector(".order-card-head small")?.textContent)).toMatch(/^alle \d+ Kunden · [\d,]+ % angekommen( · [\d,]+ % Dubletten)?$/); // v537: mit Dubletten dahinter ihr Anteil
     expect(clean(card.querySelector(".order-card-count b")?.textContent)).toBe(de(totals.accepted));
     const facts = clean(card.querySelector(".order-card-meta")?.textContent);
     expect(facts).toContain(`Nicht genommen: Dublette${de(totals.duplicates)}`); expect(facts).toContain(`Nicht genommen: Abgelehnt${de(totals.rejected - totals.duplicates)}`);
