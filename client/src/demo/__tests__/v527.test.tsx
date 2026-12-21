@@ -61,10 +61,10 @@ describe("Version 527 – Kontingente in der Auslieferungsverteilung, „Fehlges
     const total = clean(section.querySelector("tfoot .db-quota-cell")?.textContent); expect(total).toMatch(/^\d+ von 65noch \d+$/);
     // die Leiste unter der Zahl
     expect((head.querySelector(".db-quota-meter i") as HTMLElement)?.style.width).toBe("8%");
-    // „eintragen“ führt zu „Plattformen“
+    // v528: Aurora Home ist ein Firmenkunde – „eintragen“ öffnet das Fenster gleich hier (bis Version 527 ging es zu „Plattformen“)
     await click(aurora.querySelector(".db-quota-add"), 1500);
-    await until(() => /PARTNER-PLATTFORMEN/.test(clean(root.textContent)));
-    expect(clean(root.textContent)).toContain("PARTNER-PLATTFORMEN");
+    await until(() => Boolean(document.body.querySelector(".fq-dialog")));
+    expect(clean(document.body.querySelector(".fq-dialog h2")?.textContent)).toBe("Aurora Home");
   }, 60_000);
 
   it("ein Kontingent geändert unter „Plattformen“ steht danach in der Tabelle – die Abfrage nimmt dieselben Karten", async () => {

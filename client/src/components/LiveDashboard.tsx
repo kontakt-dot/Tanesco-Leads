@@ -25,8 +25,9 @@ import SupplierMultiSelect from "@/components/SupplierMultiSelect";
 import { normalizeSupplierPick, supplierPickLabel } from "../../../shared/supplier-scope";
 import { customerScopeLabel, customerSides, normalizeCustomerScope, type CustomerScope } from "../../../shared/customer-scope";
 import { groupOrderRows, orderGroupLine, orderGroupParts, shownOrderGroups } from "../../../shared/order-groups";
-import { allCategoriesQuota, customerQuota, customerQuotas, QUOTA_HEAD_HINT, QUOTA_NONE_HINT, quotaLines, quotaText, rowQuota, totalQuota, type QuotaItem, type QuotaView } from "../../../shared/order-quota"; // v527: Kontingente aus „Plattformen“
+import { allCategoriesQuota, customerQuota, customerQuotas, firmOf, QUOTA_HEAD_HINT, QUOTA_NONE_FIRM_HINT, QUOTA_NONE_HINT, quotaLines, quotaText, rowQuota, totalQuota, type QuotaItem, type QuotaView } from "../../../shared/order-quota"; // v527: Kontingente aus „Plattformen“
 import { isMobileViewport } from "@/components/MobileAppShell";
+import FirmQuotaDialog from "@/components/FirmQuotaDialog";
 import { currency } from "@/lib/leadOps";
 import { Activity, ArrowLeftRight, ArrowRight, BarChart3, Building2, CalendarDays, ChevronDown, ChevronRight, Clock3, Handshake, HeartPulse, LayoutDashboard, PackageCheck, RadioTower, RotateCcw, Send, Truck, Wallet } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
@@ -344,6 +345,9 @@ export default function LiveDashboard({ setPage, initialTab = "uebersicht" }: { 
   // v527: Kontingente aus „Plattformen“ – unabhängig vom Zeitraum oben (laufende Woche usw.), jede Minute frisch
   const quotaInfo = trpc.leadops.dashboardQuotas.useQuery(undefined, { retry: false, enabled: overview, refetchInterval: 60_000 });
   const quotaItemsList: QuotaItem[] = quotaInfo.data?.items ?? [];
+  // v528 (Wunsch vom 21.12., 15:47): Firmenkunden – „eintragen“ öffnet das Fenster gleich hier (Plattformen weiter unter „Plattformen“)
+  const firmQuotaList = trpc.leadops.firmQuotas.useQuery(undefined, { retry: false, enabled: overview });
+  const firms = firmQuotaList.data?.firms ?? []; const [quotaFirm, setQuotaFirm] = useState<string | null>(null);
   const orderGroups = useMemo(() => groupOrderRows(orderDistribution.data?.rows ?? []), [orderDistribution.data]); const orderRowCount = orderDistribution.data?.rows.length ?? 0;
   const quotaTotal = useMemo(() => totalQuota(orderGroups.map((group) => customerQuota(customerQuotas(quotaItemsList, group.buyerName)))), [orderGroups, quotaItemsList]);
   const groupLimit = mobile ? ORDER_GROUP_LIMIT_MOBILE : ORDER_GROUP_LIMIT; const shownGroups = shownOrderGroups(orderGroups, groupLimit, showAllOrders); const moreGroups = orderGroups.length > groupLimit;
@@ -465,7 +469,8 @@ export default function LiveDashboard({ setPage, initialTab = "uebersicht" }: { 
           {(() => { return shownGroups.map((group, index) => { const single = group.rows.length === 1;
             // v527: Kontingente des Kunden aus „Plattformen“ – je Kategorie in ihrer (ersten) Zeile, für alle Kategorien bzw. als Summe beim Kunden oben
             const quotas = customerQuotas(quotaItemsList, group.buyerName); const seen = new Set<number>();
-            const noQuota = quotas.length ? undefined : <button type="button" className="db-quota-add" title={QUOTA_NONE_HINT} onClick={() => setTab("statistik")}>eintragen</button>;
+            const firm = firmOf(firms, group.buyerName); const firmReady = Boolean(firm && firm.accountId !== null);
+            const noQuota = quotas.length ? undefined : <button type="button" className="db-quota-add" title={firmReady ? QUOTA_NONE_FIRM_HINT : QUOTA_NONE_HINT} onClick={() => (firmReady ? setQuotaFirm(firm!.key) : setTab("statistik"))}>eintragen</button>;
             return <tbody key={group.key} className={`db-group${single ? " is-single" : ""}`} aria-label={`Kunde: ${group.buyerName}`}>
               {/* Kunde mit mehreren Zeilen: seine Zeile trägt die Summe – ein Klick auf eine Zahl zeigt die Leads aller seiner Zeilen */}
               {single ? null : <tr className="db-group-head"><td colSpan={ORDER_TEXT_HEADS.length}><span className="db-order db-customer"><em aria-hidden="true">{index + 1}</em><span><strong title={group.buyerName}>{group.buyerName}</strong><small><span className="db-group-line">{orderGroupLine(group)}</span><span className="db-group-parts"> · {orderGroupParts(group)}</span></small></span></span></td><OrderFigureCells row={group.totals} money={money} percent total quota={customerQuota(quotas)} quotaEmpty={noQuota} onPick={(figure) => openFigure({ rowKey: null, buyer: group.buyerName, figure, context: `${group.buyerName} · alle ${group.rows.length} Zeilen` })} /></tr>}
@@ -503,6 +508,7 @@ export default function LiveDashboard({ setPage, initialTab = "uebersicht" }: { 
         : <p className="pulse-none">Leads werden geladen …</p>}
     </section>
     </>}
+    {quotaFirm !== null && <FirmQuotaDialog firmKey={quotaFirm} categories={categories.data ?? []} onClose={() => setQuotaFirm(null)} />}
   </div>;
 }
 

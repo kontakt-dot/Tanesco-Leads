@@ -99,7 +99,7 @@ describe("v527 – Abfrage und Tabelle", () => {
     expect(page).toContain("quota={ownQuota ?? allCategoriesQuota(quotas)} quotaEmpty={noQuota}");
     expect(page).toContain("quota={quotaTotal}");
     expect(page).toContain('trpc.leadops.dashboardQuotas.useQuery(undefined, { retry: false, enabled: overview, refetchInterval: 60_000 })');
-    expect(page).toContain('className="db-quota-add" title={QUOTA_NONE_HINT} onClick={() => setTab("statistik")}>eintragen</button>');
+    expect(page).toContain('className="db-quota-add" title={firmReady ? QUOTA_NONE_FIRM_HINT : QUOTA_NONE_HINT} onClick={() => (firmReady ? setQuotaFirm(firm!.key) : setTab("statistik"))}>eintragen</button>'); // v528: Firmenkunden gleich hier
     expect(page).toContain('...(quota ? [["Kontingent", quotaText(quota)] as [string, string]] : []),');
     const css = read("../client/src/bausteine.css"); const part = css.slice(css.indexOf("/* Version 527"));
     expect(part).toContain(".db .db-orders .db-quota-num"); expect(part).not.toMatch(/#[0-9a-f]{3,8}\b/i); // nur Farben des Themas

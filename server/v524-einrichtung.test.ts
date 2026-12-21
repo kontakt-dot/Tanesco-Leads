@@ -12,7 +12,7 @@ const page = read("../client/src/components/CallQaWorkspace.tsx");
 
 describe("Version 524 – „Einrichtung“ statt „Dialer & Bewertung“, „Aufnahmen testen“ dort", () => {
   it("der Knopf oben heißt „Einrichtung“; sichtbar steht nirgends mehr „Dialer & Bewertung“", () => {
-    expect(page).toContain('onClick={() => go("einstellungen", null)}>Einrichtung<DeviationsCount /></Button>');
+    expect(page).toContain('onClick={() => go("einstellungen", null)}>Controlling<DeviationsCount /></Button>'); // v528: „Controlling“ statt „Einrichtung“
     // nur noch in Kommentaren (Geschichte) – nicht in Texten, die man sieht
     const visible = page.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
     expect(visible).not.toContain("Dialer & Bewertung");
@@ -20,8 +20,8 @@ describe("Version 524 – „Einrichtung“ statt „Dialer & Bewertung“, „A
       const text = read(`../client/src/components/${file}.tsx`).replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
       expect(text, file).not.toContain("Dialer & Bewertung");
     }
-    expect(page).toContain("Alias-Namen verwaltest du unter „Einrichtung“ → „Alias-Namen“"); expect(page).toContain('"Standard aus „Einrichtung“"');
-    expect(page).toContain("KI-Abweichungen offen – unter „Einrichtung“ → „KI-Abweichungen“");
+    expect(page).toContain("Alias-Namen verwaltest du unter „Controlling“ → „Alias-Namen“"); expect(page).toContain('"Standard aus „Controlling“"'); // v528: „Controlling“
+    expect(page).toContain("KI-Abweichungen offen – unter „Controlling“ → „KI-Abweichungen“"); // v528
   });
   it("„Aufnahmen testen“ ist ein Punkt in „Einrichtung“ – kein Knopf und kein Fenster mehr über der Liste der Gespräche", () => {
     expect(page).not.toContain("setShowImport"); expect(page).not.toContain("<DialogTitle>Aufnahmen testen</DialogTitle>");
@@ -34,12 +34,12 @@ describe("Version 524 – „Einrichtung“ statt „Dialer & Bewertung“, „A
     expect(panel).not.toContain("Liste unten"); expect(panel).toContain("unter „Gespräche“");
     // über die Adresse erreichbar (z. B. aus der Hilfe)
     expect(page).toContain('params.get("bereich") === IMPORT_AREA ? "aufnahmen"'); expect(page).toContain('else if (next === "aufnahmen") params.set("bereich", IMPORT_AREA);');
-    expect(page).toContain("oder teste die Bewertung unter „Einrichtung“ → „Aufnahmen testen“.");
+    expect(page).toContain("oder teste die Bewertung unter „Controlling“ → „Aufnahmen testen“."); // v528
   });
   it("die Hilfe kennt den neuen Namen und „Aufnahmen testen“", () => {
     expect(helpAnswer("Wo ist Dialer & Bewertung hin?")).toContain("heißt der Bereich unter „Gespräche“ oben rechts „Einrichtung“");
     expect(helpAnswer("Wo kann ich Aufnahmen testen?")).toContain("„Aufnahmen testen“ ist dort ein eigener Punkt");
-    expect(helpAnswer("Wo sehe ich die KI-Abweichungen?")).toContain("„Gespräche“ → „Einrichtung“ → links „KI-Abweichungen“");
+    expect(helpAnswer("Wo sehe ich die KI-Abweichungen?")).toContain("„Qualitätskontrolle“ → „Controlling“ → links „KI-Abweichungen“");
   });
 });
 

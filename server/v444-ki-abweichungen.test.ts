@@ -109,7 +109,7 @@ describe("Version 444 – Rechte, Schnittstelle und Oberfläche", () => {
     // eigener Menüpunkt in „Dialer & Bewertung“ (Wunsch vom 06.12.) – kein Reiter oben
     // v465–v472 ein eigener Punkt neben „Agenten“ – seit v473 wieder ein Abschnitt in „Dialer & Bewertung“ (Wunsch vom 09.12., 23:08: „Mach KI-Abweichungen wieder als Feld bei Dialer und Bewertung rein“)
     expect(page).toContain('["abweichungen", MessageSquareWarning, DEVIATIONS_AREA]'); expect(page).toContain('{tab === "abweichungen" && <CallAiDeviations onOpenCall={onOpenCall} />}');
-    expect(page).not.toContain("DeviationsButton"); expect(page).not.toContain('view === "abweichungen"'); expect(page).toContain("Einrichtung<DeviationsCount /></Button>"); // die Zahl der offenen steht am Knopf (v524: „Einrichtung“ statt „Dialer & Bewertung“)
+    expect(page).not.toContain("DeviationsButton"); expect(page).not.toContain('view === "abweichungen"'); expect(page).toContain("Controlling<DeviationsCount /></Button>"); // die Zahl der offenen steht am Knopf (v524: „Einrichtung“ statt „Dialer & Bewertung“; v528: „Controlling“)
     expect(page).toContain('onDeviations={quality ? undefined : () => go("einstellungen", null, DEVIATIONS_AREA)}'); // die Qualitätskontrolle sieht die Übersicht nicht
     // untereinander (Wunsch vom 06.12.): Memo → Knöpfe und „Freigabe planen“ → KI-Notiz → Notiz zur Entscheidung
     const at = (text: string) => { const index = page.indexOf(text); expect(index, text).toBeGreaterThan(0); return index; };

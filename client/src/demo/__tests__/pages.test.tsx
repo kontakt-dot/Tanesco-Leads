@@ -188,7 +188,7 @@ describe("Gespräche – Transkriptionsstand sichtbar", () => {
     window.history.replaceState(null, "", "/?page=Gespräche");
     const { view } = mount();
     await settle(400);
-    fireEvent.click(view.getByRole("button", { name: /^Einrichtung$/ })); // v524: vorher „Dialer & Bewertung“
+    fireEvent.click(view.getByRole("button", { name: /^Controlling$/ }) /* v528: bis Version 527 „Einrichtung“ */); // v524: vorher „Dialer & Bewertung“
     await settle(300);
     const state = view.container.querySelector(".cq-transcription-state");
     expect(state?.textContent).toContain("Kein Transkriptionsdienst eingerichtet");

@@ -5901,3 +5901,28 @@ html.dark .pr-mark.has-picture,html.dark .pr-card.has-brand .pr-mark.has-picture
 .db .db-orders .db-quota-meter{margin-top:5px}
 .db .db-orders .db-quota-add{padding:0;border:0;background:none;font:inherit;font-size:12px;font-weight:600;color:var(--lt-accent);cursor:pointer;text-decoration:underline;text-underline-offset:3px}
 .db .order-cards .order-quota-line{display:block;margin-top:2px;font-size:12px;font-weight:600;color:var(--lt-muted);font-variant-numeric:tabular-nums}
+
+/* Version 528 – Kontingente der Firmenkunden (Dashboard → Firmenkunden) und das Fenster dazu – nur Farben aus dem Theme */
+.fk-quotas .fk-head p{max-width:70ch}
+.fk-quota-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:10px;margin:0;padding:0;list-style:none}
+.fk-quota-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"pic who edit" "pic meter edit";align-items:center;column-gap:10px;row-gap:6px;padding:10px 12px;border:1px solid var(--lt-line);border-radius:14px}
+.fk-quota-row>.fk-avatar{grid-area:pic}
+.fk-quota-who{grid-area:who;display:grid;gap:2px;min-width:0}
+.fk-quota-who b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;color:var(--lt-ink)}
+.fk-quota-lines{display:grid;gap:1px}
+.fk-quota-who small{font-size:12px;color:var(--lt-ink-2)}
+.fk-quota-who small.is-done{color:var(--lt-good)}
+.fk-quota-who .fk-quota-none{color:var(--lt-muted)}
+.fk-quota-meter{grid-area:meter;display:block;height:5px;border-radius:999px;background:color-mix(in srgb,var(--lt-line) 70%,transparent);overflow:hidden}
+.fk-quota-meter.is-empty{visibility:hidden}
+.fk-quota-meter i{display:block;height:100%;border-radius:inherit;background:var(--lt-accent)}
+.fk-quota-row .fk-quota-edit{grid-area:edit}
+.fk-quota-more{margin-top:10px;padding:0;border:0;background:none;font-size:13px;font-weight:600;color:var(--lt-accent);cursor:pointer}
+.fq-dialog{display:grid;gap:14px}
+.fq-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.fq-head h2{margin:2px 0 4px;font-size:20px;color:var(--lt-ink)}
+.fq-head p{margin:0;max-width:62ch;font-size:13px;line-height:1.5;color:var(--lt-ink-2)}
+.fq-note{margin:0;font-size:13px;color:var(--lt-ink-2)}
+.fq-note.is-bad{color:var(--lt-bad,var(--lt-ink))}
+.fq-dialog .pr.fq-scope{margin-top:0}
+@media (max-width:640px){.fk-quota-list{grid-template-columns:1fr}.fk-quota-row{grid-template-columns:auto minmax(0,1fr);grid-template-areas:"pic who" "meter meter" "edit edit"}.fk-quota-row .fk-quota-edit{justify-self:start}}

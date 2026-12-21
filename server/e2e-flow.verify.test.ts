@@ -12381,4 +12381,23 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await owner.leadops.deleteDeliveryEndpoint({ membershipId: created.membershipId, id: endpoint.id }).catch(() => undefined);
     }
   }, 120000);
+  it("v528. Wochenkontingente für Firmenkunden (Wunsch vom 21.12., 15:47: „Ich will, dass man bei Firmenkunden auch Wochenkontingente einstellen kann“): ein Firmenkunde ohne Schnittstelle steht gleich in „firmQuotas“ – mit der negativen Nummer seines Käufers; Speichern legt ein Konto an, die Tabelle zeigt das Kontingent; Austragen räumt es wieder weg (Namen erfunden)", async () => {
+    const { customerKey } = await import("../shared/customer-scope");
+    const stamp = Date.now().toString(36).slice(-6).toLowerCase(); const company = `V528 Firmenkunde GmbH ${stamp}`;
+    const created = await owner.leadops.createMember({ firstName: "Lea", lastName: "Beispiel", company, email: `v528-test-${stamp}@beispiel.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
+    type Firm = { key: string; name: string; names: string[]; accountId: number | null; quotas: Array<{ amount: number; period: string; categoryIds: number[] | null; accepted: number; open: number }> };
+    const firmOfMine = async () => ((await owner.leadops.firmQuotas()).firms as Firm[]).find((firm) => firm.names.includes(customerKey(company)));
+    const before = await firmOfMine(); // gleich nach dem Anlegen – ohne Schnittstelle, ohne Lieferung
+    expect(before).toBeTruthy(); expect(before!.accountId).toBe(-created.userId); expect(before!.quotas).toEqual([]);
+    await owner.leadops.setPartnerQuota({ accountId: before!.accountId!, quotas: [{ amount: 5, period: "week", categoryIds: null }] });
+    const after = (await firmOfMine())!;
+    expect(after.accountId).toBeGreaterThan(0); expect(after.quotas.map((quota) => [quota.amount, quota.period, quota.accepted, quota.open])).toEqual([[5, "week", 0, 5]]);
+    const items = ((await owner.leadops.dashboardQuotas()).items as Array<{ accountId: number; names: string[] }>).filter((item) => item.names.includes(customerKey(company)));
+    expect(items.map((item) => item.accountId)).toEqual([after.accountId]);
+    // der Firmenkunde bleibt Firmenkunde (ein Konto „api“ macht keine Plattform aus ihm)
+    expect(((await owner.leadops.dashboardCustomers()).customers as Array<{ name: string; kind: string }>).find((customer) => customerKey(customer.name) === customerKey(company))?.kind).toBe("firma");
+    // austragen: das Konto fällt wieder weg, der Firmenkunde steht wieder mit der Nummer seines Käufers da
+    await owner.leadops.setPartnerQuota({ accountId: after.accountId!, quotas: [] });
+    const cleared = (await firmOfMine())!; expect(cleared.accountId).toBe(-created.userId); expect(cleared.quotas).toEqual([]);
+  }, 120000);
 });

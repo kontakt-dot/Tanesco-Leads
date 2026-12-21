@@ -35,12 +35,12 @@ describe("Version 524", () => {
 
   it("v524.1 „Einrichtung“ statt „Dialer & Bewertung“ – „Aufnahmen testen“ steht dort, nicht mehr über der Liste", async () => {
     const root = await open("page=Gespräche"); await until(() => root.querySelectorAll(".people-header-actions button").length === 3);
-    expect(Array.from(root.querySelectorAll(".people-header-actions button")).map((node) => clean(node.textContent).replace(/\d+$/, ""))).toEqual(["Gespräche", "Agenten", "Einrichtung"]);
+    expect(Array.from(root.querySelectorAll(".people-header-actions button")).map((node) => clean(node.textContent).replace(/\d+$/, ""))).toEqual(["Gespräche", "Agenten", "Controlling" /* v528: bis Version 527 „Einrichtung“ */]);
     expect(root.textContent).not.toContain("Dialer & Bewertung");
     await until(() => Boolean(root.querySelector(".gq-tools")));
     expect(Array.from(root.querySelectorAll(".gq-tools .cq-tool")).map((node) => clean(node.textContent).replace(/\d+$/, ""))).toEqual(["Einstellen", "Fehlgeschlagene Gespräche" /* v527: bis Version 526 „Zentrale“ */]);
     expect(Array.from(root.querySelectorAll("button")).some((node) => /Aufnahmen testen/.test(node.textContent ?? ""))).toBe(false);
-    await click(Array.from(root.querySelectorAll(".people-header-actions button")).find((node) => /Einrichtung/.test(node.textContent ?? "")), 900);
+    await click(Array.from(root.querySelectorAll(".people-header-actions button")).find((node) => /Controlling/.test(node.textContent ?? "") /* v528 */), 900);
     const nav = Array.from(root.querySelectorAll<HTMLButtonElement>(".gs-rail .gs-nav"));
     expect(nav.map((node) => node.querySelector("b")?.textContent)).toContain("Aufnahmen testen");
     const item = nav.find((node) => node.querySelector("b")?.textContent === "Aufnahmen testen")!;

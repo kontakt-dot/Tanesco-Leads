@@ -10,7 +10,8 @@ import { callLeadOutcome as v520Outcome, summarizeOutcomes as v520Summarize, typ
 import { buyerIdentity as v520BuyerIdentity, type BuyerIdentity as V520Buyer } from "../../../shared/lead-list-filter"; // v520
 import { campaignKey as v520CampaignKey } from "../../../shared/dialer-campaign"; // v520
 import { autoRetryPending as v525AutoRetryPending, summarizeFailed as v523SummarizeFailed } from "../../../shared/call-failure"; // v523, v525
-import { quotaItems as v527QuotaItems } from "../../../shared/order-quota"; // v527: Kontingente in der Tabelle „Lead-Auslieferung“
+import { firmQuotaTargets as v528FirmQuotaTargets, quotaItems as v527QuotaItems } from "../../../shared/order-quota";
+import { failedCallLists as v528FailedCallLists } from "../../../shared/call-failure"; // v527: Kontingente in der Tabelle „Lead-Auslieferung“
 import { customerKey as v527CustomerKey } from "../../../shared/customer-scope"; // v527
 import { retryInfoOf } from "../../../shared/delivery-retry"; // v494
 import { websiteLinkOf, websiteOf } from "../../../shared/website";
@@ -4441,7 +4442,30 @@ procedures["leadops.undoFailedCallsDone"] = async (input: unknown) => {
   };
 }
 /** v527: Kontingente der Karten unter „Plattformen“ für die Tabelle „Lead-Auslieferung“ – dieselben Karten wie dort, je Karte mit den Namen ihres Kunden (wie am Server) */
-procedures["leadops.dashboardQuotas"] = async () => {
+// v528 (Wunsch vom 21.12., 15:47: „bei Firmenkunden auch Wochenkontingente einstellen“): wie am Server (firmQuotas) – je Firmenkunde seine Karte mit
+// Kontingenten, sonst die negative Nummer seines Käufers (setPartnerQuota legt dann ein Konto „api“ an)
+procedures["leadops.firmQuotas"] = async () => {
+  const quotas = await callProcedure("leadops.dashboardQuotas", undefined) as { today: string | null; items: Parameters<typeof v528FirmQuotaTargets>[1] };
+  const listed = await callProcedure("leadops.dashboardCustomers", undefined) as { customers: Array<{ key: string; kind: "firma" | "plattform"; name: string }> };
+  const users = ((getStore().tables as unknown as Record<string, Array<Record<string, unknown>>>).users ?? []);
+  const options = listed.customers.map((customer) => {
+    const key = v527CustomerKey(customer.name);
+    const userIds = users.filter((user) => [user.company, user.name].some((name) => typeof name === "string" && v527CustomerKey(name) === key)).map((user) => Number(user.id)).filter((id) => Number.isInteger(id) && id > 0);
+    return { ...customer, userIds, aliases: Array.from(new Set([key, customer.key].filter(Boolean))) };
+  });
+  return { today: quotas.today, firms: v528FirmQuotaTargets(options, quotas.items) };
+};
+// v528 (Wunsch vom 21.12., 16:04: „welche Gespräche fehlgeschlagen sind, damit ich das nachvollziehen kann“): wie am Server (failedCallsList) – dieselbe
+// Auswahl wie die Übersicht der fehlgeschlagenen Gespräche, je Grund die Gespräche mit Tag, Uhrzeit und Kampagne
+procedures["leadops.failedCallsList"] = async (input: unknown) => {
+  const listed = await callProcedure("leadops.listCalls", { ...((input as Record<string, unknown> | null | undefined) ?? {}), decision: null, status: "fehlgeschlagen", limit: 100000 }) as Array<Record<string, unknown>>;
+  const records = new Map(((getStore().tables as unknown as Record<string, Array<Record<string, unknown>>>).callRecords ?? []).map((row) => [Number(row.id), row]));
+  return v528FailedCallLists(listed.map((row) => {
+    const own = records.get(Number(row.id)) ?? {};
+    return { id: Number(row.id), error: (row.error ?? own.error ?? null) as string | null, createdAt: (row.createdAt ?? own.createdAt ?? row.startedAt ?? null) as Date | string | null, startedAt: (row.startedAt ?? own.startedAt ?? null) as Date | string | null, failedDoneAt: (own.failedDoneAt ?? null) as Date | string | null, campaign: (row.campaign ?? own.campaign ?? null) as string | null };
+  }));
+};
+procedures["leadops.dashboardQuotas"] =async () => {
   const report = await procedures["leadops.partnerReport"]({}) as { today?: string | null; cards: Parameters<typeof v527QuotaItems>[0] };
   const listed = await procedures["leadops.dashboardCustomers"](undefined) as { customers: Array<{ key: string; kind: "firma" | "plattform"; name: string }> };
   const options = listed.customers.map((item) => ({ ...item, userIds: [] as number[], aliases: [v527CustomerKey(item.name), item.key].filter(Boolean) }));

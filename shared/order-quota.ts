@@ -79,5 +79,26 @@ export function quotaLines(view: QuotaView): { main: string; note: string; share
 }
 /** Kurz für die Karten am Handy: „61 von 100 · noch 39“. */
 export const quotaText = (view: QuotaView) => { const lines = quotaLines(view); return `${lines.main} · ${lines.note}`; };
-export const QUOTA_HEAD_HINT = "So weit ist der Kunde mit seinem Kontingent: ausgelieferte Leads im laufenden Zeitraum des Kontingents – bei „je Woche“ von Montag bis Sonntag, unabhängig vom Zeitraum oben. Eintragen und ändern: Dashboard → „Plattformen“ → Karte des Kunden → Kontingent. Gilt ein Kontingent für eine Kategorie, steht es in ihrer Zeile; gilt es für alle Kategorien, steht es beim Kunden oben. Hat ein Kunde nur Kontingente je Kategorie, steht oben ihre Summe.";
+export const QUOTA_HEAD_HINT = "So weit ist der Kunde mit seinem Kontingent: ausgelieferte Leads im laufenden Zeitraum des Kontingents – bei „je Woche“ von Montag bis Sonntag, unabhängig vom Zeitraum oben. Eintragen und ändern: Plattformen unter „Plattformen“ auf ihrer Karte, Firmenkunden unter „Firmenkunden“ oder hier mit „eintragen“. Gilt ein Kontingent für eine Kategorie, steht es in ihrer Zeile; gilt es für alle Kategorien, steht es beim Kunden oben. Hat ein Kunde nur Kontingente je Kategorie, steht oben ihre Summe.";
 export const QUOTA_NONE_HINT = "Kein Kontingent – eintragen unter „Plattformen“ auf der Karte des Kunden.";
+/** v528: Firmenkunde ohne Kontingent – „eintragen“ öffnet das Fenster gleich hier. */
+export const QUOTA_NONE_FIRM_HINT = "Kein Kontingent – klicken und gleich hier eintragen (geht auch unter „Firmenkunden“).";
+
+/*
+ * v528 (Wunsch vom 21.12., 15:47: „Ich will, dass man bei Firmenkunden auch Wochenkontingente einstellen kann“): Wo das Kontingent eines Firmenkunden
+ * steht – die Karte mit seinen Kontingenten (wie unter „Plattformen“), sonst ein neuer Platz für seinen Käufer: die negative Nummer des Käufers. Beim ersten
+ * Speichern legt der Server dafür ein Konto „api“ an (setPartnerQuota, seit v383) – auch ohne Schnittstelle. Gezählt wird wie bei den Plattformen.
+ */
+export type FirmQuota = { key: string; name: string; names: string[]; /** null: kein Käufer-Konto bei uns – dann geht kein Kontingent */ accountId: number | null; quotas: ReportQuota[] };
+export function firmQuotaTargets(options: CustomerOption[], items: QuotaItem[]): FirmQuota[] {
+  return options.filter((option) => option.kind === "firma").map((option) => {
+    const names = Array.from(new Set([option.key, option.name, ...option.aliases].map(customerKey).filter(Boolean)));
+    const item = items.find((entry) => entry.names.some((name) => names.includes(name)));
+    const userId = option.userIds.find(validUser);
+    return { key: option.key, name: option.name, names, accountId: item ? item.accountId : userId ? -userId : null, quotas: item ? item.quotas : [] };
+  });
+}
+/** v528: der Firmenkunde einer Zeile der Tabelle (Name wie in der Tabelle). */
+export function firmOf(firms: FirmQuota[], customerName: string | null | undefined): FirmQuota | null {
+  const key = customerKey(customerName); return key ? firms.find((firm) => firm.names.includes(key)) ?? null : null;
+}

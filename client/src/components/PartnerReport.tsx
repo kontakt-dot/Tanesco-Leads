@@ -146,10 +146,19 @@ function QuotaBox({ quota, categories, who, onEdit }: { quota: ReportQuota; cate
   </section>;
 }
 function Quotas({ card, categories, who }: { card: ReportCard; categories: Sparte[]; who: string }) {
-  const utils = trpc.useUtils(); const accountId = card.account.id; const quotas = card.quotas ?? (card.quota ? [card.quota] : []);
+  return <QuotaEditor accountId={card.account.id} quotas={card.quotas ?? (card.quota ? [card.quota] : [])} categories={categories} who={who} />;
+}
+/**
+ * v528 (Wunsch vom 21.12., 15:47: „Ich will, dass man bei Firmenkunden auch Wochenkontingente einstellen kann“): die Kontingente einer Karte – auch für
+ * Firmenkunden unter „Firmenkunden“ und für „eintragen“ in der Tabelle „Lead-Auslieferung“. Eine negative Nummer ist der Käufer ohne Konto: Beim ersten
+ * Speichern legt der Server ein Konto „api“ an. `startNew`: ohne Kontingent gleich das Formular.
+ */
+export type QuotaSparte = Sparte;
+export function QuotaEditor({ accountId, quotas, categories, who, startNew = false }: { accountId: number; quotas: ReportQuota[]; categories: Sparte[]; who: string; startNew?: boolean }) {
+  const utils = trpc.useUtils();
   const rules: QuotaRule[] = quotas.map((quota) => ({ amount: quota.amount, period: quota.period, categoryIds: quota.categoryIds ?? null }));
-  const [editing, setEditing] = useState<number | "new" | null>(null);
-  const save = trpc.leadops.setPartnerQuota.useMutation({ onSuccess: () => { setEditing(null); void utils.leadops.partnerReport.invalidate(); }, onError: (error) => toast.error(error.message) });
+  const [editing, setEditing] = useState<number | "new" | null>(startNew && !quotas.length ? "new" : null);
+  const save = trpc.leadops.setPartnerQuota.useMutation({ onSuccess: () => { setEditing(null); void utils.leadops.partnerReport.invalidate(); void utils.leadops.dashboardQuotas.invalidate(); void utils.leadops.firmQuotas.invalidate(); }, onError: (error) => toast.error(error.message) });
   const store = (next: QuotaRule[], message: string) => save.mutate({ accountId, quotas: next }, { onSuccess: () => toast.success(message) });
   const saved = (rule: QuotaRule) => `Kontingent gespeichert: ${count(rule.amount)} Leads ${quotaPeriod(rule.period).label}${rule.categoryIds?.length ? ` – ${quotaSparten(rule.categoryIds, categories)}` : ""}.`;
   const form = (at: number | "new") => <QuotaForm key={`form-${at}`} rule={at === "new" ? null : rules[at]} categories={categories} who={who} busy={save.isPending} onCancel={() => setEditing(null)}

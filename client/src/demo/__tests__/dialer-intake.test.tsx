@@ -60,7 +60,7 @@ describe("Anbindung – was kommt vom Dialer an?", () => {
     expect(before.enabled).toBe(true); expect(before.week.received).toBeGreaterThan(20); expect(before.approvedWithoutLead).toBeGreaterThan(10); expect(before.lastAt).toBeTruthy();
     window.history.replaceState(null, "", "/?page=Gespräche&view=Einstellungen"); const view = mount(); await settle(1200);
     const root = view.container; let panel = root.querySelector<HTMLElement>(".gs-intake");
-    if (!panel) { await click(Array.from(root.querySelectorAll("button")).find((button) => button.textContent?.includes("Einrichtung") /* v524: vorher „Dialer & Bewertung“ */), 900); panel = root.querySelector<HTMLElement>(".gs-intake"); }
+    if (!panel) { await click(Array.from(root.querySelectorAll("button")).find((button) => button.textContent?.includes("Controlling" /* v528 */) /* v524: vorher „Dialer & Bewertung“ */), 900); panel = root.querySelector<HTMLElement>(".gs-intake"); }
     expect(panel).toBeTruthy();
     expect(panel!.querySelector(".gs-intake-head h3")!.textContent).toBe(before.verdict.title);
     const steps = Array.from(panel!.querySelectorAll(".gs-intake-steps li")).map((item) => item.textContent ?? ""); expect(steps).toHaveLength(4); expect(steps[0]).toContain("Angekommen"); expect(steps[3]).toContain("Leads");

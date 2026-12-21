@@ -60,8 +60,8 @@ describe("Version 499 – „KI heute“ und „Speicher“ in „Dialer & Bewer
     expect(chip).toContain("if (!usage || (onlyWhenFull && !usage.reached && !outage)) return null;"); // v507: auch, wenn der KI-Dienst ausfällt
   });
   it("die Hilfe nennt den neuen Ort", () => {
-    expect(helpAnswer("Wo sehe ich den Speicher?")).toContain("Gespräche → „Einrichtung“ → links der Punkt „Verbrauch & Speicher“"); // v524: neuer Name
-    expect(helpAnswer("Was kostet die KI bei den Gesprächen?")).toContain("Gespräche → „Einrichtung“ → links der Punkt „Verbrauch & Speicher“"); // v524: neuer Name
+    expect(helpAnswer("Wo sehe ich den Speicher?")).toContain("Qualitätskontrolle → „Controlling“ → links der Punkt „Verbrauch & Speicher“"); // v524: neuer Name
+    expect(helpAnswer("Was kostet die KI bei den Gesprächen?")).toContain("Qualitätskontrolle → „Controlling“ → links der Punkt „Verbrauch & Speicher“"); // v524: neuer Name
   });
 });
 

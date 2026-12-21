@@ -4,8 +4,12 @@ import { catPill } from "@/lib/colors";
 import { relativeChange } from "@/lib/dashboardPeriod";
 import { LineGraph } from "@/components/LineGraph";
 import { InfoTip } from "@/components/InfoTip";
-import { ArrowDownRight, ArrowUpRight, Building2, CheckCircle2, Clock3, Hourglass, Layers, PackageOpen, Send, ShieldAlert, TrendingUp, Users, Wallet } from "lucide-react";
-import type { ReactNode } from "react";
+import { ArrowDownRight, ArrowUpRight, Building2, CheckCircle2, Clock3, Gauge, Hourglass, Layers, PackageOpen, Send, ShieldAlert, TrendingUp, Users, Wallet } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
+import FirmQuotaDialog from "./FirmQuotaDialog";
+import { customerQuota, quotaLines, type FirmQuota } from "../../../shared/order-quota";
+import type { ReportQuota } from "../../../shared/partner-report";
 import type { CompanyCustomer, CompanyReport } from "../../../server/company-report";
 import type { CustomerScope } from "../../../shared/customer-scope";
 
@@ -107,6 +111,8 @@ function CompanyView({ data, days, categories, look, onOpenLead }: { data: Compa
     </section>
 
 
+    <FirmQuotaPanel categories={categories} />
+
     <section className="surface-panel fk-panel fk-panel-recent" aria-label="Letzte Auslieferungen an Firmenkunden"><div className="fk-head"><div><span className="eyebrow has-icon"><Clock3 className="eyebrow-icon" aria-hidden="true" /> ZULETZT</span><h2>Letzte Auslieferungen</h2></div><span className="fk-head-note">an Firmenkunden</span></div>
         {data.recent.length ? <ul className="fk-recent">{data.recent.map((item) => <li key={`${item.leadId}-${new Date(item.at).getTime()}-${item.buyerName}`}>
           <time dateTime={new Date(item.at).toISOString()} title={new Date(item.at).toLocaleString("de-DE")}>{sinceText(item.at, now)}</time>
@@ -136,4 +142,30 @@ function CustomerRow({ row, rank, now, pill, nameOf }: { row: CompanyCustomer; r
     <td className="num">{row.orders.open ? <span className="fk-two fk-orders"><b>{row.orders.remaining ? count(row.orders.remaining) : "–"}</b><small>{row.orders.open === 1 ? "1 Auslieferung" : `${count(row.orders.open)} Auslieferungen`}{row.orders.unlimited ? " · ohne Grenze" : ""}</small></span> : <span className="fk-none">–</span>}</td>
     <td><span className="fk-two"><b>{sinceText(row.lastAt, now)}</b><small>{row.lastAt ? new Date(row.lastAt).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : ""}</small></span></td>
   </tr>;
+}
+
+/**
+ * v528 (Wunsch vom 21.12., 15:47: „Ich will, dass man bei Firmenkunden auch Wochenkontingente einstellen kann“): je Firmenkunde sein Kontingent – wie
+ * auf den Karten unter „Plattformen“ – und „Kontingent einstellen“. Alle Firmenkunden stehen da, auch ohne Lieferung im Zeitraum oben; die mit Kontingent
+ * zuerst. Gezählt wird der laufende Zeitraum des Kontingents (bei „je Woche“ Montag bis Sonntag), unabhängig vom Zeitraum oben.
+ */
+const FIRMS_SHOWN = 8;
+function FirmQuotaPanel({ categories }: { categories: Category[] }) {
+  const list = trpc.leadops.firmQuotas.useQuery(undefined, { retry: false, refetchInterval: 60_000 });
+  const [open, setOpen] = useState<string | null>(null); const [all, setAll] = useState(false);
+  const firms = (list.data?.firms ?? []).slice().sort((a, b) => Number(b.quotas.length > 0) - Number(a.quotas.length > 0) || a.name.localeCompare(b.name, "de"));
+  const shown = all ? firms : firms.slice(0, FIRMS_SHOWN);
+  const nameOf = (ids: number[] | null | undefined) => (ids?.length ? ids.map((id) => categories.find((category) => category.id === id)?.name ?? "Kategorie").join(", ") : "Alle Kategorien");
+  const line = (firm: FirmQuota, quota: ReportQuota) => { const view = customerQuota([{ quota, title: firm.name }])!; const lines = quotaLines(view); return { text: `${nameOf(quota.categoryIds)}: ${lines.main} · ${lines.note}`, title: view.title, done: !quota.open }; };
+  return <section className="surface-panel fk-panel fk-quotas" aria-label="Kontingente der Firmenkunden"><div className="fk-head"><div><span className="eyebrow has-icon"><Gauge className="eyebrow-icon" aria-hidden="true" /> KONTINGENTE</span><h2>Wochenkontingente der Firmenkunden</h2><p>Wie bei den Plattformen: Trag ein, wie viele Leads ein Firmenkunde je Woche (oder je Tag, je Monat) bekommt – für alle Kategorien oder je Kategorie. Das Kontingent steht dann auch im Dashboard unter „Welche Auslieferung bekommt welche Leads?“.</p></div></div>
+    {list.isLoading ? <p className="fk-empty" role="status">Wird geladen …</p> : list.error ? <p className="fk-empty">{list.error.message}</p> : !firms.length ? <p className="fk-empty">Noch kein Firmenkunde angelegt.</p>
+      : <ul className="fk-quota-list">{shown.map((firm) => { const total = customerQuota(firm.quotas.map((quota) => ({ quota, title: firm.name }))); return <li key={firm.key} className={`fk-quota-row${firm.quotas.length ? " has-quota" : ""}`}>
+        <span className="fk-avatar" aria-hidden="true">{initials(firm.name)}</span>
+        <span className="fk-quota-who"><b title={firm.name}>{firm.name}</b>{firm.quotas.length ? <span className="fk-quota-lines">{firm.quotas.map((quota, index) => { const shownLine = line(firm, quota); return <small key={index} className={shownLine.done ? "is-done" : undefined} title={shownLine.title}>{shownLine.text}</small>; })}</span> : <small className="fk-quota-none">Noch kein Kontingent</small>}</span>
+        {total ? <span className="fk-quota-meter" role="img" aria-label={`${quotaLines(total).share} % ausgeliefert`} title={total.title}><i style={{ width: `${Math.max(total.accepted ? 3 : 0, quotaLines(total).share)}%` }} /></span> : <span className="fk-quota-meter is-empty" aria-hidden="true" />}
+        <Button type="button" variant="outline" size="sm" className="fk-quota-edit" disabled={firm.accountId === null} title={firm.accountId === null ? "Kein Konto bei uns – erst unter „Kunden“ anlegen" : undefined} onClick={() => setOpen(firm.key)}>{firm.quotas.length ? "Kontingent ändern" : "Kontingent einstellen"}</Button>
+      </li>; })}</ul>}
+    {firms.length > FIRMS_SHOWN && <button type="button" className="fk-quota-more" onClick={() => setAll(!all)}>{all ? "Weniger zeigen" : `Alle ${count(firms.length)} Firmenkunden zeigen`}</button>}
+    {open !== null && <FirmQuotaDialog firmKey={open} categories={categories} onClose={() => setOpen(null)} />}
+  </section>;
 }

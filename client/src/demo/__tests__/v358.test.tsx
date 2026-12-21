@@ -95,7 +95,7 @@ describe("Version 358", () => {
     expect(empty!.textContent).toContain("Noch kein Gespräch mit Kampagnenname vom Dialer");
     cleanup(); window.history.replaceState(null, "", "/?page=Gespräche&view=Einstellungen"); view = mount(); await settle(1000);
     let panel = view.container.querySelector<HTMLElement>(".gs-intake");
-    if (!panel) { await click(Array.from(view.container.querySelectorAll("button")).find((node) => node.textContent?.includes("Einrichtung") /* v524: vorher „Dialer & Bewertung“ */), 900); panel = view.container.querySelector<HTMLElement>(".gs-intake"); }
+    if (!panel) { await click(Array.from(view.container.querySelectorAll("button")).find((node) => node.textContent?.includes("Controlling" /* v528 */) /* v524: vorher „Dialer & Bewertung“ */), 900); panel = view.container.querySelector<HTMLElement>(".gs-intake"); }
     expect(Array.from(panel!.querySelectorAll(".gs-intake-sent li")).map((node) => node.textContent ?? "").some((text) => text.startsWith("Kampagne"))).toBe(true);
   });
 

@@ -48,7 +48,7 @@ import { changedFields, checkLeadData, leadDataFields, leadDataPatch, type LeadD
 import { CALL_QA_PRESETS, carriedFollowUp, dataOriginFollowUpOf, presetByKey, presetMatchingName } from "../shared/call-qa-presets";
 import { callPeriodRange, type CallPeriod } from "../shared/call-period";
 import { OUTAGE_WAIT_PREFIX, outageServiceOf, outageServiceOfNote, outageWaitNote, serviceOutageOf, type ServiceOutage } from "../shared/call-outage"; // v507
-import { autoRetryPending, summarizeFailed, type FailedOverview } from "../shared/call-failure"; // v523
+import { autoRetryPending, failedCallLists, summarizeFailed, type FailedCallLists, type FailedOverview } from "../shared/call-failure"; // v523, v528
 import { detectTopic } from "../shared/call-topic";
 import { summarizeCalls } from "../shared/call-overview";
 import { locateByWords, markItems, normalizeSegments, parseClock, readTimeline, snapToSegment, timedTranscript, timelineStateOf, type CallSegment, type CallTimeline, type MarkItem, type TimelineState } from "../shared/call-timeline";
@@ -1226,6 +1226,12 @@ export async function failedCallsOverview(db: Db, tenantId: number, filter: Para
   const rows = await failedCallRows(db, tenantId, filter); const state = failedRetries.get(tenantId);
   const shown = state && (state.running || (state.finishedAt && Date.now() - state.finishedAt < FAILED_RETRY_SHOWN_MS)) ? { running: state.running, total: state.total, done: state.done, failedAgain: state.failedAgain } : null;
   return summarizeFailed(rows, shown);
+}
+/** v528 (Wunsch vom 21.12., 16:04: „welche Gespräche fehlgeschlagen sind, damit ich das nachvollziehen kann“): je Grund die Gespräche – Tag, Uhrzeit, Kampagne. */
+export async function failedCallsList(db: Db, tenantId: number, filter: Parameters<typeof listCalls>[2] = {}): Promise<FailedCallLists> {
+  const rows = await db.select({ id: callRecords.id, error: callRecords.error, createdAt: callRecords.createdAt, startedAt: callRecords.startedAt, failedDoneAt: callRecords.failedDoneAt, campaign: callRecords.campaign })
+    .from(callRecords).where(and(...lightCallConditions(tenantId, filter), eq(callRecords.status, "fehlgeschlagen"))).orderBy(desc(callRecords.createdAt));
+  return failedCallLists(rows);
 }
 /**
  * v525 (Wunsch vom 17.12., 15:30: „die werden als fehlgeschlagen angezeigt, ich will dass man das erledigen kann“): Knopf „Erledigt“ in der Zentrale.

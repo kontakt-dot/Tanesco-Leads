@@ -77,6 +77,30 @@ export const FAILED_DONE_HINT = "Zählen nicht mehr unter „Fehlgeschlagene Ges
 export const failedDoneLine = (done: number) => (done === 1 ? "1 fehlgeschlagenes Gespräch ist als erledigt markiert" : `${done.toLocaleString("de-DE")} fehlgeschlagene Gespräche sind als erledigt markiert`);
 export const failedDoneQuestion = (count: number) => `${count === 1 ? "Dieses fehlgeschlagene Gespräch" : `Diese ${count.toLocaleString("de-DE")} fehlgeschlagenen Gespräche`} als erledigt markieren? ${count === 1 ? "Es zählt" : "Sie zählen"} dann nicht mehr unter „Fehlgeschlagene Gespräche“. In der Liste ${count === 1 ? "bleibt es" : "bleiben sie"}, mit „erledigt“ – „zurücknehmen“ macht ${count === 1 ? "es" : "sie"} wieder offen.`;
 
+/*
+ * v528 (Wunsch vom 21.12., 16:04, Bild der Übersicht: „Ich will außerdem auch hier, dass angezeigt wird, welche Gespräche fehlgeschlagen sind, damit ich das
+ * nachvollziehen kann“): je Grund die Gespräche – die neuesten zuerst, höchstens FAILED_CALLS_SHOWN je Gruppe, mit Tag, Uhrzeit und Kampagne. Dieselbe
+ * Aufteilung wie summarizeFailed: erst „erledigt“, dann „wird gerade von selbst neu versucht“, sonst nach dem Grund.
+ */
+export const FAILED_CALLS_SHOWN = 30;
+export type FailedCall = { id: number; at: string | null; campaign: string | null };
+export type FailedCallGroup = { calls: FailedCall[]; more: number };
+export type FailedCallLists = { kinds: Partial<Record<FailureKind, FailedCallGroup>>; auto: FailedCallGroup; done: FailedCallGroup };
+const isoOf = (value: Date | string | null | undefined): string | null => { if (!value) return null; const date = new Date(value); return Number.isNaN(date.getTime()) ? null : date.toISOString(); };
+export function failedCallLists(rows: ReadonlyArray<{ id: number; error: string | null; createdAt: Date | string | null; startedAt?: Date | string | null; failedDoneAt?: Date | string | null; campaign?: string | null }>, now: number = Date.now(), shown: number = FAILED_CALLS_SHOWN): FailedCallLists {
+  const timeOf = (row: (typeof rows)[number]) => new Date(row.startedAt ?? row.createdAt ?? 0).getTime() || 0;
+  const sorted = rows.slice().sort((a, b) => timeOf(b) - timeOf(a) || b.id - a.id);
+  const empty = (): FailedCallGroup => ({ calls: [], more: 0 });
+  const out: FailedCallLists = { kinds: {}, auto: empty(), done: empty() };
+  const add = (group: FailedCallGroup, row: (typeof rows)[number]) => { if (group.calls.length < shown) group.calls.push({ id: row.id, at: isoOf(row.startedAt ?? row.createdAt), campaign: row.campaign?.trim() || null }); else group.more += 1; };
+  for (const row of sorted) {
+    if (row.failedDoneAt) { add(out.done, row); continue; }
+    if (autoRetryPending(row.error, row.createdAt, now)) { add(out.auto, row); continue; }
+    const kind = failureKindOf(row.error); add((out.kinds[kind] ??= empty()), row);
+  }
+  return out;
+}
+
 /** Fortschritt von „Neu bewerten“ in Worten. */
 export function retryProgressLine(retry: NonNullable<FailedOverview["retry"]>): string {
   if (retry.running) return `Wird neu bewertet: ${retry.done} von ${retry.total}${retry.failedAgain ? ` – ${retry.failedAgain} wieder fehlgeschlagen` : ""} …`;
