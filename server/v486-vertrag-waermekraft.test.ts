@@ -11,7 +11,7 @@ const starter = () => contractStarter("waermekraft");
 
 describe("v486 – Vertragsvorlage „Wärmekraft – Wärmepumpen-Leads“", () => {
   it("steht als mitgelieferte Vorlage zwischen Testphase und leerem Vertrag", () => {
-    expect(CONTRACT_STARTERS.map((item) => item.kind)).toEqual(["leadliefervertrag", "testphase", "waermekraft", "leer"]);
+    expect(CONTRACT_STARTERS.map((item) => item.kind)).toEqual(["leadliefervertrag", "testphase", "waermekraft", "ergoflix", "leer"]); // v532: Ergoflix
     expect(CONTRACT_STARTERS.find((item) => item.kind === "waermekraft")).toMatchObject({ label: "Wärmekraft – Wärmepumpen-Leads" });
     expect(CONTRACT_STARTERS.find((item) => item.kind === "waermekraft")!.hint).toContain("Wärmekraft holt die Wärmepumpen-Leads per Schnittstelle ab (seit Version 487)"); /* v487 */
   });

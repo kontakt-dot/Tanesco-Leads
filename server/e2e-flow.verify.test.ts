@@ -5532,7 +5532,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect((await owner.leadops.getContract({ id: third.id })).status).toBe("storniert"); expect((await realFetch(`${apiBase}/vertrag/${(await owner.leadops.getContract({ id: third.id })).token}`)).status).toBe(200);
     const template = await owner.leadops.saveContractTemplate({ name: "E2E-Vorlage", title: "Leadliefervertrag", blocks: defaults.starter.blocks }); expect((await owner.leadops.listContractTemplates()).some((row) => row.id === template.id)).toBe(true);
     // Mitgelieferte Vorlage anpassen: die eigene Fassung ersetzt die mitgelieferte – bis zum Zurücksetzen; bei den eigenen Vorlagen steht sie nicht
-    expect(defaults.starters.map((item) => [item.kind, item.custom])).toEqual([["leadliefervertrag", false], ["testphase", false], ["waermekraft", false], ["leer", false]]); /* v486 */
+    expect(defaults.starters.map((item) => [item.kind, item.custom])).toEqual([["leadliefervertrag", false], ["testphase", false], ["waermekraft", false], ["ergoflix", false], ["leer", false]]); /* v486; v532: Ergoflix */
     const edited = defaults.starter.blocks.map((block) => block.type === "heading" && block.text.startsWith("§ 1") ? { ...block, text: "§ 1 Worum es geht" } : block);
     const custom = await owner.leadops.saveContractTemplate({ name: "egal", title: "Mein Leadvertrag", blocks: edited, starterKind: "leadliefervertrag" });
     const changed = await owner.leadops.contractDefaults(); const mine = changed.starters.find((item) => item.kind === "leadliefervertrag")!;

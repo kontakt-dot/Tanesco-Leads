@@ -104,11 +104,12 @@ export const DETAIL_PRESETS: Record<string, string[]> = {
   kuendigungsfrist: ["14 Tage", "4 Wochen", "3 Monate"],
 };
 export const isRegionDetail = (block: { key: string; label: string }) => block.key === "liefergebiet" || /liefergebiet|region|gebiet/i.test(block.label);
-export type ContractStarterKind = "leadliefervertrag" | "testphase" | "waermekraft" | "leer";
+export type ContractStarterKind = "leadliefervertrag" | "testphase" | "waermekraft" | "ergoflix" | "leer";
 export const CONTRACT_STARTERS: Array<{ kind: ContractStarterKind; label: string; hint: string }> = [
   { kind: "leadliefervertrag", label: "Leadliefervertrag", hint: "Vollständiger Vertrag in einfacher Sprache: was ein Lead ist, Liefergebiet, Menge, Preis, Reklamation, Datenschutz, Haftung, Kündigung – du trägst die Eckdaten ein, der Kunde unterschreibt nur" },
   { kind: "testphase", label: "Testphase", hint: "Vereinbarung für eine Testphase: Leistung, Dauer, Umfang, Konditionen, was danach gilt – mit Datenschutz und Haftung" },
   { kind: "waermekraft", label: "Wärmekraft – Wärmepumpen-Leads", hint: "Rahmenvertrag für Wärmekraft (seit Version 486): Wärmekraft holt die Wärmepumpen-Leads per Schnittstelle ab (seit Version 487), 45 € netto je Lead, Dubletten nur über die Schnittstelle und sofort, Abrechnung alle zwei Wochen mit 7 Tagen Zahlungsziel, Liefergebiete mit groben Richtmengen, jeder Lead exklusiv – Einwilligung und Nachweis bleiben bei dir" },
+  { kind: "ergoflix", label: "Ergoflix – Testphase Rollator & Elektrorollstuhl", hint: "Testphase für Ergoflix (seit Version 532, nach dem Angebot vom 13.10.2026): bis zu 100 Rollator-Leads zu 30 € netto, dazu 20 Elektrorollstuhl-Leads kostenlos, Lieferung per Schnittstelle mit Test-Leads vorab, Gesundheitsdaten nur mit ausdrücklicher Einwilligung, jederzeit ohne Frist beendbar – Einwilligungsnachweis, Aufnahmen und Gespräche gehen nie an den Kunden" },
   { kind: "leer", label: "Leerer Vertrag", hint: "Logo, Vertragsparteien, ein Textabschnitt, Datum und Unterschriften – den Rest baust du selbst oder lässt ihn von der KI schreiben" },
 ];
 const detail = (key: string, label: string, hint: string, value = ""): ContractBlock => ({ id: newBlockId(), type: "detail", key, label, value, hint });
@@ -266,9 +267,80 @@ function waermekraftStarter(): { title: string; blocks: ContractBlock[] } {
     { id: newBlockId(), type: "signature", party: "kunde", label: "Unterschrift Kunde" },
   ] };
 }
+/**
+ * v532 (Wunsch vom 21.12., 16:17: „Guck mal, hier ist noch ein Vertrag. Hierbei geht es um Ergoflix. Ich will, dass du bei uns in der Vertragsvorlage auch
+ * das hier als Vertrag anlegst“): Testphase nach dem Angebot an Ergoflix vom 13.10.2026 – Rollator-Leads gegen Vergütung, Elektrorollstuhl-Leads kostenlos,
+ * Lieferung per Schnittstelle, die Angebotsbedingungen 1–6 als Paragrafen. Ohne Bankverbindung, Steuernummern und Namen von Personen: Die Vertragsparteien
+ * kommen wie bei jeder Vorlage aus dem Block „Vertragsparteien“. Wie bei Wärmekraft: Nachweis, Aufnahmen, Gesprächsinhalte und Angaben zu Mitarbeitern gehen
+ * nie an den Kunden. Kein Rechtsrat: vor dem Einsatz prüfen (lassen).
+ */
+function ergoflixStarter(): { title: string; blocks: ContractBlock[] } {
+  return { title: "Testphase Rollator- und Elektrorollstuhl-Leads", blocks: [
+    { id: newBlockId(), type: "logo", src: null, height: 36 },
+    heading("Vereinbarung über eine Testphase: Rollator- und Elektrorollstuhl-Leads"),
+    { id: newBlockId(), type: "parties" },
+    heading("§ 1 Gegenstand"),
+    text("(1) Der Anbieter liefert dem Kunden in einer Testphase qualifizierte Interessentenanfragen (Leads) für Rollatoren und Elektrorollstühle.",
+      "(2) Die Testphase dient ausschließlich dem gegenseitigen Kennenlernen, der Bewertung der Leadqualität und der Prüfung einer möglichen längerfristigen Zusammenarbeit.",
+      "(3) Ein Lead ist eine Person, die Interesse an einer Beratung zu einem Rollator oder Elektrorollstuhl angegeben und der Kontaktaufnahme sowie der Übermittlung ihrer Daten an den Kunden zugestimmt hat. Ein Lead garantiert weder Erreichbarkeit noch Vertragsabschluss, Rezept, Kostenübernahme oder Umsatz.",
+      `(4) ${CONTRACT_CLAUSES.unternehmer}`),
+    heading("§ 2 Leistungen und Vergütung"),
+    text("(1) Rollator-Leads: Der Anbieter stellt dem Kunden {{zeitraum}} bis zu {{rollator_menge}} qualifizierte Rollator-Leads bereit.",
+      "(2) Der Kunde zahlt {{rollator_preis}} zuzüglich der gesetzlichen Umsatzsteuer je ordnungsgemäß geliefertem Rollator-Lead. Berechnet werden nur Leads, die tatsächlich geliefert wurden und den vereinbarten Kriterien entsprechen – zusammen höchstens {{gesamtwert}} zuzüglich Umsatzsteuer.",
+      "(3) Elektrorollstuhl-Leads: Zusätzlich stellt der Anbieter dem Kunden im Rahmen der Testphase {{erollstuhl_menge}} qualifizierte Elektrorollstuhl-Leads kostenfrei zur Verfügung.",
+      "(4) Test-Leads nach § 4 Abs. 2 sind kostenfrei und zählen nicht zu den Mengen nach Abs. 1 und 3."),
+    detail("zeitraum", "Zeitraum der Testphase", "z. B. vom 30.11.2026 bis zum 31.12.2026", "vom 30.11.2026 bis zum 31.12.2026"),
+    detail("rollator_menge", "Rollator-Leads (höchstens)", "z. B. 100", "100"),
+    detail("rollator_preis", "Preis je Rollator-Lead (netto)", "z. B. 30,00 €", "30,00 €"),
+    detail("gesamtwert", "Höchstbetrag der Testphase (netto)", "Menge mal Preis – z. B. 3.000,00 €", "3.000,00 €"),
+    detail("erollstuhl_menge", "Kostenlose Elektrorollstuhl-Leads", "z. B. 20", "20"),
+    heading("§ 3 Angaben je Lead"),
+    text("(1) Bei Rollator-Leads fragt der Anbieter insbesondere ab:"),
+    bullets("Körpergröße", "Gewicht", "Krankheitsbild", "Budget", "Vor- und Nachname", "Telefonnummer", "E-Mail-Adresse", "Anschrift"),
+    text("(2) Bei Elektrorollstuhl-Leads fragt der Anbieter insbesondere ab:"),
+    bullets("Körpergröße", "Gewicht", "Rezept bzw. Krankenkasse", "ob eine Probefahrt gewünscht ist", "Pflegegrad", "Geburtsdatum", "Restmobilität – ob sich der Interessent noch selbstständig bewegen kann", "Vor- und Nachname", "Telefonnummer", "E-Mail-Adresse", "Anschrift"),
+    text("(3) Die Interessenten stimmen ausdrücklich der Verarbeitung und Weitergabe ihrer Daten sowie der telefonischen und elektronischen Kontaktaufnahme durch den Kunden zu (§ 5).",
+      "(4) Die Angaben stammen vom Interessenten. Der Anbieter prüft sie im Gespräch mit der gebotenen Sorgfalt.",
+      "(5) Der Kunde erhält keine Gesprächsaufnahmen, keine Gesprächsinhalte, keinen Einwilligungsnachweis und keine Angaben zu den Mitarbeitern des Anbieters."),
+    heading("§ 4 Lieferung über die Schnittstelle"),
+    text("(1) Der Anbieter übermittelt die Leads automatisiert über eine gemeinsam eingerichtete Schnittstelle (API).",
+      "(2) Vor dem Start sendet der Anbieter kostenfreie, als Test gekennzeichnete Leads mit künstlichen Daten, um Schnittstelle, Feldzuordnung und Verarbeitung zu prüfen. Sie werden nicht auf die Mengen nach § 2 angerechnet. Die reguläre Lieferung startet nach erfolgreichem Test.",
+      "(3) Der Kunde stellt Zugangsdaten, Dokumentation und einen technischen Ansprechpartner bereit.",
+      "(4) Ist die Schnittstelle gestört, darf der Anbieter Leads sicher zwischenspeichern und später erneut übertragen.",
+      "(5) Für Fehler oder Verzögerungen im System des Kunden oder seiner Dienstleister haftet der Anbieter nicht."),
+    heading("§ 5 Datenschutz und Einwilligung"),
+    text("(1) Beide Parteien halten das geltende Datenschutzrecht ein, insbesondere die Datenschutz-Grundverordnung (DSGVO) und das Bundesdatenschutzgesetz (BDSG).",
+      "(2) Gesundheitsdaten – zum Beispiel Krankheitsbild, Pflegegrad oder Restmobilität – werden ausschließlich aufgrund einer ausdrücklichen Einwilligung nach Art. 6 Abs. 1 lit. a und Art. 9 Abs. 2 lit. a DSGVO erhoben und übermittelt.",
+      "(3) Der Interessent wird über den Zweck, den Umfang der Daten, den konkret benannten Kunden und die Kontaktaufnahme informiert. Der Anbieter dokumentiert Einwilligungstext, Zeitpunkt und Quelle.",
+      "(4) Verlangt eine Behörde, ein Gericht oder der Interessent selbst den Nachweis der Einwilligung, übermittelt der Anbieter ihn direkt an die anfragende Stelle. Der Kunde selbst erhält den Nachweis nicht.",
+      "(5) Der Kunde verwendet die Daten ausschließlich, um die konkrete Anfrage zu bearbeiten, den Interessenten zu beraten und ihm ein Angebot zu machen. Weiterverkauf, Weitergabe oder Nutzung für andere Werbezwecke sind ohne zusätzliche Rechtsgrundlage untersagt.",
+      "(6) Die Schnittstelle wird verschlüsselt und zugriffsgeschützt betrieben.",
+      "(7) Jede Partei ist für ihre eigene Verarbeitung eigenständig verantwortlich. Widerrufe, Löschungsanfragen und Datenschutzvorfälle teilen sich die Parteien unverzüglich mit. Nicht mehr benötigte Daten werden gelöscht. Jede Partei haftet für Verstöße in ihrem Verantwortungsbereich."),
+    heading("§ 6 Haftung"),
+    text("(1) Der Anbieter übernimmt keine Gewähr für wirtschaftlichen Erfolg, Abschlussquote, medizinische Eignung oder Kostenübernahme. Für Beratung, Produktauswahl und Versorgung ist der Kunde verantwortlich.",
+      "(2) Der Anbieter haftet unbeschränkt bei Vorsatz und grober Fahrlässigkeit sowie bei Schäden aus der Verletzung von Leben, Körper oder Gesundheit.",
+      "(3) Verletzt der Anbieter leicht fahrlässig eine wesentliche Vertragspflicht, ist die Haftung auf den vorhersehbaren, vertragstypischen Schaden begrenzt. Im Übrigen ist die Haftung ausgeschlossen, soweit das Gesetz das zulässt."),
+    heading("§ 7 Laufzeit und Beendigung"),
+    text("(1) Die Testphase läuft {{zeitraum}} und endet dann von selbst. Sie verlängert sich nicht automatisch.",
+      "(2) Beide Parteien können die Testphase jederzeit in Textform und ohne Kündigungsfrist beenden.",
+      "(3) Bereits ordnungsgemäß gelieferte Rollator-Leads bleiben auch bei einer vorzeitigen Beendigung vergütungspflichtig.",
+      "(4) Eine Pflicht zur weiteren Zusammenarbeit nach der Testphase besteht für keine Partei."),
+    heading("§ 8 Vertraulichkeit und Schlussbestimmungen"),
+    text("(1) Beide Parteien behandeln geschäftliche, technische und personenbezogene Informationen vertraulich. Zugangsdaten zur Schnittstelle nutzen sie ausschließlich für diese Zusammenarbeit und geben sie nicht an unbeteiligte Dritte weiter.",
+      "(2) Änderungen und Ergänzungen brauchen die Textform (zum Beispiel E-Mail).",
+      "(3) Ist eine Bestimmung unwirksam, bleiben die übrigen Bestimmungen gültig.",
+      "(4) Es gilt deutsches Recht. Sind beide Parteien Kaufleute, ist der Gerichtsstand {{gerichtsstand}}.",
+      `(5) ${CONTRACT_CLAUSES.elektronisch("Diese Vereinbarung")}`),
+    detail("gerichtsstand", "Gerichtsstand", "z. B. Wiesbaden", "Wiesbaden"),
+    { id: newBlockId(), type: "date", label: "Datum", mode: "unterschrift", value: null },
+    { id: newBlockId(), type: "signature", party: "anbieter", label: "Unterschrift Anbieter" },
+    { id: newBlockId(), type: "signature", party: "kunde", label: "Unterschrift Kunde" },
+  ] };
+}
 /** Vorlagen – fertige Rahmen, die du im Builder anpasst. Der Kunde füllt nichts aus: alle Eckdaten sind Vertragsangaben des Anbieters. Kein Rechtsrat: Texte vor dem Einsatz prüfen (lassen). */
 export function contractStarter(kind: ContractStarterKind = "leadliefervertrag"): { title: string; blocks: ContractBlock[] } {
   if (kind === "waermekraft") return waermekraftStarter();
+  if (kind === "ergoflix") return ergoflixStarter(); // v532
   if (kind === "leer") return { title: "Neuer Vertrag", blocks: [{ id: newBlockId(), type: "logo", src: null, height: 36 }, { id: newBlockId(), type: "heading", text: "Vertrag" }, { id: newBlockId(), type: "parties" }, { id: newBlockId(), type: "text", text: "Text des Vertrags …" }, { id: newBlockId(), type: "date", label: "Datum", mode: "unterschrift", value: null }, { id: newBlockId(), type: "signature", party: "anbieter", label: "Unterschrift Anbieter" }, { id: newBlockId(), type: "signature", party: "kunde", label: "Unterschrift Kunde" }] };
   if (kind === "testphase") return { title: "Vereinbarung über eine Testphase", blocks: [
     { id: newBlockId(), type: "logo", src: null, height: 36 },
@@ -589,6 +661,7 @@ export function aiDraftToContract(draft: Partial<AiContractDraft> | null | undef
 export function fallbackContractFromPrompt(prompt: string): { title: string; blocks: ContractBlock[] } {
   const text = prompt.toLowerCase();
   if (/w(ä|ae)rmekraft/.test(text)) return contractStarter("waermekraft"); // v486
+  if (/ergoflix|rollator|elektrorollstuhl/.test(text)) return contractStarter("ergoflix"); // v532
   if (/test|probe|pilot/.test(text)) return contractStarter("testphase");
   if (/lead|anfrage/.test(text)) return contractStarter("leadliefervertrag");
   return aiDraftToContract({ title: "Vertrag", sections: [{ type: "heading", text: "§ 1 Gegenstand des Vertrags" }, { type: "text", text: `${prompt.trim()}\n\n${CONTRACT_CLAUSES.unternehmer}` }, { type: "heading", text: "§ 2 Haftung" }, { type: "text", text: CONTRACT_CLAUSES.haftung.join("\n\n") }, { type: "heading", text: "§ 3 Schlussbestimmungen" }, { type: "text", text: CONTRACT_CLAUSES.schluss("Dieser Vertrag").join("\n\n") }] });

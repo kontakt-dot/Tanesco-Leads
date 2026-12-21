@@ -46,7 +46,7 @@ describe("Version 486 – Vertragsvorlage „Wärmekraft – Wärmepumpen-Leads�
   it("v486.1 Vorlagen: neue mitgelieferte Karte zwischen Testphase und leerem Vertrag – „Vertrag daraus“ startet mit dem Rahmenvertrag, alle Angaben vorbelegt (exklusiv)", async () => {
     const root = await open("page=Verträge", 1400);
     await click(Array.from(root.querySelectorAll<HTMLButtonElement>(".vt-head-actions .dashboard-segments button")).find((node) => /^Vorlagen/.test(node.textContent ?? "")));
-    expect(Array.from(root.querySelectorAll<HTMLElement>(".vt-tpl[data-kind]")).map((node) => node.dataset.kind)).toEqual(["leadliefervertrag", "testphase", "waermekraft", "leer"]);
+    expect(Array.from(root.querySelectorAll<HTMLElement>(".vt-tpl[data-kind]")).map((node) => node.dataset.kind)).toEqual(["leadliefervertrag", "testphase", "waermekraft", "ergoflix", "leer"]); // v532: Ergoflix
     const card = root.querySelector<HTMLElement>('.vt-tpl[data-kind="waermekraft"]')!;
     expect(clean(card.querySelector(".vt-tpl-name strong")?.textContent)).toBe("Wärmekraft – Wärmepumpen-Leads");
     expect(clean(card.querySelector(".vt-tag")?.textContent)).toBe("mitgeliefert");
