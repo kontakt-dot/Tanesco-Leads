@@ -38,7 +38,7 @@ describe("Version 524", () => {
     expect(Array.from(root.querySelectorAll(".people-header-actions button")).map((node) => clean(node.textContent).replace(/\d+$/, ""))).toEqual(["Gespräche", "Agenten", "Einrichtung"]);
     expect(root.textContent).not.toContain("Dialer & Bewertung");
     await until(() => Boolean(root.querySelector(".gq-tools")));
-    expect(Array.from(root.querySelectorAll(".gq-tools .cq-tool")).map((node) => clean(node.textContent).replace(/\d+$/, ""))).toEqual(["Einstellen", "Zentrale"]);
+    expect(Array.from(root.querySelectorAll(".gq-tools .cq-tool")).map((node) => clean(node.textContent).replace(/\d+$/, ""))).toEqual(["Einstellen", "Fehlgeschlagene Gespräche" /* v527: bis Version 526 „Zentrale“ */]);
     expect(Array.from(root.querySelectorAll("button")).some((node) => /Aufnahmen testen/.test(node.textContent ?? ""))).toBe(false);
     await click(Array.from(root.querySelectorAll(".people-header-actions button")).find((node) => /Einrichtung/.test(node.textContent ?? "")), 900);
     const nav = Array.from(root.querySelectorAll<HTMLButtonElement>(".gs-rail .gs-nav"));

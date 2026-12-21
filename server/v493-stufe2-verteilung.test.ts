@@ -148,7 +148,7 @@ describe("v493: Oberfläche – Dashboard, API-Fehler, Handy-Menü", () => {
     const dashboard = read("../client/src/components/LiveDashboard.tsx");
     expect(dashboard).toContain("const companyFoot = companyRows.length > 1 ?"); expect(dashboard).toContain("const platformFoot = platformRows.length > 1 ?"); expect(dashboard).not.toContain("totalFoot");
     expect(dashboard).toContain('const onlyName = (rows: MoneyRow[]) => (rows.length === 1 ? `${rows[0].name} · ` : "");');
-    expect(dashboard).toContain('<small className="db-pct db-total-word"'); expect(dashboard).toContain("percent total onPick=");
+    expect(dashboard).toContain('<small className="db-pct db-total-word"'); expect(dashboard).toMatch(/percent total( quota=\{[^}]+\} quotaEmpty=\{noQuota\})? onPick=/); // v527: dazu das Kontingent
     expect(dashboard).toContain("· insgesamt ");
   });
   it("API-Fehler: nach Fehler filtern – die Sätze über den Leads, der häufigste oben", () => {

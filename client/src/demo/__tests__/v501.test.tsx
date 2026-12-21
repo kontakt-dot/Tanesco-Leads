@@ -29,8 +29,8 @@ describe("Version 501", () => {
   it("v501.1 Dashboard: jede Zahlen-Spalte steht mittig – Kopf, Zeilen und „Gesamt“", async () => {
     const root = await open("page=Dashboard&period=all", 3200); await until(() => Boolean(root.querySelector("#dashboard-bestellverteilung tbody.db-group")));
     const table = root.querySelector<HTMLElement>("#dashboard-bestellverteilung table")!;
-    const heads = Array.from(table.querySelectorAll("thead tr:nth-child(2) th")); expect(heads.length).toBe(5); for (const th of heads) expect(th.className).toContain("db-center");
-    for (const tr of Array.from(table.querySelectorAll("tbody tr, tfoot tr"))) { const cells = Array.from(tr.querySelectorAll("td.num")); if (!cells.length) continue; expect(cells).toHaveLength(5); for (const td of cells) expect(td.className).toContain("db-center"); }
+    const heads = Array.from(table.querySelectorAll("thead tr:nth-child(2) th")); expect(heads.length).toBe(6); // v527: dazu „Kontingent“ for (const th of heads) expect(th.className).toContain("db-center");
+    for (const tr of Array.from(table.querySelectorAll("tbody tr, tfoot tr"))) { const cells = Array.from(tr.querySelectorAll("td.num")); if (!cells.length) continue; expect(cells).toHaveLength(6); /* v527: dazu „Kontingent“ */ for (const td of cells) expect(td.className).toContain("db-center"); }
   }, 60_000);
 
   it("v501.2 „Dialer & Bewertung“: eigener Punkt „Verbrauch & Speicher“ – KI-Kosten von heute und Speicher; kein Speichern-Balken", async () => {

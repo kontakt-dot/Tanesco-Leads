@@ -30,7 +30,7 @@ const money = (value: number) => value.toLocaleString("de-DE", { style: "currenc
 /* v472: nur noch, was ankam; v476: dazu wieder Dublette und Abgelehnt; v481: ohne Reklamiert und Übrig – in der obersten Zeile eines Kunden unter jeder Zahl ihr Anteil, Storno mit Zahl und Anteil */ const dash = (value: number) => (value > 0 ? count(value) : "–");
 const figures = (row: Record<string, number>, top = false, total = false) => { const sent = row.accepted + row.rejected; const pct = (part: number) => (top && sent > 0 ? rate(part, sent) : ""); const dups = Math.min(row.rejected, row.duplicates ?? 0); const refused = Math.max(0, row.rejected - dups);
   return [`${count(row.accepted)}${total ? `gesamt${sent > 0 ? ` · ${rate(row.accepted, sent)}` : ""}` /* v493: Summe eines Kunden mit mehreren Zeilen */ : pct(row.accepted)}`, dups ? `${count(dups)}${pct(dups)}` : dash(0), refused ? `${count(refused)}${pct(refused)}` : dash(0), row.cancelled ? `${count(row.cancelled)}${rate(row.cancelled, row.accepted)}` : "0", money(row.revenue)].map(clean); };
-const cells = (tr: Element) => Array.from(tr.querySelectorAll("td")).slice(-5).map((td) => clean(td.textContent));
+const cells = (tr: Element) => Array.from(tr.querySelectorAll("td:not(.db-quota-cell)" /* v527: ohne „Kontingent“ */)).slice(-5).map((td) => clean(td.textContent));
 const table = (name: string) => (getStore().tables as unknown as Record<string, Array<Record<string, any>>>)[name];
 /** Ein Kunde mit genau einer Zeile – direkt beliefert (ohne Auslieferung) und so stark, dass er in der Tabelle ganz oben steht. */
 const singleCustomer = async (name = "V469 Einzelkunde GmbH") => {

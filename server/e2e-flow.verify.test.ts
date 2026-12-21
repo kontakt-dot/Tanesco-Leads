@@ -12355,4 +12355,30 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await owner.leadops.deleteCallCampaign({ name: fresh }).catch(() => undefined);
     }
   }, 240000);
+  it("v527. Kontingente in der Auslieferungsverteilung (Wunsch vom 21.12.: „bei den Plattformen will ich das reinschreiben, die Kontingente, und die sollen aber hier übernommen werden“): die Abfrage nimmt die Kontingente der Karten unter „Plattformen“ – je Karte mit dem Namen ihres Kunden; ohne Kontingent keine Zeile (Namen erfunden)", async () => {
+    const { customerKey } = await import("../shared/customer-scope");
+    const stamp = Date.now().toString(36).slice(-6).toLowerCase(); const company = `V527 Kontingent GmbH ${stamp}`;
+    const category = await owner.leadops.createCategory({ shortcode: `KQ${stamp}`.toUpperCase(), name: `V527 Kategorie ${stamp}`, defaultLeadPrice: "20.00" });
+    const created = await owner.leadops.createMember({ firstName: "Kim", lastName: "Beispiel", company, email: `v527-test-${stamp}@beispiel.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
+    // eine Schnittstelle zum Käufer – damit hat er seine Karte unter „Plattformen“ (seit v383)
+    const endpoint = await owner.leadops.saveDeliveryEndpoint({ membershipId: created.membershipId, categoryId: category.id!, enabled: false, method: "POST", url: `https://kunde-${stamp}.e2e.example/leads`, sourceFilterMode: "alle", sourceSupplierIds: [], fieldFilters: [], headers: [], authEnabled: false, auth: null, bodyTemplate: "{}", omitAutoFields: true, rotate: false, valueMappings: [] });
+    try {
+      const mine = (result: { items: Array<{ accountId: number; title: string; names: string[]; quotas: Array<{ amount: number; period: string; categoryIds: number[] | null; accepted: number; open: number; over: number }> }> }) => result.items.filter((item) => item.names.includes(customerKey(company)));
+      expect(mine(await owner.leadops.dashboardQuotas())).toEqual([]); // ohne Kontingent keine Zeile
+      // eintragen wie auf der Karte unter „Plattformen“ (Karte eines Käufers ohne Konto: Nummer = minus Benutzer)
+      await owner.leadops.setPartnerQuota({ accountId: -created.userId, quotas: [{ amount: 7, period: "week", categoryIds: [category.id!] }, { amount: 20, period: "week", categoryIds: null }] });
+      const items = mine(await owner.leadops.dashboardQuotas());
+      expect(items).toHaveLength(1); expect(items[0].names).toContain(customerKey(company));
+      expect(items[0].quotas.map((quota) => [quota.amount, quota.period, quota.categoryIds])).toEqual([[7, "week", [category.id]], [20, "week", null]]);
+      for (const quota of items[0].quotas) { expect(quota.accepted).toBe(0); expect(quota.open).toBe(quota.amount); expect(quota.over).toBe(0); }
+      // dieselben Zahlen wie auf der Karte
+      const card = (await owner.leadops.partnerReport({})).cards.find((item: { account: { buyerUserId?: number | null } }) => item.account.buyerUserId === created.userId)!;
+      expect(card.quotas.map((quota: { amount: number; accepted: number }) => [quota.amount, quota.accepted])).toEqual(items[0].quotas.map((quota) => [quota.amount, quota.accepted]));
+      // wieder austragen – dann ist der Kunde auch in der Tabelle ohne Kontingent
+      await owner.leadops.setPartnerQuota({ accountId: items[0].accountId, quotas: [] });
+      expect(mine(await owner.leadops.dashboardQuotas())).toEqual([]);
+    } finally {
+      await owner.leadops.deleteDeliveryEndpoint({ membershipId: created.membershipId, id: endpoint.id }).catch(() => undefined);
+    }
+  }, 120000);
 });

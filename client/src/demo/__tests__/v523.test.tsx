@@ -38,10 +38,10 @@ describe("Version 523 – Zentrale", () => {
     const root = await open("page=Gespräche", 3000); await until(() => Boolean(root.querySelector(".gq-hub-button")));
     expect(root.querySelector(".gq-failed-line")).toBeNull(); expect(root.querySelector(".gq-outcome-line")).toBeNull(); expect(root.querySelector(".gq-hub")).toBeNull();
     const button = root.querySelector(".gq-hub-button")!;
-    expect(clean(button.textContent)).toMatch(/^Zentrale\d+$/); expect(button.getAttribute("aria-expanded")).toBe("false");
+    expect(clean(button.textContent)).toMatch(/^Fehlgeschlagene Gespräche\d+$/) /* v527: bis Version 526 „Zentrale“ */; expect(button.getAttribute("aria-expanded")).toBe("false");
     await click(button, 900); await until(() => Boolean(root.querySelector(".gq-hub .gq-failed-kinds")));
     const hub = root.querySelector(".gq-hub")!;
-    expect(clean(hub.querySelector(".gq-hub-head b")?.textContent)).toBe("Zentrale");
+    expect(clean(hub.querySelector(".gq-hub-head b")?.textContent)).toBe("Fehlgeschlagene Gespräche"); // v527
     expect(Array.from(hub.querySelectorAll("h3")).map((node) => clean(node.textContent))).toEqual(["Freigegebene Gespräche", "Fehlgeschlagene Gespräche"]);
     expect(clean(hub.querySelector(".gq-failed-line b")?.textContent)).toMatch(/^\d+ Gespräche? (ist|sind) fehlgeschlagen$/);
     expect(clean(hub.querySelector(".gq-failed-kinds")?.textContent)).toContain("Aufnahme beim Dialer nicht abrufbar – „Neu bewerten“ holt die Aufnahme noch einmal.");

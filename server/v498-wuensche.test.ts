@@ -133,7 +133,8 @@ describe("Version 498 – Vorlage „Hyper Energie Solutions – Photovoltaik“
     for (const criterion of HYPER_PRESET.criteria) { expect(criterion.key.length).toBeLessThanOrEqual(48); expect(criterion.label.length).toBeLessThanOrEqual(160); expect(criterion.description.length).toBeLessThanOrEqual(2000); }
     expect(HYPER_PRESET.instructions.length).toBeLessThanOrEqual(4000);
     expect(HYPER_PRESET.leadFields).toBe(HYPER_LEAD_FIELDS);
-    expect(HYPER_LEAD_FIELDS.map((field) => field.fieldKey)).toEqual(["stromverbrauch", "dachart", "hausart", "umsetzung", "anzahl_angebote", "entscheider", "bestandsanlage", "gebaeudetyp"]);
+    // v527: seitdem alle Angaben, die OnDialer für Hyper schickt (ohne „pv_“) – die acht Fragen vom 13.12. sind weiter dabei, „anzahl_angebote“ heißt wie beim Dialer
+    for (const key of ["stromverbrauch", "dachart", "hausart", "umsetzung", "wie_viele_angebote", "entscheider", "bestandsanlage", "gebaeudetyp"]) expect(HYPER_LEAD_FIELDS.map((field) => field.fieldKey), key).toContain(key);
   });
 
   it("ohne KI: 4.000 kWh und Eigentümer → freigegeben; 2.000 oder „unter 2.500“ → zurückgewiesen; Mieter → zurückgewiesen; ohne Zahl → bitte reinhören", () => {

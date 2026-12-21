@@ -14,7 +14,7 @@ describe("v501 – Dashboard: alle Zahlen-Spalten mittig", () => {
     const dashboard = read("../client/src/components/LiveDashboard.tsx");
     expect(dashboard).toContain('<th key={figure.key} className={`num db-center${startsGroup(index) ? " db-g-start" : ""}`}>');
     const cells = dashboard.slice(dashboard.indexOf("function OrderFigureCells("), dashboard.indexOf("/** Dieselben Zahlen als Paare"));
-    expect(cells.match(/<td className="num db-center/g)).toHaveLength(5);
+    expect(cells.match(/<td className="num db-center/g)).toHaveLength(6); // v527: dazu „Kontingent“ (num db-center db-g-start db-quota-cell)
     expect(cells).not.toMatch(/<td className="num( db-g-start)?">/);
     expect(cells).toContain('<td className="num db-center">{money(row.revenue)}</td>');
     expect(read("../client/src/bausteine.css")).toContain(".db .db-orders td.num.db-center{text-align:center}");

@@ -34,6 +34,11 @@ export type GhlConfig = {
   dublette_pruefen: boolean;
   /** Notiz mit allen Angaben */
   notiz: boolean;
+  /**
+   * v527 (Wunsch vom 21.12. zu Hyper: „telefonischqualifiziert“, „anfragenart“): feste Werte – Feld am Kontakt bei GoHighLevel (id) → Wert, bei jedem Lead gleich.
+   * Ein Feld, das schon eine Angabe des Leads bekommt, behält diese.
+   */
+  fixed?: Record<string, string>;
   /** nur zum Anzeigen: Namen, wie sie bei „Verbindung prüfen“ kamen */
   names?: { location?: string; pipeline?: string; stage?: string; lead_number_field?: string; lead_number_key?: string };
 };
@@ -49,11 +54,17 @@ export function ghlConfigOf(template: string | null | undefined): GhlConfig | nu
   let parsed: Record<string, unknown>; try { parsed = record(JSON.parse(raw)); } catch { return null; }
   if (parsed.vorlage !== "gohighlevel") return null;
   const fields: Record<string, string> = {}; for (const [label, id] of Object.entries(record(parsed.fields))) { const value = text(id); if (text(label) && value) fields[text(label)] = value; }
+  // v527: „Wie viele Angebote“ heißt jetzt wie beim Dialer „wie_viele_angebote“ (vorher „anzahl_angebote“) – eine frühere Zuordnung gilt weiter
+  if (fields.anzahl_angebote && !fields.wie_viele_angebote) fields.wie_viele_angebote = fields.anzahl_angebote;
   const tags = Array.isArray(parsed.tags) ? Array.from(new Set(parsed.tags.map(text).filter(Boolean))).slice(0, 20) : [...GHL_DEFAULT.tags];
   const names = record(parsed.names);
+  // v527: Werte nicht kürzen und leere behalten – so lässt sich ein neuer Wert eintippen (gesendet wird nur, was nicht leer ist)
+  const fixed: Record<string, string> = {}; for (const [id, value] of Object.entries(record(parsed.fixed))) { if (text(id)) fixed[text(id)] = (typeof value === "string" ? value : text(value)).slice(0, 300); }
   return {
     vorlage: "gohighlevel", location_id: text(parsed.location_id), pipeline_id: text(parsed.pipeline_id), stage_id: text(parsed.stage_id), lead_number_field: text(parsed.lead_number_field),
     fields, tags, dublette_pruefen: parsed.dublette_pruefen !== false, notiz: parsed.notiz !== false,
+    // v527: auch leer behalten – so weiß die Software, dass die festen Werte schon gewählt (oder bewusst entfernt) sind, und schlägt sie nicht neu vor
+    ...(parsed.fixed && typeof parsed.fixed === "object" && !Array.isArray(parsed.fixed) ? { fixed } : {}),
     ...(Object.keys(names).length ? { names: Object.fromEntries(Object.entries(names).map(([key, value]) => [key, text(value)]).filter(([, value]) => value)) as GhlConfig["names"] } : {}),
   };
 }
@@ -82,9 +93,12 @@ export function ghlContactBody(item: BuyerPushItem, config: GhlConfig) {
   const number = item.lead_number ? String(item.lead_number) : text(item.lead_id); // Testlead: „TEST-…“
   if (config.lead_number_field && number) customFields.push({ id: config.lead_number_field, fieldValue: number });
   const answer = ghlAnswerLookup(item.answers); const used = new Set<string>();
-  for (const [key, id] of Object.entries(config.fields)) { const value = answer(key); if (id && value && id !== config.lead_number_field && !used.has(id)) { used.add(id); customFields.push({ id, fieldValue: value }); } }
-  const tags = Array.from(new Set([...config.tags, text(item.category), ...(item.test ? ["Test"] : [])].map(text).filter(Boolean)));
   const street = [item.street, item.house_number].map(text).filter(Boolean).join(" ");
+  // v527: Angaben aus den Kontaktdaten (Hyper: PLZ → „zip_code“, Straße und Hausnummer → „street_no“) – sonst die Angaben des Leads
+  const valueOf = (key: string) => key === GHL_CONTACT_KEY.plz ? text(item.postal_code) : key === GHL_CONTACT_KEY.strasse ? street : key === GHL_CONTACT_KEY.ort ? text(item.city) : answer(key);
+  for (const [key, id] of Object.entries(config.fields)) { if (GHL_NEVER_ANSWER.test(key)) continue; const value = valueOf(key); if (id && value && id !== config.lead_number_field && !used.has(id)) { used.add(id); customFields.push({ id, fieldValue: value }); } }
+  for (const [id, value] of Object.entries(config.fixed ?? {})) { if (id && text(value) && id !== config.lead_number_field && !used.has(id)) { used.add(id); customFields.push({ id, fieldValue: text(value) }); } } // v527: feste Werte
+  const tags = Array.from(new Set([...config.tags, text(item.category), ...(item.test ? ["Test"] : [])].map(text).filter(Boolean)));
   // Telefon international („+4917012345678“) – so speichert GoHighLevel Nummern, und nur so findet die Suche nach Dubletten die Nummer wieder
   const body: Record<string, unknown> = { locationId: config.location_id, firstName: text(item.first_name), lastName: text(item.last_name), name: contactName(item), email: text(item.email), phone: internationalPhone(item.phone, item.country_code) ?? text(item.phone), address1: street, postalCode: text(item.postal_code), city: text(item.city), country: text(item.country_code) || "DE", source: GHL.source, tags, customFields };
   for (const key of Object.keys(body)) if (body[key] === "") delete body[key];
@@ -103,7 +117,8 @@ export function ghlOpportunityBody(contactId: string, item: BuyerPushItem, confi
 export function ghlNoteText(item: BuyerPushItem): string {
   const lines = [`${item.test ? "TESTLEAD – bitte nicht bearbeiten. " : ""}Lead von Tanesco Leads`, `Tanesco Lead-Nummer: ${item.lead_number || item.lead_id}`];
   if (text(item.category)) lines.push(`Kategorie: ${text(item.category)}`);
-  const answers = Object.entries(item.answers).filter(([, value]) => text(value));
+  // v527 (Wunsch vom 21.12.: Quali-Notizen bleiben bei Hyper leer – „es darf nicht in der Notiz stehen“): das Freitextfeld „info“ vom Dialer nie
+  const answers = Object.entries(item.answers).filter(([key, value]) => text(value) && !GHL_NEVER_ANSWER.test(key));
   if (answers.length) { lines.push("", "Angaben:"); for (const [label, value] of answers) lines.push(`${label}: ${text(value)}`); }
   return lines.join("\n").slice(0, 5000);
 }
@@ -130,6 +145,47 @@ export function ghlSuggestField(label: string, fields: ReadonlyArray<GhlField>):
   const short = compactShort(label);
   const keyOf = (field: GhlField) => compact(field.fieldKey.replace(/^contact\./, ""));
   return fields.find((field) => compact(field.name) === wanted) ?? fields.find((field) => compact(field.name) === short) ?? fields.find((field) => keyOf(field) === wanted || keyOf(field) === short) ?? null;
+}
+/**
+ * v527 (Wünsche vom 21.12. zu Hyper: „Wir müssen halt Postleitzahl zu Zip-Code machen. Straße, Hausnummer zu Street-Number“): Kontaktdaten als Angaben
+ * zum Zuordnen. Sie stehen am Kontakt sowieso in den Feldern von GoHighLevel (Adresse, PLZ); so lassen sie sich zusätzlich in eigene Felder schreiben.
+ */
+export const GHL_CONTACT_KEY = { plz: "@plz", strasse: "@strasse", ort: "@ort" } as const;
+export const GHL_CONTACT_ANSWERS: ReadonlyArray<{ key: string; label: string }> = [
+  { key: GHL_CONTACT_KEY.plz, label: "PLZ (aus den Kontaktdaten)" }, { key: GHL_CONTACT_KEY.strasse, label: "Straße und Hausnummer (aus den Kontaktdaten)" }, { key: GHL_CONTACT_KEY.ort, label: "Ort (aus den Kontaktdaten)" },
+];
+/** v527: Freitext „info“ vom Dialer (bei Hyper früher die „qualinotizen“) – nie zuordnen, nie in die Notiz. */
+export const GHL_NEVER_ANSWER = /^((pv|wp|hz)[\s_-]?)?info$/i;
+/** v527: Namen von Feldern beim Käufer, die zu einer Angabe passen, obwohl sie anders heißen (wie bei Hyper aus der Zeit mit Leadfy). */
+const GHL_SYNONYMS: Record<string, string[]> = {
+  [GHL_CONTACT_KEY.plz]: ["zipcode", "zip", "plz", "postleitzahl", "postalcode"], [GHL_CONTACT_KEY.strasse]: ["streetno", "streetnumber", "street", "strasse", "strasseundhausnummer", "adresse", "address"], [GHL_CONTACT_KEY.ort]: ["city", "ort", "stadt", "wohnort"],
+  umsetzung: ["installationszeitraum", "umsetzungszeitraum", "zeitraum"], bestandsanlage: ["pvinstalliert", "pvanlagevorhanden", "bestehendeanlage"], wie_viele_angebote: ["anzahlangebote", "angebote"],
+};
+/** v527: Vorschlag für feste Werte – nur, wenn der Käufer ein Feld mit diesem Namen hat (bei Hyper: „telefonischqualifiziert“, „anfragenart“). */
+export const GHL_FIXED_SUGGESTIONS: ReadonlyArray<{ name: string; value: string }> = [{ name: "telefonischqualifiziert", value: "ja" }, { name: "anfragenart", value: "privat" }];
+/** v527: Vorschlag für eine Angabe – erst derselbe Name, dann die bekannten anderen Namen (PLZ → „zip_code“, Umsetzung → „installationszeitraum“). */
+export function ghlSuggestFor(key: string, label: string, fields: ReadonlyArray<GhlField>): GhlField | null {
+  if (!key.startsWith("@")) { const same = ghlSuggestField(label, fields) ?? ghlSuggestField(key, fields); if (same) return same; }
+  const wanted = GHL_SYNONYMS[key] ?? GHL_SYNONYMS[compactShort(key)] ?? GHL_SYNONYMS[key.replace(/^(pv|wp|hz)_/, "")] ?? []; if (!wanted.length) return null;
+  const keyOf = (field: GhlField) => compact(field.fieldKey.replace(/^contact\./, ""));
+  for (const name of wanted) { const hit = fields.find((field) => compact(field.name) === name || keyOf(field) === name); if (hit) return hit; }
+  return null;
+}
+/**
+ * v527: die Liste „Angaben zu Feldern beim Käufer“ – zuerst PLZ, Straße mit Hausnummer und Ort aus den Kontaktdaten, dann die Angaben des Leads
+ * (ohne das Freitextfeld „Info“), jede nur einmal.
+ */
+export function ghlMappingAnswers(answers: ReadonlyArray<{ key: string; label: string }>): Array<{ key: string; label: string }> {
+  const seen = new Set<string>(); const out: Array<{ key: string; label: string }> = [];
+  for (const answer of [...GHL_CONTACT_ANSWERS, ...answers]) { if (!answer.key || seen.has(answer.key) || GHL_NEVER_ANSWER.test(answer.key)) continue; seen.add(answer.key); out.push({ key: answer.key, label: answer.label || answer.key }); }
+  return out;
+}
+/** v527: feste Werte für Felder mit bekanntem Namen – „telefonischqualifiziert“ = „ja“, „anfragenart“ = „privat“. */
+export function ghlFixedSuggestions(fields: ReadonlyArray<GhlField>): Record<string, string> {
+  const keyOf = (field: GhlField) => compact(field.fieldKey.replace(/^contact\./, ""));
+  const out: Record<string, string> = {};
+  for (const suggestion of GHL_FIXED_SUGGESTIONS) { const hit = fields.find((field) => compact(field.name) === suggestion.name || keyOf(field) === suggestion.name); if (hit) out[hit.id] = suggestion.value; }
+  return out;
 }
 /** Name des Feldes für unsere Lead-Nummer: „Tanesco Lead Nummer“ – oder kurz „T Lead Nummer“ (so bei Hyper, 16.12.) */
 const OUR_NUMBER_FIELD = /^(tanesco|t) ?lead ?(nummer|number|nr|id)$/;

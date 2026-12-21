@@ -10,6 +10,8 @@ import { callLeadOutcome as v520Outcome, summarizeOutcomes as v520Summarize, typ
 import { buyerIdentity as v520BuyerIdentity, type BuyerIdentity as V520Buyer } from "../../../shared/lead-list-filter"; // v520
 import { campaignKey as v520CampaignKey } from "../../../shared/dialer-campaign"; // v520
 import { autoRetryPending as v525AutoRetryPending, summarizeFailed as v523SummarizeFailed } from "../../../shared/call-failure"; // v523, v525
+import { quotaItems as v527QuotaItems } from "../../../shared/order-quota"; // v527: Kontingente in der Tabelle „Lead-Auslieferung“
+import { customerKey as v527CustomerKey } from "../../../shared/customer-scope"; // v527
 import { retryInfoOf } from "../../../shared/delivery-retry"; // v494
 import { websiteLinkOf, websiteOf } from "../../../shared/website";
 import { storageReport } from "../../../shared/db-storage";
@@ -2179,7 +2181,11 @@ const demoWithoutLists = (audience: any) => !audience ? { source: "alle" } : aud
 const DEMO_GHL = {
   location: "Hyper Energie (Vorschau)",
   pipelines: [{ id: "pl_lead_eingang", name: "Lead Eingang", stages: [{ id: "st_neu", name: "Neu" }, { id: "st_kontaktiert", name: "Kontaktiert" }, { id: "st_dublette", name: "Dublette" }] }, { id: "pl_vertrieb", name: "Vertrieb", stages: [{ id: "st_termin", name: "Termin vereinbart" }, { id: "st_angebot", name: "Angebot" }] }],
-  fields: [{ id: "cf_tanesco_nr", name: "T Lead Nummer", fieldKey: "contact.t_lead_nummer", dataType: "TEXT" } /* so bei Hyper angelegt (16.12.) */, { id: "cf_strom", name: "Stromverbrauch", fieldKey: "contact.stromverbrauch", dataType: "TEXT" }, { id: "cf_dachart", name: "Dachart", fieldKey: "contact.dachart", dataType: "TEXT" }, { id: "cf_hausart", name: "Hausart", fieldKey: "contact.hausart", dataType: "TEXT" }, { id: "cf_umsetzung", name: "Umsetzung", fieldKey: "contact.umsetzung", dataType: "TEXT" }, { id: "cf_heizung", name: "Aktuelles Heizsystem", fieldKey: "contact.aktuelles_heizsystem", dataType: "TEXT" }],
+  fields: [{ id: "cf_tanesco_nr", name: "T Lead Nummer", fieldKey: "contact.t_lead_nummer", dataType: "TEXT" } /* so bei Hyper angelegt (16.12.) */, { id: "cf_strom", name: "Stromverbrauch", fieldKey: "contact.stromverbrauch", dataType: "TEXT" }, { id: "cf_dachart", name: "Dachart", fieldKey: "contact.dachart", dataType: "TEXT" }, { id: "cf_hausart", name: "Hausart", fieldKey: "contact.hausart", dataType: "TEXT" }, { id: "cf_umsetzung", name: "Umsetzung", fieldKey: "contact.umsetzung", dataType: "TEXT" }, { id: "cf_heizung", name: "Aktuelles Heizsystem", fieldKey: "contact.aktuelles_heizsystem", dataType: "TEXT" },
+    // v527: Felder wie bei Hyper (Wünsche vom 21.12.) – PLZ, Straße mit Hausnummer, feste Werte und die Quali-Notizen (bleiben leer)
+    { id: "cf_zip", name: "zip_code", fieldKey: "contact.zip_code", dataType: "TEXT" }, { id: "cf_street_no", name: "street_no", fieldKey: "contact.street_no", dataType: "TEXT" },
+    { id: "cf_tel_quali", name: "telefonischqualifiziert", fieldKey: "contact.telefonischqualifiziert", dataType: "TEXT" }, { id: "cf_anfragenart", name: "anfragenart", fieldKey: "contact.anfragenart", dataType: "TEXT" },
+    { id: "cf_qualinotizen", name: "qualinotizen", fieldKey: "contact.qualinotizen", dataType: "LARGE_TEXT" }],
 };
 /** Testkontakte im nachgestellten GoHighLevel (je Schnittstelle) – der zweite Testlead zeigt, wie eine Dublette aussieht. */
 const demoGhlContacts = new Map<number, string>();
@@ -4434,6 +4440,13 @@ procedures["leadops.undoFailedCallsDone"] = async (input: unknown) => {
     return { queued: rows.length };
   };
 }
+/** v527: Kontingente der Karten unter „Plattformen“ für die Tabelle „Lead-Auslieferung“ – dieselben Karten wie dort, je Karte mit den Namen ihres Kunden (wie am Server) */
+procedures["leadops.dashboardQuotas"] = async () => {
+  const report = await procedures["leadops.partnerReport"]({}) as { today?: string | null; cards: Parameters<typeof v527QuotaItems>[0] };
+  const listed = await procedures["leadops.dashboardCustomers"](undefined) as { customers: Array<{ key: string; kind: "firma" | "plattform"; name: string }> };
+  const options = listed.customers.map((item) => ({ ...item, userIds: [] as number[], aliases: [v527CustomerKey(item.name), item.key].filter(Boolean) }));
+  return { today: report.today ?? null, items: v527QuotaItems(report.cards, options) };
+};
 procedures["leadops.markOtherBuyerCallsDone"] = async (input: unknown) => { // v522: „Erledigt“
   const rows = v520WithOutcomes(await procedures["leadops.listCalls"]({ ...((input as Row | null | undefined) ?? {}), decision: "freigegeben", limit: 100000 }) as Row[]); // v523: alle der Auswahl
   const target = (input as { target?: string | null } | null | undefined)?.target;

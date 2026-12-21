@@ -421,15 +421,37 @@ export const WAERMEKRAFT_MIRROR: Array<[question: string, criterion: string]> = 
  * so bekommt der Käufer sie unter „answers“, und die Testleads zum Abholen sehen genauso aus. Feste Antworten nur, wo sie klar sind (Ja/Nein, Zeitraum) –
  * Dachart, Hausart und Gebäudetyp in den Worten des Kunden, bis Hyper eigene Antworten vorgibt.
  */
+/*
+ * v527 (Wunsch vom 21.12., 15:02 – „OnDialer schickt uns hier diese ganzen Werte zu … Du musst jetzt nicht nochmal PV nennen, aber halt, was danach steht.
+ * Das sollten wir ihnen auf jeden Fall ausliefern“; Beispiel-Lead von 15:06): alle Angaben, die OnDialer für Hyper schickt – Namen ohne „pv_“ davor
+ * (der Dialer schickt „pv_stromverbrauch“, die Zuordnung zu den Feldern bei GoHighLevel findet beides). Nicht dabei: die Aufnahme (pv_recording_1) und
+ * das Freitextfeld „Info“ (pv_info, die Quali-Notizen – bleiben bei Hyper leer). „Wie viele Angebote“ heißt wie beim Dialer (vorher „anzahl_angebote“).
+ * Antworten wie beim Dialer im Beispiel (z. B. „So schnell wie möglich“, „Ja, wird aber vor der Neuinstallation selbst demontiert.“) – darum Text.
+ */
 export const HYPER_LEAD_FIELDS: ReadonlyArray<PresetLeadField> = [
   { fieldKey: "stromverbrauch", label: "Stromverbrauch pro Jahr in kWh", fieldType: "zahl", example: "4000" },
+  { fieldKey: "monatliche_stromkosten", label: "Monatliche Stromkosten", fieldType: "text", example: "120 €" },
+  { fieldKey: "waermepumpe", label: "Wärmepumpe", fieldType: "auswahl", options: ["Ja", "Nein"] },
+  { fieldKey: "wallbox", label: "Wallbox", fieldType: "auswahl", options: ["Ja", "Nein"] },
   { fieldKey: "dachart", label: "Dachart", fieldType: "text", example: "Satteldach" },
-  { fieldKey: "hausart", label: "Hausart", fieldType: "text", example: "freistehend" },
-  { fieldKey: "umsetzung", label: "Umsetzung", fieldType: "auswahl", options: ["so schnell wie möglich", "in 1 bis 3 Monaten", "in 3 bis 6 Monaten", "in 6 bis 12 Monaten", "in mehr als 12 Monaten"] },
-  { fieldKey: "anzahl_angebote", label: "Wie viele Angebote", fieldType: "zahl", example: "3" },
+  { fieldKey: "hausart", label: "Hausart", fieldType: "text", example: "Ein-/Zweifamilienhaus" },
+  { fieldKey: "dachflaeche", label: "Dachfläche", fieldType: "text", example: "60 m²" },
+  { fieldKey: "dachalter", label: "Dachalter", fieldType: "text", example: "Unter 30 Jahre" },
+  { fieldKey: "finanzierung", label: "Finanzierung", fieldType: "auswahl", options: ["Ja", "Nein"] },
+  { fieldKey: "umsetzung", label: "Umsetzung", fieldType: "text", example: "So schnell wie möglich" },
+  { fieldKey: "erreichbarkeit", label: "Erreichbarkeit", fieldType: "text", example: "Vormittags" },
+  { fieldKey: "lieferant", label: "Lieferant", fieldType: "text", example: "Beispiel" },
+  { fieldKey: "kundenalter", label: "Kundenalter", fieldType: "text", example: "52" },
+  { fieldKey: "personen_im_haushalt", label: "Personen im Haushalt", fieldType: "text", example: "3" },
+  { fieldKey: "wie_viele_angebote", label: "Wie viele Angebote", fieldType: "text", example: "3" },
+  { fieldKey: "hauptmotivation", label: "Hauptmotivation", fieldType: "text", example: "Unabhängigkeit" },
+  { fieldKey: "dach_aelter_als_30_jahre", label: "Dach älter als 30 Jahre", fieldType: "auswahl", options: ["Ja", "Nein"] },
+  { fieldKey: "dachausrichtung", label: "Dachausrichtung", fieldType: "text", example: "Süd" },
+  { fieldKey: "stromspeicher", label: "Stromspeicher", fieldType: "auswahl", options: ["Ja", "Nein"] },
+  { fieldKey: "dachmaterial", label: "Dachmaterial", fieldType: "text", example: "Unbefestigte Dachziegel / Dachpfannen" },
   { fieldKey: "entscheider", label: "Entscheider", fieldType: "auswahl", options: ["Ja", "Nein"], testValues: ["Ja"] },
-  { fieldKey: "bestandsanlage", label: "Bestandsanlage", fieldType: "auswahl", options: ["Ja", "Nein"] },
-  { fieldKey: "gebaeudetyp", label: "Gebäudetyp", fieldType: "text", example: "Einfamilienhaus" },
+  { fieldKey: "bestandsanlage", label: "Bestandsanlage", fieldType: "text", example: "Nein" },
+  { fieldKey: "gebaeudetyp", label: "Gebäudetyp", fieldType: "text", example: "Freistehendes" },
 ];
 
 /**

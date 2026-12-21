@@ -71,9 +71,11 @@ export function summarizeFailed(rows: ReadonlyArray<{ error: string | null; crea
  * v525 (Wunsch vom 17.12., 15:30: „die werden als fehlgeschlagen angezeigt, ich will dass man das erledigen kann“): Fehlgeschlagene als erledigt markieren –
  * z. B. wenn der Dialer die Aufnahme nicht mehr hat. Sie zählen dann nicht mehr in der Zentrale; in der Liste steht „erledigt“. „Neu bewerten“ macht sie wieder offen.
  */
-export const FAILED_DONE_HINT = "Zählen nicht mehr in der Zentrale. In der Liste bleiben sie, mit „erledigt“.";
+/** v527 (Wunsch vom 21.12.: „Benenne die Zentrale um in fehlgeschlagene Gespräche“): Name des Knopfs und der Übersicht unter „Gespräche“ – bis Version 526 „Zentrale“. */
+export const HUB_LABEL = "Fehlgeschlagene Gespräche";
+export const FAILED_DONE_HINT = "Zählen nicht mehr unter „Fehlgeschlagene Gespräche“. In der Liste bleiben sie, mit „erledigt“."; // v527: bis Version 526 „in der Zentrale“
 export const failedDoneLine = (done: number) => (done === 1 ? "1 fehlgeschlagenes Gespräch ist als erledigt markiert" : `${done.toLocaleString("de-DE")} fehlgeschlagene Gespräche sind als erledigt markiert`);
-export const failedDoneQuestion = (count: number) => `${count === 1 ? "Dieses fehlgeschlagene Gespräch" : `Diese ${count.toLocaleString("de-DE")} fehlgeschlagenen Gespräche`} als erledigt markieren? ${count === 1 ? "Es zählt" : "Sie zählen"} dann nicht mehr in der Zentrale. In der Liste ${count === 1 ? "bleibt es" : "bleiben sie"}, mit „erledigt“ – „zurücknehmen“ macht ${count === 1 ? "es" : "sie"} wieder offen.`;
+export const failedDoneQuestion = (count: number) => `${count === 1 ? "Dieses fehlgeschlagene Gespräch" : `Diese ${count.toLocaleString("de-DE")} fehlgeschlagenen Gespräche`} als erledigt markieren? ${count === 1 ? "Es zählt" : "Sie zählen"} dann nicht mehr unter „Fehlgeschlagene Gespräche“. In der Liste ${count === 1 ? "bleibt es" : "bleiben sie"}, mit „erledigt“ – „zurücknehmen“ macht ${count === 1 ? "es" : "sie"} wieder offen.`;
 
 /** Fortschritt von „Neu bewerten“ in Worten. */
 export function retryProgressLine(retry: NonNullable<FailedOverview["retry"]>): string {

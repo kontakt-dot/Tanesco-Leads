@@ -110,7 +110,7 @@ describe("Version 492 – Verträge archivieren und löschen, Auslieferungsverte
     const root = await open("page=Dashboard&period=all", 3200); await until(() => Boolean(root.querySelector("#dashboard-bestellverteilung tbody.db-group")));
     const section = root.querySelector("#dashboard-bestellverteilung")!;
     const top = Array.from(section.querySelectorAll("thead tr.db-head-groups th")).map((th) => clean(th.textContent));
-    expect(top).toEqual(["Kunde", "Lieferant", "Auslieferung", "Lead-Kategorie", "Beim Käufer angekommen", "Nicht genommen", "Rückmeldung und Geld"]);
+    expect(top).toEqual(["Kunde", "Lieferant", "Auslieferung", "Lead-Kategorie", "Beim Käufer angekommen", "Kontingent" /* v527 */, "Nicht genommen", "Rückmeldung und Geld"]);
     const group = Array.from(section.querySelectorAll("tbody.db-group")).find((body) => !body.classList.contains("is-single"))!; expect(group).toBeTruthy();
     const head = group.querySelector("tr.db-group-head")!; expect(head.querySelector("td")?.getAttribute("colspan")).toBe("4"); // der Kunde über alle vier Textspalten, darunter die Summe
     const rows = Array.from(group.querySelectorAll("tr.db-group-row")); expect(rows.length).toBeGreaterThan(1);

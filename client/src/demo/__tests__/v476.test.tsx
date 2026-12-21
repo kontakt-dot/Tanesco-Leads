@@ -32,7 +32,7 @@ describe("Version 476 – Stundenverlauf und API-Fehler", () => {
 
   it("Lead-Verlauf (bis v502 „Stundenverlauf“): gezählt wie „Ausgeliefert“ bzw. „Dublette“ + „Abgelehnt“ – über den ganzen Zeitraum genau „Gesamt“ der Auslieferungsverteilung", async () => {
     const root = await open("page=Dashboard&period=all", 3500); await until(() => Boolean(root.querySelector("#dashboard-stundenverlauf .hourly-sum")) && Boolean(root.querySelector(".db-orders tfoot")));
-    const total = Array.from(root.querySelectorAll(".db-orders tfoot td")).map((node) => number(node.querySelector("b")?.textContent ?? node.textContent)); // seit v481: Ausgeliefert, Dublette, Abgelehnt … – je die Zahl, darunter ihr Anteil
+    const total = Array.from(root.querySelectorAll(".db-orders tfoot td:not(.db-quota-cell)" /* v527: ohne „Kontingent“ */)).map((node) => number(node.querySelector("b")?.textContent ?? node.textContent)); // seit v481: Ausgeliefert, Dublette, Abgelehnt … – je die Zahl, darunter ihr Anteil
     // v503: über den ganzen Zeitraum gezählt (je Monat) ist es genau „Gesamt“ der Tabelle …
     type Bucket = { delivered: number; rejected: number };
     const add = (rows: Bucket[]) => rows.reduce((sum, row) => ({ delivered: sum.delivered + row.delivered, rejected: sum.rejected + row.rejected }), { delivered: 0, rejected: 0 });

@@ -1,4 +1,5 @@
 import { isDuplicateClaim, partnerDuplicateOf } from "../shared/partner-duplicate";
+import type { QuotaItem } from "../shared/order-quota"; // v527
 import { holdReasonOf } from "../shared/lead-hold"; // v494
 import { retryInfoOf } from "../shared/delivery-retry"; // v494
 import { LEAD_STATUSES } from "../shared/lead-status";
@@ -1673,6 +1674,16 @@ export const appRouter = router({
       if (!db || partnerScopeOf(tenant)) return { customers: [] as Array<{ key: string; kind: CustomerKind; name: string }> };
       const context = await customerContext(db, tenant.id);
       return { customers: context.options.map(({ key, kind, name }) => ({ key, kind, name })) };
+    }),
+    /**
+     * v527 (Wunsch vom 21.12.: „… bezüglich den Wochenkontingenten, wie es da aussieht … bei den Plattformen will ich das reinschreiben, die Kontingente, und die sollen
+     * aber hier übernommen werden“): die Kontingente der Karten unter „Plattformen“ für die Tabelle „Lead-Auslieferung“ – je Karte mit den Namen ihres Kunden.
+     * Nur interne Zugänge (Partner sehen keine anderen Kunden); Qualitätskontrolle und Agenten dürfen es nicht (nicht in ihren Listen).
+     */
+    dashboardQuotas: leadopsProcedure.query(async ({ ctx }) => {
+      const tenant = await requireTenant(ctx.user.id); const db = await getDb();
+      if (!db || partnerScopeOf(tenant)) return { today: null as string | null, items: [] as QuotaItem[] };
+      const { dashboardQuotas } = await import("./dashboard-quotas"); return dashboardQuotas(db, tenant.id);
     }),
     /**
      * v445: Lieferanten für den Filter des Dashboards – die Profile (Lieferanten mit Zugang, auch inaktive) und die Quellen der Leads ohne Profil

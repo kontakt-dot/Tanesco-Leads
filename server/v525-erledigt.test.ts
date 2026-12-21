@@ -27,7 +27,7 @@ describe("Version 525 – fehlgeschlagene als erledigt markieren", () => {
     expect(overview.kinds.map((item) => [item.kind, item.count])).toEqual([["aufnahme", 1], ["keine_aufnahme", 1]]);
     expect(summarizeFailed([{ error: "x", createdAt: hoursAgo(1), failedDoneAt: hoursAgo(1) }], null, now)).toMatchObject({ total: 0, actionable: 0, done: 1, kinds: [] });
     expect(failedDoneLine(96)).toBe("96 fehlgeschlagene Gespräche sind als erledigt markiert"); expect(failedDoneLine(1)).toBe("1 fehlgeschlagenes Gespräch ist als erledigt markiert");
-    expect(failedDoneQuestion(96)).toBe("Diese 96 fehlgeschlagenen Gespräche als erledigt markieren? Sie zählen dann nicht mehr in der Zentrale. In der Liste bleiben sie, mit „erledigt“ – „zurücknehmen“ macht sie wieder offen.");
+    expect(failedDoneQuestion(96)).toBe("Diese 96 fehlgeschlagenen Gespräche als erledigt markieren? Sie zählen dann nicht mehr unter „Fehlgeschlagene Gespräche“. In der Liste bleiben sie, mit „erledigt“ – „zurücknehmen“ macht sie wieder offen.");
   });
   it("Server: markieren, zurücknehmen, „Fehlgeschlagene neu bewerten“ lässt erledigte draußen, „Neu bewerten“ macht sie wieder offen", () => {
     const qa = read("./call-qa.ts"); const routers = read("./routers.ts");

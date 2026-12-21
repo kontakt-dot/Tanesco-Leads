@@ -64,7 +64,7 @@ describe("Version 525", () => {
     const doneButton = () => failedBlock().querySelector<HTMLButtonElement>(".gq-failed-done-button")!;
     expect(clean(doneButton().textContent)).toBe("Erledigt"); expect(doneButton().disabled).toBe(false);
     await click(doneButton(), 700);
-    expect(clean(document.querySelector(".app-confirm")?.textContent)).toContain("Diese 2 fehlgeschlagenen Gespräche als erledigt markieren? Sie zählen dann nicht mehr in der Zentrale.");
+    expect(clean(document.querySelector(".app-confirm")?.textContent)).toContain("Diese 2 fehlgeschlagenen Gespräche als erledigt markieren? Sie zählen dann nicht mehr unter „Fehlgeschlagene Gespräche“."); // v527: bis Version 526 „in der Zentrale“
     await click(document.querySelector(".app-confirm .app-confirm-ok"), 1500);
     await until(() => Boolean(root.querySelector(".gq-hub .gq-failed-done")));
     expect(clean(failedBlock().querySelector("b")?.textContent)).toBe("1 Gespräch ist fehlgeschlagen"); // das, was gerade von selbst neu versucht wird

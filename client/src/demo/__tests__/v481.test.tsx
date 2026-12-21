@@ -31,15 +31,15 @@ describe("Version 481 – Auslieferungsverteilung: Prozente oben, ohne Reklamier
   it("Spalten ohne Reklamiert und Übrig; Prozente nur in der obersten Zeile jedes Kunden und in „Gesamt“; Storno mit Zahl und Anteil", async () => {
     const root = await open("page=Dashboard&period=all"); await until(() => Boolean(root.querySelector("#dashboard-bestellverteilung tfoot")));
     const section = root.querySelector("#dashboard-bestellverteilung")!;
-    expect(Array.from(section.querySelectorAll("thead tr.db-head-groups th.db-gh")).map((th) => [clean(th.textContent), th.getAttribute("colspan")])).toEqual([["Beim Käufer angekommen", "1"], ["Nicht genommen", "2"], ["Rückmeldung und Geld", "2"]]);
-    expect(Array.from(section.querySelectorAll("thead tr:last-child th")).map((th) => clean(th.textContent))).toEqual(["Ausgeliefert", "Dublette", "Abgelehnt", "Storno", "Umsatz"]);
+    expect(Array.from(section.querySelectorAll("thead tr.db-head-groups th.db-gh")).map((th) => [clean(th.textContent), th.getAttribute("colspan")])).toEqual([["Beim Käufer angekommen", "1"], ["Kontingent", "1"] /* v527 */, ["Nicht genommen", "2"], ["Rückmeldung und Geld", "2"]]);
+    expect(Array.from(section.querySelectorAll("thead tr:last-child th")).map((th) => clean(th.textContent))).toEqual(["Ausgeliefert", "diese Woche" /* v527: Kontingent */, "Dublette", "Abgelehnt", "Storno", "Umsatz"]);
     expect(clean(section.textContent)).not.toMatch(/Reklamiert|Übrig/);
     // oberste Zeile je Kunde (Summe oder einzige Zeile) und „Gesamt“: unter „Ausgeliefert“ der Anteil – Zeilen darunter ohne
     const tops = Array.from(section.querySelectorAll("tbody tr.db-group-head")); expect(tops.length).toBeGreaterThan(0);
     for (const row of tops) expect(row.querySelector("td.num .db-pct"), clean(row.textContent).slice(0, 50)).toBeTruthy();
     for (const row of Array.from(section.querySelectorAll("tbody tr.db-group-row"))) expect(row.querySelectorAll("td.num")[0].querySelector(".db-pct")).toBeNull();
     const data = await callProcedure("leadops.orderDeliveryStatistics", { from: new Date(0), until: new Date() }) as { totals: Totals };
-    const total = Array.from(section.querySelectorAll("tfoot td.num"));
+    const total = Array.from(section.querySelectorAll("tfoot td.num:not(.db-quota-cell)")); // v527: ohne die Spalte „Kontingent“
     expect(clean(total[0].querySelector(".db-pct")?.textContent)).toBe(rate(data.totals.accepted, data.totals.accepted + data.totals.rejected));
     expect(data.totals.cancelled).toBeGreaterThan(0); // erfundene Stornos der Vorschau
     expect(clean(total[3].querySelector("b.db-storno")?.textContent)).toBe(data.totals.cancelled.toLocaleString("de-DE"));
@@ -51,7 +51,7 @@ describe("Version 481 – Auslieferungsverteilung: Prozente oben, ohne Reklamier
     const picked = await callProcedure("leadops.orderDistributionLeads", { from: new Date(0), until: new Date(), rowKey: null, figure: "cancelled" }) as { items: Array<{ publicId: string | null }> };
     const ids = Array.from(new Set(picked.items.map((item) => item.publicId).filter(Boolean)));
     const root = await open("page=Dashboard&period=all"); await until(() => Boolean(root.querySelector("#dashboard-bestellverteilung tfoot")));
-    await click(root.querySelectorAll("#dashboard-bestellverteilung tfoot td.num")[3].querySelector("button.db-pick"), 1500);
+    await click(root.querySelectorAll("#dashboard-bestellverteilung tfoot td.num:not(.db-quota-cell)")[3].querySelector("button.db-pick"), 1500); // v527: ohne „Kontingent“
     await until(() => Boolean(root.querySelector(".rk-storno")));
     expect(new URLSearchParams(window.location.search).get("page")).toBe("Reklamationen");
     expect((new URLSearchParams(window.location.search).get("storno") ?? "").split(",").sort()).toEqual(ids.slice().sort());
@@ -75,7 +75,7 @@ describe("Version 481 – Auslieferungsverteilung: Prozente oben, ohne Reklamier
     const picked = await callProcedure("leadops.orderDistributionLeads", { from: new Date(0), until: new Date(Date.now() + 60_000), rowKey: null, figure: "refused" }) as { items: Array<{ publicId: string | null }> };
     expect(picked.items.map((item) => item.publicId)).toContain(String(lead.publicId));
     const root = await open("page=Dashboard&period=all"); await until(() => Boolean(root.querySelector("#dashboard-bestellverteilung tfoot")));
-    const cell = root.querySelectorAll("#dashboard-bestellverteilung tfoot td.num")[2];
+    const cell = root.querySelectorAll("#dashboard-bestellverteilung tfoot td.num:not(.db-quota-cell)")[2]; // v527: ohne „Kontingent“
     expect(cell.querySelector("button.db-pick")?.getAttribute("title")).toMatch(/^Abgelehnt: \d+ Leads? in „API-Fehler“ korrigieren$/);
     await click(cell.querySelector("button.db-pick"), 1500); await until(() => Boolean(root.querySelector(".af-picked")));
     expect(new URLSearchParams(window.location.search).get("page")).toBe("API-Fehler");

@@ -125,13 +125,13 @@ describe("v481: Auslieferungsverteilung – Prozente oben, ohne Reklamiert, Klic
   const page = () => read("../client/src/components/LiveDashboard.tsx");
   it("ohne „Reklamiert“ und „Übrig“ – Ausgeliefert | Dublette, Abgelehnt | Storno, Umsatz", () => {
     const keys = Array.from(page().match(/const ORDER_FIGURES:[^\n]*?\}> = \[([\s\S]*?)\n\];/)![1].matchAll(/key: "(\w+)", group: "\w+"/g)).map((match) => match[1]);
-    expect(keys).toEqual(["accepted", "duplicates", "refused", "storno", "revenue"]);
+    expect(keys).toEqual(["accepted", "quota" /* v527: Kontingent aus „Plattformen“ */, "duplicates", "refused", "storno", "revenue"]);
     expect(page()).toContain('{ key: "angekommen", label: "Beim Käufer angekommen", span: 1 },');
     expect(page()).not.toContain('figure="claimed"'); expect(page()).not.toContain('figure="remaining"');
   });
   it("Prozente in der obersten Zeile jedes Kunden und in „Gesamt“ – Storno mit Zahl und Anteil", () => {
     const source = page();
-    expect(source.match(/money=\{money\}( max=\{max\})? percent( total)? onPick=/g)).toHaveLength(3); // Summe eines Kunden (seit v493 mit „gesamt“), Kunde mit einer Zeile, Gesamt
+    expect(source.match(/money=\{money\}( max=\{max\})? percent( total)?( quota=\{[^}]+\}( quotaEmpty=\{noQuota\})?)? onPick=/g)).toHaveLength(3); // Summe eines Kunden (seit v493 mit „gesamt“), Kunde mit einer Zeile, Gesamt – seit v527 mit Kontingent
     expect(source).toContain("export const sentOf = (row: OrderFigures) => row.accepted + row.rejected;");
     expect(source).toContain('<b className="db-storno">{count(row.cancelled)}</b></Pick><Share part={row.cancelled} whole={row.accepted}');
     const { totals } = computeOrderDistribution(dashboardEvents, { from: FILTER.from, until: FILTER.until });

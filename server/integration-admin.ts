@@ -15,7 +15,7 @@ import { gluedAddressError, hasGluedAddress } from "../shared/endpoint-url";
 import { endpointTestTargets, testFieldValue } from "../shared/endpoint-test";
 import { buyerPushItem, isPullFormatTemplate } from "../shared/buyer-pull";
 import { buyerTestItems, buyerTestSource } from "./buyer-pull";
-import { isGhlTemplate } from "../shared/gohighlevel";
+import { ghlMappingAnswers, isGhlTemplate } from "../shared/gohighlevel";
 import { metaLabel } from "../shared/lead-fields";
 import { checkGhlConnection } from "./gohighlevel";
 import { PLACEHOLDERS, buildEndpointBody, checkEndpointLogin, decryptAuth, decryptHeaders, encryptJson, forgetEndpointToken, leadTemplateValues, sendToEndpoint, type AuthConfig, type FieldFilter, type HeaderPair, type ValueMapping } from "./outbound-endpoints";
@@ -232,7 +232,9 @@ export async function checkGhlEndpoint(db: Db, tenantId: number, membershipId: n
   const connection = await checkGhlConnection(endpoint, headers, fetchImpl);
   const sample = buyerPushItem(await endpointTestValues(db, tenantId, membershipId, endpoint));
   const labels = new Map((await db.select({ fieldKey: categoryFields.fieldKey, label: categoryFields.label }).from(categoryFields).where(eq(categoryFields.categoryId, endpoint.categoryId))).map((row) => [row.fieldKey, row.label]));
-  const answers = Object.keys(sample.answers).map((key) => ({ key, label: labels.get(key) || metaLabel(key) }));
+  // v527: Namen aus der Vorlage der Kampagne (Hyper: „Monatliche Stromkosten“ für „monatliche_stromkosten“), sonst aus der Kategorie
+  const sourceLabels = new Map(((await buyerTestSource(db, tenantId, membershipId).catch(() => null))?.fields ?? []).map((field) => [field.fieldKey, field.label]));
+  const answers = ghlMappingAnswers(Object.keys(sample.answers).map((key) => ({ key, label: sourceLabels.get(key) || labels.get(key) || metaLabel(key) })));
   return { ...connection, answers };
 }
 
