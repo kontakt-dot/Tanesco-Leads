@@ -20,12 +20,11 @@ describe("Version 534 – Kunden in der Kachel „Ausgelieferte Leads“", () =>
     expect(page).toContain("const whomShare = (part: number, whole: number) => whole > 0 ? `${((part / whole) * 100).toLocaleString(\"de-DE\", { maximumFractionDigits: part / whole < 0.1 ? 1 : 0 })} %` : \"\";");
   });
 
-  it("Gestaltung: nur Farben aus dem Schema; schmal untereinander, breit die Zahl rechts", () => {
+  it("Gestaltung: nur Farben aus dem Schema; seit Version 535 flach und schmal (zwei kurze Zeilen je Kunde)", () => {
     const css = read("../client/src/bausteine.css"); const part = css.slice(css.indexOf("/* Version 534"));
     expect(part.length).toBeGreaterThan(500); expect(part).not.toMatch(/#[0-9a-f]{3,8}\b/i);
-    expect(part).toContain('grid-template-areas:"mono name" "mono fig" "cats cats" "line line"');
-    expect(part).toContain("@container (min-width:300px){");
-    expect(part).toContain('grid-template-areas:"mono name fig" "mono cats fig" "line line line"');
+    expect(part).toContain('grid-template-areas:"mono name fig" "mono cats fig"'); // v535: statt Kästen mit vier Zeilen
+    expect(part).not.toContain('"cats cats" "line line"');
     expect(part).toContain(".db-whom-row::before{content:attr(data-mono);"); expect(part).toContain("::after{content:attr(data-share);");
     expect(part).toContain(".db-whom-sep{display:none}");
   });
