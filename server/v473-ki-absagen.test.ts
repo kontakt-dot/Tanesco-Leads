@@ -76,7 +76,7 @@ describe("v473: „Aroundhome“ mit Akzent – es reicht, wenn vermutlich diese
   });
   it("im Auftrag an die KI (Prüffragen und Kriterien) und in den Vorlagen", () => {
     const source = read("./call-qa.ts");
-    expect(source.split("meinen „drei Fachbetriebe“.${AROUNDHOME_SOUND_RULE} Werte, was der Mitarbeiter sinngemäß gesagt hat").length - 1).toBe(2);
+    expect(source.split("meinen „drei Fachbetriebe“.${AROUNDHOME_SOUND_RULE}${HAUSKOMPASS_SOUND_RULE} Werte, was der Mitarbeiter sinngemäß gesagt hat").length - 1).toBe(2); // v529: danach die Regel zu verzerrtem „HausKompass“
     for (const example of ["„Arend Ome“", "„Ar Home“", "„Araund Hom“", "„A Round Home“"]) expect(AROUNDHOME_SOUND_RULE).toContain(example);
     expect(AROUNDHOME_SOUND_RULE).toContain("Es reicht, wenn vermutlich diese Firma gemeint ist – dann gilt „Aroundhome“ als genannt");
     expect(source).toContain("applyBrandRule(questions, applyAroundhomeSound(questions, requirePhoneWord(questions, applyTimeframeRule(");

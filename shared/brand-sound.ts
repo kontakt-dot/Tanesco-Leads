@@ -124,3 +124,30 @@ export function brandSoundSpots(transcript: string, brand: BrandKey): BrandSpot[
   for (const spot of candidates) if (!taken.some((item) => spot.index < item.end && item.index < spot.end)) taken.push(spot);
   return taken.sort((a, b) => a.index - b.index).map(({ end: _end, ...spot }) => spot);
 }
+
+/*
+ * v528 (Auswertung der KI-Abweichungen vom 21.12. – 43-mal meinte die KI „HausKompass nicht genannt“, ein Mensch hat es gehört; dazu der Hinweis einer Agentin,
+ * dass HausKompass nicht richtig erkannt wird): Bei der Vorstellung verzerrt die Abschrift den Namen oft stärker, als der Klang erlaubt – „von Hauskontakt“,
+ * „vom Haustraufpass“, „von Hausfunk“, „von Hausplan Parteco“, „von Auskunft“, „… ist mein Hauskumpel“. Ein Wort mit „Haus“ (oder „House“) vorn – bzw.
+ * „Auskunft“ – gleich nach „von“, „vom“, „bei“, „im Auftrag von“, „Firma“ oder „mein“ und im ersten Teil des Gesprächs gilt als HausKompass.
+ * Gewöhnliche Haus-Wörter („Haushalt“, „Hausdach“, „Hausbesitzer“ …) zählen nicht, ebenso nichts, was der Kunde sagt (wo die Abschrift Sprecher kennt).
+ */
+const HK_INTRO_WORD = /^(?:haus|house|hause|hauß|hous)[a-zäöüß]{3,}$|^auskunft$/i;
+const HK_COMMON = /^haus(?:halt|besitz|eigent|dach|nummer|verwalt|arzt|ärzt|frau|mann|männ|meister|wand|tür|tuer|anschlu|bau|tier|aufgab|ordnung|flur|kauf|bank|geld|schuh|rat|haltung|bewohn|nachbar|kost|preis|heizung|strom|wirt|gemeinschaft|typ|art|form|grund|stück|stueck|eingang|front|seite)/i;
+const HK_INTRO_BEFORE = /(?:\bvon|\bvom|\bbei|auftrag\s+von|namen\s+von|\bfirma|\bmein|\bunserer?\s+firma)[\s,]*(?:der\s+|dem\s+|die\s+)?$/i;
+const HK_CUSTOMER_LINE = /^\s*(?:kunde|kundin|interessent(?:in)?|anrufer(?:in)?)\s*:/i;
+export function hausKompassIntroSpots(transcript: string): BrandSpot[] {
+  const text = String(transcript ?? ""); const limit = Math.min(text.length, Math.max(500, Math.round(text.length * 0.25)));
+  const tokens = tokensOf(text.slice(0, limit)); const out: BrandSpot[] = [];
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index]; if (!HK_INTRO_WORD.test(token.word) || HK_COMMON.test(token.word)) continue;
+    const before = text.slice(Math.max(0, token.start - 30), token.start); if (!HK_INTRO_BEFORE.test(before) || SALUTATION.test(before)) continue;
+    const lineStart = text.lastIndexOf("\n", token.start) + 1; if (HK_CUSTOMER_LINE.test(text.slice(lineStart, token.start))) continue; // der Kunde spricht
+    // ein zweites Wort gehört dazu, wenn es groß geschrieben folgt und kein Füllwort ist („Hausplan Parteco“)
+    const next = tokens[index + 1];
+    const withNext = Boolean(next && /^[A-ZÄÖÜ]/.test(next.word) && !SMALL.has(next.word.toLowerCase()) && !NEVER.test(next.word) && /^\s{1,2}$/.test(text.slice(token.end, next.start)));
+    const end = withNext ? next!.end : token.end;
+    out.push({ index: token.start, said: text.slice(token.start, end).replace(/\s+/g, " ").trim(), distance: 2, slot: true });
+  }
+  return out;
+}

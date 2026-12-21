@@ -1,5 +1,5 @@
 import { soundsLike } from "./sounds-like";
-import { brandSoundSpots } from "./brand-sound";
+import { brandSoundSpots, hausKompassIntroSpots } from "./brand-sound";
 /** Qualifizierungsfragen je Kampagne (Gesprächsbewertung): Standardfragen + regelbasierte Auswertung eines Transkripts. */
 /**
  * Regel je Frage: „ko“ = Nein führt zur Zurückweisung, „required“ = Ja ist Pflicht für die Freigabe, „info“ = nur zur Auswertung.
@@ -255,7 +255,8 @@ const PHONE_WORD = /tele(?:f|ph)on+i(?:sch|sh|ch)/i;
  * v513 (Auswertung der KI-Abweichungen vom 14.12., Entscheidung A des Nutzers: „Auch ‚ruft Sie an‘, ‚Anruf‘ oder ‚per Telefon‘ zählen“): Der Sinn bleibt –
  * Aroundhome ruft an. Am 14.12. hatte die KI 87 Gespräche am Aroundhome-Satz angehalten, in 53 davon fehlte ihr das Wort „telefonisch“.
  */
-const PHONE_SENSE = /tele(?:f|ph)on+i(?:sch|sh|ch)|\b(?:ruft|rufen|ruf)\s+(?:sie|ihnen|euch|dich)\s+(?:[\wäöüß-]+\s+){0,4}?an\b|\banruf(?:e|en|t)?\b|\bangerufen\b|\b(?:per|am|übers|über|via)\s+telefon\b/i;
+// v528 (Auswertung vom 21.12.): „… meldet sich bei Ihnen – wann sind Sie am besten erreichbar?“ heißt auch: Es wird angerufen (Erreichbarkeit, Nummer, Handy, Festnetz)
+const PHONE_SENSE = /tele(?:f|ph)on+i(?:sch|sh|ch)|\b(?:ruft|rufen|ruf)\s+(?:sie|ihnen|euch|dich)\s+(?:[\wäöüß-]+\s+){0,4}?an\b|\banruf(?:e|en|t)?\b|\bangerufen\b|\b(?:per|am|übers|über|via)\s+telefon\b|\b(?:wann|wie)\s+(?:sind|wären|waeren)\s+sie\s+(?:[\wäöüß-]+\s+){0,3}?(?:erreichbar|zu\s+erreichen)\b|\berreichbarkeit\b|\bunter\s+(?:dieser|der|welcher|ihrer)\s+(?:nummer|telefonnummer|handynummer|rufnummer)\b|\bhandynummer\b|\bfestnetz\w*\b|\btelefonnummer\b/i;
 /** Steht im Text, dass angerufen wird – „telefonisch“, „ruft Sie an“, „Anruf“, „per Telefon“? (v513) */
 export const saysPhoneSense = (text: string) => PHONE_SENSE.test(String(text ?? ""));
 /* ───────── v473: „Aroundhome“ mit Akzent (Wunsch vom 09.12.) ─────────
@@ -334,13 +335,42 @@ export const isHausKompassQuestion = (question: Pick<QualificationQuestion, "lab
 export function hausKompassMentions(transcript: string): Array<{ index: number; said: string }> {
   const text = String(transcript ?? ""); const out: Array<{ index: number; said: string }> = []; const scan = new RegExp(HAUSKOMPASS_WORD.source, "gi"); let match: RegExpExecArray | null;
   while ((match = scan.exec(text))) out.push({ index: match.index, said: match[0].replace(/\s+/g, " ").trim() });
-  for (const spot of brandSoundSpots(text, "hauskompass")) if (!out.some((item) => spot.index < item.index + item.said.length && item.index < spot.index + spot.said.length)) out.push({ index: spot.index, said: spot.said });
+  for (const spot of [...brandSoundSpots(text, "hauskompass"), ...hausKompassIntroSpots(text) /* v528: „von Hauskontakt“, „vom Haustraufpass“, „von Auskunft“ */]) if (!out.some((item) => spot.index < item.index + item.said.length && item.index < spot.index + spot.said.length)) out.push({ index: spot.index, said: spot.said });
   return out.sort((a, b) => a.index - b.index);
+}
+/*
+ * v528 (Auswertung der KI-Abweichungen vom 21.12.: 43-mal „HausKompass nicht genannt“ – ein Mensch hat Ja gehört; Hinweis der Agentin): Findet die Software
+ * keinen Klang, kann der Anfang fehlen (die Aufnahme beginnt erst nach der Vorstellung) oder die Abschrift hat den Namen ganz verdreht („von Gutti Wind …“).
+ * Dann wird aus „Nein“ ein „unklar“ – ein Mensch hört rein, statt dass zurückgewiesen wird. Ein Nein bleibt, wenn sich der Mitarbeiter ohne Firma vorstellt.
+ */
+const HK_GREETING = /guten\s+(?:tag|morgen|abend)|\bhallo\b|grüß|gruess|\bmein\s+name\b|\bhier\s+(?:ist|spricht)\b|\bich\s+(?:bin|heiße|heisse|rufe|melde)\b|\bam\s+apparat\b|\bspreche\s+ich\s+mit\b/i;
+const HK_INTRO = /(?:\bmein\s+name\s+ist|\bhier\s+(?:ist|spricht)|\bich\s+bin|\bich\s+hei(?:ß|ss)e|\bich\s+rufe\s+(?:sie\s+|ihnen\s+)?an|\bich\s+melde\s+mich)\b[^.?!\n]{0,80}?\b(?:von|vom|im\s+auftrag\s+von|bei\s+der\s+firma|firma)\s+/i;
+const HK_FIRM_WORDS = /^((?:[A-ZÄÖÜ][\wäöüß&.'’-]*)(?:\s+[A-ZÄÖÜ][\wäöüß&.'’-]*){0,2})/;
+const HK_NOT_A_FIRM = /^(?:Ihnen|Ihrer|Ihrem|Ihren|Ihre|Ihr|Sie|Euch|Uns|Mir|Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember|Montag|Dienstag|Mittwoch|Donnerstag|Freitag|Samstag|Sonntag|Zuhause|Hause)\b/;
+export function hausKompassUnheard(transcript: string): { kind: "anfang" } | { kind: "name"; said: string } | null {
+  const text = String(transcript ?? "").trim(); if (text.length < 200) return null; // zu kurz zum Beurteilen – dann bleibt die KI
+  if (!HK_GREETING.test(text.slice(0, 400))) return { kind: "anfang" };
+  const head = text.slice(0, Math.min(text.length, Math.max(600, Math.round(text.length * 0.25)))); const intro = HK_INTRO.exec(head);
+  const firm = intro ? HK_FIRM_WORDS.exec(head.slice(intro.index + intro[0].length)) : null; // groß geschrieben, wie ein Name
+  if (firm && !HK_NOT_A_FIRM.test(firm[1]) && !aroundhomeMentions(firm[1]).length) return { kind: "name", said: firm[1].replace(/\s+/g, " ").trim() };
+  return null;
 }
 const HK_ABOUT = "(?:hauskompass|haus\\s?kompass|firma|firmennamen?|namen?|unternehmen|vorstellung|vorgestellt)";
 const HK_NAME_MISSED = new RegExp(`${HK_ABOUT}[^.!?]{0,90}(?:nicht|fehlt|kein|unverständlich|unklar|ander)|(?:nicht|kein(?:e|en|er)?|fehlt|ohne|ander(?:e|er|en|es))[^.!?]{0,70}${HK_ABOUT}`, "i");
 export function applyHausKompassSound(questions: QualificationQuestion[], answers: Record<string, QualificationAnswer>, transcript: string): Record<string, QualificationAnswer> {
-  const mentions = hausKompassMentions(transcript); if (!mentions.length) return answers;
+  const mentions = hausKompassMentions(transcript);
+  if (!mentions.length) { // v528: kein Klang – fehlt der Anfang oder steht bei der Vorstellung ein unbekannter Name, hört ein Mensch rein
+    const unheard = hausKompassUnheard(transcript); if (!unheard) return answers;
+    const marked = { ...answers };
+    for (const question of questions) {
+      const current = marked[question.key];
+      if (!isHausKompassQuestion(question) || current?.answer !== "nein" || /^Entfällt/i.test(current.note ?? "")) continue;
+      const note = current.note ?? ""; if (note && !HK_NAME_MISSED.test(note)) continue; // die KI nennt einen anderen Grund – der bleibt
+      const view = note ? ` Einschätzung der KI: ${note.slice(0, 200)}` : "";
+      marked[question.key] = { answer: "unklar", note: unheard.kind === "anfang" ? `Am Anfang des Gesprächstextes fehlt die Vorstellung – vermutlich beginnt die Aufnahme erst danach. Ob HausKompass genannt wurde, bitte reinhören.${view}` : `Bei der Vorstellung steht „von ${unheard.said}“ – das kann HausKompass sein, von der Abschrift verzerrt. Bitte reinhören.${view}` };
+    }
+    return marked;
+  }
   const out = { ...answers };
   for (const question of questions) {
     const current = out[question.key];
@@ -1086,7 +1116,8 @@ export function applyBuiltInRules(questions: QualificationQuestion[], answers: R
  * „bis zu drei Angebote / Fachpartner“ – egal, an welcher Stelle im Gespräch und wie der Name in der Abschrift steht.
  */
 const HANDOVER_ANNOUNCE = /(?:meldet|melden)\s+sich|wird\s+sich\s+(?:[\wäöüß-]+[\s,]+){0,6}?melden|werden\s+sich\s+(?:[\wäöüß-]+[\s,]+){0,6}?melden|(?:ruft|rufen)\s+sie\s+(?:[\wäöüß-]+\s+){0,3}?an\b|(?:kommt|kommen)\s+(?:[\wäöüß-]+\s+){0,2}?auf\s+sie\s+zu|kontaktier\w*\s+sie|setz(?:t|en)\s+sich\s+(?:[\wäöüß-]+\s+){0,3}?in\s+verbindung/i;
-const HANDOVER_OFFERS = /(?:bis\s+zu|maximal|höchstens)\s+(?:3|drei)\s+(?:[\wäöüß-]+\s+){0,2}?(?:angebot\w*|fachpartner\w*|fachbetrieb\w*|fachfirm\w*|partner\w*|firmen|anbieter\w*|installateur\w*|betrieb\w*)|(?:3|drei)[\s-]*fach[\s-]*(?:fahrt\w*|betrieb\w*|firm\w*|partner\w*)/i;
+// v528: bis zu vier Wörter dazwischen („bis zu drei kostenlose und unverbindliche Angebote“) – bis Version 527 zwei
+const HANDOVER_OFFERS = /(?:bis\s+zu|maximal|höchstens)\s+(?:3|drei)\s+(?:[\wäöüß-]+\s+){0,4}?(?:angebot\w*|fachpartner\w*|fachbetrieb\w*|fachfirm\w*|partner\w*|firmen|anbieter\w*|installateur\w*|betrieb\w*)|(?:3|drei)[\s-]*fach[\s-]*(?:fahrt\w*|betrieb\w*|firm\w*|partner\w*)/i;
 /** Steht sinngemäß im Gespräch, dass sich jemand meldet und der Kunde bis zu drei Angebote bekommt? Gibt die Stelle zurück, sonst null. */
 export function handoverBySense(transcript: string): string | null {
   const text = String(transcript ?? ""); const offers = new RegExp(HANDOVER_OFFERS.source, "gi"); let match: RegExpExecArray | null;
@@ -1297,3 +1328,67 @@ const CONTINUATION = /(?:leitung|verbindung)\s+(?:war|ist|wurde)\s+(?:gerade\s+|
 /** Klingt der Anfang des Gesprächs wie eine Fortsetzung? Gibt die Stelle zurück, sonst null. */
 export function continuationQuote(transcript: string): string | null { const hit = CONTINUATION.exec(String(transcript ?? "").slice(0, 900)); return hit ? hit[0].replace(/\s+/g, " ").trim() : null; }
 export const continuationReason = (quote: string) => `Fortsetzung: Das Gespräch klingt wie die Fortsetzung eines anderen („${quote.slice(0, 80)}“), der erste Teil fehlt – bitte reinhören`;
+
+/* ═════════ v529 – KI-Gespräche nach der Auswertung der KI-Abweichungen vom 21.12. (Wunsch: „Hauskompass … optimiere diesen Punkt auf jeden Fall nochmal und
+ * alle Erkenntnisse, die du hier aus den Abweichungen hervornehmen kannst“). Gilt für jede neue Bewertung – nichts wirkt rückwirkend. ═════════ */
+
+/* ───────── „Liegt Ihnen noch etwas am Herzen?“ – andere Worte mit demselben Sinn (31-mal meinte die KI, die Frage fehle; ein Mensch hat sie gehört) ───────── */
+export const isHeartQuestion = (question: Pick<QualificationQuestion, "label">) => /am\s+herzen/i.test(String(question.label ?? ""));
+const HEART_ASKED = /\b(?:liegt|liegen)\s+ihnen\s+(?:sonst\s+)?noch\s+(?:[\wäöüß]+\s+){0,2}?(?:am|auf\s+dem)\s+herzen\b|\b(?:haben|hätten|haetten)\s+sie\s+(?:sonst\s+|denn\s+|jetzt\s+|vielleicht\s+)?noch\s+(?:[\wäöüß]+\s+){0,2}?(?:fragen|frage|wünsche|wuensche|anmerkungen|anliegen)\b|\bgibt\s+es\s+(?:sonst\s+|von\s+ihrer\s+seite\s+)?noch\s+(?:[\wäöüß]+\s+){0,2}?(?:fragen|etwas|was|anliegen)\b|\bkann\s+ich\s+(?:ihnen\s+)?(?:sonst\s+|jetzt\s+)?noch\s+(?:[\wäöüß]+\s+){0,3}?(?:helfen|tun|machen)\b|\b(?:irgendwelche|weitere|offene)\s+fragen\b|\bsonst\s+noch\s+(?:etwas|was|fragen|wünsche)\b/i;
+const CUSTOMER_LINE = /^\s*(?:kunde|kundin|interessent(?:in)?|anrufer(?:in)?)\s*:/i;
+/** Fragt der Mitarbeiter im zweiten Teil des Gesprächs, ob dem Kunden noch etwas am Herzen liegt (oder mit anderen Worten)? Gibt die Stelle zurück. */
+export function heartQuestionQuote(transcript: string): string | null {
+  const text = String(transcript ?? ""); const from = Math.floor(text.length * 0.4);
+  const scan = new RegExp(HEART_ASKED.source, "gi"); scan.lastIndex = from; let hit: RegExpExecArray | null;
+  while ((hit = scan.exec(text))) { const lineStart = text.lastIndexOf("\n", hit.index) + 1; if (CUSTOMER_LINE.test(text.slice(lineStart, hit.index))) continue; return hit[0].replace(/\s+/g, " ").trim(); }
+  return null;
+}
+export function applyHeartQuestionRule(questions: QualificationQuestion[], answers: Record<string, QualificationAnswer>, transcript: string): Record<string, QualificationAnswer> {
+  const said = heartQuestionQuote(transcript); if (!said) return answers; const out = { ...answers };
+  for (const question of questions) {
+    const current = out[question.key];
+    if (!isHeartQuestion(question) || !current || current.answer === "ja" || /^Entfällt/i.test(current.note ?? "")) continue;
+    out[question.key] = { answer: "ja", note: `Der Mitarbeiter fragt „${said}“ – andere Worte mit demselben Sinn zählen, die Stelle ist egal.${current.note ? ` Einschätzung der KI: ${current.note.slice(0, 200)}` : ""}` };
+  }
+  return out;
+}
+
+/* ───────── Zeitrahmen: Der Mitarbeiter schlägt eine Frist vor, der Kunde stimmt zu („in vier bis sechs Monaten?“ – „Ja, genau“) ─────────
+ * Das zählt wie die eigene Aussage des Kunden. Nennt der Kunde irgendwo etwas Späteres, oder will er nur Preise ohne Beratung, bleibt die Antwort der KI. */
+const MONTH_WORDS: Record<string, number> = { ein: 1, eins: 1, einem: 1, einen: 1, zwei: 2, drei: 3, vier: 4, "fünf": 5, fuenf: 5, sechs: 6, sieben: 7, acht: 8, neun: 9, zehn: 10, "zwölf": 12, zwoelf: 12 };
+const PROPOSAL = /\b(?:in\s+(?:den\s+)?(?:nächsten\s+|naechsten\s+|kommenden\s+)?|innerhalb\s+(?:von\s+|der\s+nächsten\s+|der\s+naechsten\s+)?|bis\s+(?:zu\s+|in\s+)?)((?:\d{1,2}|ein(?:em|en|s)?|zwei|drei|vier|fünf|fuenf|sechs|sieben|acht|neun|zehn|zwölf|zwoelf)(?:\s*(?:bis|-|–|oder)\s*(?:\d{1,2}|zwei|drei|vier|fünf|fuenf|sechs|sieben|acht|neun|zehn|zwölf|zwoelf))?)\s+monat(?:e|en)?\b[^?.!\n]{0,60}\?/gi;
+const AGREES = /^[\s,.-]*(?:(?:ja|jawohl|genau|klar|sicher|natürlich|natuerlich|auf\s+jeden\s+fall|gerne?|okay|ok|jo|jep|mhm|richtig|definitiv)\b|das\s+(?:passt|geht|klappt|wäre\s+(?:gut|möglich|machbar|realistisch))\b|(?:ich\s+)?denke\s+(?:schon|ja)\b|wäre\s+(?:möglich|machbar|realistisch|gut)\b|warum\s+nicht\b)/i;
+const AGREE_BUT = /\b(?:aber|eher\s+(?:nicht|später)|später|spaeter|nicht|nö|noe|nein|weiß\s+(?:ich\s+)?(?:noch\s+)?nicht|keine\s+ahnung|mal\s+sehen|mal\s+schauen|vielleicht)\b/i;
+const SPEAKER_MARK = /(?:^|\n)\s*(agent(?:in)?|mitarbeiter(?:in)?|berater(?:in)?|kunde|kundin|interessent(?:in)?|anrufer(?:in)?)\s*:/gi;
+const monthValue = (word: string) => (/^\d+$/.test(word) ? Number(word) : MONTH_WORDS[word.toLowerCase()] ?? NaN);
+/** Fragt der Mitarbeiter nach einer Frist innerhalb der Grenze und stimmt der Kunde gleich danach zu? Gibt Frage und Antwort zurück. */
+export function agreedTimeframe(transcript: string, limit: number): { asked: string; answer: string } | null {
+  const text = String(transcript ?? ""); const marks = Array.from(text.matchAll(SPEAKER_MARK));
+  const scan = new RegExp(PROPOSAL.source, "gi"); let hit: RegExpExecArray | null;
+  while ((hit = scan.exec(text))) {
+    const numbers = hit[1].split(/\s*(?:bis|-|–|oder)\s*/i).map(monthValue).filter((value) => Number.isFinite(value));
+    if (!numbers.length || Math.max(...numbers) > limit) continue;
+    const lineStart = text.lastIndexOf("\n", hit.index) + 1; if (CUSTOMER_LINE.test(text.slice(lineStart, hit.index))) continue; // fragt der Kunde selbst, zählt es nicht
+    const end = hit.index + hit[0].length;
+    let answer: string;
+    if (marks.length) { // mit Sprechern: die nächste Zeile muss vom Kunden sein
+      const next = marks.find((mark) => (mark.index ?? 0) >= end); if (!next || !/^(kunde|kundin|interessent|anrufer)/i.test(next[1])) continue;
+      const after = marks.find((mark) => (mark.index ?? 0) > (next.index ?? 0)); answer = text.slice((next.index ?? 0) + next[0].length, after?.index ?? text.length);
+    } else answer = text.slice(end, end + 120);
+    answer = answer.split(/[.!?\n]/)[0] ?? ""; if (!AGREES.test(answer) || AGREE_BUT.test(answer)) continue;
+    const askedFrom = Math.max(lineStart, text.lastIndexOf(".", hit.index) + 1, hit.index - 80);
+    return { asked: text.slice(askedFrom, end).replace(/^\s*(?:agent(?:in)?|mitarbeiter(?:in)?|berater(?:in)?)\s*:\s*/i, "").replace(/\s+/g, " ").trim(), answer: answer.replace(/\s+/g, " ").trim() };
+  }
+  return null;
+}
+export function applyAgreedTimeframe(questions: QualificationQuestion[], answers: Record<string, QualificationAnswer>, transcript: string, options: { callDate?: Date | string | number | null } = {}): Record<string, QualificationAnswer> {
+  const out = { ...answers };
+  for (const question of questions) {
+    const current = out[question.key];
+    if (!isTimeframeQuestion(question) || !current || current.answer === "ja" || /^Entfällt/i.test(current.note ?? "")) continue;
+    const limit = timeframeLimit(question.label); const agreed = agreedTimeframe(transcript, limit); if (!agreed) continue;
+    const facts = timeframeScan(transcript, limit, options.callDate); if (facts.beyond.length || facts.later.length || brushOffQuote(transcript)) continue; // der Kunde nennt Späteres – oder nur Preise ohne Beratung
+    out[question.key] = { answer: "ja", note: `Der Mitarbeiter fragt „${agreed.asked}“ – der Kunde stimmt zu: „${agreed.answer}“. Das zählt wie seine eigene Aussage (innerhalb von ${limit === 1 ? "einem Monat" : `${limit} Monaten`}).${current.note ? ` Einschätzung der KI: ${current.note.slice(0, 200)}` : ""}` };
+  }
+  return out;
+}
