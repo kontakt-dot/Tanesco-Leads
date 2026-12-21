@@ -333,7 +333,7 @@ describe("Version 382 – Gespräche", () => {
     expect(root.querySelector(".cq-campaign-row")).toBeNull(); expect(root.querySelectorAll(".gq-toolbar .gq-tools")).toHaveLength(1);
     const row = root.querySelector(".gq-tools-row")!; const tools = row.querySelector(".gq-tools")!; expect(tools).toBeTruthy();
     // v499 (Wunsch vom 13.12.: „das bei Dialer und Bewertung soll gehen“): „KI heute“ und „Speicher“ stehen in „Dialer & Bewertung“ – „KI heute“ hier nur, wenn die Obergrenze erreicht ist
-    const labels = texts(tools, ".cq-tool").map((label) => label.replace(/\d+$/, "")); expect(labels).toEqual(["Einstellen", "Fehlgeschlagene Gespräche" /* v527: bis Version 526 „Zentrale“ */]); // v523: Knopf „Zentrale“ (mit Zahl); v524: „Aufnahmen testen“ steht in „Einrichtung“
+    const labels = texts(tools, ".cq-tool").map((label) => label.replace(/\d+$/, "")); expect(labels).toEqual(["Einstellen" /* v531: „Fehlgeschlagene Gespräche“ (bis Version 526 „Zentrale“) steht seitdem oben bei den Smileys */]); // v523: Knopf „Zentrale“ (mit Zahl); v524: „Aufnahmen testen“ steht in „Einrichtung“
     expect(before(root.querySelector(".db-bar-host .gq-agents")!, tools)).toBe(true); expect(row.querySelector(".gq-agents")).toBeNull(); expect(row.querySelector(".gq-category")).toBeNull(); // seit v429 stehen die Sparten in der Leiste wie im Dashboard – seit v466 auch der Agent
     expect(root.querySelector(".db-bar-host .cms-trigger small")?.textContent).toBe("Kategorie");
     // „Einstellen“ öffnet weiter das Fenster der Kampagne

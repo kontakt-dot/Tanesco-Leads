@@ -60,7 +60,7 @@ describe("v523 – Ablauf", () => {
   });
   it("Oberfläche: Knopf „Zentrale“ mit Zahl; die Zeilen stehen nur noch in der Zentrale, nicht mehr über der Liste", () => {
     const page = read("../client/src/components/CallQaWorkspace.tsx");
-    expect(page).toContain("<span>{HUB_LABEL}</span>{hubCount ? <b className=\"gq-hub-count\">{hubCount}</b> : null}"); // v527: „Fehlgeschlagene Gespräche“ statt „Zentrale“
+    expect(page).toContain("<b>{HUB_LABEL}</b><strong className=\"gq-hub-count\">{hubCount.toLocaleString(\"de-DE\")}</strong>"); // v527: „Fehlgeschlagene Gespräche“ statt „Zentrale“; v531: oben bei den Smileys, die Zahl immer (auch 0)
     expect(page).toContain('{showHub && !agentView && !quality && <section className="gq-hub" id="gq-hub" aria-label={HUB_LABEL}>');
     const hub = body(page, '<section className="gq-hub" id="gq-hub"', "</section>}");
     expect(hub).toContain('className="gq-result-line gq-failed-line"'); expect(hub).toContain("gq-outcome-line"); expect(hub).toContain("retryProgressLine(failed.retry)");

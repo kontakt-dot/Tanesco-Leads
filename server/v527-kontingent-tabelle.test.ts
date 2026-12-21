@@ -118,7 +118,7 @@ describe("v527 – „Zentrale“ heißt „Fehlgeschlagene Gespräche“", () =
   it("Knopf, Überschrift und Schließen tragen den neuen Namen – die Rückfrage auch", () => {
     expect(HUB_LABEL).toBe("Fehlgeschlagene Gespräche");
     const page = read("../client/src/components/CallQaWorkspace.tsx");
-    expect(page).toContain("<span>{HUB_LABEL}</span>{hubCount ?"); expect(page).toContain('aria-label={HUB_LABEL}>'); expect(page).toContain("<b>{HUB_LABEL}</b>"); expect(page).toContain("aria-label={`${HUB_LABEL} schließen`}");
+    expect(page).toContain('<b>{HUB_LABEL}</b><strong className="gq-hub-count">'); /* v531: oben bei den Smileys – bis Version 530 „<span>{HUB_LABEL}</span>{hubCount ? …“ */ expect(page).toContain('aria-label={HUB_LABEL}>'); expect(page).toContain("<b>{HUB_LABEL}</b>"); expect(page).toContain("aria-label={`${HUB_LABEL} schließen`}");
     expect(page).not.toMatch(/>Zentrale<|"Zentrale"/);
     expect(FAILED_DONE_HINT).toBe("Zählen nicht mehr unter „Fehlgeschlagene Gespräche“. In der Liste bleiben sie, mit „erledigt“.");
     expect(failedDoneQuestion(1)).toContain("Es zählt dann nicht mehr unter „Fehlgeschlagene Gespräche“.");

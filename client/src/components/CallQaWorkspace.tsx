@@ -21,7 +21,7 @@ import { CallLeadDataPanel } from "./CallLeadData"; // v464
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../server/routers";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useRef, type ReactNode } from "react";
-import { Activity, AlarmClock, BookOpenText, Cable, Check, ClipboardCheck, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, FileCheck2, FileText, FlaskConical, Gauge, Headphones, Inbox, Info, LayoutTemplate, ListOrdered, Megaphone, MessageSquareWarning, PhoneIncoming, Play, Plus, RefreshCw, Search, Send, Settings2, ShieldCheck, Sparkles, StickyNote, TextSearch, TriangleAlert, Upload, Users, X } from "lucide-react";
+import { Activity, AlarmClock, BookOpenText, Cable, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, FileCheck2, FileText, FlaskConical, Gauge, Headphones, Inbox, Info, LayoutTemplate, ListOrdered, Megaphone, MessageSquareWarning, PhoneIncoming, Play, Plus, RefreshCw, Search, Send, Settings2, ShieldCheck, Sparkles, StickyNote, TextSearch, TriangleAlert, Upload, Users, X } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { confirmAction } from "@/lib/confirm";
@@ -293,13 +293,14 @@ function CallList({ onOpen, agent, onAgent, campaign, onCampaign, range, bar, on
       <div className="gq-toolbar">
         <div className="gq-tally-row">
           <span className="gq-label">Ergebnis</span>
-          <CallTally overview={overview} decision={decision} onDecision={onDecision} />
+          {/* v531 (Wunsch vom 21.12., 17:56): „Fehlgeschlagene Gespräche“ steht oben in der Reihe mit den Smileys – bis Version 530 unten neben „Einstellen“ */}
+          <CallTally overview={overview} decision={decision} onDecision={onDecision} extra={!agentView && !quality ? <button type="button" className={`gq-tally-item is-failed gq-hub-button${hubCount ? " has-items" : ""}${showHub ? " is-open" : ""}`} aria-expanded={showHub} aria-controls="gq-hub" title={hubCount ? `${hubCount} ${hubCount === 1 ? "Punkt" : "Punkte"} zu prüfen – für den Zeitraum und die Filter oben` : "Nichts zu prüfen"} onClick={toggleHub}><span className="gq-tally-failed" aria-hidden="true"><TriangleAlert /></span><b>{HUB_LABEL}</b><strong className="gq-hub-count">{hubCount.toLocaleString("de-DE")}</strong></button> : undefined} />
         </div>
         <div className="gq-tools-row">
           {/* v469 (Wunsch vom 09.12.: „Bau die Suche doch wieder unter den Smileys ein“): Von v466 bis v468 stand sie rechts neben der Filterzeile. */}
           <div className="gq-tools-search" role="search"><CallSearchBox key={searchKey} initial={searchTerm} onTerm={onSearchTerm} /></div>
           <div className="gq-sum"><span>{overviewSummary(overview)}</span></div>
-          {!quality && <div className="gq-tools">{/* v499: „KI heute“ und „Speicher“ stehen in „Dialer & Bewertung“ – hier nur noch die Warnung, wenn die KI-Grenze erreicht ist */}<CallAiChip onlyWhenFull /><button type="button" className="cq-tool" title={`Kampagne einstellen: Kriterien, Prüffragen, Auswertung${campaign ? ` für „${campaign}“` : ""}`} onClick={() => setShowSettings(true)}><Settings2 aria-hidden="true" /><span>Einstellen</span></button>{!agentView && <button type="button" className={`cq-tool gq-hub-button${hubCount ? " has-items" : ""}${showHub ? " is-open" : ""}`} aria-expanded={showHub} aria-controls="gq-hub" title={hubCount ? `${hubCount} ${hubCount === 1 ? "Punkt" : "Punkte"} zu prüfen – für den Zeitraum und die Filter oben` : "Nichts zu prüfen"} onClick={toggleHub}><ClipboardCheck aria-hidden="true" /><span>{HUB_LABEL}</span>{hubCount ? <b className="gq-hub-count">{hubCount}</b> : null}</button>}</div>}
+          {!quality && <div className="gq-tools">{/* v499: „KI heute“ und „Speicher“ stehen in „Dialer & Bewertung“ – hier nur noch die Warnung, wenn die KI-Grenze erreicht ist */}<CallAiChip onlyWhenFull /><button type="button" className="cq-tool" title={`Kampagne einstellen: Kriterien, Prüffragen, Auswertung${campaign ? ` für „${campaign}“` : ""}`} onClick={() => setShowSettings(true)}><Settings2 aria-hidden="true" /><span>Einstellen</span></button></div>}
         </div>
       </div>
       {!agentView && <CallRecheckNotice active={rechecked} onShow={setRechecked} />}

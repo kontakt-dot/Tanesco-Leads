@@ -1758,3 +1758,14 @@ html.dark .gq-ld-field input:focus,html.dark .gq-ld-field select:focus{outline-c
 /* Version 528 – welche Gespräche fehlgeschlagen sind: je Grund die Gespräche (Tag, Uhrzeit, Kampagne) – nur Farben aus dem Theme */
 .gq-failed-kinds li .gq-failed-calls,.gq-failed-note .gq-failed-calls,.gq-failed-done .gq-failed-calls{display:block;margin-top:2px}
 .gq-failed-campaign{color:var(--gl-dim)}
+
+/* Version 531 – „Fehlgeschlagene Gespräche“ oben in der Reihe mit den Smileys (Wunsch vom 21.12., 17:56: „mach Fehlgeschlagene oben, wo wir die Smileys
+   haben, mit Freigegeben, Prüfung etc.“). Der Knopf sieht aus wie die anderen, filtert aber nicht: Er öffnet die Übersicht darunter. Nur Farben aus dem Schema. */
+.gq-tally-item.is-failed{--c:var(--gl-accent)}
+.gq-tally-failed{flex:none;display:grid;place-items:center;width:20px;height:20px;color:var(--gl-dim)}
+.gq-tally-failed svg{width:16px;height:16px}
+.gq-tally-item.is-failed.has-items .gq-tally-failed{color:var(--c)}
+.gq-tally-item.is-failed.has-items strong{background:var(--c);color:var(--gt-ink)}
+.gq-tally-item.is-failed.is-open{border-color:var(--c);box-shadow:inset 0 0 0 1px var(--c)}
+.gq-tally.has-filter .gq-tally-item.is-failed{opacity:1}
+@media (max-width:760px){.gq-tally-item.is-failed{grid-column:1/-1}}

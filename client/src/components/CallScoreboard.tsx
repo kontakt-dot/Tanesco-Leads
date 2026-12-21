@@ -1,6 +1,7 @@
 import { BY_HAND, CALL_MORE_PERIODS, CALL_OPEN_MODES, CALL_PERIODS, DECISION_LABEL, FILTER_LABEL, shiftDay, talkTimeText, type CallDecision, type CallOpenMode, type CallOverview, type CallPeriodKey, type CallRange, type DecisionFilter } from "../../../shared/call-overview";
 import { Face, type Mood } from "@/components/CallMood";
 import { Hand } from "lucide-react";
+import type { ReactNode } from "react";
 
 export { BY_HAND, CALL_PERIODS, callRangeInput, dayKey, dayLabel, DECISION_LABEL, decisionFilterInput, FILTER_LABEL, hasCallRange, rangeOfSpan, timeText, type CallRange, type DecisionFilter } from "../../../shared/call-overview";
 
@@ -40,7 +41,7 @@ export function CallPeriodControl({ range, onRange, resetTo = "alle" }: { range:
 }
 
 /** Zähler je Ergebnis – kleine Knöpfe, die zugleich die Liste filtern (noch einmal klicken hebt den Filter auf). */
-export function CallTally({ overview, decision, onDecision }: { overview: CallOverview | null; decision: DecisionFilter; onDecision: (decision: DecisionFilter) => void }) {
+export function CallTally({ overview, decision, onDecision, extra }: { overview: CallOverview | null; decision: DecisionFilter; onDecision: (decision: DecisionFilter) => void; /** v531: am Ende der Reihe (Knopf „Fehlgeschlagene Gespräche“) */ extra?: ReactNode }) {
   const counts: Record<CallDecision, number> = { freigegeben: overview?.approved ?? 0, pruefen: overview?.review ?? 0, zurueckgewiesen: overview?.rejected ?? 0, offen: overview?.open ?? 0 };
   const openHint = overview && (overview.failed || overview.noConsent) ? [overview.failed ? `${overview.failed} fehlgeschlagen` : "", overview.noConsent ? `${overview.noConsent} ohne Einwilligung` : ""].filter(Boolean).join(", ") : MOOD_WORD.offen;
   return <div className={`gq-tally ${decision ? "has-filter" : ""}`} role="group" aria-label="Liste nach Ergebnis filtern">
@@ -52,6 +53,8 @@ export function CallTally({ overview, decision, onDecision }: { overview: CallOv
     {(() => { const on = decision === BY_HAND; return <button type="button" className={`gq-tally-item is-hand ${on ? "is-on" : ""}`} aria-pressed={on} title={on ? "Filter aufheben – wieder alle Gespräche zeigen" : "Von Hand freigegeben: Ein Mensch hat das Gespräch freigegeben, nicht die KI – nur diese Gespräche in der Liste zeigen"} onClick={() => onDecision(on ? "" : BY_HAND)}>
       <span className="gq-tally-hand" aria-hidden="true"><Hand /></span><b>{FILTER_LABEL[BY_HAND]}</b><strong>{(overview?.approvedByHand ?? 0).toLocaleString("de-DE")}</strong>
     </button>; })()}
+    {/* v531 (Wunsch vom 21.12., 17:56: „mach Fehlgeschlagene oben, wo wir die Smileys haben, mit Freigegeben, Prüfung etc.“): in derselben Reihe – öffnet die Übersicht, filtert nicht */}
+    {extra ? <><span className="gq-tally-sep" aria-hidden="true" />{extra}</> : null}
   </div>;
 }
 
