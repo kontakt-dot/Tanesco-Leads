@@ -5926,3 +5926,16 @@ html.dark .pr-mark.has-picture,html.dark .pr-card.has-brand .pr-mark.has-picture
 .fq-note.is-bad{color:var(--lt-bad,var(--lt-ink))}
 .fq-dialog .pr.fq-scope{margin-top:0}
 @media (max-width:640px){.fk-quota-list{grid-template-columns:1fr}.fk-quota-row{grid-template-columns:auto minmax(0,1fr);grid-template-areas:"pic who" "meter meter" "edit edit"}.fk-quota-row .fk-quota-edit{justify-self:start}}
+
+/* Version 530 – Dashboard auf dem Handy (Wunsch vom 21.12., 16:59): der Wert „Kontingent“ steht ganz da und bricht um,
+   statt mit „…“ abgeschnitten zu werden. */
+.order-card-meta b.is-wrap{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+/* Version 530 – Bild vom 21.12., 18:35 (Karten auf dem Handy, „Around Home G…“, „317 von 900 · no…“): „Ich will, dass man alles erkennt – Namen, Zahlen –,
+   nicht dass es so abbricht bei der mobilen Version.“ Auf den Karten bricht jetzt jeder Wert um (Käufer, Lieferant, Zahlen, Kontingent), ebenso der Name der
+   Auslieferung oben und das Schild „Kette · …“. Auf der Seite „Auslieferung“ am Handy genauso (Titel und Angaben der Karten). */
+.db .order-card-meta b,.db .order-card-head strong{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+.db .order-card-tags .dash-pill-clip{max-width:100%;height:auto;white-space:normal;overflow:visible;text-overflow:clip;line-height:1.3;overflow-wrap:anywhere}
+@media (max-width:760px){.order-card-title b,.order-card-title small,.order-card-facts dd{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}}
+/* Version 530 – Bild vom 21.12., 18:31 („Wärmekraft Heizsysteme …“: „Hier ist auch der Firmenname nicht komplett ausgeschrieben“): Der Name des Kunden in
+   der Tabelle „Welche Auslieferung bekommt welche Leads?“ bricht in eine zweite Zeile um, statt mit „…“ abgeschnitten zu werden (bis Version 529 höchstens 190 px). */
+.db .db-orders.is-grouped .db-customer strong{max-width:280px;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:break-word;line-height:1.25}

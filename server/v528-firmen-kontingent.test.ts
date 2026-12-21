@@ -38,7 +38,7 @@ describe("Version 528 – Wochenkontingente für Firmenkunden", () => {
 
   it("Hinweise: „eintragen“ bei Firmenkunden gleich hier; die Spalte nennt beide Wege", () => {
     expect(QUOTA_NONE_FIRM_HINT).toBe("Kein Kontingent – klicken und gleich hier eintragen (geht auch unter „Firmenkunden“).");
-    expect(QUOTA_HEAD_HINT).toContain("Firmenkunden unter „Firmenkunden“ oder hier mit „eintragen“");
+    expect(QUOTA_HEAD_HINT).toContain("Eintragen und ändern: hier mit „eintragen“ – Plattformen auch unter „Plattformen“ auf ihrer Karte, Firmenkunden auch unter „Firmenkunden“."); // v530: bis Version 529 „… Firmenkunden unter „Firmenkunden“ oder hier mit „eintragen““
   });
 
   it("Server: Abfrage „firmQuotas“ nimmt dieselben Karten wie die Tabelle; Speichern lädt Karten, Tabelle und Firmenkunden neu", () => {

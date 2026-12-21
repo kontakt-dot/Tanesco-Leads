@@ -1683,7 +1683,7 @@ export const appRouter = router({
     /** v528 (Wunsch vom 21.12., 15:47): Kontingente der Firmenkunden – auch für Firmenkunden ohne Schnittstelle (gespeichert wie unter „Plattformen“) */
     firmQuotas: leadopsProcedure.query(async ({ ctx }) => {
       const tenant = await requireTenant(ctx.user.id); const db = await getDb();
-      if (!db || partnerScopeOf(tenant)) return { today: null as string | null, firms: [] as FirmQuota[] };
+      if (!db || partnerScopeOf(tenant)) return { today: null as string | null, firms: [] as FirmQuota[], platforms: [] as FirmQuota[] /* v530 */ };
       const { firmQuotas } = await import("./dashboard-quotas"); return firmQuotas(db, tenant.id);
     }),
     dashboardQuotas: leadopsProcedure.query(async ({ ctx }) => {

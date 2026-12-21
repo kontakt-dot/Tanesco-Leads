@@ -20,12 +20,16 @@ export type QuotaView = { amount: number; accepted: number; open: number; over: 
 const validUser = (id: number | null | undefined): id is number => typeof id === "number" && Number.isInteger(id) && id > 0;
 
 /** Karten mit Kontingent → je Karte die Namen ihres Kunden (wie im Filter „Kunden“: erst über den Namen, dann über das Konto). */
-export function quotaItems(cards: Array<{ account: { id: number; provider: string; buyerName: string | null; buyerUserId?: number | null }; title: string; quotas?: ReportQuota[] | null; quota?: ReportQuota | null }>, options: CustomerOption[]): QuotaItem[] {
+export function quotaItems(cards: QuotaCard[], options: CustomerOption[]): QuotaItem[] { return cardItems(cards, options, false); }
+/** v530: alle Karten unter „Plattformen“ – auch ohne Kontingent –, je Karte die Namen ihres Kunden: So findet „eintragen“ bei einer Plattform ihre Karte. */
+export function accountItems(cards: QuotaCard[], options: CustomerOption[]): QuotaItem[] { return cardItems(cards, options, true); }
+type QuotaCard = { account: { id: number; provider: string; buyerName: string | null; buyerUserId?: number | null }; title: string; quotas?: ReportQuota[] | null; quota?: ReportQuota | null };
+function cardItems(cards: QuotaCard[], options: CustomerOption[], withoutQuota: boolean): QuotaItem[] {
   const byUser = new Map<number, CustomerOption>(); const byAlias = new Map<string, CustomerOption>();
   for (const option of options) { for (const id of option.userIds) if (!byUser.has(id)) byUser.set(id, option); for (const alias of option.aliases) if (!byAlias.has(alias)) byAlias.set(alias, option); }
   const out: QuotaItem[] = [];
   for (const card of cards) {
-    const quotas = card.quotas?.length ? card.quotas : card.quota ? [card.quota] : []; if (!quotas.length) continue;
+    const quotas = card.quotas?.length ? card.quotas : card.quota ? [card.quota] : []; if (!quotas.length && !withoutQuota) continue;
     const buyer = accountBuyer({ buyerUserId: card.account.buyerUserId ?? null, buyerName: card.account.buyerName, providerName: providerName(card.account.provider) });
     const option = byAlias.get(customerKey(buyer.buyerName)) ?? (validUser(buyer.buyerUserId) ? byUser.get(buyer.buyerUserId) : undefined);
     const names = Array.from(new Set([...(option?.aliases ?? []), option?.name, card.account.buyerName, buyer.buyerName].map(customerKey).filter(Boolean)));
@@ -79,8 +83,12 @@ export function quotaLines(view: QuotaView): { main: string; note: string; share
 }
 /** Kurz für die Karten am Handy: „61 von 100 · noch 39“. */
 export const quotaText = (view: QuotaView) => { const lines = quotaLines(view); return `${lines.main} · ${lines.note}`; };
-export const QUOTA_HEAD_HINT = "So weit ist der Kunde mit seinem Kontingent: ausgelieferte Leads im laufenden Zeitraum des Kontingents – bei „je Woche“ von Montag bis Sonntag, unabhängig vom Zeitraum oben. Eintragen und ändern: Plattformen unter „Plattformen“ auf ihrer Karte, Firmenkunden unter „Firmenkunden“ oder hier mit „eintragen“. Gilt ein Kontingent für eine Kategorie, steht es in ihrer Zeile; gilt es für alle Kategorien, steht es beim Kunden oben. Hat ein Kunde nur Kontingente je Kategorie, steht oben ihre Summe.";
+export const QUOTA_HEAD_HINT = "So weit ist der Kunde mit seinem Kontingent: ausgelieferte Leads im laufenden Zeitraum des Kontingents – bei „je Woche“ von Montag bis Sonntag, unabhängig vom Zeitraum oben. Eintragen und ändern: hier mit „eintragen“ – Plattformen auch unter „Plattformen“ auf ihrer Karte, Firmenkunden auch unter „Firmenkunden“. Gilt ein Kontingent für eine Kategorie, steht es in ihrer Zeile; gilt es für alle Kategorien, steht es beim Kunden oben. Hat ein Kunde nur Kontingente je Kategorie, steht oben ihre Summe.";
 export const QUOTA_NONE_HINT = "Kein Kontingent – eintragen unter „Plattformen“ auf der Karte des Kunden.";
+/** v530: „eintragen“ bei einem Kunden, den die Liste (noch) nicht kennt – das Fenster sucht ihn über seinen Namen. */
+export const QUOTA_NONE_ADD_HINT = "Kein Kontingent – klicken und gleich hier eintragen.";
+/** v530: Plattform ohne Kontingent – „eintragen“ öffnet das Fenster gleich hier, gespeichert auf ihrer Karte unter „Plattformen“. */
+export const QUOTA_NONE_PLATFORM_HINT = "Kein Kontingent – klicken und gleich hier eintragen (steht dann auch auf der Karte unter „Plattformen“).";
 /** v528: Firmenkunde ohne Kontingent – „eintragen“ öffnet das Fenster gleich hier. */
 export const QUOTA_NONE_FIRM_HINT = "Kein Kontingent – klicken und gleich hier eintragen (geht auch unter „Firmenkunden“).";
 
@@ -89,13 +97,28 @@ export const QUOTA_NONE_FIRM_HINT = "Kein Kontingent – klicken und gleich hier
  * steht – die Karte mit seinen Kontingenten (wie unter „Plattformen“), sonst ein neuer Platz für seinen Käufer: die negative Nummer des Käufers. Beim ersten
  * Speichern legt der Server dafür ein Konto „api“ an (setPartnerQuota, seit v383) – auch ohne Schnittstelle. Gezählt wird wie bei den Plattformen.
  */
-export type FirmQuota = { key: string; name: string; names: string[]; /** null: kein Käufer-Konto bei uns – dann geht kein Kontingent */ accountId: number | null; quotas: ReportQuota[] };
+export type FirmQuota = { key: string; name: string; names: string[]; /** null: kein Käufer-Konto bei uns – dann geht kein Kontingent */ accountId: number | null; quotas: ReportQuota[]; /** v530: nur bei Plattformen gesetzt */ kind?: "plattform"; /** v530: Titel ihrer Karte unter „Plattformen“ */ title?: string | null };
 export function firmQuotaTargets(options: CustomerOption[], items: QuotaItem[]): FirmQuota[] {
   return options.filter((option) => option.kind === "firma").map((option) => {
     const names = Array.from(new Set([option.key, option.name, ...option.aliases].map(customerKey).filter(Boolean)));
     const item = items.find((entry) => entry.names.some((name) => names.includes(name)));
     const userId = option.userIds.find(validUser);
     return { key: option.key, name: option.name, names, accountId: item ? item.accountId : userId ? -userId : null, quotas: item ? item.quotas : [] };
+  });
+}
+/**
+ * v530 (Wunsch vom 21.12., 17:55: „wenn ich auf eintragen klicke, komm ich zu den Plattformen – korrigier das“): „eintragen“ öffnet bei jedem Kunden das
+ * Fenster gleich in der Tabelle – auch bei Plattformen. Gespeichert wird auf ihrer Karte unter „Plattformen“ (zuerst eine mit Kontingent); hat sie dort
+ * keine Karte, aber einen Käufer, wie bei Firmenkunden über die negative Nummer des Käufers.
+ */
+export function platformQuotaTargets(options: CustomerOption[], cards: QuotaItem[]): FirmQuota[] {
+  return options.filter((option) => option.kind === "plattform").map((option) => {
+    const own = [option.key, option.name, ...option.aliases].map(customerKey).filter(Boolean);
+    const mine = cards.filter((entry) => entry.names.some((name) => own.includes(name)));
+    const item = mine.find((entry) => entry.quotas.length) ?? mine[0];
+    const names = Array.from(new Set([...own, ...mine.flatMap((entry) => entry.names)]));
+    const userId = option.userIds.find(validUser);
+    return { key: option.key, name: option.name, names, accountId: item ? item.accountId : userId ? -userId : null, quotas: item ? item.quotas : [], kind: "plattform" as const, title: item?.title ?? null };
   });
 }
 /** v528: der Firmenkunde einer Zeile der Tabelle (Name wie in der Tabelle). */

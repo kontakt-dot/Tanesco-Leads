@@ -10,7 +10,7 @@ import { callLeadOutcome as v520Outcome, summarizeOutcomes as v520Summarize, typ
 import { buyerIdentity as v520BuyerIdentity, type BuyerIdentity as V520Buyer } from "../../../shared/lead-list-filter"; // v520
 import { campaignKey as v520CampaignKey } from "../../../shared/dialer-campaign"; // v520
 import { autoRetryPending as v525AutoRetryPending, summarizeFailed as v523SummarizeFailed } from "../../../shared/call-failure"; // v523, v525
-import { firmQuotaTargets as v528FirmQuotaTargets, quotaItems as v527QuotaItems } from "../../../shared/order-quota";
+import { firmQuotaTargets as v528FirmQuotaTargets, accountItems as v530AccountItems, platformQuotaTargets as v530PlatformQuotaTargets, quotaItems as v527QuotaItems } from "../../../shared/order-quota";
 import { failedCallLists as v528FailedCallLists } from "../../../shared/call-failure"; // v527: Kontingente in der Tabelle „Lead-Auslieferung“
 import { customerKey as v527CustomerKey } from "../../../shared/customer-scope"; // v527
 import { retryInfoOf } from "../../../shared/delivery-retry"; // v494
@@ -4453,7 +4453,9 @@ procedures["leadops.firmQuotas"] = async () => {
     const userIds = users.filter((user) => [user.company, user.name].some((name) => typeof name === "string" && v527CustomerKey(name) === key)).map((user) => Number(user.id)).filter((id) => Number.isInteger(id) && id > 0);
     return { ...customer, userIds, aliases: Array.from(new Set([key, customer.key].filter(Boolean))) };
   });
-  return { today: quotas.today, firms: v528FirmQuotaTargets(options, quotas.items) };
+  // v530 (Wunsch vom 21.12., 17:55): dazu die Plattformen – ihre Karte unter „Plattformen“, auch ohne Kontingent (wie am Server)
+  const report = await callProcedure("leadops.partnerReport", {}) as { cards: Parameters<typeof v530AccountItems>[0] };
+  return { today: quotas.today, firms: v528FirmQuotaTargets(options, quotas.items), platforms: v530PlatformQuotaTargets(options, v530AccountItems(report.cards, options)) };
 };
 // v528 (Wunsch vom 21.12., 16:04: „welche Gespräche fehlgeschlagen sind, damit ich das nachvollziehen kann“): wie am Server (failedCallsList) – dieselbe
 // Auswahl wie die Übersicht der fehlgeschlagenen Gespräche, je Grund die Gespräche mit Tag, Uhrzeit und Kampagne
