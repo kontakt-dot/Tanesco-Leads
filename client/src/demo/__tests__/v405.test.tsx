@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import DemoApp from "../App.demo";
 import { localDemoLink } from "../link";
 import { callProcedure, resetStore } from "../backend";
+import { byCategoryOrder, categoryRanker } from "../../../../shared/category-order";
 
 /**
  * Version 405 – Dashboard: Unter „Ausgelieferte Leads“ steht, wie viele Leads an Firmenkunden und wie viele an Plattformen gingen –
@@ -43,7 +44,8 @@ describe("Version 405 – „Ausgelieferte Leads“ an Firmenkunden und an Platt
     // v481: hinter der Zahl je Kunde seine Sparten – mit dem Kürzel der Sparte (PV, WP), sonst ihrem Namen
     const categories = await call("leadops.listCategories") as Array<{ id: number; name: string; shortcode?: string | null }>;
     const short = (id: number | null) => { const category = categories.find((item) => item.id === id); const code = category?.shortcode?.trim(); return code && code.length <= 4 ? code : category?.name ?? "ohne Kategorie"; };
-    const cats = (rows?: Array<{ categoryId: number | null; leads: number }>) => (rows ?? []).filter((row) => row.leads > 0).map((row) => `${row.leads.toLocaleString("de-DE")} ${short(row.categoryId)}`).join(" · ");
+    const rank = categoryRanker(categories); // v536: Sparten in der festen Reihenfolge (Photovoltaik, Wärmepumpe, dann wie die Liste) – nicht nach Menge
+    const cats = (rows?: Array<{ categoryId: number | null; leads: number }>) => byCategoryOrder((rows ?? []).filter((row) => row.leads > 0), (row) => rank(row.categoryId)).map((row) => `${row.leads.toLocaleString("de-DE")} ${short(row.categoryId)}`).join(" · ");
     const toWhom = (rows: Array<{ name: string; leads: number; byCategory?: Array<{ categoryId: number | null; leads: number }> }>, _many: string) => rows.map((row) => `${row.name}${row.leads.toLocaleString("de-DE")} ${row.leads === 1 ? "Lead" : "Leads"}${cats(row.byCategory)}`).join("");
     const firms = (split.byCompany as Array<{ name: string; leads: number; byCategory?: Array<{ categoryId: number | null; leads: number }> }>).filter((row) => row.leads > 0).sort((a, b) => b.leads - a.leads || a.name.localeCompare(b.name, "de"));
     expect(clean(parts[0].querySelector(".db-split-who")?.textContent)).toBe(toWhom(firms, "Firmenkunden"));

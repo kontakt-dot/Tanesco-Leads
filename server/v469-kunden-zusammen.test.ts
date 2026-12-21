@@ -89,7 +89,7 @@ describe("Version 469 – Auslieferungsverteilung: je Kunde zusammen", () => {
     expect(routers).toContain("pick: { key: input.rowKey, figure: input.figure, buyer: input.buyer } });");
     expect(read("../client/src/demo/backend.ts")).toContain("buyer: typeof input?.buyer === \"string\" && input.buyer.trim() ? input.buyer.trim() : null");
     const dashboard = read("../client/src/components/LiveDashboard.tsx");
-    expect(dashboard).toContain("const orderGroups = useMemo(() => groupOrderRows(orderDistribution.data?.rows ?? []), [orderDistribution.data]);");
+    expect(dashboard).toContain("const orderGroups = useMemo(() => groupOrderRows(orderDistribution.data?.rows ?? [], rankCategory), [orderDistribution.data, rankCategory]);"); // v536: Zeilen eines Kunden in der festen Reihenfolge der Kategorien
     expect(dashboard).toContain("<tbody key={group.key} className={`db-group${single ? \" is-single\" : \"\"}`} aria-label={`Kunde: ${group.buyerName}`}>");
     expect(dashboard).toContain("<tr className=\"db-group-head\"><td colSpan={ORDER_TEXT_HEADS.length}><span className=\"db-order db-customer\"><em aria-hidden=\"true\">{index + 1}</em><span><strong title={group.buyerName}>{group.buyerName}</strong><small><span className=\"db-group-line\">{orderGroupLine(group)}</span><span className=\"db-group-parts\"> · {orderGroupParts(group)}</span></small></span></span></td>");
     expect(dashboard).toContain("percent total quota={customerQuota(quotas)} quotaEmpty={noQuota} onPick={(figure) => openFigure({ rowKey: null, buyer: group.buyerName, figure, context: `${group.buyerName} · alle ${group.rows.length} Zeilen` })}"); // v527: dazu das Kontingent des Kunden // v493: „gesamt“ unter der Summe // v481: mit Prozenten; Abgelehnt und Storno führen weiter

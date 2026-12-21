@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from
 import { toast } from "sonner";
 import CategoryMultiSelect from "./CategoryMultiSelect";
 import type { CustomerScope } from "../../../shared/customer-scope";
+import { byCategoryOrder, categoryNameRanker, categoryRanker } from "../../../shared/category-order"; // v536
 import { WattfoxConnect, WattfoxFold } from "./WattfoxConnect";
 import { AvatarContent, useBuyerAvatar } from "./AvatarUpload";
 import { PARTNER_BRAND, useImageColor } from "@/lib/image-color";
@@ -172,6 +173,7 @@ export function QuotaEditor({ accountId, quotas, categories, who, startNew = fal
 }
 
 function PartnerCard({ card, query, onSync, syncing, categories }: { card: ReportCard; query: Query; onSync: () => void; syncing: boolean; /** v407: für die Sparten der Kontingente */ categories: Sparte[] }) {
+  const categoryName = useMemo(() => categoryNameRanker(categories), [categories]); // v536: Kategorien der Karte in der festen Reihenfolge
   const { account, counts: c } = card; const [contactsOpen, setContactsOpen] = useState(false);
   const own = account.provider === "api"; const partner = providerName(account.provider);
   // Der Partner könnte zurückmelden, aber es ist noch nichts eingerichtet (kein Zugang, keine Adresse) – oder es gibt nur die Schnittstelle des Käufers
@@ -229,7 +231,7 @@ function PartnerCard({ card, query, onSync, syncing, categories }: { card: Repor
       </Fold>}
       {card.categories.length > 0 && <Fold title={`Kategorien bei ${who}`} counter={c.rated}>
         <p className="pr-note">So ordnet {who} die Leads ein – das kann von unseren Kategorien abweichen.</p>
-        <div className="pr-table-wrap"><table className="pr-table"><thead><tr><th>Kategorie bei {who}</th><th className="num">Ausgeliefert</th><th className="num">Offen</th><th className="num">Anerkannt</th><th className="num">Storniert</th><th className="num">Provision</th><th className="num">Ø je ausgeliefertem</th></tr></thead><tbody>{card.categories.map((row) => <tr key={row.name}><td><b>{row.name}</b></td><td className="num">{count(row.accepted)}</td><td className="num">{count(row.open)}</td><td className="num is-good">{count(row.confirmed)} <small>{share(row.confirmed, row.accepted)}</small></td><td className="num is-bad">{count(row.cancelled)}</td><td className="num">{euro(row.commission)}</td><td className="num">{row.accepted ? euro(row.commission / row.accepted) : "—"}</td></tr>)}</tbody></table></div>
+        <div className="pr-table-wrap"><table className="pr-table"><thead><tr><th>Kategorie bei {who}</th><th className="num">Ausgeliefert</th><th className="num">Offen</th><th className="num">Anerkannt</th><th className="num">Storniert</th><th className="num">Provision</th><th className="num">Ø je ausgeliefertem</th></tr></thead><tbody>{byCategoryOrder(card.categories, (row) => categoryName(row.name)).map((row) => <tr key={row.name}><td><b>{row.name}</b></td><td className="num">{count(row.accepted)}</td><td className="num">{count(row.open)}</td><td className="num is-good">{count(row.confirmed)} <small>{share(row.confirmed, row.accepted)}</small></td><td className="num is-bad">{count(row.cancelled)}</td><td className="num">{euro(row.commission)}</td><td className="num">{row.accepted ? euro(row.commission / row.accepted) : "—"}</td></tr>)}</tbody></table></div>
       </Fold>}
       {card.campaigns.length > 0 && <Fold title="Kampagnen (wie auf der Gutschrift)" counter={c.confirmed}>
         <p className="pr-note">So gliedert {who} die Gutschrift – zum Abgleichen.</p>
@@ -255,7 +257,8 @@ export default function PartnerReport({ filters }: { filters?: ReportFilters } =
   const [syncingId, setSyncingId] = useState<number | null>(null);
   const sync = trpc.leadops.syncAroundhomeAccount.useMutation({ onSuccess: (result) => { toast.success(result.summary); utils.leadops.partnerReport.invalidate(); utils.leadops.partnerContacts.invalidate(); }, onError: (error) => toast.error(error.message), onSettled: () => setSyncingId(null) });
   const quick = activeQuickRange(query.from, query.to, today); const basis = REPORT_BASES.find((item) => item.key === query.basis)!;
-  const sorted = useMemo(() => (categories.data ?? []).slice().sort((a, b) => a.name.localeCompare(b.name, "de")), [categories.data]);
+  // v536 (Wunsch vom 21.12., 20:13): Kategorien in der festen Reihenfolge – Photovoltaik, Wärmepumpe, dann die übrigen nach Namen (bis v535 nur nach Namen)
+  const sorted = useMemo(() => { const byName = (categories.data ?? []).slice().sort((a, b) => a.name.localeCompare(b.name, "de")); const rank = categoryRanker(byName); return byCategoryOrder(byName, (category) => rank(category.id)); }, [categories.data]);
   const allCards = report.data?.cards ?? []; const draftChanged = draft.from !== query.from || draft.to !== query.to; const draftValid = isDay(draft.from) && isDay(draft.to);
   // v437: Unter „Alle Plattformen“ zählen oben nur Plattformen. Firmenkunden mit Schnittstelle (Käufer ohne Rückmeldung, z. B. eigene Schnittstelle)
   // stehen in einem eigenen Abschnitt darunter – ihre Karten und Kontingente bleiben erreichbar, zählen aber nicht in „Alle … zusammen“.

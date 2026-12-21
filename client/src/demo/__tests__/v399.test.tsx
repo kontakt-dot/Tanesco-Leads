@@ -8,6 +8,7 @@ import DemoApp from "../App.demo";
 import { localDemoLink } from "../link";
 import { callProcedure, getStore, resetStore } from "../backend";
 import { groupOrderRows, type OrderGroupRow } from "../../../../shared/order-groups";
+import { categoryRanker } from "../../../../shared/category-order";
 
 /**
  * Version 399 – Produkte lassen sich wieder anlegen (das leere Gebietspreis-Feld eines fest vorgegebenen Gebiets ging als „keine Zahl“ mit,
@@ -91,7 +92,7 @@ describe("Version 399 – Produkte anlegen, Kategorien im Dashboard, Menü im Se
       return [`${count(row.accepted)}${total ? `gesamt${sent > 0 ? ` · ${rate(row.accepted, sent)}` : ""}` /* v493: Summe eines Kunden mit mehreren Zeilen */ : pct(row.accepted)}`, dups ? `${count(dups)}${pct(dups)}` : dash(0), refused ? `${count(refused)}${pct(refused)}` : dash(0), row.cancelled ? `${count(row.cancelled)}${rate(row.cancelled, row.accepted)}` : "0", money(row.revenue)].map(clean); }; // geschützte Leerzeichen wie im Bild bereinigt
     const cells = (tr: Element) => Array.from(tr.querySelectorAll("td:not(.db-quota-cell)" /* v527: ohne „Kontingent“ */)).slice(-5).map((td) => clean(td.textContent));
     // seit v469 je Kunde: die Zeilen stehen unter ihrem Kunden – bei mehreren Zeilen steht darüber die Summe des Kunden
-    const groups = groupOrderRows(data.rows as unknown as OrderGroupRow[]).slice(0, 10);
+    const groups = groupOrderRows(data.rows as unknown as OrderGroupRow[], categoryRanker(await callProcedure("leadops.listCategories", undefined) as Array<{ id: number; name: string; shortcode?: string | null }>)).slice(0, 10); // v536: Zeilen eines Kunden in der festen Reihenfolge der Kategorien
     const expected = groups.flatMap((group) => group.rows.length > 1 ? [figures(group.totals, true, true), ...group.rows.map((row) => figures(row as unknown as Record<string, number>))] : [figures(group.rows[0] as unknown as Record<string, number>, true)]);
     const rows = Array.from(section.querySelectorAll("tbody tr")); expect(rows.map(cells)).toEqual(expected); expect(expected.length).toBeGreaterThan(0);
     expect(data.rows.map((row) => row.pushed)).toEqual([...data.rows.map((row) => row.pushed)].sort((a, b) => b - a)); // meiste gepusht zuerst

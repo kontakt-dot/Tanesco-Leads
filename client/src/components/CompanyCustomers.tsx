@@ -5,10 +5,11 @@ import { relativeChange } from "@/lib/dashboardPeriod";
 import { LineGraph } from "@/components/LineGraph";
 import { InfoTip } from "@/components/InfoTip";
 import { ArrowDownRight, ArrowUpRight, Building2, CheckCircle2, Clock3, Gauge, Hourglass, Layers, PackageOpen, Send, ShieldAlert, TrendingUp, Users, Wallet } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import FirmQuotaDialog from "./FirmQuotaDialog";
 import { customerQuota, quotaLines, type FirmQuota } from "../../../shared/order-quota";
+import { byCategoryOrder, categoryRanker } from "../../../shared/category-order"; // v536
 import type { ReportQuota } from "../../../shared/partner-report";
 import type { CompanyCustomer, CompanyReport } from "../../../server/company-report";
 import type { CustomerScope } from "../../../shared/customer-scope";
@@ -74,7 +75,9 @@ export default function CompanyCustomers({ range, categoryIds, customers, ready 
   return <CompanyView data={data} days={days} categories={categories} look={look} onOpenLead={onOpenLead} />;
 }
 
-function CompanyView({ data, days, categories, look, onOpenLead }: { data: CompanyReport; days: number; categories: Category[]; look: Look; onOpenLead: (publicId: string) => void }) {
+function CompanyView({ data: raw, days, categories, look, onOpenLead }: { data: CompanyReport; days: number; categories: Category[]; look: Look; onOpenLead: (publicId: string) => void }) {
+  // v536 (Wunsch vom 21.12., 20:13): Kategorien immer in derselben Reihenfolge – Photovoltaik, Wärmepumpe, dann wie unter „Lead-Kategorien“; nie nach Menge
+  const data = useMemo(() => { const rank = categoryRanker(categories); const order = <T extends { categoryId: number | null }>(rows: T[]) => byCategoryOrder(rows, (row) => rank(row.categoryId)); return { ...raw, categories: order(raw.categories), customers: raw.customers.map((row) => ({ ...row, categories: order(row.categories) })) }; }, [raw, categories]);
   const t = data.totals; const previous = data.previous; const now = new Date();
   const nameOf = (id: number | null) => categories.find((category) => category.id === id)?.name ?? "Ohne Kategorie";
   const pill = (categoryId: number | null, text: ReactNode, key?: string | number, title?: string) => { const shown = look(categoryId); return <span key={key ?? String(categoryId)} className="dash-pill cat-strong" data-emoji={shown.emoji || undefined} style={catPill(shown.color ?? "#64748b")} title={title}>{text}</span>; };

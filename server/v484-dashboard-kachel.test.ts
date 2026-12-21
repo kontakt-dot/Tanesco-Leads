@@ -24,7 +24,7 @@ describe("Version 484 – gewählte Kategorie oben links, Schild in der Unterzei
     const dashboard = read("../client/src/components/LiveDashboard.tsx"); const css = read("../client/src/bausteine.css");
     expect(dashboard).toContain('label="Ausgelieferte Leads" hint={REVENUE_HINTS.delivered} foot={deliveredSplit} scope={scopeChips}');
     expect(dashboard).toContain("const onlyOneCategory = pickedCategories.length === 1;");
-    expect(dashboard).toContain("const shown = onlyOneCategory ? [] : (cats ?? []).filter((cat) => cat.leads > 0);");
+    expect(dashboard).toContain("const shown = onlyOneCategory ? [] : byCategoryOrder((cats ?? []).filter((cat) => cat.leads > 0), (cat) => rankCategory(cat.categoryId));"); // v536: feste Reihenfolge der Kategorien
     expect(dashboard).toContain('</span>{scope}<strong>{value}</strong>');
     expect(dashboard.match(/scope=\{scopeChips\}/g)).toHaveLength(1); // nur oben links
     expect(css).toContain(".db-stat-scope{display:flex;flex-wrap:wrap;gap:5px;max-width:56%;min-width:0}"); // links, neben dem kleinen Verlauf

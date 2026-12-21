@@ -6,6 +6,9 @@ import DemoApp from "../App.demo";
 import { localDemoLink } from "../link";
 import { callProcedure, getStore, resetStore } from "../backend";
 import { groupOrderRows, orderGroupLine, orderGroupParts, type OrderGroupRow } from "../../../../shared/order-groups";
+import { categoryRanker } from "../../../../shared/category-order";
+/** v536: die Zeilen eines Kunden stehen in der festen Reihenfolge der Kategorien (Photovoltaik, Wärmepumpe, dann wie die Liste) */
+const rankOf = async () => categoryRanker(await callProcedure("leadops.listCategories", undefined) as Array<{ id: number; name: string; shortcode?: string | null }>);
 
 /**
  * Version 469 – Vorschau, zwei Wünsche vom 09.12. zum Dashboard (alle Namen der Vorschau sind erfunden):
@@ -34,7 +37,7 @@ const cells = (tr: Element) => Array.from(tr.querySelectorAll("td:not(.db-quota-
 const table = (name: string) => (getStore().tables as unknown as Record<string, Array<Record<string, any>>>)[name];
 /** Ein Kunde mit genau einer Zeile – direkt beliefert (ohne Auslieferung) und so stark, dass er in der Tabelle ganz oben steht. */
 const singleCustomer = async (name = "V469 Einzelkunde GmbH") => {
-  const before = groupOrderRows((await call("leadops.orderDeliveryStatistics", { from: new Date(0), until: new Date() })).rows as Row[]);
+  const before = groupOrderRows((await call("leadops.orderDeliveryStatistics", { from: new Date(0), until: new Date() })).rows as Row[], await rankOf());
   const lead = table("leads").find((row) => row.kind !== "vertrieb")!; const now = new Date(); const many = (before[0]?.totals.pushed ?? 0) + 1; const next = Math.max(...table("leadDeliveries").map((row) => Number(row.id) || 0)) + 1;
   for (let index = 0; index < many; index += 1) table("leadDeliveries").push({ id: next + index, tenantId: lead.tenantId, leadId: lead.id, chainId: null, stopId: null, orderId: null, buyerName: name, unitPrice: "10.00", result: "angenommen", skipReason: null, windowEndsAt: null, acceptedAt: now, claimId: null, occurredAt: now });
   return { name, pushed: many };
@@ -50,7 +53,7 @@ describe("Version 469 – Dashboard: Kunden stehen zusammen, Filter direkt in de
     const single = await singleCustomer(); // dazu ein Kunde mit nur einer Zeile – er steht als stärkster oben
     const root = await open("page=Dashboard&period=all"); await until(() => root.querySelectorAll("#dashboard-bestellverteilung tbody.db-group").length > 0);
     const data = await call("leadops.orderDeliveryStatistics", { from: new Date(0), until: new Date() }) as { rows: Row[]; totals: Record<string, number> };
-    const groups = groupOrderRows(data.rows); const shown = groups.slice(0, 10);
+    const groups = groupOrderRows(data.rows, await rankOf()); const shown = groups.slice(0, 10);
     expect(groups.some((group) => group.rows.length > 1), "die Vorschau hat einen Kunden mit mehreren Zeilen").toBe(true); expect(groups[0]).toMatchObject({ buyerName: single.name, orders: 0, manual: true }); expect(groups[0].rows).toHaveLength(1); expect(groups[0].totals.pushed).toBe(single.pushed);
     const section = root.querySelector("#dashboard-bestellverteilung")!; const blocks = Array.from(section.querySelectorAll("tbody.db-group")); expect(blocks).toHaveLength(shown.length);
     // jeder Kunde einmal, in der Reihenfolge seiner Summe, mit der Nummer 1, 2, 3 …
@@ -83,7 +86,7 @@ describe("Version 469 – Dashboard: Kunden stehen zusammen, Filter direkt in de
   it("ein Klick auf die Summe eines Kunden zeigt die Leads aller seiner Zeilen – so viele, wie die Summe sagt", async () => {
     const root = await open("page=Dashboard&period=all"); await until(() => root.querySelectorAll("#dashboard-bestellverteilung tbody.db-group").length > 0);
     const range = { from: new Date(0), until: new Date() }; const data = await call("leadops.orderDeliveryStatistics", range) as { rows: Row[] };
-    const group = groupOrderRows(data.rows).slice(0, 10).find((item) => item.rows.length > 1 && item.totals.accepted > 0)!; expect(group).toBeTruthy();
+    const group = groupOrderRows(data.rows, await rankOf()).slice(0, 10).find((item) => item.rows.length > 1 && item.totals.accepted > 0)!; expect(group).toBeTruthy();
     expect((await call("leadops.orderDistributionLeads", { ...range, rowKey: null, buyer: group.buyerName, figure: "pushed" })).total).toBe(group.totals.pushed);
     expect((await call("leadops.orderDistributionLeads", { ...range, rowKey: null, buyer: group.buyerName, figure: "accepted" })).total).toBe(group.totals.accepted);
     expect((await call("leadops.orderDistributionLeads", { ...range, rowKey: null, buyer: "Diesen Kunden gibt es nicht", figure: "pushed" })).total).toBe(0);
