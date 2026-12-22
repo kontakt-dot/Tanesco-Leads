@@ -74,13 +74,13 @@ describe("Version 511 – Dashboard auf dem Handy: „Gesamt“ in der Ausliefer
     const analyse = (root: HTMLElement) => { const group = Array.from(root.querySelectorAll(".nav-group")).find((node) => clean(node.querySelector(".nav-group-label")?.textContent) === "ANALYSE"); return Array.from(group?.querySelectorAll(".nav-item > span") ?? []).map((node) => clean(node.textContent)); };
     window.history.replaceState(null, "", "/?page=Dashboard"); let view = renderApp();
     await until(() => analyse(view.container).length === 3);
-    expect(analyse(view.container)).toEqual(["Dashboard", "API-Fehler", "Gebietskarte"]);
+    expect(analyse(view.container)).toEqual(["Dashboard", "API Controlling", "Gebietskarte"]); // v542: „API-Fehler“ heißt im Menü „API Controlling“
     cleanup();
     phone(); window.history.replaceState(null, "", "/?page=Dashboard"); view = renderApp();
     await until(() => Boolean(view.container.querySelector('button[aria-label="Menü öffnen"]')));
     await act(async () => { fireEvent.click(view.container.querySelector<HTMLButtonElement>('button[aria-label="Menü öffnen"]')!); }); await settle(300);
     await until(() => analyse(view.container).length === 3);
-    expect(analyse(view.container)).toEqual(["Dashboard", "API-Fehler", "Gebietskarte"]);
+    expect(analyse(view.container)).toEqual(["Dashboard", "API Controlling", "Gebietskarte"]); // v542: „API-Fehler“ heißt im Menü „API Controlling“
   }, 60_000);
 
   it("Verträge: Der Ring „… % unterschrieben“ ist überall 104 px groß (auf dem Handy vorher 84) – das Wort bleibt in einer Zeile und passt ganz hinein", async () => {

@@ -64,7 +64,7 @@ describe("Version 476 – Stundenverlauf und API-Fehler", () => {
     const root = await open("page=API-Fehler", 3200); await until(() => Boolean(root.querySelector(".af-tile strong")) && number(root.querySelector(".af-tile strong")?.textContent) > 0);
     const select = root.querySelector<HTMLSelectElement>('select[aria-label="Zeitraum auswählen"]')!; expect(select.value).toBe(""); expect(clean(select.selectedOptions[0]?.textContent)).toBe("Letzte 30 Tage");
     const tile = number(root.querySelector(".af-tile strong")?.textContent);
-    const badge = () => Array.from(root.querySelectorAll(".nav-item")).find((node) => clean(node.querySelector("span")?.textContent) === "API-Fehler")?.querySelector(".nav-badge");
+    const badge = () => Array.from(root.querySelectorAll(".nav-item")).find((node) => clean(node.querySelector("span")?.textContent) === "API Controlling")?.querySelector(".nav-badge"); // v542: Menüpunkt umbenannt
     await until(() => number(badge()?.textContent) === tile);
     expect(number(badge()?.textContent)).toBe(tile); // Zahl am Menüpunkt = „Offene Probleme“
     expect(root.querySelector(".af-badge-note")).toBeNull();
@@ -73,7 +73,7 @@ describe("Version 476 – Stundenverlauf und API-Fehler", () => {
     // ein Filter – der Hinweis nennt die Zahl am Menüpunkt, „Alle … anzeigen“ setzt zurück
     await type(root.querySelector('input[aria-label="Probleme durchsuchen"]'), "zz-niemand-heisst-so", 900);
     const note = root.querySelector(".af-badge-note")!; expect(note).toBeTruthy();
-    expect(clean(note.querySelector("p")?.textContent)).toBe(`Am Menüpunkt „API-Fehler“ steht ${tile.toLocaleString("de-DE")} – alle offenen Probleme der letzten 30 Tage. Hier stehen 0, weil ein Filter gesetzt ist.`);
+    expect(clean(note.querySelector("p")?.textContent)).toBe(`Am Menüpunkt „API Controlling“ steht ${tile.toLocaleString("de-DE")} – alle offenen Probleme der letzten 30 Tage. Hier stehen 0, weil ein Filter gesetzt ist.`);
     await click(Array.from(note.querySelectorAll("button")).find((node) => clean(node.textContent) === `Alle ${tile.toLocaleString("de-DE")} anzeigen`), 900);
     expect(root.querySelector(".af-badge-note")).toBeNull(); expect(root.querySelector<HTMLInputElement>('input[aria-label="Probleme durchsuchen"]')!.value).toBe("");
     // „Gesamter Zeitraum“ gibt es weiter

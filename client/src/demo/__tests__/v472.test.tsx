@@ -76,7 +76,7 @@ describe("Version 472 – Dashboard „Ausgeliefert“ (seit v476 mit Dublette u
     expect(clean(section.querySelector(".db-push-link")?.textContent)).toBe("Warum abgelehnt? Absagen auswerten");
     await click(section.querySelector(".db-push-link"), 1500);
     await until(() => Boolean(root.querySelector(".af-window")));
-    expect(clean(root.querySelector(".af h1")?.textContent)).toBe("API-Fehler"); expect(root.querySelector('.af-window[role="dialog"] section[aria-label="Absagen auswerten"]')).toBeTruthy();
+    expect(clean(root.querySelector(".af h1")?.textContent)).toBe("API Controlling"); // v542: Kopf mit den Reitern expect(root.querySelector('.af-window[role="dialog"] section[aria-label="Absagen auswerten"]')).toBeTruthy();
     expect(root.querySelector('section[aria-label="Push-Versuche"]')).toBeNull(); expect(root.querySelector(".af-push")).toBeNull(); // v476: die Push-Versuche sind wieder raus
   }, 60_000);
 

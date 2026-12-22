@@ -55,7 +55,7 @@ describe("Version 366", () => {
     await click(button(editor, "Auslieferungsübersicht"), 1200); expect(editor.querySelector(".order-overview")).toBeTruthy();
     // Menü: API-Fehler steht unter „Analyse“
     const analyse = Array.from(editor.querySelectorAll(".nav-group")).find((node) => node.querySelector(".nav-group-label")?.textContent === "ANALYSE")!;
-    expect(texts(analyse, ".nav-item > span")).toContain("API-Fehler");
+    expect(texts(analyse, ".nav-item > span")).toContain("API Controlling"); // v542: früher „API-Fehler“
   }, 40_000);
 
   it("Bestellübersicht: Startet eine Bestellung erst später, steht „startet am …“ am Namen; inaktiv hat einen anderen Streifen", async () => {

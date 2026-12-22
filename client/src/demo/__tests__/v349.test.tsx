@@ -153,7 +153,7 @@ describe("Version 349", () => {
     // der Knopf führt ohne Neuladen auf die Seite, auf der es sich lösen lässt
     await click(hintItems(root)[0].querySelector(".lo-hint-go"), 1500); expect(new URLSearchParams(window.location.search).get("page")).toBe("Bestellungen"); expect(root.querySelector("h1")!.textContent).toBe("Auslieferung"); /* seit v386, Name seit v429 (v396–v428 „Bestellung“) */ expect(root.querySelector(".lo-strip")).toBeNull();
     cleanup(); const again = await open("page=Leads");
-    await click(hintItems(again)[1].querySelector(".lo-hint-go"), 1500); expect(new URLSearchParams(window.location.search).get("page")).toBe("API-Fehler"); expect(again.querySelector("h1")!.textContent).toBe("API-Fehler");
+    await click(hintItems(again)[1].querySelector(".lo-hint-go"), 1500); expect(new URLSearchParams(window.location.search).get("page")).toBe("API-Fehler"); expect(again.querySelector("h1")!.textContent).toBe("API Controlling") /* v542 */;
     // ausblenden: weg für drei Tage – auch nach dem Neuladen; der andere Hinweis bleibt
     cleanup(); const third = await open("page=Leads"); const before = Date.now();
     await click(hintItems(third)[0].querySelector(".lo-hint-close"), 300); expect(texts(third, ".lo-hint p")[0]).toBe(hintText(now.hints[1]).text); expect(texts(third, ".lo-hint p")).not.toContain(hintText(blocked).text);

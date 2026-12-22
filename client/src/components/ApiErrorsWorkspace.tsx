@@ -8,7 +8,7 @@ import RefusalPanel from "@/components/RefusalPanel";
 import DownloadMenu, { type DownloadFormat } from "@/components/DownloadMenu";
 import { downloadCsv, downloadXlsx } from "@/lib/table-download";
 import { problemKindLabel, type ApiExportScope } from "../../../shared/api-error-export";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { BlockContactButton, ContactBlockListButton } from "@/components/ContactBlocks"; // v474: Sperrliste für Leads
 import { LEAD_STATUS_LABEL } from "../../../shared/lead-status";
@@ -65,7 +65,8 @@ const count = (value: number, one: string, many: string) => `${value.toLocaleStr
  * Oben der Zustand jeder Schnittstelle („API-Gesundheit“), darunter die Leads, die nicht rausgegangen sind: Grund in einfachen Worten,
  * Lead korrigieren, noch einmal ausliefern oder abhaken.
  */
-export default function ApiErrorsWorkspace() {
+/** v542: Unter „API Controlling“ ist dies der Reiter „API-Fehler“ – `head` setzt den gemeinsamen Kopf mit den Reitern (die Knöpfe dieser Seite kommen hinein). */
+export default function ApiErrorsWorkspace({ head }: { head?: (actions: ReactNode) => ReactNode } = {}) {
   const utils = trpc.useUtils();
   const [picked, setPicked] = useState<string[] | null>(readPicked); const pickedSet = useMemo(() => (picked ? new Set(picked) : null), [picked]);
   const [period, setPeriod] = useState<Period>(() => (readPicked() ? "all" : "")); const [rangeFrom, setRangeFrom] = useState(""); const [rangeTo, setRangeTo] = useState(""); const [categoryIds, setCategoryIds] = useState<number[]>([]);
@@ -142,8 +143,8 @@ export default function ApiErrorsWorkspace() {
   const health = data?.health ?? []; const broken = health.filter((row) => row.state === "gestoert").length; const shaky = health.filter((row) => row.state === "warnung").length;
 
   return <div className="fx-scope af">
-    <header className="page-intro compact"><div><span className="eyebrow">ANALYSE</span><h1>API-Fehler</h1><p>Alles, was beim Ausliefern hakt. Du siehst den Grund in einfachen Worten, korrigierst den Lead und schickst ihn noch einmal los.</p></div>
-      <div className="flex flex-wrap items-center gap-3"><Button variant="outline" onClick={() => setRefusalsOpen(true)}><BarChart3 className="h-4 w-4" /> Absagen auswerten</Button><Button variant="outline" onClick={() => setGuideOpen(true)}><BookOpen className="h-4 w-4" /> Welche Fehler gibt es?</Button></div></header>
+    {(() => { const actions = <div className="flex flex-wrap items-center gap-3"><Button variant="outline" onClick={() => setRefusalsOpen(true)}><BarChart3 className="h-4 w-4" /> Absagen auswerten</Button><Button variant="outline" onClick={() => setGuideOpen(true)}><BookOpen className="h-4 w-4" /> Welche Fehler gibt es?</Button></div>;
+      return head ? head(actions) : <header className="page-intro compact"><div><span className="eyebrow">ANALYSE</span><h1>API-Fehler</h1><p>Alles, was beim Ausliefern hakt. Du siehst den Grund in einfachen Worten, korrigierst den Lead und schickst ihn noch einmal los.</p></div>{actions}</header>; })()}
 
     {/* v396: Suche, Zeitraum und Lead-Kategorie wie auf der Leads-Seite – gelten für Kacheln, API-Gesundheit und Liste */}
     <section className="af-toolbar" aria-label="Probleme filtern">
@@ -183,7 +184,7 @@ export default function ApiErrorsWorkspace() {
         {data && pickedDone.length > 0 && <p className="af-picked-done">Schon erledigt: {pickedDone.slice(0, 12).map((id, index) => <span key={id}>{index ? ", " : ""}<a href={`/?page=Leads&lead=${encodeURIComponent(id)}`}>{id}</a></span>)}{pickedDone.length > 12 ? ` und ${(pickedDone.length - 12).toLocaleString("de-DE")} weitere` : ""}</p>}</div>
         <Button size="sm" variant="outline" onClick={showAll}>Alle Probleme zeigen</Button></div>}
       {/* v476: Die Zahl am Menüpunkt zählt alle offenen Probleme der letzten 30 Tage. Ist hier ein Filter gesetzt, steht hier, wie viele es ohne Filter sind. */}
-      {filtered && typeof badge.data?.open === "number" && badge.data.open !== shown.length ? <div className="af-badge-note" role="status"><p>Am Menüpunkt „API-Fehler“ steht <b>{badge.data.open.toLocaleString("de-DE")}</b> – alle offenen Probleme der letzten 30 Tage. Hier {shown.length === 1 ? "steht" : "stehen"} <b>{shown.length.toLocaleString("de-DE")}</b>, weil ein Filter gesetzt ist.</p><Button size="sm" variant="outline" onClick={showAll}>Alle {badge.data.open.toLocaleString("de-DE")} anzeigen</Button></div> : null}
+      {filtered && typeof badge.data?.open === "number" && badge.data.open !== shown.length ? <div className="af-badge-note" role="status"><p>Am Menüpunkt „API Controlling“ steht <b>{badge.data.open.toLocaleString("de-DE")}</b> – alle offenen Probleme der letzten 30 Tage. Hier {shown.length === 1 ? "steht" : "stehen"} <b>{shown.length.toLocaleString("de-DE")}</b>, weil ein Filter gesetzt ist.</p><Button size="sm" variant="outline" onClick={showAll}>Alle {badge.data.open.toLocaleString("de-DE")} anzeigen</Button></div> : null}
       {results && <div className="af-results" role="status"><header><strong>Ergebnis des letzten Versuchs</strong><button type="button" aria-label="Ergebnis schließen" onClick={() => setResults(null)}><X /></button></header><ul>{results.map((row) => <li key={row.publicId} className={row.ok ? "is-ok" : "is-bad"}><b>{row.ok ? "Ausgeliefert" : "Nicht ausgeliefert"}</b><span>{row.name}</span><em>{row.message}</em></li>)}</ul></div>}
       {shown.length > 0 && <div className="af-bulk"><label><input type="checkbox" checked={allSelected} onChange={() => setSelected(allSelected ? selected.filter((id) => !visible.some((problem) => problem.publicId === id)) : Array.from(new Set([...selected, ...visible.map((problem) => problem.publicId)])))} /> {selected.length ? `${selected.length} ausgewählt` : visible.length < shown.length ? `Alle ${visible.length} angezeigten auswählen` : "Alle auswählen"}</label>
         {selected.length > 0 && <span><Button size="sm" className="flux-button" disabled={retry.isPending || selected.length > 50} onClick={() => retry.mutate({ publicIds: selected })}><Send className="h-4 w-4" /> {retry.isPending ? "Wird ausgeliefert …" : "Erneut ausliefern"}</Button><Button size="sm" variant="outline" disabled={dismiss.isPending} onClick={() => dismiss.mutate({ publicIds: selected })}><Check className="h-4 w-4" /> Als erledigt abhaken</Button>{selected.length > 50 && <small>Höchstens 50 auf einmal ausliefern.</small>}</span>}</div>}

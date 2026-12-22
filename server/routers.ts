@@ -1596,6 +1596,15 @@ export const appRouter = router({
     databaseStorage: leadopsProcedure.input(z.object({ force: z.boolean().optional() }).optional()).query(async ({ ctx, input }) => { await requireTenant(ctx.user.id); const db = await getDb(); if (!db) return storageReport({ now: new Date(), volumeGb: 50, tables: [], innodbFilesBytes: null, binlogBytes: null, binlogFiles: null, redoBytes: null, settings: { logBin: null, expireSeconds: null, rowImage: null }, lastFullAt: null }); const { databaseStorage } = await import("./db-storage"); return databaseStorage(db, { force: Boolean(input?.force) }); }),
     /** v499: Karte „Integrationsgesundheit“ im Dashboard – die Schnittstellen der Kunden wie unter „API-Fehler“ (bis v498 nur die alten Partner-Schnittstellen) */
     interfaceHealth: leadopsProcedure.query(async ({ ctx }) => { const tenant = await requireTenant(ctx.user.id); const db = await getDb(); if (!db) return apiHealthSummary([]); return interfaceHealth(db, tenant.id); }),
+    /**
+     * v542 (Wunsch vom 22.12., 15:10: „… die nicht ausgelieferten bei API-Fehler als extra Menü … Überall mit Erklärung, wieso was nicht raus geht“):
+     * „API Controlling“ → Reiter „Nicht ausgeliefert“ – freigegebene Leads bei keinem Käufer (wie die Kachel unter „Leads“), je Lead der Grund. Nur intern, nur lesen.
+     */
+    notDeliveredLeads: leadopsProcedure.query(async ({ ctx }) => {
+      const tenant = await requireTenant(ctx.user.id); if (partnerScopeOf(tenant)) throw new TRPCError({ code: "FORBIDDEN", message: "Diese Übersicht ist nur intern sichtbar." });
+      const db = await getDb(); if (!db) return { total: 0, rows: [], counts: {}, oldestDays: null, kombiWaiting: 0 };
+      const { notDeliveredLeads } = await import("./not-delivered"); return notDeliveredLeads(db, tenant.id);
+    }),
     apiErrorCount: leadopsProcedure.query(async ({ ctx }) => { const tenant = await requireTenant(ctx.user.id); const db = await getDb(); if (!db) return { open: 0, broken: 0 }; return apiErrorCount(db, tenant.id); }),
     correctLead: leadopsProcedure.input(z.object({ publicId: z.string().trim().min(4).max(16), changes: z.object({ salutation: z.string().max(20).optional(), firstName: z.string().max(200).optional(), lastName: z.string().max(200).optional(), email: z.string().max(400).optional(), phone: z.string().max(80).optional(), street: z.string().max(300).optional(), postcode: z.string().max(40).optional(), city: z.string().max(200).optional(), fields: z.record(z.string().max(120), z.string().max(700)).optional() }), deliver: z.boolean().default(false), allowRepeat: z.boolean().optional() })).mutation(async ({ ctx, input }) => {
       const tenant = await requireTenant(ctx.user.id); const db = await getDb(); if (!db) throw new Error("Die Datenbank ist nicht verfügbar.");

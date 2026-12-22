@@ -39,7 +39,9 @@ describe("Version 534 – Kunden in der Kachel „Ausgelieferte Leads“", () =>
         expect(clean(row.textContent).startsWith(`${name}${clean(row.querySelector(".db-split-whom-count b")?.textContent)}`)).toBe(true);
       }
       if (rows.length > 1) {
-        const shares = rows.map((row) => Number((row.querySelector<HTMLElement>(".db-split-whom-count")!.dataset.share ?? "").replace(" %", "").replace(",", ".")));
+        // v542 (Wunsch vom 22.12., 15:14: „die Prozentanzeige kann weg“): kein „71 %“ mehr unter der Zahl – der Anteil steht nur noch beim Drüberfahren
+        for (const row of rows) { expect(row.querySelector<HTMLElement>(".db-split-whom-count")!.dataset.share).toBeUndefined(); expect(clean(row.querySelector(".db-split-whom-count")?.textContent)).not.toContain("%"); }
+        const shares = rows.map((row) => Number((/– ([\d,]+) % dieser Seite/.exec(row.title)?.[1] ?? "").replace(",", ".")));
         expect(Math.abs(shares.reduce((sum, value) => sum + value, 0) - 100)).toBeLessThan(2);
         for (const row of rows) expect(row.querySelector<HTMLElement>(".db-whom-line i")!.style.width).toMatch(/^\d+%$/);
       } else expect(rows[0].querySelector(".db-whom-line")).toBeNull();

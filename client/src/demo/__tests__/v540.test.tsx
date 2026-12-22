@@ -55,24 +55,14 @@ describe("Version 540 – „Nicht ausgeliefert“ mit Warnzeichen", () => {
     expect(clean(view.container.textContent)).toContain(`${overview.ready.toLocaleString("de-DE")} ${overview.ready === 1 ? "Lead" : "Leads"} gefunden`);
   }, 40_000);
 
-  it("Dashboard: Integrationsgesundheit gleich unter „Welche Auslieferung bekommt welche Leads?“ – Hinweise „API-Fehler“ und „Nicht ausgeliefert“ mit Warnzeichen; ein Klick führt zu genau diesen Leads", async () => {
-    const api = await callProcedure("leadops.apiErrorCount", undefined) as { open: number }; const overview = await callProcedure("leadops.leadsOverview", undefined) as { ready: number };
+  // v542 (Wunsch vom 22.12., 15:10: „bau das Dashboard bzgl. Integrationsgesundheit und API-Fehler wieder um, wie es vorher war“): die Hinweise von Version 540 sind weg,
+  // die Integrationsgesundheit steht wieder neben dem Lead-Verlauf. Die nicht ausgelieferten Leads stehen unter „API Controlling“ (Test v542).
+  it("Dashboard: wieder wie vor Version 540 – Integrationsgesundheit neben dem Lead-Verlauf, ohne Hinweis-Block", async () => {
     window.history.replaceState(null, "", "/?page=Dashboard");
     const view = renderApp();
-    await until(() => Boolean(view.container.querySelector("#dashboard-gesundheit .db-alert, #dashboard-gesundheit .db-alert-none")) && Boolean(view.container.querySelector("#dashboard-bestellverteilung")));
-    const ids = Array.from(view.container.querySelectorAll("section[id^='dashboard-']")).map((node) => node.id);
-    expect(ids.indexOf("dashboard-gesundheit")).toBe(ids.indexOf("dashboard-bestellverteilung") + 1); expect(ids.indexOf("dashboard-stundenverlauf")).toBeGreaterThan(ids.indexOf("dashboard-gesundheit"));
-    const section = view.container.querySelector("#dashboard-gesundheit") as HTMLElement;
-    expect(clean(section.querySelector(".eyebrow")?.textContent)).toBe("INTEGRATIONSGESUNDHEIT");
-    expect(view.container.querySelector("#dashboard-stundenverlauf .db-health")).toBeNull(); // nur noch an einer Stelle
-    await until(() => section.querySelectorAll(".db-alert").length === [api.open, overview.ready].filter(Boolean).length);
-    const alerts = Array.from(section.querySelectorAll<HTMLButtonElement>(".db-alert")).map((node) => clean(node.querySelector(".db-alert-text b")?.textContent));
-    expect(alerts).toEqual([api.open ? `${api.open.toLocaleString("de-DE")} API-Fehler` : null, overview.ready ? `${overview.ready.toLocaleString("de-DE")} Nicht ausgeliefert` : null].filter(Boolean));
-    for (const node of Array.from(section.querySelectorAll(".db-alert"))) expect(node.querySelector(".db-alert-icon")).toBeTruthy();
-    const notDelivered = Array.from(section.querySelectorAll<HTMLButtonElement>(".db-alert")).find((node) => node.classList.contains("is-offen"))!; expect(notDelivered).toBeTruthy();
-    await act(async () => { fireEvent.click(notDelivered); }); await settle(800);
-    expect(window.location.search).toContain("page=Leads"); expect(window.location.search).toContain("nicht_ausgeliefert=1");
-    await until(() => Boolean(view.container.querySelector(".lo-tile.is-ready.is-active")));
-    expect(view.container.querySelector(".lo-tile.is-ready")!.classList.contains("is-active")).toBe(true);
+    await until(() => Boolean(view.container.querySelector("#dashboard-stundenverlauf .db-health")) && Boolean(view.container.querySelector("#dashboard-bestellverteilung")));
+    expect(view.container.querySelector("#dashboard-gesundheit")).toBeNull(); expect(view.container.querySelector(".db-alert")).toBeNull();
+    const grid = view.container.querySelector("#dashboard-stundenverlauf") as HTMLElement; expect(grid.className).toBe("analytics-grid mt-4");
+    expect(clean(grid.querySelector(".focus-panel .eyebrow")?.textContent)).toBe("INTEGRATIONSGESUNDHEIT");
   }, 40_000);
 });

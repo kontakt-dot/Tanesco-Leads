@@ -1,0 +1,136 @@
+import { Button } from "@/components/ui/button";
+import { trpc } from "@/lib/trpc";
+import { confirmAction } from "@/lib/confirm";
+import { Check, ExternalLink, PackageX, PhoneOff, Search, Send, Unplug, X } from "lucide-react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { toast } from "sonner";
+import ApiErrorsWorkspace from "./ApiErrorsWorkspace";
+import { DONE_LABEL } from "../../../shared/call-lead-owner";
+import { FAILED_DONE_HINT, failedDoneLine, failedDoneQuestion, retryProgressLine, type FailedCallGroup, type FailedCallLists, type FailedOverview } from "../../../shared/call-failure";
+import { CALL_QUICK_PERIODS, type CallPeriodKey } from "../../../shared/call-period";
+import { NOT_DELIVERED_KINDS, notDeliveredLabel, sinceDays, type NotDeliveredKind, type NotDeliveredOverview } from "../../../shared/not-delivered";
+
+/**
+ * v542 – „API Controlling“ (bis Version 541 hieß der Menüpunkt „API-Fehler“). Wunsch vom 22.12., 15:10: „… die nicht ausgelieferten bei API-Fehler als extra Menü …
+ * es soll so sein wie beim Dashboard, wo wir zwischen Plattformen und Dashboard und Firmenkunden wechseln können … API-Fehler, nicht ausgeliefert, fehlgeschlagene
+ * Gespräche. Überall mit Erklärung, wieso was nicht raus geht – und benenne den Menüpunkt um in API Controlling.“
+ * Drei Reiter oben im Kopf, wie im Dashboard: API-Fehler (die Seite wie bisher) · Nicht ausgeliefert · Fehlgeschlagene Gespräche. Der Reiter steht in der
+ * Adresse (?page=API-Fehler&reiter=…); die Adresse der Seite bleibt, damit alte Links weiter gehen.
+ */
+export type ControllingTab = "fehler" | "nicht_ausgeliefert" | "gespraeche";
+const TABS: Array<{ key: ControllingTab; label: string; icon: typeof Unplug; intro: string }> = [
+  { key: "fehler", label: "API-Fehler", icon: Unplug, intro: "Was beim Käufer nicht ankam. Du siehst den Grund in einfachen Worten, korrigierst den Lead und schickst ihn noch einmal los." },
+  { key: "nicht_ausgeliefert", label: "Nicht ausgeliefert", icon: PackageX, intro: "Freigegebene Leads, die bei keinem Käufer sind – bei jedem steht, warum er nicht rausgeht und was hilft." },
+  { key: "gespraeche", label: "Fehlgeschlagene Gespräche", icon: PhoneOff, intro: "Gespräche, die nicht bewertet werden konnten – ihr Lead wird nicht freigegeben und geht deshalb nicht raus. Je Grund steht, was hilft." },
+];
+const readTab = (): ControllingTab => { try { const value = new URLSearchParams(window.location.search).get("reiter"); return TABS.some((tab) => tab.key === value) ? value as ControllingTab : "fehler"; } catch { return "fehler"; } };
+const count = (value: number) => value.toLocaleString("de-DE");
+
+export default function ApiControllingWorkspace() {
+  const [tab, setTabState] = useState<ControllingTab>(readTab);
+  useEffect(() => { const onPop = () => setTabState(readTab()); window.addEventListener("popstate", onPop); return () => window.removeEventListener("popstate", onPop); }, []);
+  const setTab = (next: ControllingTab) => {
+    setTabState(next); window.scrollTo({ top: 0 });
+    try { const url = new URL(window.location.href); if (next === "fehler") url.searchParams.delete("reiter"); else url.searchParams.set("reiter", next); window.history.replaceState(window.history.state, "", url.toString()); } catch { /* ohne Adresse bleibt nur der Reiter */ }
+  };
+  const [period, setPeriod] = useState<CallPeriodKey>("30"); // Reiter „Fehlgeschlagene Gespräche“
+  // Zahlen an den Reitern: offene API-Fehler (wie am Menüpunkt), nicht ausgelieferte Leads (wie die Kachel unter „Leads“), fehlgeschlagene Gespräche im gewählten Zeitraum
+  const apiOpen = trpc.leadops.apiErrorCount.useQuery(undefined, { retry: false, staleTime: 30_000 }).data?.open;
+  const notDelivered = trpc.leadops.leadsOverview.useQuery(undefined, { retry: false, staleTime: 30_000 }).data?.ready;
+  const failed = (trpc.leadops.failedCallsOverview.useQuery(failedFilter(period), { retry: false, staleTime: 30_000 }).data as FailedOverview | undefined)?.total;
+  const badge: Record<ControllingTab, number | undefined> = { fehler: apiOpen, nicht_ausgeliefert: notDelivered, gespraeche: failed };
+  const current = TABS.find((item) => item.key === tab)!;
+  const head = (actions?: ReactNode) => <header className="page-intro compact ac-intro"><div><span className="eyebrow">ANALYSE</span><h1>API Controlling</h1><p>{current.intro}</p></div>
+    <div className="ac-head-side">
+      <div className="dashboard-tabs dashboard-segments ac-tabs" role="tablist" aria-label="Bereiche von API Controlling">{TABS.map(({ key, label, icon: Icon }) => <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? "active" : ""} onClick={() => setTab(key)}><Icon className="h-3.5 w-3.5" aria-hidden="true" /> {label}{badge[key] ? <em className="ac-tab-count" aria-label={`${count(badge[key]!)} offen`}>{count(badge[key]!)}</em> : null}</button>)}</div>
+      {actions}
+    </div></header>;
+  if (tab === "fehler") return <ApiErrorsWorkspace head={head} />;
+  return <div className="fx-scope af ac">{head()}{tab === "nicht_ausgeliefert" ? <NotDeliveredPanel onShowErrors={() => setTab("fehler")} /> : <FailedCallsPanel period={period} onPeriod={setPeriod} />}</div>;
+}
+
+const failedFilter = (period: CallPeriodKey) => ({ campaign: null, agentName: null, period, from: null, to: null, categoryIds: null });
+type RetryResult = { publicId: string; name: string; ok: boolean; message: string };
+const PAGE = 50;
+
+/** Reiter „Nicht ausgeliefert“ – je Lead der Grund, was hilft und „Jetzt ausliefern“. */
+function NotDeliveredPanel({ onShowErrors }: { onShowErrors: () => void }) {
+  const utils = trpc.useUtils();
+  const list = trpc.leadops.notDeliveredLeads.useQuery(undefined, { retry: false, refetchInterval: 60_000, placeholderData: (previous) => previous });
+  const [kind, setKind] = useState<NotDeliveredKind | "">(""); const [search, setSearch] = useState(""); const [selected, setSelected] = useState<string[]>([]);
+  const [results, setResults] = useState<RetryResult[] | null>(null); const [limit, setLimit] = useState(PAGE);
+  const refresh = () => { void utils.leadops.notDeliveredLeads.invalidate(); void utils.leadops.leadsOverview.invalidate(); void utils.leadops.apiErrorOverview.invalidate(); void utils.leadops.apiErrorCount.invalidate(); void utils.leadops.listLeadsPaged.invalidate(); };
+  const deliver = trpc.leadops.retryLeadDeliveries.useMutation({
+    onSuccess: (result) => { refresh(); setResults(result.results); setSelected([]);
+      if (result.failed === 0) toast.success(result.delivered === 1 ? `${result.results[0].name}: ${result.results[0].message}` : `${count(result.delivered)} Leads ausgeliefert.`);
+      else if (result.delivered === 0) toast.error(result.results.length === 1 ? `Noch nicht ausgeliefert: ${result.results[0].message}` : `Keiner der ${count(result.results.length)} Leads ist rausgegangen – die Gründe stehen über der Liste.`);
+      else toast.message(`${count(result.delivered)} ausgeliefert, ${count(result.failed)} nicht – die Gründe stehen über der Liste.`); },
+    onError: (error) => toast.error(error.message) });
+  const data = list.data as NotDeliveredOverview | undefined; const rows = data?.rows ?? [];
+  useEffect(() => { setLimit(PAGE); }, [kind, search]);
+  useEffect(() => { setSelected((current) => { const next = current.filter((id) => rows.some((row) => row.publicId === id)); return next.length === current.length ? current : next; }); }, [rows]);
+  const shown = useMemo(() => { const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean); return rows.filter((row) => (!kind || row.reason.kind === kind) && words.every((word) => `${row.name} ${row.publicId} ${row.categoryName} ${row.supplierName ?? ""} ${row.reason.title}`.toLowerCase().includes(word))); }, [rows, kind, search]);
+  const visible = shown.slice(0, limit); const allSelected = visible.length > 0 && visible.every((row) => selected.includes(row.publicId));
+  const toggle = (publicId: string) => setSelected((current) => (current.includes(publicId) ? current.filter((id) => id !== publicId) : [...current, publicId]));
+  const kinds = NOT_DELIVERED_KINDS.filter((item) => (data?.counts[item.kind] ?? 0) > 0);
+  const summary = !data ? "Wird geladen …" : !data.total ? "Jeder freigegebene Lead ist bei einem Käufer." : `${count(data.total)} ${data.total === 1 ? "freigegebener Lead ist" : "freigegebene Leads sind"} bei keinem Käufer${data.oldestDays !== null && data.total > 1 ? ` – der älteste ${sinceDays(data.oldestDays)}` : ""}.`;
+  return <>
+    {kinds.length > 0 && <section className="af-tiles ac-kinds" aria-label="Warum sie nicht rausgehen">
+      <button type="button" className={`af-tile ${!kind ? "is-active" : ""}`} aria-pressed={!kind} onClick={() => setKind("")}><strong>{count(data?.total ?? 0)}</strong><span>Alle</span><small>alle Gründe</small></button>
+      {kinds.map((item) => <button key={item.kind} type="button" className={`af-tile ac-kind-tile is-${item.kind} ${kind === item.kind ? "is-active" : ""} has-items`} aria-pressed={kind === item.kind} onClick={() => setKind(kind === item.kind ? "" : item.kind)}><strong>{count(data?.counts[item.kind] ?? 0)}</strong><span>{item.label}</span><small>{item.hint}</small></button>)}
+    </section>}
+    <section className="af-panel" aria-label="Nicht ausgeliefert">
+      <header className="af-head"><div><h2>Freigegeben, aber bei keinem Käufer</h2><p>{summary}{data?.kombiWaiting ? ` Kombi-Leads, die geplant ihre Woche warten (${count(data.kombiWaiting)}), stehen nicht hier – sie gehen an ihrem Tag von selbst raus.` : ""}</p></div>
+        <label className="af-search ac-search"><Search aria-hidden="true" /><input aria-label="Nicht ausgelieferte Leads durchsuchen" placeholder="Name, Nummer, Kategorie …" value={search} onChange={(event) => setSearch(event.target.value)} />{search && <button type="button" aria-label="Suche leeren" onClick={() => setSearch("")}><X /></button>}</label></header>
+      {results && <div className="af-results" role="status"><header><strong>Ergebnis des letzten Versuchs</strong><button type="button" aria-label="Ergebnis schließen" onClick={() => setResults(null)}><X /></button></header><ul>{results.map((row) => <li key={row.publicId} className={row.ok ? "is-ok" : "is-bad"}><b>{row.ok ? "Ausgeliefert" : "Nicht ausgeliefert"}</b><span>{row.name}</span><em>{row.message}</em></li>)}</ul></div>}
+      {shown.length > 0 && <div className="af-bulk"><label><input type="checkbox" checked={allSelected} onChange={() => setSelected(allSelected ? selected.filter((id) => !visible.some((row) => row.publicId === id)) : Array.from(new Set([...selected, ...visible.map((row) => row.publicId)])))} /> {selected.length ? `${count(selected.length)} ausgewählt` : visible.length < shown.length ? `Alle ${count(visible.length)} angezeigten auswählen` : "Alle auswählen"}</label>
+        {selected.length > 0 && <span><Button size="sm" className="flux-button" disabled={deliver.isPending || selected.length > 50} onClick={() => deliver.mutate({ publicIds: selected })}><Send className="h-4 w-4" /> {deliver.isPending ? "Wird ausgeliefert …" : "Jetzt ausliefern"}</Button>{selected.length > 50 && <small>Höchstens 50 auf einmal ausliefern.</small>}</span>}</div>}
+      {list.error ? <p className="af-empty is-error">{list.error.message}</p> : !data ? <p className="af-empty">Wird geladen …</p> : !shown.length ? <div className="af-clear"><Check aria-hidden="true" /><strong>{rows.length ? "Kein Lead passt zu dieser Auswahl." : "Nichts liegt herum."}</strong><p>{rows.length ? "Grund oder Suche ändern, um die anderen zu sehen." : "Jeder freigegebene Lead ist bei einem Käufer angekommen oder wartet geplant als Kombi-Lead."}</p></div> : <>
+        <ul className="ac-list">{visible.map((row) => <li key={row.publicId} className={`ac-row is-${row.reason.kind}`}>
+          <input type="checkbox" className="ac-check" aria-label={`${row.name} auswählen`} checked={selected.includes(row.publicId)} onChange={() => toggle(row.publicId)} />
+          <div className="ac-main">
+            <div className="ac-top"><a className="ac-name" href={`/?page=Leads&lead=${encodeURIComponent(row.publicId)}`}>{row.name}</a><span className="ac-meta">{row.publicId} · {row.categoryName}{row.supplierName ? ` · ${row.supplierName}` : ""}</span><span className={`ac-age${row.days >= 3 ? " is-old" : ""}`} title={`Freigegeben am ${new Date(row.approvedAt).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })}`}>freigegeben {sinceDays(row.days)}</span></div>
+            <p className="ac-why"><span className={`ac-kind is-${row.reason.kind}`}>{notDeliveredLabel(row.reason.kind)}</span><b>{row.reason.title}</b></p>
+            {row.reason.detail ? <p className="ac-detail">{row.reason.detail}</p> : null}
+            {row.reason.parts.length ? <ul className="ac-parts">{row.reason.parts.map((part, index) => <li key={`${part.who}-${index}`}><b>{part.who}</b>{part.why ? `: ${part.why}` : ""}</li>)}</ul> : null}
+            <p className="ac-todo">{row.reason.todo}{row.reason.inApiErrors ? <> <button type="button" className="ac-link" onClick={onShowErrors}>Unter „API-Fehler“ ansehen</button></> : null}</p>
+          </div>
+          <div className="ac-actions"><Button size="sm" variant="outline" disabled={deliver.isPending} onClick={() => deliver.mutate({ publicIds: [row.publicId] })}><Send className="h-4 w-4" /> Jetzt ausliefern</Button><a className="af-link" href={`/?page=Leads&lead=${encodeURIComponent(row.publicId)}`}>Lead öffnen <ExternalLink aria-hidden="true" /></a></div>
+        </li>)}</ul>
+        {visible.length < shown.length && <div className="af-more-rows"><Button variant="outline" onClick={() => setLimit(limit + PAGE)}>Weitere {count(Math.min(PAGE, shown.length - visible.length))} anzeigen</Button><small>{count(visible.length)} von {count(shown.length)} angezeigt</small></div>}
+        {data && data.total > rows.length && <p className="af-empty">Die {count(rows.length)} ältesten stehen hier – insgesamt sind es {count(data.total)}.</p>}
+      </>}
+    </section>
+  </>;
+}
+
+const callMoment = (at: string | null) => { if (!at) return "ohne Zeit"; const part = Object.fromEntries(new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/Berlin", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(new Date(at)).map((item) => [item.type, item.value])); return `${part.day}.${part.month}. ${part.hour}:${part.minute}`; };
+const callHref = (id: number) => `/?page=Gespr%C3%A4che&callId=${id}`;
+
+/** Reiter „Fehlgeschlagene Gespräche“ – dieselben Zahlen und Knöpfe wie in der Qualitätskontrolle unter „Fehlgeschlagene Gespräche“, mit eigenem Zeitraum. */
+function FailedCallsPanel({ period, onPeriod }: { period: CallPeriodKey; onPeriod: (period: CallPeriodKey) => void }) {
+  const utils = trpc.useUtils(); const filter = failedFilter(period);
+  const info = trpc.leadops.failedCallsOverview.useQuery(filter, { retry: false, placeholderData: (previous) => previous, refetchInterval: (query) => ((query.state.data as FailedOverview | undefined)?.retry?.running ? 5_000 : 60_000) });
+  const lists = trpc.leadops.failedCallsList.useQuery(filter, { retry: false, placeholderData: (previous) => previous });
+  const failed = info.data as FailedOverview | undefined; const calls = lists.data as FailedCallLists | undefined;
+  const after = () => { void utils.leadops.failedCallsOverview.invalidate(); void utils.leadops.failedCallsList.invalidate(); void utils.leadops.listCalls.invalidate(); void utils.leadops.callStatistics.invalidate(); };
+  const retry = trpc.leadops.retryFailedCalls.useMutation({ onSuccess: (result) => { if (result.queued) toast.success(`${count(result.queued)} ${result.queued === 1 ? "fehlgeschlagenes Gespräch wird" : "fehlgeschlagene Gespräche werden"} neu bewertet – der Fortschritt steht hier.`); else if (result.running) toast.info("„Neu bewerten“ läuft schon – der Fortschritt steht hier."); else toast.info("Hier ist nichts neu zu bewerten – was gerade von selbst neu versucht wird, läuft weiter."); after(); }, onError: (error) => toast.error(error.message) });
+  const markDone = trpc.leadops.markFailedCallsDone.useMutation({ onSuccess: (result) => { toast.success(result.marked ? `${result.marked === 1 ? "1 fehlgeschlagenes Gespräch" : `${count(result.marked)} fehlgeschlagene Gespräche`} als erledigt markiert.` : "Hier war nichts mehr offen."); after(); }, onError: (error) => toast.error(error.message) });
+  const undo = trpc.leadops.undoFailedCallsDone.useMutation({ onSuccess: (result) => { toast.success(result.undone ? `${result.undone === 1 ? "1 Gespräch zählt" : `${count(result.undone)} Gespräche zählen`} wieder als fehlgeschlagen.` : "Hier war nichts als erledigt markiert."); after(); }, onError: (error) => toast.error(error.message) });
+  const askDone = async () => { const amount = failed?.actionable ?? 0; if (!amount) return; if (!(await confirmAction(failedDoneQuestion(amount), { confirmLabel: DONE_LABEL }))) return; markDone.mutate(filter); };
+  const which = (group: FailedCallGroup | undefined) => { if (!group?.calls.length) return null; const all = group.calls.length + group.more; return <span className="gq-outcome-calls gq-failed-calls ac-calls">{all === 1 ? "Welches:" : "Welche:"} {group.calls.map((call, index) => <span key={call.id}>{index ? " · " : ""}<a className="gq-outcome-open" href={callHref(call.id)} title={`Gespräch öffnen${call.campaign ? ` – Kampagne „${call.campaign}“` : ""}`}>{callMoment(call.at)}</a>{call.campaign ? <span className="gq-failed-campaign"> {call.campaign}</span> : null}</span>)}{group.more ? ` und ${count(group.more)} weitere (die neuesten ${group.calls.length} stehen hier)` : ""}</span>; };
+  const total = failed?.total ?? 0;
+  return <section className="af-panel ac-failed" aria-label="Fehlgeschlagene Gespräche">
+    <header className="af-head"><div><h2>Fehlgeschlagene Gespräche</h2><p>{!failed ? "Wird geladen …" : total ? `${total === 1 ? "1 Gespräch ist" : `${count(total)} Gespräche sind`} fehlgeschlagen – je Grund steht, was hilft.` : "Keine offenen fehlgeschlagenen Gespräche in diesem Zeitraum."}</p></div>
+      <div className="ac-periods" role="group" aria-label="Zeitraum">{CALL_QUICK_PERIODS.map(([key, label]) => <button key={key} type="button" className={period === key ? "is-active" : ""} aria-pressed={period === key} onClick={() => onPeriod(key)}>{label}</button>)}</div></header>
+    {info.error ? <p className="af-empty is-error">{info.error.message}</p> : !failed ? <p className="af-empty">Wird geladen …</p> : <>
+      {failed.kinds.length ? <ul className="ac-failed-kinds">{failed.kinds.map((item) => <li key={item.kind}><div className="ac-failed-head"><strong>{count(item.count)}</strong><b>{item.label}</b></div><p className="ac-detail">{item.hint}</p>{which(calls?.kinds[item.kind])}</li>)}</ul> : null}
+      {failed.autoRetrying ? <p className="gq-failed-note ac-note">{failed.autoRetrying === 1 ? "1 wird" : `${count(failed.autoRetrying)} werden`} gerade von selbst neu versucht (die Aufnahme war noch nicht fertig) – dafür musst du nichts tun. {which(calls?.auto)}</p> : null}
+      {failed.retry ? <p className="gq-failed-progress ac-note">{retryProgressLine(failed.retry)}</p> : null}
+      {failed.done ? <p className="gq-failed-done ac-note">{failedDoneLine(failed.done)}. <button type="button" className="gq-outcome-undo" disabled={undo.isPending} onClick={() => undo.mutate(filter)}>zurücknehmen</button> {which(calls?.done)}</p> : null}
+      {total > 0 ? <div className="ac-failed-actions"><Button size="sm" variant="outline" disabled={retry.isPending || Boolean(failed.retry?.running) || failed.actionable === 0} onClick={() => retry.mutate(filter)}>{retry.isPending || failed.retry?.running ? "Wird neu bewertet …" : "Neu bewerten"}</Button>
+        <Button size="sm" variant="ghost" disabled={markDone.isPending || Boolean(failed.retry?.running) || failed.actionable === 0} title={FAILED_DONE_HINT} onClick={() => void askDone()}>{DONE_LABEL}</Button></div>
+        : !failed.done && !failed.autoRetrying ? <div className="af-clear"><Check aria-hidden="true" /><strong>Nichts fehlgeschlagen.</strong><p>Jedes Gespräch in diesem Zeitraum wurde bewertet.</p></div> : null}
+    </>}
+  </section>;
+}

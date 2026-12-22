@@ -96,7 +96,7 @@ describe("v476: Dashboard – Dublette und Abgelehnt wieder da, Push-Versuche ra
     expect(page).toContain('const PERIODS: Array<[Period, string]> = [["", "Letzte 30 Tage"],'); expect(page).toContain('["all", "Gesamter Zeitraum"]');
     expect(page).toContain('if (!period) return { from: undefined as Date | null | undefined, until: undefined as Date | null | undefined, valid: true, label: "Letzte 30 Tage" };');
     expect(page).toContain("utils.leadops.apiErrorCount.setData(undefined, { open: counts.open, broken: counts.schnittstellenGestoert });");
-    expect(page).toContain('Am Menüpunkt „API-Fehler“ steht <b>{badge.data.open.toLocaleString("de-DE")}</b> – alle offenen Probleme der letzten 30 Tage.');
+    expect(page).toContain('Am Menüpunkt „API Controlling“ steht <b>{badge.data.open.toLocaleString("de-DE")}</b> – alle offenen Probleme der letzten 30 Tage.'); // v542: Menüpunkt umbenannt
     expect(page.indexOf('aria-label="Leads, die nicht rausgegangen sind"')).toBeLessThan(page.indexOf('aria-label="API-Gesundheit"'));
     expect(read("./api-errors.ts")).toContain("const overview = await apiErrorOverview(db, tenantId, { days: 30 });"); // dieselbe Rechnung wie die Seite ohne Von/Bis
   });

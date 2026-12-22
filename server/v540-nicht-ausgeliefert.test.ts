@@ -27,21 +27,13 @@ describe("Version 540 – „Nicht ausgeliefert“ mit Warnzeichen, Hinweise bei
     expect(read("../client/src/demo/kombi.ts")).toContain("const listWithoutWaiting = async (list: Handler, input: any) =>");
   });
 
-  it("Dashboard: Integrationsgesundheit gleich unter der Lead-Auslieferung – mit den Hinweisen API-Fehler und Nicht ausgeliefert (nur, wenn es etwas gibt)", () => {
+  it("Dashboard: seit Version 542 wieder wie vor Version 540 – die Integrationsgesundheit steht neben dem Lead-Verlauf, ohne Hinweise (Wunsch vom 22.12., 15:10)", () => {
     const dashboard = read("../client/src/components/LiveDashboard.tsx");
-    const at = (id: string) => dashboard.indexOf(`<section id="${id}"`);
-    expect(at("dashboard-bestellverteilung")).toBeGreaterThan(0);
-    expect(at("dashboard-gesundheit")).toBeGreaterThan(at("dashboard-bestellverteilung"));
-    expect(at("dashboard-stundenverlauf")).toBeGreaterThan(at("dashboard-gesundheit"));
-    expect(dashboard.match(/INTEGRATIONSGESUNDHEIT/g)).toHaveLength(1); // nur noch an einer Stelle
-    expect(dashboard).toContain('<section id="dashboard-stundenverlauf" className="analytics-grid is-single mt-4">');
-    expect(dashboard).toContain("const apiOpen = trpc.leadops.apiErrorCount.useQuery(undefined, { retry: false, enabled: overview, refetchInterval: 120_000 });");
-    expect(dashboard).toContain('open > 0 ? { key: "api", count: open, label: "API-Fehler"');
-    expect(dashboard).toContain('notDelivered > 0 ? { key: "offen", count: notDelivered, label: "Nicht ausgeliefert"');
-    expect(dashboard).toContain('go: () => setPage("Leads", "nicht_ausgeliefert", 1)');
-    expect(dashboard).toContain('"Keine offenen API-Fehler, kein Lead liegt herum."');
-    const css = read("../client/src/bausteine.css"); const block = css.slice(css.indexOf("/* Version 540"));
-    expect(block).toContain(".db .db-alert{"); expect(block).not.toMatch(/#[0-9a-f]{3,6}\b/i); // nur Farben aus dem Schema
+    expect(dashboard).not.toContain('<section id="dashboard-gesundheit"'); expect(dashboard).not.toContain("db-alert"); expect(dashboard).not.toContain("const apiOpen = trpc.leadops.apiErrorCount");
+    expect(dashboard).toContain('<section id="dashboard-stundenverlauf" className="analytics-grid mt-4">');
+    expect(dashboard.match(/INTEGRATIONSGESUNDHEIT/g)).toHaveLength(1);
+    const css = read("../client/src/bausteine.css"); const block = css.slice(css.indexOf("/* Version 540"), css.indexOf("/* Version 541") > 0 ? css.indexOf("Version 541") : undefined);
+    expect(block).not.toContain(".db .db-alert{"); expect(block).toContain(".lo-tile.is-ready.is-alert .lo-label{color:var(--lo-warn)}"); // die Kachel unter „Leads“ bleibt
   });
 
   it("Hilfe kennt „Nicht ausgeliefert“", () => {

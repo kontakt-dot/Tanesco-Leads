@@ -12,7 +12,7 @@ describe("Version 534 – Kunden in der Kachel „Ausgelieferte Leads“", () =>
   it("Zeile je Kunde: Kürzel-Schild und Anteil kommen aus der Gestaltung, der Text bleibt Name · Zahl · Sparten", () => {
     const page = read("../client/src/components/LiveDashboard.tsx");
     expect(page).toContain('role="listitem" className="db-whom-row" data-mono={whomMono(row.name)} title={`${row.name}: ${leadsWord(row.leads)}${share ? ` – ${share} dieser Seite` : ""}`}>');
-    expect(page).toContain('<span className="db-split-whom-count" data-share={share || undefined}><b>{row.leads.toLocaleString("de-DE")}<span className="db-whom-unit"> {row.leads === 1 ? "Lead" : "Leads"}</span></b></span>');
+    expect(page).toContain('<span className="db-split-whom-count"><b>{row.leads.toLocaleString("de-DE")}<span className="db-whom-unit"> {row.leads === 1 ? "Lead" : "Leads"}</span></b></span>');
     expect(page).toContain('{many ? <span className="db-whom-line" aria-hidden="true"><i style={{ width: `${Math.max(2, Math.round(sum > 0 ? (row.leads / sum) * 100 : 0))}%` }} /></span> : null}');
     // Sparten als Schilder in ihrer Farbe, mit Zeichen – der Punkt dazwischen bleibt im Text
     expect(page).toContain('<span className="db-whom-chip" data-emoji={category ? categoryEmoji(category) || undefined : undefined} style={category ? ({ "--c": categoryColor(category) } as CSSProperties) : undefined}>');
@@ -25,7 +25,7 @@ describe("Version 534 – Kunden in der Kachel „Ausgelieferte Leads“", () =>
     expect(part.length).toBeGreaterThan(500); expect(part).not.toMatch(/#[0-9a-f]{3,8}\b/i);
     expect(part).toContain('grid-template-areas:"mono name fig" "mono cats fig"'); // v535: statt Kästen mit vier Zeilen
     expect(part).not.toContain('"cats cats" "line line"');
-    expect(part).toContain(".db-whom-row::before{content:attr(data-mono);"); expect(part).toContain("::after{content:attr(data-share);");
+    expect(part).toContain(".db-whom-row::before{content:attr(data-mono);"); expect(part).not.toContain("content:attr(data-share)"); // v542 (Wunsch vom 22.12., 15:14): keine Prozentanzeige mehr unter der Zahl
     expect(part).toContain(".db-whom-sep{display:none}");
   });
 });

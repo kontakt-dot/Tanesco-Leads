@@ -57,13 +57,13 @@ describe("Version 348", () => {
     expect(data.health.find((row) => row.name === "Nordlicht Energie")).toMatchObject({ state: "gut", refused: 2, stateText: "Läuft – einzelne Übergaben fehlgeschlagen" });
 
     const root = await open("page=API-Fehler", 2500); await until(() => root.querySelectorAll(".af-row").length > 0);
-    expect(root.querySelector("h1")!.textContent).toBe("API-Fehler");
+    expect(root.querySelector("h1")!.textContent).toBe("API Controlling"); // v542: der Menüpunkt heißt „API Controlling“, „API-Fehler“ ist sein erster Reiter
     // Menü: unter ANALYSE (seit v365, vorher unter LEAD-OPERATIONS) – seit v511 direkt nach „Dashboard“, vor „Gebietskarte“; mit der Zahl der offenen Probleme
     const group = Array.from(root.querySelectorAll(".nav-group")).find((node) => node.querySelector(".nav-group-label")?.textContent === "ANALYSE")!; const items = texts(group, ".nav-item > span");
-    expect(items.slice(0, 3)).toEqual(["Dashboard", "API-Fehler", "Gebietskarte"]);
-    const operations = Array.from(root.querySelectorAll(".nav-group")).find((node) => node.querySelector(".nav-group-label")?.textContent === "LEAD-OPERATIONS")!; expect(texts(operations, ".nav-item > span")).not.toContain("API-Fehler");
+    expect(items.slice(0, 3)).toEqual(["Dashboard", "API Controlling", "Gebietskarte"]);
+    const operations = Array.from(root.querySelectorAll(".nav-group")).find((node) => node.querySelector(".nav-group-label")?.textContent === "LEAD-OPERATIONS")!; expect(texts(operations, ".nav-item > span")).not.toContain("API Controlling");
     expect(root.querySelector(".page-intro .eyebrow")!.textContent).toBe("ANALYSE");
-    const entry = Array.from(group.querySelectorAll<HTMLElement>(".nav-item")).find((node) => node.querySelector("span")?.textContent === "API-Fehler")!;
+    const entry = Array.from(group.querySelectorAll<HTMLElement>(".nav-item")).find((node) => node.querySelector("span")?.textContent === "API Controlling")!;
     expect(entry.className).toContain("active"); await until(() => Boolean(entry.querySelector(".nav-badge"))); expect(entry.querySelector(".nav-badge")!.textContent).toBe(String(data.counts.open)); expect(entry.querySelector(".nav-badge")!.getAttribute("aria-label")).toBe(`${data.counts.open} offene Probleme`);
     // Kacheln
     expect(texts(root, ".af-tile strong")).toEqual([data.counts.open, data.counts.daten, data.counts.empfaenger, data.counts.keinAbnehmer].map(String)); expect(texts(root, ".af-tile span")).toEqual(["Offene Probleme", "Angaben fehlen oder falsch", "Beim Empfänger gescheitert", "Kein Abnehmer"]);
@@ -258,7 +258,7 @@ describe("Version 348", () => {
   it("Dashboard: Die Karte „Integrationsgesundheit“ führt zu den Fehlern", async () => {
     const root = await open("page=Dashboard", 2500); await until(() => Boolean(root.querySelector(".focus-more")));
     expect(root.querySelector(".focus-more")!.textContent).toBe("Details und Fehler ansehen");
-    await click(root.querySelector(".focus-more"), 1500); await until(() => root.querySelector("h1")?.textContent === "API-Fehler"); expect(root.querySelector("h1")!.textContent).toBe("API-Fehler");
+    await click(root.querySelector(".focus-more"), 1500); await until(() => root.querySelector("h1")?.textContent === "API Controlling"); expect(root.querySelector("h1")!.textContent).toBe("API Controlling"); // v542
     expect(new URLSearchParams(window.location.search).get("page")).toBe("API-Fehler");
   }, 40_000);
 });

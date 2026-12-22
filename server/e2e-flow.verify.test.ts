@@ -12498,4 +12498,27 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await db.delete(partnerAccounts).where(inArray(partnerAccounts.id, [accountId, hlrId]));
     }
   }, 120000);
+  it("v542. API Controlling, Reiter „Nicht ausgeliefert“ (Wunsch vom 22.12., 15:10: „… die nicht ausgelieferten … als extra Menü … Überall mit Erklärung, wieso was nicht raus geht“): freigegebene Leads ohne Käufer stehen mit Grund da – nie versucht, kein Käufer nahm ihn (je Käufer der Grund), wartet auf seine Auslieferung; ausgelieferte, neue und Vertriebs-Leads nicht; die Zahl passt zur Kachel unter „Leads“ (Namen erfunden)", async () => {
+    const tenantId = S.tenantId as number; const stamp = Date.now().toString(36).slice(-6).toLowerCase(); const tag = stamp.toUpperCase();
+    const catName = `Nicht ausgeliefert V542 ${stamp}`; const cat = await owner.leadops.createCategory({ shortcode: `ND542${tag}`, name: catName, defaultLeadPrice: "10.00" });
+    let seq = 0;
+    const makeLead = async (status: string, kind = "verkauf") => { seq += 1; const inserted = await db.insert(leads).values({ tenantId, publicId: `N2${tag}${seq}`, categoryId: cat.id, kind, firstName: "Nina", lastName: `Beispiel${seq}`, email: `v542-${seq}-${stamp}@beispiel.de`, phone: `+49 171 5420${seq}${seq}`, postcode: "64283", city: "Darmstadt", country: "DE", status, cost: "0.00", supplierId: null, metadata: {} } as never); return (await db.select().from(leads).where(eq(leads.id, Number(inserted[0].insertId))))[0]; };
+    const never = await makeLead("genehmigt");
+    const noBuyer = await makeLead("genehmigt");
+    await db.insert(leadStatusEvents).values({ tenantId, leadId: noBuyer.id, previousStatus: "neu", nextStatus: "genehmigt", note: "Gespräch freigegeben" } as never);
+    await db.insert(leadStatusEvents).values({ tenantId, leadId: noBuyer.id, previousStatus: "zugewiesen", nextStatus: "genehmigt", note: "Auslieferung ohne Abnehmer: Beispiel Solar: Geo-Targeting: PLZ passt nicht; Muster Energie: Tageshöchstgrenze erreicht" } as never);
+    const waits = await makeLead("genehmigt");
+    await db.insert(leadStatusEvents).values({ tenantId, leadId: waits.id, previousStatus: "genehmigt", nextStatus: "genehmigt", note: "Wartet auf Auslieferung ORD-V542: Die Software versucht es von selbst wieder – sobald die Auslieferung den Lead nehmen kann." } as never);
+    const delivered = await makeLead("zugewiesen"); const fresh = await makeLead("neu"); const sales = await makeLead("genehmigt", "vertrieb");
+    const view = await owner.leadops.notDeliveredLeads();
+    const byId = new Map(view.rows.filter((row) => row.categoryId === cat.id).map((row) => [row.publicId, row]));
+    for (const lead of [delivered, fresh, sales]) expect(byId.has(lead.publicId)).toBe(false);
+    const first = byId.get(never.publicId)!.reason; expect(["keine_auslieferung", "api_fehler"]).toContain(first.kind); // ohne Auslieferung für die neue Kategorie (oder eine Pflichtangabe einer Schnittstelle fehlt)
+    if (first.kind === "keine_auslieferung") expect(first.title).toBe(`Keine eingeschaltete Auslieferung für „${catName}“`);
+    const nb = byId.get(noBuyer.publicId)!.reason; expect(nb.kind).toBe("kein_kaeufer");
+    expect(nb.parts).toEqual([{ who: "Beispiel Solar", why: "Die PLZ liegt nicht in seinem Gebiet" }, { who: "Muster Energie", why: "Die Tagesgrenze der Kette ist erreicht" }]);
+    expect(byId.get(waits.publicId)!.reason).toMatchObject({ kind: "wartet", title: "Wartet auf die Auslieferung ORD-V542" });
+    expect(byId.get(noBuyer.publicId)!.days).toBe(0); expect(view.counts.kein_kaeufer ?? 0).toBeGreaterThanOrEqual(1);
+    expect(view.total).toBe((await owner.leadops.leadsOverview()).ready); // dieselbe Zahl wie die Kachel „Nicht ausgeliefert“
+  }, 120000);
 });

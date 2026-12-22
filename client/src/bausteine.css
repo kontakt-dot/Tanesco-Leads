@@ -5953,7 +5953,7 @@ html.dark .pr-mark.has-picture,html.dark .pr-card.has-brand .pr-mark.has-picture
 .db-split-whom>.db-whom-row .db-split-whom-count{grid-area:fig;display:grid;justify-items:end;align-content:center;gap:1px;padding-left:6px}
 .db-split-part .db-split-whom>.db-whom-row .db-split-whom-count b{grid-column:auto;font-size:14.5px;font-weight:800;line-height:1.1;text-align:right;color:var(--lt-ink);white-space:nowrap}
 .db-whom-unit{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-.db-split-whom>.db-whom-row .db-split-whom-count[data-share]::after{content:attr(data-share);font-size:10.5px;font-weight:750;line-height:1;color:var(--lt-accent-strong);font-variant-numeric:tabular-nums;white-space:nowrap}
+/* v542: der Anteil („71 %“) unter der Zahl ist weg – nur die Zahl */
 .db-split-part .db-split-whom>.db-whom-row .db-split-whom-cats{grid-column:auto;grid-area:cats;align-self:start;display:flex;flex-wrap:wrap;gap:0 8px;font-size:10.5px;white-space:normal}
 .db-whom-sep{display:none}
 .db-whom-chip{display:inline-flex;align-items:center;gap:3px;font-size:10.5px;font-weight:650;line-height:1.35;color:var(--lt-muted);font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -6010,29 +6010,9 @@ html.dark .pr-mark.has-picture,html.dark .pr-card.has-brand .pr-mark.has-picture
 .pr.is-firm-side .pr-firms.is-tab{margin-top:0;padding-top:18px}
 .pr.is-firm-side .pr-firms-push{font-weight:650;color:var(--lt-ink-2)}
 
-/* Version 540 – Integrationsgesundheit gleich unter „Welche Auslieferung bekommt welche Leads?“ (Wunsch vom 22.12., 09:16), rechts zwei Hinweise mit Warnzeichen:
-   offene API-Fehler und nicht ausgelieferte Leads – nur, wenn es etwas gibt; ein Klick führt hin. Auch auf dem Handy sichtbar. Nur Farben aus dem Schema. */
-.analytics-grid.is-single{grid-template-columns:minmax(0,1fr)}
-.db .db-gesundheit{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:16px 22px;padding:20px 22px;align-items:start}
-.db .db-gesundheit .db-gesundheit-main.focus-panel{display:flex;flex-direction:column;gap:12px;min-width:0;padding:0;background:none!important} /* auch schmal und auf dem Handy sichtbar (index.css blendet .focus-panel unter 1050 px aus) */
-.db .db-gesundheit .db-gesundheit-main>p{max-width:none;margin:0;font-size:13px;line-height:1.55;color:var(--lt-muted)}
-.db .db-gesundheit .focus-more{display:inline-flex;align-items:center;gap:6px;align-self:flex-start;margin-top:2px;padding:0;border:0;background:none;font:inherit;font-size:12.5px;font-weight:600;color:var(--lt-accent);cursor:pointer}
-.db .db-gesundheit .focus-more:hover{text-decoration:underline;text-underline-offset:3px}
-.db .db-gesundheit .focus-more:focus-visible{outline:2px solid var(--lt-accent);outline-offset:2px}
-.db .db-gesundheit-alerts{display:grid;gap:10px;align-content:start;min-width:0}
-.db .db-alert{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;width:100%;padding:13px 14px;border:1px solid var(--lo-warn-line);border-radius:14px;background:var(--lo-warn-bg);text-align:left;color:var(--lt-ink);font:inherit;cursor:pointer;transition:border-color .15s}
-.db .db-alert:hover{border-color:var(--lo-warn)}
-.db .db-alert:focus-visible{outline:2px solid var(--lo-warn);outline-offset:2px}
-.db .db-alert-icon{width:22px;height:22px;color:var(--lo-warn)}
-.db .db-alert-text{display:grid;gap:3px;min-width:0}
-.db .db-alert-text b{font-size:14px;font-weight:650;color:var(--lt-ink)}
-.db .db-alert-text b strong{margin-right:2px;font-size:18px;font-weight:780;font-variant-numeric:tabular-nums}
-.db .db-alert-text small{font-size:12.5px;line-height:1.45;color:var(--lt-ink-2)}
-.db .db-alert em{display:inline-flex;align-items:center;gap:5px;font-style:normal;font-size:12.5px;font-weight:650;color:var(--lo-warn);white-space:nowrap}
-.db .db-alert em svg{width:14px;height:14px}
-.db .db-alert-none{display:flex;align-items:center;gap:8px;margin:0;padding:12px 14px;border:1px solid var(--lt-good-line);border-radius:14px;background:var(--lt-good-bg);font-size:13px;font-weight:600;color:var(--lt-good)}
-.db .db-alert-none svg{width:18px;height:18px;flex:none}
-@media (max-width:900px){.db .db-gesundheit{grid-template-columns:minmax(0,1fr);padding:16px}.db .db-alert{grid-template-columns:auto minmax(0,1fr)}.db .db-alert em{grid-column:2}}
+/* Version 540 – Leads: Kachel „Nicht ausgeliefert“ mit Warnzeichen. Die Integrationsgesundheit mit den Hinweisen unter der Lead-Auslieferung (v540) ist seit
+   Version 542 wieder weg (Wunsch vom 22.12., 15:10: „bau das Dashboard bzgl. Integrationsgesundheit und API-Fehler wieder um, wie es vorher war“) –
+   die nicht ausgelieferten Leads stehen jetzt unter „API Controlling“. */
 /* Leads: Kachel „Nicht ausgeliefert“ mit Warnzeichen (bis v539 „Bereit zum Ausliefern“) */
 .lo-tile.is-ready.is-alert .lo-label{color:var(--lo-warn)}
 .lo-alert-icon{display:inline-block;width:13px;height:13px;margin-right:6px;vertical-align:-2px;color:var(--lo-warn)}
@@ -6092,3 +6072,57 @@ html.dark .pr-mark.has-picture,html.dark .pr-card.has-brand .pr-mark.has-picture
 @media (max-width:1100px){.pr-week-values,.pr-week-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:640px){.pr-week{padding:12px}.pr-week-value strong{font-size:20px}.pr-week-fields .is-day{grid-column:1/-1}.pr-week-row{grid-template-columns:repeat(2,minmax(0,1fr))}.pr-week-row .pr-week-day{grid-column:1/-1}.pr-week-row .pr-week-edit{justify-self:start}}
 @media (max-width:360px){.pr-week-values{grid-template-columns:minmax(0,1fr)}}
+
+/* ------------------------------------------------------------------ Version 542: „API Controlling“ (bis v541 „API-Fehler“) – Wunsch vom 22.12., 15:10:
+   oben drei Reiter wie im Dashboard (API-Fehler · Nicht ausgeliefert · Fehlgeschlagene Gespräche), je Lead bzw. Gespräch der Grund, warum es nicht rausgeht.
+   Nur Farben aus dem Schema (hell und dunkel). */
+.ac-head-side{display:flex;flex-direction:column;align-items:flex-end;gap:10px;min-width:0}
+.ac-head-side .dashboard-tabs{margin-bottom:0}
+.ac-tab-count{margin-left:6px;padding:0 6px;border-radius:999px;background:color-mix(in srgb,currentColor 16%,transparent);font-style:normal;font-size:11px;font-weight:750;line-height:17px;font-variant-numeric:tabular-nums}
+.ac-kinds{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+.ac-kinds .af-tile.has-items strong{color:inherit}
+.ac-kinds .ac-kind-tile.has-items strong{color:var(--fx-warn)}
+.ac-kinds .ac-kind-tile.is-api_fehler.has-items strong,.ac-kinds .ac-kind-tile.is-abgelehnt.has-items strong{color:var(--fx-bad)}
+.ac-kinds .ac-kind-tile.is-neuer_versuch.has-items strong,.ac-kinds .ac-kind-tile.is-wartet.has-items strong{color:var(--fx-calm)}
+.ac-kinds .af-tile small{text-align:center;line-height:1.35}
+.ac-search{flex:0 1 300px}
+.ac-list{margin:0;padding:0;list-style:none}
+.ac-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:start;gap:10px 14px;padding:14px 20px 14px 16px;border-bottom:1px solid var(--lt-line);border-left:4px solid var(--fx-warn-line)}
+.ac-row:last-child{border-bottom:0}
+.ac-row.is-api_fehler,.ac-row.is-abgelehnt{border-left-color:var(--fx-bad-line)}
+.ac-row.is-neuer_versuch,.ac-row.is-wartet{border-left-color:var(--fx-calm-line)}
+.ac-check{margin-top:4px}
+.ac-main{display:grid;gap:5px;min-width:0}
+.ac-top{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 10px}
+.ac-name{font-size:14.5px;font-weight:700;color:var(--lt-ink);text-decoration:none;overflow-wrap:anywhere}
+.ac-name:hover{color:var(--lt-accent);text-decoration:underline;text-underline-offset:3px}
+.ac-meta{font-size:12px;color:var(--lt-muted);overflow-wrap:anywhere}
+.ac-age{margin-left:auto;font-size:12px;color:var(--lt-muted);white-space:nowrap}
+.ac-age.is-old{font-weight:650;color:var(--fx-warn)}
+.ac-why{display:flex;flex-wrap:wrap;align-items:center;gap:5px 10px;margin:0;font-size:13.5px;line-height:1.4;color:var(--lt-ink)}
+.ac-kind{padding:2px 9px;border:1px solid var(--fx-warn-line);border-radius:999px;background:var(--fx-warn-bg);font-size:11px;font-weight:700;color:var(--fx-warn);white-space:nowrap}
+.ac-kind.is-api_fehler,.ac-kind.is-abgelehnt{border-color:var(--fx-bad-line);background:var(--fx-bad-bg);color:var(--fx-bad)}
+.ac-kind.is-neuer_versuch,.ac-kind.is-wartet{border-color:var(--fx-calm-line);background:var(--fx-calm-bg);color:var(--fx-calm)}
+.ac-detail{margin:0;font-size:12.5px;line-height:1.5;color:var(--lt-ink-2);overflow-wrap:anywhere}
+.ac-parts{display:grid;gap:2px;margin:0;padding:0 0 0 18px;font-size:12.5px;line-height:1.45;color:var(--lt-ink-2);overflow-wrap:anywhere}
+.ac-parts b{font-weight:650;color:var(--lt-ink)}
+.ac-todo{margin:0;font-size:12.5px;line-height:1.5;color:var(--lt-muted)}
+.ac-link{padding:0;border:0;background:none;font:inherit;font-weight:650;color:var(--lt-accent);cursor:pointer}
+.ac-link:hover{text-decoration:underline;text-underline-offset:3px}
+.ac-link:focus-visible,.ac-name:focus-visible,.ac-periods button:focus-visible,.ac-calls a:focus-visible{outline:2px solid var(--lt-accent);outline-offset:2px}
+.ac-actions{display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+.ac-periods{display:flex;flex-wrap:wrap;gap:3px;padding:3px;border:1px solid var(--lt-line);border-radius:11px}
+.ac-periods button{height:28px;padding:0 11px;border:0;border-radius:8px;background:none;font:inherit;font-size:12.5px;font-weight:600;color:var(--lt-ink-2);cursor:pointer}
+.ac-periods button.is-active{background:var(--lt-accent-strong);color:white}
+.ac-failed-kinds{margin:0;padding:0;list-style:none}
+.ac-failed-kinds>li{display:grid;gap:4px;padding:14px 20px;border-bottom:1px solid var(--lt-line);border-left:4px solid var(--fx-bad-line)}
+.ac-failed-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}
+.ac-failed-head strong{font-size:20px;font-weight:780;line-height:1.1;color:var(--fx-bad);font-variant-numeric:tabular-nums}
+.ac-failed-head b{font-size:14px;font-weight:700;color:var(--lt-ink)}
+.ac-calls{font-size:12.5px;line-height:1.6;color:var(--lt-ink-2);overflow-wrap:anywhere}
+.ac-calls a{font-weight:650;color:var(--lt-accent);text-decoration:none;white-space:nowrap}
+.ac-calls a:hover{text-decoration:underline;text-underline-offset:3px}
+.ac-note{margin:0;padding:10px 20px;border-bottom:1px solid var(--lt-line);font-size:12.5px;line-height:1.5;color:var(--lt-ink-2)}
+.ac-failed-actions{display:flex;flex-wrap:wrap;gap:8px;padding:14px 20px}
+@media (max-width:900px){.ac-head-side{align-items:stretch;width:100%}.ac-tabs{flex-wrap:wrap}}
+@media (max-width:760px){.ac-row{grid-template-columns:auto minmax(0,1fr);padding:12px 14px 12px 12px}.ac-actions{grid-column:2;flex-direction:row;flex-wrap:wrap;align-items:center}.ac-age{margin-left:0}.ac-failed-kinds>li,.ac-note,.ac-failed-actions{padding-left:14px;padding-right:14px}}
