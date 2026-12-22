@@ -17,6 +17,8 @@ export const emptyLeadCounts = (): LeadCounts => ({ alle: 0, neu: 0, genehmigt: 
 export type OverviewHint = { kind: "keine_kette" | "fehler" | "nicht_von_selbst"; leads: number; categories: string[]; categoryIds: number[] };
 export type LeadsOverview = {
   total: number; today: number; yesterday: number; week: number; open: number; ready: number; delivered: number; days: Array<{ day: string; count: number }>;
+  /** v538: Kombi-Leads, die geplant ihre Woche warten – stehen als „Freigegeben“ im Status, zählen aber nicht bei „bereit zum Ausliefern“ */
+  kombiWaiting: number;
   /** Zahl je Status – für die Leiste „wo stehen alle Leads“ und die Fußzeilen der Kacheln */
   status: Record<LeadStatusKey, number>;
   /** gestern bis zur selben Uhrzeit · derselbe Wochentag vor einer Woche (ganzer Tag) · die 7 Tage vor den letzten 7 */
@@ -30,7 +32,7 @@ export type LeadsOverview = {
   hints: OverviewHint[];
 };
 /** Was der Server zusätzlich zu den Zahlen je Status und den Eingangszeiten liefert. Fehlt etwas (Partner-Zugang), bleibt es bei 0 und ohne Hinweise. */
-export type OverviewExtras = { oldestReadyAt?: Date | string | number | null; deliveries?: Array<{ leadId: number; unitPrice: string | number | null; occurredAt: Date | string | number }>; claimsOpen?: number; hints?: OverviewHint[] };
+export type OverviewExtras = { oldestReadyAt?: Date | string | number | null; deliveries?: Array<{ leadId: number; unitPrice: string | number | null; occurredAt: Date | string | number }>; claimsOpen?: number; hints?: OverviewHint[]; /** v538: Kombi-Leads, die geplant ihre Woche warten (Status „Freigegeben“) – nicht „bereit zum Ausliefern“ */ kombiWaiting?: number };
 export const OVERVIEW_DAYS = 14;
 /** Kalendertag in Berlin, n Tage vor dem Tag von `now` (als JJJJ-MM-TT). */
 export function berlinDayBefore(now: Date, back: number): string {
@@ -57,7 +59,7 @@ export function leadsOverview(statusCounts: Array<{ status: string; count: numbe
     total: Array.from(byStatus.values()).reduce((total, value) => total + value, 0),
     today: days[days.length - 1].count, yesterday: days[days.length - 2].count, week: sum(days.slice(-7)),
     open: count("neu") + count("genehmigt") + count("hängend"),
-    ready: count("genehmigt"), delivered: count("zugewiesen"), days,
+    ready: Math.max(0, count("genehmigt") - Math.max(0, Number(extras.kombiWaiting) || 0)), delivered: count("zugewiesen"), days, kombiWaiting: Math.max(0, Number(extras.kombiWaiting) || 0),
     status: { neu: count("neu"), genehmigt: count("genehmigt"), zugewiesen: count("zugewiesen"), reklamiert: count("reklamiert"), fehlerhaft: count("fehlerhaft"), deaktiviert: count("deaktiviert"), hängend: count("hängend"), dublette: count("dublette"), vorab_abgelehnt: count("vorab_abgelehnt") },
     yesterdaySoFar, sameDayLastWeek: days[days.length - 8].count, previousWeek: sum(days.slice(-14, -7)),
     oldestReadyAt: extras.oldestReadyAt ? new Date(extras.oldestReadyAt).toISOString() : null,

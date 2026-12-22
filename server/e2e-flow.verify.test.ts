@@ -12400,4 +12400,67 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     await owner.leadops.setPartnerQuota({ accountId: after.accountId!, quotas: [] });
     const cleared = (await firmOfMine())!; expect(cleared.accountId).toBe(-created.userId); expect(cleared.quotas).toEqual([]);
   }, 120000);
+  it("v538. Kombi-Leads (Wunsch vom 22.12., 09:00: „… eine neue Lead-Sparte … PV und Wärmepumpe … Kombi-Leads … durch eine separate Auslieferung eine Woche später nochmal ausliefern“): einrichten → ein freigegebener PV-Lead mit „Wärmepumpe: Ja“ bekommt eine Kopie in „Kombi-Leads“ (ohne Gespräch, Opt-in und Auslieferung des Originals), sie wartet 7 Tage, ohne Auslieferung für Kombi-Leads bleibt sie liegen, mit Auslieferung geht sie raus; der PV-Lead bleibt, wie er ist (Namen erfunden)", async () => {
+    const tenantId = S.tenantId as number; const kombi = await import("./kombi-leads");
+    const stamp = Date.now().toString(36).slice(-6).toLowerCase(); const tag = stamp.toUpperCase();
+    const pv = await owner.leadops.createCategory({ shortcode: `PV538${tag}`, name: `Photovoltaik V538 ${stamp}`, defaultLeadPrice: "40.00" });
+    const wpCat = await owner.leadops.createCategory({ shortcode: `WP538${tag}`, name: `Wärmepumpe V538 ${stamp}`, defaultLeadPrice: "40.00" });
+    expect((await owner.leadops.kombiOverview())?.category ?? null).toBeNull(); // noch nicht eingerichtet
+    const setup = await owner.leadops.kombiSetup(); expect(setup.created).toBe(true);
+    expect((await db.select().from(leadCategories).where(eq(leadCategories.id, setup.categoryId)))[0]).toMatchObject({ name: "Kombi-Leads", shortcode: "KOMBI", marketplaceEnabled: false, status: "aktiv" });
+    expect((await owner.leadops.kombiSetup()).created).toBe(false); // zweimal einrichten: dieselbe Kategorie
+    const view = (await owner.leadops.kombiOverview())!;
+    expect(view.settings).toMatchObject({ enabled: true, categoryId: setup.categoryId, waitDays: 7 }); expect(view.sources.map((row) => row.id)).toContain(pv.id); expect(view.sources.map((row) => row.id)).not.toContain(wpCat.id); expect(view.counts.total).toBe(0); expect(view.outlets.orders).toEqual([]);
+    await new Promise((resolve) => setTimeout(resolve, 1100)); // erst nach dem Einrichten – nichts rückwirkend (die Datenbank speichert volle Sekunden)
+    let seq = 0;
+    const makeLead = async (categoryId: number, metadata: Record<string, unknown>, status = "genehmigt") => { seq += 1; const inserted = await db.insert(leads).values({ tenantId, publicId: `K8${tag}${seq}`, categoryId, kind: "verkauf", firstName: "Kai", lastName: `Kombi${seq}`, email: `v538-${seq}-${stamp}@beispiel.de`, phone: `+49 171 5380${seq}${seq} ${seq}`, postcode: "64283", city: "Darmstadt", country: "DE", status, cost: "35.00", supplierId: null, metadata } as never); return (await db.select().from(leads).where(eq(leads.id, Number(inserted[0].insertId))))[0]; };
+    const yes = await makeLead(pv.id!, { salutation: "Herr", street: "Rheinstraße 12a", waermepumpe: "Ja", dachart: "Satteldach", callRecordId: 999999, callScore: 88, dialerNote: "Kunde will auch eine Wärmepumpe", optInNumber: "OI-V538", assignedOrderId: 123456 });
+    const no = await makeLead(pv.id!, { waermepumpe: "Nein" });
+    const wpLead = await makeLead(wpCat.id!, { interesse_photovoltaikanlage: "Ja", kombi_lead: "ja" }); // Wärmepumpen-Leads: kein Kombi-Lead
+    const notYet = await makeLead(pv.id!, { kombi_lead: "ja" }, "neu"); // noch nicht freigegeben
+    const first = (await kombi.runKombiLeads(db as never, { tenantId }))[0]; expect(first.created).toBe(1);
+    const copies = await db.select().from(leads).where(and(eq(leads.tenantId, tenantId), eq(leads.categoryId, setup.categoryId)));
+    expect(copies).toHaveLength(1); const copy = copies[0];
+    expect(copy).toMatchObject({ status: "genehmigt", kind: "verkauf", firstName: "Kai", lastName: "Kombi1", email: yes.email, phone: yes.phone, cost: "0.00" });
+    const meta = copy.metadata as Record<string, any>;
+    expect(meta.kombi).toMatchObject({ of: yes.id, ofPublicId: yes.publicId, why: "Wärmepumpe: Ja", waitDays: 7, releasedAt: null, stoppedAt: null });
+    expect(new Date(meta.kombi.releaseAt).getTime()).toBe(new Date(yes.createdAt).getTime() + 7 * 86_400_000);
+    expect(meta).toMatchObject({ waermepumpe: "Ja", dachart: "Satteldach", street: "Rheinstraße 12a", salutation: "Herr", sameCustomerLeadId: yes.id });
+    for (const key of ["callRecordId", "callScore", "dialerNote", "optInNumber", "assignedOrderId"]) expect(meta).not.toHaveProperty(key); // Gespräch, Opt-in, Auslieferung bleiben beim PV-Lead
+    const original = (await db.select().from(leads).where(eq(leads.id, yes.id)))[0];
+    expect(original.status).toBe("genehmigt"); expect((original.metadata as Record<string, any>).kombiLead).toMatchObject({ leadId: copy.id, publicId: copy.publicId }); expect((original.metadata as Record<string, any>).callRecordId).toBe(999999);
+    for (const other of [no, wpLead, notYet]) expect((await db.select().from(leads).where(eq(leads.id, other.id)))[0].metadata).not.toHaveProperty("kombiLead");
+    const notes = await db.select().from(leadStatusEvents).where(inArray(leadStatusEvents.leadId, [yes.id, copy.id]));
+    expect(notes.some((row) => row.leadId === yes.id && /Kombi-Lead .+ angelegt – der Kunde will auch eine Wärmepumpe/.test(row.note ?? ""))).toBe(true);
+    expect(notes.some((row) => row.leadId === copy.id && /^Kombi-Lead von /.test(row.note ?? ""))).toBe(true);
+    expect((await kombi.runKombiLeads(db as never, { tenantId }))[0].created).toBe(0); // jeder PV-Lead höchstens einmal
+    expect((await owner.leadops.leadsOverview()).kombiWaiting).toBeGreaterThanOrEqual(1); // wartet geplant – nicht „bereit zum Ausliefern“
+    // fällig, aber keine Auslieferung für Kombi-Leads: bleibt liegen
+    const later = new Date(new Date(meta.kombi.releaseAt).getTime() + 60_000);
+    const due = (await kombi.runKombiLeads(db as never, { tenantId, now: later }))[0]; expect(due).toMatchObject({ released: 0, waitingForOutlet: 1 });
+    expect((await db.select().from(leads).where(eq(leads.id, copy.id)))[0].status).toBe("genehmigt");
+    // Auslieferung für Kombi-Leads anlegen → der fällige Kombi-Lead geht raus
+    const buyer = await owner.leadops.createMember({ firstName: "Karla", lastName: "Kombi", company: `Kombi V538 ${stamp}`, email: `v538-kunde-${stamp}@kunde.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv", welcomeMail: false } as never) as { membershipId: number; userId: number };
+    const order = await owner.leadops.createOrder({ name: `Kombi V538 ${stamp}`, buyerName: `Kombi V538 ${stamp}`, categoryId: setup.categoryId, quantity: null, unitPrice: 30, status: "aktiv" } as never) as { orderId: number };
+    await owner.leadops.saveOrderWorkspace({ orderId: order.orderId, name: `Kombi V538 ${stamp}`, buyerName: `Kombi V538 ${stamp}`, buyerUserId: buyer.userId, categoryId: setup.categoryId, categoryIds: [setup.categoryId], quantity: null, unitPrice: 30, supplierId: null, supplierMode: "alle", supplierIds: [], compensateClaims: true, priority: 1, startsAt: null, endsAt: null, ongoing: true, deliveryDays: ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"], deliveryArea: "landesweit", pauses: [], advancedFilters: { minAgeDays: null, maxLeadPrice: null, postcodes: null } } as never);
+    await owner.leadops.setOrderWorkspaceActive({ orderId: order.orderId, active: true });
+    expect((await owner.leadops.kombiOverview())!.outlets.orders.map((row) => row.buyerName)).toContain(`Kombi V538 ${stamp}`);
+    const out = (await kombi.runKombiLeads(db as never, { tenantId, now: later }))[0]; expect(out.released).toBe(1);
+    expect((await db.select().from(leadDeliveries).where(eq(leadDeliveries.leadId, copy.id))).some((row) => row.orderId === order.orderId && ["angeboten", "angenommen"].includes(row.result))).toBe(true);
+    const sent = (await db.select().from(leads).where(eq(leads.id, copy.id)))[0]; expect(sent.status).toBe("zugewiesen"); expect((sent.metadata as Record<string, any>).kombi.releasedAt).toBeTruthy();
+    expect((await db.select().from(leads).where(eq(leads.id, yes.id)))[0].status).toBe("genehmigt"); // der PV-Lead bleibt, wie er ist
+    expect((await kombi.runKombiLeads(db as never, { tenantId, now: later }))[0].released).toBe(0); // nicht noch einmal
+    // PV-Lead inzwischen „Fehlerhaft“: sein Kombi-Lead geht nicht raus
+    const broken = await makeLead(pv.id!, { pv_waermepumpe: "ja" });
+    expect((await kombi.runKombiLeads(db as never, { tenantId }))[0].created).toBe(1);
+    await db.update(leads).set({ status: "fehlerhaft" }).where(eq(leads.id, broken.id));
+    const brokenCopy = (await db.select().from(leads).where(and(eq(leads.tenantId, tenantId), eq(leads.categoryId, setup.categoryId)))).find((row) => (row.metadata as Record<string, any>)?.kombi?.of === broken.id)!;
+    const stopped = (await kombi.runKombiLeads(db as never, { tenantId, now: new Date(new Date(broken.createdAt).getTime() + 7 * 86_400_000 + 60_000) }))[0]; expect(stopped).toMatchObject({ released: 0, stopped: 1 });
+    expect((await db.select().from(leads).where(eq(leads.id, brokenCopy.id)))[0].status).toBe("deaktiviert");
+    // pausiert: keine neuen Kombi-Leads; wieder an: ab jetzt
+    await owner.leadops.kombiSave({ enabled: false });
+    await makeLead(pv.id!, { waermepumpe: "Ja" });
+    expect((await kombi.runKombiLeads(db as never, { tenantId }))[0].created).toBe(0);
+    const counts = (await owner.leadops.kombiOverview())!.counts; expect(counts).toMatchObject({ total: 2, out: 1, stopped: 1, waiting: 0 });
+  }, 120000);
 });

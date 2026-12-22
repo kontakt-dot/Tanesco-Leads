@@ -145,6 +145,7 @@ import { demoShopVisible, shopProcedures } from "./shop";
 import { keepAreaLabel } from "../../../shared/shop";
 import { cleanFolderName, folderKey, folderNameIssue, MAX_FOLDERS, planSparteFolders, sortFolders, sortSummary } from "../../../shared/campaign-folders";
 import { clearStore, insert, loadStore, money, randomId, remove, scheduleSave, tokenId, update, type Row, type Store } from "./store";
+import { kombiProcedures } from "./kombi"; // v538: Kombi-Leads (PV + Wärmepumpe)
 
 /**
  * Beispieldaten vervollständigen: Einige Beispiel-Gespräche wurden mit einem anderen Fragensatz beantwortet als dem ihrer Kampagne.
@@ -4519,6 +4520,15 @@ async function releaseDuePlans() {
     finally { planRun = false; }
   }
 }
+/**
+ * v538: Kombi-Leads (PV + Wärmepumpe) – Spiegel von server/kombi-leads.ts (./kombi). Die Vorschau schaut nach neuen und fälligen Kombi-Leads, wenn die Karte
+ * unter Lead-Kategorien, die Leads oder die Zahlen darüber geladen werden. Geplant wartende Kombi-Leads zählen nicht als „bereit zum Ausliefern“.
+ */
+const v538Kombi = kombiProcedures({ store: () => store, tenantId: () => tenant().id, statusEvent: (leadId, previous, next, note) => statusEvent(leadId, previous, next, note) });
+Object.assign(procedures, v538Kombi.procedures);
+{ const overview = procedures["leadops.leadsOverview"]; if (overview) procedures["leadops.leadsOverview"] = async (input: unknown) => { v538Kombi.run(); return v538Kombi.adjustOverview(await overview(input)); }; }
+{ const period = procedures["leadops.leadsPeriod"]; if (period) procedures["leadops.leadsPeriod"] = async (input: unknown) => { v538Kombi.run(); return v538Kombi.adjustPeriod(await period(input), input as never); }; }
+{ const list = procedures["leadops.listLeadsPaged"]; if (list) procedures["leadops.listLeadsPaged"] = async (input: unknown) => { v538Kombi.run(); return list(input); }; }
 export async function callProcedure(path: string, input: unknown) {
   if (path === "leadops.listCalls" || path === "leadops.getCall" || path === "leadops.callStatistics") await releaseDuePlans();
   const handler = procedures[path];

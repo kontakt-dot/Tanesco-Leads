@@ -230,6 +230,8 @@ export function startDeliveryScheduler(intervalMinutes = Number(process.env.DELI
     try {
       const db = await getDb(); if (!db) return;
       const summaries = await runScheduledDeliveries(db);
+      // v538: Kombi-Leads (PV + Wärmepumpe) – neue anlegen, fällige (eine Woche nach dem PV-Lead) über die Auslieferung für Kombi-Leads ausliefern
+      await import("./kombi-leads").then((mod) => mod.runKombiLeads(db)).then((runs) => { for (const run of runs) if (run.created || run.released || run.stopped) console.log(`[Kombi-Leads] Mandant ${run.tenantId}: ${run.created} angelegt, ${run.released} fällig und ausgeliefert, ${run.stopped} gehen nicht raus`); }).catch((error) => console.error("[Kombi-Leads] Lauf:", error instanceof Error ? error.message : error));
       const purged = await purgeExpiredCalls(db).catch(() => ({ purged: 0 })); if (purged.purged) console.log(`[Aufbewahrung] ${purged.purged} Gesprächsaufzeichnungen/-transkripte entfernt`);
       await prunePlaybackCache().catch(() => 0); // Kopien von Aufnahmen zum Anhören: nach einem Tag wieder weg (prüft höchstens einmal je Stunde)
       // Statistik „Integrationen“: Transaktionen der Partner im Takt abgleichen (Aroundhome wird abgerufen; WattFox meldet selbst)

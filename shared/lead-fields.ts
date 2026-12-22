@@ -81,12 +81,14 @@ const TECHNICAL = new Set<string>([
   "duplicatedFromLeadId", "automationDuplicate", "duplicateOf", "creditCheck", "smartflow", "lastAutomationRule",
   // Rufnummernprüfung
   "phone_status", "phoneStatus", "hlr_status", "phone_valid",
+  // v538: Kombi-Leads – Vermerk an der Kopie (woher, wann sie rausgeht) und am PV-Lead (sein Kombi-Lead); v520: derselbe Kunde als eigener Lead
+  "kombi", "kombiLead", "sameCustomerLeadId", "sameCustomerLeadPublicId",
 ]);
 /** Vermerk der Software (z. B. Nummer des Gesprächs, Name der Liste) – keine Angabe des Kunden, also kein Fachfeld. */
 export const isTechnicalMeta = (key: string): boolean => TECHNICAL.has(key);
 
 /** Reine Merker der Software über ihre eigene Arbeit – sie gehen nie an einen Käufer oder Partner mit (auch nicht als „weitere Felder“). */
-const NEVER_SENT = new Set(["apiErrorsDismissedAt", "callFieldsAt", "callFieldsTries", "callFieldsCallId"]);
+const NEVER_SENT = new Set(["apiErrorsDismissedAt", "callFieldsAt", "callFieldsTries", "callFieldsCallId", /* v538 */ "kombi", "kombiLead", "sameCustomerLeadId", "sameCustomerLeadPublicId"]);
 
 /*
  * Gesprächsdaten (v398) – gehen nie nach außen: nicht an Käufer (Wattfox, Aroundhome, Shop-Käufer), nicht an Lieferanten oder Partner,
@@ -172,7 +174,7 @@ export function withoutConversation(metadata: unknown, alsoHidden: Iterable<stri
  * die Nummer beim Käufer, der Dubletten-Vermerk, „API-Fehler erledigt“ und was zur Auslieferung des Originals gehört. Sonst lieferte der
  * Zeitplaner die Kopie von selbst an die Bestellung des Originals, und sie stünde unter „Dubletten“.
  */
-export const NOT_COPIED_META = new Set<string>(["assignedOrderId", "assignedOrderNumber", "assignedDeliveryChainId", "assignedDeliveryChainName", "assignedAutomationRuleId", "assignedAutomationRuleName", "partnerReference", "partnerReferenceAt", "partnerDuplicate", "apiErrorsDismissedAt", "deliveredOrderNumber", "deliveredUnitPrice", "duplicatedFrom", /* v424: die Einwilligung gehört zum Original */ ...OPT_IN_HANDOVER_KEYS]);
+export const NOT_COPIED_META = new Set<string>(["assignedOrderId", "assignedOrderNumber", "assignedDeliveryChainId", "assignedDeliveryChainName", "assignedAutomationRuleId", "assignedAutomationRuleName", "partnerReference", "partnerReferenceAt", "partnerDuplicate", "apiErrorsDismissedAt", "deliveredOrderNumber", "deliveredUnitPrice", "duplicatedFrom", /* v424: die Einwilligung gehört zum Original */ ...OPT_IN_HANDOVER_KEYS, /* v538: Kombi-Vermerke gehören zum Original */ "kombi", "kombiLead"]);
 export function copyableLeadMetadata(metadata: unknown): Record<string, unknown> {
   const meta = metadata && typeof metadata === "object" && !Array.isArray(metadata) ? metadata as Record<string, unknown> : {};
   return Object.fromEntries(Object.entries(meta).filter(([key]) => !NOT_COPIED_META.has(key)));

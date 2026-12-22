@@ -23,6 +23,7 @@ import { batchCategoryIds, convertRawContact, normalizeRawPhone } from "./raw-da
 import { adoptDetachedCall, approvedCallOutcomes, boundElsewhereOf, buyerOfCampaign, campaignBuyers, detachFromOtherBuyerLead, leadOfOtherBuyerFor, setOtherBuyerCallsDone } from "./call-lead-owner";
 import { summarizeOutcomes, type CallLeadOutcome } from "../shared/call-lead-owner";
 import { CONTACT_MAPPING, callCategorySource, dialerInfo, extractDialerContact, matchDialerCategory, mergeDialerData, type DialerContact } from "../shared/dialer-contact";
+import { isKombiCategory, isKombiCopy } from "../shared/kombi-leads"; // v538
 import { invokeLLM } from "./_core/llm";
 import { cleanSpokenContact, contactFromTranscript, contactParts, EMPTY_INTAKE, intakeVerdict, payloadFieldNames, withSpokenContact, type IntakeCounts, type SpokenContact } from "../shared/dialer-intake";
 import { berlinDay, hiddenAgentKeys } from "../shared/agent-ranking";
@@ -406,12 +407,14 @@ async function findDialerTarget(db: Db, tenantId: number, leadRef: string, phone
   const usable = async (row: typeof leads.$inferSelect | undefined): Promise<boolean> => Boolean(row) && (!bound || !(await leadOfOtherBuyerFor(db, tenantId, row!, campaign, bound).catch(() => ({ other: false }))).other);
   let lead = leadRef ? (await db.select().from(leads).where(and(eq(leads.tenantId, tenantId), eq(leads.kind, "verkauf"), or(eq(leads.publicId, leadRef), ...(Number.isInteger(Number(leadRef)) && Number(leadRef) > 0 ? [eq(leads.id, Number(leadRef))] : [])))).limit(1))[0] : undefined;
   if (lead && bound && !(await usable(lead))) lead = undefined; // v520: Lead eines anderen Käufers – weiter mit der Rufnummer
+  if (lead && isKombiCopy(lead.metadata)) lead = undefined; // v538: nie an einen Kombi-Lead – weiter mit der Rufnummer (der PV-Lead)
   if (!lead && phone) {
     // Rufnummern stehen in vielen Schreibweisen im Bestand (+49 40 …, 040-…, 0049…) – verglichen wird ohne Trennzeichen, in jeder gängigen Form
     const digits = normalizePhone(phone); const e164 = normalizeRawPhone(phone);
     const forms = e164 ? Array.from(new Set([e164, e164.replace(/^\+/, "00"), e164.replace(/^\+49/, "0"), e164.replace(/^\+/, "")])) : [];
     const bare = sql`REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(${leads.phone}, ' ', ''), '-', ''), '/', ''), '(', ''), ')', ''), '.', '')`;
-    const candidates = await db.select().from(leads).where(and(eq(leads.tenantId, tenantId), eq(leads.kind, "verkauf"), or(eq(leads.phone, phone), eq(leads.phone, `+${digits}`), eq(leads.phone, `0${digits.replace(/^49/, "")}`), ...(forms.length ? [inArray(bare, forms)] : [])))).orderBy(desc(leads.createdAt)).limit(5);
+    // v538: Kombi-Leads (Kopie eines PV-Leads, die eine Woche wartet) bekommen nie ein Gespräch – ein Rückruf gehört zum PV-Lead
+    const candidates = (await db.select().from(leads).where(and(eq(leads.tenantId, tenantId), eq(leads.kind, "verkauf"), or(eq(leads.phone, phone), eq(leads.phone, `+${digits}`), eq(leads.phone, `0${digits.replace(/^49/, "")}`), ...(forms.length ? [inArray(bare, forms)] : [])))).orderBy(desc(leads.createdAt)).limit(8)).filter((row) => !isKombiCopy(row.metadata)).slice(0, 5);
     if (!bound) lead = candidates.find((row) => row.phone && normalizePhone(row.phone) === digits) ?? candidates[0];
     else { // v520: der erste Lead derselben Nummer, der nicht einem anderen Käufer gehört (z. B. ein Rückruf zum Lead dieses Käufers)
       const ordered = [...candidates.filter((row) => row.phone && normalizePhone(row.phone) === digits), ...candidates.filter((row) => !(row.phone && normalizePhone(row.phone) === digits))];
@@ -462,7 +465,7 @@ async function dialerCategoryId(db: Db, tenantId: number, contact: DialerContact
   const categories = await db.select({ id: leadCategories.id, name: leadCategories.name, shortcode: leadCategories.shortcode }).from(leadCategories).where(eq(leadCategories.tenantId, tenantId));
   const named = matchDialerCategory(categories, contact.category); if (named) return named.id; // „PV“, „WP“, „PV+WP“ oder genauer Name bzw. Kürzel
   const words = (value: string) => value.toLowerCase().replace(/[^a-z0-9äöüß]+/g, " ").trim(); const haystack = ` ${words(campaign ?? "")} `; if (!haystack.trim()) return null;
-  const hits = categories.filter((item) => [item.name, item.shortcode].some((label) => { const needle = words(label); return needle.length >= 2 && haystack.includes(` ${needle} `); }));
+  const hits = categories.filter((item) => !isKombiCategory(item) /* v538: Kombi-Leads entstehen nur als Kopie eines PV-Leads */ && [item.name, item.shortcode].some((label) => { const needle = words(label); return needle.length >= 2 && haystack.includes(` ${needle} `); }));
   return hits.length === 1 ? hits[0].id : null;
 }
 /** Leadsparte, die der Dialer ausdrücklich nennt (Feld `category`): die passende Kategorie – oder null, wenn nichts genannt oder nichts Eindeutiges gefunden wird. */
@@ -1031,7 +1034,7 @@ export async function setCallAgent(db: Db, tenantId: number, callId: number, age
 export async function resolveCallCategory(db: Db, tenantId: number, topic: string | null | undefined): Promise<number | null> {
   const wanted = (topic ?? "").trim(); if (!wanted) return null;
   const norm = (value: string) => value.toLowerCase().replace(/[^a-zäöüß&]+/g, " ").replace(/\s+/g, " ").trim();
-  const rows = await db.select({ id: leadCategories.id, name: leadCategories.name, status: leadCategories.status }).from(leadCategories).where(and(eq(leadCategories.tenantId, tenantId), eq(leadCategories.isTemplate, false)));
+  const rows = (await db.select({ id: leadCategories.id, name: leadCategories.name, shortcode: leadCategories.shortcode, status: leadCategories.status }).from(leadCategories).where(and(eq(leadCategories.tenantId, tenantId), eq(leadCategories.isTemplate, false)))).filter((row) => !isKombiCategory(row)); // v538: nie „Kombi-Leads“ aus einem Gespräch
   const target = norm(wanted); const parts = target.split(" & ").map((part) => part.trim()).filter(Boolean);
   const exact = rows.find((row) => norm(row.name) === target); if (exact) return exact.id;
   // Gleiche Bestandteile in anderer Reihenfolge/Schreibweise („Photovoltaik & Wärmepumpe“ ~ „Wärmepumpe & Photovoltaik“, „PV & WP“ bleibt außen vor)

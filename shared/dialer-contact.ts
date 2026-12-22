@@ -214,7 +214,7 @@ export const CALL_CATEGORY_SOURCE_LABEL: Record<CallCategorySource, string> = { 
 /** Welche Produkte nennt eine Leadsparte? „PV“, „Photovoltaik“, „Solar“ → PV; „WP“, „Wärmepumpe“ → WP; „PV+WP“, „beides“ → beide. */
 export function categoryProducts(value: string | null | undefined): { pv: boolean; wp: boolean } {
   const text = ` ${String(value ?? "").toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss").replace(/[^a-z0-9]+/g, " ").trim()} `;
-  const both = /\b(pvwp|wppv|beides|beide|both)\b/.test(text);
+  const both = /\b(pvwp|wppv|beides|beide|both|kombi)\b/.test(text); // v538: „Kombi-Leads“ = Photovoltaik und Wärmepumpe (z. B. für Wattfox: PV mit Wärmepumpe als Zusatzinteresse)
   return { pv: both || /\b(pv|photovoltaik|fotovoltaik|solar|solaranlage|solarstrom)\b/.test(text), wp: both || /\b(wp|waermepumpe|waermepumpen|heatpump|heat pump)\b/.test(text) };
 }
 /**
@@ -222,8 +222,10 @@ export function categoryProducts(value: string | null | undefined): { pv: boolea
  * „PV“ → die Photovoltaik-Kategorie, „WP“ → die Wärmepumpen-Kategorie, „PV+WP“ → die Kategorie für beides.
  * Nur ein eindeutiger Treffer zählt; sonst null (dann erkennt die Software die Kategorie aus dem Gespräch).
  */
-export function matchDialerCategory<T extends { id: number; name: string; shortcode?: string | null }>(categories: T[], wanted: string | null | undefined): T | null {
+export function matchDialerCategory<T extends { id: number; name: string; shortcode?: string | null }>(all: T[], wanted: string | null | undefined): T | null {
   const value = String(wanted ?? "").trim().toLowerCase(); if (!value) return null;
+  // v538: In „Kombi-Leads“ kommen Leads nur als Kopie eines PV-Leads – nie direkt vom Dialer (sonst wäre „PV+WP“ kein PV-Lead mehr)
+  const categories = all.filter((item) => !/kombi/i.test(`${item.name} ${item.shortcode ?? ""}`));
   const exact = categories.filter((item) => item.name.trim().toLowerCase() === value || (item.shortcode ?? "").trim().toLowerCase() === value); if (exact.length === 1) return exact[0];
   const want = categoryProducts(value); if (!want.pv && !want.wp) return null;
   const hits = categories.filter((item) => { const has = categoryProducts(`${item.name} ${item.shortcode ?? ""}`); return has.pv === want.pv && has.wp === want.wp; });

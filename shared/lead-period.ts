@@ -86,9 +86,9 @@ export function periodComparison(total: number, previous: number | null | undefi
   return { tone: "ruhig", arrow: "=", text: total ? `so viele wie ${versus}` : `wie ${versus}` };
 }
 
-/** Wo die Leads des Zeitraums stehen – aus den Zahlen je Status */
-export function periodSplit(statuses: Record<string, number> | null | undefined) {
+/** Wo die Leads des Zeitraums stehen – aus den Zahlen je Status. v538: `kombiWaiting` – Kombi-Leads, die geplant warten, sind nicht „bereit“. */
+export function periodSplit(statuses: Record<string, number> | null | undefined, kombiWaiting = 0) {
   const count = (status: string) => Number(statuses?.[status] ?? 0);
   const total = Object.values(statuses ?? {}).reduce((sum, value) => sum + Number(value || 0), 0);
-  return { total, ready: count("genehmigt"), delivered: count("zugewiesen"), claimed: count("reklamiert") };
+  return { total, ready: Math.max(0, count("genehmigt") - Math.max(0, Number(kombiWaiting) || 0)), delivered: count("zugewiesen"), claimed: count("reklamiert") };
 }

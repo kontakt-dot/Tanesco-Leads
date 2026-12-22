@@ -43,7 +43,7 @@ describe("Version 525 – fehlgeschlagene als erledigt markieren", () => {
     for (const name of ["markFailedCallsDone", "undoFailedCallsDone"]) { expect(qualityMay(name, true)).toBe(false); expect(agentMay(name, true)).toBe(false); }
     // Datenbank: zwei leere Spalten – nichts wird nachträglich gesetzt
     const sql = read("../drizzle/0154_fehlgeschlagen_erledigt.sql"); expect(sql).toContain("ALTER TABLE `callRecords` ADD `failedDoneAt` timestamp NULL;"); expect(sql).toContain("ALTER TABLE `callRecords` ADD `failedDoneBy` int NULL;");
-    expect(JSON.parse(read("../drizzle/meta/_journal.json")).entries.at(-1)).toMatchObject({ idx: 154, tag: "0154_fehlgeschlagen_erledigt" });
+    expect(JSON.parse(read("../drizzle/meta/_journal.json")).entries.find((entry: { tag: string }) => entry.tag === "0154_fehlgeschlagen_erledigt")).toMatchObject({ idx: 154, tag: "0154_fehlgeschlagen_erledigt" }); // v538: nicht mehr die letzte
     expect(read("../drizzle/schema.ts")).toContain('failedDoneAt: timestamp("failedDoneAt"), failedDoneBy: int("failedDoneBy")');
   });
   it("Zentrale: Knopf „Erledigt“ mit Rückfrage, Zeile mit „zurücknehmen“; in der Liste „Erledigt · …“", () => {

@@ -1,0 +1,204 @@
+/**
+ * v538 – Kombi-Leads (PV + Wärmepumpe) am Server. Regeln und Texte: shared/kombi-leads.ts. Wunsch vom 22.12., 09:00 (siehe dort).
+ *
+ *  - setupKombi: legt die Kategorie „Kombi-Leads“ an (mit den Feldern von Photovoltaik und Wärmepumpe) und schaltet die Kombi-Leads ab jetzt ein.
+ *  - runKombiLeads (Zeitplaner, alle 15 Minuten):
+ *      1. Neue Kombi-Leads: freigegebene PV-Leads seit dem Einrichten (die letzten KOMBI_LOOK_DAYS Tage), deren Kunde auch eine Wärmepumpe will →
+ *         eine Kopie in „Kombi-Leads“ (Status „Freigegeben“), mit Vermerk an beiden Leads und im Lead-Log. Jeder PV-Lead höchstens einmal.
+ *      2. Fällige Kombi-Leads (PV-Lead + Wartezeit): gehen über die Auslieferung für Kombi-Leads raus – wie ein freigegebener Lead
+ *         (deliverAfterApproval: Bestellung/Lieferkette der Kategorie, bei einer Störung neuer Versuch durch den Zeitplaner).
+ *         Gibt es (noch) keine aktive Auslieferung für Kombi-Leads, warten sie – höchstens KOMBI_LATE_DAYS Tage, danach nur noch von Hand.
+ *         Ist der PV-Lead inzwischen „Fehlerhaft“ oder „Deaktiviert“ (oder gelöscht), geht der Kombi-Lead nicht raus und wird „Deaktiviert“.
+ *  - Der PV-Lead selbst bleibt, wie er ist. An der Bewertung der Gespräche, am Opt-in und an der Freigabe ändert sich nichts.
+ */
+import { and, asc, eq, gte, inArray, or, sql } from "drizzle-orm";
+import { nanoid } from "nanoid";
+import { callQaConfigs, callRecords, categoryFields, deliveryChains, deliveryStops, leadCategories, leadStatusEvents, leads, orderOperationalConfigs, orders, tenantSettings } from "../drizzle/schema";
+import { categoryProducts, extractDialerContact } from "../shared/dialer-contact";
+import { categoryTier } from "../shared/category-order";
+import { LEAD_STATUS_LABEL, type LeadStatus } from "../shared/lead-status";
+import {
+  EMPTY_KOMBI, KOMBI_CATEGORY, KOMBI_LATE_DAYS, KOMBI_LOOK_DAYS, KOMBI_MAX_WAIT_DAYS, KOMBI_ORIGIN_GONE, KOMBI_SOURCE_STATUSES, KOMBI_STOP_STATUSES, isKombiCategory, isKombiCopy,
+  kombiCopyMetadata, kombiCopyNote, kombiCounts, kombiCreatedNote, kombiLateReason, kombiLinkOf, kombiMarkOf, kombiOriginStopReason, kombiReason, kombiReleaseAt, kombiReleaseNote,
+  kombiSourceCategories, kombiStopNote, kombiWaiting, readKombiSettings, type KombiMark, type KombiSettings,
+} from "../shared/kombi-leads";
+import type { Db } from "./lead-pipeline";
+
+const plain = (value: unknown): Record<string, unknown> => (value && typeof value === "object" && !Array.isArray(value) ? { ...(value as Record<string, unknown>) } : {});
+
+export async function readTenantKombi(db: Db, tenantId: number): Promise<KombiSettings> {
+  const row = (await db.select({ kombiLeads: tenantSettings.kombiLeads }).from(tenantSettings).where(eq(tenantSettings.tenantId, tenantId)).limit(1))[0];
+  return readKombiSettings(row?.kombiLeads);
+}
+async function writeTenantKombi(db: Db, tenantId: number, settings: KombiSettings): Promise<void> {
+  const existing = (await db.select({ id: tenantSettings.id }).from(tenantSettings).where(eq(tenantSettings.tenantId, tenantId)).limit(1))[0];
+  if (existing) await db.update(tenantSettings).set({ kombiLeads: settings }).where(eq(tenantSettings.id, existing.id));
+  else await db.insert(tenantSettings).values({ tenantId, kombiLeads: settings });
+}
+
+/** Wohin Kombi-Leads gehen können: aktive Auslieferungen (Bestellungen) und Lieferketten der Kategorie. */
+export async function kombiOutlets(db: Db, tenantId: number, categoryId: number): Promise<{ orders: Array<{ orderNumber: string; buyerName: string }>; chains: number }> {
+  const [orderRows, chainRows] = await Promise.all([
+    db.select({ orderNumber: orders.orderNumber, buyerName: orders.buyerName, categoryId: orders.categoryId, categoryIds: orderOperationalConfigs.categoryIds, active: orderOperationalConfigs.active }).from(orders).leftJoin(orderOperationalConfigs, eq(orderOperationalConfigs.orderId, orders.id)).where(and(eq(orders.tenantId, tenantId), inArray(orders.status, ["offen", "aktiv"]))),
+    db.selectDistinct({ id: deliveryChains.id }).from(deliveryChains).innerJoin(deliveryStops, eq(deliveryStops.chainId, deliveryChains.id)).where(and(eq(deliveryChains.tenantId, tenantId), eq(deliveryChains.categoryId, categoryId), eq(deliveryChains.status, "aktiv"), eq(deliveryStops.active, true))),
+  ]);
+  const fits = orderRows.filter((row) => row.active !== false && (row.categoryId === categoryId || (Array.isArray(row.categoryIds) ? (row.categoryIds as unknown[]).map(Number) : []).includes(categoryId)));
+  return { orders: fits.map((row) => ({ orderNumber: row.orderNumber, buyerName: row.buyerName })), chains: chainRows.length };
+}
+
+/** Einmal einrichten: Kategorie „Kombi-Leads“ (falls es sie noch nicht gibt) und ab jetzt einschalten. Schon eingeschaltet: nichts ändert sich. */
+export async function setupKombi(db: Db, tenantId: number, now: Date = new Date()): Promise<{ categoryId: number; created: boolean; settings: KombiSettings }> {
+  const current = await readTenantKombi(db, tenantId);
+  const categories = await db.select().from(leadCategories).where(eq(leadCategories.tenantId, tenantId));
+  let category = (current.categoryId ? categories.find((row) => row.id === current.categoryId) : undefined)
+    ?? categories.find((row) => row.shortcode.toUpperCase() === KOMBI_CATEGORY.shortcode) ?? categories.find((row) => !row.isTemplate && isKombiCategory(row));
+  let created = false;
+  if (!category) {
+    await db.insert(leadCategories).values({ tenantId, shortcode: KOMBI_CATEGORY.shortcode, name: KOMBI_CATEGORY.name, color: KOMBI_CATEGORY.color, emoji: KOMBI_CATEGORY.emoji, multisaleMax: 1, defaultLeadPrice: null, geocodingRequired: true, marketplaceEnabled: false, pipelineType: "Sales-Pipeline", offerDescription: KOMBI_CATEGORY.offerDescription, isTemplate: false, status: "aktiv" });
+    category = (await db.select().from(leadCategories).where(and(eq(leadCategories.tenantId, tenantId), eq(leadCategories.shortcode, KOMBI_CATEGORY.shortcode))).limit(1))[0];
+    if (!category) throw new Error("Die Kategorie „Kombi-Leads“ ließ sich nicht anlegen.");
+    created = true;
+    // Felder: erst die von Photovoltaik, dann die von Wärmepumpe (jedes Feld einmal) – so stehen alle Angaben des Kunden beim Kombi-Lead
+    const usable = categories.filter((row) => !row.isTemplate && !isKombiCategory(row));
+    const sources = [usable.find((row) => categoryTier(row) === 0), usable.find((row) => categoryTier(row) === 1)].filter((row): row is NonNullable<typeof row> => Boolean(row));
+    if (sources.length) {
+      const rows = await db.select().from(categoryFields).where(and(eq(categoryFields.tenantId, tenantId), inArray(categoryFields.categoryId, sources.map((row) => row.id)))).orderBy(asc(categoryFields.sortOrder));
+      const seen = new Set<string>(); const values: Array<typeof categoryFields.$inferInsert> = [];
+      for (const source of sources) for (const field of rows.filter((row) => row.categoryId === source.id)) {
+        if (seen.has(field.fieldKey)) continue; seen.add(field.fieldKey);
+        values.push({ tenantId, categoryId: category.id, label: field.label, fieldKey: field.fieldKey, fieldType: field.fieldType, options: field.options, required: false, visible: field.visible, sortOrder: values.length });
+      }
+      for (let index = 0; index < values.length; index += 100) await db.insert(categoryFields).values(values.slice(index, index + 100));
+    }
+    try { const { forgetRemovedCategory } = await import("./vertrieb-category"); await forgetRemovedCategory(db, tenantId, KOMBI_CATEGORY.name); } catch { /* nur ein Merker */ }
+  }
+  const settings: KombiSettings = { enabled: true, categoryId: category.id, waitDays: current.waitDays, since: current.enabled && current.since && current.categoryId === category.id ? current.since : now.toISOString() };
+  await writeTenantKombi(db, tenantId, settings);
+  return { categoryId: category.id, created, settings };
+}
+
+/** Ein- oder ausschalten (eingeschaltet: ab jetzt – nichts rückwirkend) und Wartezeit ändern (gilt für neue Kombi-Leads). */
+export async function saveKombi(db: Db, tenantId: number, input: { enabled?: boolean; waitDays?: number }, now: Date = new Date()): Promise<KombiSettings> {
+  const current = await readTenantKombi(db, tenantId);
+  if (!current.categoryId) throw new Error("Kombi-Leads sind noch nicht eingerichtet.");
+  const enabled = input.enabled ?? current.enabled;
+  const waitDays = input.waitDays === undefined ? current.waitDays : Math.max(1, Math.min(KOMBI_MAX_WAIT_DAYS, Math.round(input.waitDays)));
+  const next: KombiSettings = { ...current, enabled, waitDays, since: enabled && !current.enabled ? now.toISOString() : current.since };
+  await writeTenantKombi(db, tenantId, next);
+  return next;
+}
+
+/** Für die Karte unter Lead-Kategorien. */
+export async function kombiOverview(db: Db, tenantId: number, now: Date = new Date()) {
+  const settings = await readTenantKombi(db, tenantId);
+  const categories = await db.select({ id: leadCategories.id, name: leadCategories.name, shortcode: leadCategories.shortcode, emoji: leadCategories.emoji, color: leadCategories.color, isTemplate: leadCategories.isTemplate }).from(leadCategories).where(eq(leadCategories.tenantId, tenantId));
+  const category = settings.categoryId ? categories.find((row) => row.id === settings.categoryId) ?? null : null;
+  const sources = kombiSourceCategories(categories, category?.id ?? null).map((row) => ({ id: row.id, name: row.name }));
+  if (!category) return { settings: { ...settings, enabled: false }, category: null, sources, counts: kombiCounts([], now), outlets: { orders: [] as Array<{ orderNumber: string; buyerName: string }>, chains: 0 } };
+  const [rows, outlets] = await Promise.all([
+    db.select({ status: leads.status, metadata: leads.metadata }).from(leads).where(and(eq(leads.tenantId, tenantId), eq(leads.categoryId, category.id))),
+    kombiOutlets(db, tenantId, category.id),
+  ]);
+  return { settings, category: { id: category.id, name: category.name, shortcode: category.shortcode, emoji: category.emoji, color: category.color }, sources, counts: kombiCounts(rows, now), outlets };
+}
+
+/** Kombi-Leads, die geplant warten (noch nicht fällig) – zählen nicht als „bereit zum Ausliefern“, sonst stünde dort ein Lead, der absichtlich wartet. */
+export async function heldKombiLeads(db: Db, tenantId: number, now: Date = new Date()): Promise<Array<{ id: number; createdAt: Date }>> {
+  const rows = await db.select({ id: leads.id, createdAt: leads.createdAt, status: leads.status, metadata: leads.metadata }).from(leads).where(and(eq(leads.tenantId, tenantId), eq(leads.status, "genehmigt"), sql`JSON_EXTRACT(${leads.metadata}, '$.kombi') IS NOT NULL`));
+  return rows.filter((row) => { const mark = kombiWaiting(row.metadata, row.status); return Boolean(mark && new Date(mark.releaseAt).getTime() > now.getTime()); }).map((row) => ({ id: row.id, createdAt: row.createdAt }));
+}
+
+export type KombiRun = { tenantId: number; created: number; released: number; stopped: number; waitingForOutlet: number };
+
+/** Leadsparte laut Dialer je Lead – nur „beides“ (PV+WP) zählt hier. */
+async function dialerBoth(db: Db, tenantId: number, leadIds: number[]): Promise<Map<number, string>> {
+  const out = new Map<number, string>(); if (!leadIds.length) return out;
+  const { DEFAULT_MAPPING } = await import("./call-qa");
+  const config = (await db.select({ fieldMapping: callQaConfigs.fieldMapping }).from(callQaConfigs).where(eq(callQaConfigs.tenantId, tenantId)).limit(1))[0];
+  const mapping = { ...DEFAULT_MAPPING, ...((config?.fieldMapping ?? {}) as Record<string, string>) };
+  for (let index = 0; index < leadIds.length; index += 300) {
+    const calls = await db.select({ leadId: callRecords.leadId, payload: callRecords.payload }).from(callRecords).where(and(eq(callRecords.tenantId, tenantId), eq(callRecords.decision, "freigegeben"), inArray(callRecords.leadId, leadIds.slice(index, index + 300))));
+    for (const call of calls) {
+      if (!call.leadId || out.has(call.leadId)) continue;
+      const category = extractDialerContact(call.payload, mapping).category; if (!category) continue;
+      const both = categoryProducts(category); if (both.pv && both.wp) out.set(call.leadId, category);
+    }
+  }
+  return out;
+}
+
+async function createKombiLeads(db: Db, tenantId: number, settings: KombiSettings, now: Date): Promise<number> {
+  if (!settings.enabled || !settings.categoryId || !settings.since) return 0;
+  const categories = await db.select({ id: leadCategories.id, name: leadCategories.name, shortcode: leadCategories.shortcode, isTemplate: leadCategories.isTemplate }).from(leadCategories).where(eq(leadCategories.tenantId, tenantId));
+  const kombi = categories.find((row) => row.id === settings.categoryId); if (!kombi) return 0;
+  const sources = kombiSourceCategories(categories, kombi.id); if (!sources.length) return 0;
+  const look = new Date(now.getTime() - KOMBI_LOOK_DAYS * 86_400_000);
+  const candidates = (await db.select().from(leads).where(and(eq(leads.tenantId, tenantId), eq(leads.kind, "verkauf"), inArray(leads.categoryId, sources.map((row) => row.id)), inArray(leads.status, [...KOMBI_SOURCE_STATUSES]), gte(leads.createdAt, new Date(Math.floor(new Date(settings.since).getTime() / 1000) * 1000) /* die Datenbank speichert volle Sekunden */), or(gte(leads.createdAt, look), gte(leads.updatedAt, look)))).orderBy(asc(leads.createdAt)).limit(1000))
+    .filter((row) => !kombiLinkOf(row.metadata) && !isKombiCopy(row.metadata));
+  if (!candidates.length) return 0;
+  const fromDialer = await dialerBoth(db, tenantId, candidates.filter((row) => !kombiReason(row.metadata)).map((row) => row.id));
+  let created = 0;
+  for (const lead of candidates) {
+    const why = kombiReason(lead.metadata, fromDialer.get(lead.id) ?? null); if (!why) continue;
+    const fresh = (await db.select().from(leads).where(eq(leads.id, lead.id)).limit(1))[0];
+    if (!fresh || kombiLinkOf(fresh.metadata) || isKombiCopy(fresh.metadata) || !(KOMBI_SOURCE_STATUSES as readonly string[]).includes(fresh.status)) continue;
+    const releaseAt = kombiReleaseAt(fresh.createdAt, settings.waitDays).toISOString();
+    const mark: KombiMark = { of: fresh.id, ofPublicId: fresh.publicId, ofCategory: sources.find((row) => row.id === fresh.categoryId)?.name ?? "", why, createdAt: now.toISOString(), releaseAt, waitDays: settings.waitDays, releasedAt: null, stoppedAt: null, stopReason: null };
+    const publicId = nanoid(8).toUpperCase();
+    await db.insert(leads).values({ tenantId, publicId, categoryId: kombi.id, firstName: fresh.firstName, lastName: fresh.lastName, email: fresh.email, phone: fresh.phone, postcode: fresh.postcode, city: fresh.city, country: fresh.country, supplierId: fresh.supplierId, supplierName: fresh.supplierName, assignedUserId: null, status: "genehmigt", kind: "verkauf", cost: "0.00", metadata: kombiCopyMetadata(fresh.metadata, mark), company: fresh.company, listName: fresh.listName, inPipeline: fresh.inPipeline, createdAt: now });
+    const copy = (await db.select({ id: leads.id }).from(leads).where(and(eq(leads.tenantId, tenantId), eq(leads.publicId, publicId))).limit(1))[0]; if (!copy) continue;
+    // Vermerk am PV-Lead – frisch gelesen, damit nichts verloren geht, was gerade jemand anderes eingetragen hat (z. B. Angaben aus dem Gespräch)
+    const latest = (await db.select({ metadata: leads.metadata }).from(leads).where(eq(leads.id, fresh.id)).limit(1))[0];
+    await db.update(leads).set({ metadata: { ...plain(latest?.metadata ?? fresh.metadata), kombiLead: { leadId: copy.id, publicId, at: now.toISOString(), releaseAt } } }).where(eq(leads.id, fresh.id));
+    await db.insert(leadStatusEvents).values([
+      { tenantId, leadId: fresh.id, previousStatus: fresh.status, nextStatus: fresh.status, actorUserId: null, note: kombiCreatedNote(publicId, mark, settings.waitDays).slice(0, 900), occurredAt: now },
+      { tenantId, leadId: copy.id, previousStatus: null, nextStatus: "genehmigt", actorUserId: null, note: kombiCopyNote(mark).slice(0, 900), occurredAt: now },
+    ]);
+    created += 1;
+  }
+  return created;
+}
+
+async function stopKombi(db: Db, tenantId: number, lead: { id: number; status: string; metadata: unknown }, mark: KombiMark, reason: string, deactivate: boolean, now: Date) {
+  await db.update(leads).set({ metadata: { ...plain(lead.metadata), kombi: { ...mark, stoppedAt: now.toISOString(), stopReason: reason } }, ...(deactivate ? { status: "deaktiviert" as const } : {}) }).where(eq(leads.id, lead.id));
+  await db.insert(leadStatusEvents).values({ tenantId, leadId: lead.id, previousStatus: lead.status, nextStatus: deactivate ? "deaktiviert" : lead.status, actorUserId: null, note: kombiStopNote(reason).slice(0, 900), occurredAt: now });
+}
+
+async function releaseKombiLeads(db: Db, tenantId: number, now: Date): Promise<{ released: number; stopped: number; waitingForOutlet: number }> {
+  const out = { released: 0, stopped: 0, waitingForOutlet: 0 };
+  const rows = await db.select().from(leads).where(and(eq(leads.tenantId, tenantId), eq(leads.status, "genehmigt"), sql`JSON_EXTRACT(${leads.metadata}, '$.kombi') IS NOT NULL`));
+  const due = rows.map((row) => ({ row, mark: kombiWaiting(row.metadata, row.status) })).filter((item): item is { row: typeof rows[number]; mark: KombiMark } => Boolean(item.mark && new Date(item.mark.releaseAt).getTime() <= now.getTime()));
+  if (!due.length) return out;
+  const categoryIds = Array.from(new Set(due.map((item) => item.row.categoryId)));
+  const outlets = new Map<number, boolean>();
+  for (const categoryId of categoryIds) { const found = await kombiOutlets(db, tenantId, categoryId); outlets.set(categoryId, found.orders.length > 0 || found.chains > 0); }
+  const origins = new Map((await db.select({ id: leads.id, publicId: leads.publicId, status: leads.status }).from(leads).where(and(eq(leads.tenantId, tenantId), inArray(leads.id, due.map((item) => item.mark.of))))).map((row) => [row.id, row]));
+  const { deliverAfterApproval } = await import("./call-qa");
+  for (const { row, mark } of due) {
+    const origin = origins.get(mark.of);
+    if (!origin) { await stopKombi(db, tenantId, row, mark, KOMBI_ORIGIN_GONE, true, now); out.stopped += 1; continue; }
+    if ((KOMBI_STOP_STATUSES as readonly string[]).includes(origin.status)) { await stopKombi(db, tenantId, row, mark, kombiOriginStopReason(origin.publicId, LEAD_STATUS_LABEL[origin.status as LeadStatus] ?? origin.status), true, now); out.stopped += 1; continue; }
+    if (now.getTime() - new Date(mark.releaseAt).getTime() > KOMBI_LATE_DAYS * 86_400_000) { await stopKombi(db, tenantId, row, mark, kombiLateReason(KOMBI_LATE_DAYS), false, now); out.stopped += 1; continue; }
+    if (!outlets.get(row.categoryId)) { out.waitingForOutlet += 1; continue; } // keine Auslieferung für Kombi-Leads – wartet, bis es eine gibt
+    await db.update(leads).set({ metadata: { ...plain(row.metadata), kombi: { ...mark, releasedAt: now.toISOString() } } }).where(eq(leads.id, row.id));
+    await db.insert(leadStatusEvents).values({ tenantId, leadId: row.id, previousStatus: row.status, nextStatus: row.status, actorUserId: null, note: kombiReleaseNote(mark), occurredAt: now });
+    await deliverAfterApproval(db, tenantId, row.id, null, now).catch((error) => console.error("[Kombi-Leads] Auslieferung:", error instanceof Error ? error.message : error));
+    out.released += 1;
+  }
+  return out;
+}
+
+/** Zeitplaner: neue Kombi-Leads anlegen und fällige ausliefern – je Mandant mit eingerichteten Kombi-Leads. */
+export async function runKombiLeads(db: Db, options: { tenantId?: number; now?: Date } = {}): Promise<KombiRun[]> {
+  const now = options.now ?? new Date();
+  const rows = await db.select({ tenantId: tenantSettings.tenantId, kombiLeads: tenantSettings.kombiLeads }).from(tenantSettings).where(options.tenantId ? eq(tenantSettings.tenantId, options.tenantId) : sql`${tenantSettings.kombiLeads} IS NOT NULL`);
+  const out: KombiRun[] = [];
+  for (const row of rows) {
+    const settings = readKombiSettings(row.kombiLeads); if (!settings.categoryId) continue;
+    const created = await createKombiLeads(db, row.tenantId, settings, now).catch((error) => { console.error("[Kombi-Leads] Anlegen:", error instanceof Error ? error.message : error); return 0; });
+    const done = await releaseKombiLeads(db, row.tenantId, now).catch((error) => { console.error("[Kombi-Leads] Ausliefern:", error instanceof Error ? error.message : error); return { released: 0, stopped: 0, waitingForOutlet: 0 }; });
+    out.push({ tenantId: row.tenantId, created, ...done });
+  }
+  return out;
+}
+export { EMPTY_KOMBI, kombiMarkOf };

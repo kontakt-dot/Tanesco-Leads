@@ -10,10 +10,16 @@ export type OrderedCategory = { id: number; name: string; shortcode?: string | n
 
 const isPv = (category: Pick<OrderedCategory, "name" | "shortcode">) => /^pv/i.test((category.shortcode ?? "").trim()) || /photovoltaik|^pv\b/i.test(category.name.trim());
 const isWp = (category: Pick<OrderedCategory, "name" | "shortcode">) => /^wp/i.test((category.shortcode ?? "").trim()) || /w(ä|ae)rmepumpe|^wp\b/i.test(category.name.trim());
+/**
+ * v538 (Kombi-Leads, Wunsch vom 22.12.): Die Kategorie „Kombi-Leads“ (PV + Wärmepumpe) steht als drittes – nach Photovoltaik und Wärmepumpe.
+ * Erkannt am Wort „Kombi“ in Name oder Kürzel. In diese Kategorie kommen Leads nur als Kopie eines PV-Leads (shared/kombi-leads.ts), nie direkt
+ * aus einem Gespräch oder vom Dialer.
+ */
+export const isKombiCategory = (category: Pick<OrderedCategory, "name"> & { shortcode?: string | null }): boolean => /kombi/i.test(`${category.name ?? ""} ${category.shortcode ?? ""}`);
 const STEP = 100_000;
-/** Stufe einer Kategorie: 0 Photovoltaik, 1 Wärmepumpe, 2 alle übrigen. */
-export const categoryTier = (category: Pick<OrderedCategory, "name" | "shortcode">): number => (isPv(category) ? 0 : isWp(category) ? 1 : 2);
-export const CATEGORY_ORDER_TEXT = "Photovoltaik zuerst, Wärmepumpe als zweites, danach die übrigen wie unter „Lead-Kategorien“";
+/** Stufe einer Kategorie: 0 Photovoltaik, 1 Wärmepumpe, 2 Kombi-Leads (seit v538), 3 alle übrigen. */
+export const categoryTier = (category: Pick<OrderedCategory, "name" | "shortcode">): number => (isKombiCategory(category) ? 2 : isPv(category) ? 0 : isWp(category) ? 1 : 3);
+export const CATEGORY_ORDER_TEXT = "Photovoltaik zuerst, Wärmepumpe als zweites, dann die Kombi-Leads, danach die übrigen wie unter „Lead-Kategorien“";
 
 /** Rang je Kategorie (kleiner = weiter vorn). Unbekannte Kategorien und „ohne Kategorie“ stehen am Ende. */
 export function categoryRanker(categories: readonly OrderedCategory[]): (categoryId: number | null | undefined) => number {

@@ -47,7 +47,7 @@ export default function LeadsOverviewStrip({ active, activeDay, period, onPeriod
   const overview = trpc.leadops.leadsOverview.useQuery(undefined, { retry: false, refetchInterval: 60_000, placeholderData: (previous) => previous });
   const periodInput = useMemo(() => ({ from: period?.from ?? null, to: period?.to ?? null, previousFrom: period?.previousFrom ?? null, previousTo: period?.previousTo ?? null }), [period]);
   const periodData = trpc.leadops.leadsPeriod.useQuery(periodInput, { enabled: Boolean(period), retry: false, refetchInterval: 60_000 });
-  const scoped = period && periodData.data ? periodSplit(periodData.data.statuses) : null;
+  const scoped = period && periodData.data ? periodSplit(periodData.data.statuses, (periodData.data as { kombiWaiting?: number }).kombiWaiting ?? 0 /* v538 */) : null;
   const periodCompare = period && periodData.data ? periodComparison(periodData.data.total, periodData.data.previous, period.versus) : null;
   const [hover, setHover] = useState<number | null>(null); const [hidden, setHidden] = useState<Record<string, number>>({});
   useEffect(() => { setHidden(readHidden()); }, []);

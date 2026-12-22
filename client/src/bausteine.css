@@ -5972,3 +5972,34 @@ html.dark .pr-mark.has-picture,html.dark .pr-card.has-brand .pr-mark.has-picture
 .db .order-cards .order-group-head .order-group-facts{display:flex;flex-wrap:wrap;gap:2px 12px;margin-top:3px;font-size:12px;color:var(--lt-muted)}
 .db .order-cards .order-group-head .order-group-facts b{font-weight:700;color:var(--lt-ink);font-variant-numeric:tabular-nums}
 .db .order-cards .order-group-head .order-group-facts .db-pick{display:inline;width:auto;max-width:none;margin:0;padding:0}
+
+/* Version 538 – Kombi-Leads (PV + Wärmepumpe) unter Lead-Kategorien (Wunsch vom 22.12., 09:00): einrichten, an/aus, Wartezeit, Zahlen und der Hinweis,
+   wenn es noch keine Auslieferung für Kombi-Leads gibt. Farbe der Karte aus der Kategorie (--kb), sonst nur Farben aus dem Schema. */
+.lc .kb{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px 16px;align-items:start;margin:0;padding:16px 18px;border:1px solid var(--lt-line);border-radius:18px;background:var(--lt-tile);box-shadow:var(--tg-shadow)}
+.lc .kb-mark{display:grid;place-items:center;width:44px;height:44px;border-radius:13px;font-size:17px;letter-spacing:-3px;background:color-mix(in srgb,var(--kb) 16%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--kb) 40%,transparent)}
+.lc .kb-text{min-width:0}
+.lc .kb-text strong{display:block;font-size:14.5px;line-height:1.35;color:var(--lt-ink)}
+.lc .kb-text strong small{font-size:12.5px;font-weight:600;color:var(--lt-muted)}
+.lc .kb-text p{margin:4px 0 0;font-size:12.5px;line-height:1.55;color:var(--lt-muted)}
+.lc .kb-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.lc .kb-head strong{display:inline}
+.lc .kb-state{display:inline-flex;align-items:center;gap:6px;padding:2px 9px;border:1px solid var(--lt-line-2);border-radius:999px;font-size:11.5px;font-weight:650;color:var(--lt-muted)}
+.lc .kb-state i{width:7px;height:7px;border-radius:50%;background:var(--lt-faint)}
+.lc .kb-state.is-on{border-color:var(--lt-good-line);background:var(--lt-good-bg);color:var(--lt-good)}
+.lc .kb-state.is-on i{background:var(--lt-good)}
+.lc .kb-wait{display:inline-flex;align-items:center;gap:4px;font-weight:650;color:var(--lt-ink)}
+.lc .kb-wait input{width:52px;height:26px;padding:0 4px;border:1px solid var(--lt-line-2);border-radius:8px;background:var(--lt-field);color:var(--lt-ink);font:inherit;font-weight:700;text-align:center}
+.lc .kb-wait input:focus-visible{outline:2px solid var(--lt-accent);outline-offset:1px}
+.lc .kb-facts{display:flex;flex-wrap:wrap;gap:6px 18px;margin:10px 0 0;padding:0;list-style:none;font-size:12.5px;color:var(--lt-muted)}
+.lc .kb-facts b{margin-right:3px;font-size:15px;font-weight:750;color:var(--lt-ink);font-variant-numeric:tabular-nums}
+.lc .kb-facts li.is-warn b{color:var(--lo-warn)}
+.lc .kb-next{display:inline-flex;align-items:center;gap:4px;margin-left:8px;color:var(--lt-ink-2)}
+.lc .kb-next svg{width:13px;height:13px}
+.lc .kb-outlet{margin-top:8px!important}
+.lc .kb-outlet b{color:var(--lt-ink)}
+.lc .kb-warn{display:flex;gap:8px;align-items:flex-start;margin-top:10px!important;padding:8px 10px;border:1px solid var(--lo-warn-line);border-radius:10px;background:var(--lo-warn-bg);color:var(--lt-ink-2)!important}
+.lc .kb-warn svg{flex:none;width:16px;height:16px;margin-top:1px;color:var(--lo-warn)}
+.lc .kb-side{display:grid;gap:8px;justify-items:end}
+.lc .kb-switch{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;color:var(--lt-ink-2);cursor:pointer}
+.lc .kb.is-paused .kb-mark{filter:grayscale(.6);opacity:.75}
+@media (max-width:760px){.lc .kb{grid-template-columns:auto minmax(0,1fr)}.lc .kb-side,.lc .kb-go{grid-column:1/-1;justify-items:start;justify-self:start}}

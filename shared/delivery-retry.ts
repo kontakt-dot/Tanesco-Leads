@@ -1,4 +1,5 @@
 import { retryStamp } from "./work-hours";
+import { kombiStatusNote } from "./kombi-leads"; // v538
 
 /**
  * v494 (Wunsch vom 11.12.: „wenn es nicht zu den passenden Zeiten ist, dann will ich, dass es noch mal am nächsten Tag versucht wird, wenn es normale
@@ -87,8 +88,9 @@ export function quickRetryNote(stamp: Pick<QuickRetryStamp, "tries" | "next" | "
 }
 
 /** Für die Anzeige (Liste unter dem Status, Weg des Leads, API-Fehler): ein geplanter neuer Versuch – kurz und lang. */
-export type RetryInfo = { kind: "platz" | "technik" | "kurz"; short: string; long: string };
+export type RetryInfo = { kind: "platz" | "technik" | "kurz" | /* v538 */ "kombi"; short: string; long: string };
 export function retryInfoOf(metadata: unknown, status: string | null | undefined): RetryInfo | null {
+  const kombi = kombiStatusNote(metadata, status); if (kombi) return kombi; // v538: Kombi-Lead wartet auf seinen Tag („Kombi · ab Di, 29.12.“)
   const meta = metadata && typeof metadata === "object" && !Array.isArray(metadata) ? (metadata as Record<string, unknown>) : {};
   const assigned = Number(meta.assignedOrderId) || null;
   const plan = planOf(metadata);

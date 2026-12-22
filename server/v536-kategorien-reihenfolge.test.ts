@@ -20,7 +20,7 @@ describe("Version 536 – feste Reihenfolge der Lead-Kategorien im Dashboard", (
   it("Photovoltaik zuerst, Wärmepumpe als zweites, dann die übrigen wie in der Liste – nie nach Menge; unbekannt am Ende", () => {
     const rank = categoryRanker(categories);
     expect([1, 2, 3, 4, 5, 6, null, 99].sort((a, b) => rank(a) - rank(b))).toEqual([4, 6, 3, 1, 2, 5, null, 99]);
-    expect(categoryTier({ name: "Photovoltaik" })).toBe(0); expect(categoryTier({ name: "Waermepumpe" })).toBe(1); expect(categoryTier({ name: "Treppenlift", shortcode: "TRL" })).toBe(2);
+    expect(categoryTier({ name: "Photovoltaik" })).toBe(0); expect(categoryTier({ name: "Waermepumpe" })).toBe(1); expect(categoryTier({ name: "Treppenlift", shortcode: "TRL" })).toBe(3); /* v538: Stufe 2 sind die Kombi-Leads */
     expect(categoryTier({ name: "Solar", shortcode: "pv" })).toBe(0);
     const byName = categoryNameRanker(categories);
     expect(["Fenster", "Wärmepumpe", "Photovoltaik", "Unbekannt", "Photovoltaik Gewerbe"].sort((a, b) => byName(a) - byName(b))).toEqual(["Photovoltaik", "Photovoltaik Gewerbe", "Wärmepumpe", "Fenster", "Unbekannt"]);

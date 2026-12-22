@@ -9,6 +9,7 @@ import { CATEGORY_PALETTE, categoryColor, tint } from "@/lib/colors";
 import { createParameterPdf } from "@/lib/parameterPdf";
 import { buildCategoryCsvHeaders, buildProtectedCategoryWorkspaceContract, categoryWorkspaceTabLabels, resolveCategoryWorkspaceRoute, type CategoryWorkspaceTab } from "./lead-category-contract";
 import LeadCategoryBuilder from "./LeadCategoryBuilder";
+import KombiLeadsPanel from "./KombiLeadsPanel"; // v538
 import PVWorkspaceControls from "./PVWorkspaceControls";
 import { ArrowDown, ArrowUp, BookOpen, Check, ChevronRight, CircleCheck, CirclePause, Download, FileText, Layers3, LibraryBig, ListPlus, Loader2, Palette, Pencil, Plus, Save, Trash2, WandSparkles } from "lucide-react";
 import React from "react";
@@ -147,6 +148,7 @@ export default function LiveCategories() {
       <div className="tg-stat"><span><CirclePause aria-hidden="true" /> Inaktiv</span><strong>{rows.length - activeCount}</strong><small>{rows.length - activeCount ? "nehmen gerade keine Leads an" : "alle Kategorien sind in Betrieb"}</small></div>
       <div className="tg-stat"><span><LibraryBig aria-hidden="true" /> Vorlagen</span><strong>{templateCount}</strong><small>2 Standard · {templateCount - 2} eigene</small></div>
     </section>}
+    {!libraryOpen && <KombiLeadsPanel /> /* v538: Kombi-Leads (PV + Wärmepumpe) */}
     {!libraryOpen && !builderOpen && <section className="category-builder-teaser"><div><span className="eyebrow">NEUE KATEGORIE AUS SPEZIFIKATION</span><strong>Parameterblatt hochladen, Kategorie automatisch vorbereiten</strong><p>Der Kategorien-Builder erkennt Fachfelder, Antwortarten und sinnvolle Datenharmonisierungen aus PDF-, DOCX- oder Textdateien.</p></div><Button size="sm" variant="outline" onClick={() => setBuilderMode(true)}><WandSparkles /> Kategorien-Builder</Button></section>}
     {builderOpen && <LeadCategoryBuilder onClose={() => setBuilderMode(false)} onCreated={(result) => { void refreshCategories(); setDraft({ id: result.categoryId, shortcode: result.shortcode, name: result.name, color: categoryColor({ id: result.categoryId }), emoji: "", price: "0", offerDescription: "", marketplaceEnabled: false, status: "aktiv" }); setTab("fields"); setLibraryMode(false); setBuilderMode(false); }} onTemplateSaved={() => { void refreshCategories(); setDraft(null); setLibraryMode(true); setBuilderMode(false); }} />}
 

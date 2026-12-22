@@ -17,6 +17,7 @@ vi.mock("../client/src/lib/trpc", () => ({
     leadops: new Proxy({}, { get: (_target, key: string) => {
       if (key === "listCategories") return { useQuery: () => ({ data: [category], isLoading: false, error: null }) };
       if (key === "listCategoryTemplates") return { useQuery: () => ({ data: [existingTemplate], isLoading: false, error: null }) };
+      if (key === "kombiOverview") return { useQuery: () => ({ data: null, isLoading: false, error: null }) }; // v538: Karte „Kombi-Leads“ (hier ohne Daten)
       if (key === "listCategoryFields") return { useQuery: () => ({ data: [field], isLoading: false, error: null }) };
       if (key === "listCategoryFieldMappings") return { useQuery: () => ({ data: [mapping], isLoading: false, error: null }) };
       if (key === "createCategoryTemplate") return { useMutation: (options: { onSuccess: (result: { id: number; fieldCount: number; mappingCount: number }, variables: { shortcode: string; name: string; saveAsTemplate: boolean }) => void }) => ({ mutate: (variables: { shortcode: string; name: string; saveAsTemplate: boolean }) => { saveTemplate(variables); options.onSuccess({ id: 57, fieldCount: 1, mappingCount: 1 }, variables); }, isPending: false }) };
