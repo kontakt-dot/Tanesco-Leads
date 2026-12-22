@@ -12463,4 +12463,39 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect((await kombi.runKombiLeads(db as never, { tenantId }))[0].created).toBe(0);
     const counts = (await owner.leadops.kombiOverview())!.counts; expect(counts).toMatchObject({ total: 2, out: 1, stopped: 1, waiting: 0 });
   }, 120000);
+  it("v541. Wochenstand aus dem Meeting mit WattFox (Wunsch vom 22.12., 09:21: „… Tracking-Feld … aus einem wöchentlichen Meeting … CPL … Photovoltaik oder Wärmepumpe … Umsatz … Dublettenquote … automatisch“): CPL und Umsatz von Hand, die Dublettenquote rechnet die Software (7 Tage bis zum Meeting); derselbe Tag ersetzt, ändern auf einen belegten Tag wird abgelehnt, Zukunft und leere Einträge auch; löschen räumt weg; falsche Konten gehen nicht (Zahlen erfunden)", async () => {
+    const tenantId = S.tenantId as number; const { partnerAccounts, partnerWeekNotes } = await import("../drizzle/schema"); const { berlinDay } = await import("../shared/partner-report");
+    const shift = (day: string, count: number) => { const [y, m, d] = day.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d + count)).toISOString().slice(0, 10); };
+    const inserted = await db.insert(partnerAccounts).values({ tenantId, provider: "wattfox", label: "V541 Beispiel", enabled: true } as never); const accountId = Number(inserted[0].insertId);
+    const hlr = await db.insert(partnerAccounts).values({ tenantId, provider: "hlrlookup", label: "V541 HLR", enabled: false } as never); const hlrId = Number(hlr[0].insertId);
+    try {
+      const today = berlinDay(new Date());
+      const empty = await owner.leadops.partnerWeeks({ accountId });
+      expect(empty).toMatchObject({ today, entries: [], canEdit: true }); expect(empty.current).toMatchObject({ from: shift(today, -6), to: today, delivered: 0, duplicates: 0, rate: null });
+      const first = await owner.leadops.savePartnerWeek({ accountId, meetingDate: shift(today, -7), cplPv: 40, cplWp: 52, revenue: 11200, note: "  Erstes   Meeting  " }); expect(first.replaced).toBe(false);
+      const second = await owner.leadops.savePartnerWeek({ accountId, meetingDate: today, cplPv: 42.5, cplWp: null, revenue: 12400.4 });
+      let list = await owner.leadops.partnerWeeks({ accountId });
+      expect(list.entries.map((entry) => [entry.meetingDate, entry.cplPv, entry.cplWp, entry.revenue, entry.note])).toEqual([[today, 42.5, null, 12400.4, null], [shift(today, -7), 40, 52, 11200, "Erstes Meeting"]]);
+      expect(list.entries[0].stats).toMatchObject({ from: shift(today, -6), to: today }); expect(list.entries[1].stats).toMatchObject({ from: shift(today, -13), to: shift(today, -7) });
+      // derselbe Tag noch einmal: ersetzt (kein zweiter Eintrag)
+      expect(await owner.leadops.savePartnerWeek({ accountId, meetingDate: today, cplPv: 43, cplWp: 55, revenue: 12500 })).toEqual({ id: second.id, replaced: true });
+      list = await owner.leadops.partnerWeeks({ accountId }); expect(list.entries).toHaveLength(2); expect(list.entries[0]).toMatchObject({ id: second.id, cplPv: 43, cplWp: 55, revenue: 12500 });
+      // ändern: das ältere auf den belegten Tag → abgelehnt; auf einen freien Tag → geht
+      await expect(owner.leadops.savePartnerWeek({ id: first.id, accountId, meetingDate: today, cplPv: 1 })).rejects.toThrow(/schon einen Wochenstand/);
+      expect(await owner.leadops.savePartnerWeek({ id: first.id, accountId, meetingDate: shift(today, -8), cplPv: 41, cplWp: 52, revenue: 11000 })).toEqual({ id: first.id, replaced: false });
+      await expect(owner.leadops.savePartnerWeek({ accountId, meetingDate: shift(today, 2), cplPv: 1 })).rejects.toThrow(/Zukunft/);
+      await expect(owner.leadops.savePartnerWeek({ accountId, meetingDate: today })).rejects.toThrow(/mindestens einen Wert/);
+      await expect(owner.leadops.partnerWeeks({ accountId: 99_999_999 })).rejects.toThrow(/nicht gefunden/);
+      await expect(owner.leadops.partnerWeeks({ accountId: hlrId })).rejects.toThrow(/nicht gefunden/);
+      expect(await owner.leadops.partnerWeekPreview({ accountId, date: shift(today, -3) })).toMatchObject({ from: shift(today, -9), to: shift(today, -3), delivered: 0, rate: null });
+      const rows = await db.select().from(partnerWeekNotes).where(eq(partnerWeekNotes.accountId, accountId));
+      expect(rows.map((row) => [row.meetingDate, row.cplPv, row.cplWp, row.revenue]).sort()).toEqual([[shift(today, -8), "41.00", "52.00", "11000.00"], [today, "43.00", "55.00", "12500.00"]].sort());
+      await owner.leadops.deletePartnerWeek({ id: first.id });
+      expect((await owner.leadops.partnerWeeks({ accountId })).entries.map((entry) => entry.id)).toEqual([second.id]);
+      await expect(owner.leadops.deletePartnerWeek({ id: first.id })).rejects.toThrow(/nicht gefunden/);
+    } finally {
+      await db.delete(partnerWeekNotes).where(eq(partnerWeekNotes.accountId, accountId));
+      await db.delete(partnerAccounts).where(inArray(partnerAccounts.id, [accountId, hlrId]));
+    }
+  }, 120000);
 });

@@ -20,6 +20,7 @@ export const TABLES = [
   "callListens", /* v410: Einarbeitung – wer welches Gespräch angehört hat */
   "callAiFeedback", /* v444: wo Mensch und KI nicht übereinstimmen – mit Notiz */
   "leadContactBlocks", /* v474: Sperrliste für Leads – gesperrte Kontakte (Rufnummer, E-Mail-Adresse) */
+  "partnerWeekNotes", /* v541: Wochenstand aus dem Meeting mit WattFox – CPL, Umsatz, Notiz */
 ] as const;
 
 export type TableName = (typeof TABLES)[number];

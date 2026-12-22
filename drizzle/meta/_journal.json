@@ -1093,6 +1093,13 @@
       "when": 1799750400000,
       "tag": "0155_kombi_leads",
       "breakpoints": true
+    },
+    {
+      "idx": 156,
+      "version": "5",
+      "when": 1799836800000,
+      "tag": "0156_wattfox_wochenstand",
+      "breakpoints": true
     }
   ]
 }

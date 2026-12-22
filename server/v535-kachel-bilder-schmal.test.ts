@@ -29,6 +29,7 @@ describe("Version 535 – Profilbilder und eine schmale Liste in „Ausgeliefert
     expect(part).toContain(".db-split-whom>.db-whom-row{position:relative;display:grid;grid-column:1/-1;grid-template-columns:24px minmax(0,1fr) auto;");
     expect(part).toContain(".db-whom-pic{grid-area:mono;align-self:center;position:relative;z-index:1;display:block;width:24px;height:24px;");
     expect(part).toContain(".db-whom-line{position:absolute;left:32px;right:0;bottom:-1px;height:2px;");
-    expect(part).not.toContain("border-radius:12px"); // keine Kästen mehr je Kunde
+    const own = part.indexOf("/* Version 536") > 0 ? part.slice(0, part.indexOf("/* Version 536")) : part; // v541: nur der eigene Block – spätere Blöcke (z. B. der Wochenstand) dürfen Kästen haben
+    expect(own).not.toContain("border-radius:12px"); // keine Kästen mehr je Kunde
   });
 });
