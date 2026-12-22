@@ -110,7 +110,7 @@ describe("Version 474 – Sperrliste für Leads: Kontakt sperren unter Leads, AP
     const buyer = (await call("leadops.chainPickers")).buyers.find((row: Row) => row.api) as Row | undefined;
     if (buyer) { const direct = await call("leadops.deliverLeadsToBuyer", { publicIds: [lead.publicId], buyerUserId: buyer.userId }); expect(direct.results[0].ok).toBe(false); expect(String(direct.results[0].message).startsWith(BLOCK_REFUSAL_PREFIX)).toBe(true); }
     // „Käufer zuordnen“: Der Lead gälte als an diesen Käufer ausgeliefert – ein gesperrter Kontakt wird ihm nicht zugeordnet, ein freier schon
-    const buyerMember = table("memberships").find((row) => row.partnerType === "käufer" && row.status === "aktiv")!; const third = makeLead(9, "genehmigt", { phone: "0170-4740007", email: "dritter-versuch@example.de" }); const free = makeLead(10, "genehmigt");
+    const buyerMember = table("memberships").find((row) => row.partnerType === "käufer" && row.status === "aktiv")!; const third = makeLead(9, "genehmigt", { phone: "0170-4740007", email: "dritter-versuch@example.de" }); const free = makeLead(10, "genehmigt", { metadata: { street: "Freiweg 10" } }); // seit v545 braucht ein Lead für den Käufer Straße und Hausnummer
     expect(await call("leadops.assignLeadsToMember", { publicIds: [third.publicId, free.publicId], userId: buyerMember.userId })).toEqual({ updated: 1, assigned: 1, blocked: 1 });
     expect(third.status).toBe("deaktiviert"); expect(third.assignedUserId ?? null).toBeNull(); expect(free.status).toBe("zugewiesen");
     expect(deliveries()).toBe(0);

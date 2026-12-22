@@ -81,7 +81,7 @@ describe("Version 357", () => {
     const inChains = new Set([...tables.deliveryStops.map((stop) => Number(stop.buyerUserId)), ...tables.orderOperationalConfigs.map((config) => Number(config.buyerUserId))]);
     const target = (tables.users as Array<{ id: number }>).find((user) => !inChains.has(user.id))!; expect(target).toBeTruthy(); // ein Käufer, der in keiner Kette und keiner Bestellung steht
     await callProcedure("leadops.setCallQaCampaignBuyer", { campaign: "PV Q4", buyerUserId: target.id });
-    const lead = await callProcedure("leadops.importLead", { categoryId, firstName: "Kira", lastName: "Kampagne", email: "kira.kampagne@example.de", city: "Bremen" }) as { publicId: string };
+    const lead = await callProcedure("leadops.importLead", { categoryId, firstName: "Kira", lastName: "Kampagne", email: "kira.kampagne@example.de", city: "Bremen", metadata: { street: "Kampagnenweg 1" } }) as { publicId: string };
     const row = (getStore().tables.leads as unknown as Array<{ id: number; publicId: string }>).find((item) => item.publicId === lead.publicId)!;
     (getStore().tables.callRecords as unknown as Row[]).push({ id: 990001, tenantId: (tables.tenants[0] as { id: number }).id, provider: "ondialer", externalCallId: "V357-L1", leadId: row.id, campaign: "PV Q4", dialerCampaign: "PV Q4", status: "bewertet", decision: "freigegeben", createdAt: new Date(), startedAt: new Date() });
     await expect(callProcedure("leadops.deliverLead", { publicId: lead.publicId })).rejects.toThrow(/Kampagne „PV Q4“ liefert nur an/);

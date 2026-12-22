@@ -104,7 +104,23 @@ let server: ReturnType<express.Express["listen"]>; let apiBase = "";
 const S: Record<string, any> = {};
 
 const leadRow = async (publicId: string) => (await db.select().from(leads).where(eq(leads.publicId, publicId)))[0];
-const postLead = (token: string, body: Record<string, unknown>) => fetch(`${apiBase}/api/v1/leads`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
+/**
+ * v545: Ohne Straße und Hausnummer geht kein Lead an einen Käufer. Die Test-Leads haben darum eine Anschrift, wie echte Leads – außer der Test gibt
+ * „street“/„strasse“ selbst an (auch leer: dann bleibt sie leer). Die Regel selbst prüft Test „v545.“.
+ */
+const TEST_STREET = "Teststraße 1";
+const withStreet = <T,>(input: T): T => {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return input;
+  const value = input as Record<string, unknown>; const meta = value.metadata && typeof value.metadata === "object" && !Array.isArray(value.metadata) ? value.metadata as Record<string, unknown> : {};
+  return "street" in meta || "strasse" in meta || "street" in value ? input : { ...value, metadata: { ...meta, street: TEST_STREET } } as T;
+};
+const postLead = (token: string, body: Record<string, unknown>) => fetch(`${apiBase}/api/v1/leads`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, body: JSON.stringify(withStreet(body)) });
+/** v545: „importLead“ des Callers mit Anschrift (siehe withStreet) – alles andere unverändert */
+const streetCaller = <C extends object>(caller: C): C => new Proxy(caller, { get(target, prop, receiver) {
+  const value = Reflect.get(target, prop, receiver);
+  if (prop !== "leadops" || !value) return value;
+  return new Proxy(value as object, { get(inner, name, innerReceiver) { const fn = Reflect.get(inner, name, innerReceiver); return name === "importLead" ? (input: unknown) => (fn as (input: unknown) => unknown)(withStreet(input)) : fn; } });
+} });
 
 beforeAll(async () => {
   const run = Date.now().toString(36);
@@ -112,7 +128,7 @@ beforeAll(async () => {
   ownerUserId = (await db.select({ id: users.id }).from(users).where(eq(users.openId, `owner-${run}`)))[0].id;
   await db.insert(users).values({ openId: `partner-${run}`, name: "Partner Solar GmbH", email: `partner-${run}@example.de`, role: "user", lastSignedIn: new Date() });
   inviteeUserId = (await db.select({ id: users.id }).from(users).where(eq(users.openId, `partner-${run}`)))[0].id;
-  owner = appRouter.createCaller({ user: { id: ownerUserId } } as never);
+  owner = streetCaller(appRouter.createCaller({ user: { id: ownerUserId } } as never)); // v545: Test-Leads mit Anschrift
   invitee = appRouter.createCaller({ user: { id: inviteeUserId } } as never);
 
   const app = express(); app.use(express.json({ limit: "5mb", verify: (req, _res, buf) => { (req as unknown as { rawBody?: string }).rawBody = buf.toString("utf8"); } })); app.use(express.urlencoded({ limit: "5mb", extended: true })); /* wie im echten Server: Formularfelder (z. B. vom Dialer) */ registerPublicApiRoutes(app);
@@ -1148,8 +1164,8 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
   it("18. Rohdaten: Upload mit Doppelprüfung, Wählliste aus der Liste, Übernahme als Lead nur nach Qualifizierung (Ergebnis oder KI-Freigabe), Auslieferung über die Regeln", async () => {
     const leadsBefore = (await db.select({ id: leads.id }).from(leads).where(eq(leads.tenantId, S.tenantId))).length;
     const batch = await owner.leadops.createRawBatch({ name: "Messe Liste", categoryId: S.wp.id, sourceName: "Messe", mapping: { firstName: "Vorname" }, rows: [
-      { firstName: "Roh", lastName: "Eins", phone: "030 7700 9004", city: "Berlin", data: { Dachform: "Satteldach" } }, // …4 → Mensch
-      { firstName: "Roh", lastName: "Zwei", phone: "+49 30 7700 9005", email: "zwei@example.de" }, // …5 → Mensch
+      { firstName: "Roh", lastName: "Eins", phone: "030 7700 9004", city: "Berlin", data: { Dachform: "Satteldach", street: "Teststraße 1" /* v545: ohne Anschrift ginge er an keinen Käufer */ } }, // …4 → Mensch
+      { firstName: "Roh", lastName: "Zwei", phone: "+49 30 7700 9005", email: "zwei@example.de", data: { street: "Teststraße 2" } /* v545 */ }, // …5 → Mensch
       { firstName: "Roh", lastName: "Drei", phone: "+49 30 7700 9006" }, // …6 → Mensch
       { firstName: "Anke", lastName: "Anruf", phone: "+49 40 777001" }, // gibt es schon als Lead (Test 15)
       { firstName: "Roh", lastName: "Doppel", phone: "+49 30 7700 9004" }, // doppelt in der Liste
@@ -1292,7 +1308,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
 
     // Ablehnung durch Aroundhome → Erfassung „fehler“, erneut senden
     await owner.leadops.updatePartnerIntegration({ id: S.integrationId, callbackUrl: "https://crm.partner-solar.example/api/reject" });
-    const failed = await owner.leadops.createD2dCapture({ repId: rep2.id, categoryId: S.wp.id, firstName: "Fehl", lastName: "Schlag", phone: "+49 30 998878", consentGiven: true, extra: { heizungsart: "Strom" } });
+    const failed = await owner.leadops.createD2dCapture({ repId: rep2.id, categoryId: S.wp.id, firstName: "Fehl", lastName: "Schlag", phone: "+49 30 998878", street: "Ahornweg 5" /* v545 */, consentGiven: true, extra: { heizungsart: "Strom" } });
     expect(failed.status).toBe("fehler"); expect(failed.deliveryNote).toContain("abgelehnt");
     await owner.leadops.updatePartnerIntegration({ id: S.integrationId, callbackUrl: "https://crm.partner-solar.example/api/leads" });
     const retried = await owner.leadops.retryD2dCapture({ captureId: failed.captureId });
@@ -4597,7 +4613,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect(await db.select().from(rawTable).where(eq(rawTable.batchId, raw.batchId))).toHaveLength(1);
     expect((await leadRow(first.json.lead_id)).metadata).toMatchObject({ street: "Hauptstraße 12", dialerResult: "Rückruf" });
     // (b) bekannter Lead: fehlende Angaben werden ergänzt, vorhandene nie überschrieben
-    const known = await owner.leadops.importLead({ categoryId: S.wp.id, firstName: "Karla", lastName: "Kennt", phone: "+49 40 777123", supplierId: S.supplierId, metadata: { heizungsart: "Strom" } });
+    const known = await owner.leadops.importLead({ categoryId: S.wp.id, firstName: "Karla", lastName: "Kennt", phone: "+49 40 777123", supplierId: S.supplierId, metadata: { heizungsart: "Strom", street: "" /* v545: bewusst ohne Anschrift – der Dialer ergänzt sie */ } });
     const second = await post({ call_id: "od-k-2", phone: "+49 40 777123", consent: true, transcript: "Agent: Hallo. Kunde: Ich überlege noch.", contact: { first_name: "Anders", last_name: "Name", email: "karla@example.de", postcode: "20095", city: "Hamburg", street: "Neue Straße 5", fields: { heizungsart: "Öl", Baujahr: "1988" } } });
     expect(second.json).toMatchObject({ ok: true, contact: "updated", lead_id: known.publicId });
     const knownRow = await leadRow(known.publicId);
@@ -6522,7 +6538,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const doraFirst = await doraNeeds(); expect(doraFirst.map(([field]) => field)).toEqual(expect.arrayContaining(["salutation", "email"])); expect(doraFirst.find(([field]) => field === "salutation")![1]).toMatch(/ nimmt den Lead nur damit an\.$/);
     const boundElsewhere = `V375 nur Wattfox ${Date.now().toString(36)}`;
     await owner.leadops.setCallQaCampaignBuyer({ campaign: boundElsewhere, buyerUserId: inviteeUserId });
-    expect(await doraNeeds()).toEqual([["email", "Ohne E-Mail-Adresse nehmen viele Käufer den Lead nicht an."]]);
+    expect(await doraNeeds()).toEqual([["street", "Ohne Straße und Hausnummer geht der Lead an keinen Käufer."] /* v545: gilt für jeden Käufer */, ["email", "Ohne E-Mail-Adresse nehmen viele Käufer den Lead nicht an."]]);
     const { leadCampaignRulesFor } = await import("./lead-pipeline"); const rules375 = await leadCampaignRulesFor(db, S.tenantId, [dora.id, carla.id, incomplete.id]);
     expect(rules375.get(dora.id)).toMatchObject({ campaign: "PV Q4" }); expect(rules375.get(dora.id)!.bindings.some((binding) => binding.campaign === boundElsewhere && binding.buyerUserId === inviteeUserId)).toBe(true); expect(rules375.has(incomplete.id)).toBe(false); // Lead ohne Gespräch: keine Einschränkung
     // gehört „PV Q4“ selbst diesem Käufer, fehlt die Anrede wieder; ohne Bindung ebenso
@@ -7071,7 +7087,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect((await stopsOf(chainA.id)).map((stop) => stop.id)).toEqual([stationA.id, third.stopId, added.stopId]);
     await owner.leadops.reorderChainStops({ chainId: chainA.id, stopIds: [stationA.id, added.stopId, third.stopId] });
     // (d) Auslieferung
-    const makeLead = async (key: string, categoryId: number, postcode: string) => { const inserted = await db.insert(leads).values({ tenantId: S.tenantId, publicId: `K6${key}${tag}`, categoryId, kind: "verkauf", firstName: "Lena", lastName: `V376${key}`, email: `v376-${key.toLowerCase()}-${stamp}@example.de`, phone: `+49 89 55576${key.charCodeAt(0)}${stamp.length}`, postcode, city: "Testort", country: "DE", status: "genehmigt", cost: "0.00", supplierId: null, metadata: {} } as never); return (await db.select().from(leads).where(eq(leads.id, Number(inserted[0].insertId))))[0]; };
+    const makeLead = async (key: string, categoryId: number, postcode: string) => { const inserted = await db.insert(leads).values({ tenantId: S.tenantId, publicId: `K6${key}${tag}`, categoryId, kind: "verkauf", firstName: "Lena", lastName: `V376${key}`, email: `v376-${key.toLowerCase()}-${stamp}@example.de`, phone: `+49 89 55576${key.charCodeAt(0)}${stamp.length}`, postcode, city: "Testort", country: "DE", status: "genehmigt", cost: "0.00", supplierId: null, metadata: { street: TEST_STREET } /* v545 */ } as never); return (await db.select().from(leads).where(eq(leads.id, Number(inserted[0].insertId))))[0]; };
     const deliver = async (lead: Awaited<ReturnType<typeof makeLead>>) => deliverLeadNow(db, { tenantId: S.tenantId, actorUserId: null, lead });
     const rowsOf = async (leadId: number) => (await db.select().from(leadDeliveries).where(eq(leadDeliveries.leadId, leadId))).sort((a, b) => a.id - b.id);
     const delivered = async () => (await db.select().from(ordersTable).where(eq(ordersTable.id, order.orderId)))[0];
@@ -7307,7 +7323,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     // „Dublette“ = weitergeben an die nächste Station, jeder andere Grund endet an Station 1
     const reasons = await owner.leadops.listReclamationReasons(); const dublette = reasons.find((reason) => reason.name === "Dublette")!; const endet = reasons.find((reason) => reason.id !== dublette.id && reason.active)!;
     await owner.leadops.saveStopRules({ stopId: stop1.stopId, rules: reasons.map((reason) => ({ reasonId: reason.id, allowed: true, passOn: reason.id === dublette.id })) });
-    const makeLead = async (key: string) => { const inserted = await db.insert(leads).values({ tenantId: S.tenantId, publicId: `K0${key}${tag}`, categoryId: cat.id, kind: "verkauf", firstName: "Rita", lastName: `V380${key}`, email: `v380-${key.toLowerCase()}-${stamp}@example.de`, phone: `+49 89 55580${key.charCodeAt(0)}${stamp.length}`, postcode: "80331", city: "Testort", country: "DE", status: "genehmigt", cost: "0.00", supplierId: null, metadata: {} } as never); return (await db.select().from(leads).where(eq(leads.id, Number(inserted[0].insertId))))[0]; };
+    const makeLead = async (key: string) => { const inserted = await db.insert(leads).values({ tenantId: S.tenantId, publicId: `K0${key}${tag}`, categoryId: cat.id, kind: "verkauf", firstName: "Rita", lastName: `V380${key}`, email: `v380-${key.toLowerCase()}-${stamp}@example.de`, phone: `+49 89 55580${key.charCodeAt(0)}${stamp.length}`, postcode: "80331", city: "Testort", country: "DE", status: "genehmigt", cost: "0.00", supplierId: null, metadata: { street: TEST_STREET } /* v545 */ } as never); return (await db.select().from(leads).where(eq(leads.id, Number(inserted[0].insertId))))[0]; };
     const rowsOf = async (leadId: number) => (await db.select().from(leadDeliveries).where(eq(leadDeliveries.leadId, leadId))).sort((x, y) => x.id - y.id);
     const statusOf = async (leadId: number) => (await db.select().from(leads).where(eq(leads.id, leadId)))[0].status;
     const listed = async (claimId: number) => (await owner.leadops.listClaims({ categoryId: cat.id })).find((row) => row.id === claimId)!;
@@ -7724,7 +7740,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     await owner.leadops.saveInvoiceSettings({ prefix: "RE", vatRate: 19, profile: { company: "Tanesco Digital", street: "Beispielstraße 12", postalCode: "10115", city: "Berlin", taxNumber: "12/345/67890", vatId: "DE123456789", iban: "DE02 1203 0000 0000 2020 51", bic: "BYLADEM1001", bankName: "Beispielbank", paymentTermsDays: 14, nextNumber: null } });
     const ownerMembership = (await owner.leadops.listMembers()).find((row) => row.userId === ownerUserId)!;
     let seq = 0;
-    const makeLead = async (categoryId: number, postcode: string) => { seq += 1; const inserted = await db.insert(leads).values({ tenantId, publicId: `S6${tag}${seq}`, categoryId, kind: "verkauf", firstName: "Lena", lastName: `Shop${seq}`, email: `v396-${seq}-${stamp}@beispiel.de`, phone: `+49 151 3960${seq} ${1000 + seq}`, postcode, city: "Testort", country: "DE", status: "genehmigt", cost: "0.00", supplierId: null, metadata: {} } as never); return (await db.select().from(leads).where(eq(leads.id, Number(inserted[0].insertId))))[0]; };
+    const makeLead = async (categoryId: number, postcode: string) => { seq += 1; const inserted = await db.insert(leads).values({ tenantId, publicId: `S6${tag}${seq}`, categoryId, kind: "verkauf", firstName: "Lena", lastName: `Shop${seq}`, email: `v396-${seq}-${stamp}@beispiel.de`, phone: `+49 151 3960${seq} ${1000 + seq}`, postcode, city: "Testort", country: "DE", status: "genehmigt", cost: "0.00", supplierId: null, metadata: { street: TEST_STREET } /* v545 */ } as never); return (await db.select().from(leads).where(eq(leads.id, Number(inserted[0].insertId))))[0]; };
     const deliver = (lead: Awaited<ReturnType<typeof makeLead>>) => deliverLeadNow(db, { tenantId, actorUserId: null, lead });
     const shopRow = async (id: number) => (await db.select().from(shopTable).where(eq(shopTable.id, id)))[0];
     const configOf = async (orderId: number) => (await db.select().from(configsTable).where(eq(configsTable.orderId, orderId)))[0];
@@ -7932,7 +7948,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     await endpointOf(cat, `https://v397-waerme-${stamp}.example/api/leads`); await endpointOf(catMonthly, `https://v397-fenster-${stamp}.example/api/leads`);
     await owner.leadops.saveInvoiceSettings({ prefix: "RE", vatRate: 19, profile: { company: "Tanesco Digital", street: "Beispielstraße 12", postalCode: "10115", city: "Berlin", taxNumber: "12/345/67890", vatId: "DE123456789", iban: "DE02 1203 0000 0000 2020 51", bic: "BYLADEM1001", bankName: "Beispielbank", paymentTermsDays: 14, nextNumber: null } });
     let seq = 0;
-    const makeLead = async (categoryId: number, postcode: string, country = "DE") => { seq += 1; const inserted = await db.insert(leads).values({ tenantId, publicId: `S7${tag}${seq}`, categoryId, kind: "verkauf", firstName: "Wanda", lastName: `Woche${seq}`, email: `v397-${seq}-${stamp}@beispiel.de`, phone: `+49 151 3970${seq} ${2000 + seq}`, postcode, city: "Testort", country, status: "genehmigt", cost: "0.00", supplierId: null, metadata: {} } as never); return (await db.select().from(leads).where(eq(leads.id, Number(inserted[0].insertId))))[0]; };
+    const makeLead = async (categoryId: number, postcode: string, country = "DE") => { seq += 1; const inserted = await db.insert(leads).values({ tenantId, publicId: `S7${tag}${seq}`, categoryId, kind: "verkauf", firstName: "Wanda", lastName: `Woche${seq}`, email: `v397-${seq}-${stamp}@beispiel.de`, phone: `+49 151 3970${seq} ${2000 + seq}`, postcode, city: "Testort", country, status: "genehmigt", cost: "0.00", supplierId: null, metadata: { street: TEST_STREET } /* v545 */ } as never); return (await db.select().from(leads).where(eq(leads.id, Number(inserted[0].insertId))))[0]; };
     const deliver = (lead: Awaited<ReturnType<typeof makeLead>>) => deliverLeadNow(db, { tenantId, actorUserId: null, lead });
     const deliveryOf = async (leadId: number) => (await db.select().from(leadDeliveries).where(eq(leadDeliveries.leadId, leadId)))[0];
     const shopRow = async (id: number) => (await db.select().from(shopTable).where(eq(shopTable.id, id)))[0];
@@ -8042,7 +8058,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     await endpoint(templateUrl, JSON.stringify({ name: "{{first_name}} {{last_name}}", dach: "{{custom_data.dachneigung}}", aufnahme: "{{custom_data.recording}}", datei: "{{custom_data.pv_record_file}}", link: "{{custom_data.datei_link}}", punkte: "{{custom_data.callScore}}", agent: "{{custom_data.agent}}", notiz: "{{custom_data.dialerNote}}", bemerkung: "{{custom_data.notiz2}}", erreichbar: "{{custom_data.erreichbarkeit}}" }));
     const conversation = { recording: "https://leadshome.ondialer.com/rec/v398-abc", pv_record_file: "https://download.voicefile.de/f/v398.wav", datei_link: "https://cdn.example.org/files/v398-call.mp3", callScore: 87, callVerdict: "verkaufbar", callDecision: "freigegeben", callRecordId: 987654, dialerNote: "Will das Angebot bis Freitag", dialerResult: "Termin vereinbart", agent: "Agent Alpha", "Gesprächsnotiz": "Kunde wirkt sehr interessiert", transcript_summary: "Kurzfassung des Telefonats", notiz2: "Agent meint: wirkt unsicher" };
     let seq = 0;
-    const makeLead = async (meta: Record<string, unknown>) => { seq += 1; const inserted = await db.insert(leads).values({ tenantId, publicId: `S8${tag}${seq}`, categoryId: cat, kind: "verkauf", firstName: "Gerda", lastName: `Gespräch${seq}`, email: `v398-${seq}-${stamp}@beispiel.de`, phone: `+49 151 3980${seq} ${3000 + seq}`, postcode: "60311", city: "Frankfurt am Main", country: "DE", status: "genehmigt", cost: "0.00", supplierId: null, metadata: { dachneigung: "30°", erreichbarkeit: "abends", ...meta } } as never); return (await db.select().from(leads).where(eq(leads.id, Number(inserted[0].insertId))))[0]; };
+    const makeLead = async (meta: Record<string, unknown>) => { seq += 1; const inserted = await db.insert(leads).values({ tenantId, publicId: `S8${tag}${seq}`, categoryId: cat, kind: "verkauf", firstName: "Gerda", lastName: `Gespräch${seq}`, email: `v398-${seq}-${stamp}@beispiel.de`, phone: `+49 151 3980${seq} ${3000 + seq}`, postcode: "60311", city: "Frankfurt am Main", country: "DE", status: "genehmigt", cost: "0.00", supplierId: null, metadata: { street: TEST_STREET /* v545 */, dachneigung: "30°", erreichbarkeit: "abends", ...meta } } as never); return (await db.select().from(leads).where(eq(leads.id, Number(inserted[0].insertId))))[0]; };
     const leaks = (body: unknown) => { const text = JSON.stringify(body); return ["ondialer", "voicefile", "v398-call.mp3", "verkaufbar", "Agent Alpha", "Angebot bis Freitag", "Termin vereinbart", "sehr interessiert", "Kurzfassung des Telefonats", "wirkt unsicher", "callScore", "callDecision", "987654"].filter((part) => text.includes(part)); };
     // Bestellung des Käufers – die Auslieferung läuft über die Lieferkette (Station 1 = Bestellung), wie im Betrieb
     const company = `V398 Dachwerk ${stamp}`; const order = await owner.leadops.createOrder({ name: `V398 ${stamp}`, buyerName: company, categoryId: cat, quantity: 20, unitPrice: 40, status: "aktiv" });
@@ -8057,7 +8073,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       const plain = sent.find((call) => call.url === plainUrl)!; const templated = sent.find((call) => call.url === templateUrl)!;
       expect(plain).toBeTruthy(); expect(templated).toBeTruthy(); // der Filter „Entscheidung = freigegeben“ greift, obwohl das Feld nie mitgeht
       expect(plain.body).toMatchObject({ lead_id: approved.publicId, first_name: "Gerda", custom_data: { dachneigung: "30°", erreichbarkeit: "abends" } });
-      expect(Object.keys(plain.body.custom_data).filter((key) => !key.startsWith("optIn")).sort()).toEqual(["dachneigung", "erreichbarkeit"]); expect(leaks(plain.body)).toEqual([]);
+      expect(Object.keys(plain.body.custom_data).filter((key) => !key.startsWith("optIn") && key !== "street" /* v545: Anschrift des Test-Leads */).sort()).toEqual(["dachneigung", "erreichbarkeit"]); expect(leaks(plain.body)).toEqual([]);
       expect(templated.body).toEqual({ lead_id: approved.publicId, lead_number: approved.id, name: "Gerda Gespräch1", dach: "30°", aufnahme: "", datei: "", link: "", punkte: "", agent: "", notiz: "", bemerkung: "", erreichbar: "abends" }); // Platzhalter für Gesprächsfelder bleiben leer – auch für das Feld „Notiz vom Telefonat“
       expect((await db.select().from(leads).where(eq(leads.id, approved.id)))[0].status).toBe("zugewiesen");
       // 2. Zurückgewiesenes Gespräch: der Filter hält den Lead von der ersten Schnittstelle fern – die Vorlage bekommt ihn, wieder ohne Gesprächsdaten
@@ -8969,7 +8985,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     await owner.leadops.saveDeliveryEndpoint({ ...base, url: `https://optin-crm.example/v424-${stamp}/vorlage`, bodyTemplate: '{ "name": "{{first_name}}", "nummer": "{{opt_in_number}}", "status": "{{opt_in_status}}", "link": "{{opt_in_proof_url}}", "art": "{{custom_data.optInKind}}", "beleg": "{{custom_data.optInProofUrl}}", "dach": "{{custom_data.pv_dachart}}" }' });
     const chain = await owner.leadops.createDeliveryChain({ categoryId: cat.id, name: `V424 Kette ${stamp}`, priority: 1, sellTarget: 1, status: "aktiv" });
     await owner.leadops.addChainStop({ chainId: chain.chainId, buyerUserId: buyer.userId, buyerName: company, unitPrice: 40, reclamationWindowHours: 0 });
-    const makeLead = async (key: string, metadata: Record<string, unknown>) => { const inserted = await db.insert(leads).values({ tenantId: S.tenantId, publicId: `K4${key}${tag}`, categoryId: cat.id, kind: "verkauf", firstName: "Olga", lastName: `Kundin${key}`, email: `v424-${key.toLowerCase()}-${stamp}@example.de`, phone: `+49 40 42400${key.charCodeAt(0)}${stamp.length}`, postcode: "20095", city: "Hamburg", country: "DE", status: "genehmigt", cost: "0.00", supplierId: null, metadata } as never); return (await db.select().from(leads).where(eq(leads.id, Number(inserted[0].insertId))))[0]; };
+    const makeLead = async (key: string, metadata: Record<string, unknown>) => { const inserted = await db.insert(leads).values({ tenantId: S.tenantId, publicId: `K4${key}${tag}`, categoryId: cat.id, kind: "verkauf", firstName: "Olga", lastName: `Kundin${key}`, email: `v424-${key.toLowerCase()}-${stamp}@example.de`, phone: `+49 40 42400${key.charCodeAt(0)}${stamp.length}`, postcode: "20095", city: "Hamburg", country: "DE", status: "genehmigt", cost: "0.00", supplierId: null, metadata: { street: TEST_STREET /* v545 */, ...metadata } } as never); return (await db.select().from(leads).where(eq(leads.id, Number(inserted[0].insertId))))[0]; };
     const leaks = (body: unknown) => /opt.?in|nachweis|OPT-\d{4}/i.test(JSON.stringify(body));
     // (a) Lead mit Einwilligung (Formular): an beide Schnittstellen des Käufers – ohne Opt-in-Angabe, ohne Link; eigene Platzhalter bleiben leer
     const fresh = await makeLead("A", { pv_dachart: "Satteldach" });
@@ -9012,7 +9028,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const order = await owner.leadops.createOrder({ name: `V424 Bestellung ${stamp}`, buyerName: company, categoryId: cat.id, quantity: null, unitPrice: 40, status: "aktiv" });
     await owner.leadops.saveOrderWorkspace({ orderId: order.orderId, name: `V424 Bestellung ${stamp}`, buyerName: company, buyerUserId: buyer.userId, categoryId: cat.id, categoryIds: [cat.id], quantity: null, unitPrice: 40, supplierId: null, supplierMode: "alle", supplierIds: [], deliveryInterval: "sofort", compensateClaims: true, priority: 1, realtimeDelivery: true, startsAt: null, endsAt: null, ongoing: true, deliveryDays: ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"], deliveryArea: "landesweit", pauses: [], advancedFilters: { minAgeDays: null, maxLeadPrice: null, postcodes: null } });
     const orderChain = (await db.select().from(chainsTable).where(eq(chainsTable.orderId, order.orderId)))[0]; expect(orderChain.id).toBeGreaterThan(oldChain.chainId);
-    const makeLead = async (key: string) => { const inserted = await db.insert(leads).values({ tenantId: S.tenantId, publicId: `K4${key}R${tag}`.slice(0, 12), categoryId: cat.id, kind: "verkauf", firstName: "Rosa", lastName: `Weg${key}`, email: `v424r-${key.toLowerCase()}-${stamp}@example.de`, phone: `+49 30 42401${key.charCodeAt(0)}${stamp.length}`, postcode: "10115", city: "Berlin", country: "DE", status: "genehmigt", cost: "0.00", supplierId: null, metadata: {} } as never); return (await db.select().from(leads).where(eq(leads.id, Number(inserted[0].insertId))))[0]; };
+    const makeLead = async (key: string) => { const inserted = await db.insert(leads).values({ tenantId: S.tenantId, publicId: `K4${key}R${tag}`.slice(0, 12), categoryId: cat.id, kind: "verkauf", firstName: "Rosa", lastName: `Weg${key}`, email: `v424r-${key.toLowerCase()}-${stamp}@example.de`, phone: `+49 30 42401${key.charCodeAt(0)}${stamp.length}`, postcode: "10115", city: "Berlin", country: "DE", status: "genehmigt", cost: "0.00", supplierId: null, metadata: { street: TEST_STREET } /* v545 */ } as never); return (await db.select().from(leads).where(eq(leads.id, Number(inserted[0].insertId))))[0]; };
     const first = await makeLead("A");
     expect(await deliverLeadNow(db, { tenantId: S.tenantId, actorUserId: null, lead: first })).toMatchObject({ buyerName: company, orderId: order.orderId });
     const rows = await db.select().from(leadDeliveries).where(eq(leadDeliveries.leadId, first.id));
@@ -9046,7 +9062,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const orderOf = async () => (await db.select().from(orders).where(eq(orders.id, order.orderId)))[0];
     expect(await configOf()).toMatchObject({ quantityPeriod: "woche", requestedQuantity: 2 });
     const orderChain = (await db.select().from(chainsTable).where(eq(chainsTable.orderId, order.orderId)))[0];
-    let seq = 0; const makeLead = async (categoryId: number) => { seq += 1; const inserted = await db.insert(leads).values({ tenantId: S.tenantId, publicId: `K6${seq}W${tag}`.slice(0, 12), categoryId, kind: "verkauf", firstName: "Wilma", lastName: `Wochen${seq}`, email: `v426-${seq}-${stamp}@example.de`, phone: `+49 30 42600${seq}${stamp.length}`, postcode: "10115", city: "Berlin", country: "DE", status: "genehmigt", cost: "0.00", supplierId: null, metadata: {} } as never); return (await db.select().from(leads).where(eq(leads.id, Number(inserted[0].insertId))))[0]; };
+    let seq = 0; const makeLead = async (categoryId: number) => { seq += 1; const inserted = await db.insert(leads).values({ tenantId: S.tenantId, publicId: `K6${seq}W${tag}`.slice(0, 12), categoryId, kind: "verkauf", firstName: "Wilma", lastName: `Wochen${seq}`, email: `v426-${seq}-${stamp}@example.de`, phone: `+49 30 42600${seq}${stamp.length}`, postcode: "10115", city: "Berlin", country: "DE", status: "genehmigt", cost: "0.00", supplierId: null, metadata: { street: TEST_STREET } /* v545 */ } as never); return (await db.select().from(leads).where(eq(leads.id, Number(inserted[0].insertId))))[0]; };
     // (a) Lieferungen der Vorwoche zählen nicht: drei vor acht Tagen – diese Woche gehen trotzdem zwei raus
     const old = await makeLead(cat.id); const lastWeek = new Date(Date.now() - 8 * 86_400_000);
     for (let index = 0; index < 3; index += 1) await db.insert(leadDeliveries).values({ tenantId: S.tenantId, leadId: old.id, chainId: orderChain.id, orderId: order.orderId, buyerName: company, unitPrice: "40.00", result: "angenommen", occurredAt: lastWeek } as never);
@@ -9111,7 +9127,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const orderOf = async () => (await db.select().from(orders).where(eq(orders.id, order.orderId)))[0];
     expect(await configOf()).toMatchObject({ quantityPeriod: "tag", requestedQuantity: 0, categoryQuantities: { [String(sun.id)]: 2, [String(heat.id)]: 1 } });
     expect((await orderOf()).quantity).toBe(3); // Summe – beide Kategorien haben eine Menge
-    let seq = 0; const makeLead = async (categoryId: number) => { seq += 1; const inserted = await db.insert(leads).values({ tenantId: S.tenantId, publicId: `K8${seq}T${tag}`.slice(0, 12), categoryId, kind: "verkauf", firstName: "Theo", lastName: `Tages${seq}`, email: `v428-${seq}-${stamp}@example.de`, phone: `+49 30 42800${seq}${stamp.length}`, postcode: "10115", city: "Berlin", country: "DE", status: "genehmigt", cost: "0.00", supplierId: null, metadata: {} } as never); return (await db.select().from(leads).where(eq(leads.id, Number(inserted[0].insertId))))[0]; };
+    let seq = 0; const makeLead = async (categoryId: number) => { seq += 1; const inserted = await db.insert(leads).values({ tenantId: S.tenantId, publicId: `K8${seq}T${tag}`.slice(0, 12), categoryId, kind: "verkauf", firstName: "Theo", lastName: `Tages${seq}`, email: `v428-${seq}-${stamp}@example.de`, phone: `+49 30 42800${seq}${stamp.length}`, postcode: "10115", city: "Berlin", country: "DE", status: "genehmigt", cost: "0.00", supplierId: null, metadata: { street: TEST_STREET } /* v545 */ } as never); return (await db.select().from(leads).where(eq(leads.id, Number(inserted[0].insertId))))[0]; };
     // (a) Lieferungen von gestern zählen nicht
     const old = await makeLead(sun.id); const yesterday = new Date(Date.now() - 30 * 3_600_000);
     for (let index = 0; index < 3; index += 1) await db.insert(leadDeliveries).values({ tenantId: S.tenantId, leadId: old.id, chainId: null, orderId: order.orderId, buyerName: company, unitPrice: "40.00", result: "angenommen", occurredAt: yesterday } as never);
@@ -9387,7 +9403,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     await endpoint(plainUrl, ""); await endpoint(templateUrl, JSON.stringify({ name: "{{first_name}} {{last_name}}", info: "{{custom_data.info}}", hinweis: "{{custom_data.hinweis}}", kommentar: "{{custom_data.kommentar}}", wunsch: "{{custom_data.wunsch}}" }));
     const notes = { info: "Laut Telefonat: Dach 60 qm – Agent Lisa", hinweis: "Opt-in per Telefon liegt vor", verlauf: "2x nicht erreicht, dann Wiedervorlage" };
     const customer = { dachneigung: "30°", kommentar: "Rückruf erwünscht ab 17 Uhr", wunsch: "Kunde wünscht ein Beratungsgespräch vor Ort" };
-    const inserted = await db.insert(leads).values({ tenantId, publicId: `N5${tag}1`, categoryId: cat, kind: "verkauf", firstName: "Gerda", lastName: "Notiz", email: `v435-${stamp}@beispiel.de`, phone: "+49 151 43500 4351", postcode: "60311", city: "Frankfurt am Main", country: "DE", status: "genehmigt", cost: "0.00", supplierId: null, metadata: { ...customer, ...notes } } as never);
+    const inserted = await db.insert(leads).values({ tenantId, publicId: `N5${tag}1`, categoryId: cat, kind: "verkauf", firstName: "Gerda", lastName: "Notiz", email: `v435-${stamp}@beispiel.de`, phone: "+49 151 43500 4351", postcode: "60311", city: "Frankfurt am Main", country: "DE", status: "genehmigt", cost: "0.00", supplierId: null, metadata: { street: TEST_STREET /* v545 */, ...customer, ...notes } } as never);
     const lead = (await db.select().from(leads).where(eq(leads.id, Number(inserted[0].insertId))))[0];
     const leaks = (body: unknown) => { const text = JSON.stringify(body); return ["Agent Lisa", "Laut Telefonat", "Opt-in per Telefon", "nicht erreicht", "Wiedervorlage"].filter((part) => text.includes(part)); };
     const company = `V435 Dachwerk ${stamp}`; const order = await owner.leadops.createOrder({ name: `V435 ${stamp}`, buyerName: company, categoryId: cat, quantity: 5, unitPrice: 40, status: "aktiv" });
@@ -9398,7 +9414,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await owner.leadops.deliverLead({ publicId: lead.publicId, orderId: order.orderId });
       const sent = outbound.slice(before); const plain = sent.find((call) => call.url === plainUrl)!; const templated = sent.find((call) => call.url === templateUrl)!;
       expect(plain).toBeTruthy(); expect(templated).toBeTruthy();
-      expect(Object.keys(plain.body.custom_data).filter((key) => !key.startsWith("optIn")).sort()).toEqual(["dachneigung", "kommentar", "wunsch"]); expect(leaks(plain.body)).toEqual([]);
+      expect(Object.keys(plain.body.custom_data).filter((key) => !key.startsWith("optIn") && key !== "street" /* v545: Anschrift des Test-Leads */).sort()).toEqual(["dachneigung", "kommentar", "wunsch"]); expect(leaks(plain.body)).toEqual([]);
       expect(templated.body).toEqual({ lead_id: lead.publicId, lead_number: lead.id, name: "Gerda Notiz", info: "", hinweis: "", kommentar: customer.kommentar, wunsch: customer.wunsch });
       // Lead-Tabelle zum Herunterladen: ohne die Notizen
       const table = await owner.leadops.exportLeadsTable({ publicIds: [lead.publicId] }); expect(leaks(table)).toEqual([]); expect(JSON.stringify(table.rows)).toContain(customer.kommentar);
@@ -9528,7 +9544,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     await db.delete(rulesTable).where(eq(rulesTable.id, made.ruleId!));
     // (b) Zugeordnete Auslieferung nimmt die Kategorie des Leads nicht: kein stilles Ausliefern an eine andere (hier gäbe es eine passende) – klarer Grund
     await owner.leadops.createOrder({ name: `Zaunbau V441 ${stamp}`, buyerName: `Zaunbau V441 ${stamp} GmbH`, categoryId: fence.id, quantity: null, unitPrice: 20, status: "aktiv" });
-    const leadRow = async (suffix: string, categoryId: number, metadata: Record<string, unknown>) => { const inserted = await db.insert(leads).values({ tenantId, publicId: `V441${suffix}${tag}`.slice(0, 12), categoryId, kind: "verkauf", firstName: "Zora", lastName: `Zaun${suffix}`, email: `v441-${suffix}-${stamp}@example.de`, phone: `+49 30 4410${suffix.length}${stamp.length}`, postcode: "10115", city: "Berlin", country: "DE", status: "genehmigt", cost: "0.00", supplierId: null, metadata } as never); return (await db.select().from(leads).where(eq(leads.id, Number(inserted[0].insertId))))[0]; };
+    const leadRow = async (suffix: string, categoryId: number, metadata: Record<string, unknown>) => { const inserted = await db.insert(leads).values({ tenantId, publicId: `V441${suffix}${tag}`.slice(0, 12), categoryId, kind: "verkauf", firstName: "Zora", lastName: `Zaun${suffix}`, email: `v441-${suffix}-${stamp}@example.de`, phone: `+49 30 4410${suffix.length}${stamp.length}`, postcode: "10115", city: "Berlin", country: "DE", status: "genehmigt", cost: "0.00", supplierId: null, metadata: { street: TEST_STREET /* v545 */, ...metadata } } as never); return (await db.select().from(leads).where(eq(leads.id, Number(inserted[0].insertId))))[0]; };
     const fenceLead = await leadRow("Z", fence.id, { assignedOrderId: lawnOrder.orderId, assignedOrderNumber: lawnOrder.orderNumber });
     const { deliverLeadNow } = await import("./lead-pipeline");
     await expect(deliverLeadNow(db, { tenantId, actorUserId: null, lead: fenceLead })).rejects.toThrow(`Die zugeordnete Auslieferung ${lawnOrder.orderNumber} nimmt keine Leads der Kategorie „V441 Zaun ${stamp}“`);
@@ -9658,7 +9674,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await db.update(configsTable).set({ autoDeliver: false }).where(eq(configsTable.tenantId, tenantId));
       try {
         const category = Number((await db.insert(categoriesTable).values({ tenantId, shortcode: `VK${stamp}`.slice(0, 12).toUpperCase(), name: `V444 Verkaufen ${stamp}`, defaultLeadPrice: "20.00" } as never))[0].insertId);
-        const sellLead = async (suffix: string) => Number((await db.insert(leads).values({ tenantId, publicId: `V444${suffix}${stamp}`.slice(0, 12).toUpperCase(), categoryId: category, kind: "verkauf", firstName: "Vera", lastName: `Verkauf${suffix}`, email: `v444-${suffix}-${stamp}@example.de`, phone: `+49 30 4440${suffix === "A" ? 1 : 2}`, postcode: "10115", city: "Berlin", country: "DE", status: "hängend", cost: "0.00", supplierId: null } as never))[0].insertId);
+        const sellLead = async (suffix: string) => Number((await db.insert(leads).values({ tenantId, publicId: `V444${suffix}${stamp}`.slice(0, 12).toUpperCase(), categoryId: category, kind: "verkauf", firstName: "Vera", lastName: `Verkauf${suffix}`, email: `v444-${suffix}-${stamp}@example.de`, phone: `+49 30 4440${suffix === "A" ? 1 : 2}`, postcode: "10115", city: "Berlin", country: "DE", status: "hängend", cost: "0.00", supplierId: null, metadata: { street: TEST_STREET } /* v545 */ } as never))[0].insertId);
         const notes = async (leadId: number) => (await db.select({ note: eventsTable.note }).from(eventsTable).where(eq(eventsTable.leadId, leadId))).map((item) => item.note ?? "").join(" | ");
         const plainLead = await sellLead("A"); const plainCall = await call("i1", { leadId: plainLead });
         await owner.leadops.reviewCall({ callId: plainCall, decision: "freigegeben" });
@@ -10787,7 +10803,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const tenantId = S.tenantId as number; const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase();
     const NORD = `V470 Nord ${stamp}`; const SUED = `V470 Süd ${stamp}`; const LOOSE = `V470 Ohne Lead ${stamp}`;
     await owner.leadops.createCategory({ shortcode: `KK${tag}`, name: `V470 Kampagne ${stamp}`, defaultLeadPrice: "40.00" }); const cat = (await owner.leadops.listCategories()).find((row) => row.shortcode === `KK${tag}`)!;
-    const lead = async (index: number) => { const publicId = `V470K${index}${tag}`.slice(0, 12); const inserted = await db.insert(leads).values({ tenantId, publicId, categoryId: cat.id, kind: "verkauf", firstName: "Lea", lastName: `Kampagne${index}`, email: `v470k-${index}-${stamp}@example.de`, phone: `+49 30 47010${index}`, postcode: "10115", city: "Berlin", country: "DE", status: "genehmigt", cost: "0.00", supplierId: null, metadata: {} } as never); return { id: Number(inserted[0].insertId), publicId }; };
+    const lead = async (index: number) => { const publicId = `V470K${index}${tag}`.slice(0, 12); const inserted = await db.insert(leads).values({ tenantId, publicId, categoryId: cat.id, kind: "verkauf", firstName: "Lea", lastName: `Kampagne${index}`, email: `v470k-${index}-${stamp}@example.de`, phone: `+49 30 47010${index}`, postcode: "10115", city: "Berlin", country: "DE", status: "genehmigt", cost: "0.00", supplierId: null, metadata: { street: TEST_STREET } /* v545 */ } as never); return { id: Number(inserted[0].insertId), publicId }; };
     let talks = 0; const talk = async (leadId: number | null, campaign: string | null, decision: string) => { talks += 1; await db.insert(callRecords).values({ tenantId, provider: "ondialer", externalCallId: `v470-${stamp}-${talks}`, leadId, phone: "+49 30 4701000", agentName: "Alex Beispiel", campaign, startedAt: new Date(Date.now() - 600_000 + talks * 1000), durationSeconds: 120, status: "bewertet", score: 80, verdict: "verkaufbar", decision } as never); };
     const l1 = await lead(1); await talk(l1.id, NORD, "freigegeben"); // aus „Nord“
     const l2 = await lead(2); await talk(l2.id, NORD, "freigegeben"); await talk(l2.id, SUED, "pruefen"); // das freigegebene Gespräch zählt – nicht das neuere
@@ -12502,7 +12518,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const tenantId = S.tenantId as number; const stamp = Date.now().toString(36).slice(-6).toLowerCase(); const tag = stamp.toUpperCase();
     const catName = `Nicht ausgeliefert V542 ${stamp}`; const cat = await owner.leadops.createCategory({ shortcode: `ND542${tag}`, name: catName, defaultLeadPrice: "10.00" });
     let seq = 0;
-    const makeLead = async (status: string, kind = "verkauf") => { seq += 1; const inserted = await db.insert(leads).values({ tenantId, publicId: `N2${tag}${seq}`, categoryId: cat.id, kind, firstName: "Nina", lastName: `Beispiel${seq}`, email: `v542-${seq}-${stamp}@beispiel.de`, phone: `+49 171 5420${seq}${seq}`, postcode: "64283", city: "Darmstadt", country: "DE", status, cost: "0.00", supplierId: null, metadata: {} } as never); return (await db.select().from(leads).where(eq(leads.id, Number(inserted[0].insertId))))[0]; };
+    const makeLead = async (status: string, kind = "verkauf") => { seq += 1; const inserted = await db.insert(leads).values({ tenantId, publicId: `N2${tag}${seq}`, categoryId: cat.id, kind, firstName: "Nina", lastName: `Beispiel${seq}`, email: `v542-${seq}-${stamp}@beispiel.de`, phone: `+49 171 5420${seq}${seq}`, postcode: "64283", city: "Darmstadt", country: "DE", status, cost: "0.00", supplierId: null, metadata: { street: TEST_STREET } /* v545 */ } as never); return (await db.select().from(leads).where(eq(leads.id, Number(inserted[0].insertId))))[0]; };
     const never = await makeLead("genehmigt");
     const noBuyer = await makeLead("genehmigt");
     await db.insert(leadStatusEvents).values({ tenantId, leadId: noBuyer.id, previousStatus: "neu", nextStatus: "genehmigt", note: "Gespräch freigegeben" } as never);
@@ -12539,6 +12555,54 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     } finally {
       await db.delete(partnerWeekNotes).where(inArray(partnerWeekNotes.accountId, [wf, ah]));
       await db.delete(partnerAccounts).where(inArray(partnerAccounts.id, [wf, ah]));
+    }
+  }, 120000);
+  it("v545. Ohne Straße und Hausnummer an keinen Käufer (Wunsch vom 22.12., 18:45: „Ohne Straße und Hausnummer muss der auch bei API Controlling landen als Fehlermeldung“): Ausliefern, direkt an einen Käufer und „Käufer zuordnen“ gehen nicht – kein Käufer wird gefragt; unter API Controlling „Straße und Hausnummer fehlen.“, auch bei „Nicht ausgeliefert“; ein Platzhalter zählt als leer; nachgetragen geht er raus (Namen erfunden)", async () => {
+    const tenantId = S.tenantId as number; const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase();
+    const { deliverLeadNow } = await import("./lead-pipeline"); const { deliveryEndpoints: endpointsTable } = await import("../drizzle/schema");
+    const cat = (await owner.leadops.createCategory({ shortcode: `ST5${tag}`, name: `V545 Solar ${stamp}`, defaultLeadPrice: "40.00" })).id!;
+    const company = `V545 Dachwerk ${stamp}`;
+    const created = await owner.leadops.createMember({ firstName: "Stella", lastName: "Beispiel", company, email: `v545-kaeufer-${stamp}@kunde.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
+    const buyer = { membershipId: created.membershipId, userId: (await owner.leadops.getMemberDetail({ membershipId: created.membershipId })).user.id };
+    const url = `https://v545-${stamp}.example/api/leads`;
+    await owner.leadops.saveDeliveryEndpoint({ membershipId: buyer.membershipId, categoryId: cat, enabled: true, method: "POST", url, sourceFilterMode: "alle", sourceSupplierIds: [], fieldFilters: [], headers: [], authEnabled: false, auth: null, bodyTemplate: "", omitAutoFields: false, rotate: false, valueMappings: [] });
+    const order = await owner.leadops.createOrder({ name: `V545 ${stamp}`, buyerName: company, categoryId: cat, quantity: 10, unitPrice: 40, status: "aktiv" });
+    await owner.leadops.saveOrderWorkspace({ orderId: order.orderId, name: `V545 ${stamp}`, buyerName: company, buyerUserId: buyer.userId, categoryId: cat, categoryIds: [cat], quantity: 10, unitPrice: 40, supplierId: null, supplierMode: "alle", supplierIds: [], deliveryInterval: "sofort", compensateClaims: true, priority: 1, realtimeDelivery: true, startsAt: null, endsAt: null, ongoing: true, deliveryDays: ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"], deliveryArea: "landesweit", pauses: [], advancedFilters: { minAgeDays: null, maxLeadPrice: null, postcodes: null } });
+    await owner.leadops.setOrderWorkspaceActive({ orderId: order.orderId, active: true });
+    const inserted = await db.insert(leads).values({ tenantId, publicId: `ST5${tag}1`, categoryId: cat, kind: "verkauf", firstName: "Sina", lastName: "Ohneweg", email: `v545-${stamp}@beispiel.de`, phone: "+49 151 54500 5451", postcode: "60311", city: "Frankfurt am Main", country: "DE", status: "genehmigt", cost: "0.00", supplierId: null, metadata: { dachneigung: "30°" } } as never);
+    const lead = (await db.select().from(leads).where(eq(leads.id, Number(inserted[0].insertId))))[0];
+    const refusal = "Straße und Hausnummer fehlen – ohne Anschrift geht der Lead an keinen Käufer. Nachtragen und noch einmal ausliefern.";
+    const toBuyer = (from: number) => outbound.slice(from).filter((call) => call.url === url);
+    try {
+      const before = outbound.length;
+      // Ausliefern (über die Bestellung) – kein Käufer wird gefragt, nichts gezählt
+      await expect(owner.leadops.deliverLead({ publicId: lead.publicId, orderId: order.orderId })).rejects.toThrow(refusal);
+      expect(toBuyer(before)).toHaveLength(0); expect(await db.select().from(leadDeliveries).where(eq(leadDeliveries.leadId, lead.id))).toHaveLength(0);
+      expect((await leadRow(lead.publicId)).status).toBe("genehmigt");
+      // direkt an den Käufer
+      const direct = await owner.leadops.deliverLeadsToBuyer({ publicIds: [lead.publicId], buyerUserId: buyer.userId });
+      expect(direct).toMatchObject({ sent: 0, failed: 1 }); expect(direct.results[0]).toMatchObject({ ok: false, message: refusal }); expect(toBuyer(before)).toHaveLength(0);
+      // „Käufer zuordnen“ (gilt als ausgeliefert) – nicht ohne Anschrift
+      expect(await owner.leadops.assignLeadsToMember({ publicIds: [lead.publicId], userId: buyer.userId })).toEqual({ updated: 0, assigned: 0, noStreet: 1 });
+      expect(await leadRow(lead.publicId)).toMatchObject({ status: "genehmigt", assignedUserId: null });
+      // Vermerk → API Controlling („Angaben fehlen“) und „Nicht ausgeliefert“
+      const notes = (await db.select().from(leadStatusEvents).where(eq(leadStatusEvents.leadId, lead.id))).map((event) => event.note ?? "");
+      expect(notes).toContain(`Auslieferung nicht möglich: ${refusal}`);
+      const problem = (await owner.leadops.apiErrorOverview({ days: 30 })).problems.find((item) => item.publicId === lead.publicId);
+      expect(problem).toMatchObject({ kind: "daten", fix: "lead", field: "street", title: "Straße und Hausnummer fehlen." });
+      expect((await owner.leadops.notDeliveredLeads()).rows.find((row) => row.publicId === lead.publicId)?.reason.kind).toBe("api_fehler");
+      // ein Platzhalter zählt als leer
+      await db.update(leads).set({ metadata: { dachneigung: "30°", street: "unbekannt" } }).where(eq(leads.id, lead.id));
+      await expect(deliverLeadNow(db, { tenantId, actorUserId: null, lead: await leadRow(lead.publicId) })).rejects.toThrow(refusal);
+      // „Korrigieren“ → „Speichern und ausliefern“: jetzt geht er raus – mit Anschrift
+      const fixed = await owner.leadops.correctLead({ publicId: lead.publicId, changes: { street: "Sonnenweg 7" }, deliver: true });
+      expect(fixed.delivery).toMatchObject({ ok: true }); expect(toBuyer(before)).toHaveLength(1);
+      expect(JSON.stringify(toBuyer(before)[0].body)).toContain("Sonnenweg 7");
+      expect((await leadRow(lead.publicId)).metadata).toMatchObject({ street: "Sonnenweg 7" });
+      expect((await owner.leadops.apiErrorOverview({ days: 30 })).problems.some((item) => item.publicId === lead.publicId)).toBe(false);
+    } finally {
+      await db.update(endpointsTable).set({ enabled: false }).where(and(eq(endpointsTable.tenantId, tenantId), eq(endpointsTable.categoryId, cat)));
+      await owner.leadops.setOrderWorkspaceActive({ orderId: order.orderId, active: false }).catch(() => undefined);
     }
   }, 120000);
 });

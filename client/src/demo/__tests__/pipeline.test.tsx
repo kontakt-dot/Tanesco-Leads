@@ -29,7 +29,7 @@ describe("Lead-Pipeline im Chat-Build", () => {
     await call("leadops.createAutomationRule", { name: "Pipeline-Regel", triggerType: "lead_erstellt", sourceCategoryId: cat.id, targetCategoryId: cat.id, conditions: [{ field: "city", operator: "gleich", value: "Kiel" }], actionType: "lead_bestellung_zuordnen", actionConfig: { orderId: order.orderId }, status: "aktiv" });
 
     const before = getStore().tables.integrationEvents.length;
-    const imported = await call("leadops.importLead", { categoryId: cat.id, firstName: "Pia", lastName: "Pipeline", email: "pia@example.de", postcode: "24103", city: "Kiel", supplierId: supplier.id });
+    const imported = await call("leadops.importLead", { categoryId: cat.id, firstName: "Pia", lastName: "Pipeline", email: "pia@example.de", postcode: "24103", city: "Kiel", supplierId: supplier.id, metadata: { street: "Teststraße 1" } });
     expect(imported.automation).toMatchObject({ executed: 1, delivered: 1 });
     const lead = getStore().tables.leads.find((row) => row.publicId === imported.publicId)!;
     expect(lead.status).toBe("zugewiesen");
@@ -40,7 +40,7 @@ describe("Lead-Pipeline im Chat-Build", () => {
     expect(log.summary).toContain(`ausgeliefert an ${buyerLabel} (API`);
 
     // Lead ohne passende Stadt: Regel greift nicht, Lead bleibt neu; manuelle Auslieferung nennt die Lieferantensperre
-    const other = await call("leadops.importLead", { categoryId: cat.id, firstName: "Olaf", lastName: "Ohne", city: "Bonn" });
+    const other = await call("leadops.importLead", { categoryId: cat.id, firstName: "Olaf", lastName: "Ohne", city: "Bonn", metadata: { street: "Teststraße 2" } });
     expect(other.automation).toMatchObject({ executed: 0, delivered: 0 });
     await expect(call("leadops.deliverLead", { publicId: other.publicId, orderId: order.orderId })).rejects.toThrow("Lieferant für diese Auslieferung nicht freigegeben");
     const manual = await call("leadops.runLeadAutomation", { publicId: other.publicId, triggerType: "lead_erstellt" });
@@ -56,7 +56,7 @@ describe("Pipeline-Zusätze im Chat-Build", () => {
     const chain = (await call("leadops.listDeliveryChains")).find((c: any) => c.name === "Ausweichkette");
     await call("leadops.addDeliveryStop", { chainId: chain.id, buyerName: "Ausweich Käufer", position: 1, unitPrice: 30 });
     await call("leadops.updateDeliveryChain", { id: chain.id, status: "aktiv" });
-    const lead = await call("leadops.importLead", { categoryId: cat.id, firstName: "Doppel", lastName: "Test", email: "doppel@example.de", city: "Bremen" });
+    const lead = await call("leadops.importLead", { categoryId: cat.id, firstName: "Doppel", lastName: "Test", email: "doppel@example.de", city: "Bremen", metadata: { street: "Teststraße 3" } });
     const first = await call("leadops.deliverLead", { publicId: lead.publicId });
     expect(["angeboten", "angenommen"]).toContain(first.result);
     await expect(call("leadops.deliverLead", { publicId: lead.publicId })).rejects.toThrow("bereits an");
@@ -72,7 +72,7 @@ describe("Pipeline-Zusätze im Chat-Build", () => {
     await call("leadops.saveOrderWorkspace", { orderId: order.orderId, name: "Tagesbestellung", buyerName: "Tages Käufer", buyerUserId: null, categoryId: cat.id, categoryIds: [cat.id], quantity: 5, unitPrice: 40, supplierId: null, supplierMode: "alle", supplierIds: [], deliveryInterval: "täglich", compensateClaims: false, priority: 1, realtimeDelivery: false, startsAt: null, endsAt: null, ongoing: true, deliveryDays: ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"], deliveryArea: "landesweit", pauses: [], advancedFilters: { minAgeDays: null, maxLeadPrice: null, postcodes: null } });
     const daily = (await call("leadops.listDeliveryChains")).find((c: any) => c.orderId === order.orderId); // seit v376 steht die Kette mit dem Speichern
     expect(daily.stops).toHaveLength(1); await call("leadops.updateDeliveryChain", { id: daily.id, name: "Tageskette" });
-    const pendingLead = await call("leadops.importLead", { categoryId: cat.id, firstName: "Warte", lastName: "Schleife", city: "Kiel" });
+    const pendingLead = await call("leadops.importLead", { categoryId: cat.id, firstName: "Warte", lastName: "Schleife", city: "Kiel", metadata: { street: "Teststraße 4" } });
     expect(getStore().tables.orderOperationalConfigs.find((row) => row.orderId === order.orderId)).toMatchObject({ deliveryInterval: "sofort", realtimeDelivery: true });
     expect(await call("leadops.assignLeadsToOrder", { publicIds: [pendingLead.publicId], orderId: order.orderId })).toMatchObject({ updated: 1, delivered: 1, open: 0 });
     expect(getStore().tables.leads.find((row) => row.publicId === pendingLead.publicId)!.status).toBe("zugewiesen");
@@ -127,13 +127,13 @@ describe("Integration im Chat-Build", () => {
     await call("leadops.saveOrderWorkspace", { orderId: order.orderId, name: "Endpoint-Test", buyerName: buyer.name, buyerUserId: buyer.userId, categoryId: cat.id, categoryIds: [cat.id], quantity: 5, unitPrice: 40, supplierId: null, supplierMode: "alle", supplierIds: [], deliveryInterval: "sofort", compensateClaims: false, priority: 1, realtimeDelivery: true, startsAt: null, endsAt: null, ongoing: true, deliveryDays: ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"], deliveryArea: "landesweit", pauses: [], advancedFilters: { minAgeDays: null, maxLeadPrice: null, postcodes: null } });
     const chain = (await call("leadops.listDeliveryChains")).find((c: any) => c.orderId === order.orderId); // seit v376 steht die Kette mit dem Speichern
     expect(chain.stops).toHaveLength(1); await call("leadops.updateDeliveryChain", { id: chain.id, name: "Endpoint-Kette" });
-    const lead = await call("leadops.importLead", { categoryId: cat.id, firstName: "Endpoint", lastName: "Kunde", postcode: "50667", city: "Köln" });
+    const lead = await call("leadops.importLead", { categoryId: cat.id, firstName: "Endpoint", lastName: "Kunde", postcode: "50667", city: "Köln", metadata: { street: "Teststraße 5" } });
     const delivered = await call("leadops.deliverLead", { publicId: lead.publicId, orderId: order.orderId });
     expect(delivered.result).toBe("angenommen"); expect(delivered.export.integrationName).toContain("API-Call");
     expect(getStore().tables.leads.find((row) => row.publicId === lead.publicId)!.metadata.partnerReference).toMatch(/^demo-/);
     // Ablehnung mit Fehlercode → Response-Mapping → Reklamation „Dublette“
     await call("leadops.saveDeliveryEndpoint", { membershipId: buyer.membershipId, id: saved.id, categoryId: cat.id, enabled: true, method: "POST", url: "https://partner.example/reject", sourceFilterMode: "alle", sourceSupplierIds: [], fieldFilters: [], headers: [], authEnabled: false, auth: null, bodyTemplate: "", omitAutoFields: false, rotate: false, valueMappings: [] });
-    const rejected = await call("leadops.importLead", { categoryId: cat.id, firstName: "Doppel", lastName: "Kunde", postcode: "50668", city: "Köln" });
+    const rejected = await call("leadops.importLead", { categoryId: cat.id, firstName: "Doppel", lastName: "Kunde", postcode: "50668", city: "Köln", metadata: { street: "Teststraße 6" } });
     const result = await call("leadops.deliverLead", { publicId: rejected.publicId, orderId: order.orderId });
     expect(result.attempts[0].reason).toContain("Dublette");
     expect(getStore().tables.claims.some((row) => row.leadId === getStore().tables.leads.find((l) => l.publicId === rejected.publicId)!.id && row.reason === "Dublette")).toBe(true);
@@ -361,7 +361,7 @@ describe("Kundenpfad im Chat-Build", () => {
     await call("leadops.saveOrderWorkspace", { orderId: order.orderId, name: "Kundin PV", buyerName: "Kundin Solar", buyerUserId: created.userId, categoryId: pv.id, categoryIds: [pv.id], quantity: 20, unitPrice: 39, supplierId: null, supplierMode: "alle", supplierIds: [], deliveryInterval: "sofort", compensateClaims: true, priority: 1, realtimeDelivery: true, startsAt: null, endsAt: null, ongoing: true, deliveryDays: ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"], deliveryArea: "landesweit", pauses: [], advancedFilters: { minAgeDays: null, maxLeadPrice: null, postcodes: null } });
     await call("leadops.setOrderWorkspaceActive", { orderId: order.orderId, active: true });
     await call("leadops.createAutomationRule", { name: "PV automatisch ausliefern", triggerType: "lead_erstellt", sourceCategoryId: pv.id, targetCategoryId: pv.id, conditions: [], actionType: "lead_ausliefern", actionConfig: {}, status: "aktiv" });
-    const lead = await call("leadops.importLead", { categoryId: pv.id, firstName: "Peter", lastName: "Probe", phone: "+49 30 5551234", postcode: "10115", city: "Berlin" });
+    const lead = await call("leadops.importLead", { categoryId: pv.id, firstName: "Peter", lastName: "Probe", phone: "+49 30 5551234", postcode: "10115", city: "Berlin", metadata: { street: "Teststraße 7" } });
     const row = getStore().tables.leads.find((item) => item.publicId === lead.publicId)!;
     const deliveries = getStore().tables.leadDeliveries.filter((item) => item.leadId === row.id);
     expect(deliveries.length, JSON.stringify(deliveries.map((d) => [d.buyerName, d.result, d.orderId]))).toBeGreaterThan(0);

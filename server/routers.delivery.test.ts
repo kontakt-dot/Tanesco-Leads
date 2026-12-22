@@ -16,7 +16,7 @@ describe("Auslieferungs-Router", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     state.fake = createFakeDb([
-      [leads, [{ id: 101, tenantId: 1, publicId: "LEAD-01", categoryId: 12, status: "genehmigt", supplierId: null, postcode: "10115", cost: "0.00", metadata: {} }]],
+      [leads, [{ id: 101, tenantId: 1, publicId: "LEAD-01", categoryId: 12, status: "genehmigt", supplierId: null, postcode: "10115", cost: "0.00", metadata: { street: "Lindenweg 1" } /* v545: ohne Anschrift ginge er an keinen Käufer */ }]],
       [deliveryChains, [{ id: 21, tenantId: 1, orderId: null, categoryId: 12, name: "PV Nord", priority: 1, status: "aktiv" }]],
       [deliveryStops, [{ id: 31, chainId: 21, buyerName: "Käufer Nord", position: 1, unitPrice: "52.00", active: true }, { id: 32, chainId: 21, buyerName: "Käufer Ost", position: 2, unitPrice: "58.00", active: true }]],
     ]);

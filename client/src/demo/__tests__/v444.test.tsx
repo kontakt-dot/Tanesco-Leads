@@ -156,6 +156,8 @@ describe("Version 444 – untereinander, verkaufen auch gegen die KI, Leads für
   it("Entscheidung untereinander: Memo → Knöpfe und „Freigabe planen“ → KI-Notiz → Notiz zur Entscheidung; „Nur empfangen“: „Freigeben & verkaufen“ liefert dieses Gespräch gleich aus – auch gegen die KI", async () => {
     config().trainingMode = true; config().trainingSince = new Date(); config().autoDeliver = false;
     const target = table("callRecords").find((row) => row.status === "bewertet" && row.decidedBy === "automatisch" && row.decision === "zurueckgewiesen" && row.leadId && (row.payload as { note?: string } | null)?.note) ?? autoCall("zurueckgewiesen");
+    const raw = table("rawContacts").find((row) => row.id === target.rawContactId); if (raw) raw.data = { ...((raw.data as Record<string, unknown> | null) ?? {}), street: "Teststraße 9" }; // seit v545: ohne Straße und Hausnummer geht kein Lead an einen Käufer
+    const ownLead = table("leads").find((row) => row.id === target.leadId); if (ownLead) ownLead.metadata = { ...((ownLead.metadata as Record<string, unknown> | null) ?? {}), street: "Teststraße 9" };
     const root = await open(`page=Gespräche&callId=${target.id}`, 3000); await until(() => Boolean(root.querySelector(".gq-decide")));
     const decide = root.querySelector(".gq-decide")!;
     const row = decide.querySelector(".gq-decide-row")!; expect(row.querySelector(".gq-plan-open")).toBeTruthy(); // „Freigabe planen“ neben den Knöpfen

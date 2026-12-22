@@ -81,7 +81,7 @@ describe("Version 358", () => {
     const tile = () => Array.from(view.container.querySelectorAll<HTMLElement>(".db-stat")).find((node) => node.textContent?.includes("Ausgelieferte Leads"))?.querySelector("strong")?.textContent ?? null;
     const before = tile(); expect(before).toMatch(/^\d+$/);
     const categoryId = (await callProcedure("leadops.listCategories", undefined) as Array<{ id: number }>)[0].id;
-    for (let i = 1; i <= 3; i += 1) await callProcedure("leadops.importLead", { categoryId, firstName: "Nora", lastName: `Neu${i}`, email: `nora.neu${i}@beispiel.example`, city: "Kassel" });
+    for (let i = 1; i <= 3; i += 1) await callProcedure("leadops.importLead", { categoryId, firstName: "Nora", lastName: `Neu${i}`, email: `nora.neu${i}@beispiel.example`, city: "Kassel", metadata: { street: `Neuweg ${i}` } });
     cleanup(); view = mount(); await settle(900);
     expect(tile()).toBe(before);
   });
@@ -131,7 +131,7 @@ describe("Version 358", () => {
     const buyer = tables().users.find((user) => tables().memberships.some((row) => row.userId === user.id && isCustomer(row) && row.status === "aktiv") && !withOrder(user.id as number))!; expect(buyer).toBeTruthy();
     tables().deliveryStops.find((stop) => stop.chainId === chain.id && stop.position === 1)!.buyerUserId = buyer.id;
     await callProcedure("leadops.setCallQaCampaignBuyer", { campaign: "PV Q4", buyerUserId: buyer.id });
-    const lead = await callProcedure("leadops.importLead", { categoryId, firstName: "Lea", lastName: "Andere", email: "lea.andere@beispiel.example", city: "Kiel" }) as { publicId: string };
+    const lead = await callProcedure("leadops.importLead", { categoryId, firstName: "Lea", lastName: "Andere", email: "lea.andere@beispiel.example", city: "Kiel", metadata: { street: "Andere Straße 2" } }) as { publicId: string };
     const leadRow = tables().leads.find((row) => row.publicId === lead.publicId)!;
     tables().callRecords.push({ id: 990203, tenantId, provider: "ondialer", externalCallId: "V358-L1", leadId: leadRow.id, campaign: "Wärmepumpe Herbst", dialerCampaign: "WP Herbst Nord", status: "bewertet", decision: "freigegeben", createdAt: new Date(), startedAt: new Date() });
     await callProcedure("leadops.deliverLead", { publicId: lead.publicId, chainId: chain.id });

@@ -12,7 +12,7 @@ vi.mock("./db", () => ({
 
 import { appRouter } from "./routers";
 
-const source = { id: 91, tenantId: 1, publicId: "SRC-0001", categoryId: 11, firstName: "Anna", lastName: "Muster", email: "anna@example.de", phone: "0171123456", postcode: "10115", city: "Berlin", country: "DE", supplierId: null, supplierName: null, assignedUserId: null, cost: "0.00", metadata: {}, status: "neu" };
+const source = { id: 91, tenantId: 1, publicId: "SRC-0001", categoryId: 11, firstName: "Anna", lastName: "Muster", email: "anna@example.de", phone: "0171123456", postcode: "10115", city: "Berlin", country: "DE", supplierId: null, supplierName: null, assignedUserId: null, cost: "0.00", metadata: { street: "Lindenweg 1" } /* v545: ohne Anschrift ginge er an keinen Käufer */, status: "neu" };
 const baseRule = { id: 7, tenantId: 1, name: "PV in Zielkategorie", triggerType: "lead_erstellt", sourceCategoryId: 11, targetCategoryId: 22, supplierId: null, conditionMode: "alle", conditions: [] as Array<{ field: string; operator: "gleich"; value: string }>, actionType: "lead_typ_duplizieren", actionConfig: null, falseActionType: null as "lead_pruefen" | null, falseActionConfig: null, status: "aktiv" };
 
 describe("Automatisierungs-Router", () => {

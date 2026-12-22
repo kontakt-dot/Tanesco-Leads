@@ -65,7 +65,7 @@ describe("v474: Die Sperrliste greift an beiden Stellen, an denen ein Lead rausg
     // auch „Käufer zuordnen“ (dort wird nichts gesendet, der Lead gälte aber als an diesen Käufer ausgeliefert) lässt gesperrte Kontakte aus
     const routers = read("./routers.ts");
     expect(routers).toContain("if (entry) { await catchBlockedLead(db, tenant.id, lead, entry, ctx.user.id); blocked += 1; } else open.push(lead); } } else open.push(...rows);");
-    expect(routers).toContain("return { updated: open.length, assigned, /** v474: auf der Sperrliste – nicht zugeordnet (nur genannt, wenn es welche gab) */ ...(blocked ? { blocked } : {}) };");
+    expect(routers).toContain("return { updated: open.length, assigned, /** v474: auf der Sperrliste – nicht zugeordnet (nur genannt, wenn es welche gab) */ ...(blocked ? { blocked } : {}), /** v545: ohne Straße und Hausnummer – nicht zugeordnet */ ...(noStreet ? { noStreet } : {}) };");
     // Regeln, die einen Lead weitergeben („Integration ausführen“, „Webhook auslösen“), und „Integration testen“ mit einem Lead
     expect(pipeline).toContain("const blockedNow = async () => { const now = await currentLead(); const entry = await findLeadBlock(db, tenantId, now); if (!entry) return null; await catchBlockedLead(db, tenantId, now, entry, input.actorUserId); return blockRefusal(entry); };");
     const guard = '{ const blocked = await blockedNow(); if (blocked) { await log(rule.id, "übersprungen", blocked); continue; } } // v474: Sperrliste\n';

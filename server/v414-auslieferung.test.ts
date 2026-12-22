@@ -63,7 +63,7 @@ describe("Version 414 – Dubletten-Meldung ist kein Fehler", () => {
 
   it("die Übersicht „API-Fehler“ lässt Dubletten weg – Fehler bleiben", () => {
     const now = new Date("2026-12-01T15:30:00Z"); const ago = (minutes: number) => new Date(now.getTime() - minutes * 60_000);
-    const lead = (id: number): ApiLeadRow => ({ id, publicId: `L${id}`, firstName: "Vor", lastName: `Nach${id}`, email: `lead${id}@example.de`, phone: "+4915112340071", postcode: "48249", city: "Dülmen", country: "DE", status: "genehmigt", categoryId: 1, supplierName: "OnDialer", metadata: {}, createdAt: ago(600) });
+    const lead = (id: number): ApiLeadRow => ({ id, publicId: `L${id}`, firstName: "Vor", lastName: `Nach${id}`, email: `lead${id}@example.de`, phone: "+4915112340071", postcode: "48249", city: "Dülmen", country: "DE", status: "genehmigt", categoryId: 1, supplierName: "OnDialer", metadata: { street: "Lindenweg 1" } /* v545 */, createdAt: ago(600) });
     let id = 0; const event = (values: Partial<ApiEventRow>): ApiEventRow => ({ id: (id += 1), leadId: null, integrationId: null, endpointId: 10, eventType: "abgelehnt", responseStatus: 400, responseBody: null, externalReference: null, occurredAt: ago(30), ...values });
     const note = (leadId: number, text: string): ApiNoteRow => ({ leadId, note: text, occurredAt: ago(29) });
     const overview = buildApiErrorOverview({

@@ -27,7 +27,7 @@ export const API_ERROR_KIND_LABEL: Record<ApiErrorKind, string> = {
 };
 /** v493 (Wunsch vom 11.12.: „dass man auch nach Fehler filtern kann“): der Fehler als Eintrag im Filter auf „API-Fehler“ – ohne Punkt am Ende, sehr lange Sätze gekürzt. */
 export const apiReasonLabel = (title: string): string => { const text = title.trim().replace(/[.!]+$/, ""); return text.length > 70 ? `${text.slice(0, 68).trimEnd()} …` : text; };
-export const LEAD_FIELD_LABEL: Record<LeadContactField, string> = { salutation: "Anrede", firstName: "Vorname", lastName: "Nachname", email: "E-Mail-Adresse", phone: "Rufnummer", street: "Straße", postcode: "PLZ", city: "Ort" };
+export const LEAD_FIELD_LABEL: Record<LeadContactField, string> = { salutation: "Anrede", firstName: "Vorname", lastName: "Nachname", email: "E-Mail-Adresse", phone: "Rufnummer", street: "Straße und Hausnummer" /* v545 */, postcode: "PLZ", city: "Ort" };
 
 /** Welche Angabe des Leads meint der Empfänger? Sucht im Text der Antwort nach den üblichen Feldnamen (deutsch und englisch). */
 export function fieldFromError(body: string | null | undefined): LeadContactField | null {
@@ -175,6 +175,7 @@ export function refusedStillWatched(lastChange: Date | string | null | undefined
 export function explainNoBuyer(note: string | null | undefined): ApiErrorInfo {
   const text = String(note ?? "");
   const info = (kind: ApiErrorKind, title: string, advice: string): ApiErrorInfo => ({ kind, title, advice, fix: "lieferkette", field: null });
+  if (isStreetMissingNote(text)) return { kind: "daten", title: STREET_MISSING_TITLE, advice: STREET_MISSING_ADVICE, fix: "lead", field: "street" }; // v545
   if (/keine aktive lieferkette/i.test(text)) return /\(/.test(text)
     ? info("kein_abnehmer", "Keine Lieferkette kann den Lead gerade annehmen.", "Darunter steht je Kette der Grund. Kette anpassen – dann noch einmal ausliefern.")
     : info("einrichtung", "Für diese Kategorie gibt es keine aktive Lieferkette.", "Unter „Lieferkette“ eine Kette für die Kategorie anlegen und einschalten – dann noch einmal ausliefern.");
@@ -338,7 +339,23 @@ export type LeadDataProblem = { field: LeadContactField; title: string; hint: st
 /** Was eine Schnittstelle zwingend braucht und dem Lead fehlt – in den Worten der Schnittstelle („E-Mail“, „Anrede (Herr/Frau)“). */
 export type BuyerNeed = { buyer: string; missing: string[] };
 const NEED_FIELD: Array<[RegExp, LeadContactField]> = [[/^anrede/i, "salutation"], [/^vorname/i, "firstName"], [/^nachname/i, "lastName"], [/^stra/i, "street"], [/^plz/i, "postcode"], [/^ort/i, "city"], [/^(?:telefon|rufnummer)/i, "phone"], [/^e-?mail/i, "email"]];
-const MISSING_TITLE: Record<LeadContactField, string> = { salutation: "Die Anrede fehlt (Herr oder Frau).", firstName: "Der Vorname fehlt.", lastName: "Der Nachname fehlt.", email: "Die E-Mail-Adresse fehlt.", phone: "Die Rufnummer fehlt.", street: "Die Straße fehlt.", postcode: "Die PLZ fehlt.", city: "Der Ort fehlt." };
+const MISSING_TITLE: Record<LeadContactField, string> = { salutation: "Die Anrede fehlt (Herr oder Frau).", firstName: "Der Vorname fehlt.", lastName: "Der Nachname fehlt.", email: "Die E-Mail-Adresse fehlt.", phone: "Die Rufnummer fehlt.", street: "Straße und Hausnummer fehlen." /* v545 */, postcode: "Die PLZ fehlt.", city: "Der Ort fehlt." };
+/**
+ * v545 (Wunsch vom 22.12.: „Ohne Straße und Hausnummer muss der auch bei API Controlling landen als Fehlermeldung“): Ohne Straße und Hausnummer geht
+ * kein Lead an einen Käufer – weder von selbst (nach der Freigabe, Lieferkette, Zeitplan, Regeln) noch von Hand („Ausliefern“, direkt an einen Käufer).
+ * Er steht dann unter API Controlling → API-Fehler („Angaben fehlen“): nachtragen und noch einmal ausliefern. Geprüft wird der Wert, der auch beim
+ * Käufer ankäme („street“, sonst „strasse“ – wie leadTemplateValues); Platzhalter wie „unbekannt“ oder „-“ zählen als leer. Nichts rückwirkend.
+ */
+export const STREET_MISSING_TITLE = "Straße und Hausnummer fehlen.";
+export const STREET_MISSING_REFUSAL = "Straße und Hausnummer fehlen – ohne Anschrift geht der Lead an keinen Käufer. Nachtragen und noch einmal ausliefern.";
+export const STREET_MISSING_ADVICE = "Ohne Straße und Hausnummer geht der Lead an keinen Käufer. „Korrigieren“ → Straße und Hausnummer eintragen → „Speichern und ausliefern“.";
+export const isStreetMissingNote = (note: string | null | undefined): boolean => String(note ?? "").includes("Straße und Hausnummer fehlen");
+export function leadStreetOf(metadata: unknown): string {
+  const meta = metadata && typeof metadata === "object" && !Array.isArray(metadata) ? metadata as Record<string, unknown> : {};
+  const value = meta.street ?? meta.strasse;
+  return typeof value === "string" && !isPlaceholder(value) ? value.replace(/\s+/g, " ").trim() : "";
+}
+export const leadStreetMissing = (metadata: unknown): boolean => !leadStreetOf(metadata);
 const nameList = (names: string[]) => (names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} und ${names[names.length - 1]}`);
 
 /** Was an den Angaben eines Leads würde ein Empfänger sehr wahrscheinlich ablehnen? */
@@ -356,6 +373,8 @@ export function leadDataProblems(lead: LeadContact, options: { missing?: boolean
   if (!options.missing) return out;
   const blank = (value: string | null | undefined) => isPlaceholder(value) || !String(value ?? "").trim();
   const empty: Record<LeadContactField, boolean> = { salutation: !tidySalutation(lead.salutation), firstName: blank(lead.firstName), lastName: blank(lead.lastName), email: !email, phone: !phone, street: blank(lead.street), postcode: blank(lead.postcode), city: blank(lead.city) };
+  // v545: Straße und Hausnummer braucht jeder Käufer – ohne sie geht der Lead nicht raus (bis v544 nur gemeldet, wenn eine Schnittstelle sie verlangte, z. B. Wattfox)
+  if (empty.street) out.push({ field: "street", missing: true, title: STREET_MISSING_TITLE, hint: "Ohne Straße und Hausnummer geht der Lead an keinen Käufer." });
   const wanted = new Map<LeadContactField, string[]>();
   for (const need of options.needs ?? []) for (const label of need.missing) {
     const field = NEED_FIELD.find(([pattern]) => pattern.test(label.trim()))?.[1]; if (!field || !empty[field] || out.some((problem) => problem.field === field)) continue;
@@ -589,7 +608,7 @@ export function buildApiErrorOverview(input: {
     const openFailures = failures.filter((event) => time(event.occurredAt) > dismissedAt && !passedOn(event));
     // Was ganz fehlt (E-Mail-Adresse, Pflichtangaben einer Schnittstelle), wird bei frischen Leads gemeldet und bei allen, deren Auslieferung schon hakt – alte Bestände füllen die Liste nicht
     const salutation = tidySalutation(meta.salutation) ?? tidySalutation(meta.anrede) ?? "";
-    const dataProblems = open ? leadDataProblems({ ...lead, street: text(meta.street), salutation }, { missing: time(lead.createdAt) >= since || openFailures.length > 0 || openNotes.length > 0, needs: needsByLead.get(lead.id) }) : [];
+    const dataProblems = open ? leadDataProblems({ ...lead, street: leadStreetOf(lead.metadata) /* v545: wie beim Käufer */, salutation }, { missing: time(lead.createdAt) >= since || openFailures.length > 0 || openNotes.length > 0, needs: needsByLead.get(lead.id) }) : [];
 
     if (!open || (!openFailures.length && !openNotes.length)) {
       // Früher gescheitert, inzwischen angekommen → „gelöst“ (zeigt, dass die Korrektur gewirkt hat). Gemeint ist ein eigener, gescheiterter
@@ -613,7 +632,11 @@ export function buildApiErrorOverview(input: {
     // Die Antwort eines Empfängers sagt mehr als der Sammelvermerk „ohne Abnehmer“ – sie führt, wenn es eine gibt
     let info: ApiErrorInfo; let occurredAt: string; let target: ReturnType<typeof targetOf> = { name: null, link: null }; let httpStatus: number | null = null; let detail: string | null = null;
     if (lastFailure) { info = explainApiError({ status: lastFailure.responseStatus, body: lastFailure.responseBody }); occurredAt = iso(lastFailure.occurredAt); target = targetOf(lastFailure); httpStatus = lastFailure.responseStatus ?? null; detail = short(lastFailure.responseBody); }
-    else if (lastNote) { info = explainNoBuyer(lastNote.note); occurredAt = iso(lastNote.occurredAt); }
+    else if (lastNote) {
+      info = explainNoBuyer(lastNote.note); occurredAt = iso(lastNote.occurredAt);
+      // v545: Inzwischen nachgetragen (z. B. im Gespräch) – dann fehlt nur noch der neue Versuch
+      if (isStreetMissingNote(lastNote.note) && !leadStreetMissing(lead.metadata)) info = { ...info, title: "Straße und Hausnummer sind jetzt eingetragen.", advice: "„Erneut ausliefern“ schickt den Lead los." };
+    }
     else { const first = dataProblems[0]; info = { kind: "daten", title: first.title, advice: first.missing ? "Vor dem Ausliefern nachtragen (zum Beispiel nach einem Rückruf beim Kunden) – sonst nimmt der Käufer den Lead nicht an." : "Vor dem Ausliefern korrigieren – sonst lehnt der Empfänger den Lead sehr wahrscheinlich ab.", fix: "lead", field: first.field }; occurredAt = iso(lead.createdAt); }
     // Stimmen die Angaben nicht, ist das fast immer der eigentliche Grund – dann zeigt die Zeile auf das Feld
     if (dataProblems.length && info.fix !== "schnittstelle" && info.kind !== "daten") info = { ...info, fix: "lead", field: info.field ?? dataProblems[0].field };
@@ -625,7 +648,7 @@ export function buildApiErrorOverview(input: {
       leadId: lead.id, publicId: lead.publicId, name, categoryName: category, status: lead.status, supplierName: lead.supplierName ?? null,
       kind: info.kind, title: info.title, advice: info.advice, fix: info.fix, field: info.field,
       target: target.name, targetLink: target.link, httpStatus, detail, occurredAt, attempts: openFailures.length || openNotes.length, parts: lastNote ? noBuyerReasons(lastNote.note) : [], reasons: reasons.slice(0, 8), dataProblems,
-      lead: { salutation, firstName: text(lead.firstName), lastName: text(lead.lastName), email: String(lead.email ?? "").trim(), phone: String(lead.phone ?? "").trim(), street: text(meta.street), postcode: String(lead.postcode ?? "").trim(), city: text(lead.city), country: String(lead.country ?? "DE") },
+      lead: { salutation, firstName: text(lead.firstName), lastName: text(lead.lastName), email: String(lead.email ?? "").trim(), phone: String(lead.phone ?? "").trim(), street: leadStreetOf(lead.metadata), postcode: String(lead.postcode ?? "").trim(), city: text(lead.city), country: String(lead.country ?? "DE") },
       /** v494: geplanter neuer Versuch */ retry: retryInfoOf(lead.metadata, lead.status), fixes,
     });
   }

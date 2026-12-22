@@ -2,16 +2,16 @@
  * Direkt an einen Käufer senden (v384): Leads → anhaken → „Ausliefern“ → Käufer wählen.
  * Der Lead geht ohne Bestellung und ohne Lieferkette über die Schnittstelle des Käufers (Kunden → Käufer → Reiter „Integration“).
  * Gedacht für einzelne Leads, zum Beispiel den ersten echten Lead an einen neuen Käufer – ohne dass eine Bestellung eingeschaltet sein muss.
- * Schutz bleibt: kein Lead doppelt (außer ausdrücklich „erneut“), Kampagne mit eigenem Käufer, Pflichtangaben der Schnittstelle.
+ * Schutz bleibt: kein Lead doppelt (außer ausdrücklich „erneut“), Kampagne mit eigenem Käufer, Pflichtangaben der Schnittstelle, seit v545 Straße und Hausnummer.
  */
 import { and, desc, eq } from "drizzle-orm";
 import { leadCategories, leadDeliveries, leadStatusEvents, leads, memberships, orderOperationalConfigs, orders, users } from "../drizzle/schema";
 import { campaignDeliverySkip } from "../shared/dialer-campaign";
-import { refusalStatus } from "../shared/api-errors";
+import { STREET_MISSING_REFUSAL, leadStreetMissing, refusalStatus } from "../shared/api-errors";
 import { LEAD_STATUS_LABEL, isLeadStatus } from "../shared/lead-status";
 import { isPartnerDuplicate } from "../shared/partner-duplicate";
 import { logActivity } from "./activity";
-import { closeAutomaticRefusalClaims, leadCampaignRules, type Db, type LeadRow } from "./lead-pipeline";
+import { closeAutomaticRefusalClaims, leadCampaignRules, noteDeliveryFailure, type Db, type LeadRow } from "./lead-pipeline";
 import { handOverToBuyerEndpoints } from "./outbound-endpoints";
 import { blockRefusal } from "../shared/lead-contact-blocks"; // v474: Sperrliste
 import { catchBlockedLead, findLeadBlock } from "./lead-contact-blocks";
@@ -48,6 +48,8 @@ export async function deliverLeadToBuyer(db: Db, input: { tenantId: number; acto
   if (previous && !input.allowRepeat) return fail(`Lead wurde bereits an ${previous.buyerName} ausgeliefert (${previous.occurredAt.toLocaleString("de-DE")}).`);
   const campaignSkip = campaignDeliverySkip(await leadCampaignRules(db, tenantId, lead.id), buyer.userId);
   if (campaignSkip) return fail(campaignSkip);
+  // v545: ohne Straße und Hausnummer auch nicht direkt – der Lead steht dann unter API Controlling („Angaben fehlen“)
+  if (leadStreetMissing(lead.metadata)) { await noteDeliveryFailure(db, tenantId, lead, STREET_MISSING_REFUSAL, input.actorUserId); return fail(STREET_MISSING_REFUSAL); }
 
   const { unitPrice, orderNumber } = await directDeliveryPrice(db, tenantId, buyer.userId, lead.categoryId);
   const handOver = await handOverToBuyerEndpoints(db, { tenantId, buyerUserId: buyer.userId, lead, extraValues: { order_number: orderNumber ?? "", unit_price: unitPrice } });

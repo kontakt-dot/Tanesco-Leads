@@ -24,7 +24,7 @@ import { conditionsMatch, selectNextChain, type FieldCondition } from "./routing
 import { buyerEndpointGap, conversationKeysOf, extractPartnerReference, handOverToBuyerEndpoints, notifySupplierReturn } from "./outbound-endpoints";
 import { suppliers } from "../drizzle/schema";
 import { logActivity } from "./activity";
-import { NOT_POSSIBLE_PREFIX, combineRefusals, isDataRejection, refusalCause, refusalStatus } from "../shared/api-errors";
+import { NOT_POSSIBLE_PREFIX, STREET_MISSING_REFUSAL, combineRefusals, isDataRejection, leadStreetMissing, refusalCause, refusalStatus } from "../shared/api-errors";
 import { insideWorkHours, nextDayWorkStart, nextWorkStart, readWorkHours, workHoursText } from "../shared/work-hours"; // v494, v510
 import { QUICK_RETRY_MINUTES, QUICK_RETRY_TRIES, TECH_RETRY_DAYS, capacityPlanOf, capacityRetryNote, quickRetryNote, quickRetryOf, techRetryOf } from "../shared/delivery-retry"; // v494, v510, v515
 import { LEAD_STATUSES } from "../shared/lead-status";
@@ -403,7 +403,8 @@ export async function deliverLeadNow(db: Db, input: DeliverLeadInput): Promise<D
   }
 }
 
-async function noteDeliveryFailure(db: Db, tenantId: number, lead: LeadRow, message: string, actorUserId: number | null) {
+/** Vermerk „Auslieferung nicht möglich: …“ am Lead – so steht der Grund unter API Controlling. Derselbe Grund steht höchstens alle 6 Stunden einmal da. */
+export async function noteDeliveryFailure(db: Db, tenantId: number, lead: LeadRow, message: string, actorUserId: number | null) {
   const note = `${NOT_POSSIBLE_PREFIX}${message}`.slice(0, 900);
   const last = (await db.select({ note: leadStatusEvents.note, occurredAt: leadStatusEvents.occurredAt }).from(leadStatusEvents).where(eq(leadStatusEvents.leadId, lead.id)).orderBy(desc(leadStatusEvents.id)).limit(1))[0];
   if (last?.note === note && Date.now() - last.occurredAt.getTime() < 6 * 3_600_000) return; // derselbe Grund steht schon da (der Zeitplan versucht es regelmäßig wieder)
@@ -415,6 +416,10 @@ async function deliverLeadCore(db: Db, input: DeliverLeadInput): Promise<Deliver
   // v474: Sperrliste – ein gesperrter Kontakt geht an keinen Käufer, weder von selbst noch von Hand. Der Lead wird dabei „Deaktiviert“ (wenn er bei keinem Käufer liegt).
   const blockedBy = await findLeadBlock(db, tenantId, lead);
   if (blockedBy) { await catchBlockedLead(db, tenantId, lead, blockedBy, input.actorUserId); throw new Error(blockRefusal(blockedBy)); }
+  // v545 (Wunsch vom 22.12.: „Ohne Straße und Hausnummer muss der auch bei API Controlling landen als Fehlermeldung“): ohne Anschrift an keinen Käufer –
+  // weder von selbst noch von Hand. Der Vermerk („Auslieferung nicht möglich: Straße und Hausnummer fehlen …“) schreibt deliverLeadNow; unter API Controlling
+  // steht der Lead dann als „Angaben fehlen“ – nachtragen und noch einmal ausliefern. Kein Käufer wird gefragt, nichts wird gezählt.
+  if (leadStreetMissing(lead.metadata)) throw new Error(STREET_MISSING_REFUSAL);
   const settings = input.settings ?? await loadDeliverySettings(db, tenantId);
   const metadata = metadataOf(lead);
   const preferChainId = input.ignoreAssignment ? null : input.preferChainId ?? (Number(metadata.assignedDeliveryChainId) || null);

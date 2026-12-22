@@ -103,7 +103,7 @@ describe("Version 348", () => {
     await click(button(rowOf(root, "Peter Hansen")!, "Korrigieren"), 300);
     const form = () => root.querySelector<HTMLFormElement>("form.af-edit")!; const input = (key: string) => form().querySelector<HTMLInputElement>(`.af-field.is-${key} input`)!; const alertOf = (key: string) => form().querySelector(`.af-field.is-${key} [role="alert"]`)?.textContent ?? null;
     const save = () => button(form(), "Speichern und ausliefern")!;
-    expect(form().getAttribute("aria-label")).toBe("Peter Hansen korrigieren"); expect(texts(form(), ".af-field > span")).toEqual(["Anrede", "Vorname", "Nachname", "Rufnummer", "E-Mail-Adresse", "Straße", "PLZ", "Ort"]); // seit v371 mit Anrede (Wattfox braucht sie bei PV)
+    expect(form().getAttribute("aria-label")).toBe("Peter Hansen korrigieren"); expect(texts(form(), ".af-field > span")).toEqual(["Anrede", "Vorname", "Nachname", "Rufnummer", "E-Mail-Adresse", "Straße und Hausnummer", "PLZ", "Ort"]); // seit v371 mit Anrede (Wattfox braucht sie bei PV); seit v545 heißt das Feld „Straße und Hausnummer“
     expect([input("firstName").value, input("email").value, input("street").value, input("postcode").value]).toEqual(["Peter", "peter.hansen@.de", "Hafenstraße 8", "24103"]);
     // die falsche Adresse ist markiert und erklärt; speichern geht erst, wenn sie stimmt
     expect(input("email").getAttribute("aria-invalid")).toBe("true"); expect(alertOf("email")).toBeTruthy(); expect(save().disabled).toBe(true); expect(button(form(), "Nur speichern")!.disabled).toBe(true);
@@ -231,7 +231,7 @@ describe("Version 348", () => {
     const first = await rule({ categoryIds: [fenster.id], supplierMode: "all", supplierIds: [], buyers: [{ buyerName: "Fenster Kunde Eins", unitPrice: 20 }], name: "Fenster Erste", active: true });
     const second = await rule({ categoryIds: [fenster.id], supplierMode: "all", supplierIds: [], buyers: [{ buyerName: "Fenster Kunde Zwei", unitPrice: 18 }], name: "Fenster Zweite", active: true });
     const a = first.created[0].chainId; const b = second.created[0].chainId; expect(second.created[0].priority).toBe(first.created[0].priority + 1);
-    const lead = async (index: number) => (await callProcedure("leadops.importLead", { categoryId: fenster.id, firstName: "Fenja", lastName: `Fest${index}`, email: `fenja.fest${index}@beispiel.de`, phone: `+49151234801${10 + index}`, postcode: "34117", city: "Kassel" }) as { publicId: string }).publicId;
+    const lead = async (index: number) => (await callProcedure("leadops.importLead", { categoryId: fenster.id, firstName: "Fenja", lastName: `Fest${index}`, email: `fenja.fest${index}@beispiel.de`, phone: `+49151234801${10 + index}`, postcode: "34117", city: "Kassel", metadata: { street: `Fensterweg ${index}` } }) as { publicId: string }).publicId;
     const buyerOf = async (index: number) => (await callProcedure("leadops.deliverLead", { publicId: await lead(index) }) as { buyerName: string }).buyerName;
     // dreimal hintereinander derselbe Kunde – es wird nicht abgewechselt
     expect([await buyerOf(1), await buyerOf(2), await buyerOf(3)]).toEqual(["Fenster Kunde Eins", "Fenster Kunde Eins", "Fenster Kunde Eins"]);

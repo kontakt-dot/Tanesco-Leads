@@ -34,16 +34,18 @@ describe("API-Fehler – was fehlt, steht da, bevor der Lead rausgeht", () => {
   const phone = "+4915112340071";
   it("fehlende E-Mail-Adresse wird gemeldet (mit Option „missing“), ohne die Option bleibt alles wie bisher", () => {
     expect(leadDataProblems({ email: null, phone })).toEqual([]);
-    expect(leadDataProblems({ email: null, phone }, { missing: true })).toEqual([{ field: "email", missing: true, title: "Die E-Mail-Adresse fehlt.", hint: "Ohne E-Mail-Adresse nehmen viele Käufer den Lead nicht an." }]);
-    expect(leadDataProblems({ email: "<UNKNOWN>", phone }, { missing: true }).map((problem) => problem.field)).toEqual(["email"]);
-    expect(leadDataProblems({ email: "l.sommer@example.de", phone }, { missing: true })).toEqual([]);
-    expect(leadDataProblems({ email: "", phone: "" }, { missing: true }).map((problem) => problem.title)).toEqual(["Weder Rufnummer noch E-Mail-Adresse."]); // nicht doppelt
+    expect(leadDataProblems({ email: null, phone, street: "Hauptstraße 12" }, { missing: true })).toEqual([{ field: "email", missing: true, title: "Die E-Mail-Adresse fehlt.", hint: "Ohne E-Mail-Adresse nehmen viele Käufer den Lead nicht an." }]);
+    // v545: ohne Straße und Hausnummer geht der Lead an keinen Käufer – das steht vorn
+    expect(leadDataProblems({ email: null, phone }, { missing: true }).map((problem) => problem.field)).toEqual(["street", "email"]);
+    expect(leadDataProblems({ email: "<UNKNOWN>", phone, street: "Hauptstraße 12" }, { missing: true }).map((problem) => problem.field)).toEqual(["email"]);
+    expect(leadDataProblems({ email: "l.sommer@example.de", phone, street: "Hauptstraße 12" }, { missing: true })).toEqual([]);
+    expect(leadDataProblems({ email: "", phone: "", street: "Hauptstraße 12" }, { missing: true }).map((problem) => problem.title)).toEqual(["Weder Rufnummer noch E-Mail-Adresse."]); // nicht doppelt
   });
   it("Pflichtangaben einer Schnittstelle: je fehlendem Feld ein Eintrag mit dem Namen des Käufers", () => {
     const problems = leadDataProblems({ firstName: "Laura", lastName: "Sommer", email: null, phone, postcode: "48249", city: "Dülmen", country: "DE" }, { missing: true, needs: [{ buyer: "Wattfox", missing: ["Anrede (Herr/Frau)", "Straße", "E-Mail"] }] });
     expect(problems.map((problem) => [problem.field, problem.title, problem.hint])).toEqual([
+      ["street", "Straße und Hausnummer fehlen.", "Ohne Straße und Hausnummer geht der Lead an keinen Käufer."], // v545: für jeden Käufer, nicht nur Wattfox
       ["salutation", "Die Anrede fehlt (Herr oder Frau).", "Wattfox nimmt den Lead nur damit an."],
-      ["street", "Die Straße fehlt.", "Wattfox nimmt den Lead nur damit an."],
       ["email", "Die E-Mail-Adresse fehlt.", "Wattfox nimmt den Lead nur damit an."],
     ]);
     // zwei Käufer brauchen dasselbe; was da ist, wird nicht als fehlend gemeldet
