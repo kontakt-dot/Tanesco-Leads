@@ -65,7 +65,7 @@ describe("Version 524", () => {
   it("v524.3 Kontingent: auch die Zahlen in der Klammer stehen einzeln (gleich groß wie die anderen)", async () => {
     vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(NOW);
     const root = await open("page=Statistik&view=Integrationen&period=last_30", 2400); await until(() => root.querySelectorAll(".pr-card section.pr-quota").length > 0);
-    const quotas = ((await callProcedure("leadops.partnerReport", last30())) as { cards: ReportCard[] }).cards.flatMap((card) => card.quotas ?? (card.quota ? [card.quota] : []));
+    const quotas = ((await callProcedure("leadops.partnerReport", last30())) as { cards: ReportCard[] }).cards.filter((card) => (card as { side?: string }).side !== "firma") /* v539: unter „Plattformen“ nur die Plattformen */.flatMap((card) => card.quotas ?? (card.quota ? [card.quota] : []));
     const boxes = Array.from(root.querySelectorAll<HTMLElement>(".pr-card section.pr-quota")); expect(boxes.length).toBe(quotas.length);
     let checked = 0;
     boxes.forEach((box, index) => {

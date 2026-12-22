@@ -36,7 +36,7 @@ describe("Version 373", () => {
 
   it("Integrationen: je Konto acht Kennzahlen mit Quoten nach Formel, Balken, Käufer-Tabelle – Konto ohne Zugang und selbst meldender Partner haben ihren eigenen Kopf", async () => {
     const root = await open("page=Statistik&view=Integrationen&period=last_30"); await until(() => root.querySelectorAll(".pr-card").length > 0);
-    const cards = await reportNow(); const platforms = cards.filter((item) => item.side !== "firma"); /* v437: oben zählen nur Plattformen */ const dom = Array.from(root.querySelectorAll<HTMLElement>(".pr-card")); expect(dom.map((node) => node.querySelector("h3")!.textContent)).toEqual(["Aroundhome (Account 1)", "Aroundhome (D2D Account)", "WattFox", "Leadnodes", "Nordlicht Energie"]); // seit v383 am Ende: der Käufer mit eigener Schnittstelle aus dem Speicher der Vorschau
+    const cards = await reportNow(); const platforms = cards.filter((item) => item.side !== "firma"); /* v437: oben zählen nur Plattformen */ const dom = Array.from(root.querySelectorAll<HTMLElement>(".pr-card")); expect(dom.map((node) => node.querySelector("h3")!.textContent)).toEqual(["Aroundhome (Account 1)", "Aroundhome (D2D Account)", "WattFox"]); // v539: nur Plattformen – Leadnodes und Nordlicht Energie (Firmenkunden mit Schnittstelle) stehen im Reiter „Firmenkunden“
     const c = cards[0].counts; expect(c.delivered).toBeGreaterThan(20); expect(c.rejected + c.accepted + c.pending).toBe(c.delivered); expect(c.rated).toBe(c.open + c.confirmed + c.cancelled); expect(c.silent).toBe(c.accepted - c.rated);
     // seit v406 in einfachen Worten: jede Zahl mit einem Satz, der den Partner nennt; die Anteile im zweiten Block alle von den angenommenen
     expect(tiles(dom[0], "Gesendet")).toEqual([["Gesendet", String(c.delivered), c.pending ? `${c.pending} noch ohne Antwort` : "Leads an Aroundhome"], ["Nicht genommen", String(c.rejected), `${share(c.rejected, c.delivered)} · ${notTakenText(c.duplicates, c.rejected - c.duplicates, "Aroundhome")}`], ["Ausgeliefert", String(c.accepted), `${share(c.accepted, c.delivered)} · bei Aroundhome angekommen`] /* v481: Wörter des Dashboards */, ["Gesamtquote", share(c.confirmed, c.delivered), `${c.confirmed} von ${c.delivered} gesendeten anerkannt${c.open ? ` · ${c.open} noch offen` : ""}`]]);
@@ -52,13 +52,17 @@ describe("Version 373", () => {
     expect(tiles(dom[1], "Gesendet")[3]).toEqual(["Gesamtquote", "—", "0 von 0 gesendeten anerkannt"]); // Nenner 0 → Gedankenstrich
     // WattFox meldet selbst: kein Knopf; Leadnodes ohne Rückkanal: Hinweis auf die Einstellungen, kein Bewertungsblock
     expect(dom[2].querySelector(".pr-sync button")).toBeNull(); expect(dom[2].querySelector(".pr-sync")!.textContent).toContain("meldet jede Änderung selbst");
-    expect(dom[3].querySelector(".pr-sync a")!.getAttribute("href")).toBe("/?page=Einstellungen&setting=Integrationen"); expect(dom[3].querySelector('section[aria-label="Ergebnis beim Partner"]')).toBeNull(); expect(dom[3].querySelector(".pr-sync")!.textContent).toContain("Von Leadnodes kommt noch keine Rückmeldung – die Anbindung folgt.");
     // Leiste über allen Konten – seit v406 steht davor, welche Partner gemeint sind (keine Kachel „Plattformen 5“ mehr); die erste Kachel ist „Gesendet“
     const sum = platforms.reduce((total, card) => total + card.counts.delivered, 0); expect(root.querySelectorAll(".pr-rail .pr-stat strong")[0].textContent).toBe(sum.toLocaleString("de-DE"));
     const cap = root.querySelector(".pr-rail-cap")!; expect(clean(cap.querySelector("b")?.textContent)).toBe("Alle 3 zusammen:");
     expect(clean(cap.textContent).replace(clean(cap.querySelector("span")?.textContent), "").trim()).toBe("Alle 3 zusammen: Aroundhome (Account 1), Aroundhome (D2D Account) und WattFox"); // v437: Firmenkunden mit Schnittstelle im eigenen Abschnitt
-    expect(clean(root.querySelector(".pr-firms .pr-rail-cap b")?.textContent)).toBe("Firmenkunden mit Schnittstelle:");
-  }, 40_000);
+    expect(root.querySelector(".pr-firms")).toBeNull(); // v539: Firmenkunden nicht mehr bei „Plattformen“
+    // v539: Leadnodes (ohne Rückkanal) im Reiter „Firmenkunden“ – dieselbe Karte: Hinweis auf die Einstellungen, kein Bewertungsblock
+    cleanup(); const firmRoot = await open("page=Dashboard&tab=firmenkunden&period=last_30"); await until(() => firmRoot.querySelectorAll(".pr.is-firm-side .pr-card").length === 2);
+    const firmDom = Array.from(firmRoot.querySelectorAll<HTMLElement>(".pr.is-firm-side .pr-card")); expect(firmDom.map((node) => node.querySelector("h3")!.textContent)).toEqual(["Leadnodes", "Nordlicht Energie"]);
+    expect(firmDom[0].querySelector(".pr-sync a")!.getAttribute("href")).toBe("/?page=Einstellungen&setting=Integrationen"); expect(firmDom[0].querySelector('section[aria-label="Ergebnis beim Partner"]')).toBeNull(); expect(firmDom[0].querySelector(".pr-sync")!.textContent).toContain("Von Leadnodes kommt noch keine Rückmeldung – die Anbindung folgt.");
+    expect(clean(firmRoot.querySelector(".pr-firms .pr-rail-cap b")?.textContent)).toBe("Firmenkunden mit Schnittstelle:");
+  }, 60_000);
 
   it("Filter kommen aus der Leiste oben (seit v400, wie in der Übersicht): Zeitraum, „Zeitraum nach“ mit Erklärung, Kategorien – keine eigenen Filter mehr", async () => {
     const root = await open("page=Statistik&view=Integrationen&period=last_30"); await until(() => root.querySelectorAll(".pr-card").length > 0);

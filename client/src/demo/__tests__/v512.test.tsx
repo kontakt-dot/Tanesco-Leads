@@ -38,7 +38,7 @@ describe("Version 512", () => {
 
   it("v512.1 Jedes Kontingent jeder Plattform: „Ausgeliefert … von …“ steht vorn und groß, mit dem Anteil als Kapsel – gleich daneben der Balken", async () => {
     const root = await open("page=Statistik&view=Integrationen&period=last_30"); await until(() => root.querySelectorAll(".pr-card section.pr-quota").length > 0);
-    const cards = await cardsNow(); const quotas = cards.flatMap((card) => card.quotas ?? (card.quota ? [card.quota] : []));
+    const cards = (await cardsNow()).filter((card) => (card as { side?: string }).side !== "firma"); /* v539: unter „Plattformen“ nur die Plattformen */ const quotas = cards.flatMap((card) => card.quotas ?? (card.quota ? [card.quota] : []));
     const boxes = Array.from(root.querySelectorAll<HTMLElement>(".pr-card section.pr-quota")); expect(boxes.length).toBe(quotas.length); expect(boxes.length).toBeGreaterThan(0);
     boxes.forEach((box, index) => {
       const quota = quotas[index]; const reached = Math.min(100, Math.round((quota.accepted / quota.amount) * 100));

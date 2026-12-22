@@ -8,7 +8,7 @@ import { callProcedure, getStore, resetStore } from "../backend";
 
 /**
  * Version 437 – Vorschau (alle Namen erfunden):
- *  - Reiter „Plattformen“: unter „Alle Plattformen“ zählen oben nur Plattformen; Firmenkunden mit Schnittstelle stehen in einem eigenen Abschnitt.
+ *  - Reiter „Plattformen“: unter „Alle Plattformen“ zählen oben nur Plattformen; Firmenkunden mit Schnittstelle stehen in einem eigenen Abschnitt (seit v539 im Reiter „Firmenkunden“).
  *  - E-Mails → Vorlagen: „Für wen“ – Kunden (Sie), Vertriebler, Admin, Qualitätskontrolle (du, mit Erinnerungen fürs Team).
  *  - Lead-Kategorien: „Kategorie löschen“ fragt nach – mit Kontakten, Leads und Bestellungen; gelöscht bleibt gelöscht.
  *  - API-Gesundheit: „Der Empfänger kennt diesen Kontakt schon“ ist kein Fehler – eigene Zahl „Dubletten“, kein „Letzter Fehler“.
@@ -32,16 +32,20 @@ describe("Version 437", () => {
   beforeEach(() => { cleanup(); resetStore(); vi.spyOn(console, "error").mockImplementation(() => {}); try { window.localStorage.clear(); } catch { /* egal */ } });
   afterEach(() => { cleanup(); vi.restoreAllMocks(); resetStore(); });
 
-  it("Plattformen: oben nur Plattformen – Firmenkunden mit Schnittstelle im eigenen Abschnitt darunter, mit ihren Karten", async () => {
+  it("Plattformen: nur Plattformen – die Firmenkunden mit Schnittstelle stehen seit v539 im Reiter „Firmenkunden“, mit ihren Karten in derselben Ansicht", async () => {
     const root = await open("page=Statistik&period=last_30", 3000);
-    await until(() => root.querySelectorAll(".pr-card").length === 5 && Boolean(root.querySelector(".pr-firms")));
+    await until(() => root.querySelectorAll(".pr-card").length === 3);
+    expect(root.querySelectorAll(".pr-card")).toHaveLength(3); expect(root.querySelector(".pr-firms")).toBeNull(); // v539: unten bei „Plattformen“ keine Firmenkunden mehr
     expect(clean(root.querySelector(".pr-rail-cap b")?.textContent)).toBe("Alle 3 zusammen:");
     expect(clean(root.querySelector(".pr-rail-cap")?.textContent)).toContain("Aroundhome (Account 1), Aroundhome (D2D Account) und WattFox");
-    const firms = root.querySelector(".pr-firms")!;
+    cleanup();
+    const firmTab = await open("page=Dashboard&tab=firmenkunden&period=last_30", 3000);
+    await until(() => firmTab.querySelectorAll(".pr.is-firm-side .pr-card").length === 2);
+    const firms = firmTab.querySelector(".pr.is-firm-side .pr-firms")!; expect(firms).toBeTruthy();
     expect(clean(firms.querySelector(".pr-rail-cap")?.textContent)).toMatch(/^Firmenkunden mit Schnittstelle: Helios Solar und Nordlicht Energie/);
-    expect(clean(firms.querySelector(".pr-firms-note")?.textContent)).toBe("Diese Käufer zählen als Firmenkunden – ihre Zahlen stehen deshalb nicht oben bei den Plattformen. Soll einer als Plattform zählen: Kunden → Kunde öffnen → „Art des Kunden“.");
+    expect(clean(firms.querySelector(".pr-firms-note")?.textContent)).toBe("Was an ihre Schnittstelle ging und was dabei herauskam – dieselbe Ansicht wie unter „Plattformen“. Soll einer als Plattform zählen: Kunden → Kunde öffnen → „Art des Kunden“.");
     expect(texts(firms, ".pr-card h3")).toEqual(["Leadnodes", "Nordlicht Energie"]);
-    // die Zahl „Gesendet“ oben ist die Summe der Plattform-Karten – ohne die Firmenkunden
+    // die Zahl „Gesendet“ oben bei „Plattformen“ ist die Summe der Plattform-Karten – ohne die Firmenkunden
     const cards = (await callProcedure("leadops.partnerReport", { from: "2000-01-01", to: "2100-01-01" }) as { cards: Array<{ side?: string; title: string }> }).cards;
     expect(cards.filter((card) => card.side === "firma").map((card) => card.title)).toEqual(["Leadnodes", "Nordlicht Energie"]);
     expect(cards.filter((card) => card.side !== "firma").map((card) => card.title)).toEqual(["Aroundhome (Account 1)", "Aroundhome (D2D Account)", "WattFox"]);

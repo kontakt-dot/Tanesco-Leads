@@ -6003,3 +6003,9 @@ html.dark .pr-mark.has-picture,html.dark .pr-card.has-brand .pr-mark.has-picture
 .lc .kb-switch{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;color:var(--lt-ink-2);cursor:pointer}
 .lc .kb.is-paused .kb-mark{filter:grayscale(.6);opacity:.75}
 @media (max-width:760px){.lc .kb{grid-template-columns:auto minmax(0,1fr)}.lc .kb-side,.lc .kb-go{grid-column:1/-1;justify-items:start;justify-self:start}}
+
+/* Version 539 – Firmenkunden mit Schnittstelle (Wünsche vom 22.12., 09:10 und 09:13): ihre Karten stehen im Reiter „Firmenkunden“ unter der Übersicht –
+   dieselbe Ansicht wie unter „Plattformen“ (dort stehen sie nicht mehr). Nur Abstände, Farben aus dem Schema. */
+.dashboard-firms>.pr.is-firm-side{margin-top:18px}
+.pr.is-firm-side .pr-firms.is-tab{margin-top:0;padding-top:18px}
+.pr.is-firm-side .pr-firms-push{font-weight:650;color:var(--lt-ink-2)}

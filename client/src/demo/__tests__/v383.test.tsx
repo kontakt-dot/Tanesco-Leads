@@ -43,14 +43,15 @@ const buyer = () => { const endpoint = table("deliveryEndpoints")[0]; const memb
 const accountsOf = (userId: number) => table("partnerAccounts").filter((row) => row.buyerUserId === userId);
 const card = (root: ParentNode, title: string) => Array.from(root.querySelectorAll<HTMLElement>(".pr-card")).find((node) => node.querySelector("h3")?.textContent === title)!;
 const STATS = "page=Statistik&view=Integrationen&period=last_30";
+const FIRMS = "page=Dashboard&tab=firmenkunden&period=last_30"; // v539: Firmenkunden mit Schnittstelle stehen im Reiter „Firmenkunden“ (nicht mehr unten bei „Plattformen“)
 
 describe("Version 383 – Statistik je Käufer von selbst", () => {
   beforeEach(() => { cleanup(); resetStore(); });
   afterEach(() => { vi.restoreAllMocks(); document.querySelectorAll(".app-confirm-backdrop").forEach((node) => node.remove()); cleanup(); resetStore(); });
 
-  it("ein Käufer mit Schnittstelle hat eine Karte, ohne dass ein Konto angelegt wurde – mit dem Weg zu ihm, ohne Bewertung und ohne Gesamtquote", async () => {
+  it("ein Käufer mit Schnittstelle hat eine Karte, ohne dass ein Konto angelegt wurde – mit dem Weg zu ihm, ohne Bewertung und ohne Gesamtquote (seit v539 im Reiter „Firmenkunden“)", async () => {
     expect(table("partnerAccounts")).toHaveLength(0); const who = buyer();
-    const root = await open(STATS); await until(() => root.querySelectorAll(".pr-card").length === 5);
+    const root = await open(FIRMS); await until(() => root.querySelectorAll(".pr-card").length === 2);
     const cards = await cardsNow(); const mine = cards.find((item) => item.account.buyerUserId === who.userId)!; expect(mine.account).toMatchObject({ id: -who.userId, provider: "api", mode: "none", hasAccess: false, virtual: true, membershipId: who.membershipId }); expect(mine.title).toBe("Nordlicht Energie");
     expect(mine.counts.delivered).toBeGreaterThan(3); expect(mine.counts.accepted + mine.counts.rejected).toBe(mine.counts.delivered); expect(mine.counts.rated).toBe(0);
     const node = card(root, "Nordlicht Energie"); expect(node.className).toContain("is-own"); expect(node.querySelector(".pr-card-head .pr-mark svg")).toBeTruthy(); expect(node.querySelector(".pr-card-head p")!.textContent).toBe("Käufer mit eigener Schnittstelle");
@@ -60,33 +61,36 @@ describe("Version 383 – Statistik je Käufer von selbst", () => {
     expect(tiles).toEqual([["Gesendet", String(mine.counts.delivered)], ["Nicht genommen", String(mine.counts.rejected)], ["Ausgeliefert", String(mine.counts.accepted)]]); /* v481: Wörter des Dashboards */ expect(node.querySelector('section[aria-label="Gesendet"] h4')!.textContent).toBe("Was wir an Nordlicht Energie geschickt haben"); expect(node.querySelector(".pr-tiles")!.className).toContain("is-three");
     expect(node.querySelector('section[aria-label="Ergebnis beim Partner"]')).toBeNull(); expect(texts(node, ".pr-flow li").join(" | ")).toContain(`${mine.counts.accepted} ausgeliefert`); expect(texts(node, ".pr-flow li").join(" ")).not.toContain("ohne Rückmeldung");
     expect(node.querySelector(".pr-quota.is-empty")).toBeTruthy(); expect(Array.from(node.querySelectorAll(".pr-fold summary span")).map((item) => item.textContent)).toEqual(["Gesendete Leads"]); // bis v405 „Kontakte“
-    // die übrigen Karten bleiben, wie sie waren: Partner mit Rückmeldung behalten Bewertung und Gesamtquote
-    const first = card(root, "Aroundhome (Account 1)"); expect(first.className).not.toContain("is-own"); expect(first.querySelector('section[aria-label="Ergebnis beim Partner"]')).toBeTruthy(); expect(first.querySelectorAll('section[aria-label="Gesendet"] .pr-tile')).toHaveLength(4); expect(texts(first, ".pr-flow li").join(" ")).toContain("ohne Rückmeldung");
-    expect(card(root, "WattFox").querySelector(".pr-card-head p")!.textContent).toBe("Käufer: Sonnenwerk Süd"); expect(card(root, "Leadnodes").querySelector(".pr-sync")!.textContent).toContain("Von Leadnodes kommt noch keine Rückmeldung – die Anbindung folgt."); // seit v406 ohne „Rückkanal“
+    expect(card(root, "Leadnodes").querySelector(".pr-sync")!.textContent).toContain("Von Leadnodes kommt noch keine Rückmeldung – die Anbindung folgt."); // seit v406 ohne „Rückkanal“
+    expect(node.closest(".pr-firms")).toBeTruthy(); cleanup();
+    // die Plattformen bleiben, wie sie waren: Partner mit Rückmeldung behalten Bewertung und Gesamtquote
+    const stats = await open(STATS); await until(() => stats.querySelectorAll(".pr-card").length === 3);
+    const first = card(stats, "Aroundhome (Account 1)"); expect(first.className).not.toContain("is-own"); expect(first.querySelector('section[aria-label="Ergebnis beim Partner"]')).toBeTruthy(); expect(first.querySelectorAll('section[aria-label="Gesendet"] .pr-tile')).toHaveLength(4); expect(texts(first, ".pr-flow li").join(" ")).toContain("ohne Rückmeldung");
+    expect(card(stats, "WattFox").querySelector(".pr-card-head p")!.textContent).toBe("Käufer: Sonnenwerk Süd");
     // Leiste: seit v406 steht davor in Worten, welche Partner gemeint sind (statt der Kachel „Plattformen 5“) – die Kacheln folgen dem Weg der Leads
-    const rail = Array.from(root.querySelectorAll(".pr-rail .pr-stat")).map((stat) => [(stat.querySelector("span")!.textContent ?? "").trim(), stat.querySelector("strong")!.firstChild!.textContent]);
+    const rail = Array.from(stats.querySelectorAll(".pr-rail .pr-stat")).map((stat) => [(stat.querySelector("span")!.textContent ?? "").trim(), stat.querySelector("strong")!.firstChild!.textContent]);
     expect(rail.map((item) => item[0]).slice(0, 4)).toEqual(["Gesendet", "Ausgeliefert" /* v481: Wörter des Dashboards */, "Anerkannt", "Provision"]); // danach „Noch nachschieben“ (die Vorschau hat Kontingente) expect(rail[0][1]).toBe(cards.reduce((sum, item) => sum + item.counts.delivered, 0).toLocaleString("de-DE"));
-    expect(rail[1][1]).toBe(cards.filter((item) => item.side !== "firma").reduce((sum, item) => sum + item.counts.accepted, 0).toLocaleString("de-DE")); expect(root.querySelector(".pr-rail-cap b")!.textContent).toBe("Alle 3 zusammen:"); // v437: oben nur Plattformen – Nordlicht Energie steht im Abschnitt „Firmenkunden mit Schnittstelle“
-    expect(node.closest(".pr-firms")).toBeTruthy(); expect(first.closest(".pr-firms")).toBeNull();
-    expect(root.querySelector(".pr-rail")!.getAttribute("aria-label")).toBe("Alle Partner zusammen");
+    expect(rail[1][1]).toBe(cards.filter((item) => item.side !== "firma").reduce((sum, item) => sum + item.counts.accepted, 0).toLocaleString("de-DE")); expect(stats.querySelector(".pr-rail-cap b")!.textContent).toBe("Alle 3 zusammen:"); // v437: oben nur Plattformen
+    expect(first.closest(".pr-firms")).toBeNull(); expect(stats.querySelector(".pr-firms")).toBeNull(); // v539: Firmenkunden nur im Reiter „Firmenkunden“
+    expect(stats.querySelector(".pr-rail")!.getAttribute("aria-label")).toBe("Alle Partner zusammen");
     expect(table("partnerAccounts")).toHaveLength(0); // ansehen legt nichts an
-  }, 40_000);
+  }, 60_000);
 
   it("Kontingent an der Karte ohne Konto: Es bekommt einen Platz beim Käufer, die Karte bleibt dieselbe – entfernt ist auch der Platz wieder weg", async () => {
-    const who = buyer(); const root = await open(STATS); await until(() => root.querySelectorAll(".pr-card").length === 5);
+    const who = buyer(); const root = await open(FIRMS); await until(() => root.querySelectorAll(".pr-card").length === 2);
     const node = () => card(root, "Nordlicht Energie");
     await click(button(node(), "Kontingent eintragen"), 400); await type(node().querySelector('input[aria-label="Bestellte Leads"]'), "10"); await submit(node().querySelector("form.pr-quota"), 1200); await until(() => accountsOf(who.userId).length === 1);
     expect(said("Kontingent gespeichert: 10 Leads je Woche.")).toBe(true); expect(accountsOf(who.userId)[0]).toMatchObject({ provider: "api", quotaAmount: 10, quotaPeriod: "week", trackingToken: null });
-    await until(() => Boolean(node()?.querySelector(".pr-quota-head"))); expect(root.querySelectorAll(".pr-card")).toHaveLength(5); expect(node().querySelector(".pr-card-head p")!.textContent).toBe("Käufer mit eigener Schnittstelle"); // weiter eine Karte, weiter derselbe Kopf
+    await until(() => Boolean(node()?.querySelector(".pr-quota-head"))); expect(root.querySelectorAll(".pr-card")).toHaveLength(2); expect(node().querySelector(".pr-card-head p")!.textContent).toBe("Käufer mit eigener Schnittstelle"); // weiter eine Karte, weiter derselbe Kopf
     const mine = (await cardsNow()).find((item) => item.account.buyerUserId === who.userId)!; expect(mine.account.id).toBe(accountsOf(who.userId)[0].id); expect(mine.account.virtual).toBeUndefined(); expect(mine.quota).toMatchObject({ amount: 10, period: "week" });
-    expect(node().querySelector(".pr-quota-main span")!.textContent).toBe(mine.quota!.open ? "noch nachschieben" : "Kontingent erfüllt"); expect(root.querySelector(".pr-rail")!.className).toContain("has-quota");
+    expect(node().querySelector(".pr-quota-main span")!.textContent).toBe(mine.quota!.open ? "noch nachschieben" : "Kontingent erfüllt"); expect(root.querySelector(".pr-firms .pr-rail-cap")!.textContent).toMatch(/noch nachschieben|Kontingent erfüllt/); // v539: im Reiter „Firmenkunden“ steht das Kontingent in der Zeile über den Karten
     // ändern → entfernen
     await click(node().querySelector(".pr-quota-edit"), 400); await click(button(node(), "Kontingent entfernen"), 1200); await until(() => accountsOf(who.userId).length === 0);
     expect(said("Kontingent entfernt.")).toBe(true); expect(accountsOf(who.userId)).toEqual([]); await until(() => Boolean(node()?.querySelector(".pr-quota.is-empty"))); expect((await cardsNow()).find((item) => item.account.buyerUserId === who.userId)!.account).toMatchObject({ id: -who.userId, virtual: true });
   }, 40_000);
 
   it("„Gesendete Leads“ (bis v405 „Kontakte“) der Karte ohne Konto klappen auf und führen zum Lead", async () => {
-    const who = buyer(); const root = await open(STATS); await until(() => root.querySelectorAll(".pr-card").length === 5);
+    const who = buyer(); const root = await open(FIRMS); await until(() => root.querySelectorAll(".pr-card").length === 2);
     const mine = (await cardsNow()).find((item) => item.account.buyerUserId === who.userId)!; const node = card(root, "Nordlicht Energie");
     const fold = node.querySelector<HTMLDetailsElement>(".pr-fold")!; expect(fold.querySelector("summary em")!.textContent).toBe(String(mine.counts.delivered));
     await act(async () => { fold.open = true; fireEvent(fold, new Event("toggle")); }); await until(() => node.querySelectorAll(".pr-contacts .pr-table tbody tr").length > 0);

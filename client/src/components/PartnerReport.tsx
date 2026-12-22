@@ -246,7 +246,13 @@ function PartnerCard({ card, query, onSync, syncing, categories }: { card: Repor
  * `filters` (v400): Im Dashboard kommen Zeitraum, Sparten und „Zeitraum nach“ aus der gemeinsamen Leiste oben – dann zeigt die Auswertung
  * keine eigenen Filter mehr (vorher doppelt: Sparte, Von/Bis, Schnellwahl). Ohne `filters` bringt sie ihre Filter wie bisher selbst mit.
  */
-export default function PartnerReport({ filters }: { filters?: ReportFilters } = {}) {
+/**
+ * v539 (Wünsche vom 22.12., 09:10 und 09:13: „bei Plattformen unten auch die Firmenkunden … Es wiederholt sich doch alles nur“ – „Ja, genau … aber ich finde
+ * diese Ansicht wie bei Plattformen sehr gut … verknüpft es da auch mit den Firmenkunden“): `side` – „plattform“ (Seite „Plattformen“, Standard) zeigt nur
+ * noch die Plattformen; „firma“ (Reiter „Firmenkunden“) zeigt die Karten der Firmenkunden mit Schnittstelle in derselben Ansicht. Jede Karte steht damit
+ * nur noch an einer Stelle. Bis v538 standen die Firmenkunden mit Schnittstelle zusätzlich unten bei „Plattformen“.
+ */
+export default function PartnerReport({ filters, side = "plattform" }: { filters?: ReportFilters; side?: "plattform" | "firma" } = {}) {
   const utils = trpc.useUtils(); const today = berlinDay(new Date()); const standard = quickRange("last30", today);
   const [ownQuery, setQuery] = useState<Query>(() => { const read = readQuery(); let from = read.from ?? standard.from; let to = read.to ?? standard.to; if (from > to) [from, to] = [to, from]; return { from, to, basis: read.basis ?? "delivery", categoryId: read.categoryId ?? null }; });
   const query: Query = filters ? { from: filters.from, to: filters.to, basis: filters.basis, categoryId: null, categoryIds: filters.categoryIds, suppliers: filters.suppliers ?? null } : ownQuery;
@@ -262,7 +268,7 @@ export default function PartnerReport({ filters }: { filters?: ReportFilters } =
   const allCards = report.data?.cards ?? []; const draftChanged = draft.from !== query.from || draft.to !== query.to; const draftValid = isDay(draft.from) && isDay(draft.to);
   // v437: Unter „Alle Plattformen“ zählen oben nur Plattformen. Firmenkunden mit Schnittstelle (Käufer ohne Rückmeldung, z. B. eigene Schnittstelle)
   // stehen in einem eigenen Abschnitt darunter – ihre Karten und Kontingente bleiben erreichbar, zählen aber nicht in „Alle … zusammen“.
-  const firmCards = allCards.filter((card) => card.side === "firma"); const cards = firmCards.length ? allCards.filter((card) => card.side !== "firma") : allCards;
+  const firmCards = allCards.filter((card) => card.side === "firma"); const cards = allCards.filter((card) => card.side !== "firma"); // v539: Firmenkunden nur noch im Reiter „Firmenkunden“
   const firmNames = Array.from(new Set(firmCards.map((card) => card.account.buyerName || card.title))); const firmList = firmNames.length > 1 ? `${firmNames.slice(0, -1).join(", ")} und ${firmNames[firmNames.length - 1]}` : firmNames[0] ?? "";
   const firmQuotas = firmCards.flatMap((card) => card.quotas ?? (card.quota ? [card.quota] : [])); const firmPush = firmQuotas.reduce((total, quota) => total + quota.open, 0);
   const sum = cards.reduce((total, card) => ({ delivered: total.delivered + card.counts.delivered, accepted: total.accepted + card.counts.accepted, rejected: total.rejected + card.counts.rejected, duplicates: total.duplicates + (card.counts.duplicates ?? 0), pending: total.pending + card.counts.pending, confirmed: total.confirmed + card.counts.confirmed, open: total.open + card.counts.open, commission: total.commission + card.counts.commission, matched: total.matched + card.counts.commission /* v502: nur noch Provision für Leads von uns */ }), { delivered: 0, accepted: 0, rejected: 0, duplicates: 0, pending: 0, confirmed: 0, open: 0, commission: 0, matched: 0 });
@@ -273,6 +279,14 @@ export default function PartnerReport({ filters }: { filters?: ReportFilters } =
   const one = cards.length === 1; const them = one ? partnerNames : "die Partner"; // „WattFox entscheidet noch“ – bei mehreren „die Partner entscheiden noch“
   // Kontingente aller Konten zusammen: wie viel noch nachzuschieben ist – seit v407 jedes Kontingent einzeln (je Sparte)
   const quotas = cards.flatMap((card) => card.quotas ?? (card.quota ? [card.quota] : [])); const pushLeft = quotas.reduce((total, quota) => total + quota.open, 0);
+  // v539: Reiter „Firmenkunden“ – nur die Karten der Firmenkunden mit Schnittstelle, in derselben Ansicht wie die Plattformen (ohne Karte: nichts)
+  if (side === "firma") return report.isLoading || report.error || !firmCards.length ? null : <div className="fx-scope pr is-firm-side">
+    <section className="pr-firms is-tab" aria-label="Firmenkunden mit Schnittstelle">
+      <p className="pr-rail-cap"><b>Firmenkunden mit Schnittstelle:</b> {firmList}{" "}<span>{rangeText}</span>{firmQuotas.length > 0 && <>{" · "}<span className="pr-firms-push">{firmPush ? `${count(firmPush)} noch nachschieben` : firmQuotas.length === 1 ? "Kontingent erfüllt" : "Kontingente erfüllt"}</span></>}</p>
+      <p className="pr-firms-note">Was an ihre Schnittstelle ging und was dabei herauskam – dieselbe Ansicht wie unter „Plattformen“. Soll einer als Plattform zählen: Kunden → Kunde öffnen → „Art des Kunden“.</p>
+      {firmCards.map((card) => <PartnerCard key={card.account.id} card={card} query={query} categories={sorted} syncing={syncingId === card.account.id} onSync={() => { setSyncingId(card.account.id); sync.mutate({ id: card.account.id }); }} />)}
+    </section>
+  </div>;
   return <div className="fx-scope pr">
     {!filters && <section className="pr-filter" aria-label="Filter">
       <div className="pr-filter-row">
@@ -300,11 +314,6 @@ export default function PartnerReport({ filters }: { filters?: ReportFilters } =
       </section>
       {cards.map((card) => <PartnerCard key={card.account.id} card={card} query={query} categories={sorted} syncing={syncingId === card.account.id} onSync={() => { setSyncingId(card.account.id); sync.mutate({ id: card.account.id }); }} />)}
       </>}
-      {firmCards.length > 0 && <section className="pr-firms" aria-label="Firmenkunden mit Schnittstelle">
-        <p className="pr-rail-cap"><b>Firmenkunden mit Schnittstelle:</b> {firmList}{firmQuotas.length > 0 && <>{" "}<span>{firmPush ? `${count(firmPush)} noch nachschieben` : firmQuotas.length === 1 ? "Kontingent erfüllt" : "Kontingente erfüllt"}</span></>}</p>
-        <p className="pr-firms-note">Diese Käufer zählen als Firmenkunden – ihre Zahlen stehen deshalb nicht oben bei den Plattformen. Soll einer als Plattform zählen: Kunden → Kunde öffnen → „Art des Kunden“.</p>
-        {firmCards.map((card) => <PartnerCard key={card.account.id} card={card} query={query} categories={sorted} syncing={syncingId === card.account.id} onSync={() => { setSyncingId(card.account.id); sync.mutate({ id: card.account.id }); }} />)}
-      </section>}
     </>}
   </div>;
 }

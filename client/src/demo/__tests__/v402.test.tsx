@@ -72,7 +72,7 @@ describe("Version 402 – WattFox verbinden im Reiter „Plattformen“", () => 
 
   it("Käufer mit WattFox-Schnittstelle, noch ohne Rückmeldung: oben auf der Karte verbinden – „Adresse für WattFox erzeugen“, dann wartet die Karte auf WattFox", async () => {
     const who = buyer(); table("deliveryEndpoints").find((row) => row.id === who.endpointId)!.bodyTemplate = WATTFOX_TEMPLATE; // die Schnittstelle nutzt die Vorlage von WattFox
-    const root = await open(STATS); await until(() => root.querySelectorAll(".pr-card").length === 5);
+    const root = await open(STATS); await until(() => root.querySelectorAll(".pr-card").length === 3); // v539: nur Plattformen
     const node = () => Array.from(root.querySelectorAll<HTMLElement>(".pr-card")).find((item) => item.querySelector(".pr-card-head p")?.textContent === "Käufer: Nordlicht Energie")!;
     await until(() => Boolean(node()?.querySelector(":scope > .wf-connect")));
     expect(node().querySelector("h3")!.textContent).toBe("WattFox"); expect(node().querySelector(".pr-sync")!.textContent).toContain("Gleich hier auf der Karte verbinden.");

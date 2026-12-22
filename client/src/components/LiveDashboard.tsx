@@ -18,6 +18,7 @@ import StatisticsWorkspace from "@/components/StatisticsWorkspace";
 import { InfoTip } from "@/components/InfoTip";
 import { LineGraph, Sparkline } from "@/components/LineGraph";
 import CompanyCustomers from "@/components/CompanyCustomers";
+import PartnerReport from "@/components/PartnerReport"; // v539
 import { StorageWarning } from "@/components/DatabaseStorage"; // v478: Warnung, wenn der Speicher der Datenbank knapp wird
 import { CallServiceWarning } from "@/components/CallAiChip"; // v507: Warnung, wenn der KI-Dienst ausfällt (z. B. Guthaben bei OpenAI leer)
 import CustomerMultiSelect, { CustomerSideSelect } from "@/components/CustomerMultiSelect";
@@ -418,6 +419,7 @@ export default function LiveDashboard({ setPage, initialTab = "uebersicht" }: { 
   const companyFoot = companyRows.length > 1 ? <MoneyRows rows={companyRows} label="Umsatz je Firmenkunde" /> : null;
   // v400: eine Leiste für beide Reiter – die Plattformen bekommen Tage (deutsche Zeit), Sparten und „Zeitraum nach“ von hier
   const reportFilters = useMemo(() => ({ from: berlinDay(range.from), to: berlinDay(range.until), basis, categoryIds: scopeIds ?? null, customers: platformScope, suppliers }), [range, basis, scopeIds, platformScope, suppliers]); // v436: nur die Plattformen dieses Reiters; v445: Lieferanten
+  const firmReportFilters = useMemo(() => ({ ...reportFilters, customers: firmScope }), [reportFilters, firmScope]); // v539: Karten der Firmenkunden im Reiter „Firmenkunden“
   const tabCustomers = tab === "firmenkunden" ? firmScope : tab === "statistik" ? platformScope : customers;
   const changed = period !== defaultPeriod || Boolean(scopeIds) || Boolean(tabCustomers) || Boolean(suppliers) || (tab === "statistik" && basis !== "delivery");
   const resetFilters = () => { setPeriod(defaultPeriod); setCategoryIds([]); if (tab === "firmenkunden") setFirmPick([]); else if (tab === "statistik") setPlatformPick([]); else setCustomerPick(null); setSupplierPick([]); setBasis("delivery"); }; // v436: die Kunden des Reiters; v445: die Lieferanten
@@ -468,7 +470,7 @@ export default function LiveDashboard({ setPage, initialTab = "uebersicht" }: { 
       {tab === "statistik" && <><span className="db-seg-line" aria-hidden="true" /><label className="db-seg db-seg-basis" title={REPORT_BASES.find((item) => item.key === basis)?.note || "Gezählt wird nach dem Tag, an dem der Lead an den Partner ging."}><span className="db-seg-badge" aria-hidden="true"><Clock3 /></span><span className="db-seg-text" aria-hidden="true"><small>Zeitraum nach</small><b>{(REPORT_BASES.find((item) => item.key === basis)?.label ?? "Zustelldatum").replace(/ \(.*\)$/, "")}</b></span><ChevronDown className="db-seg-caret" aria-hidden="true" /><select aria-label="Zeitraum nach" value={basis} onChange={(event) => setBasis(event.target.value as ReportBasis)}>{REPORT_BASES.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select></label></>}
     </PeriodCategoryBar>
     {tab === "statistik" ? <section id="dashboard-statistik" className="dashboard-stats" aria-label="Plattformen">{range.valid && suppliersReady ? <StatisticsWorkspace embedded filters={reportFilters} /> : !suppliersReady ? <p className="dashboard-range-note">Lieferanten werden geladen …</p> : <p className="dashboard-range-note">Wähle oben einen vollständigen Zeitraum.</p>}</section>
-    : tab === "firmenkunden" ? <section id="dashboard-firmenkunden" className="dashboard-firms" aria-label="Firmenkunden"><CompanyCustomers range={range} categoryIds={scopeIds} customers={firmScope} ready={firmsReady && suppliersReady} suppliers={suppliers} days={days} categories={categories.data ?? []} look={look} onOpenLead={(publicId) => setPage("Leads", "lead", publicId)} /></section> : <>
+    : tab === "firmenkunden" ? <section id="dashboard-firmenkunden" className="dashboard-firms" aria-label="Firmenkunden"><CompanyCustomers range={range} categoryIds={scopeIds} customers={firmScope} ready={firmsReady && suppliersReady} suppliers={suppliers} days={days} categories={categories.data ?? []} look={look} onOpenLead={(publicId) => setPage("Leads", "lead", publicId)} />{/* v539: die Karten der Firmenkunden mit Schnittstelle – dieselbe Ansicht wie unter „Plattformen“ (dort stehen sie nicht mehr) */}{range.valid && firmsReady && suppliersReady && <PartnerReport filters={firmReportFilters} side="firma" />}</section> : <>
     {/* v478 (nach dem 10.12.: Speicher der Datenbank voll – nichts ließ sich speichern): ab 80 % eine Warnung, nur für Inhaber und Admins */}
     <StorageWarning />
     <CallServiceWarning />

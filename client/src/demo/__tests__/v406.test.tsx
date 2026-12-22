@@ -38,11 +38,11 @@ describe("Version 406 – Plattformen kinderleicht", () => {
   afterEach(() => { cleanup(); resetStore(); });
 
   it("oben in Worten, welche Partner und welcher Zeitraum; die Leiste folgt dem Weg der Leads – jede Zahl mit einem Satz", async () => {
-    const root = await open(STATS); await until(() => root.querySelectorAll(".pr-card").length === 5);
+    const root = await open(STATS); await until(() => root.querySelectorAll(".pr-card").length === 3); // v539: nur die Plattformen
     const cards = (await cardsNow()).filter((item) => item.side !== "firma"); const range = last30(); // v437: oben zählen nur die Plattformen
     const cap = root.querySelector(".pr-rail-cap")!; expect(clean(cap.querySelector("b")?.textContent)).toBe("Alle 3 zusammen:");
     expect(clean(cap.textContent)).toBe(`Alle 3 zusammen: Aroundhome (Account 1), Aroundhome (D2D Account) und WattFox ${day(range.from)} – ${day(range.to)}`);
-    expect(clean(root.querySelector(".pr-firms .pr-rail-cap")?.textContent)).toMatch(/^Firmenkunden mit Schnittstelle: Helios Solar und Nordlicht Energie/);
+    expect(root.querySelector(".pr-firms")).toBeNull(); // v539: die Firmenkunden mit Schnittstelle stehen im Reiter „Firmenkunden“
     expect(clean(cap.querySelector("span")?.textContent)).toBe(`${day(range.from)} – ${day(range.to)}`);
     // keine Kachel mit der Zahl der Partner mehr
     const stats = Array.from(root.querySelectorAll<HTMLElement>(".pr-rail .pr-stat")); expect(stats.map((node) => clean(node.querySelector("span")?.textContent))).toEqual(["Gesendet", "Ausgeliefert", "Anerkannt", "Provision", "Noch nachschieben"]); /* v481: Wörter des Dashboards */
