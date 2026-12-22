@@ -6126,3 +6126,15 @@ html.dark .pr-mark.has-picture,html.dark .pr-card.has-brand .pr-mark.has-picture
 .ac-failed-actions{display:flex;flex-wrap:wrap;gap:8px;padding:14px 20px}
 @media (max-width:900px){.ac-head-side{align-items:stretch;width:100%}.ac-tabs{flex-wrap:wrap}}
 @media (max-width:760px){.ac-row{grid-template-columns:auto minmax(0,1fr);padding:12px 14px 12px 12px}.ac-actions{grid-column:2;flex-direction:row;flex-wrap:wrap;align-items:center}.ac-age{margin-left:0}.ac-failed-kinds>li,.ac-note,.ac-failed-actions{padding-left:14px;padding-right:14px}}
+
+/* ------------------------------------------------------------------ Version 543: Wochenstand – Zeitraum des Umsatzes (WattFox), derselbe Wochenstand bei Aroundhome.
+   Nur Farben aus dem Schema (hell und dunkel). */
+.pr-week-period-field{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 6px;grid-column:span 2;min-width:0}
+.pr-week-field-label{display:inline-flex;align-items:baseline;gap:6px;font-size:12px;font-weight:600;color:var(--lt-ink-2)}
+.pr-week-field-label span{font-weight:500;color:var(--lt-muted)}
+.pr-week-range{display:flex;flex:1 1 100%;align-items:center;gap:8px;min-width:0}
+.pr-week-range>span{color:var(--lt-muted)}
+.pr-week-range .pr-week-input{flex:1 1 0}
+.pr-week-period{display:block;font-style:normal;font-size:11px;color:var(--lt-muted);font-variant-numeric:tabular-nums}
+@media (max-width:1100px){.pr-week-period-field{grid-column:1/-1}}
+@media (max-width:640px){.pr-week-period-field{grid-column:1/-1}.pr-week-range{flex-wrap:wrap}.pr-week-range>span{display:none}.pr-week-range .pr-week-input{flex:1 1 140px}}

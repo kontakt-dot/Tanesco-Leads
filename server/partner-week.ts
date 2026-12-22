@@ -46,7 +46,7 @@ export async function listPartnerWeeks(db: Db, tenantId: number, accountId: numb
   return {
     today, current: stats.get(today)!,
     entries: rows.map((row) => ({
-      id: row.id, accountId: row.accountId, meetingDate: row.meetingDate, cplPv: amount(row.cplPv), cplWp: amount(row.cplWp), revenue: amount(row.revenue), note: row.note ?? null,
+      id: row.id, accountId: row.accountId, meetingDate: row.meetingDate, cplPv: amount(row.cplPv), cplWp: amount(row.cplWp), revenue: amount(row.revenue), revenueFrom: row.revenueFrom ?? null, revenueTo: row.revenueTo ?? null, note: row.note ?? null,
       updatedBy: firstName.get((row.updatedByUserId ?? row.createdByUserId) as number) ?? null, updatedAt: row.updatedAt ? new Date(row.updatedAt).toISOString() : null, stats: stats.get(row.meetingDate)!,
     })),
   };
@@ -65,7 +65,7 @@ export async function partnerWeekPreview(db: Db, tenantId: number, accountId: nu
 export async function savePartnerWeek(db: Db, tenantId: number, userId: number | null, input: PartnerWeekInput, now = new Date()): Promise<{ id: number; replaced: boolean }> {
   await requireAccount(db, tenantId, input.accountId);
   const clean = cleanWeekInput(input, berlinDay(now)); if (!clean.ok) throw new Error(clean.error);
-  const value = clean.value; const values = { cplPv: money(value.cplPv), cplWp: money(value.cplWp), revenue: money(value.revenue), note: value.note, updatedByUserId: userId };
+  const value = clean.value; const values = { cplPv: money(value.cplPv), cplWp: money(value.cplWp), revenue: money(value.revenue), revenueFrom: value.revenueFrom, revenueTo: value.revenueTo, note: value.note, updatedByUserId: userId };
   const sameDay = (await db.select({ id: partnerWeekNotes.id }).from(partnerWeekNotes).where(and(eq(partnerWeekNotes.tenantId, tenantId), eq(partnerWeekNotes.accountId, input.accountId), eq(partnerWeekNotes.meetingDate, value.meetingDate))).limit(1))[0];
   if (input.id) {
     const own = (await db.select({ id: partnerWeekNotes.id }).from(partnerWeekNotes).where(and(eq(partnerWeekNotes.id, input.id), eq(partnerWeekNotes.tenantId, tenantId), eq(partnerWeekNotes.accountId, input.accountId))).limit(1))[0];

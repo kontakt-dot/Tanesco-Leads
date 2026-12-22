@@ -34,16 +34,22 @@ export const WEEK_TEXT = {
   badNumber: (label: string) => `${label}: Bitte eine Zahl eintragen, zum Beispiel 42,50.`,
   tooBig: (label: string) => `${label}: Die Zahl ist zu groß.`,
   noAccount: "Das Plattform-Konto wurde nicht gefunden.",
+  revenueBoth: "Zeitraum des Umsatzes: Bitte Von und Bis wählen – oder beide leer lassen.",
+  revenueOrder: "Zeitraum des Umsatzes: „Von“ muss vor „Bis“ liegen.",
+  revenueLong: "Zeitraum des Umsatzes: höchstens ein Jahr.",
   notFound: "Dieser Wochenstand wurde nicht gefunden – vielleicht wurde er gerade gelöscht.",
 } as const;
 
 export type PartnerWeekStats = { from: string; to: string; delivered: number; duplicates: number; /** Anteil 0–1; null, wenn nichts gesendet wurde */ rate: number | null };
 export type PartnerWeekEntry = {
   id: number; accountId: number; meetingDate: string; cplPv: number | null; cplWp: number | null; revenue: number | null; note: string | null;
+  /** v543: Zeitraum, in dem der Umsatz entstanden ist (nur bei WattFox eingetragen; leer bei Einträgen davor) */ revenueFrom: string | null; revenueTo: string | null;
   /** Vorname der Person, die zuletzt gespeichert hat */ updatedBy: string | null; updatedAt: string | null; stats: PartnerWeekStats;
 };
-export type PartnerWeekInput = { id?: number | null; accountId: number; meetingDate: string; cplPv?: number | null; cplWp?: number | null; revenue?: number | null; note?: string | null };
-export type CleanWeekInput = { meetingDate: string; cplPv: number | null; cplWp: number | null; revenue: number | null; note: string | null };
+export type PartnerWeekInput = { id?: number | null; accountId: number; meetingDate: string; cplPv?: number | null; cplWp?: number | null; revenue?: number | null; note?: string | null; /** v543 */ revenueFrom?: string | null; revenueTo?: string | null };
+export type CleanWeekInput = { meetingDate: string; cplPv: number | null; cplWp: number | null; revenue: number | null; note: string | null; revenueFrom: string | null; revenueTo: string | null };
+/** v543: so lang darf der Zeitraum des Umsatzes höchstens sein */
+export const MAX_REVENUE_DAYS = 366;
 
 const addDays = (day: string, count: number): string => { const [y, m, d] = day.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d + count)).toISOString().slice(0, 10); };
 
@@ -122,7 +128,7 @@ export function cleanWeekInput(input: PartnerWeekInput, today: string): { ok: tr
   if (meetingDate > today) return { ok: false, error: WEEK_TEXT.future };
   if (meetingDate < FIRST_WEEK_DAY) return { ok: false, error: WEEK_TEXT.tooOld };
   const numbers: Array<[keyof Pick<CleanWeekInput, "cplPv" | "cplWp" | "revenue">, string, number]> = [["cplPv", "CPL Photovoltaik", MAX_CPL], ["cplWp", "CPL Wärmepumpe", MAX_CPL], ["revenue", "Umsatz", MAX_REVENUE]];
-  const value: CleanWeekInput = { meetingDate, cplPv: null, cplWp: null, revenue: null, note: null };
+  const value: CleanWeekInput = { meetingDate, cplPv: null, cplWp: null, revenue: null, note: null, revenueFrom: null, revenueTo: null };
   for (const [key, label, max] of numbers) {
     const raw = input[key]; if (raw === null || raw === undefined) continue;
     const amount = parseEuro(raw); if (amount === null) continue;
@@ -132,10 +138,26 @@ export function cleanWeekInput(input: PartnerWeekInput, today: string): { ok: tr
   }
   if (value.cplPv === null && value.cplWp === null && value.revenue === null) return { ok: false, error: WEEK_TEXT.needValue };
   const note = String(input.note ?? "").replace(/\s+/g, " ").trim().slice(0, MAX_WEEK_NOTE); value.note = note || null;
+  // v543: Zeitraum des Umsatzes – beide Tage oder keiner; nur mit Umsatz (ohne Umsatz hat er keine Bedeutung)
+  const from = String(input.revenueFrom ?? "").trim(); const to = String(input.revenueTo ?? "").trim();
+  if (value.revenue !== null && (from || to)) {
+    if (!isDay(from) || !isDay(to)) return { ok: false, error: WEEK_TEXT.revenueBoth };
+    if (from > to) return { ok: false, error: WEEK_TEXT.revenueOrder };
+    if ((new Date(`${to}T12:00:00Z`).getTime() - new Date(`${from}T12:00:00Z`).getTime()) / 86_400_000 >= MAX_REVENUE_DAYS) return { ok: false, error: WEEK_TEXT.revenueLong };
+    value.revenueFrom = from; value.revenueTo = to;
+  }
   return { ok: true, value };
 }
 
 /** Die neuesten zuerst; je Tag höchstens einer. */
 export function sortWeeks<T extends { meetingDate: string; id: number }>(entries: T[]): T[] {
   return entries.slice().sort((a, b) => (a.meetingDate === b.meetingDate ? b.id - a.id : a.meetingDate < b.meetingDate ? 1 : -1));
+}
+
+/** v543: Zeitraum des Umsatzes in Worten – „01.12.–20.12.“ (im selben Jahr), über den Jahreswechsel mit Jahr („28.12.2026–03.01.2027“), ein Tag „20.12.2026“; ohne Zeitraum null. */
+export function revenuePeriodText(from: string | null | undefined, to: string | null | undefined): string | null {
+  if (!isDay(from) || !isDay(to)) return null;
+  const [fy, fm, fd] = from.split("-"); const [ty, tm, td] = to.split("-");
+  if (from === to) return `${fd}.${fm}.${fy}`;
+  return fy === ty ? `${fd}.${fm}.–${td}.${tm}.` : `${fd}.${fm}.${fy}–${td}.${tm}.${ty}`;
 }

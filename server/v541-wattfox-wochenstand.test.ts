@@ -31,7 +31,7 @@ describe("Version 541 – Wochenstand aus dem Meeting mit WattFox", () => {
 
   it("Prüfen: Tag nicht in der Zukunft, mindestens ein Wert, keine negativen oder riesigen Zahlen; Notiz ohne doppelte Leerzeichen", () => {
     const today = "2026-12-22";
-    expect(cleanWeekInput({ accountId: 1, meetingDate: "2026-12-22", cplPv: 42.5, cplWp: null, revenue: 12400, note: "  Mehr   WP-Leads  " }, today)).toEqual({ ok: true, value: { meetingDate: "2026-12-22", cplPv: 42.5, cplWp: null, revenue: 12400, note: "Mehr WP-Leads" } });
+    expect(cleanWeekInput({ accountId: 1, meetingDate: "2026-12-22", cplPv: 42.5, cplWp: null, revenue: 12400, note: "  Mehr   WP-Leads  " }, today)).toEqual({ ok: true, value: { meetingDate: "2026-12-22", cplPv: 42.5, cplWp: null, revenue: 12400, note: "Mehr WP-Leads", revenueFrom: null, revenueTo: null } }); // v543: Zeitraum des Umsatzes (hier keiner)
     expect(cleanWeekInput({ accountId: 1, meetingDate: "2026-12-23", cplPv: 1 }, today)).toEqual({ ok: false, error: WEEK_TEXT.future });
     expect(cleanWeekInput({ accountId: 1, meetingDate: "22.12.2026", cplPv: 1 }, today)).toEqual({ ok: false, error: WEEK_TEXT.badDay });
     expect(cleanWeekInput({ accountId: 1, meetingDate: "2019-12-31", cplPv: 1 }, today)).toEqual({ ok: false, error: WEEK_TEXT.tooOld });
@@ -82,7 +82,7 @@ describe("Version 541 – Wochenstand aus dem Meeting mit WattFox", () => {
     expect(routers).toMatch(/const ADMIN_ONLY_MUTATIONS = new Set\(\[[^\]]*"savePartnerWeek", "deletePartnerWeek"/);
     expect((routers.match(/Der Wochenstand ist nur intern sichtbar\./g) ?? []).length).toBe(4);
     const server = read("./partner-week.ts"); expect(server).toContain('row.provider === "hlrlookup" || row.provider === "api"'); expect(server).toContain("throw new Error(WEEK_TEXT.sameDayEdit)");
-    const card = read("../client/src/components/PartnerReport.tsx"); expect(card).toContain("{wattfox && account.id > 0 && !account.virtual && <PartnerWeekly accountId={account.id} who={who} />}");
+    const card = read("../client/src/components/PartnerReport.tsx"); expect(card).toContain('{(wattfox || account.provider === "aroundhome") && account.id > 0 && !account.virtual && <PartnerWeekly accountId={account.id} who={who} revenuePeriod={wattfox} />}'); // v543: auch Aroundhome
     const view = read("../client/src/components/PartnerWeekly.tsx"); expect(view).toContain('label="Dublettenquote" auto'); expect(view).toContain("canEdit &&");
     expect(read("../client/src/demo/store.ts")).toContain('"partnerWeekNotes"'); expect(read("../client/src/demo/partner-week.ts")).toContain('"leadops.savePartnerWeek"');
     expect(read("../shared/help-knowledge.ts")).toContain('id: "wattfox-wochenstand-541"');

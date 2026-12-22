@@ -12521,4 +12521,24 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect(byId.get(noBuyer.publicId)!.days).toBe(0); expect(view.counts.kein_kaeufer ?? 0).toBeGreaterThanOrEqual(1);
     expect(view.total).toBe((await owner.leadops.leadsOverview()).ready); // dieselbe Zahl wie die Kachel „Nicht ausgeliefert“
   }, 120000);
+  it("v543. Wochenstand: Zeitraum des Umsatzes (Wünsche vom 22.12., 15:12/15:16: „… bei WattFox soll man einstellen können, in welchem Zeitraum der Umsatz entstanden ist … bei Aroundhome … einfach so übernehmen“) – wird gespeichert und gezeigt; Von nach Bis und nur ein Tag werden abgelehnt; ohne Umsatz kein Zeitraum; ein Aroundhome-Konto bekommt denselben Wochenstand (Zahlen erfunden)", async () => {
+    const tenantId = S.tenantId as number; const { partnerAccounts, partnerWeekNotes } = await import("../drizzle/schema"); const { berlinDay } = await import("../shared/partner-report");
+    const shift = (day: string, count: number) => { const [y, m, d] = day.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d + count)).toISOString().slice(0, 10); };
+    const wf = Number((await db.insert(partnerAccounts).values({ tenantId, provider: "wattfox", label: "V543 Beispiel", enabled: true } as never))[0].insertId);
+    const ah = Number((await db.insert(partnerAccounts).values({ tenantId, provider: "aroundhome", label: "V543 Beispiel", enabled: true } as never))[0].insertId);
+    try {
+      const today = berlinDay(new Date());
+      const saved = await owner.leadops.savePartnerWeek({ accountId: wf, meetingDate: today, cplPv: 42.5, revenue: 13100, revenueFrom: shift(today, -20), revenueTo: shift(today, -1) });
+      expect((await owner.leadops.partnerWeeks({ accountId: wf })).entries[0]).toMatchObject({ id: saved.id, revenue: 13100, revenueFrom: shift(today, -20), revenueTo: shift(today, -1) });
+      await expect(owner.leadops.savePartnerWeek({ id: saved.id, accountId: wf, meetingDate: today, revenue: 13100, revenueFrom: shift(today, -1), revenueTo: shift(today, -5) })).rejects.toThrow(/„Von“ muss vor „Bis“/);
+      await expect(owner.leadops.savePartnerWeek({ id: saved.id, accountId: wf, meetingDate: today, revenue: 13100, revenueFrom: shift(today, -3), revenueTo: null })).rejects.toThrow(/Bitte Von und Bis/);
+      await owner.leadops.savePartnerWeek({ id: saved.id, accountId: wf, meetingDate: today, cplPv: 43, revenue: null, revenueFrom: shift(today, -20), revenueTo: shift(today, -1) }); // ohne Umsatz: kein Zeitraum
+      expect((await db.select().from(partnerWeekNotes).where(eq(partnerWeekNotes.id, saved.id)))[0]).toMatchObject({ revenue: null, revenueFrom: null, revenueTo: null, cplPv: "43.00" });
+      const ahSaved = await owner.leadops.savePartnerWeek({ accountId: ah, meetingDate: today, cplPv: 36.5, cplWp: 48, revenue: 8150, note: "Beispielnotiz" });
+      expect((await owner.leadops.partnerWeeks({ accountId: ah })).entries.map((entry) => [entry.id, entry.cplPv, entry.revenue, entry.revenueFrom])).toEqual([[ahSaved.id, 36.5, 8150, null]]);
+    } finally {
+      await db.delete(partnerWeekNotes).where(inArray(partnerWeekNotes.accountId, [wf, ah]));
+      await db.delete(partnerAccounts).where(inArray(partnerAccounts.id, [wf, ah]));
+    }
+  }, 120000);
 });

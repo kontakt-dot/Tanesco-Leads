@@ -1100,6 +1100,13 @@
       "when": 1799836800000,
       "tag": "0156_wattfox_wochenstand",
       "breakpoints": true
+    },
+    {
+      "idx": 157,
+      "version": "5",
+      "when": 1799923200000,
+      "tag": "0157_umsatz_zeitraum",
+      "breakpoints": true
     }
   ]
 }

@@ -199,8 +199,8 @@ function PartnerCard({ card, query, onSync, syncing, categories }: { card: Repor
         : <div className="pr-sync is-info"><KeyRound aria-hidden="true" /><span>Von {partner} kommt noch keine Rückmeldung – die Anbindung folgt. {buyerUrl ? <a href={buyerUrl}>Käufer öffnen</a> : <a href="/?page=Einstellungen&setting=Integrationen">Unter Einstellungen → Integrationen ansehen</a>}</span></div>}</header>
     {wattfox && !live && (connection.data ? <WattfoxConnect card={card} connection={connection.data} /> : connection.error ? <p className="pr-note is-bad">{connection.error.message}</p> : null)}
     <Quotas card={card} categories={categories} who={who} />
-    {/* v541: Wochenstand aus dem Meeting mit WattFox – CPL, Umsatz (von Hand) und die Dublettenquote (automatisch) */}
-    {wattfox && account.id > 0 && !account.virtual && <PartnerWeekly accountId={account.id} who={who} />}
+    {/* v541: Wochenstand aus dem Meeting mit WattFox – CPL, Umsatz (von Hand) und die Dublettenquote (automatisch); v543: auch bei Aroundhome, bei WattFox mit dem Zeitraum des Umsatzes */}
+    {(wattfox || account.provider === "aroundhome") && account.id > 0 && !account.virtual && <PartnerWeekly accountId={account.id} who={who} revenuePeriod={wattfox} />}
     <Flow counts={c} rated={rated} />
     {/* v406: kinderleicht – zwei Schritte in Worten: was wir geschickt haben, was der Partner daraus gemacht hat; jede Zahl mit einem Satz */}
     <section className="pr-block" aria-label="Gesendet"><h4>Was wir an {who} geschickt haben</h4><div className={`pr-tiles ${rated ? "" : "is-three"}`}>

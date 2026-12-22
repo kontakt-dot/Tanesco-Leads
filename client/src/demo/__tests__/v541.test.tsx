@@ -28,6 +28,8 @@ const duplicatesText = async (accountId: number, day: string) => {
 };
 const shift = (day: string, count: number) => { const [y, m, d] = day.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d + count)).toISOString().slice(0, 10); };
 const input = (root: ParentNode, label: string) => root.querySelector(`input[aria-label="${label}"]`) as HTMLInputElement;
+/** v543: der Wochenstand von WattFox (die Karten von Aroundhome haben seitdem auch einen) */
+const wattfoxBlock = (root: ParentNode) => Array.from(root.querySelectorAll<HTMLElement>(".pr-week")).find((node) => /mit WattFox/.test(node.querySelector("h4")?.textContent ?? ""));
 
 describe("Version 541 – Wochenstand aus dem Meeting mit WattFox", () => {
   beforeEach(() => { cleanup(); resetStore(); try { window.localStorage.clear(); } catch { /* ohne Speicher */ } window.history.replaceState(null, "", "/"); vi.spyOn(console, "error").mockImplementation(() => {}); });
@@ -37,9 +39,11 @@ describe("Version 541 – Wochenstand aus dem Meeting mit WattFox", () => {
     const accountId = await wattfoxId(); const today = berlinDay(new Date());
     window.history.replaceState(null, "", "/?page=Statistik&period=last_30");
     const view = renderApp();
-    await until(() => Boolean(view.container.querySelector(".pr-card .pr-week .pr-week-values")));
-    expect(view.container.querySelectorAll(".pr-week")).toHaveLength(1);
-    const week = view.container.querySelector(".pr-week") as HTMLElement;
+    await until(() => Boolean(wattfoxBlock(view.container)?.querySelector(".pr-week-values")));
+    // v543: auch die Karten von Aroundhome haben einen Wochenstand – hier zählt der von WattFox
+    const wattfoxWeek = () => Array.from(view.container.querySelectorAll<HTMLElement>(".pr-week")).find((node) => clean(node.querySelector(".pr-week-head h4")?.textContent).startsWith("Wochenstand aus dem Meeting mit WattFox"))!;
+    expect(Array.from(view.container.querySelectorAll(".pr-week")).filter((node) => /mit WattFox/.test(node.querySelector("h4")?.textContent ?? ""))).toHaveLength(1);
+    const week = wattfoxWeek();
     expect(clean(week.querySelector(".pr-week-head h4")?.textContent)).toBe(`Wochenstand aus dem Meeting mit WattFox Meeting am ${weekDayLabel(shift(today, -1))} · KW ${isoWeek(shift(today, -1))} · gestern`);
     const values = Array.from(week.querySelectorAll(".pr-week-value")).map((item) => clean(item.textContent));
     expect(values).toHaveLength(4);
@@ -58,8 +62,8 @@ describe("Version 541 – Wochenstand aus dem Meeting mit WattFox", () => {
     const accountId = await wattfoxId(); const today = berlinDay(new Date());
     window.history.replaceState(null, "", "/?page=Statistik&period=last_30");
     const view = renderApp();
-    await until(() => Boolean(view.container.querySelector(".pr-week .pr-week-values")));
-    const week = () => view.container.querySelector(".pr-week") as HTMLElement;
+    await until(() => Boolean(wattfoxBlock(view.container)?.querySelector(".pr-week-values")));
+    const week = () => Array.from(view.container.querySelectorAll<HTMLElement>(".pr-week")).find((node) => /mit WattFox/.test(node.querySelector("h4")?.textContent ?? ""))!; // v543: nicht der von Aroundhome
     const button = (text: string) => Array.from(week().querySelectorAll("button")).find((item) => clean(item.textContent) === text) as HTMLButtonElement;
     await act(async () => { fireEvent.click(button("Neuer Wochenstand")); }); await settle(300);
     const form = () => week().querySelector(".pr-week-form") as HTMLFormElement; expect(form()).toBeTruthy();
@@ -81,7 +85,7 @@ describe("Version 541 – Wochenstand aus dem Meeting mit WattFox", () => {
     // derselbe Tag noch einmal: ersetzt
     expect(await callProcedure("leadops.savePartnerWeek", { accountId, meetingDate: today, cplPv: 45 })).toEqual({ id: saved[0].id, replaced: true });
     // ändern → löschen (mit Rückfrage)
-    await settle(300); await act(async () => { fireEvent.click(view.container.querySelector(".pr-week-head .pr-week-edit") as HTMLElement); }); await settle(300);
+    await settle(300); await act(async () => { fireEvent.click(week().querySelector(".pr-week-head .pr-week-edit") as HTMLElement); }); await settle(300); // v543: im Block von WattFox (Aroundhome hat auch einen)
     await act(async () => { fireEvent.click(button("Wochenstand löschen")); }); await settle(100);
     expect(clean(week().querySelector(".pr-week-ask")?.textContent)).toContain("Wirklich löschen?");
     await act(async () => { fireEvent.click(button("Ja, löschen")); }); await settle(400);
