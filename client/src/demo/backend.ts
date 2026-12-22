@@ -9,6 +9,7 @@ import { holdReasonOf } from "../../../shared/lead-hold"; // v494
 import { partnerWeekProcedures } from "./partner-week"; // v541
 import { notDeliveredProcedures } from "./not-delivered"; // v542
 import { registerStreetRequired } from "./street-required"; // v545
+import { registerHandAnswers } from "./hand-answers"; // v547
 import { callLeadOutcome as v520Outcome, summarizeOutcomes as v520Summarize, type CallLeadOutcome as V520Outcome, type LeadOwnerFacts as V520Facts } from "../../../shared/call-lead-owner"; // v520
 import { buyerIdentity as v520BuyerIdentity, type BuyerIdentity as V520Buyer } from "../../../shared/lead-list-filter"; // v520
 import { campaignKey as v520CampaignKey } from "../../../shared/dialer-campaign"; // v520
@@ -4539,6 +4540,8 @@ Object.assign(procedures, partnerWeekProcedures({ store: () => store, tenantId: 
 { const v542 = notDeliveredProcedures({ store: () => store, tenantId: () => tenant().id, call: (path, input) => procedures[path]?.(input) }); procedures["leadops.notDeliveredLeads"] = async () => { v538Kombi.run(); return v542["leadops.notDeliveredLeads"](); }; }
 /** v545: Ohne Straße und Hausnummer an keinen Käufer – direkt an einen Käufer und „Käufer zuordnen“ wie am Server (./street-required); die Auslieferung selbst prüft deliverLeadCore */
 registerStreetRequired({ store: () => store, statusEvent: (leadId, previous, next, note) => statusEvent(leadId, previous, next, note), procedures });
+/** v547: Antworten der Prüffragen von Hand – wer und wann; „nach Prüffrage von Hand (Name)“ statt „automatisch“ (./hand-answers, wie am Server) */
+registerHandAnswers({ store: () => store, userId: () => (currentUser().id as number | undefined) ?? null, procedures });
 export async function callProcedure(path: string, input: unknown) {
   if (path === "leadops.listCalls" || path === "leadops.getCall" || path === "leadops.callStatistics") await releaseDuePlans();
   const handler = procedures[path];

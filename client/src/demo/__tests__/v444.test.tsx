@@ -84,7 +84,7 @@ describe("Version 444 – KI-Abweichungen", () => {
     await click(item.querySelector(".gq-answer.is-nein"), 1500);
     expect(feedback(asked.id)).toMatchObject([{ kind: "prueffrage", aiValue: "ja", humanValue: "nein", questionLabel: label }]);
     await until(() => Boolean(second.querySelector(".ka-changed")));
-    expect(clean(second.querySelector(".ka-changed")?.textContent)).toBe("geändert · KI: Ja");
+    expect(clean(second.querySelector(".ka-changed")?.textContent)).toBe("von Hand geändert · Tanesco Digital · KI: Ja"); // v547: immer „von Hand“, mit Namen
     // Notiz ergänzen
     const notes = second.querySelector(".ka-notes")!; await click(buttonWith(notes, "Notiz ergänzen"), 300);
     await write(notes.querySelector("textarea"), "Der Kunde wohnt zur Miete."); await click(buttonWith(notes, "Notiz speichern"), 1000);
