@@ -68,7 +68,7 @@ describe("Version 525", () => {
     await click(document.querySelector(".app-confirm .app-confirm-ok"), 1500);
     await until(() => Boolean(root.querySelector(".gq-hub .gq-failed-done")));
     expect(clean(failedBlock().querySelector("b")?.textContent)).toBe("1 Gespräch ist fehlgeschlagen"); // das, was gerade von selbst neu versucht wird
-    expect(clean(root.querySelector(".gq-hub .gq-failed-done")?.textContent)).toMatch(/^2 fehlgeschlagene Gespräche sind als erledigt markiert\. zurücknehmen( Welche: .+)?$/); // v528: dahinter welche
+    expect(clean(root.querySelector(".gq-hub .gq-failed-done")?.textContent)).toMatch(/^2 fehlgeschlagene Gespräche sind als erledigt markiert\. zurücknehmen(\s*Welche \(2\):.+)?$/); // v528: dahinter welche (v546: als Liste)
     expect(root.querySelector(".gq-hub .gq-failed-kinds")).toBeNull(); expect(doneButton().disabled).toBe(true);
     expect(table("callRecords").filter((row) => row.failedDoneAt).map((row) => row.id).sort()).toEqual([first.id, second.id].sort());
     await until(() => Array.from(root.querySelectorAll("tr.gq-call")).some((row) => (row.textContent ?? "").includes("Erledigt · Aufzeichnung konnte nicht geladen werden")));

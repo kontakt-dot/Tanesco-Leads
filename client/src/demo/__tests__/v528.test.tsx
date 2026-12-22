@@ -95,10 +95,10 @@ describe("Version 528 – Wochenkontingente für Firmenkunden", () => {
     const [first, second] = today; expect(second, "zwei Gespräche von heute").toBeTruthy();
     for (const row of [first, second]) Object.assign(row, { status: "fehlgeschlagen", error: "Aufzeichnung konnte nicht geladen werden (HTTP 404).", decision: "offen", score: null, failedDoneAt: null });
     const root = await open("page=Gespräche", 3000); await until(() => Boolean(root.querySelector(".gq-hub-button")));
-    await click(root.querySelector(".gq-hub-button"), 900); await until(() => Boolean(root.querySelector(".gq-hub .gq-failed-kinds .gq-failed-calls")));
-    const line = root.querySelector(".gq-hub .gq-failed-kinds .gq-failed-calls")!;
-    expect(clean(line.textContent)).toMatch(/^Welche: \d\d\.\d\d\. \d\d:\d\d/);
-    const links = Array.from(line.querySelectorAll<HTMLButtonElement>(".gq-outcome-open")); expect(links.length).toBeGreaterThanOrEqual(2);
+    await click(root.querySelector(".gq-hub-button"), 900); await until(() => Boolean(root.querySelector(".gq-hub .gq-failed-kinds .fc-list")));
+    const line = root.querySelector(".gq-hub .gq-failed-kinds .fc-list")!; // v546: als Liste – je Gespräch eine Zeile
+    expect(clean(line.textContent)).toMatch(/^Welche \(\d+\):\s*\d\d\.\d\d\. \d\d:\d\d/);
+    const links = Array.from(line.querySelectorAll<HTMLButtonElement>(".fc-row")); expect(links.length).toBeGreaterThanOrEqual(2);
     if (first.campaign) expect(clean(line.textContent)).toContain(String(first.campaign).trim());
     // die neuesten zuerst – ein Klick öffnet genau dieses Gespräch
     const newest = [first, second].sort((a, b) => new Date(b.startedAt ?? b.createdAt).getTime() - new Date(a.startedAt ?? a.createdAt).getTime() || b.id - a.id)[0];

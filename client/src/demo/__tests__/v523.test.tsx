@@ -45,7 +45,7 @@ describe("Version 523 – Zentrale", () => {
     expect(Array.from(hub.querySelectorAll("h3")).map((node) => clean(node.textContent))).toEqual(["Freigegebene Gespräche", "Fehlgeschlagene Gespräche"]);
     expect(clean(hub.querySelector(".gq-failed-line b")?.textContent)).toMatch(/^\d+ Gespräche? (ist|sind) fehlgeschlagen$/);
     expect(clean(hub.querySelector(".gq-failed-kinds")?.textContent)).toContain("Aufnahme beim Dialer nicht abrufbar – „Neu bewerten“ holt die Aufnahme noch einmal.");
-    expect(clean(hub.querySelector(".gq-failed-note")?.textContent)).toMatch(/^1 wird gerade von selbst neu versucht \(die Aufnahme war noch nicht fertig\) – dafür musst du nichts tun\.( Welches: .+)?$/); // v528: dahinter welches
+    expect(clean(hub.querySelector(".gq-failed-note")?.textContent)).toMatch(/^1 wird gerade von selbst neu versucht \(die Aufnahme war noch nicht fertig\) – dafür musst du nichts tun\.( ?Welches:.+)?$/); // v528: dahinter welches; v546: als Liste
     expect(clean(hub.textContent)).not.toContain("1000");
     await click(hub.querySelector(".gq-hub-close"), 500);
     expect(root.querySelector(".gq-hub")).toBeNull(); expect(root.querySelector(".gq-hub-button")?.getAttribute("aria-expanded")).toBe("false");

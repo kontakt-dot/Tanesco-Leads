@@ -1795,3 +1795,20 @@ html.dark .gq-ld-field input:focus,html.dark .gq-ld-field select:focus{outline-c
 .gq-resume{grid-column:1 / -1;margin:2px 0 0;font-size:12px;line-height:1.45;color:var(--pl-dim)}
 .gq-resume b{font-weight:700;color:inherit;font-variant-numeric:tabular-nums}
 .gq-resume .gq-link{margin-left:2px;font-size:inherit;font-weight:650}
+
+/* Version 546 – „Welche:“ als Liste (Wunsch vom 22.12., 19:33: „Das will ich als Liste angezeigt bekommen“): je Gespräch eine Zeile mit Tag, Uhrzeit und
+   Kampagne, ein Klick öffnet – in der Qualitätskontrolle (Farben --gl-…) und unter API Controlling (--lt-…). Nur Farben aus dem Theme, ohne Hintergrund beim Zeigen. */
+.fc-list{flex:1 1 100%;margin-top:8px}
+.fc-list-head{margin:0 0 4px;font-size:12.5px;font-weight:600;color:var(--gl-dim,var(--lt-muted))}
+.fc-list ul{list-style:none;margin:0;padding:0;border:1px solid var(--gl-line,var(--lt-line));border-radius:10px;overflow:hidden}
+.fc-list li{margin:0;padding:0}
+.fc-list li+li{border-top:1px solid var(--gl-line,var(--lt-line))}
+.fc-row{display:flex;align-items:center;gap:12px;width:100%;min-height:38px;margin:0;padding:7px 12px;border:0;background:none;font:inherit;font-size:13px;line-height:1.35;text-align:left;text-decoration:none;color:var(--gl-ink,var(--lt-ink));cursor:pointer}
+.fc-when{flex:none;font-weight:650;white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--gl-accent,var(--lt-accent))}
+.fc-what{flex:1;min-width:0;color:var(--gl-dim,var(--lt-muted));overflow-wrap:anywhere}
+.fc-go{flex:none;width:15px;height:15px;color:var(--gl-faint,var(--lt-faint))}
+.fc-row:hover .fc-when{text-decoration:underline;text-underline-offset:3px}
+.fc-row:focus-visible{outline:2px solid currentColor;outline-offset:-3px;border-radius:8px}
+.fc-more{margin:6px 0 0;padding:0;border:0;background:none;font:inherit;font-size:12.5px;font-weight:600;color:var(--gl-accent,var(--lt-accent));text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.fc-more:focus-visible{outline:2px solid currentColor;outline-offset:2px;border-radius:3px}
+.fc-rest{margin:4px 0 0;font-size:12px;color:var(--gl-dim,var(--lt-muted))}
