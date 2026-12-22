@@ -127,5 +127,15 @@ export function kombiProcedures(env: Env) {
     const kombiWaiting = held().filter((lead) => (from === null || time(lead.createdAt) >= from) && (to === null || time(lead.createdAt) <= to)).length;
     return kombiWaiting ? { ...(result as object), kombiWaiting } : result;
   };
-  return { procedures, run, adjustOverview, adjustPeriod };
+  /** v540: Liste zur Kachel „Nicht ausgeliefert“ – ohne Kombi-Leads, die geplant warten (wie am Server). */
+  const listWithoutWaiting = async (list: Handler, input: any) => {
+    if (!input?.withoutKombiWaiting) return list(input);
+    const heldIds = new Set(held().map((lead) => String(lead.publicId))); const rest = { ...input, withoutKombiWaiting: undefined };
+    if (!heldIds.size) return list(rest);
+    const pageSize = Number(input.pageSize) || 25; const page = Math.max(1, Number(input.page) || 1);
+    const all = await list({ ...rest, page: 1, pageSize: 100000 }) as { rows: Array<{ publicId?: string }>; total: number; page: number; pageCount: number };
+    const rows = all.rows.filter((row) => !heldIds.has(String(row.publicId)));
+    return { ...all, rows: rows.slice((page - 1) * pageSize, page * pageSize), total: rows.length, page, pageCount: Math.max(1, Math.ceil(rows.length / pageSize)) };
+  };
+  return { procedures, run, adjustOverview, adjustPeriod, listWithoutWaiting };
 }

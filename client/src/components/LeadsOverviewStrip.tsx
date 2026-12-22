@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, Check, Clock, Equal, Flag, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Clock, Equal, Flag, TriangleAlert, X } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { hintText, statusSplit, todayComparison, waitingAge, weekComparison, type OverviewHint, type OverviewTone } from "../../../shared/lead-overview";
 import { periodComparison, periodSplit, type TilePeriod } from "../../../shared/lead-period";
@@ -11,7 +11,8 @@ const dayLabel = (day: string, long = false) => new Date(`${day}T12:00:00Z`).toL
 const weekday = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString("de-DE", { weekday: "short", timeZone: "UTC" }).replace(".", "").slice(0, 2);
 const leads = (count: number) => `${count.toLocaleString("de-DE")} ${count === 1 ? "Lead" : "Leads"}`;
 /** Angaben mit „ · “ dazwischen brechen nur am Punkt um: „gestern bis jetzt 11 ·“ / „ganzer Tag 11“ – nie mitten in einer Angabe. */
-const parts = (text: string): React.ReactNode => { const list = text.split(" · "); return list.length < 2 ? text : list.flatMap((part, index) => [index ? " " : null, <span key={index} className="lo-part">{part}{index < list.length - 1 ? " ·" : ""}</span>]); };
+// v540: beginnt der Text mit einem Leerzeichen (nach dem ersten Wort mit Zeichen, z. B. „bitte“ + „ prüfen · …“), steht es vor dem ersten Teil – sonst schluckt der Teil es („bitteprüfen“)
+const parts = (text: string): React.ReactNode => { const list = text.split(" · "); return list.length < 2 ? text : [/^\s/.test(list[0]) ? " " : null, ...list.flatMap((part, index) => [index ? " " : null, <span key={index} className="lo-part">{index ? part : part.replace(/^\s+/, "")}{index < list.length - 1 ? " ·" : ""}</span>])]; };
 const toneIcon = (arrow: "↑" | "↓" | "=") => (arrow === "↑" ? <ArrowUp aria-hidden="true" /> : arrow === "↓" ? <ArrowDown aria-hidden="true" /> : <Equal aria-hidden="true" />);
 
 export type OverviewFilter = "all" | "today" | "week" | "ready" | "delivered" | "day" | null;
@@ -36,6 +37,8 @@ function openPage(event: React.MouseEvent<HTMLAnchorElement>, page: string) {
  * Je Zahl eine Zeile; der Rest (wo alle Leads stehen, gestern, was noch wartet, Wert) steht im Hinweis beim Überfahren.
  * Jede Zahl und jede Säule ist ein Filter. Darunter steht nur dann ein Hinweis, wenn etwas zu tun ist.
  */
+/** v540: so heißt die Kachel (bis v539 „Bereit zum Ausliefern“) – auch im Dashboard bei der Integrationsgesundheit. */
+export const NOT_DELIVERED_LABEL = "Nicht ausgeliefert";
 export default function LeadsOverviewStrip({ active, activeDay, period, onPeriod, onAll, onToday, onWeek, onReady, onDelivered, onDay, onWaiting }: {
   active: OverviewFilter; activeDay: string | null;
   /** Gewählter Zeitraum der Tabelle (seit v366): Die zweite Kachel heißt dann wie der Zeitraum, Bereit/Ausgeliefert zählen nur seine Leads */
@@ -68,9 +71,10 @@ export default function LeadsOverviewStrip({ active, activeDay, period, onPeriod
     return <span className={`lo-insight is-${tone}`}>{head ? <span className="lo-part">{icon}{head}</span> : icon}{parts(tail)}</span>;
   };
   /** Eine Zahl der Leiste: Name, Zahl, eine Zeile darunter. Was sonst noch dazugehört, steht im Hinweis beim Überfahren. */
-  const tile = (key: Exclude<OverviewFilter, "day" | "week" | null>, label: string, dot: string | null, value: number | undefined, onClick: () => void, body: React.ReactNode, foot: string, title?: string, on = active === key) =>
-    <button type="button" className={`lo-tile is-${key} ${on ? "is-active" : ""}`} aria-pressed={on} onClick={onClick} title={[foot, title].filter(Boolean).join(" – ") || undefined}>
-      <span className="lo-label">{dot && <i className={`lo-dot is-${dot}`} aria-hidden="true" />}{label}</span>
+  // v540: „Nicht ausgeliefert“ mit Warnzeichen, solange dort etwas liegt (statt des Punkts) – damit man sieht, dass es noch jemand prüfen muss
+  const tile = (key: Exclude<OverviewFilter, "day" | "week" | null>, label: string, dot: string | null, value: number | undefined, onClick: () => void, body: React.ReactNode, foot: string, title?: string, on = active === key, alert = false) =>
+    <button type="button" className={`lo-tile is-${key} ${on ? "is-active" : ""}${alert ? " is-alert" : ""}`} aria-pressed={on} onClick={onClick} title={[foot, title].filter(Boolean).join(" – ") || undefined}>
+      <span className="lo-label">{alert ? <TriangleAlert className="lo-alert-icon" aria-label="Bitte prüfen" /> : dot && <i className={`lo-dot is-${dot}`} aria-hidden="true" />}{label}</span>
       <strong>{number(value)}</strong>
       {body}
     </button>;
@@ -89,12 +93,14 @@ export default function LeadsOverviewStrip({ active, activeDay, period, onPeriod
           todayCompare ? insight(todayCompare.tone, toneIcon(todayCompare.arrow), todayCompare.text) : insight("ruhig", null, " "),
           data ? `gestern bis jetzt ${number(data.yesterdaySoFar ?? 0)} · ganzer Tag ${number(data.yesterday)}` : "",
           data && today ? `Verglichen wird mit gestern bis zur selben Uhrzeit. ${dayLabel(days[days.length - 8]?.day ?? today, true).split(",")[0]} vor einer Woche: ${leads(data.sameDayLastWeek ?? 0)}.` : undefined)}
-        {period ? tile("ready", "Bereit zum Ausliefern", "bereit", scoped?.ready, onReady,
-          !scoped ? insight("ruhig", null, " ") : !scoped.total ? insight("leise", null, `keine Leads ${period.scope}`) : scoped.ready ? insight("ruhig", null, period.scope) : insight("gut", <Check aria-hidden="true" />, `alles ${period.scope} ist raus`),
-          "", `Freigegebene Leads ${period.scope}, die noch an keinen Käufer gegangen sind`)
-        : tile("ready", "Bereit zum Ausliefern", "bereit", data?.ready, onReady,
-          !data ? insight("ruhig", null, " ") : data.ready ? (age ? insight(age.tone, <Clock aria-hidden="true" />, age.text) : insight("ruhig", null, " ")) : insight("gut", <Check aria-hidden="true" />, "alles Freigegebene ist raus"),
-          waitingElse ? `dazu ${waitingElse}` : "", "Freigegebene Leads, die noch an keinen Käufer gegangen sind")}
+        {/* v540 (Wunsch vom 22.12., 09:13: „Das sind quasi Leads, die teilweise einfach rumliegen oder vergessen werden. Dann nimm den Punkt um in nicht ausgeliefert
+            und mach dort ein Warnsignal hin“): hieß bis v539 „Bereit zum Ausliefern“. Kombi-Leads, die geplant ihre Woche warten, zählen nicht mit (v538). */}
+        {period ? tile("ready", NOT_DELIVERED_LABEL, "bereit", scoped?.ready, onReady,
+          !scoped ? insight("ruhig", null, " ") : !scoped.total ? insight("leise", null, `keine Leads ${period.scope}`) : scoped.ready ? insight("achtung", null, period.scope) /* v540: bernstein – das Warnzeichen steht am Namen; ganzer Satz beim Drüberfahren */ : insight("gut", <Check aria-hidden="true" />, `alles ${period.scope} ist raus`),
+          "", `Freigegebene Leads ${period.scope}, die noch an keinen Käufer gegangen sind – bitte prüfen, ob sie liegen geblieben sind`, active === "ready", Boolean(scoped?.ready))
+        : tile("ready", NOT_DELIVERED_LABEL, "bereit", data?.ready, onReady,
+          !data ? insight("ruhig", null, " ") : data.ready ? insight("achtung", <Clock aria-hidden="true" />, age ? age.text : "bitte prüfen") : insight("gut", <Check aria-hidden="true" />, "alles Freigegebene ist raus"),
+          [waitingElse ? `dazu ${waitingElse}` : "", data?.kombiWaiting ? `${number(data.kombiWaiting)} Kombi-${data.kombiWaiting === 1 ? "Lead wartet" : "Leads warten"} geplant` : ""].filter(Boolean).join(" · "), "Freigegebene Leads, die noch an keinen Käufer gegangen sind – bitte prüfen, ob sie liegen geblieben sind. Kombi-Leads, die geplant ihre Woche warten, zählen nicht mit.", active === "ready", Boolean(data?.ready))}
         {period ? tile("delivered", "Ausgeliefert", "ausgeliefert", scoped?.delivered, onDelivered,
           !scoped ? insight("ruhig", null, " ") : scoped.delivered ? insight("ruhig", null, `${number(Math.round((scoped.delivered / Math.max(1, scoped.total)) * 100))} % ${period.scope}`) : insight("ruhig", null, "noch keiner"),
           "", `Leads ${period.scope}, die an einen Käufer gegangen sind`)

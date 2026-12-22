@@ -6009,3 +6009,30 @@ html.dark .pr-mark.has-picture,html.dark .pr-card.has-brand .pr-mark.has-picture
 .dashboard-firms>.pr.is-firm-side{margin-top:18px}
 .pr.is-firm-side .pr-firms.is-tab{margin-top:0;padding-top:18px}
 .pr.is-firm-side .pr-firms-push{font-weight:650;color:var(--lt-ink-2)}
+
+/* Version 540 – Integrationsgesundheit gleich unter „Welche Auslieferung bekommt welche Leads?“ (Wunsch vom 22.12., 09:16), rechts zwei Hinweise mit Warnzeichen:
+   offene API-Fehler und nicht ausgelieferte Leads – nur, wenn es etwas gibt; ein Klick führt hin. Auch auf dem Handy sichtbar. Nur Farben aus dem Schema. */
+.analytics-grid.is-single{grid-template-columns:minmax(0,1fr)}
+.db .db-gesundheit{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:16px 22px;padding:20px 22px;align-items:start}
+.db .db-gesundheit .db-gesundheit-main.focus-panel{display:flex;flex-direction:column;gap:12px;min-width:0;padding:0;background:none!important} /* auch schmal und auf dem Handy sichtbar (index.css blendet .focus-panel unter 1050 px aus) */
+.db .db-gesundheit .db-gesundheit-main>p{max-width:none;margin:0;font-size:13px;line-height:1.55;color:var(--lt-muted)}
+.db .db-gesundheit .focus-more{display:inline-flex;align-items:center;gap:6px;align-self:flex-start;margin-top:2px;padding:0;border:0;background:none;font:inherit;font-size:12.5px;font-weight:600;color:var(--lt-accent);cursor:pointer}
+.db .db-gesundheit .focus-more:hover{text-decoration:underline;text-underline-offset:3px}
+.db .db-gesundheit .focus-more:focus-visible{outline:2px solid var(--lt-accent);outline-offset:2px}
+.db .db-gesundheit-alerts{display:grid;gap:10px;align-content:start;min-width:0}
+.db .db-alert{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;width:100%;padding:13px 14px;border:1px solid var(--lo-warn-line);border-radius:14px;background:var(--lo-warn-bg);text-align:left;color:var(--lt-ink);font:inherit;cursor:pointer;transition:border-color .15s}
+.db .db-alert:hover{border-color:var(--lo-warn)}
+.db .db-alert:focus-visible{outline:2px solid var(--lo-warn);outline-offset:2px}
+.db .db-alert-icon{width:22px;height:22px;color:var(--lo-warn)}
+.db .db-alert-text{display:grid;gap:3px;min-width:0}
+.db .db-alert-text b{font-size:14px;font-weight:650;color:var(--lt-ink)}
+.db .db-alert-text b strong{margin-right:2px;font-size:18px;font-weight:780;font-variant-numeric:tabular-nums}
+.db .db-alert-text small{font-size:12.5px;line-height:1.45;color:var(--lt-ink-2)}
+.db .db-alert em{display:inline-flex;align-items:center;gap:5px;font-style:normal;font-size:12.5px;font-weight:650;color:var(--lo-warn);white-space:nowrap}
+.db .db-alert em svg{width:14px;height:14px}
+.db .db-alert-none{display:flex;align-items:center;gap:8px;margin:0;padding:12px 14px;border:1px solid var(--lt-good-line);border-radius:14px;background:var(--lt-good-bg);font-size:13px;font-weight:600;color:var(--lt-good)}
+.db .db-alert-none svg{width:18px;height:18px;flex:none}
+@media (max-width:900px){.db .db-gesundheit{grid-template-columns:minmax(0,1fr);padding:16px}.db .db-alert{grid-template-columns:auto minmax(0,1fr)}.db .db-alert em{grid-column:2}}
+/* Leads: Kachel „Nicht ausgeliefert“ mit Warnzeichen (bis v539 „Bereit zum Ausliefern“) */
+.lo-tile.is-ready.is-alert .lo-label{color:var(--lo-warn)}
+.lo-alert-icon{display:inline-block;width:13px;height:13px;margin-right:6px;vertical-align:-2px;color:var(--lo-warn)}

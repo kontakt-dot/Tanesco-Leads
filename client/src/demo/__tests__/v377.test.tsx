@@ -55,7 +55,7 @@ describe("Version 377", () => {
 
   it("Leads: Die Leiste hat vier Zahlen – ohne „Reklamiert“; Reiter und Filter-Knöpfe stehen in einer Zeile", async () => {
     const root = await open("page=Leads");
-    expect(texts(root, ".lo-tile .lo-label")).toEqual(["Leads gesamt", "Heute neu", "Bereit zum Ausliefern", "Ausgeliefert"]);
+    expect(texts(root, ".lo-tile .lo-label")).toEqual(["Leads gesamt", "Heute neu", "Nicht ausgeliefert", "Ausgeliefert"] /* v540: hieß „Bereit zum Ausliefern“ */);
     const row = root.querySelector(".lt-tabrow")!; expect(row).toBeTruthy();
     expect(row.querySelector(".lt-tabs")).toBeTruthy(); expect(row.querySelector(".lt-views")).toBeTruthy(); expect(row.firstElementChild!.classList.contains("lt-tabs")).toBe(true); // links die Reiter, rechts die Filter-Knöpfe
     expect(texts(row, ".lt-tabs button").map((text) => text.replace(/[\d.]+$/, ""))).toContain("Reklamiert"); // als Reiter der Tabelle bleibt „Reklamiert“
