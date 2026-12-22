@@ -50,7 +50,7 @@ describe("Version 525 – fehlgeschlagene als erledigt markieren", () => {
     const page = read("../client/src/components/CallQaWorkspace.tsx");
     expect(page).toContain("if (!(await confirmAction(failedDoneQuestion(amount), { confirmLabel: DONE_LABEL }))) return; markFailedDone.mutate(outcomeFilter);");
     expect(page).toContain('<Button size="sm" variant="ghost" className="gq-failed-done-button" disabled={markFailedDone.isPending || Boolean(failed?.retry?.running) || !failed || failed.actionable === 0} title={FAILED_DONE_HINT} onClick={() => void askFailedDone()}>{DONE_LABEL}</Button>');
-    expect(page).toContain('{failed?.done ? <p className="gq-failed-done">{failedDoneLine(failed.done)}. <button type="button" className="gq-outcome-undo" disabled={undoFailedDone.isPending} onClick={() => undoFailedDone.mutate(outcomeFilter)}>zurücknehmen</button>{failedCallsLine(failedCalls?.done)}</p> : null}'); // v528: dahinter welche
+    expect(page).toContain('{failed?.done ? <p className="gq-failed-done">{failedDoneLine(failed.done)}.{!quality && <> <button type="button" className="gq-outcome-undo" disabled={undoFailedDone.isPending} onClick={() => undoFailedDone.mutate(outcomeFilter)}>zurücknehmen</button></>}{failedCallsLine(failedCalls?.done)}</p> : null}' /* v544: „zurücknehmen“ nur für Inhaber und Admins */); // v528: dahinter welche
     expect(page).toContain('{ cls: "", text: `Erledigt · ${error}` }');
     expect(page).toContain('"Keine offenen fehlgeschlagenen Gespräche"');
   });

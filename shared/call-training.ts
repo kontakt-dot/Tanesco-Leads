@@ -57,6 +57,21 @@ export function heardPercent(ranges: ReadonlyArray<readonly [number, number]>, d
 export function isHeard(ranges: ReadonlyArray<readonly [number, number]>, duration: number | null | undefined): boolean {
   return Boolean(duration && duration > 0) && heardSeconds(ranges) >= duration! * HEARD_SHARE - 0.05;
 }
+/** v544: So nah am Anfang lohnt kein „Weiter bei …“ (Sekunden) – darunter beginnt die Aufnahme einfach von vorn. */
+export const RESUME_MIN_SECONDS = 5;
+/**
+ * v544 (Wunsch vom 22.12., 17:52: „… bis 25 % anhört und dann kurz die Seite verlässt … dass dann die 25 % gespeichert bleiben, sodass sie nicht nochmal alles
+ * von neu anhören muss“): Wo geht es weiter? Am Ende dessen, was ohne Lücke von Anfang an gelaufen ist – also an der ersten Stelle, die noch fehlt.
+ * Nichts gehört, erst ab später gehört (der Anfang fehlt) oder schon bis zum Ende gehört: null – dann von vorn.
+ */
+export function resumePoint(ranges: ReadonlyArray<readonly [number, number]>, duration: number | null | undefined): number | null {
+  const merged = mergeRanges(ranges, duration);
+  if (!merged.length || merged[0][0] > EDGE_SECONDS) return null;
+  const end = merged[0][1];
+  if (end < RESUME_MIN_SECONDS) return null;
+  if (duration && duration > 0 && end >= duration - EDGE_SECONDS * 2) return null;
+  return Math.floor(end * 10) / 10;
+}
 /** Gespeicherte Stellen lesen (JSON aus der Datenbank) – alles andere wird verworfen. */
 export function readRanges(value: unknown): HeardRange[] {
   let list: unknown = value;

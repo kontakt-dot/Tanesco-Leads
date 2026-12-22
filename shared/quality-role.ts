@@ -16,6 +16,9 @@ export const QUALITY_QUERIES: ReadonlySet<string> = new Set([
   "customerAccess", "avatarDirectory",
   // Gespräche: Liste, Zahlen, Filter, ein Gespräch, Einarbeitung, Nachprüfung
   "listCalls", "getCall", "contactBlockState" /* v474: Ist der Kontakt des Gesprächs gesperrt? */, "callLeadData" /* v464 */, "callStatistics", "callTraining", "callCategoryOptions", "callAgentNames", "listCallQaCampaigns", "callRecheckStatus",
+  // v544 (Wunsch vom 22.12., 17:52: „bei der Qualitätskontrolle … sollen auch fehlgeschlagene Gespräche und die für später geplanten Gespräche angezeigt werden“):
+  // nur ansehen – „Neu bewerten“ und „Erledigt“ bleiben bei Inhaber und Admins (nicht in QUALITY_MUTATIONS)
+  "failedCallsOverview", "failedCallsList", "plannedCallsList",
   // Leads: Liste, Kacheln, Lead-Seite, Lead-Log, Kategorien, Lieferanten (Filter), Tags des Leads
   "listLeadsPaged", "leadsOverview", "leadsPeriod", "getLeadDetail", "getLeadAuditLog", "listCategories", "listSuppliers", "listLeadTags",
 ]);

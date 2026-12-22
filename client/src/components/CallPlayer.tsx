@@ -32,7 +32,7 @@ function previewClock(length: number, on: { time: (seconds: number) => void; pla
  * so lässt sich weiter anhalten und spulen, während man die Prüffragen liest.
  * Die Aufnahme wird erst geholt, wenn jemand sie anhören will (nicht schon beim Öffnen des Gesprächs).
  */
-export const CallPlayer = forwardRef<CallPlayerHandle, { src: string; duration?: number | null; marks?: PlayerMark[]; /** Erklärung unter dem Balken, solange kein Punkt angefasst wird */ hint?: string; onPlay?: () => void; onTime?: (seconds: number) => void; /** v410: eine Stelle ist wirklich gelaufen (von – bis, Sekunden; Spulen zählt nicht) – für „angehört“ */ onHeard?: (from: number, to: number, length: number) => void }>(function CallPlayer({ src, duration, marks = [], hint, onPlay, onTime, onHeard }, ref) {
+export const CallPlayer = forwardRef<CallPlayerHandle, { src: string; duration?: number | null; marks?: PlayerMark[]; /** Erklärung unter dem Balken, solange kein Punkt angefasst wird */ hint?: string; onPlay?: () => void; onTime?: (seconds: number) => void; /** v410: eine Stelle ist wirklich gelaufen (von – bis, Sekunden; Spulen zählt nicht) – für „angehört“ */ onHeard?: (from: number, to: number, length: number) => void; /** v544: hier geht es weiter (Sekunden) – bis dahin schon angehört */ resumeAt?: number | null }>(function CallPlayer({ src, duration, marks = [], hint, onPlay, onTime, onHeard, resumeAt = null }, ref) {
   const audio = useRef<HTMLAudioElement>(null); const box = useRef<HTMLDivElement>(null);
   const previewLength = previewLengthOf(src); const preview = previewLength > 0;
   const ticker = useRef<ReturnType<typeof previewClock> | null>(null);
@@ -57,6 +57,17 @@ export const CallPlayer = forwardRef<CallPlayerHandle, { src: string; duration?:
     const next = previewClock(previewLength, { time: tellTime, play: tellPlay, pause: tellPause, heard: tellHeard }); ticker.current = next; setLength(previewLength);
     return () => { next.stop(); if (ticker.current === next) ticker.current = null; };
   }, [preview, previewLength, src, tellTime, tellPlay, tellPause, tellHeard]);
+  // v544 (Wunsch vom 22.12., 17:52: „… dass dann die 25 % gespeichert bleiben, sodass sie nicht nochmal alles von neu anhören muss“): Solange am Abspieler
+  // noch nichts angefasst wurde, steht er an der Stelle, bis zu der schon angehört wurde – ein Druck auf Abspielen macht dort weiter. „Von vorne“ springt auf 0.
+  const usedRef = useRef(false); usedRef.current = used;
+  const [resumed, setResumed] = useState<number | null>(null);
+  useEffect(() => { setResumed(null); }, [src]);
+  useEffect(() => {
+    if (!resumeAt || resumeAt <= 0 || usedRef.current) return;
+    const element = media(); if (!element) return;
+    try { element.currentTime = resumeAt; } catch { /* noch nichts geladen – die Stelle gilt, sobald die Aufnahme da ist */ }
+    playedAt.current = null; tellTime(resumeAt); setResumed(resumeAt);
+  }, [resumeAt, src, media, tellTime]);
   // Liegt der Abspieler außerhalb des sichtbaren Bereichs? Dann zeigt sich die kleine Leiste am unteren Rand.
   useEffect(() => { const node = box.current; if (!node || typeof IntersectionObserver === "undefined") return; const observer = new IntersectionObserver((entries) => setAway(!entries[0]?.isIntersecting), { threshold: 0.2 }); observer.observe(node); return () => observer.disconnect(); }, []);
 
@@ -111,6 +122,7 @@ export const CallPlayer = forwardRef<CallPlayerHandle, { src: string; duration?:
     <div className="gq-player-row">{buttons}<button type="button" className="gq-rate" aria-label={`Tempo: ${String(rate).replace(".", ",")}-fach – ändern`} title="Tempo ändern" onClick={speed}>{String(rate).replace(".", ",")}×</button></div>
     {bar(true)}
     {line && !failed && <p className={`gq-scrub-hint ${pointed ? "is-point" : ""}`} aria-live="polite">{line}</p>}
+    {resumed !== null && !used && !failed && <p className="gq-resume" role="status">Weiter bei <b>{clock(resumed)}</b>{length > 0 ? ` (${Math.min(99, Math.floor((resumed / length) * 100))} %)` : ""} – bis dorthin schon angehört. <button type="button" className="gq-link" onClick={() => seek(0)}>Von vorne</button></p>}
     {failed && <p className="gq-player-error" role="alert">Die Aufnahme ließ sich nicht laden. <button type="button" className="gq-link" onClick={retry}>Noch einmal versuchen</button></p>}
     {dock}
   </div>;

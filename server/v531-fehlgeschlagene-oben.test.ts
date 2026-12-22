@@ -12,7 +12,7 @@ describe("Version 531 – „Fehlgeschlagene Gespräche“ oben bei den Smileys"
   it("in der Reihe mit den Smileys (am Ende, nach einem Strich) – nicht mehr bei den Werkzeugen", () => {
     const page = read("../client/src/components/CallQaWorkspace.tsx");
     const tally = page.slice(page.indexOf('<div className="gq-tally-row">'), page.indexOf('<div className="gq-tools-row">'));
-    expect(tally).toContain('<CallTally overview={overview} decision={decision} onDecision={onDecision} extra={!agentView && !quality ? <>'); // v533: davor „Für später geplant“
+    expect(tally).toContain('<CallTally overview={overview} decision={decision} onDecision={onDecision} extra={!agentView /* v544: auch die Qualitätskontrolle sieht „Für später geplant“ und „Fehlgeschlagene“ */ ? <>'); // v533: davor „Für später geplant“
     expect(tally).toContain('<button type="button" className={`gq-tally-item is-failed gq-hub-button');
     expect(tally).toContain('aria-expanded={showHub} aria-controls="gq-hub"'); expect(tally).toContain("onClick={toggleHub}");
     const tools = page.slice(page.indexOf('<div className="gq-tools-row">'), page.indexOf("<CallRecheckNotice"));

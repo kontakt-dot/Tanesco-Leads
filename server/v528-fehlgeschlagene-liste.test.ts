@@ -40,7 +40,7 @@ describe("Version 528 – welche Gespräche fehlgeschlagen sind", () => {
 
   it("Oberfläche: unter jedem Grund „Welche:“ – ein Klick öffnet das Gespräch; nur bei offener Übersicht geladen", () => {
     const screen = read("../client/src/components/CallQaWorkspace.tsx");
-    expect(screen).toContain("trpc.leadops.failedCallsList.useQuery(outcomeFilter, { retry: false, enabled: showHub && !agentView && !quality");
+    expect(screen).toContain("trpc.leadops.failedCallsList.useQuery(outcomeFilter, { retry: false, enabled: showHub && !agentView," /* v544: auch die Qualitätskontrolle */);
     expect(screen).toContain("{failedCallsLine(failedCalls?.kinds[item.kind])}"); expect(screen).toContain("{failedCallsLine(failedCalls?.auto)}"); expect(screen).toContain("{failedCallsLine(failedCalls?.done)}");
     expect(read("./routers.ts")).toContain("failedCallsList: leadopsProcedure.input(");
     expect(read("../client/src/gespraeche.css").split("/* Version 528 – welche Gespräche fehlgeschlagen sind")[1]).not.toMatch(/#[0-9a-f]{3,8}\b/i);

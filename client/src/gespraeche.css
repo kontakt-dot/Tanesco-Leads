@@ -1789,3 +1789,9 @@ html.dark .gq-ld-field input:focus,html.dark .gq-ld-field select:focus{outline-c
 .gq-planned-what{font-weight:600}
 .gq-planned-meta{flex:1 1 220px;min-width:0;color:var(--gl-dim);overflow-wrap:anywhere}
 .gq-planned-error{flex-basis:100%;color:var(--gt-red)}
+
+/* ------------------------------------------------------------------ Version 544: Abspieler – „Weiter bei 1:23“ (Wunsch vom 22.12., 17:52: der Fortschritt beim Anhören
+   bleibt, wenn man kurz die Seite verlässt). Nur Farben aus dem Schema (hell und dunkel). */
+.gq-resume{grid-column:1 / -1;margin:2px 0 0;font-size:12px;line-height:1.45;color:var(--pl-dim)}
+.gq-resume b{font-weight:700;color:inherit;font-variant-numeric:tabular-nums}
+.gq-resume .gq-link{margin-left:2px;font-size:inherit;font-weight:650}

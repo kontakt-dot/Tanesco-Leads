@@ -42,7 +42,7 @@ describe("Version 533 – „Für später geplant“", () => {
     expect(tally).toContain('aria-controls="gq-planned"'); expect(tally).toContain("onClick={togglePlanned}"); expect(tally).toContain("<b>{PLANNED_LABEL}</b>");
     expect(page).toContain("const togglePlanned = () => { if (!showPlanned) void utils.leadops.plannedCallsList.invalidate(); setShowPlanned(!showPlanned); setShowHub(false); };");
     expect(page).toContain("setShowHub(!showHub); setShowPlanned(false);");
-    expect(page).toContain('{showPlanned && !agentView && !quality && <section className="gq-planned-panel" id="gq-planned" aria-label={PLANNED_LABEL}>');
+    expect(page).toContain('{showPlanned && !agentView && <section className="gq-planned-panel" id="gq-planned" aria-label={PLANNED_LABEL}>' /* v544: auch die Qualitätskontrolle */);
     expect(page.split("void plannedUtils.leadops.plannedCallsList.invalidate();").length - 1).toBe(2); // planen und aufheben
   });
 

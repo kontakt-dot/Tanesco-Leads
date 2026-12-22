@@ -3,7 +3,7 @@ import { Award, Check, Crown, Gem, Headphones, Medal, MessageSquareWarning, Play
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
-import { HEARD_PERCENT, heardPercent, heardSeconds, isHeard, listenNeedMet, mergeRanges, passageHeard, passagesDone, listenerScopeText, milestoneBadges, milestoneMessage, milestoneTier, nextListenMilestone, rewardOf, TIER_LABEL, toNextMilestone, trainingScopeText, isTeamPeriod, TEAM_PERIOD_TITLE, TEAM_PERIODS, type HeardRange, type ListenNeed, type MilestoneTier, type TeamPeriod } from "../../../shared/call-training";
+import { HEARD_PERCENT, heardPercent, heardSeconds, isHeard, listenNeedMet, mergeRanges, resumePoint, passageHeard, passagesDone, listenerScopeText, milestoneBadges, milestoneMessage, milestoneTier, nextListenMilestone, rewardOf, TIER_LABEL, toNextMilestone, trainingScopeText, isTeamPeriod, TEAM_PERIOD_TITLE, TEAM_PERIODS, type HeardRange, type ListenNeed, type MilestoneTier, type TeamPeriod } from "../../../shared/call-training";
 import { clock } from "../../../shared/call-timeline";
 
 /**
@@ -45,14 +45,22 @@ export type ListenTracker = { onHeard: (from: number, to: number, length: number
  * 100 % (die ganze Aufnahme) und beim Verlassen des Gesprächs. Die Seite wird dafür nicht neu gezeichnet – nur die kleine Anzeige darunter.
  * `loud`: in der Einarbeitung gibt es nach jedem angehörten Gespräch einen Haken und bei den Marken eine Erfolgsmeldung.
  */
+/**
+ * v544 (Wunsch vom 22.12., 17:52: „… bis 25 % anhört und dann kurz die Seite verlässt … dass dann die 25 % gespeichert bleiben“): Was in diesem Browserfenster
+ * schon gelaufen ist, je Gespräch – auch wenn die Meldung an den Server beim Verlassen noch unterwegs ist. Nach dem Neuladen kommt der Stand vom Server.
+ */
+const SESSION_HEARD = new Map<number, { ranges: HeardRange[]; length: number }>();
 export function useListenTracker(callId: number, start: ListenStart, loud: boolean, /** v438: false = nichts melden (Agenten hören nur nach) */ report = true, /** v493: was reicht – ohne Angabe die ganze Aufnahme, in Stufe 2 die roten und orangen Stellen */ need: ListenNeed | null = null) {
   const reportRef = useRef(report); reportRef.current = report; const needRef = useRef(need); needRef.current = need;
   const utils = trpc.useUtils(); const utilsRef = useRef(utils); utilsRef.current = utils;
-  const ranges = useRef<HeardRange[]>([]); const length = useRef(0); const sent = useRef(0); const percent = useRef(0); const heardRef = useRef(false); const askedHeard = useRef(false);
+  const cached = SESSION_HEARD.get(callId); // v544: der Stand dieses Fensters (z. B. kurz eine andere Seite und zurück)
+  const ranges = useRef<HeardRange[]>(cached ? cached.ranges : []); const length = useRef(cached ? cached.length : 0); const sent = useRef(0); const percent = useRef(0); const heardRef = useRef(false); const askedHeard = useRef(false);
   const busy = useRef(false); const again = useRef(false); const loudRef = useRef(loud); loudRef.current = loud;
   const listeners = useRef(new Set<(snapshot: ListenSnapshot) => void>());
   const [heard, setHeard] = useState(false); const [party, setParty] = useState<number | null>(null);
   const done = useRef(0);
+  // v544: Wo es weitergeht – das Ende dessen, was von Anfang an ohne Lücke gelaufen ist (der Abspieler springt dorthin, solange noch nichts angefasst wurde)
+  const [resumeAt, setResumeAt] = useState<number | null>(() => (cached ? resumePoint(cached.ranges, cached.length || null) : null));
   const notify = useCallback(() => { const snapshot = { percent: percent.current, heard: heardRef.current, passages: done.current }; listeners.current.forEach((listener) => listener(snapshot)); }, []);
   // Stand vom Server (auch von einem früheren Besuch) – einmal übernehmen
   const seeded = useRef(false);
@@ -61,6 +69,7 @@ export function useListenTracker(callId: number, start: ListenStart, loud: boole
     if (start.durationSeconds && !length.current) length.current = start.durationSeconds;
     ranges.current = mergeRanges([...start.ranges, ...ranges.current], length.current || null); sent.current = Math.max(sent.current, heardSeconds(start.ranges));
     percent.current = Math.max(percent.current, start.percent, heardPercent(ranges.current, length.current)); done.current = passagesDone(needRef.current, ranges.current, length.current || start.durationSeconds); if (start.heard) { heardRef.current = true; setHeard(true); }
+    setResumeAt(resumePoint(ranges.current, length.current || null)); // v544
     notify();
   }, [start, notify]);
   const flush = useCallback((force = false) => {
@@ -86,12 +95,13 @@ export function useListenTracker(callId: number, start: ListenStart, loud: boole
   const onHeard = useCallback((from: number, to: number, total: number) => {
     if (total > 0) length.current = total;
     ranges.current = mergeRanges([...ranges.current, [from, to]], length.current || null);
+    SESSION_HEARD.set(callId, { ranges: ranges.current, length: length.current }); // v544
     const next = heardPercent(ranges.current, length.current); const passages = passagesDone(needRef.current, ranges.current, length.current); if (next > percent.current || passages !== done.current) { percent.current = Math.max(percent.current, next); done.current = passages; notify(); }
     flush();
-  }, [flush, notify]);
+  }, [callId, flush, notify]);
   useEffect(() => () => flush(true), [flush]); // beim Verlassen: den Rest noch melden
   const tracker = useMemo<ListenTracker>(() => ({ onHeard, subscribe: (listener) => { listeners.current.add(listener); return () => { listeners.current.delete(listener); }; }, snapshot: () => ({ percent: percent.current, heard: heardRef.current, passages: done.current }), heardRanges: () => ({ ranges: ranges.current, length: length.current }) }), [onHeard]);
-  return { tracker, heard, party, closeParty: useCallback(() => setParty(null), []) };
+  return { tracker, heard, party, closeParty: useCallback(() => setParty(null), []), /** v544 */ resumeAt };
 }
 
 /** Anzeige unter dem Abspieler: wie weit angehört (seit v413 bis 100 %, vorher mit der Marke bei 80 %). Zeichnet nur sich selbst neu. */
