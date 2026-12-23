@@ -6167,9 +6167,11 @@ html.dark .pr-mark.has-picture,html.dark .pr-card.has-brand .pr-mark.has-picture
 .lc .kb-plan-days{display:flex;flex-wrap:wrap;gap:6px 8px;margin:8px 0 0;padding:0;list-style:none}
 .lc .kb-plan-days li{display:inline-flex;align-items:center;gap:6px;padding:3px 4px 3px 8px;border:1px solid var(--lt-line-2);border-radius:10px;background:var(--lt-field)}
 .lc .kb-plan-day{height:26px;padding:0 2px;border:0;background:transparent;color:var(--lt-ink);font:inherit;font-size:12.5px;font-weight:650}
-.lc .kb-plan-amount{width:74px;height:26px;padding:0 6px;border:1px solid var(--lt-line-2);border-radius:8px;background:var(--lt-field);color:var(--lt-ink);font:inherit;font-size:12.5px;font-weight:700;text-align:right}
+.lc .kb-plan-amount{width:86px;height:26px;padding:0 8px;border:1px solid var(--lt-line-2);border-radius:8px;background:var(--lt-field);color:var(--lt-ink);font:inherit;font-size:12.5px;font-weight:700;text-align:right;-moz-appearance:textfield;appearance:textfield}
 .lc .kb-plan-amount::placeholder{color:var(--lt-muted);font-weight:600}
-.lc .kb-plan-unit{font-size:12px;color:var(--lt-muted)}
+/* v553: ohne Pfeile im Zahlenfeld – „der Rest“ passt ganz hinein */
+.lc .kb-plan-amount::-webkit-inner-spin-button,.lc .kb-plan-amount::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.lc .kb-plan-unit{flex:none;white-space:nowrap;font-size:12px;color:var(--lt-muted)}
 .lc .kb-plan-unit:empty{display:none}
 .lc .kb-plan-remove{display:grid;place-items:center;width:22px;height:22px;border:0;border-radius:6px;background:transparent;color:var(--lt-muted);cursor:pointer}
 .lc .kb-plan-remove:hover{color:var(--lt-ink);background:var(--lt-tile)}
@@ -6178,4 +6180,4 @@ html.dark .pr-mark.has-picture,html.dark .pr-card.has-brand .pr-mark.has-picture
 .lc .kb-plan-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:8px}
 .lc .kb-plan-actions small{font-size:11.5px;line-height:1.45;color:var(--lt-muted)}
 .lc .kb-plan select:focus-visible,.lc .kb-plan input:focus-visible,.lc .kb-plan-remove:focus-visible{outline:2px solid var(--lt-accent);outline-offset:1px}
-@media (max-width:640px){.lc .kb-plan-switch{margin-left:0}.lc .kb-plan-days li{flex:1 1 100%;justify-content:space-between}.lc .kb-plan-amount{width:90px}}
+@media (max-width:640px){.lc .kb-plan-switch{margin-left:0}.lc .kb-plan-days li{flex:1 1 100%;min-width:0}.lc .kb-plan-day{flex:1 1 auto;min-width:0}.lc .kb-plan-amount{width:80px}.lc .kb-plan-unit{display:none}}
