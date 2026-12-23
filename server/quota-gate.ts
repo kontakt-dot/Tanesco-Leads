@@ -5,7 +5,7 @@
 import { and, asc, eq, gte, inArray, ne, sql } from "drizzle-orm";
 import { deliveryEndpoints, deliveryStops, leadDeliveries, leadStatusEvents, leads, memberships, orderOperationalConfigs, orders, partnerAccounts, users } from "../drizzle/schema";
 import { assembleReport, readQuotaRules, type RawAccount, type RawBuyer, type RawEndpoint } from "../shared/partner-report";
-import { QUOTA_COUNTED_RESULTS, QUOTA_WAIT_EXPIRED, gatesFor, orderQuotaInfo, quotaWaitNote, quotaWaitOf, releaseHourReached, ruleUsed, ruleWindow, waitExpired, type BuyerGate, type GateData, type QuotaWait } from "../shared/quota-gate";
+import { QUOTA_COUNTED_RESULTS, QUOTA_WAIT_EXPIRED, quotaWaitSince, gatesFor, orderQuotaInfo, quotaWaitNote, quotaWaitOf, releaseHourReached, ruleUsed, ruleWindow, waitExpired, type BuyerGate, type GateData, type QuotaWait } from "../shared/quota-gate";
 import type { Db } from "./lead-pipeline";
 
 type LeadRow = typeof leads.$inferSelect;
@@ -75,11 +75,11 @@ export async function releaseQuotaWaiting(db: Db, tenantId: number, now: Date, d
   const rows = await db.select().from(leads).where(and(eq(leads.tenantId, tenantId), inArray(leads.status, [...WAITING_STATUSES]), sql`JSON_EXTRACT(${leads.metadata}, '$.quotaWait') IS NOT NULL`)).orderBy(asc(leads.createdAt), asc(leads.id));
   const list = rows.flatMap((lead) => { const wait = quotaWaitOf(lead.metadata); return wait ? [{ lead, wait }] : []; }).sort((a, b) => a.wait.since.localeCompare(b.wait.since) || new Date(a.lead.createdAt).getTime() - new Date(b.lead.createdAt).getTime() || a.lead.id - b.lead.id);
   summary.checked = list.length; if (!list.length) return summary;
-  for (const item of list) if (waitExpired(item.lead.createdAt, now)) {
+  for (const item of list) if (waitExpired(quotaWaitSince(item.lead), now)) {
     await clearQuotaWait(db, item.lead.id); summary.expired += 1;
     await db.insert(leadStatusEvents).values({ tenantId, leadId: item.lead.id, previousStatus: item.lead.status, nextStatus: item.lead.status, actorUserId: null, note: QUOTA_WAIT_EXPIRED });
   }
-  const open = list.filter((item) => !waitExpired(item.lead.createdAt, now)); summary.waiting = open.length;
+  const open = list.filter((item) => !waitExpired(quotaWaitSince(item.lead), now)); summary.waiting = open.length;
   if (!open.length || !releaseHourReached(now)) return summary;
   const stuck = new Set<string>(); // Kontingent (Karte + Kategorie), das in diesem Lauf voll ist – die übrigen Leads dazu warten weiter
   for (const item of open) {

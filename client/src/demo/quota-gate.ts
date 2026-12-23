@@ -7,7 +7,7 @@
  *  • Die Auslieferung selbst (deliverLeadCore in ./backend) fragt `session(…)`; wartende Leads schiebt „leadops.runScheduledDeliveries“ nach
  *    (ab 8 Uhr morgens, der älteste zuerst, höchstens 14 Tage).
  */
-import { QUOTA_WAIT_EXPIRED, fullBlock, gatesFor, orderDashboardQuota, orderQuotaInfo, quotaWaitNote, quotaWaitOf, releaseHourReached, waitExpired, type BuyerGate, type GateAccount, type GateData, type GateEndpoint, type GateRule, type QuotaWait } from "../../../shared/quota-gate";
+import { QUOTA_WAIT_EXPIRED, quotaWaitSince, fullBlock, gatesFor, orderDashboardQuota, orderQuotaInfo, quotaWaitNote, quotaWaitOf, releaseHourReached, waitExpired, type BuyerGate, type GateAccount, type GateData, type GateEndpoint, type GateRule, type QuotaWait } from "../../../shared/quota-gate";
 import { readQuotaRules, withWaiting, type ReportCard, type ReportQuota } from "../../../shared/partner-report";
 import { update, type Row, type Store } from "./store";
 
@@ -78,8 +78,8 @@ export function registerQuotaGate(env: Env): DemoQuota {
     const list = (T().leads ?? []).flatMap((lead) => { const wait = WAITING.has(String(lead.status)) ? quotaWaitOf(lead.metadata) : null; return wait ? [{ lead, wait }] : []; })
       .sort((a, b) => a.wait.since.localeCompare(b.wait.since) || new Date(a.lead.createdAt as string).getTime() - new Date(b.lead.createdAt as string).getTime() || Number(a.lead.id) - Number(b.lead.id));
     summary.checked = list.length; if (!list.length) return summary;
-    for (const item of list) if (waitExpired(item.lead.createdAt as string, now)) { quota.clear(item.lead.id as number); summary.expired += 1; env.statusEvent(item.lead.id as number, String(item.lead.status), String(item.lead.status), QUOTA_WAIT_EXPIRED); }
-    const open = list.filter((item) => !waitExpired(item.lead.createdAt as string, now)); summary.waiting = open.length;
+    for (const item of list) if (waitExpired(quotaWaitSince({ createdAt: item.lead.createdAt as string, metadata: item.lead.metadata }), now)) { quota.clear(item.lead.id as number); summary.expired += 1; env.statusEvent(item.lead.id as number, String(item.lead.status), String(item.lead.status), QUOTA_WAIT_EXPIRED); }
+    const open = list.filter((item) => !waitExpired(quotaWaitSince({ createdAt: item.lead.createdAt as string, metadata: item.lead.metadata }), now)); summary.waiting = open.length;
     if (!open.length || !releaseHourReached(now)) return summary;
     const stuck = new Set<string>();
     for (const item of open) {

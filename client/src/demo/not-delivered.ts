@@ -4,7 +4,7 @@
  */
 import { quotaWaitOf } from "../../../shared/quota-gate"; // v550
 import { retryInfoOf } from "../../../shared/delivery-retry";
-import { kombiWaiting } from "../../../shared/kombi-leads";
+import { kombiDueAt, kombiWaiting } from "../../../shared/kombi-leads";
 import { approvedAtOf, daysBetween, notDeliveredOverview, notDeliveredReason, type NotDeliveredRow, type ProblemForLead } from "../../../shared/not-delivered";
 import type { Row, Store } from "./store";
 
@@ -18,7 +18,7 @@ export function notDeliveredProcedures(env: Env) {
       const T = env.store().tables as unknown as Record<string, Row[]>; const tenantId = env.tenantId(); const now = new Date();
       const approved = (T.leads ?? []).filter((row) => row.tenantId === tenantId && (row.kind ?? "verkauf") === "verkauf" && row.status === "genehmigt");
       // Kombi-Leads, die geplant ihre Woche warten, gehören nicht dazu (wie die Kachel unter „Leads“)
-      const held = new Set(approved.filter((row) => { const mark = kombiWaiting(row.metadata, String(row.status)); return Boolean(mark && timeOf(mark.releaseAt) > now.getTime()); }).map((row) => row.id));
+      const held = new Set(approved.filter((row) => { const mark = kombiWaiting(row.metadata, String(row.status)); return Boolean(mark && timeOf(kombiDueAt(mark)) > now.getTime()); }).map((row) => row.id));
       const list = approved.filter((row) => !held.has(row.id));
       const ids = new Set(list.map((row) => row.id));
       const byLead = new Map<number, Row[]>();

@@ -26,8 +26,10 @@ const mark = (over: Partial<KombiMark> = {}): KombiMark => ({ of: 11, ofPublicId
 
 describe("Version 538 – Kombi-Leads (PV + Wärmepumpe)", () => {
   it("Einstellungen: Standard 7 Tage, nichts eingerichtet; Unsinn wird zum Standard", () => {
-    expect(readKombiSettings(null)).toEqual({ enabled: false, categoryId: null, waitDays: KOMBI_WAIT_DAYS, since: null });
-    expect(readKombiSettings({ enabled: true, categoryId: 9, waitDays: 10, since: "2026-12-22T11:00:00Z" })).toEqual({ enabled: true, categoryId: 9, waitDays: 10, since: "2026-12-22T11:00:00.000Z" });
+    // v552: dazu der Plan der Verteilung nach Wochentagen – aus, bis man ihn einschaltet
+    const plan = { enabled: false, days: [{ weekday: 2, amount: 40 }, { weekday: 3, amount: 40 }, { weekday: 4, amount: null }] };
+    expect(readKombiSettings(null)).toEqual({ enabled: false, categoryId: null, waitDays: KOMBI_WAIT_DAYS, since: null, plan });
+    expect(readKombiSettings({ enabled: true, categoryId: 9, waitDays: 10, since: "2026-12-22T11:00:00Z" })).toEqual({ enabled: true, categoryId: 9, waitDays: 10, since: "2026-12-22T11:00:00.000Z", plan });
     expect(readKombiSettings({ enabled: "ja", categoryId: -1, waitDays: 0 })).toMatchObject({ enabled: false, categoryId: null, waitDays: 7 });
     expect(readKombiSettings(JSON.stringify({ enabled: true, categoryId: 3, waitDays: 400 })).waitDays).toBe(60);
   });
@@ -72,7 +74,7 @@ describe("Version 538 – Kombi-Leads (PV + Wärmepumpe)", () => {
     for (const key of ["callRecordId", "callScore", "dialerNote", "recording", "optInNumber", "optInProofUrl", "assignedOrderId", "partnerDuplicate", "techRetry", "kombiLead", "rawContactId"]) expect(meta).not.toHaveProperty(key);
     const sent = outboundMeta(meta); for (const key of ["kombi", "sameCustomerLeadId", "sameCustomerLeadPublicId"]) expect(sent).not.toHaveProperty(key);
     expect(outboundMeta({ kombiLead: { leadId: 9 }, waermepumpe: "Ja" })).toEqual({ waermepumpe: "Ja" });
-    expect(kombiMarkOf(meta)).toEqual(mark()); expect(kombiLinkOf({ kombiLead: { leadId: 9, publicId: "XYZ", at: "2026-12-22T09:00:00Z", releaseAt: "2026-12-29T09:00:00Z" } })).toMatchObject({ leadId: 9, publicId: "XYZ" });
+    expect(kombiMarkOf(meta)).toEqual({ ...mark(), ofAt: null, plannedAt: null }); // v552: PV-Datum und Tag der Verteilung (hier ohne) expect(kombiLinkOf({ kombiLead: { leadId: 9, publicId: "XYZ", at: "2026-12-22T09:00:00Z", releaseAt: "2026-12-29T09:00:00Z" } })).toMatchObject({ leadId: 9, publicId: "XYZ" });
   });
 
   it("Wartezeit ab dem PV-Lead; unter dem Status „Kombi · ab …“, danach „Kombi · fällig“; Texte für das Lead-Log", () => {

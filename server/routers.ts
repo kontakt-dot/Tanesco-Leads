@@ -1358,7 +1358,7 @@ export const appRouter = router({
       const { setupKombi } = await import("./kombi-leads"); const result = await setupKombi(db, tenant.id);
       return { success: true as const, categoryId: result.categoryId, created: result.created };
     }),
-    kombiSave: leadopsProcedure.input(z.object({ enabled: z.boolean().optional(), waitDays: z.number().int().min(1).max(60).optional() })).mutation(async ({ ctx, input }) => {
+    kombiSave: leadopsProcedure.input(z.object({ enabled: z.boolean().optional(), waitDays: z.number().int().min(1).max(60).optional(), /* v552: Verteilung nach Wochentagen */ plan: z.object({ enabled: z.boolean().optional(), days: z.array(z.object({ weekday: z.number().int().min(1).max(7), amount: z.number().int().min(1).max(100000).nullable() })).min(1).max(7).optional() }).optional() })).mutation(async ({ ctx, input }) => {
       const tenant = await requireTenant(ctx.user.id); const db = await getDb(); if (!db) throw new Error("Die Datenbank ist nicht verfügbar.");
       const { saveKombi } = await import("./kombi-leads"); return { success: true as const, settings: await saveKombi(db, tenant.id, input) };
     }),

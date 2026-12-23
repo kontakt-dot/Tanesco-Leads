@@ -12718,4 +12718,63 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await db.delete(accountsTable).where(and(eq(accountsTable.tenantId, tenantId), eq(accountsTable.buyerUserId, buyer.userId)));
     }
   }, 120000);
+  it("v552. Kombi-Leads nach Wochentagen verteilen (Plan vom 22.12.: Dienstag 40, Mittwoch 40, Donnerstag der Rest; gebaut am 23.12.: „ja bau die Verteilung aber noch nicht starten“): Standard aus = wie bisher; an: die Kombi-Leads einer Woche in der Woche darauf, je ab 8 Uhr, der älteste zuerst, voller Tag → nächster Tag, Donnerstag der Rest; wieder aus → Wartezeit wie bisher (Namen erfunden)", async () => {
+    const tenantId = S.tenantId as number; const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase();
+    const { runKombiLeads, readTenantKombi } = await import("./kombi-leads"); const { kombiMarkOf, kombiStatusNote } = await import("../shared/kombi-leads");
+    const kombiCat = (await owner.leadops.kombiSetup()).categoryId;
+    // Standard: die Verteilung ist aus („noch nicht starten“)
+    expect((await readTenantKombi(db, tenantId)).plan).toEqual({ enabled: false, days: [{ weekday: 2, amount: 40 }, { weekday: 3, amount: 40 }, { weekday: 4, amount: null }] });
+    // andere wartende Kombi-Leads (aus älteren Tests) aus dem Weg – hier zählen nur die eigenen
+    for (const row of (await db.select().from(leads).where(and(eq(leads.tenantId, tenantId), eq(leads.status, "genehmigt"))))) {
+      const meta = (row.metadata ?? {}) as Record<string, unknown>; const kombi = meta.kombi as Record<string, unknown> | undefined;
+      if (kombi && !kombi.releasedAt && !kombi.stoppedAt) await db.update(leads).set({ metadata: { ...meta, kombi: { ...kombi, stoppedAt: "2026-12-01T00:00:00.000Z", stopReason: "v552 Test" } } }).where(eq(leads.id, row.id));
+    }
+    const order = await owner.leadops.createOrder({ name: `V552 ${stamp}`, buyerName: `V552 Wärmewerk ${stamp}`, categoryId: kombiCat, quantity: 100, unitPrice: 10, status: "aktiv" });
+    // fünf Kombi-Leads aus der Woche 04.01.–10.01.2027 (Mo bis Fr, deutsche Zeit) und einer aus der Woche danach
+    const at = (day: string, hour: number) => new Date(`${day}T${String(hour).padStart(2, "0")}:00:00+01:00`);
+    const make = async (index: number, ofAt: Date) => {
+      const origin = Number((await db.insert(leads).values({ tenantId, publicId: `KV5${tag}P${index}`, categoryId: kombiCat, kind: "verkauf", firstName: "Pia", lastName: `Beispiel${index}`, email: `v552-${stamp}-${index}@beispiel.de`, phone: `+49 151 55200 ${5200 + index}`, postcode: "60311", city: "Frankfurt am Main", country: "DE", status: "zugewiesen", cost: "0.00", supplierId: null, metadata: { street: `Sonnenweg ${index}` }, createdAt: ofAt } as never))[0].insertId);
+      const kombi = { of: origin, ofPublicId: `KV5${tag}P${index}`, ofCategory: "Photovoltaik", why: "Kombi Lead: ja", createdAt: new Date(ofAt.getTime() + 3_600_000).toISOString(), releaseAt: new Date(ofAt.getTime() + 7 * 86_400_000).toISOString(), waitDays: 7, releasedAt: null, stoppedAt: null, stopReason: null, ofAt: ofAt.toISOString(), plannedAt: null };
+      const id = Number((await db.insert(leads).values({ tenantId, publicId: `KV5${tag}K${index}`, categoryId: kombiCat, kind: "verkauf", firstName: "Pia", lastName: `Beispiel${index}`, email: `v552-${stamp}-${index}@beispiel.de`, phone: `+49 151 55200 ${5200 + index}`, postcode: "60311", city: "Frankfurt am Main", country: "DE", status: "genehmigt", cost: "0.00", supplierId: null, metadata: { street: `Sonnenweg ${index}`, kombi }, createdAt: new Date(ofAt.getTime() + 3_600_000) } as never))[0].insertId);
+      return { id, publicId: `KV5${tag}K${index}` };
+    };
+    const [a, b, c, d, e] = [await make(1, at("2027-01-04", 10)), await make(2, at("2027-01-05", 10)), await make(3, at("2027-01-06", 10)), await make(4, at("2027-01-07", 10)), await make(5, at("2027-01-08", 10))];
+    const f = await make(6, at("2027-01-12", 10));
+    const markOf = async (lead: { publicId: string }) => kombiMarkOf((await leadRow(lead.publicId)).metadata)!;
+    const notesOf = async (id: number) => (await db.select().from(leadStatusEvents).where(eq(leadStatusEvents.leadId, id))).map((event) => event.note ?? "");
+    const run = async (now: Date) => (await runKombiLeads(db, { tenantId, now })).find((item) => item.tenantId === tenantId)!;
+    try {
+      // aus (Standard): kein Tag der Verteilung, nichts fällig vor der Wartezeit
+      expect(await run(at("2027-01-05", 12))).toMatchObject({ released: 0 });
+      expect((await markOf(a)).plannedAt).toBeNull();
+      // einschalten – hier mit kleinen Mengen: Dienstag 2, Mittwoch 1, Donnerstag der Rest
+      const saved = await owner.leadops.kombiSave({ plan: { enabled: true, days: [{ weekday: 2, amount: 2 }, { weekday: 3, amount: 1 }, { weekday: 4, amount: null }] } });
+      expect(saved.settings.plan).toEqual({ enabled: true, days: [{ weekday: 2, amount: 2 }, { weekday: 3, amount: 1 }, { weekday: 4, amount: null }] });
+      for (const lead of [a, b, c, d, e]) expect((await markOf(lead)).plannedAt).toBe("2027-01-12T07:00:00.000Z"); // Di 12.01., 8 Uhr
+      expect((await markOf(f)).plannedAt).toBe("2027-01-19T07:00:00.000Z"); // Woche danach
+      expect(kombiStatusNote((await leadRow(a.publicId)).metadata, "genehmigt", at("2027-01-11", 12))?.short).toBe("Kombi · ab Di, 12.01.");
+      // Dienstag vor 8 Uhr: nichts
+      expect(await run(at("2027-01-12", 7))).toMatchObject({ released: 0 });
+      // Dienstag 9 Uhr: die zwei ältesten; die übrigen rücken auf Mittwoch
+      expect(await run(at("2027-01-12", 9))).toMatchObject({ released: 2, moved: 3 });
+      expect((await markOf(a)).releasedAt).toBe(at("2027-01-12", 9).toISOString()); expect((await markOf(b)).releasedAt).not.toBeNull();
+      expect(await notesOf(a.id)).toContain(`Kombi-Lead von KV5${tag}P1 nach der Verteilung freigegeben (Dienstag 2) – geht jetzt an die Auslieferung für Kombi-Leads.`);
+      for (const lead of [c, d, e]) expect(await markOf(lead)).toMatchObject({ releasedAt: null, plannedAt: "2027-01-13T07:00:00.000Z" });
+      expect(await run(at("2027-01-12", 15))).toMatchObject({ released: 0 }); // Dienstag ist voll
+      // Mittwoch: einer; Donnerstag: der Rest
+      expect(await run(at("2027-01-13", 9))).toMatchObject({ released: 1 });
+      expect((await markOf(c)).releasedAt).not.toBeNull(); for (const lead of [d, e]) expect((await markOf(lead)).plannedAt).toBe("2027-01-14T07:00:00.000Z");
+      expect(await run(at("2027-01-14", 9))).toMatchObject({ released: 2 });
+      for (const lead of [d, e]) expect((await markOf(lead)).releasedAt).toBe(at("2027-01-14", 9).toISOString());
+      expect(await markOf(f)).toMatchObject({ releasedAt: null, plannedAt: "2027-01-19T07:00:00.000Z" }); // aus dieser Woche: nächste Woche
+      // wieder aus: Wartezeit wie bisher (7 Tage nach dem PV-Lead)
+      await owner.leadops.kombiSave({ plan: { enabled: false } });
+      expect((await markOf(f)).plannedAt).toBeNull();
+      expect(kombiStatusNote((await leadRow(f.publicId)).metadata, "genehmigt", at("2027-01-14", 12))?.short).toBe("Kombi · ab Di, 19.01.");
+      expect((await readTenantKombi(db, tenantId)).plan.enabled).toBe(false);
+    } finally {
+      await owner.leadops.kombiSave({ plan: { enabled: false, days: [{ weekday: 2, amount: 40 }, { weekday: 3, amount: 40 }, { weekday: 4, amount: null }] } }).catch(() => undefined);
+      await db.update(orders).set({ status: "storniert" } as never).where(eq(orders.id, order.orderId)).catch(() => undefined);
+    }
+  }, 120000);
 });

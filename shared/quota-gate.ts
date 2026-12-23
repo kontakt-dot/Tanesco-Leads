@@ -12,6 +12,7 @@
  *  • Wartende Leads schickt der Zeitplaner von selbst los, sobald wieder Platz ist – erst ab 8 Uhr morgens, der älteste zuerst, höchstens 14 Tage nach
  *    dem Eingang. Solange Leads warten, stellt sich jeder neue Lead für dieses Kontingent hinten an.
  */
+import { kombiMarkOf } from "./kombi-leads"; // v552
 import { berlinBound, berlinDay, buildQuota, endpointAccount, providerName, quotaPeriod, quotaWindow, readQuotaRules, type QuotaPeriod, type ReportDelivery } from "./partner-report";
 
 export const QUOTA_FULL_PREFIX = "Kontingent im Dashboard erreicht";
@@ -155,6 +156,8 @@ export function releaseHourReached(now: Date): boolean {
 }
 /** Wartet er schon zu lange (gezählt ab dem Eingang des Leads)? */
 export const waitExpired = (createdAt: Date | string, now: Date): boolean => now.getTime() - new Date(createdAt).getTime() > QUOTA_WAIT_DAYS * 86_400_000;
+/** v552: Ab wann die 14 Tage zählen – bei Kombi-Leads ab ihrer Freigabe (vorher warten sie absichtlich auf ihren Tag), sonst ab dem Eingang. */
+export const quotaWaitSince = (lead: { createdAt: Date | string; metadata: unknown }): Date | string => kombiMarkOf(lead.metadata)?.releasedAt ?? lead.createdAt;
 /** Für die Auslieferung: Was im Dashboard für ihren Käufer eingestellt ist – „Wärmepumpe 100 je Woche“ */
 export function ruleText(rule: Pick<GateRule, "amount" | "period" | "categoryIds">, categoryName: (id: number) => string): string {
   return `${rule.categoryIds?.length ? rule.categoryIds.map(categoryName).join(", ") : "Alle Kategorien"}: ${count(rule.amount)} Leads ${quotaPeriod(rule.period).label}`;
