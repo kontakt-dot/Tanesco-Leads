@@ -6141,10 +6141,12 @@ html.dark .pr-mark.has-picture,html.dark .pr-card.has-brand .pr-mark.has-picture
 
 /* ─────────────────────────── Version 550 ───────────────────────────
    Kontingent steuert die Auslieferung: wie viele Leads auf das Kontingent warten (an der Karte) und der Hinweis in der Auslieferung („Leadmenge kommt aus dem Dashboard“). */
-.pr-quota-waiting{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 6px;margin:0;padding:3px 9px;border-radius:999px;border:1px solid var(--lt-line);background:var(--lt-tile);font-size:12px;color:var(--lt-ink-2)}
-.pr-quota-waiting svg{width:13px;height:13px;color:var(--lt-accent)}
-.pr-quota-waiting strong{font-size:13px;font-weight:760;color:var(--lt-ink);font-variant-numeric:tabular-nums}
-@media (max-width:640px){.pr-quota-waiting{border-radius:10px}}
+.pr-quota-waiting{display:inline-flex;align-items:center;gap:6px;margin:0;padding:3px 9px;border-radius:999px;border:1px solid var(--lt-line);background:var(--lt-tile);font-size:12px;color:var(--lt-ink-2)}
+.pr-quota-waiting svg{flex:none;width:13px;height:13px;color:var(--lt-accent)}
+.pr-quota-waiting strong{flex:none;font-size:13px;font-weight:760;color:var(--lt-ink);font-variant-numeric:tabular-nums}
+.pr-quota-waiting span{min-width:0}
+/* v551: am Handy bleiben Uhr, Zahl und Text nebeneinander – der Text bricht in seiner eigenen Spalte um (bis v550 rutschte er unter die Zahl) */
+@media (max-width:640px){.pr-quota-waiting{display:flex;align-items:flex-start;border-radius:10px;line-height:1.35}.pr-quota-waiting svg,.pr-quota-waiting strong{margin-top:1px}}
 .of-dash-quota{display:grid;gap:6px;padding:10px 12px;border:1px solid var(--lt-line);border-radius:12px;background:var(--lt-tile);box-shadow:inset 3px 0 0 var(--lt-accent)}
 .of-dash-quota-title{font-size:13px;font-weight:700;color:var(--lt-ink)}
 .of-dash-quota ul{display:grid;gap:4px;margin:0;padding:0;list-style:none}
