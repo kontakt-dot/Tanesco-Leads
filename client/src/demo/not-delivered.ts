@@ -2,6 +2,7 @@
  * v542 – „API Controlling“, Reiter „Nicht ausgeliefert“ in der Vorschau: Spiegel von server/not-delivered.ts mit dem Demo-Speicher. Regeln und Texte kommen aus
  * shared/not-delivered.ts; die offenen API-Fehler aus der Vorschau-Seite „API-Fehler“ (dieselbe Rechnung).
  */
+import { quotaWaitOf } from "../../../shared/quota-gate"; // v550
 import { retryInfoOf } from "../../../shared/delivery-retry";
 import { kombiWaiting } from "../../../shared/kombi-leads";
 import { approvedAtOf, daysBetween, notDeliveredOverview, notDeliveredReason, type NotDeliveredRow, type ProblemForLead } from "../../../shared/not-delivered";
@@ -40,7 +41,7 @@ export function notDeliveredProcedures(env: Env) {
         const notes = events.filter((event) => event.note && timeOf(event.occurredAt ?? event.createdAt) >= approvedAt.getTime() - 60_000).map((event) => ({ note: String(event.note) }));
         const meta = lead.metadata && typeof lead.metadata === "object" && !Array.isArray(lead.metadata) ? lead.metadata as Record<string, unknown> : {};
         const category = categoryName.get(lead.categoryId) ?? "ohne Kategorie"; const problem = problems.get(lead.id) ?? null;
-        const reason = notDeliveredReason({ problem: problem ? { kind: problem.kind, title: problem.title, advice: problem.advice, detail: problem.detail ?? null, parts: problem.parts ?? [] } : null, retry: retryInfoOf(lead.metadata, String(lead.status)), notes, categoryName: category, hasActiveDelivery: covered.has(Number(lead.categoryId)), autoDeliver: settings?.autoDeliver ?? true, fromCall: Boolean(meta.callRecordId) });
+        const reason = notDeliveredReason({ quotaWait: quotaWaitOf(lead.metadata) /* v550 */, problem: problem ? { kind: problem.kind, title: problem.title, advice: problem.advice, detail: problem.detail ?? null, parts: problem.parts ?? [] } : null, retry: retryInfoOf(lead.metadata, String(lead.status)), notes, categoryName: category, hasActiveDelivery: covered.has(Number(lead.categoryId)), autoDeliver: settings?.autoDeliver ?? true, fromCall: Boolean(meta.callRecordId) });
         const name = [lead.firstName, lead.lastName].filter(Boolean).join(" ") || String(lead.company ?? lead.publicId);
         return { leadId: lead.id, publicId: String(lead.publicId), name, categoryId: (lead.categoryId ?? null) as number | null, categoryName: category, supplierName: (lead.supplierName as string | null) ?? (lead.supplierId ? supplierName.get(lead.supplierId) ?? null : null), createdAt: created.toISOString(), approvedAt: approvedAt.toISOString(), days: daysBetween(approvedAt, now), reason };
       });

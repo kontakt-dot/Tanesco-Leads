@@ -12653,4 +12653,69 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       state.__summaryPlan = undefined;
     }
   }, 120000);
+  it("v550. Das Kontingent im Dashboard steuert die Auslieferung (Wunsch vom 23.12., 12:24: „Es muss eigentlich immer auf die Menge, die ich im Dashboard einstelle … Wenn wir dann mehr als 100 zum Beispiel schicken, dann soll der Lead gespeichert werden … Sobald mehr Kontingent frei ist, soll dieser Lead dann rausgehen.“): die Leadmenge der Auslieferung zählt nicht mehr (nicht „erfüllt“); voll → er wartet (Vermerk, kein API-Fehler, „Nicht ausgeliefert“: wartet, an der Karte, in der Auslieferung); direkt geht nichts darüber hinaus; neue stellen sich hinten an; vor 8 Uhr nichts, ab 8 Uhr der älteste zuerst; nach 14 Tagen wartet er nicht mehr (Namen erfunden)", async () => {
+    const tenantId = S.tenantId as number; const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase();
+    const { deliverLeadNow } = await import("./lead-pipeline"); const { releaseQuotaWaiting } = await import("./quota-gate"); const { deliveryEndpoints: endpointsTable, partnerAccounts: accountsTable } = await import("../drizzle/schema");
+    const cat = (await owner.leadops.createCategory({ shortcode: `KQ5${tag}`, name: `V550 Wärme ${stamp}`, defaultLeadPrice: "40.00" })).id!;
+    const company = `V550 Wärmewerk ${stamp}`;
+    const created = await owner.leadops.createMember({ firstName: "Kora", lastName: "Beispiel", company, email: `v550-kaeufer-${stamp}@kunde.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
+    const buyer = { membershipId: created.membershipId, userId: (await owner.leadops.getMemberDetail({ membershipId: created.membershipId })).user.id };
+    const url = `https://v550-${stamp}.example/api/leads`;
+    await owner.leadops.saveDeliveryEndpoint({ membershipId: buyer.membershipId, categoryId: cat, enabled: true, method: "POST", url, sourceFilterMode: "alle", sourceSupplierIds: [], fieldFilters: [], headers: [], authEnabled: false, auth: null, bodyTemplate: "", omitAutoFields: false, rotate: false, valueMappings: [] });
+    // Leadmenge der Auslieferung: einmalig 1 – sie zählt nicht mehr, sobald das Dashboard ein Kontingent für die Kategorie hat
+    const order = await owner.leadops.createOrder({ name: `V550 ${stamp}`, buyerName: company, categoryId: cat, quantity: 1, unitPrice: 40, status: "aktiv" });
+    await owner.leadops.saveOrderWorkspace({ orderId: order.orderId, name: `V550 ${stamp}`, buyerName: company, buyerUserId: buyer.userId, categoryId: cat, categoryIds: [cat], quantity: 1, unitPrice: 40, supplierId: null, supplierMode: "alle", supplierIds: [], deliveryInterval: "sofort", compensateClaims: true, priority: 1, realtimeDelivery: true, startsAt: null, endsAt: null, ongoing: true, deliveryDays: ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"], deliveryArea: "landesweit", pauses: [], advancedFilters: { minAgeDays: null, maxLeadPrice: null, postcodes: null } });
+    await owner.leadops.setOrderWorkspaceActive({ orderId: order.orderId, active: true });
+    await owner.leadops.setPartnerQuota({ accountId: -buyer.userId, quotas: [{ amount: 2, period: "week", categoryIds: [cat] }] });
+    const account = (await db.select().from(accountsTable).where(and(eq(accountsTable.tenantId, tenantId), eq(accountsTable.buyerUserId, buyer.userId))))[0]; expect(account).toBeTruthy();
+    const make = async (index: number, extra: Record<string, unknown> = {}) => (await db.select().from(leads).where(eq(leads.id, Number((await db.insert(leads).values({ tenantId, publicId: `KQ5${tag}${index}`, categoryId: cat, kind: "verkauf", firstName: "Wera", lastName: `Beispiel${index}`, email: `v550-${stamp}-${index}@beispiel.de`, phone: `+49 151 55000 ${5500 + index}`, postcode: "60311", city: "Frankfurt am Main", country: "DE", status: "genehmigt", cost: "0.00", supplierId: null, metadata: { street: `Sonnenweg ${index}` }, ...extra } as never))[0].insertId))))[0];
+    const [one, two, three, four] = [await make(1), await make(2), await make(3), await make(4)];
+    const toBuyer = (from: number) => outbound.slice(from).filter((call) => call.url === url);
+    const notesOf = async (id: number) => (await db.select().from(leadStatusEvents).where(eq(leadStatusEvents.leadId, id))).map((event) => event.note ?? "");
+    const berlinHour = (value: Date) => Number(new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hourCycle: "h23", timeZone: "Europe/Berlin" }).formatToParts(value).find((part) => part.type === "hour")?.value);
+    const day = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" });
+    const at = (hour: number) => [1, 2].map((offset) => new Date(`${day}T${String(hour).padStart(2, "0")}:30:00+0${offset}:00`)).find((value) => berlinHour(value) === hour)!;
+    try {
+      const before = outbound.length;
+      // zwei gehen raus – die Leadmenge der Auslieferung (einmalig 1) zählt nicht mehr, die Auslieferung wird nicht „erfüllt“
+      await owner.leadops.deliverLead({ publicId: one.publicId, orderId: order.orderId }); await owner.leadops.deliverLead({ publicId: two.publicId, orderId: order.orderId });
+      expect(toBuyer(before)).toHaveLength(2); expect((await db.select().from(orders).where(eq(orders.id, order.orderId)))[0].status).not.toBe("erfüllt");
+      // der dritte: Kontingent voll → er geht nicht raus und wartet
+      await expect(owner.leadops.deliverLead({ publicId: three.publicId, orderId: order.orderId })).rejects.toThrow(/Kontingent im Dashboard erreicht \(2\/2 diese Woche\) – geht ab Montag, \d\d\.\d\d\., 8 Uhr wieder/);
+      expect(toBuyer(before)).toHaveLength(2);
+      expect((await leadRow(three.publicId)).metadata).toMatchObject({ quotaWait: { accountId: account.id, buyerUserId: buyer.userId, categoryId: cat, who: company } });
+      expect((await notesOf(three.id)).some((note) => note.startsWith(`Wartet auf das Kontingent von ${company} (Kontingent im Dashboard erreicht (2/2 diese Woche)`))).toBe(true);
+      expect((await owner.leadops.apiErrorOverview({ days: 30 })).problems.some((item) => item.publicId === three.publicId)).toBe(false);
+      expect((await owner.leadops.notDeliveredLeads()).rows.find((row) => row.publicId === three.publicId)?.reason).toMatchObject({ kind: "wartet", title: `Wartet auf das Kontingent von ${company}`, inApiErrors: false });
+      const card = (await owner.leadops.partnerReport({})).cards.find((item) => item.account.id === account.id)!;
+      expect(card.quotas[0]).toMatchObject({ amount: 2, accepted: 2, waiting: 1 });
+      expect((await owner.leadops.getOrderWorkspace({ orderId: order.orderId })).dashboardQuotas).toMatchObject({ accountId: account.id, who: company, rules: [{ amount: 2, period: "week", categoryIds: [cat], used: 2, waiting: 1, full: true }] });
+      // direkt an den Käufer: auch nicht über das Kontingent hinaus
+      const direct = await owner.leadops.deliverLeadsToBuyer({ publicIds: [four.publicId], buyerUserId: buyer.userId });
+      expect(direct).toMatchObject({ sent: 0, failed: 1 }); expect(direct.results[0].message).toMatch(/^Kontingent im Dashboard erreicht \(2\/2 diese Woche\)/); expect(toBuyer(before)).toHaveLength(2);
+      // Kontingent erhöht – der dritte wartet schon: der vierte stellt sich hinten an
+      await owner.leadops.setPartnerQuota({ accountId: account.id, quotas: [{ amount: 4, period: "week", categoryIds: [cat] }] });
+      await expect(owner.leadops.deliverLead({ publicId: four.publicId, orderId: order.orderId })).rejects.toThrow("Es warten schon Leads auf das Kontingent (1) – dieser stellt sich hinten an");
+      expect((await leadRow(four.publicId)).metadata).toMatchObject({ quotaWait: { accountId: account.id } }); expect(toBuyer(before)).toHaveLength(2);
+      // nach 14 Tagen wartet er nicht mehr von selbst
+      const old = await make(5, { createdAt: new Date(Date.now() - 15 * 86_400_000), metadata: { street: "Sonnenweg 5", quotaWait: { accountId: account.id, buyerUserId: buyer.userId, categoryId: cat, since: new Date(Date.now() - 15 * 86_400_000).toISOString(), who: company } } });
+      const deliver = (now: Date) => (lead: typeof one) => deliverLeadNow(db, { tenantId, actorUserId: null, lead, now, quotaRelease: true });
+      // vor 8 Uhr geht nichts raus
+      const early = await releaseQuotaWaiting(db, tenantId, at(6), deliver(at(6)));
+      expect(early).toMatchObject({ released: 0, expired: 1 }); expect(toBuyer(before)).toHaveLength(2);
+      expect((await leadRow(old.publicId)).metadata).not.toHaveProperty("quotaWait"); expect(await notesOf(old.id)).toContain("Wartet auf das Kontingent: seit 14 Tagen kein Platz – er wartet nicht mehr von selbst. Bitte von Hand ausliefern oder das Kontingent erhöhen.");
+      // ab 8 Uhr: der älteste zuerst
+      const morning = await releaseQuotaWaiting(db, tenantId, at(9), deliver(at(9)));
+      expect(morning).toMatchObject({ released: 2, waiting: 0 }); expect(toBuyer(before)).toHaveLength(4);
+      expect(toBuyer(before).slice(2).map((call) => JSON.stringify(call.body).includes(`Beispiel3`) ? 3 : JSON.stringify(call.body).includes(`Beispiel4`) ? 4 : 0)).toEqual([3, 4]);
+      expect((await leadRow(three.publicId)).metadata).not.toHaveProperty("quotaWait"); expect((await leadRow(four.publicId)).metadata).not.toHaveProperty("quotaWait");
+      // jetzt voll (4/4): nichts mehr wartet, die Karte zeigt es
+      const after = (await owner.leadops.partnerReport({})).cards.find((item) => item.account.id === account.id)!.quotas[0];
+      expect(after).toMatchObject({ amount: 4, accepted: 4 }); expect(after.waiting ?? 0).toBe(0);
+    } finally {
+      await db.update(endpointsTable).set({ enabled: false }).where(and(eq(endpointsTable.tenantId, tenantId), eq(endpointsTable.categoryId, cat)));
+      await owner.leadops.setOrderWorkspaceActive({ orderId: order.orderId, active: false }).catch(() => undefined);
+      await db.delete(accountsTable).where(and(eq(accountsTable.tenantId, tenantId), eq(accountsTable.buyerUserId, buyer.userId)));
+    }
+  }, 120000);
 });

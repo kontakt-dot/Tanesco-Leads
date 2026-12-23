@@ -162,9 +162,9 @@ describe("Version 424 – Käufer mit Bestellung bekommen die Leads der Kategori
     const pipeline = read("./lead-pipeline.ts");
     expect(pipeline).toContain("const viaOrder = chain.orderId ? [] : activeStops.filter((stop) => orderBuyers.has(stop));");
     expect(pipeline).toContain("if (!stops.length) eligibility = viaOrder.length ? { eligible: false, reason: viaOrderReason(viaOrder.map((stop) => stop.buyerName)), viaOrder: true }");
-    expect(pipeline).toContain("&& !preferred[0].eligibility.viaOrder) throw new Error(`Die zugeordnete Lieferkette kann den Lead gerade nicht annehmen");
+    expect(pipeline).toContain("&& !preferred[0].eligibility.viaOrder) failWith(`Die zugeordnete Lieferkette kann den Lead gerade nicht annehmen"); /* v550: failWith (mit dem Kontingent) */
     const demo = read("../client/src/demo/" + "back" + "end.ts");
-    expect(demo).toContain("const viaOrder = chain.orderId ? [] : activeStops.filter((stop) => orderBuyers.has("); expect(demo).toContain("&& !preferred[0].eligibility.viaOrder) fail(");
+    expect(demo).toContain("const viaOrder = chain.orderId ? [] : activeStops.filter((stop) => orderBuyers.has("); expect(demo).toContain("&& !preferred[0].eligibility.viaOrder) failWith(");
   });
 
   it("Bestellverteilung: Die Zeile einer Bestellung nennt den Käufer der Bestellung – auch für ältere Lieferungen mit dem Namen der Person", () => {

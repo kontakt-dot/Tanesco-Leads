@@ -584,6 +584,8 @@ export function buildApiErrorOverview(input: {
   for (const lead of input.leads) {
     if (onlyCategories && !onlyCategories.has(lead.categoryId)) continue;
     const meta = metaOf(lead.metadata);
+    // v550: Er wartet auf ein Kontingent im Dashboard (shared/quota-gate.ts) – das ist kein Fehler; er steht unter „Nicht ausgeliefert“ als „wartet“
+    if ((lead.status === "genehmigt" || lead.status === "neu") && meta.quotaWait && typeof meta.quotaWait === "object") continue;
     const dismissedAt = typeof meta.apiErrorsDismissedAt === "string" || meta.apiErrorsDismissedAt instanceof Date ? time(meta.apiErrorsDismissedAt) || 0 : 0; // v510: auch als Datum (Vorschau nach dem Neuladen)
     const events = (eventsByLead.get(lead.id) ?? []).slice().sort((a, b) => time(a.occurredAt) - time(b.occurredAt) || a.id - b.id);
     const deliveries = deliveriesByLead.get(lead.id) ?? [];

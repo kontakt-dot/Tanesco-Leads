@@ -1484,16 +1484,21 @@ export async function deliverAfterApproval(db: Db, tenantId: number, leadId: num
       await db.insert(leadStatusEvents).values({ tenantId, leadId, previousStatus: after, nextStatus: after, actorUserId, note: `${NO_RETRY_NOTE} Stimmt eine Angabe nicht: berichtigen und „Erneut ausliefern“ – sonst an einen anderen Käufer geben oder abhaken.` });
       return "abgelehnt";
     }
-    await queueForOrder(db, tenantId, leadId, result.orderId ?? null, actorUserId);
+    if (!(await waitsForQuota(db, leadId))) await queueForOrder(db, tenantId, leadId, result.orderId ?? null, actorUserId); // v550: wartet er auf ein Kontingent, schiebt der Zeitplaner ihn dafür nach
     return "abgelehnt";
   } catch (error) {
     if (isBlockRefusal(error instanceof Error ? error.message : "")) return "übersprungen"; // v474: Der Kontakt ist gesperrt – der Vermerk steht schon am Lead, er wartet auf nichts
     await db.insert(leadStatusEvents).values({ tenantId, leadId, previousStatus: lead.status, nextStatus: lead.status, actorUserId, note: `Auslieferung nach der Freigabe nicht möglich: ${error instanceof Error ? error.message : "unbekannt"}`.slice(0, 900) });
-    await queueForOrder(db, tenantId, leadId, null, actorUserId);
+    if (!(await waitsForQuota(db, leadId))) await queueForOrder(db, tenantId, leadId, null, actorUserId); // v550
     return "abgelehnt";
   }
 }
 
+/** v550: Wartet der Lead auf ein Kontingent im Dashboard? Dann merkt er sich keine Auslieferung – der Zeitplaner schiebt ihn für das Kontingent nach. */
+async function waitsForQuota(db: Db, leadId: number): Promise<boolean> {
+  const row = (await db.select({ metadata: leads.metadata }).from(leads).where(eq(leads.id, leadId)).limit(1))[0];
+  const { quotaWaitOf } = await import("../shared/quota-gate"); return Boolean(quotaWaitOf(row?.metadata));
+}
 /** v419: So oft und so schnell versucht es der Zeitplaner wieder (Text im Lead-Log). */
 export const QUEUED_FOR_ORDER_NOTE = "versucht es von selbst wieder";
 /**

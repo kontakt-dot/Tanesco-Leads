@@ -31,6 +31,8 @@ import { syncInbox } from "./inbox";
 import { tenantsWithImap } from "./mail-settings";
 import { metaConnections } from "../drizzle/schema";
 import { deliverLeadNow, loadDeliverySettings, metadataOf, type Db } from "./lead-pipeline";
+import { releaseQuotaWaiting } from "./quota-gate"; // v550: Leads, die auf ein Kontingent im Dashboard warten
+import { quotaWaitOf } from "../shared/quota-gate";
 import { intervalWindowOpen } from "./order-eligibility";
 import { prunePlaybackCache, purgeExpiredCalls } from "./call-qa";
 import { predictiveTick, releaseWrapUps, reconcileSipgateRecordings, syncSipgateCalls } from "./dialer";
@@ -62,6 +64,11 @@ export async function runScheduledDeliveries(db: Db, options: { tenantId?: numbe
   for (const tenantId of tenantIds) {
     const summary: ScheduledRunSummary = { tenantId, checked: 0, delivered: 0, rejected: 0, skipped: 0, abandoned: 0, refused: 0, details: [] };
     const settings = await loadDeliverySettings(db, tenantId);
+    // v550: zuerst die Leads, die auf ein Kontingent im Dashboard warten – sobald es Platz hat, ab 8 Uhr morgens, der älteste zuerst (server/quota-gate.ts)
+    try {
+      const quota = await releaseQuotaWaiting(db, tenantId, now, (lead) => deliverLeadNow(db, { tenantId, actorUserId: null, lead, now, settings, quotaRelease: true }));
+      summary.delivered += quota.released; summary.abandoned += quota.expired; summary.details.push(...quota.details);
+    } catch (error) { summary.details.push(`Kontingent: ${error instanceof Error ? error.message : "unbekannter Fehler"}`); }
     // v416: Nach einer Absage steht der Lead auf „PrePing abgelehnt“; eine Dublette wird nicht wiederholt. v473: Wiederholt wird nur noch, was nichts über
     // den Lead sagt (Störung, keine Antwort, zurückgehalten) – nach einem Nein des Käufers nicht mehr (siehe refusedForGood)
     const refusedSince = new Date(now.getTime() - REFUSED_WATCH_DAYS * 86_400_000);
@@ -76,6 +83,7 @@ export async function runScheduledDeliveries(db: Db, options: { tenantId?: numbe
     const refusedIds = pending.filter((lead) => lead.status === "vorab_abgelehnt").map((lead) => lead.id);
     const answers = refusedIds.length ? (await db.select({ leadId: integrationEvents.leadId, responseStatus: integrationEvents.responseStatus, responseBody: integrationEvents.responseBody, externalReference: integrationEvents.externalReference, occurredAt: integrationEvents.occurredAt }).from(integrationEvents).where(and(eq(integrationEvents.tenantId, tenantId), inArray(integrationEvents.leadId, refusedIds), eq(integrationEvents.eventType, "abgelehnt")))).filter((row) => !String(row.externalReference ?? "").startsWith("Rückgabe/")) : [];
     for (const lead of pending) {
+      if (quotaWaitOf(lead.metadata)) { summary.skipped += 1; continue; } // v550: wartet auf ein Kontingent – oben nachgeschoben, nicht hier
       const orderId = Number(metadataOf(lead).assignedOrderId); const config = configs.find((row) => row.orderId === orderId); const order = orderRows.find((row) => row.id === orderId);
       if (!order || !config) { summary.skipped += 1; continue; }
       const attempts = deliveries.filter((row) => row.leadId === lead.id && row.orderId === orderId && row.result === "abgelehnt");

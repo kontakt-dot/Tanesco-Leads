@@ -6138,3 +6138,17 @@ html.dark .pr-mark.has-picture,html.dark .pr-card.has-brand .pr-mark.has-picture
 .pr-week-period{display:block;font-style:normal;font-size:11px;color:var(--lt-muted);font-variant-numeric:tabular-nums}
 @media (max-width:1100px){.pr-week-period-field{grid-column:1/-1}}
 @media (max-width:640px){.pr-week-period-field{grid-column:1/-1}.pr-week-range{flex-wrap:wrap}.pr-week-range>span{display:none}.pr-week-range .pr-week-input{flex:1 1 140px}}
+
+/* ─────────────────────────── Version 550 ───────────────────────────
+   Kontingent steuert die Auslieferung: wie viele Leads auf das Kontingent warten (an der Karte) und der Hinweis in der Auslieferung („Leadmenge kommt aus dem Dashboard“). */
+.pr-quota-waiting{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 6px;margin:0;padding:3px 9px;border-radius:999px;border:1px solid var(--lt-line);background:var(--lt-tile);font-size:12px;color:var(--lt-ink-2)}
+.pr-quota-waiting svg{width:13px;height:13px;color:var(--lt-accent)}
+.pr-quota-waiting strong{font-size:13px;font-weight:760;color:var(--lt-ink);font-variant-numeric:tabular-nums}
+@media (max-width:640px){.pr-quota-waiting{border-radius:10px}}
+.of-dash-quota{display:grid;gap:6px;padding:10px 12px;border:1px solid var(--lt-line);border-radius:12px;background:var(--lt-tile);box-shadow:inset 3px 0 0 var(--lt-accent)}
+.of-dash-quota-title{font-size:13px;font-weight:700;color:var(--lt-ink)}
+.of-dash-quota ul{display:grid;gap:4px;margin:0;padding:0;list-style:none}
+.of-dash-quota li{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;font-size:13px;color:var(--lt-ink)}
+.of-dash-quota li strong{font-weight:650}
+.of-dash-quota li small{font-size:12px;color:var(--lt-muted);font-variant-numeric:tabular-nums}
+.of-dash-quota li.is-full small{color:var(--lt-ink-2);font-weight:600}

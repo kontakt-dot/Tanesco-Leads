@@ -216,7 +216,19 @@ export type ReportQuota = {
   open: number; over: number;
   /** Tage, die im Zeitraum noch bleiben (heute eingeschlossen) – und wie viele Leads je Tag dafür reichen (aufgerundet) */
   daysLeft: number; perDay: number;
+  /** v550: so viele Leads warten gerade auf dieses Kontingent (gehen von selbst raus, sobald Platz ist) – setzt die Abfrage „partnerReport“ */
+  waiting?: number;
 };
+/** v550: Wartende Leads an die Kontingente der Karten hängen – je Karte und Kontingent (Kategorie im Kontingent bzw. alle Kategorien) */
+export function withWaiting<T extends { account: { id: number }; quota: ReportQuota | null; quotas: ReportQuota[] }>(cards: T[], waiting: Array<{ accountId: number; categoryId: number }>): T[] {
+  const of = (accountId: number, quota: ReportQuota) => waiting.filter((row) => row.accountId === accountId && (!quota.categoryIds || quota.categoryIds.includes(row.categoryId))).length;
+  return cards.map((card) => {
+    if (!card.quotas.length && !card.quota) return card;
+    // nur wenn welche warten – sonst bleibt das Kontingent, wie es war
+    const add = (quota: ReportQuota): ReportQuota => { const waiting = of(card.account.id, quota); return waiting ? { ...quota, waiting } : quota; };
+    return { ...card, quotas: card.quotas.map(add), quota: card.quota ? add(card.quota) : null };
+  });
+}
 /** Der laufende Zeitraum eines Kontingents: heute, die Woche von Montag bis Sonntag oder der Kalendermonat. */
 export function quotaWindow(period: QuotaPeriod, today: string): { from: string; to: string } {
   return quickRange(period === "day" ? "today" : period === "month" ? "month" : "week", today);

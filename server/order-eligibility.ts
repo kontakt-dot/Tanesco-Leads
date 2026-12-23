@@ -19,7 +19,7 @@ const dayEnd = (date: Date) => { const copy = new Date(date); copy.setHours(23, 
  * `deliveredCount` (v426): was auf die Menge zählt – bei einer Tages-, Wochen- oder Monatsmenge nur der laufende Zeitraum (shared/order-quantity.ts countTowardsQuantity).
  * `categoryDelivered` (v428): dasselbe nur für die Kategorie des Leads – hat sie eine eigene Menge („Wärmepumpe 100 am Tag“), zählt diese; `categoryName` steht im Grund.
  */
-export function orderBlocks(config: OrderEligibilityConfig | undefined, lead: { supplierId: number | null; postcode: string | null; cost: string | number | null; categoryId?: number | null }, deliveredCount: number, now = new Date(), categoryDelivered = 0, categoryName?: string | null): { chain: string | null; station: string | null } {
+export function orderBlocks(config: OrderEligibilityConfig | undefined, lead: { supplierId: number | null; postcode: string | null; cost: string | number | null; categoryId?: number | null }, deliveredCount: number, now = new Date(), categoryDelivered = 0, categoryName?: string | null, /** v550: Für die Kategorie des Leads gilt das Kontingent im Dashboard – die Leadmenge der Auslieferung zählt dann nicht */ dashboardQuota = false): { chain: string | null; station: string | null } {
   if (!config) return { chain: null, station: null };
   const categoryCap = categoryAmount(config.categoryQuantities, lead.categoryId);
   const restrictions = (config.supplierRestrictions ?? {}) as { blockUnknownSuppliers?: boolean; allowedSupplierIds?: number[] };
@@ -27,8 +27,8 @@ export function orderBlocks(config: OrderEligibilityConfig | undefined, lead: { 
   const chain = !config.active ? "Auslieferung ist deaktiviert"
     : config.startsAt && now < dayStart(config.startsAt) ? "Auslieferungszeitraum hat noch nicht begonnen"
     : !config.ongoing && config.endsAt && now > dayEnd(config.endsAt) ? "Auslieferungszeitraum ist abgelaufen"
-    : config.requestedQuantity > 0 && deliveredCount >= config.requestedQuantity ? quantityReached(config.quantityPeriod, deliveredCount, config.requestedQuantity, now)
-    : categoryCap !== null && categoryDelivered >= categoryCap ? quantityReached(config.quantityPeriod, categoryDelivered, categoryCap, now, categoryName || "diese Kategorie")
+    : !dashboardQuota && config.requestedQuantity > 0 && deliveredCount >= config.requestedQuantity ? quantityReached(config.quantityPeriod, deliveredCount, config.requestedQuantity, now)
+    : !dashboardQuota && categoryCap !== null && categoryDelivered >= categoryCap ? quantityReached(config.quantityPeriod, categoryDelivered, categoryCap, now, categoryName || "diese Kategorie")
     : restrictions.blockUnknownSuppliers && !(lead.supplierId && allowedIds.includes(lead.supplierId)) ? "Lieferant für diese Auslieferung nicht freigegeben"
     : null;
   return { chain, station: stationBlock(config, lead, now) };

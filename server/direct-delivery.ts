@@ -15,6 +15,8 @@ import { closeAutomaticRefusalClaims, leadCampaignRules, noteDeliveryFailure, ty
 import { handOverToBuyerEndpoints } from "./outbound-endpoints";
 import { blockRefusal } from "../shared/lead-contact-blocks"; // v474: Sperrliste
 import { catchBlockedLead, findLeadBlock } from "./lead-contact-blocks";
+import { clearQuotaWait, loadGateData } from "./quota-gate"; // v550: Kontingent im Dashboard
+import { fullBlock } from "../shared/quota-gate";
 
 export type DirectDeliveryResult = { publicId: string; ok: boolean; buyerName: string; message: string; partnerReference: string | null; unitPrice: string };
 /** Status, in denen ein Lead direkt an einen Käufer gehen darf (v416: auch nach einer Absage – „Dublette“, „PrePing abgelehnt“) */
@@ -50,6 +52,10 @@ export async function deliverLeadToBuyer(db: Db, input: { tenantId: number; acto
   if (campaignSkip) return fail(campaignSkip);
   // v545: ohne Straße und Hausnummer auch nicht direkt – der Lead steht dann unter API Controlling („Angaben fehlen“)
   if (leadStreetMissing(lead.metadata)) { await noteDeliveryFailure(db, tenantId, lead, STREET_MISSING_REFUSAL, input.actorUserId); return fail(STREET_MISSING_REFUSAL); }
+  // v550: Ist das Kontingent dieses Käufers im Dashboard für die Kategorie voll, geht auch direkt nichts raus (mehr als eingestellt geht nicht raus).
+  // Die Reihenfolge der wartenden Leads zählt hier nicht – wer direkt sendet, entscheidet selbst, welcher Lead den freien Platz bekommt.
+  const quotaFull = fullBlock(await loadGateData(db, tenantId, now), buyer.userId, { id: lead.id, categoryId: lead.categoryId }, now);
+  if (quotaFull) return fail(`${quotaFull.text}. Das Kontingent stellt man im Dashboard unter „Plattformen“ bzw. „Firmenkunden“ ein.`);
 
   const { unitPrice, orderNumber } = await directDeliveryPrice(db, tenantId, buyer.userId, lead.categoryId);
   const handOver = await handOverToBuyerEndpoints(db, { tenantId, buyerUserId: buyer.userId, lead, extraValues: { order_number: orderNumber ?? "", unit_price: unitPrice } });
@@ -81,6 +87,7 @@ export async function deliverLeadToBuyer(db: Db, input: { tenantId: number; acto
     await settle(refusal, refusal ? `${buyerName} hat den Lead bei der Übergabe abgelehnt` : "die Übergabe hat nicht geklappt");
     return { ...fail(message), unitPrice };
   }
+  await clearQuotaWait(db, lead.id).catch(() => undefined); // v550: er ist raus – er wartet nicht mehr auf ein Kontingent
   await db.transaction(async (tx) => {
     await tx.insert(leadDeliveries).values({ tenantId, leadId: lead.id, orderId: null, buyerName, unitPrice, result: "angenommen", acceptedAt: now, occurredAt: now });
     await tx.update(leads).set({ status: "zugewiesen", assignedAt: now }).where(eq(leads.id, lead.id));

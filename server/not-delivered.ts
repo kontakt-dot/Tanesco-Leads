@@ -2,6 +2,7 @@
  * v542 – „API Controlling“, Reiter „Nicht ausgeliefert“ (Regeln und Texte: shared/not-delivered.ts). Nur lesen: welche freigegebenen Leads bei keinem
  * Käufer sind (wie die Kachel unter „Leads“, ohne Kombi-Leads, die geplant warten) – und je Lead, warum.
  */
+import { quotaWaitOf } from "../shared/quota-gate"; // v550
 import { and, desc, eq, inArray, isNull, like, ne, or, sql } from "drizzle-orm";
 import { callQaConfigs, deliveryChains, deliveryStops, leadCategories, leadStatusEvents, leads, orderOperationalConfigs, orders, suppliers } from "../drizzle/schema";
 import { NO_RETRY_NOTE, type ApiProblem } from "../shared/api-errors";
@@ -54,7 +55,7 @@ export async function notDeliveredLeads(db: Db, tenantId: number, now = new Date
     const notes = list.filter((event) => event.note && event.occurredAt.getTime() >= approvedAt.getTime() - 60_000).map((event) => ({ note: String(event.note) }));
     const meta = lead.metadata && typeof lead.metadata === "object" && !Array.isArray(lead.metadata) ? lead.metadata as Record<string, unknown> : {};
     const problem = problems.get(lead.id) ?? null; const category = categoryName.get(lead.categoryId) ?? "ohne Kategorie";
-    const reason = notDeliveredReason({ problem: problem ? { kind: problem.kind, title: problem.title, advice: problem.advice, detail: problem.detail, parts: problem.parts } : null, retry: retryInfoOf(lead.metadata, lead.status), notes, categoryName: category, hasActiveDelivery: covered.has(lead.categoryId), autoDeliver, fromCall: Boolean(meta.callRecordId) });
+    const reason = notDeliveredReason({ quotaWait: quotaWaitOf(lead.metadata) /* v550 */, problem: problem ? { kind: problem.kind, title: problem.title, advice: problem.advice, detail: problem.detail, parts: problem.parts } : null, retry: retryInfoOf(lead.metadata, lead.status), notes, categoryName: category, hasActiveDelivery: covered.has(lead.categoryId), autoDeliver, fromCall: Boolean(meta.callRecordId) });
     return { leadId: lead.id, publicId: lead.publicId, name: leadDisplayName(lead) || lead.company || lead.publicId, categoryId: lead.categoryId, categoryName: category, supplierName: lead.supplierName ?? (lead.supplierId ? supplierName.get(lead.supplierId) ?? null : null), createdAt: lead.createdAt.toISOString(), approvedAt: approvedAt.toISOString(), days: daysBetween(approvedAt, now), reason };
   });
   return notDeliveredOverview(rows, heldIds.length);

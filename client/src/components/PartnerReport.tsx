@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { trpc } from "@/lib/trpc";
-import { BadgeCheck, Cable, CalendarRange, Check, ChevronDown, Inbox, Info, KeyRound, PackagePlus, Pencil, Plus, RefreshCw, Search, Send, Wallet, X } from "lucide-react";
+import { BadgeCheck, Cable, CalendarRange, Check, ChevronDown, Clock, Inbox, Info, KeyRound, PackagePlus, Pencil, Plus, RefreshCw, Search, Send, Wallet, X } from "lucide-react";
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { toast } from "sonner";
 import CategoryMultiSelect from "./CategoryMultiSelect";
@@ -114,6 +114,8 @@ function QuotaForm({ rule, categories, who, busy, onSave, onCancel, onRemove }: 
       {onRemove && <button type="button" className="pr-quota-remove" disabled={busy} onClick={onRemove}>Kontingent entfernen</button>}
     </div>
     <p className="pr-quota-help">So viele Leads soll {who} {quotaPeriod(period).each} annehmen – {cats.length ? `nur aus ${quotaSparten(cats, categories)}` : "aus allen Kategorien"}. Gezählt wird nur, was bei {who} angekommen ist (ausgeliefert) – was {who} beim Senden nicht nimmt (Dublette oder abgelehnt), zählt nicht mit.</p>
+    {/* v550: Das Kontingent steuert die Auslieferung */}
+    <p className="pr-quota-help">Mehr geht nicht raus: Ist das Kontingent voll, warten weitere Leads und gehen von selbst raus, sobald wieder Platz ist – ab 8 Uhr morgens, der älteste zuerst (höchstens 14 Tage). Die Leadmenge in der Auslieferung zählt für diese Kategorien dann nicht mehr.</p>
   </form>;
 }
 /** v482: „16.11. – 22.11.2026“ – das Jahr steht nur einmal, wenn beide Tage im selben Jahr liegen */
@@ -139,6 +141,8 @@ function QuotaBox({ quota, categories, who, onEdit }: { quota: ReportQuota; cate
       <p className={`pr-quota-delivered${quota.accepted ? " is-accepted" : ""}`} title={`${count(quota.accepted)} von ${count(quota.amount)} bestellten Leads sind bei ${who} angekommen (${reached} %).`}><span>Ausgeliefert</span>{" "}<strong>{count(quota.accepted)}</strong>{" "}<span className="pr-quota-of">von {count(quota.amount)}</span>{" "}<b className="pr-quota-rate">{reached} %</b></p>
       <div className="pr-quota-bar" role="img" aria-label={`${count(quota.accepted)} von ${count(quota.amount)} ausgeliefert`}><i style={{ width: `${Math.max(quota.accepted ? 2 : 0, reached)}%` }} /></div>
       <p className="pr-quota-main" title={sentence}>{quota.open ? <><strong>{count(quota.open)}</strong><span>noch nachschieben</span></> : <><strong><Check aria-hidden="true" /></strong><span>Kontingent erfüllt</span>{quota.over ? <small>{count(quota.over)} mehr als bestellt</small> : null}</>}</p>
+      {/* v550: Leads, die auf dieses Kontingent warten – sie gehen von selbst raus */}
+      {quota.waiting ? <p className="pr-quota-waiting" role="status" title={`Diese Leads gehen nicht über das Kontingent hinaus an ${who}. Die Software liefert sie von selbst, sobald wieder Platz ist – ab 8 Uhr morgens, der älteste zuerst, höchstens 14 Tage. Sie stehen unter „API Controlling“ → „Nicht ausgeliefert“.`}><Clock aria-hidden="true" /><strong>{count(quota.waiting)}</strong><span>{quota.waiting === 1 ? "Lead wartet" : "Leads warten"} – {quota.waiting === 1 ? "geht" : "gehen"} von selbst raus, sobald Platz ist (ab 8 Uhr)</span></p> : null}
       <dl className="pr-quota-steps">
         <div><dt>Gesendet</dt><dd>{count(quota.sent)}</dd></div>
         <div className={quota.rejected ? "is-rejected" : ""}><dt title={`${who} hat diese Leads beim Senden nicht genommen – als Dublette (hatte ${who} schon) oder abgelehnt (anderer Grund). Sie zählen nicht aufs Kontingent.`}>Nicht genommen</dt><dd>{count(quota.rejected)}</dd>{quota.rejected ? <small>({why.map(([amount, word], index) => <span key={word}>{index ? " · " : ""}<b>{count(amount)}</b> {word}</span>)}{why.length ? " – " : ""}{notCounted})</small> : null}</div>

@@ -9,7 +9,7 @@ import { and, eq, inArray, ne, or, isNull, isNotNull, sql } from "drizzle-orm";
 import { deliveryEndpoints, deliveryStops, integrationEvents, leadCategories, leadDeliveries, leads, memberOperationalSettings, memberships, orderOperationalConfigs, orders, partnerAccounts, partnerTransactions, users } from "../drizzle/schema";
 import { leadDisplayName } from "../shared/lead-fields";
 import { HEALTH_CHECK } from "../shared/api-errors";
-import { assembleReport, berlinBound, berlinDay, buildPartnerReport, buildPlatformCancellations, cleanQuotaRules, computePlatformMoney, endpointAccount, isDay, listPartnerContacts, quickRange, type ContactStatus, customerKindChoice, type CustomerKindChoice, type RawAccount, type RawEndpoint, type ReportBasis, type ReportFilter, type ReportLead, type ReportTransaction, type QuotaPeriod } from "../shared/partner-report";
+import { assembleReport, withWaiting, berlinBound, berlinDay, buildPartnerReport, buildPlatformCancellations, cleanQuotaRules, computePlatformMoney, endpointAccount, isDay, listPartnerContacts, quickRange, type ContactStatus, customerKindChoice, type CustomerKindChoice, type RawAccount, type RawEndpoint, type ReportBasis, type ReportFilter, type ReportLead, type ReportTransaction, type QuotaPeriod } from "../shared/partner-report";
 import type { Db } from "./lead-pipeline";
 import { onlyLeads } from "../shared/supplier-scope";
 
@@ -67,7 +67,9 @@ export async function partnerReport(db: Db, tenantId: number, query: ReportQuery
   const wanted = Array.from(new Set(cards.flatMap((card) => card.outside.leadIds)));
   const found = wanted.length ? await db.select({ id: leads.id, publicId: leads.publicId, firstName: leads.firstName, lastName: leads.lastName, company: leads.company }).from(leads).where(and(eq(leads.tenantId, tenantId), inArray(leads.id, wanted))) : [];
   const byId = new Map(found.map((lead) => [lead.id, { publicId: lead.publicId, name: leadDisplayName(lead) || lead.company || lead.publicId }]));
-  return { from: range.from, to: range.to, today: range.today, basis: range.filter.basis, categoryId: range.filter.categoryId ?? null, cards: cards.map((card) => ({ ...card, outsideLeads: card.outside.leadIds.map((id) => byId.get(id)).filter((lead): lead is { publicId: string; name: string } => Boolean(lead)) })) };
+  // v550: Leads, die auf ein Kontingent warten – stehen an der Karte („3 Leads warten …“)
+  const { waitingForQuotas } = await import("./quota-gate"); const waiting = await waitingForQuotas(db, tenantId);
+  return { from: range.from, to: range.to, today: range.today, basis: range.filter.basis, categoryId: range.filter.categoryId ?? null, cards: withWaiting(cards, waiting).map((card) => ({ ...card, outsideLeads: card.outside.leadIds.map((id) => byId.get(id)).filter((lead): lead is { publicId: string; name: string } => Boolean(lead)) })) };
 }
 
 /** v400: Geld der Plattformen im Zeitraum des Dashboards (Kachel „Umsatz aus Plattformen“) – aus denselben Zeilen wie die Plattformen-Seite. */

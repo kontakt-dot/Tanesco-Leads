@@ -34,6 +34,7 @@ import { isPartnerDuplicate } from "../shared/partner-duplicate";
 import { memberLabel } from "../shared/member-label";
 import { blockRefusal, isBlockRefusal } from "../shared/lead-contact-blocks"; // v474: Sperrliste
 import { catchBlockedLead, findLeadBlock } from "./lead-contact-blocks";
+import { clearQuotaWait, markQuotaWait, quotaGates, type QuotaBlocked } from "./quota-gate"; // v550: Kontingent im Dashboard
 
 export type Db = NonNullable<Awaited<ReturnType<typeof getDb>>>;
 export type LeadRow = typeof leads.$inferSelect;
@@ -94,7 +95,7 @@ export async function resolveBuyerIntegration(db: Db, tenantId: number, config: 
 /* ------------------------------------------------------------------ Auslieferung */
 
 export type DeliveryAttempt = { chainId: number; chainName: string; stopId: number; buyerName: string; orderId: number | null; outcome: "angeboten" | "angenommen" | "abgelehnt" | "übersprungen"; responseStatus: number | undefined; reason?: string };
-export type DeliveryResult = { chainId: number; stopId: number; buyerName: string; unitPrice: string; orderId: number | null; result: "angeboten" | "angenommen" | "abgelehnt"; export: { integrationId: number; integrationName: string; eventType: "geliefert" | "abgelehnt"; responseStatus: number | undefined } | null; attempts: DeliveryAttempt[]; claimId?: number };
+export type DeliveryResult = { chainId: number; stopId: number; buyerName: string; unitPrice: string; orderId: number | null; result: "angeboten" | "angenommen" | "abgelehnt"; export: { integrationId: number; integrationName: string; eventType: "geliefert" | "abgelehnt"; responseStatus: number | undefined } | null; attempts: DeliveryAttempt[]; claimId?: number; /** v550: niemand nahm ihn, und mindestens ein Käufer nur wegen seines Kontingents im Dashboard nicht – dann wartet der Lead darauf */ quotaWait?: QuotaBlocked | null };
 
 type StopRow = typeof deliveryStops.$inferSelect;
 type Candidate = { chain: typeof deliveryChains.$inferSelect; stops: StopRow[]; config: OrderConfigRow | undefined; order: typeof orders.$inferSelect | undefined; eligibility: { eligible: boolean; reason?: string; /** v424: Kette ohne Bestellung, ihre Käufer bekommen die Leads über ihre Bestellung */ viaOrder?: boolean }; /** Station 1 der Bestellung (null: keine Bestell-Kette oder ältere Kette ohne) */ stationId: number | null; /** warum Station 1 den Lead gerade nicht nimmt – die übrigen Stationen bekommen ihn */ stationSkip: string | null };
@@ -294,7 +295,7 @@ export async function passOnAfterClaim(db: Db, tenantId: number, stopId: number 
   return reason?.forwardToNextStop ?? false;
 }
 
-export type DeliverLeadInput = { tenantId: number; actorUserId: number | null; lead: LeadRow; preferChainId?: number | null; preferOrderId?: number | null; allowRepeat?: boolean; now?: Date; settings?: DeliverySettings; excludeChainIds?: number[]; ignoreAssignment?: boolean; passedOn?: boolean };
+export type DeliverLeadInput = { tenantId: number; actorUserId: number | null; lead: LeadRow; preferChainId?: number | null; preferOrderId?: number | null; allowRepeat?: boolean; now?: Date; settings?: DeliverySettings; excludeChainIds?: number[]; ignoreAssignment?: boolean; passedOn?: boolean; /** v550: der Zeitplaner schiebt einen wartenden Lead nach (er darf vor die anderen Wartenden – die Reihenfolge hält der Zeitplaner) */ quotaRelease?: boolean };
 
 /**
  * Lead ausliefern. Geht es gar nicht los (keine aktive Lieferkette, die zugeordnete Kette nimmt ihn nicht an …), steht der Grund
@@ -393,14 +394,23 @@ async function noteQuickRetry(db: Db, tenantId: number, leadId: number, failure:
 }
 
 export async function deliverLeadNow(db: Db, input: DeliverLeadInput): Promise<DeliveryResult> {
-  try { return await deliverLeadCore(db, input); }
+  let result: DeliveryResult;
+  try { result = await deliverLeadCore(db, input); }
   catch (error) {
     const message = error instanceof Error ? error.message : "";
     // „Bereits ausgeliefert“ ist ein Schutz vor doppelter Auslieferung, kein Problem des Leads
     // v474: Auch die Sperrliste ist kein Problem der Auslieferung – der Vermerk dazu steht schon am Lead (catchBlockedLead), unter „API-Fehler“ erscheint nichts
     if (message && !message.startsWith("Lead wurde bereits") && !isBlockRefusal(message)) await noteDeliveryFailure(db, input.tenantId, input.lead, message, input.actorUserId).catch(() => undefined);
+    // v550: Ging er nur wegen eines vollen Kontingents nicht raus, wartet er darauf (Vermerk danach – er steht im Lead-Log zuletzt)
+    const waits = (error as { quotaWait?: QuotaBlocked | null } | null)?.quotaWait;
+    if (waits) await markQuotaWait(db, input.tenantId, input.lead.id, waits, input.now ?? new Date(), input.actorUserId).catch((failure) => console.error("[Auslieferung] Warten auf das Kontingent nicht vermerkt:", failure instanceof Error ? failure.message : failure));
+    else await clearQuotaWait(db, input.lead.id).catch(() => undefined); // ein anderer Grund – dann wartet er nicht (mehr) auf das Kontingent und hält niemanden auf
     throw error;
   }
+  // v550: wartet auf ein Kontingent (niemand nahm ihn, ein Käufer nur wegen seines Kontingents nicht) – oder ist raus: dann wartet er nicht mehr
+  if (result.result === "abgelehnt" && result.quotaWait) await markQuotaWait(db, input.tenantId, input.lead.id, result.quotaWait, input.now ?? new Date(), input.actorUserId).catch((failure) => console.error("[Auslieferung] Warten auf das Kontingent nicht vermerkt:", failure instanceof Error ? failure.message : failure));
+  else await clearQuotaWait(db, input.lead.id).catch(() => undefined); // raus – oder aus einem anderen Grund nicht: dann wartet er nicht (mehr) auf das Kontingent
+  return result;
 }
 
 /** Vermerk „Auslieferung nicht möglich: …“ am Lead – so steht der Grund unter API Controlling. Derselbe Grund steht höchstens alle 6 Stunden einmal da. */
@@ -486,11 +496,17 @@ async function deliverLeadCore(db: Db, input: DeliverLeadInput): Promise<Deliver
     return { chain, stops, viaOrder, stationId, config: chain.orderId ? configs.find((row) => row.orderId === chain.orderId) : undefined, order: chain.orderId ? orderRows.find((row) => row.id === chain.orderId) : undefined };
   }));
   const memberBlocks = await buyerMemberBlocks(db, tenantId, [...configs, ...Array.from(stopBuyerIds).map((buyerUserId) => ({ buyerUserId } as OrderConfigRow))], lead.categoryId);
+  // v550 (Wunsch vom 23.12.: „Es muss eigentlich immer auf die Menge, die ich im Dashboard einstelle …“): Kontingent im Dashboard je Käufer – ist es voll (oder warten
+  // schon Leads darauf), nimmt dieser Käufer den Lead jetzt nicht; wie eine Sperre des Käufers: Station 1 wird übersprungen, weitere Stationen bekommen ihn.
+  // Für Kategorien mit Kontingent zählt die Leadmenge der Auslieferung nicht mehr (orderBlocks) – die Menge kommt aus dem Dashboard.
+  const gateBuyers = Array.from(new Set([...configs.map((config) => config.buyerUserId), ...Array.from(stopBuyerIds)].filter((id): id is number => typeof id === "number" && id > 0)));
+  const gates = await quotaGates(db, tenantId, gateBuyers, { id: lead.id, categoryId: lead.categoryId }, now, input.quotaRelease === true);
+  for (const [buyerUserId, gate] of Array.from(gates.entries())) if (gate.block && !memberBlocks.has(buyerUserId)) memberBlocks.set(buyerUserId, gate.block);
   const candidates: Candidate[] = loaded.map(({ chain, stops, viaOrder, stationId, config, order }) => {
     let eligibility: Candidate["eligibility"]; let stationSkip: string | null = null;
     const supplierIds = numberList(chain.supplierIds);
     // Was die Bestellung selbst betrifft (ausgeschaltet, noch nicht gestartet, beendet, Menge erreicht, Lieferant nicht zugelassen) – und was nur ihren Käufer
-    const blocks = orderBlocks(config, lead, chain.orderId ? deliveredCount.get(chain.orderId) ?? 0 : 0, now, chain.orderId ? deliveredByCategory.get(chain.orderId)?.get(lead.categoryId) ?? 0 : 0, categoryLabel);
+    const blocks = orderBlocks(config, lead, chain.orderId ? deliveredCount.get(chain.orderId) ?? 0 : 0, now, chain.orderId ? deliveredByCategory.get(chain.orderId)?.get(lead.categoryId) ?? 0 : 0, categoryLabel, Boolean(config?.buyerUserId && gates.get(config.buyerUserId)?.covered) /* v550: Menge aus dem Dashboard */);
     /** Käufer-Konto einer Station: ihr eigenes – das der Bestellung nur bei Station 1 (bis v375 bei jeder Station ohne Konto: Eine weitere Station „nur mit Namen“ wäre so über das Konto des Bestell-Käufers geliefert worden) */
     const buyerOf = (stop: StopRow) => stop.buyerUserId ?? (deliversForOrder(stop.id, stationId) ? config?.buyerUserId ?? null : null);
     if (!stops.length) eligibility = viaOrder.length ? { eligible: false, reason: viaOrderReason(viaOrder.map((stop) => stop.buyerName)), viaOrder: true } : { eligible: false, reason: "Lieferkette hat keinen aktiven Stop" };
@@ -515,18 +531,21 @@ async function deliverLeadCore(db: Db, input: DeliverLeadInput): Promise<Deliver
   if (!candidates.length) throw new Error("Keine aktive Lieferkette mit Stop für diese Lead-Kategorie verfügbar.");
 
   const explain = (items: Candidate[]) => items.map((item) => `${item.chain.name}: ${item.eligibility.reason ?? "nicht verfügbar"}`).join("; ");
+  // v550: der erste Käufer (in der Reihenfolge der Ketten und Stationen), den nur sein Kontingent aufhält – auf ihn wartet der Lead, wenn ihn niemand nimmt
+  const quotaBlocked: QuotaBlocked | null = (() => { for (const item of candidates) for (const buyerUserId of [item.config?.buyerUserId ?? null, ...item.stops.map((stop) => stop.buyerUserId ?? null)]) { const gate = buyerUserId ? gates.get(buyerUserId) : undefined; if (buyerUserId && gate?.block && memberBlocks.get(buyerUserId) === gate.block) return { buyerUserId, accountId: gate.accountId, who: gate.who, block: gate.block, categoryId: lead.categoryId }; } return null; })();
+  const failWith = (message: string): never => { const error = new Error(message) as Error & { quotaWait?: QuotaBlocked | null }; error.quotaWait = quotaBlocked; throw error; };
   let pool = candidates.filter((item) => item.eligibility.eligible);
   if (preferChainId) {
     const preferred = candidates.filter((item) => item.chain.id === preferChainId);
     // v424: Eine (alte) Kette ohne Bestellung, deren Käufer eine Bestellung hat, gibt den Lead an die Bestellung ab – statt den Lead aufzuhalten
-    if (preferred.length && !preferred[0].eligibility.eligible && !input.passedOn && !preferred[0].eligibility.viaOrder) throw new Error(`Die zugeordnete Lieferkette kann den Lead gerade nicht annehmen (${explain(preferred)}).`);
+    if (preferred.length && !preferred[0].eligibility.eligible && !input.passedOn && !preferred[0].eligibility.viaOrder) failWith(`Die zugeordnete Lieferkette kann den Lead gerade nicht annehmen (${explain(preferred)}).`);
     if (preferred.length && preferred[0].eligibility.eligible) pool = preferred; // beim Weitergeben nach Reklamation: Kette nicht mehr zuständig → alle passenden Ketten
   } else if (preferOrderId) {
     const preferred = candidates.filter((item) => item.chain.orderId === preferOrderId);
-    if (preferred.length && !preferred.some((item) => item.eligibility.eligible)) throw new Error(`Die zugeordnete Auslieferung kann den Lead gerade nicht annehmen (${explain(preferred)}).`);
+    if (preferred.length && !preferred.some((item) => item.eligibility.eligible)) failWith(`Die zugeordnete Auslieferung kann den Lead gerade nicht annehmen (${explain(preferred)}).`);
     if (preferred.length) pool = preferred.filter((item) => item.eligibility.eligible);
   }
-  if (!pool.length) throw new Error(`Keine aktive Lieferkette mit Stop für diese Lead-Kategorie verfügbar (${explain(candidates)}).`);
+  if (!pool.length) failWith(`Keine aktive Lieferkette mit Stop für diese Lead-Kategorie verfügbar (${explain(candidates)}).`);
 
   const attempts: DeliveryAttempt[] = []; const tried = new Set<number>(); let claimId: number | undefined;
   const toCandidate = (item: Candidate) => ({ id: item.chain.id, priority: item.chain.priority, status: item.chain.status, stopCount: item.stops.length, hasOrder: Boolean(item.chain.orderId) });
@@ -577,7 +596,8 @@ async function deliverLeadCore(db: Db, input: DeliverLeadInput): Promise<Deliver
         if (ownOrder) {
           const delivered = ownOrder.deliveredCount + 1; const once = readQuantityPeriod(target.config?.quantityPeriod) === "einmalig"; const split = readCategoryQuantities(target.config?.categoryQuantities);
           const counts = deliveredByCategory.get(ownOrder.id) ?? new Map<number, number>(); const ids = orderCategoryIds(ownOrder, target.config ?? null);
-          const full = !once ? false : split.length ? ids.length > 0 && ids.every((id) => { const cap = split.find((item) => item.categoryId === id)?.amount; return cap !== undefined && (counts.get(id) ?? 0) + (id === lead.categoryId ? 1 : 0) >= cap; }) : Boolean(ownOrder.quantity && delivered >= ownOrder.quantity);
+          const fromDashboard = Boolean(target.config?.buyerUserId && gates.get(target.config.buyerUserId)?.covered); // v550: Menge aus dem Dashboard – die Auslieferung ist damit nie „erfüllt“
+          const full = !once || fromDashboard ? false : split.length ? ids.length > 0 && ids.every((id) => { const cap = split.find((item) => item.categoryId === id)?.amount; return cap !== undefined && (counts.get(id) ?? 0) + (id === lead.categoryId ? 1 : 0) >= cap; }) : Boolean(ownOrder.quantity && delivered >= ownOrder.quantity);
           await tx.update(orders).set({ deliveredCount: delivered, status: full ? "erfüllt" : ownOrder.status }).where(eq(orders.id, ownOrder.id));
         }
       });
@@ -687,7 +707,7 @@ async function deliverLeadCore(db: Db, input: DeliverLeadInput): Promise<Deliver
   else if (!untouched && quickFailure && (restoredStatus === "genehmigt" || restoredStatus === "neu")) await noteQuickRetry(db, tenantId, lead.id, quickFailure, now, input.actorUserId != null).catch((error) => console.error("[Auslieferung] Kurzer neuer Versuch nicht vermerkt:", error instanceof Error ? error.message : error));
   else if (!untouched && (restoredStatus === "genehmigt" || restoredStatus === "neu")) await noteTechRetry(db, tenantId, lead.id, attempts, now, input.actorUserId != null).catch((error) => console.error("[Auslieferung] Neuer Versuch nicht vermerkt:", error instanceof Error ? error.message : error));
   const lastCandidate = pool.find((item) => item.chain.id === last.chainId);
-  return { chainId: last.chainId, stopId: last.stopId, buyerName: last.buyerName, unitPrice: lastCandidate?.stops.find((stop) => stop.id === last.stopId)?.unitPrice ?? "0.00", orderId: last.orderId, result: "abgelehnt", export: null, attempts, claimId };
+  return { chainId: last.chainId, stopId: last.stopId, buyerName: last.buyerName, unitPrice: lastCandidate?.stops.find((stop) => stop.id === last.stopId)?.unitPrice ?? "0.00", orderId: last.orderId, result: "abgelehnt", export: null, attempts, claimId, quotaWait: quotaBlocked };
 }
 
 /* ------------------------------------------------------------------ Automatisierung */

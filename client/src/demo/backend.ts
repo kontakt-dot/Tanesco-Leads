@@ -11,6 +11,7 @@ import { notDeliveredProcedures } from "./not-delivered"; // v542
 import { registerStreetRequired } from "./street-required"; // v545
 import { registerHandAnswers } from "./hand-answers"; // v547
 import { registerCallSummary } from "./call-summary"; // v549
+import { registerQuotaGate, type DemoQuota, type QuotaBlocked as DemoQuotaBlocked } from "./quota-gate"; // v550
 import { callLeadOutcome as v520Outcome, summarizeOutcomes as v520Summarize, type CallLeadOutcome as V520Outcome, type LeadOwnerFacts as V520Facts } from "../../../shared/call-lead-owner"; // v520
 import { buyerIdentity as v520BuyerIdentity, type BuyerIdentity as V520Buyer } from "../../../shared/lead-list-filter"; // v520
 import { campaignKey as v520CampaignKey } from "../../../shared/dialer-campaign"; // v520
@@ -364,7 +365,9 @@ function demoDecideClaim(claim: Row, status: "genehmigt" | "abgelehnt", note: st
   return { reinjected };
 }
 
-type DeliverPrefer = { chainId?: number | null; orderId?: number | null; allowRepeat?: boolean; now?: Date; ignoreAssignment?: boolean; passedOn?: boolean };
+type DeliverPrefer = { chainId?: number | null; orderId?: number | null; allowRepeat?: boolean; now?: Date; ignoreAssignment?: boolean; passedOn?: boolean; /** v550: der Zeitplaner schiebt einen Lead nach, der auf ein Kontingent wartet */ quotaRelease?: boolean };
+/** v550: Kontingent im Dashboard – Spiegel von server/quota-gate.ts (./quota-gate); gesetzt unten bei den Anmeldungen (registerQuotaGate) */
+let demoQuota: DemoQuota | null = null;
 /** Wie auf dem Server: Geht die Auslieferung gar nicht los, steht der Grund im Lead-Log – so erscheint der Lead unter „API-Fehler“. */
 /** Spiegel von leadCampaignRules: Lead aus einem Gespräch – Kampagne mit eigenem Käufer → nur an ihn; Käufer anderer Kampagnen → nicht. */
 function demoCampaignRules(leadId: number): LeadCampaignRules | null {
@@ -444,15 +447,22 @@ function blockStateNow(input: { publicIds?: string[]; callId?: number }) {
 }
 
 function deliverLeadNow(lead: Row, prefer: DeliverPrefer = {}): DeliveryResult {
-  try { return deliverLeadCore(lead, prefer); }
+  let result: DeliveryResult;
+  try { result = deliverLeadCore(lead, prefer); }
   catch (error) {
     const message = error instanceof Error ? error.message : "";
     if (message && !message.startsWith("Lead wurde bereits") && !isBlockRefusal(message)) { // v474: die Sperrliste ist kein Problem der Auslieferung – der Vermerk steht schon am Lead
       const note = `${NOT_POSSIBLE_PREFIX}${message}`.slice(0, 900); const last = T().leadStatusEvents.filter((row) => row.leadId === lead.id).sort((a, b) => b.id - a.id)[0];
       if (!(last?.note === note && Date.now() - new Date(last.occurredAt).getTime() < 6 * 3_600_000)) statusEvent(lead.id, lead.status, lead.status, note); // derselbe Grund steht schon da
     }
+    // v550 wie am Server: nur wegen eines vollen Kontingents nicht raus → er wartet darauf; sonst wartet er nicht (mehr)
+    const waits = (error as { quotaWait?: DemoQuotaBlocked | null } | null)?.quotaWait;
+    if (waits) demoQuota?.mark(lead.id, waits, prefer.now ?? new Date()); else demoQuota?.clear(lead.id);
     throw error;
   }
+  const waits = (result as { quotaWait?: DemoQuotaBlocked | null }).quotaWait;
+  if (result.result === "abgelehnt" && waits) demoQuota?.mark(lead.id, waits, prefer.now ?? new Date()); else demoQuota?.clear(lead.id);
+  return result;
 }
 
 function deliverLeadCore(lead: Row, prefer: DeliverPrefer = {}): DeliveryResult {
@@ -477,7 +487,10 @@ function deliverLeadCore(lead: Row, prefer: DeliverPrefer = {}): DeliveryResult 
   const conflictBuyerIds = new Set<number>();
   for (const stop of T().deliveryStops) if (stop.buyerUserId && dupBuyers.has(String(stop.buyerName).toLowerCase())) conflictBuyerIds.add(stop.buyerUserId);
   for (const config of T().orderOperationalConfigs) if (config.buyerUserId && dupOrderIds.has(config.orderId)) conflictBuyerIds.add(config.buyerUserId);
-  const memberBlock = (buyerUserId: number | null | undefined) => {
+  // v550 wie am Server: Kontingent im Dashboard je Käufer – ist es voll (oder warten schon Leads darauf), nimmt dieser Käufer den Lead jetzt nicht (wie eine Sperre)
+  const quotaOf = demoQuota ? demoQuota.session(lead, now, prefer.quotaRelease === true) : (_buyerUserId: number | null | undefined) => undefined;
+  const memberBlock = (buyerUserId: number | null | undefined) => memberBlockBase(buyerUserId) ?? quotaOf(buyerUserId)?.block ?? undefined;
+  const memberBlockBase = (buyerUserId: number | null | undefined) => {
     if (!buyerUserId) return undefined;
     const membership = T().memberships.find((row) => row.userId === buyerUserId); if (!membership) return undefined;
     if (membership.status !== "aktiv") return "Käufer-Zugang ist nicht aktiv";
@@ -504,7 +517,7 @@ function deliverLeadCore(lead: Row, prefer: DeliverPrefer = {}): DeliveryResult 
     const supplierIds = numberList(chain.supplierIds); const rows = chainRows(chain.id);
     let stationSkip: string | null = null;
     // Die Bestellung: Läuft sie selbst nicht, geht über die Kette nichts raus. Kann nur ihr Käufer nicht, hält das allein Station 1 auf (shared/order-chain.ts, orderGate).
-    const blocks = orderBlocks(config as never, lead as never, delivered, now, categoryDelivered, (T().leadCategories.find((row) => row.id === lead.categoryId)?.name as string | undefined) ?? null);
+    const blocks = orderBlocks(config as never, lead as never, delivered, now, categoryDelivered, (T().leadCategories.find((row) => row.id === lead.categoryId)?.name as string | undefined) ?? null, Boolean(config?.buyerUserId && quotaOf(config.buyerUserId as number)?.covered) /* v550: Menge aus dem Dashboard */);
     const fromOrder = (): { eligible: boolean; reason?: string } => { const gate = orderGate({ blocks, duplicate: Boolean(chain.orderId && dupOrderIds.has(chain.orderId)), buyerBlock: memberBlock(config?.buyerUserId) ?? null, stationId, activeStopIds: stops.map((stop) => stop.id as number) }); stationSkip = gate.stationSkip; return gate.eligible ? { eligible: true } : { eligible: false, reason: gate.reason }; };
     const eligibility: { eligible: boolean; reason?: string; viaOrder?: boolean } = !stops.length ? (viaOrder.length ? { eligible: false, reason: viaOrderReason(viaOrder.map((stop) => String(stop.buyerName))), viaOrder: true } : { eligible: false, reason: "Lieferkette hat keinen aktiven Stop" }) : order && !["offen", "aktiv"].includes(order.status) ? { eligible: false, reason: `Auslieferung ${order.orderNumber} ist ${order.status}` } : order && !orderHasBuyer(order as { buyerName?: string | null }, config as { buyerUserId?: number | null } | undefined) ? { eligible: false, reason: NO_BUYER_REASON } : blocks.chain ? { eligible: false, reason: blocks.chain } /* zuerst die Bestellung – wie am Server */ : chain.country && lead.country !== chain.country ? { eligible: false, reason: `Kette nur für Land ${chain.country}` } : chain.supplierFilterMode === "include" && (!lead.supplierId || !supplierIds.includes(lead.supplierId)) ? { eligible: false, reason: "Lieferant nicht in dieser Kette freigegeben" } : chain.supplierFilterMode === "exclude" && lead.supplierId && supplierIds.includes(lead.supplierId) ? { eligible: false, reason: "Lieferant für diese Kette ausgeschlossen" } : chain.totalCap && rows.length >= chain.totalCap ? { eligible: false, reason: "Maximale Leads insgesamt erreicht" } : chain.dailyCap && rows.filter((row) => new Date(row.occurredAt) >= dayStart).length >= chain.dailyCap ? { eligible: false, reason: "Tageshöchstgrenze erreicht" } : stops.every((stop) => dupBuyers.has(String(stop.buyerName).toLowerCase())) ? { eligible: false, reason: "Dublettenschutz: Kontakt wurde bereits an diesen Käufer geliefert" } : fromOrder();
     // Käufer-Konto einer Station: ihr eigenes – das der Bestellung nur bei Station 1 (wie am Server)
@@ -513,11 +526,14 @@ function deliverLeadCore(lead: Row, prefer: DeliverPrefer = {}): DeliveryResult 
     return { chain, stops, config, order, eligibility: forCampaign, stationId, stationSkip: stationSkip as string | null };
   });
   if (!candidates.length) fail("Keine aktive Lieferkette mit Stop für diese Lead-Kategorie verfügbar.");
+  // v550 wie am Server: Ging ein Käufer nur wegen seines Kontingents nicht, wartet der Lead darauf (deliverLeadNow vermerkt es)
+  const quotaBlocked: DemoQuotaBlocked | null = (() => { for (const item of candidates) for (const buyerUserId of [(item.config?.buyerUserId as number | null | undefined) ?? null, ...item.stops.map((stop) => (stop.buyerUserId as number | null | undefined) ?? null)]) { const gate = buyerUserId ? quotaOf(buyerUserId) : undefined; if (buyerUserId && gate?.block && !memberBlockBase(buyerUserId)) return { buyerUserId, accountId: gate.accountId, who: gate.who, block: gate.block, categoryId: lead.categoryId as number }; } return null; })();
+  const failWith = (message: string): never => { const error = new Error(message) as Error & { quotaWait?: DemoQuotaBlocked | null }; error.quotaWait = quotaBlocked; throw error; };
   const explain = (items: typeof candidates) => items.map((item) => `${item.chain.name}: ${item.eligibility.reason ?? "nicht verfügbar"}`).join("; ");
   let pool = candidates.filter((item) => item.eligibility.eligible);
-  if (preferChainId) { const preferred = candidates.filter((item) => item.chain.id === preferChainId); if (preferred.length && !preferred[0].eligibility.eligible && !prefer.passedOn && !preferred[0].eligibility.viaOrder) fail(`Die zugeordnete Lieferkette kann den Lead gerade nicht annehmen (${explain(preferred)}).`); /* v424: Kette ohne Bestellung gibt an die Bestellung ab */ if (preferred.length && preferred[0].eligibility.eligible) pool = preferred; }
-  else if (preferOrderId) { const preferred = candidates.filter((item) => item.chain.orderId === preferOrderId); if (preferred.length && !preferred.some((item) => item.eligibility.eligible)) fail(`Die zugeordnete Auslieferung kann den Lead gerade nicht annehmen (${explain(preferred)}).`); if (preferred.length) pool = preferred.filter((item) => item.eligibility.eligible); }
-  if (!pool.length) fail(`Keine aktive Lieferkette mit Stop für diese Lead-Kategorie verfügbar (${explain(candidates)}).`);
+  if (preferChainId) { const preferred = candidates.filter((item) => item.chain.id === preferChainId); if (preferred.length && !preferred[0].eligibility.eligible && !prefer.passedOn && !preferred[0].eligibility.viaOrder) failWith(`Die zugeordnete Lieferkette kann den Lead gerade nicht annehmen (${explain(preferred)}).`); /* v424: Kette ohne Bestellung gibt an die Bestellung ab */ if (preferred.length && preferred[0].eligibility.eligible) pool = preferred; }
+  else if (preferOrderId) { const preferred = candidates.filter((item) => item.chain.orderId === preferOrderId); if (preferred.length && !preferred.some((item) => item.eligibility.eligible)) failWith(`Die zugeordnete Auslieferung kann den Lead gerade nicht annehmen (${explain(preferred)}).`); if (preferred.length) pool = preferred.filter((item) => item.eligibility.eligible); }
+  if (!pool.length) failWith(`Keine aktive Lieferkette mit Stop für diese Lead-Kategorie verfügbar (${explain(candidates)}).`);
   const attempts: DeliveryAttempt[] = []; const tried = new Set<number>(); let claimId: number | undefined; const originalStatus = lead.status; let deliveredNoted = false; // v426
   let lastResult: DeliveryResult | null = null; let stopOnExhausted = false; let passedOn = prefer.passedOn ?? false;
   let refusal: "dublette" | "vorab_abgelehnt" | null = null; let mappedClaim = false; // v416: Absagen in diesem Durchlauf
@@ -544,7 +560,8 @@ function deliverLeadCore(lead: Row, prefer: DeliverPrefer = {}): DeliveryResult 
         // v426: „erfüllt“ nur bei einmaliger Menge; v428 wie am Server: je Kategorie erst, wenn jede Kategorie der Bestellung ihre Menge hat
         const delivered = (ownOrder.deliveredCount ?? 0) + 1; const once = readQuantityPeriod(target.config?.quantityPeriod) === "einmalig"; const split = readCategoryQuantities(target.config?.categoryQuantities);
         const counts = countByCategory(demoCountedRows(ownOrder.id as number), "einmalig", now); const ids = orderCategoryIds({ categoryId: ownOrder.categoryId as number }, (target.config ?? null) as PlanConfig);
-        const full = !once ? false : split.length ? ids.length > 0 && ids.every((id) => { const cap = split.find((item) => item.categoryId === id)?.amount; return cap !== undefined && (counts.get(id) ?? 0) >= cap; /* die Lieferung eben steht schon im Speicher */ }) : Boolean(ownOrder.quantity && delivered >= ownOrder.quantity);
+        const fromDashboard = Boolean(target.config?.buyerUserId && quotaOf(target.config.buyerUserId as number)?.covered); // v550 wie am Server: Menge aus dem Dashboard – nie „erfüllt“
+        const full = !once || fromDashboard ? false : split.length ? ids.length > 0 && ids.every((id) => { const cap = split.find((item) => item.categoryId === id)?.amount; return cap !== undefined && (counts.get(id) ?? 0) >= cap; /* die Lieferung eben steht schon im Speicher */ }) : Boolean(ownOrder.quantity && delivered >= ownOrder.quantity);
         update(store, "orders", (row) => row.id === ownOrder.id, { deliveredCount: delivered, status: full ? "erfüllt" : ownOrder.status });
       }
       try { demoRecordOptInUsage(lead.id, { kind: "zustellung", buyerName: String(stop.buyerName), buyerUserId: (stop.buyerUserId as number | null) ?? null, orderId: rowOrderId }); } catch { /* Opt-in optional */ }
@@ -597,7 +614,7 @@ function deliverLeadCore(lead: Row, prefer: DeliverPrefer = {}): DeliveryResult 
   // v418: eine Zuordnung aus „Käufer zuordnen“ ist weg – wie auf dem Server (releaseBuyerAssignment)
   if (!untouched && restored !== "zugewiesen") { const current = store.tables.leads.find((row) => row.id === lead.id); const member = current?.assignedUserId ? store.tables.memberships.find((row) => row.userId === current.assignedUserId && row.tenantId === current.tenantId) : null; if (current && member?.partnerType === "käufer") { const user = store.tables.users.find((row) => row.id === current.assignedUserId); const label = memberLabel({ id: current.assignedUserId, name: user?.name ?? null, email: user?.email ?? null, company: user?.company ?? null, partnerType: member.partnerType }); update(store, "leads", (row) => row.id === lead.id, { assignedUserId: null, assignedAt: null }); statusEvent(lead.id, restored, restored, `Zuordnung zu ${label} aufgehoben – der Lead liegt bei keinem Käufer.`); } }
   const lastCandidate = pool.find((item) => item.chain.id === last.chainId);
-  return { chainId: last.chainId, stopId: last.stopId, buyerName: last.buyerName, unitPrice: lastCandidate?.stops.find((stop) => stop.id === last.stopId)?.unitPrice ?? "0.00", orderId: last.orderId, result: "abgelehnt", export: null, attempts, claimId };
+  return { chainId: last.chainId, stopId: last.stopId, buyerName: last.buyerName, unitPrice: lastCandidate?.stops.find((stop) => stop.id === last.stopId)?.unitPrice ?? "0.00", orderId: last.orderId, result: "abgelehnt", export: null, attempts, claimId, ...(quotaBlocked ? { quotaWait: quotaBlocked } : {}) };
 }
 
 
@@ -4539,6 +4556,8 @@ Object.assign(procedures, v538Kombi.procedures);
 Object.assign(procedures, partnerWeekProcedures({ store: () => store, tenantId: () => tenant().id, userId: () => (currentUser().id as number | undefined) ?? null, report: (from, to) => procedures["leadops.partnerReport"]({ from, to }) }));
 /** v542: „API Controlling“ → Reiter „Nicht ausgeliefert“ – Spiegel von server/not-delivered.ts (./not-delivered); vorher die fälligen Kombi-Leads wie bei den Zahlen über den Leads */
 { const v542 = notDeliveredProcedures({ store: () => store, tenantId: () => tenant().id, call: (path, input) => procedures[path]?.(input) }); procedures["leadops.notDeliveredLeads"] = async () => { v538Kombi.run(); return v542["leadops.notDeliveredLeads"](); }; }
+/** v550: Kontingent im Dashboard steuert die Auslieferung (./quota-gate, wie am Server) – vor v545 angemeldet, damit „direkt an einen Käufer“ wie am Server zuerst die Straße prüft */
+demoQuota = registerQuotaGate({ store: () => store, statusEvent: (leadId, previous, next, note) => statusEvent(leadId, previous, next, note), procedures, deliver: (lead, release) => deliverLeadNow(lead, { quotaRelease: release }) });
 /** v545: Ohne Straße und Hausnummer an keinen Käufer – direkt an einen Käufer und „Käufer zuordnen“ wie am Server (./street-required); die Auslieferung selbst prüft deliverLeadCore */
 registerStreetRequired({ store: () => store, statusEvent: (leadId, previous, next, note) => statusEvent(leadId, previous, next, note), procedures });
 /** v547: Antworten der Prüffragen von Hand – wer und wann; „nach Prüffrage von Hand (Name)“ statt „automatisch“ (./hand-answers, wie am Server) */

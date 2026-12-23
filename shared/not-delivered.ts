@@ -67,8 +67,10 @@ function plainMessage(message: string): string {
 export function notDeliveredReason(input: {
   problem: ProblemForLead | null; retry: RetryInfo | null; notes: Array<{ note: string }>; categoryName: string; hasActiveDelivery: boolean;
   /** Einstellung der Qualitätskontrolle: freigegebene Leads gleich ausliefern (sonst „nur empfangen“) */ autoDeliver: boolean; fromCall: boolean;
+  /** v550: Er wartet auf ein Kontingent im Dashboard (shared/quota-gate.ts, quotaWaitOf) */ quotaWait?: { who: string } | null;
 }): NotDeliveredReason {
   const { problem } = input;
+  if (input.quotaWait) return { kind: "wartet", title: `Wartet auf das Kontingent von ${input.quotaWait.who}`, detail: "Das Kontingent im Dashboard ist für diesen Zeitraum voll – oder es warten schon ältere Leads darauf. Die Software liefert ihn von selbst, sobald wieder Platz ist: ab 8 Uhr morgens, der älteste zuerst, höchstens 14 Tage.", parts: [], todo: "Nichts zu tun – oder das Kontingent im Dashboard erhöhen (dann geht er beim nächsten Lauf raus).", inApiErrors: false };
   if (problem) {
     const kind: NotDeliveredKind = problem.kind === "kein_abnehmer" ? "kein_kaeufer" : problem.kind === "einrichtung" ? "keine_auslieferung" : "api_fehler";
     return { kind, title: problem.title, detail: problem.detail ? clip(problem.detail) : null, parts: problem.parts.slice(0, 8), todo: problem.advice, inApiErrors: true };

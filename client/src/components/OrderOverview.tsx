@@ -12,6 +12,8 @@ import { AvatarContent, useBuyerAvatar } from "@/components/AvatarUpload";
 import { orderRoutes, passOnOverview, passOnSentence, routeDifferences, routeEnd, routeSentence, routeShort, type OrderRoute, type OrderRouteStop } from "../../../shared/order-route";
 import { pulseShape, pulseTitle } from "../../../shared/order-pulse";
 import { orderProgress } from "../../../shared/order-quantity";
+import { quotaPeriod } from "../../../shared/partner-report"; // v550
+import type { OrderDashboardQuota } from "../../../shared/quota-gate"; // v550: Menge aus dem Kontingent im Dashboard
 
 type OrderOverviewProps = {
   categories: Array<{ id: number; name: string; shortcode?: string | null; color?: string | null }>;
@@ -188,7 +190,21 @@ export function OrderOverview({ categories }: OrderOverviewProps) {
       const perCategory = amountState.categories.length ? <span className="order-progress-cats">{amountState.categories.map((item) => { const category = categories.find((row) => row.id === item.categoryId); const name = category?.name ?? "Kategorie"; return <span key={item.categoryId} className={item.reached ? "is-full" : ""} title={`${name}: ${item.counted.toLocaleString("de-DE")} ${item.amount !== null ? `von ${item.amount.toLocaleString("de-DE")}` : "– ohne Grenze"} ${amountState.scope || "insgesamt"}`}>{category?.shortcode || name} <b>{number(item.counted)}</b>{item.amount !== null ? `/${number(item.amount)}` : ""}</span>; })}</span> : null;
       // v427: Ist die Wochen- oder Monatsmenge voll, steht kurz „Voll – weiter ab Montag, 07.12.“ da (der ganze Satz wurde abgeschnitten) – beim Drüberfahren der ganze Satz
       const stateFoot = <span className={`order-progress-foot ${periodic && amountState.reached ? "is-paused" : ""}`} title={periodic ? amountState.foot : undefined}>{unlimited ? (delivered ? `Lieferung ${interval}` : `Noch keine Lieferung · ${interval}`) : periodic && amountState.reached ? amountState.label : `${amountState.foot} · ${interval}`}</span>;
-      const progress = <div className={`order-progress order-card-progress ${unlimited ? "is-unlimited" : ""}`}>{stateLine}{stateBar}{stateFoot}{perCategory}</div>;
+      // v550: Kommt die Menge ganz aus dem Kontingent im Dashboard, steht dessen Stand da – „37 / 100 diese Woche“ (mehrere Kontingente: je Kontingent)
+      const dash = (order as { dashboardQuota?: OrderDashboardQuota | null }).dashboardQuota ?? null;
+      const dashTitle = dash ? `Leadmenge aus dem Kontingent im Dashboard (${dash.who}) – es gilt für alle Auslieferungen an ${dash.who} zusammen.` : undefined;
+      const dashInner = dash?.allCovered ? (() => {
+        const rules = dash.rules; const one = rules.length === 1 ? rules[0] : null; const waiting = rules.reduce((sum, rule) => sum + rule.waiting, 0); const full = rules.find((rule) => rule.full);
+        const share = one ? Math.min(100, Math.round((one.used / Math.max(1, one.amount)) * 100)) : null;
+        const label = (rule: OrderDashboardQuota["rules"][number]) => rule.categoryIds?.length ? rule.categoryIds.map((id) => categories.find((category) => category.id === id)?.shortcode || categories.find((category) => category.id === id)?.name || "Kategorie").join("+") : "Alle";
+        return <>
+          {one ? <span className="order-progress-line"><b>{number(one.used)}</b><span>/ {number(one.amount)} {quotaPeriod(one.period).now}</span><em>{share} %</em></span> : <span className="order-progress-line"><span>Kontingente im Dashboard</span></span>}
+          {one && share !== null ? <span className="order-bar" role="progressbar" aria-label={`${share} % des Kontingents`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={share}><i style={{ width: `${share}%` }} /></span> : null}
+          <span className={`order-progress-foot ${full ? "is-paused" : ""}`}>{full ? `Voll – weiter ${full.resume}` : "Menge aus dem Dashboard"}{waiting ? ` · ${number(waiting)} ${waiting === 1 ? "wartet" : "warten"}` : ""}</span>
+          {one ? null : <span className="order-progress-cats">{rules.map((rule, index) => <span key={index} className={rule.full ? "is-full" : ""}>{label(rule)} <b>{number(rule.used)}</b>/{number(rule.amount)}</span>)}</span>}
+        </>; })() : null;
+      const dashProgress = dashInner ? <div className="order-progress order-card-progress is-dashboard" title={dashTitle}>{dashInner}</div> : null;
+      const progress = dashProgress ?? <div className={`order-progress order-card-progress ${unlimited ? "is-unlimited" : ""}`}>{stateLine}{stateBar}{stateFoot}{perCategory}</div>;
       if (view === "kacheln") { const short = routeShort(routes); const title = order.name || order.orderNumber;
         return <article key={order.id} className={`order-card is-${statusChoice}`}>
           <a className="order-card-main" href={orderEditLink(order.id)} aria-label={`${title} bearbeiten`}>
@@ -209,7 +225,7 @@ export function OrderOverview({ categories }: OrderOverviewProps) {
         <div className="order-stream-identity"><strong title={order.name || order.orderNumber}>{order.name || order.orderNumber}</strong><span className="order-stream-meta"><code>{order.orderNumber}</code>{startsLater ? <em className="order-flag is-later" title="Bis dahin bekommt die Auslieferung keine Leads"><CalendarClock aria-hidden="true" />startet am {shortDate(order.startsAt!)}</em> : ended ? <em className="order-flag is-ended" title="Die Auslieferung bekommt keine Leads mehr">endete am {shortDate(order.endsAt!)}</em> : null}{chainCount > 0 && <span className="order-chain" title={`${chainCount} ${chainCount === 1 ? "Lieferkette" : "Lieferketten"}`}><Route aria-hidden="true" />{chainCount}</span>}</span></div>
         <div className="order-stream-metric order-party order-buyer"><i className={`order-avatar${buyerPicture(order) ? " has-picture" : ""}`} aria-hidden="true"><AvatarContent avatarUrl={buyerPicture(order)} initials={nameInitials(order.buyerName)} /></i><span className="order-buyer-text"><small>Käufer</small><b title={order.buyerName}>{order.buyerName}</b><span className="order-supplier" title={`Lieferant: ${order.supplierText}`}>{order.supplierText}</span></span></div>
         <div className="order-stream-metric order-cats"><small>Kategorie</small><span className="order-cat-list" title={categoryText}>{orderCategories.length ? orderCategories.map((category) => <b key={category.id} className="order-cat" style={tint(categoryColor(category))}>{category.shortcode || category.name.slice(0, 3).toUpperCase()}</b>) : <em className="order-none">Keine Kategorie</em>}</span></div>
-        <div className={`order-stream-metric order-progress ${unlimited ? "is-unlimited" : ""}`}><small>Lieferstatus</small>{stateLine}{stateBar}{stateFoot}{perCategory}</div>
+        {dashInner ? <div className="order-stream-metric order-progress is-dashboard" title={dashTitle}><small>Lieferstatus</small>{dashInner}</div> : <div className={`order-stream-metric order-progress ${unlimited ? "is-unlimited" : ""}`}><small>Lieferstatus</small>{stateLine}{stateBar}{stateFoot}{perCategory}</div>}
         <div className="order-stream-metric order-money"><small>Preis & Wert</small><b>{formatMoney(Number(order.unitPrice))}<span> je Lead</span></b><span title={orderValue !== null ? "Wert der gelieferten Leads von dem der ganzen Auslieferung" : "Wert der gelieferten Leads"}>Wert {formatMoney(value)}{orderValue !== null && <> von {formatMoney(orderValue)}</>}</span></div>
         {statusSelect}
         <div className="order-stream-actions"><Button size="sm" variant="ghost" className="order-edit" asChild><a href={orderEditLink(order.id)}><Pencil /> Bearbeiten</a></Button><Button size="sm" variant="ghost" className="order-delete" aria-label={`Auslieferung ${order.orderNumber} löschen`} title="Löschen" disabled={deleteOrder.isPending} onClick={remove}><Trash2 /></Button></div>

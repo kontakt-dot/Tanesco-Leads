@@ -78,13 +78,13 @@ describe("Leadmenge: einmalig, je Woche, je Monat, unbegrenzt (shared/order-quan
     expect(read("../drizzle/schema.ts")).toContain('quantityPeriod: mysqlEnum("quantityPeriod", ["einmalig", "tag", "woche", "monat"]).default("einmalig").notNull()'); // „tag“ seit v428 (Migration 0137)
     const pipeline = read("./lead-pipeline.ts");
     expect(pipeline).toContain("countTowardsQuantity(deliveredRows.filter((row) => row.orderId === orderId), configs.find((row) => row.orderId === orderId)?.quantityPeriod, now)");
-    expect(pipeline).toContain('const once = readQuantityPeriod(target.config?.quantityPeriod) === "einmalig"'); expect(pipeline).toContain(': Boolean(ownOrder.quantity && delivered >= ownOrder.quantity);'); expect(pipeline).toContain('status: full ? "erfüllt" : ownOrder.status'); expect(pipeline).toContain("const full = !once ? false :"); // v428: mit Mengen je Kategorie erst, wenn jede voll ist
+    expect(pipeline).toContain('const once = readQuantityPeriod(target.config?.quantityPeriod) === "einmalig"'); expect(pipeline).toContain(': Boolean(ownOrder.quantity && delivered >= ownOrder.quantity);'); expect(pipeline).toContain('status: full ? "erfüllt" : ownOrder.status'); expect(pipeline).toContain("const full = !once || fromDashboard ? false :"); /* v550: mit Kontingent im Dashboard nie „erfüllt“ */ // v428: mit Mengen je Kategorie erst, wenn jede voll ist
     const routers = read("./routers.ts");
     expect(routers).toContain("quantityPeriod: z.enum(QUANTITY_PERIODS).optional()"); expect(routers).toContain('const quantityPeriod = quantity || split ? input.quantityPeriod ?? readQuantityPeriod(before?.quantityPeriod) : "einmalig";'); // v428: auch mit Mengen je Kategorie
     expect(routers).toContain('const reopen = order.status === "erfüllt" && (split ? !(await splitFull()) : (!quantity || quantityPeriod !== "einmalig" || quantity > order.deliveredCount));');
     expect(routers).toContain("/** v426 */ quantityPeriod: readQuantityPeriod(configuration?.quantityPeriod), periodDelivered: periodCounts.get(order.id)?.total ?? null");
     const form = read("../client/src/components/OrderWorkspace.tsx");
-    expect(form).toContain('role="radiogroup" aria-labelledby="of-qty-label"'); expect(form).toContain('quantityPeriod: form.quantityMode === "unbegrenzt" ? "einmalig" : form.quantityMode');
+    expect(form).toContain('role="radiogroup" aria-labelledby="of-qty-label"'); expect(form).toContain('quantityPeriod: !ownQuantity || form.quantityMode === "unbegrenzt" ? "einmalig" : form.quantityMode'); /* v550: ohne eigene Menge (ganz aus dem Dashboard) einmalig ohne Menge */
     expect(form).toContain("Bitte eine Leadmenge eintragen – oder „Unbegrenzt“ wählen.");
     expect(read("../client/src/components/OrderOverview.tsx")).toContain("const amountState = orderProgress(order);");
     expect(read("../client/src/components/CustomerWorkspace.tsx")).toContain("const state = orderProgress(order);"); expect(read("../client/src/components/MemberDetail.tsx")).toContain("const state = orderProgress(order);");
