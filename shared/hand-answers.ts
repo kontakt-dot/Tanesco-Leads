@@ -12,7 +12,11 @@ export type HandMark = { by?: "hand"; byUserId?: number | null; at?: string | nu
 export type HandAnswer = { key: string; userId: number | null; at: string | null };
 
 const recordOf = (value: unknown): Record<string, unknown> => (value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {});
-const isoOrNull = (value: unknown): string | null => (typeof value === "string" && value && !Number.isNaN(new Date(value).getTime()) ? value : null);
+/** v548: auch ein Datum (die Vorschau macht beim Laden aus jeder Zeitangabe ein Datum) – sonst fehlte nach dem Neuladen „nach Prüffrage von Hand“ */
+const isoOrNull = (value: unknown): string | null => {
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.toISOString();
+  return typeof value === "string" && value && !Number.isNaN(new Date(value).getTime()) ? value : null;
+};
 
 /** Alle Antworten, die ein Mensch gesetzt hat – mit Person und Zeit, soweit bekannt. */
 export function handAnswersOf(answers: unknown): HandAnswer[] {
