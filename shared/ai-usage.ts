@@ -19,6 +19,7 @@ const PURPOSES: Record<string, { label: string; area: AiArea }> = {
   zeitmarken: { label: "Stellen im Gespräch finden", area: "gespraeche" },
   agentenname: { label: "Agent erkennen", area: "gespraeche" },
   gespraechsnotiz: { label: "Gesprächsnotiz schreiben", area: "gespraeche" },
+  zusammenfassung_download: { label: "Zusammenfassung zum Herunterladen", area: "gespraeche" }, // v549
   kontakt_aus_gespraech: { label: "Kontakt aus dem Gespräch lesen", area: "gespraeche" },
   kunde: { label: "Kontakt aus dem Gespräch lesen", area: "gespraeche" },
   felder_aus_gespraech: { label: "Felder des Leads aus dem Gespräch lesen", area: "gespraeche" },

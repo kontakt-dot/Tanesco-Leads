@@ -49,6 +49,11 @@ vi.mock("./_core/llm", () => ({
     const stubState = globalThis as { __agentAnswer?: string; __answers?: Record<string, string>; /** v473: Beleg je Prüffrage */ __notes?: Record<string, string>; __criteriaPlan?: string[]; __llmLog?: string[]; /** v496: Urteil der KI vorgeben */ __verdict?: string };
     stubState.__llmLog?.push(params.outputSchema?.name ?? "");
     if (params.outputSchema?.name === "agentenname") return reply({ agentName: stubState.__agentAnswer ?? "" }); // Nachfrage „Wie heißt der anrufende Mitarbeiter?“
+    if (params.outputSchema?.name === "zusammenfassung_download") { // v549: Text für „Zusammenfassung herunterladen“ – globalThis.__summaryPlan; Zähler und Anweisung zum Nachsehen
+      const summaryState = globalThis as { __summaryPlan?: unknown; __summaryCalls?: number; __summarySystem?: string }; summaryState.__summaryCalls = (summaryState.__summaryCalls ?? 0) + 1;
+      summaryState.__summarySystem = String(params.messages.find((message) => message.role === "system")?.content ?? "");
+      return reply(summaryState.__summaryPlan ?? { summary: "Der Kunde möchte ein Angebot.", points: [], agreed: [] });
+    }
     if (params.outputSchema?.name === "automation_builder_draft") { const builder = globalThis as { __builderDraft?: unknown; __builderPrompt?: string }; builder.__builderPrompt = String(params.messages.find((message) => message.role === "user")?.content ?? ""); return reply(builder.__builderDraft ?? {}); } // v430: Entwurf des Automatisierungsbuilders
     if (params.outputSchema?.name === "lead_aus_gespraech") { // Felder der Lead-Kategorie und fehlende Kontaktangaben aus dem Gespräch: globalThis.__leadFields = { feld_<schlüssel>: "…", kontakt_email: "…" }; "kaputt" = KI nicht erreichbar
       const plan = (globalThis as { __leadFields?: Record<string, string> | "kaputt" }).__leadFields; if (plan === "kaputt") throw new Error("Die KI-Anfrage ist fehlgeschlagen (HTTP 529): overloaded");
@@ -12603,6 +12608,49 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     } finally {
       await db.update(endpointsTable).set({ enabled: false }).where(and(eq(endpointsTable.tenantId, tenantId), eq(endpointsTable.categoryId, cat)));
       await owner.leadops.setOrderWorkspaceActive({ orderId: order.orderId, active: false }).catch(() => undefined);
+    }
+  }, 120000);
+  it("v549. Zusammenfassung zum Herunterladen (Wunsch vom 23.12., 11:00: „… ohne, dass man irgendwas von der Aufnahme merkt … KI-Zusammenfassungen … bei Leads … und bei der Qualitätskontrolle … ohne dass es datenschutztechnisch kritisch wird“): Text der KI mit eigenen Regeln – jeder Satz mit Aufnahme, Agent, Bewertung, KI oder Opt-in fällt trotzdem heraus; Kunde nur mit Name, PLZ und Ort; Angaben ohne Kontakt- und Gesprächsfelder; am Gespräch gespeichert, beim zweiten Mal ohne KI; neue Abschrift → neuer Text; ohne KI die Kurzfassung; noch nicht ausgewertet → Hinweis (Namen erfunden)", async () => {
+    const tenantId = S.tenantId as number; const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase();
+    const catName = `Wärmepumpe V549 ${stamp}`; const cat = await owner.leadops.createCategory({ shortcode: `ZS9${tag}`, name: catName, defaultLeadPrice: "40.00" });
+    let order = 0; const field = async (fieldKey: string, label: string) => { order += 1; await db.insert(categoryFields).values({ tenantId, categoryId: cat.id, fieldKey, label, fieldType: "text", sortOrder: order } as never); };
+    await field("heizung", "Aktuelles Heizsystem"); await field("flaeche", "Beheizte Fläche"); await field("info", "Info"); await field("baustelle_strasse", "Straße der Baustelle"); await field("notiz_telefonat", "Notiz vom Telefonat");
+    const phone = "+49 151 5490 5491"; const email = `v549-${stamp}@beispiel.de`;
+    const inserted = await db.insert(leads).values({ tenantId, publicId: `ZS9${tag}1`, categoryId: cat.id, kind: "verkauf", firstName: "Erika", lastName: "Beispiel", email, phone, postcode: "60311", city: "Frankfurt am Main", country: "DE", status: "genehmigt", cost: "0.00", supplierId: null, metadata: { salutation: "Frau", street: "Sonnenweg 7", heizung: "Heizöl", flaeche: "141-180 qm", info: "Agent: hat sofort zugesagt", baustelle_strasse: "Gartenweg 3", notiz_telefonat: "nett" } } as never);
+    const leadId = Number(inserted[0].insertId);
+    const transcript = "Agent: Guten Tag, hier ist Max Muster. Kunde: Ja, ich heize mit Öl, das Haus gehört mir. Ich hätte gern ein Angebot für eine Wärmepumpe.";
+    const makeCall = async (values: Record<string, unknown>) => Number((await db.insert(callRecords).values({ tenantId, provider: "ondialer", externalCallId: `V549-${stamp}-${Math.random().toString(36).slice(2, 7)}`, leadId, phone, agentName: "Max Muster", campaign: "Wärmepumpe Beispiel", status: "bewertet", decision: "freigegeben", recordingUrl: "https://dialer.example/aufnahmen/v549.mp3", consent: true, startedAt: new Date(), ...values } as never))[0].insertId);
+    const callId = await makeCall({ transcript, summary: "Kundin will auf eine Wärmepumpe umsteigen. Agent hat sauber gefragt." });
+    const state = globalThis as { __summaryPlan?: unknown; __summaryCalls?: number; __summarySystem?: string }; const previousKey = process.env.ANTHROPIC_API_KEY;
+    try {
+      process.env.ANTHROPIC_API_KEY = "e2e-stub"; state.__summaryCalls = 0;
+      state.__summaryPlan = { summary: "Die Kundin heizt mit Öl und möchte auf eine Wärmepumpe umsteigen. Laut Agent ist sie Eigentümerin. Die Aufnahme ist bei Minute 2 gut zu hören. Sie wünscht ein Angebot.", points: ["Ölheizung, über 25 Jahre alt", "KI-Bewertung: 8 von 10 Punkten", "Angebot gewünscht", "Opt-in liegt vor"], agreed: ["Termin vor Ort im Januar", "Rückruf durch den Mitarbeiter"] };
+      const first = await owner.leadops.callSummaryDownload({ callId });
+      expect(first).toMatchObject({ callId, topic: catName, source: "ki", summary: "Die Kundin heizt mit Öl und möchte auf eine Wärmepumpe umsteigen. Sie wünscht ein Angebot.", points: ["Ölheizung, über 25 Jahre alt", "Angebot gewünscht"], agreed: ["Termin vor Ort im Januar"] });
+      expect(first.customer).toEqual({ name: "Frau Erika Beispiel", postcode: "60311", city: "Frankfurt am Main" });
+      expect(first.details).toEqual([{ label: "Aktuelles Heizsystem", value: "Heizöl" }, { label: "Beheizte Fläche", value: "141-180 qm" }]);
+      const json = JSON.stringify(first); for (const word of [phone, email, "Sonnenweg", "Gartenweg", "Max Muster", "Agent", "Aufnahme", "Punkte", "Opt-in", "dialer.example", "Mitarbeiter"]) expect(json).not.toContain(word);
+      expect(state.__summaryCalls).toBe(1); expect(state.__summarySystem).toContain("keine Aufnahme"); expect(state.__summarySystem).toContain("nicht Agent, Mitarbeiter");
+      const stored = (await db.select().from(callRecords).where(eq(callRecords.id, callId)))[0].downloadSummary as Record<string, unknown>;
+      expect(stored).toMatchObject({ source: "ki", summary: first.summary }); expect(String(stored.key)).toMatch(/^v1-/);
+      // zweites Mal: derselbe Text – ohne die KI
+      expect(await owner.leadops.callSummaryDownload({ callId })).toMatchObject({ summary: first.summary, source: "ki" }); expect(state.__summaryCalls).toBe(1);
+      // neue Abschrift → neuer Text
+      state.__summaryPlan = { summary: "Die Kundin möchte zusätzlich eine PV-Anlage.", points: [], agreed: [] };
+      await db.update(callRecords).set({ transcript: `${transcript} Kunde: Und eine PV-Anlage hätte ich auch gern.` } as never).where(eq(callRecords.id, callId));
+      expect((await owner.leadops.callSummaryDownload({ callId })).summary).toBe("Die Kundin möchte zusätzlich eine PV-Anlage."); expect(state.__summaryCalls).toBe(2);
+      // ohne KI: die Zusammenfassung der Auswertung (Satz für Satz gefiltert) und die Merkmale – keine Zitate
+      delete process.env.ANTHROPIC_API_KEY;
+      const plainId = await makeCall({ transcript, summary: "Kundin möchte ein Angebot. Agent hat nicht nach dem Dach gefragt." });
+      const plain = await owner.leadops.callSummaryDownload({ callId: plainId });
+      expect(plain).toMatchObject({ source: "kurzfassung", summary: "Kundin möchte ein Angebot." }); expect(plain.points).toEqual(expect.arrayContaining(["Angebot gewünscht", "Eigentümer bestätigt"]));
+      expect(JSON.stringify(plain)).not.toContain("ich heize"); expect(state.__summaryCalls).toBe(2);
+      // noch nicht ausgewertet
+      const emptyId = await makeCall({ status: "eingegangen", decision: "offen", transcript: null, summary: null });
+      await expect(owner.leadops.callSummaryDownload({ callId: emptyId })).rejects.toThrow("Zu diesem Gespräch gibt es noch keine Zusammenfassung");
+    } finally {
+      if (previousKey === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = previousKey;
+      state.__summaryPlan = undefined;
     }
   }, 120000);
 });

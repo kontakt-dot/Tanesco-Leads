@@ -56,9 +56,11 @@ describe("Version 544 – Qualitätskontrolle", () => {
 
   it("Weiter anhören: bis 25 % gehört, Seite verlassen, zurück – der Abspieler steht bei 25 % („Weiter bei …“); „Von vorne“ springt auf 0:00", async () => {
     const list = await call("leadops.listCalls", { limit: 50 });
-    const rows = (list.calls ?? list.rows ?? list) as Array<{ id: number; durationSeconds?: number | null; recordingUrl?: string | null }>;
-    const target = rows.find((row) => (row.durationSeconds ?? 0) >= 60) ?? rows[0]; expect(target).toBeTruthy();
-    const detail = await call("leadops.getCall", { callId: target.id }); const length = Number(detail.durationSeconds || 120);
+    const rows = (list.calls ?? list.rows ?? list) as Array<{ id: number; durationSeconds?: number | null }>;
+    // ein Gespräch mit Aufnahme (sonst gibt es keinen Abspieler) – welches oben steht, hängt vom Tag ab (am 23.12. stand oben eines ohne Aufnahme; die Liste nennt die Aufnahme nicht)
+    let target: { id: number } | undefined; let detail: any = null;
+    for (const row of rows.filter((item) => (item.durationSeconds ?? 0) >= 60)) { const found = await call("leadops.getCall", { callId: row.id }); if (found.recordingUrl) { target = row; detail = found; break; } }
+    expect(target).toBeTruthy(); if (!target) return; const length = Number(detail.durationSeconds || 120);
     const quarter = Math.round(length * 0.25);
     await call("leadops.reportCallListening", { callId: target.id, ranges: [[0, quarter]], duration: length }); // wie der Abspieler es meldet, bevor die Seite verlassen wird
     window.history.replaceState(null, "", `/?page=Gespr%C3%A4che&callId=${target.id}`);

@@ -251,7 +251,7 @@ export function seesCampaign(visible: readonly string[] | null | undefined, camp
 /** Meldung, wenn jemand ein Gespräch einer anderen Kampagne öffnen oder ändern will. */
 export const CAMPAIGN_NOT_VISIBLE = "Dieses Gespräch gehört zu einer Kampagne, die dir nicht zugeordnet ist.";
 /** Abfragen und Aktionen zu EINEM Gespräch (Eingabe mit callId) – dort prüft der Server die Kampagne des Gesprächs. */
-export const CALL_SCOPED_PROCEDURES: ReadonlySet<string> = new Set(["blockContacts", "contactBlockState", /* v474: Sperrliste – nur Gespräche, die man sehen darf */ "getCall", "callLeadData", "saveCallLeadData", "setCallQualificationAnswer", "reviewCall", "planCallRelease", "cancelCallRelease", "reportCallListening", "markCallListened", "addCallAiFeedback", "fetchCallTimeline", "reevaluateCall", "linkCallToLead", "setCallAgent", "deleteCall"]);
+export const CALL_SCOPED_PROCEDURES: ReadonlySet<string> = new Set(["blockContacts", "contactBlockState", /* v474: Sperrliste – nur Gespräche, die man sehen darf */ "getCall", "callLeadData", "saveCallLeadData", "setCallQualificationAnswer", "reviewCall", "planCallRelease", "cancelCallRelease", "reportCallListening", "markCallListened", "addCallAiFeedback", "fetchCallTimeline", "reevaluateCall", "linkCallToLead", "setCallAgent", "deleteCall", "callSummaryDownload" /* v549 */]);
 
 /*
  * v479 (Wunsch vom 10.12.: „Ich hab einmal den Einarbeitungsmodus ein- und ausgeschaltet – jetzt fängt er wieder an, von vorne zu zählen,

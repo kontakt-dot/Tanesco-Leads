@@ -1107,6 +1107,13 @@
       "when": 1799923200000,
       "tag": "0157_umsatz_zeitraum",
       "breakpoints": true
+    },
+    {
+      "idx": 158,
+      "version": "5",
+      "when": 1800009600000,
+      "tag": "0158_zusammenfassung_download",
+      "breakpoints": true
     }
   ]
 }

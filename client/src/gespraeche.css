@@ -1812,3 +1812,19 @@ html.dark .gq-ld-field input:focus,html.dark .gq-ld-field select:focus{outline-c
 .fc-more{margin:6px 0 0;padding:0;border:0;background:none;font:inherit;font-size:12.5px;font-weight:600;color:var(--gl-accent,var(--lt-accent));text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 .fc-more:focus-visible{outline:2px solid currentColor;outline-offset:2px;border-radius:3px}
 .fc-rest{margin:4px 0 0;font-size:12px;color:var(--gl-dim,var(--lt-muted))}
+
+/* Version 549 – „Zusammenfassung herunterladen“ (Wunsch vom 23.12., 11:00): Knopf im Gespräch (unter der Zusammenfassung) und auf der Lead-Seite
+   (Karte „Gespräch“, neben „Gespräch öffnen“). Nur Farben aus dem Theme (--gl-… im Gespräch, --lp-… auf der Lead-Seite), ohne Hintergrund beim Zeigen. */
+.csd-button{display:inline-flex;align-items:center;gap:6px;margin:0;padding:0;border:0;background:none;font:inherit;font-size:12.5px;font-weight:600;line-height:1.3;cursor:pointer}
+.csd-button svg{flex:none;width:15px;height:15px}
+.csd-button:hover span{text-decoration:underline;text-underline-offset:3px}
+.csd-button:disabled{opacity:.6;cursor:progress}
+.csd-button:focus-visible{outline:2px solid currentColor;outline-offset:2px;border-radius:4px}
+.gq-csd-line{margin:8px 0 0}
+.gq-csd{color:var(--gl-accent,var(--gl-ink))}
+.lp-head-actions{display:inline-flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:6px 16px}
+.lp-csd{color:var(--lp-accent)}
+.csd-button span{white-space:nowrap}
+.lead-profile .lead-call-card>header{flex-wrap:wrap}
+.lead-profile .lead-call-card>header>:first-child{white-space:nowrap}
+@media (max-width:560px){.lead-profile .lead-call-card .lp-head-actions{width:100%;justify-content:flex-start}}

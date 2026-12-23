@@ -10,6 +10,7 @@ import { partnerWeekProcedures } from "./partner-week"; // v541
 import { notDeliveredProcedures } from "./not-delivered"; // v542
 import { registerStreetRequired } from "./street-required"; // v545
 import { registerHandAnswers } from "./hand-answers"; // v547
+import { registerCallSummary } from "./call-summary"; // v549
 import { callLeadOutcome as v520Outcome, summarizeOutcomes as v520Summarize, type CallLeadOutcome as V520Outcome, type LeadOwnerFacts as V520Facts } from "../../../shared/call-lead-owner"; // v520
 import { buyerIdentity as v520BuyerIdentity, type BuyerIdentity as V520Buyer } from "../../../shared/lead-list-filter"; // v520
 import { campaignKey as v520CampaignKey } from "../../../shared/dialer-campaign"; // v520
@@ -4542,6 +4543,8 @@ Object.assign(procedures, partnerWeekProcedures({ store: () => store, tenantId: 
 registerStreetRequired({ store: () => store, statusEvent: (leadId, previous, next, note) => statusEvent(leadId, previous, next, note), procedures });
 /** v547: Antworten der Prüffragen von Hand – wer und wann; „nach Prüffrage von Hand (Name)“ statt „automatisch“ (./hand-answers, wie am Server) */
 registerHandAnswers({ store: () => store, userId: () => (currentUser().id as number | undefined) ?? null, procedures });
+/** v549: Zusammenfassung zum Herunterladen – ohne Aufnahme, Agent, Bewertung und KI (./call-summary, wie am Server ohne KI) */
+registerCallSummary({ store: () => store, tenantId: () => tenant().id, procedures });
 export async function callProcedure(path: string, input: unknown) {
   if (path === "leadops.listCalls" || path === "leadops.getCall" || path === "leadops.callStatistics") await releaseDuePlans();
   const handler = procedures[path];

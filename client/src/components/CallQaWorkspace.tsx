@@ -18,6 +18,7 @@ import { campaignKey, type DialerCampaignVia } from "../../../shared/dialer-camp
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { trpc } from "@/lib/trpc";
+import CallSummaryDownload from "@/components/CallSummaryDownload"; // v549
 import { isHiddenContact } from "../../../shared/contact-privacy";
 import { CallLeadDataPanel } from "./CallLeadData"; // v464
 import type { inferRouterOutputs } from "@trpc/server";
@@ -811,6 +812,8 @@ function CallDetail({ callId, onBack, onOpenCall }: { callId: number; onBack: ()
       {(data.summary || data.nextStep || data.error || data.redFlags.length > 0 || reasons.length > 0) && <div className="gq-call-notes">
         {data.summary && <p className="gq-call-summary">{data.summary}</p>}
         {data.nextStep && <p className="gq-call-next">Nächster Schritt: {data.nextStep}</p>}
+        {/* v549 (Wunsch vom 23.12., 11:00): Zusammenfassung zum Herunterladen – ohne Aufnahme, Agent und Bewertung; nicht für Agenten */}
+        {!agentView && data.status === "bewertet" && (data.summary || data.transcript) && <p className="gq-csd-line"><CallSummaryDownload callId={callId} className="gq-csd" /></p>}
         {reasons.length > 0 && <div className="gq-why"><b>Woran es liegt</b><ul>{reasons.map((reason) => <li key={reason.key} className={`is-${reason.answer}`}><span className="gq-why-answer">{reason.answer === "nein" ? "Nein" : "Unklar"}</span><span className="gq-why-text">{reason.label}</span><AtChip at={marks[questionMark(reason.key)]} label={reason.label} onJump={canPlay ? jump : null} /></li>)}</ul></div>}
         {data.error && <p className="gq-call-error">{data.error}</p>}
         {data.redFlags.length > 0 && <p className="gq-call-flags">{data.redFlags.map((flag) => <span key={flag} className="gq-flag">⚠ {flag}</span>)}</p>}
