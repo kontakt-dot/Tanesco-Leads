@@ -98,7 +98,7 @@ describe("Version 549 – Zusammenfassung zum Herunterladen: was besprochen wurd
   it("Speicher: Spalte downloadSummary mit eigener Migration – bei allen bisherigen Gesprächen leer", () => {
     expect(read("../drizzle/schema.ts")).toContain('downloadSummary: json("downloadSummary")');
     expect(read("../drizzle/0158_zusammenfassung_download.sql")).toContain("ALTER TABLE `callRecords` ADD `downloadSummary` json;");
-    expect(JSON.parse(read("../drizzle/meta/_journal.json")).entries.at(-1)).toMatchObject({ idx: 158, tag: "0158_zusammenfassung_download" });
+    expect(JSON.parse(read("../drizzle/meta/_journal.json")).entries.find((entry: { idx: number }) => entry.idx === 158)).toMatchObject({ idx: 158, tag: "0158_zusammenfassung_download" }); // v554: danach kommen weitere
   });
 
   it("Oberfläche: Knopf im Gespräch (nicht für Agenten, nur ausgewertet) und auf der Lead-Seite; Vorschau wie am Server ohne KI; Hilfe", () => {

@@ -12777,4 +12777,48 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await db.update(orders).set({ status: "storniert" } as never).where(eq(orders.id, order.orderId)).catch(() => undefined);
     }
   }, 120000);
+  it("v554. Seite „Leads“ schneller (Wunsch vom 23.12.: „Desto mehr Leads es werden desto länger lädt die Software kann man das beschleunigen?“): die Liste lädt für Filter und Zahlen nur noch wenige Spalten, die ganzen Angaben nur für die angezeigte Seite – Reihenfolge, Seiten, Zahlen je Reiter, Dubletten (gleiche Nummer, „Dublette beim Käufer“, Status „Dublette“; eigener Lead je Käufer keine), PLZ- und Lieferungs-Filter und die Lieferung in der Zeile bleiben gleich; die Datenbank hat die neuen Stichwortverzeichnisse (Namen erfunden)", async () => {
+    const tenantId = S.tenantId as number; const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase(); const digits = String(Date.now()).slice(-6);
+    const cat = (await owner.leadops.createCategory({ shortcode: `LZ5${tag}`, name: `V554 Ladezeit ${stamp}`, defaultLeadPrice: "30.00" })).id!;
+    const base = Date.now() - 3_600_000;
+    const make = async (index: number, extra: Record<string, unknown> = {}) => { const id = Number((await db.insert(leads).values({ tenantId, publicId: `LZ5${tag}${index}`, categoryId: cat, kind: "verkauf", firstName: "Lia", lastName: `Beispiel${index}`, email: `v554-${stamp}-${index}@beispiel.de`, phone: `+49 170 ${digits}${index}`, postcode: "60311", city: "Frankfurt am Main", country: "DE", status: "neu", cost: "0.00", supplierId: null, metadata: { street: `Sonnenweg ${index}` }, createdAt: new Date(base + index * 60_000), ...extra } as never))[0].insertId); return { id, publicId: `LZ5${tag}${index}` }; };
+    const l1 = await make(1, { postcode: "10115", city: "Berlin" });
+    const l2 = await make(2, { phone: `+49 170 ${digits}99` }); const l3 = await make(3, { phone: `+49170${digits}99`, status: "genehmigt" }); // gleiche Nummer (anders geschrieben) → beide Dubletten
+    const l4 = await make(4, { email: `v554-${stamp}-1@beispiel.de`, metadata: { street: "Sonnenweg 4", sameCustomerLeadId: l1.id } }); // v520: eigener Lead für einen anderen Käufer – keine Dublette
+    const l5 = await make(5, { metadata: { street: "Sonnenweg 5", partnerDuplicate: { buyerName: `V554 Käufer ${stamp}`, at: new Date().toISOString(), status: 409, message: "Lead bereits vorhanden" } } }); // v385: Dublette beim Käufer
+    const l6 = await make(6, { status: "dublette" }); // v416
+    const l7 = await make(7, { status: "genehmigt" });
+    const deliveredAt = new Date(Math.floor((base + 8 * 60_000) / 1000) * 1000);
+    await db.insert(leadDeliveries).values({ tenantId, leadId: l7.id, buyerName: `V554 Wärmewerk ${stamp}`, unitPrice: "30.00", result: "angenommen", occurredAt: deliveredAt } as never);
+    const list = (input: Record<string, unknown> = {}) => owner.leadops.listLeadsPaged({ categoryId: cat, ...input } as never);
+    const ids = (rows: Array<{ publicId: string }>) => rows.map((row) => row.publicId);
+    // Seite 1 (3 je Seite): die neuesten zuerst – mit allen Angaben
+    const first = await list({ page: 1, pageSize: 3 });
+    expect(ids(first.rows)).toEqual([l7.publicId, l6.publicId, l5.publicId]); expect(first).toMatchObject({ total: 7, page: 1, pageCount: 3 });
+    expect(first.counts).toMatchObject({ alle: 7, neu: 4, genehmigt: 2, dublette: 1, dubletten: 4 });
+    const row7 = first.rows[0] as Record<string, unknown>;
+    expect(row7).toMatchObject({ id: l7.id, city: "Frankfurt am Main", email: `v554-${stamp}-7@beispiel.de`, metadata: { street: "Sonnenweg 7" }, buyerName: `V554 Wärmewerk ${stamp}`, deliveryResult: "angenommen" });
+    expect(new Date(row7.deliveredAt as Date).getTime()).toBe(deliveredAt.getTime());
+    expect((first.rows[1] as Record<string, unknown>).deliveredAt).toBeNull();
+    // Seite 2 und 3
+    expect(ids((await list({ page: 2, pageSize: 3 })).rows)).toEqual([l4.publicId, l3.publicId, l2.publicId]);
+    expect(ids((await list({ page: 3, pageSize: 3 })).rows)).toEqual([l1.publicId]);
+    expect(ids((await list({ pageSize: -1 })).rows)).toEqual([l7, l6, l5, l4, l3, l2, l1].map((lead) => lead.publicId));
+    // Dubletten wie bisher
+    expect(first.duplicateIds).toEqual(expect.arrayContaining([l2.id, l3.id, l5.id, l6.id])); for (const lead of [l1, l4, l7]) expect(first.duplicateIds).not.toContain(lead.id);
+    const dups = await list({ duplicatesOnly: true });
+    expect(ids(dups.rows)).toEqual([l6.publicId, l5.publicId, l3.publicId, l2.publicId]); expect(dups.total).toBe(4);
+    // Reiter, PLZ, Bundesland
+    expect(ids((await list({ status: "genehmigt" })).rows)).toEqual([l7.publicId, l3.publicId]);
+    expect(ids((await list({ postcodePrefixes: ["101"] })).rows)).toEqual([l1.publicId]);
+    expect(ids((await list({ state: "Berlin" })).rows)).toEqual([l1.publicId]);
+    // Lieferungs-Filter: brauchen die Lieferungen aller Leads
+    const delivered = await list({ deliveryResult: "angenommen" }); expect(ids(delivered.rows)).toEqual([l7.publicId]); expect(delivered.counts).toMatchObject({ alle: 1, genehmigt: 1 });
+    expect(ids((await list({ deliveredFrom: new Date(deliveredAt.getTime() - 60_000) })).rows)).toEqual([l7.publicId]);
+    expect((await list({ deliveredTo: new Date(deliveredAt.getTime() - 60_000) })).rows).toHaveLength(0);
+    // die neuen Stichwortverzeichnisse
+    const result = await db.execute(sql`SELECT INDEX_NAME AS name, TABLE_NAME AS tableName FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND INDEX_NAME IN ('lead_tenant_created_idx', 'lead_delivery_tenant_occurred_idx', 'lead_delivery_order_idx')`);
+    const found = ((Array.isArray(result) ? result[0] : result) as unknown as Array<{ name: string; tableName: string }>).map((item) => `${item.tableName}.${item.name}`);
+    expect(new Set(found)).toEqual(new Set(["leads.lead_tenant_created_idx", "leadDeliveries.lead_delivery_tenant_occurred_idx", "leadDeliveries.lead_delivery_order_idx"]));
+  }, 120000);
 });
