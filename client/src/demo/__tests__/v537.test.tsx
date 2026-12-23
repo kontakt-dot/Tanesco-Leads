@@ -37,7 +37,7 @@ describe("Version 537 – Dashboard auf dem Handy: Anteil der Dubletten insgesam
     const lead = tables.leads.find((row) => row.categoryId === order.categoryId) ?? tables.leads[0];
     lead.metadata = { ...(lead.metadata ?? {}), partnerDuplicate: { buyerName: order.buyerName, at: new Date().toISOString(), status: 400, message: "Beispiel: Kontakt schon vorhanden" } };
     insert(getStore(), "leadDeliveries", { tenantId: tables.tenants[0].id, leadId: lead.id, chainId: null, stopId: null, orderId: order.id, buyerName: order.buyerName, unitPrice: "25.00", result: "abgelehnt", skipReason: null, occurredAt: new Date(), acceptedAt: null, windowEndsAt: null, claimId: null });
-    const data = await callProcedure("leadops.orderDeliveryStatistics", {}) as { totals: Record<string, number>; rows: OrderGroupRow[] };
+    const data = await callProcedure("leadops.orderDeliveryStatistics", { from: new Date(0), until: new Date() }) as { totals: Record<string, number>; rows: OrderGroupRow[] }; // v555: derselbe Zeitraum wie „Gesamt“ im Dashboard (bis jetzt) – geplante Lieferungen später am Tag zählen dort noch nicht (bis v554 hing der Test an der Uhrzeit)
     const totals = data.totals; const sent = totals.accepted + totals.rejected; const duplicates = Math.min(totals.rejected, totals.duplicates ?? 0); expect(duplicates).toBeGreaterThan(0);
     phone(); window.history.replaceState(null, "", "/?page=Dashboard&period=all"); const { container: root } = renderApp();
     await until(() => Boolean(root.querySelector("#dashboard-bestellverteilung .order-cards .order-card-total")));

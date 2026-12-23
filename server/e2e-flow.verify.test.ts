@@ -12821,4 +12821,36 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const found = ((Array.isArray(result) ? result[0] : result) as unknown as Array<{ name: string; tableName: string }>).map((item) => `${item.tableName}.${item.name}`);
     expect(new Set(found)).toEqual(new Set(["leads.lead_tenant_created_idx", "leadDeliveries.lead_delivery_tenant_occurred_idx", "leadDeliveries.lead_delivery_order_idx"]));
   }, 120000);
+  it("v555. Dashboard schneller (Wunsch vom 23.12.: „… kann man das beschleunigen die Ladezeit?“): „statistics“ lädt nur die nötigen Spalten der Leads im Zeitraum – Zahlen wie bisher; gleichzeitige Abfragen teilen dieselben Daten (Plattformen, Auslieferungen) – gleichzeitig dieselben Zahlen wie einzeln; nach dem Speichern eines Kontingents sofort der neue Stand, auch wenn gerade eine Abfrage lief (Namen erfunden)", async () => {
+    const tenantId = S.tenantId as number; const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase(); const digits = String(Date.now()).slice(-6);
+    const { partnerAccounts: accountsTable } = await import("../drizzle/schema");
+    const cat = (await owner.leadops.createCategory({ shortcode: `LD5${tag}`, name: `V555 Dashboard ${stamp}`, defaultLeadPrice: "30.00" })).id!;
+    const make = async (days: number, extra: Record<string, unknown> = {}) => Number((await db.insert(leads).values({ tenantId, publicId: `LD5${tag}${days}`, categoryId: cat, kind: "verkauf", firstName: "Mira", lastName: `Beispiel${days}`, email: `v555-${stamp}-${days}@beispiel.de`, phone: `+49 171 ${digits}${days}`, postcode: "60311", city: "Frankfurt am Main", country: "DE", status: "neu", cost: "0.00", supplierId: null, metadata: { street: `Sonnenweg ${days}` }, createdAt: new Date(Date.now() - days * 86_400_000), ...extra } as never))[0].insertId);
+    // im Zeitraum (letzte 10 Tage): 1–4 Tage alt – zwei angenommen (gleiche E-Mail → 2 Dubletten), einer freigegeben, einer fehlerhaft; außerhalb: 20 Tage alt
+    await make(1, { status: "zugewiesen", cost: "30.00" }); await make(2, { status: "zugewiesen", cost: "30.00", email: `v555-${stamp}-1@beispiel.de` }); await make(3, { status: "genehmigt" }); await make(4, { status: "fehlerhaft" });
+    await make(20, { status: "zugewiesen", cost: "30.00" });
+    const until = new Date(Date.now() + 60_000);
+    expect(await owner.leadops.statistics({ from: new Date(Date.now() - 10 * 86_400_000), until, categoryIds: [cat] })).toMatchObject({ leads: 4, assigned: 2, accepted: 2, claimed: 0, pending: 1, rejected: 1, acceptedValue: 60, duplicates: 2 });
+    expect(await owner.leadops.statistics({ from: new Date(Date.now() - 400 * 86_400_000), until, categoryIds: [cat] })).toMatchObject({ leads: 5, assigned: 3, accepted: 3, acceptedValue: 90, duplicates: 2 });
+    expect(await owner.leadops.statistics({ categoryIds: [cat] })).toMatchObject({ leads: 5 }); // ohne Zeitraum: alle
+    // gleichzeitig (wie der Browser das Dashboard lädt) = einzeln nacheinander
+    const range = { from: new Date(Date.now() - 30 * 86_400_000), until };
+    const one = { quotas: await owner.leadops.dashboardQuotas(), firms: await owner.leadops.firmQuotas(), revenue: await owner.leadops.revenueSplit(range), series: await owner.leadops.deliverySeries({ ...range, unit: "day" }), distribution: await owner.leadops.orderDeliveryStatistics(range), customers: await owner.leadops.dashboardCustomers(), report: await owner.leadops.partnerReport({}) };
+    const [quotas, firms, revenue, series, distribution, customers, report] = await Promise.all([owner.leadops.dashboardQuotas(), owner.leadops.firmQuotas(), owner.leadops.revenueSplit(range), owner.leadops.deliverySeries({ ...range, unit: "day" }), owner.leadops.orderDeliveryStatistics(range), owner.leadops.dashboardCustomers(), owner.leadops.partnerReport({})]);
+    expect({ quotas, firms, revenue, series, distribution, customers, report }).toEqual(one);
+    // nach dem Speichern sofort der neue Stand – auch wenn gerade eine Abfrage läuft, die vorher begonnen hat
+    const accountId = Number((await db.insert(accountsTable).values({ tenantId, provider: "wattfox", label: `V555 ${stamp}` } as never))[0].insertId);
+    try {
+      const amountOf = (result: { items: Array<{ accountId: number; quotas: Array<{ amount: number }> }> }) => result.items.find((item) => item.accountId === accountId)?.quotas[0]?.amount ?? null;
+      await owner.leadops.setPartnerQuota({ accountId, quotas: [{ amount: 5, period: "week", categoryIds: [cat] }] });
+      expect(amountOf(await owner.leadops.dashboardQuotas())).toBe(5);
+      const running = owner.leadops.dashboardQuotas();
+      await owner.leadops.setPartnerQuota({ accountId, quotas: [{ amount: 9, period: "week", categoryIds: [cat] }] });
+      const [fresh, firmsAfter] = await Promise.all([owner.leadops.dashboardQuotas(), owner.leadops.firmQuotas()]);
+      expect(amountOf(fresh)).toBe(9); expect(firmsAfter.today).toBe(fresh.today);
+      await running;
+    } finally {
+      await db.delete(accountsTable).where(eq(accountsTable.id, accountId));
+    }
+  }, 120000);
 });

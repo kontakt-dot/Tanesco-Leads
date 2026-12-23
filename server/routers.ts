@@ -91,6 +91,7 @@ import { computeGeoFlows, type GeoFlowEvent, type GeoLead } from "../shared/plz-
 import { leadDisplayName } from "../shared/lead-fields";
 import { DEFAULT_TEMPLATES, defaultTemplateFor, emailOverview, mailContextFor, processDueEmails, renderTemplate, scheduleOnboardingEmails, sendEvent } from "./email-onboarding";
 import { customerAccess, customerClaims, customerDashboard, customerEndpoints, customerLeads, customerOrders, customerTickets } from "./customer-area";
+import { sharedRead, whileShowing, afterAction } from "./shared-read";
 import { customerContext, customerFilterFor, forgetCustomerContext, NO_BUYER_YET } from "./customer-scope";
 import { accountBuyer, isPlatformCustomer, matchesAny, type CustomerKind, type CustomerMatcher } from "../shared/customer-scope";
 import { parseSupplierPick, supplierChoices, supplierMatcher, supplierNameKey, type SupplierChoice } from "../shared/supplier-scope";
@@ -198,7 +199,11 @@ function byCustomers<T extends { buyerName: string | null; stopBuyerUserId?: num
   });
 }
 
-async function orderDistributionData(db: NonNullable<Awaited<ReturnType<typeof getDb>>>, tenantId: number) {
+/** v555: Stundenverlauf, Lead-Verlauf, Auslieferungsverteilung und ihre Leads brauchen dieselben Auslieferungen – gleichzeitige Abfragen laden sie einmal */
+function orderDistributionData(db: NonNullable<Awaited<ReturnType<typeof getDb>>>, tenantId: number) {
+  return sharedRead(`orderDistribution:${tenantId}`, () => readOrderDistributionData(db, tenantId));
+}
+async function readOrderDistributionData(db: NonNullable<Awaited<ReturnType<typeof getDb>>>, tenantId: number) {
   const [deliveryRows, orderRows, cancelledRows, claimRows] = await Promise.all([
     db.select({ leadId: leadDeliveries.leadId, orderId: leadDeliveries.orderId, orderNumber: orders.orderNumber, orderName: orders.name, /** v424 */ orderBuyerName: orders.buyerName, buyerName: leadDeliveries.buyerName, supplierName: leads.supplierName, /** v445: Lieferanten-Filter */ supplierId: leads.supplierId, categoryId: leads.categoryId, categoryName: leadCategories.name, categoryColor: leadCategories.color, chainName: deliveryChains.name, result: leadDeliveries.result, unitPrice: leadDeliveries.unitPrice, occurredAt: leadDeliveries.occurredAt, claimId: leadDeliveries.claimId, claimStatus: claims.status, claimCreatedAt: claims.createdAt, /** v422: Dublette oder anderer Grund */ skipReason: leadDeliveries.skipReason, duplicateBuyer: sql<string | null>`JSON_UNQUOTE(JSON_EXTRACT(${leads.metadata}, '$.partnerDuplicate.buyerName'))`, /** v432: Käufer-Konto (Kunden-Filter) */ stopBuyerUserId: deliveryStops.buyerUserId, orderBuyerUserId: orderOperationalConfigs.buyerUserId, /** v509: Absage unter „API-Fehler“ erledigt? (refusalSettled) */ leadStatus: leads.status, dismissedAt: sql<string | null>`JSON_UNQUOTE(JSON_EXTRACT(${leads.metadata}, '$.apiErrorsDismissedAt'))` }).from(leadDeliveries).leftJoin(leads, eq(leadDeliveries.leadId, leads.id)).leftJoin(leadCategories, eq(leadCategories.id, leads.categoryId)).leftJoin(orders, eq(leadDeliveries.orderId, orders.id)).leftJoin(deliveryChains, eq(leadDeliveries.chainId, deliveryChains.id)).leftJoin(claims, eq(claims.id, leadDeliveries.claimId)).leftJoin(deliveryStops, eq(deliveryStops.id, leadDeliveries.stopId)).leftJoin(orderOperationalConfigs, eq(orderOperationalConfigs.orderId, leadDeliveries.orderId)).where(eq(leadDeliveries.tenantId, tenantId)),
     db.select({ id: orders.id, orderNumber: orders.orderNumber, name: orders.name, buyerName: orders.buyerName, status: orders.status }).from(orders).where(eq(orders.tenantId, tenantId)).orderBy(desc(orders.createdAt)),
@@ -385,7 +390,11 @@ const INTERNAL_QUERIES = new Set(["partnerReport", "partnerContacts", "revenueSp
 const RESTRICTED_QUERIES = new Set(["shopProducts", "shopProduct", "shopBuyers", "shopWaitingCount", /* v396: Produkte */ "invoiceOverview", "invoiceDetail", "invoicePdf", "invoiceSettings", "billingPreview", "customerBillingInfo", "lexofficePdf", "partnerContacts", "partnerReport", "wattfoxConnection", "exportLeadsCsv", "revealSupplierToken", "revealBuyerToken" /* v487 */, "getMemberDetail", "listMemberActivity", "listSupplierCommissions", "getMemberIntegration", "getBuyerFeedback", "listEndpointTestTargets", "listPartnerAccounts", "getCallQaSettings", "callTrainingSetups" /* v466 */, "getTelephonySettings", "listIntegrationPresets", "integrationPresetRequirements", ...Array.from(INTERNAL_QUERIES), "databaseStorage" /* v478: Speicher der Datenbank – nur Inhaber und Admins */]);
 /** Abfragen, die nur Administratoren sehen dürfen (Zugangsdaten, Benutzerakten). */
 const ADMIN_ONLY_QUERIES = new Set(["shopProducts", "shopProduct", "shopBuyers", "shopWaitingCount", /* v396: Produkte */ "invoiceOverview", "invoiceDetail", "invoicePdf", "invoiceSettings", "billingPreview", "customerBillingInfo", "lexofficePdf", /* v393: Rechnungen */ "revealSupplierToken", "revealBuyerToken" /* v487 */, "getMemberDetail", "listMemberActivity", "listSupplierCommissions", "getMemberIntegration", "getBuyerFeedback", "listEndpointTestTargets", "listPartnerAccounts", "getCallQaSettings", "callTrainingSetups" /* v466 */, "getTelephonySettings", "listIntegrationPresets", "integrationPresetRequirements", "databaseStorage" /* v478: Speicher der Datenbank – nur Inhaber und Admins */]);
-const leadopsProcedure = protectedProcedure.use(async ({ ctx, next, type, path, getRawInput }) => {
+// v555: Abfragen der Oberfläche dürfen gleichzeitig laufende gleiche Abfragen teilen (server/shared-read.ts); nach jeder Aktion beginnt eine neue
+const leadopsProcedure = protectedProcedure.use(async ({ type, next }) => {
+  if (type === "query") return whileShowing(() => next());
+  try { return await next(); } finally { if (type === "mutation") afterAction(); }
+}).use(async ({ ctx, next, type, path, getRawInput }) => {
   const name = path.split(".").pop() ?? path;
   if (SELF_SERVICE_MUTATIONS.has(name)) return next();
   // v398: auch bei freien Abfragen erst nachsehen, ob es ein Käufer- oder Lieferanten-Zugang ist (dann gilt die Liste PARTNER_QUERIES)
@@ -646,7 +655,8 @@ export const appRouter = router({
       const timeOf = (column: typeof leadDeliveries.occurredAt | typeof claims.createdAt) => [...(input.from ? [gte(column, input.from)] : []), ...(input.until ? [lte(column, input.until)] : [])];
       // „Ausgeliefert“, Umsatz und Reklamationen zählen nach dem Zeitpunkt der Auslieferung bzw. Reklamation – nicht nach dem Eingang des Leads (sonst stünden neue Leads als ausgeliefert da)
       const [rows, deliveryRows, claimRows, shippedAll] = await Promise.all([
-        db.select().from(leads).where(and(...conditions)),
+        // v555: nur die Spalten, die die Zahlen brauchen, und nur Leads, die im Zeitraum eingegangen sind (filterStatisticsLeads zählt ohnehin nur sie) – bis v554 alle Leads mit allen Angaben
+        db.select({ id: leads.id, status: leads.status, cost: leads.cost, createdAt: leads.createdAt, categoryId: leads.categoryId, supplierId: leads.supplierId, email: leads.email, phone: leads.phone }).from(leads).where(and(...conditions, ...(input.from ? [gte(leads.createdAt, input.from)] : []), ...(input.until ? [lte(leads.createdAt, input.until)] : []))),
         db.select({ leadId: leadDeliveries.leadId, result: leadDeliveries.result, unitPrice: leadDeliveries.unitPrice, occurredAt: leadDeliveries.occurredAt, categoryId: leads.categoryId, supplierId: leads.supplierId, buyerName: leadDeliveries.buyerName, stopBuyerUserId: deliveryStops.buyerUserId, orderBuyerUserId: orderOperationalConfigs.buyerUserId }).from(leadDeliveries).innerJoin(leads, eq(leads.id, leadDeliveries.leadId)).leftJoin(deliveryStops, eq(deliveryStops.id, leadDeliveries.stopId)).leftJoin(orderOperationalConfigs, eq(orderOperationalConfigs.orderId, leadDeliveries.orderId)).where(and(eq(leadDeliveries.tenantId, tenant.id), inArray(leadDeliveries.result, ["angeboten", "angenommen", "reklamiert"]), ...timeOf(leadDeliveries.occurredAt), ...conditions)),
         db.select({ leadId: claims.leadId, createdAt: claims.createdAt, categoryId: leads.categoryId, supplierId: leads.supplierId }).from(claims).innerJoin(leads, eq(leads.id, claims.leadId)).where(and(eq(claims.tenantId, tenant.id), ...timeOf(claims.createdAt), ...conditions)),
         // v432: Kunden-Filter – an welche Kunden die Leads gingen (egal wann): Reklamationen und Lead-Zahlen zählen nur für ihre Leads

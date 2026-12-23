@@ -61,7 +61,7 @@ describe("v468 – der Server lässt nichts anderes zu", () => {
     expect(quality).toEqual(["addCallAiFeedback", "blockContacts" /* v474: Sperrliste – im Gespräch sperren */, "callLeadData", "callSummaryDownload" /* v549: Zusammenfassung zum Herunterladen */, "cancelCallRelease", "contactBlockState" /* v474 */, "fetchCallTimeline", "getCall", "markCallListened", "planCallRelease", "reportCallListening", "reviewCall", "saveCallLeadData", "setCallQualificationAnswer"]);
     for (const name of quality) expect(CALL_SCOPED_PROCEDURES.has(name), name).toBe(true);
     for (const name of CALL_SCOPED_PROCEDURES) expect(withCallId(name), name).toBe(true); // nur, was wirklich eine Gesprächs-Nummer bekommt
-    expect(routers).toContain("const leadopsProcedure = protectedProcedure.use(async ({ ctx, next, type, path, getRawInput }) => {");
+    expect(routers).toContain("const leadopsProcedure = protectedProcedure.use(async ({ type, next }) => {"); expect(routers).toContain("}).use(async ({ ctx, next, type, path, getRawInput }) => {"); // v555: davor nur das Teilen gleichzeitiger Abfragen
     const guard = routers.indexOf("if (CALL_SCOPED_PROCEDURES.has(name) && campaignScopeApplies(context.membership)) {");
     expect(guard).toBeGreaterThan(0); expect(guard).toBeLessThan(routers.indexOf('if (partnerType === "käufer" || partnerType === "lieferant") {\n    if (ADMIN_ONLY_QUERIES.has(name))')); expect(guard).toBeLessThan(routers.indexOf("if (isQualityRole(context.membership)) {\n    // v444"));
     expect(routers).toContain('if (db && !(await callQa.callVisibleTo(db, context.tenant.id, ctx.user.id, callId))) throw new TRPCError({ code: "FORBIDDEN", message: CAMPAIGN_NOT_VISIBLE });');

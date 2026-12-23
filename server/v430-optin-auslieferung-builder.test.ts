@@ -111,7 +111,7 @@ describe("Version 430 – Auslieferungsverteilung: Leads hinter den Zahlen", () 
     expect(orderPickNote(pick("reklamiert"), "accepted")).toBe("angenommen, reklamiert"); expect(orderPickNote(pick("angenommen"), "cancelled")).toBe("vom Käufer storniert");
   });
   it("Server, Vorschau und Dashboard: eigene Abfrage, Zahlen als Knöpfe, Fenster mit den Leads (Klick öffnet den Lead)", () => {
-    const routers = read("./routers.ts"); expect(routers).toContain("orderDistributionLeads: leadopsProcedure.input(z.object({"); expect(routers).toContain("figure: z.enum(ORDER_PICK_FIGURES)"); expect(routers).toContain("async function orderDistributionData(");
+    const routers = read("./routers.ts"); expect(routers).toContain("orderDistributionLeads: leadopsProcedure.input(z.object({"); expect(routers).toContain("figure: z.enum(ORDER_PICK_FIGURES)"); expect(routers).toContain("function orderDistributionData("); expect(routers).toContain("async function readOrderDistributionData("); // v555: gleichzeitige Abfragen laden die Auslieferungen einmal
     expect(read("../client/src/demo/backend.ts")).toContain('"leadops.orderDistributionLeads": (input) => {');
     const dashboard = component("LiveDashboard.tsx"); expect(dashboard).toContain('className="db-pick"'); expect(dashboard).toContain("function OrderLeadsDialog("); expect(dashboard).toContain("onOpenLead={(publicId) => { setPick(null); setPage(\"Leads\", \"lead\", publicId); }}");
     expect(dashboard).toContain('onPick={(figure) => openFigure({ rowKey: null, figure, context: "Alle Auslieferungen" })}'); // v481: über openFigure – Abgelehnt führt zu „API-Fehler“, Storno zu „Reklamationen“, sonst das Fenster

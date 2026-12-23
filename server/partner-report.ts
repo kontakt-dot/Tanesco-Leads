@@ -12,6 +12,7 @@ import { HEALTH_CHECK } from "../shared/api-errors";
 import { assembleReport, withWaiting, berlinBound, berlinDay, buildPartnerReport, buildPlatformCancellations, cleanQuotaRules, computePlatformMoney, endpointAccount, isDay, listPartnerContacts, quickRange, type ContactStatus, customerKindChoice, type CustomerKindChoice, type RawAccount, type RawEndpoint, type ReportBasis, type ReportFilter, type ReportLead, type ReportTransaction, type QuotaPeriod } from "../shared/partner-report";
 import type { Db } from "./lead-pipeline";
 import { onlyLeads } from "../shared/supplier-scope";
+import { sharedRead } from "./shared-read";
 
 export type ReportQuery = { from?: string | null; to?: string | null; basis?: ReportBasis | null; categoryId?: number | null; /** v400: mehrere Sparten (Leiste des Dashboards) */ categoryIds?: number[] | null };
 /** Zeitraum und Zeitbasis aus der Anfrage – ohne Angabe die letzten 30 Tage nach Zustelldatum; vertauschte Tage werden gedreht. */
@@ -28,7 +29,14 @@ export { endpointAccount } from "../shared/partner-report";
  * entscheidet `assembleReport` (shared) – seit v383 bekommt auch jeder Käufer mit Schnittstelle eine Karte, zu dem es kein Konto gibt.
  */
 /** v432: auch für den Kunden-Filter des Dashboards (welche Käufer Plattformen sind) */
-export async function loadReportRows(db: Db, tenantId: number) {
+/**
+ * v555: Konten, Rückmeldungen und alle Lieferungen der Plattformen – brauchen beim Öffnen des Dashboards mehrere Kacheln gleichzeitig (Kontingente,
+ * Firmenkunden, Umsatz aus Plattformen, Kunden-Auswahl); gleichzeitige Abfragen der Oberfläche laden sie einmal (server/shared-read.ts).
+ */
+export function loadReportRows(db: Db, tenantId: number) {
+  return sharedRead(`reportRows:${tenantId}`, () => readReportRows(db, tenantId));
+}
+async function readReportRows(db: Db, tenantId: number) {
   const [accountRows, endpointRows, txRows] = await Promise.all([
     db.select().from(partnerAccounts).where(and(eq(partnerAccounts.tenantId, tenantId), ne(partnerAccounts.provider, "hlrlookup"))).orderBy(partnerAccounts.id),
     db.select({ id: deliveryEndpoints.id, url: deliveryEndpoints.url, bodyTemplate: deliveryEndpoints.bodyTemplate, enabled: deliveryEndpoints.enabled, membershipId: deliveryEndpoints.membershipId, buyerUserId: memberships.userId, name: users.name, company: users.company })
