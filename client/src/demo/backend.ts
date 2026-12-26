@@ -12,6 +12,7 @@ import { registerStreetRequired } from "./street-required"; // v545
 import { registerHandAnswers } from "./hand-answers"; // v547
 import { registerCallSummary } from "./call-summary"; // v549
 import { registerValidatedLeads } from "./validated"; // v559
+import { registerDeliveryReport } from "./delivery-report"; // v563
 import { registerQuotaGate, type DemoQuota, type QuotaBlocked as DemoQuotaBlocked } from "./quota-gate"; // v550
 import { callLeadOutcome as v520Outcome, summarizeOutcomes as v520Summarize, type CallLeadOutcome as V520Outcome, type LeadOwnerFacts as V520Facts } from "../../../shared/call-lead-owner"; // v520
 import { buyerIdentity as v520BuyerIdentity, type BuyerIdentity as V520Buyer } from "../../../shared/lead-list-filter"; // v520
@@ -4569,6 +4570,8 @@ registerCallSummary({ store: () => store, tenantId: () => tenant().id, procedure
 registerValidatedLeads({ procedures });
 /** v562: „Kombi-Leads mitliefern“ in der Auslieferung – öffnen zeigt den Stand der Kombi-Leads, speichern nimmt die Kategorie „Kombi-Leads“ dazu (./kombi, wie am Server) */
 v538Kombi.wrapOrders(procedures);
+/** v563: Lieferbericht zum Herunterladen – dieselben Zahlen wie die Auslieferungsverteilung der Vorschau (./delivery-report, wie am Server) */
+registerDeliveryReport({ procedures, store: () => store });
 export async function callProcedure(path: string, input: unknown) {
   if (path === "leadops.listCalls" || path === "leadops.getCall" || path === "leadops.callStatistics") await releaseDuePlans();
   const handler = procedures[path];

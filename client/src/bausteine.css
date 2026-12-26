@@ -6270,3 +6270,11 @@ html.dark .pr-mark.has-picture,html.dark .pr-card.has-brand .pr-mark.has-picture
 .kb-with strong{display:block;font-size:13px;font-weight:700;color:var(--lt-ink)}
 .kb-with span{display:block;margin-top:3px;font-size:12px;line-height:1.45;color:var(--lt-muted)}
 .kb-plan.is-replaced{opacity:.6}
+
+/* ─────────────────────────── Version 563 ─────────────────────────── */
+/* Dashboard → Auslieferungsverteilung: Knopf „Lieferbericht“ neben der Zahl der Kunden (nur Farben der Bausteine) */
+.db-orders-actions{display:flex;flex:none;flex-wrap:nowrap;align-items:center;justify-content:flex-end;gap:8px 10px}
+.db-orders-actions .lt-export-menu{right:0;left:auto;width:300px;text-align:left}
+.db-orders-actions .lt-export-menu p{margin:0 0 6px;max-width:none;text-align:left}
+/* Handy: der Knopf zuerst (links) – so passt das Menü auf den Bildschirm */
+@media (max-width:760px){.db-orders-actions{flex-wrap:wrap;justify-content:flex-start}.db-orders-actions .lt-export{order:-1}.db-orders-actions .lt-export-menu{right:auto;left:0;width:min(300px,calc(100vw - 48px))}}

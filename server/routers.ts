@@ -73,7 +73,7 @@ import { normalizeSignature, renderSignatureHtml, renderSignatureText } from "..
 import { computeDashboardKpis } from "./leadops";
 import { catalog, requireStripe } from "./stripe";
 import { computeCompanyReport } from "./company-report";
-import { validatedByRow, validatedRowOf /* v561 */, computeDeliveredByCategory, computeOrderDistribution, computeRevenueSplit, computeDeliveryDistribution, computeDeliveryFigures, computeHourlyDeliverySeries, computeDeliverySeries, computeIntegrationStatistics, computeOperationsStatistics, computeStatistics, filterStatisticsLeads, ORDER_PICK_FIGURES, orderPickNote } from "./statistics";
+import { validatedByRow, validatedRowOf /* v561 */, distributionRowKey /* v563 */, computeDeliveredByCategory, computeOrderDistribution, computeRevenueSplit, computeDeliveryDistribution, computeDeliveryFigures, computeHourlyDeliverySeries, computeDeliverySeries, computeIntegrationStatistics, computeOperationsStatistics, computeStatistics, filterStatisticsLeads, ORDER_PICK_FIGURES, orderPickNote } from "./statistics";
 import { makeCsv } from "./leadops";
 import { nanoid } from "nanoid";
 import { reorderCategoryFields } from "./category-field-ordering";
@@ -100,7 +100,7 @@ import { parseSupplierPick, supplierChoices, supplierMatcher, supplierNameKey, t
 import { storageReport } from "../shared/db-storage";
 import { buyerIdentity, deliveriesToBuyer, leadOfBuyer } from "../shared/lead-list-filter";
 import { leadInCampaign, mayFilterCampaign } from "../shared/lead-campaign-filter";
-import { providerName } from "../shared/partner-report";
+import { deliveryCustomerName /* v563 */, providerName } from "../shared/partner-report";
 import { ORDER_STATION_LOCKED, stopPassOnMap, ensureDefaultReasons, addStop, chainDetail, chainOverview, chainPickers, copyOrderChain, createFixedChains, deleteChain, deleteStop, reorderChains, reorderStops, saveChainScope, saveStopRules, stopDeliveries } from "./chain-admin";
 import { deliverLeadNow, exportLeadToIntegration, markDeliveryReclaimed, noteDeliveryFailure, passOnAfterClaim, restoreDeliveryAfterRejectedClaim, restoreLeadAfterRejectedClaim, runAutomationsForLead, syncOrderChains, triggerLeadAutomations, type TriggerType } from "./lead-pipeline";
 import { ORDER_WITHOUT_BUYER, orderCategoryIds, orderSupplierFilter } from "../shared/order-chain";
@@ -206,6 +206,39 @@ async function orderKombiInfo(db: NonNullable<Awaited<ReturnType<typeof getDb>>>
   const { readTenantKombi, kombiWithOrders, kombiOrderLabel } = await import("./kombi-leads");
   const [settings, withOrders] = await Promise.all([readTenantKombi(db, tenantId), kombiWithOrders(db, tenantId)]);
   return { ready: Boolean(settings.categoryId), enabled: settings.enabled, waitDays: settings.waitDays, categoryId: settings.categoryId, others: withOrders.filter((row) => row.orderId !== orderId).map((row) => ({ orderNumber: row.orderNumber, name: kombiOrderLabel(row), buyerName: row.buyerName })) };
+}
+/**
+ * v563 – Lieferbericht: dieselbe Zählung wie die Auslieferungsverteilung (orderDeliveryStatistics) – „Ausgeliefert“ Lead für Lead, mit Preis der Lieferung,
+ * Reklamation, Storno und dem Geld der Plattformen. Vom Lead nur Nummer, Name, PLZ, Ort und wann er angelegt wurde.
+ */
+async function deliveryReportFor(db: NonNullable<Awaited<ReturnType<typeof getDb>>>, tenant: Awaited<ReturnType<typeof requireTenant>>, input: { from?: Date; until?: Date; categoryIds?: number[]; customers?: z.infer<typeof customerScopeInput>; suppliers?: z.infer<typeof supplierScopeInput> }) {
+  const { buildDeliveryReport, DELIVERY_REPORT_MAX_LEADS } = await import("../shared/delivery-report"); const { platformMoney, platformMoneyEntriesFor } = await import("./partner-report");
+  const [{ deliveryRows, cancelledLeadIds, claimsByLead }, customers] = await Promise.all([orderDistributionData(db, tenant.id), customerFilterFor(db, tenant.id, input.customers)]);
+  const fromSupplier = supplierMatcher(input.suppliers);
+  const events = byCustomers(fromSupplier ? deliveryRows.filter(fromSupplier) : deliveryRows, customers.match, { orderRows: true });
+  const options = { from: input.from, until: input.until, categoryIds: input.categoryIds, cancelledLeadIds, claimsByLead };
+  const distribution = computeOrderDistribution(events, options);
+  const accepted = computeOrderDistribution(events, { ...options, pick: { key: null, figure: "accepted" } }).picked.sort((a, b) => b.at.getTime() - a.at.getTime());
+  const eventOf = new Map(events.map((event) => [`${event.leadId}|${distributionRowKey(event)}|${new Date(event.occurredAt).getTime()}`, event] as const));
+  const range = { from: input.from, until: input.until, categoryIds: input.categoryIds?.length ? input.categoryIds : null, onlyAccountIds: customers.accountIds, onlyLeadIds: await supplierLeadIds(db, tenant.id, input.suppliers) };
+  const [money, entries] = await Promise.all([platformMoney(db, tenant.id, range), platformMoneyEntriesFor(db, tenant.id, range)]);
+  // Plattform wie im Dashboard: Käufer-Konto einer Plattform oder ihr Name (auch der Name, unter dem ihr Geld steht)
+  const platformIds = new Set(money.buyerUserIds); const platformKeys = new Set([...money.buyerNames, ...(money.byBuyer ?? []).map((row) => row.name)].map(buyerGroupKey));
+  for (const event of events) { const own = event as { orderBuyerUserId?: number | null; stopBuyerUserId?: number | null; orderBuyerName?: string | null; orderId: number | null; buyerName: string }; const buyerUserId = own.orderBuyerUserId ?? own.stopBuyerUserId ?? null; if (buyerUserId !== null && platformIds.has(buyerUserId)) platformKeys.add(buyerGroupKey(deliveryCustomerName({ orderId: own.orderId, orderBuyerName: own.orderBuyerName ?? null, buyerName: own.buyerName }) || own.buyerName)); }
+  const shown = accepted.slice(0, DELIVERY_REPORT_MAX_LEADS); const ids = Array.from(new Set(shown.map((pick) => pick.leadId)));
+  const leadRows: Array<{ id: number; publicId: string; firstName: string | null; lastName: string | null; company: string | null; postcode: string | null; city: string | null; createdAt: Date }> = [];
+  for (let index = 0; index < ids.length; index += 1000) leadRows.push(...await db.select({ id: leads.id, publicId: leads.publicId, firstName: leads.firstName, lastName: leads.lastName, company: leads.company, postcode: leads.postcode, city: leads.city, createdAt: leads.createdAt }).from(leads).where(and(eq(leads.tenantId, tenant.id), inArray(leads.id, ids.slice(index, index + 1000)))));
+  const leadOf = new Map(leadRows.map((row) => [row.id, row]));
+  const moneyOf = new Map(entries.map((entry) => [`${entry.leadId}|${buyerGroupKey(entry.buyerName)}`, entry] as const));
+  const reportLeads = shown.map((pick) => {
+    const event = eventOf.get(`${pick.leadId}|${pick.rowKey}|${pick.at.getTime()}`); const lead = leadOf.get(pick.leadId); const key = buyerGroupKey(pick.buyerName); const entry = moneyOf.get(`${pick.leadId}|${key}`);
+    return { leadId: pick.leadId, publicId: lead?.publicId ?? null, name: lead ? [lead.firstName, lead.lastName].filter(Boolean).join(" ").trim() || lead.company || lead.publicId : "Lead gelöscht", postcode: lead?.postcode ?? null, city: lead?.city ?? null,
+      categoryName: event?.categoryName ?? null, supplierName: event?.supplierName ?? null, buyerName: pick.buyerName, orderName: event?.orderName ?? null, orderNumber: event?.orderId ? event.orderNumber ?? null : null, deliveredAt: pick.at, createdAt: lead?.createdAt ?? null,
+      unitPrice: event?.unitPrice === null || event?.unitPrice === undefined ? null : Number(event.unitPrice), claimed: pick.result === "reklamiert" || Boolean(pick.claimStatus && pick.claimStatus !== "abgelehnt"), cancelled: cancelledLeadIds.has(pick.leadId),
+      platform: platformKeys.has(key), money: entry ? { status: entry.status === "confirmed" ? "confirmed" as const : "open" as const, commission: entry.commission } : null };
+  });
+  const reportCustomers = distribution.rows.map((row) => { const duplicates = Math.min(row.rejected, row.duplicates ?? 0); return { buyerName: row.buyerName, platform: platformKeys.has(buyerGroupKey(row.buyerName)), accepted: row.accepted, duplicates, refused: Math.max(0, row.rejected - duplicates), cancelled: row.cancelled, revenue: row.revenue }; });
+  return buildDeliveryReport({ leads: reportLeads, customers: reportCustomers, platformMoney: (money.byBuyer ?? []).map((row) => ({ name: row.name, confirmed: row.confirmed, confirmedLeads: row.confirmedLeads })), from: input.from, until: input.until, hidesMoney: hidesMoney(tenant), total: accepted.length });
 }
 /**
  * v559 (Wunsch vom 26.12., 16:17: „ich will, dass man die anerkannten auch anklicken kann, sodass man sieht, welche Leads ausbezahlt werden“):
@@ -424,7 +457,7 @@ const PARTNER_QUERIES = new Set(["customerAccess", "customerDashboard", "custome
 const UI_RESTRICTED_MUTATIONS = new Set(["createClaim", "createTicket"]);
 /** Abfragen, die Daten nach außen geben und daher für eingeschränkte Partner ebenfalls gesperrt sind. */
 /** Callcenter-Ansichten: nur interne Zugänge (Partner sehen weder Rohdaten noch Gespräche oder Anrufe). */
-const INTERNAL_QUERIES = new Set(["partnerReport", "partnerContacts", "revenueSplit", "companyReport", /* v409: Reiter Firmenkunden */ "callTraining", /* v410: Einarbeitung */ /* v400: Geld der Plattformen */ "wattfoxConnection", /* v402: Verbindung zu WattFox */ "apiErrorOverview", "databaseStorage" /* v478: Speicher der Datenbank – nur Inhaber und Admins */, "platformCancellations" /* v481: Stornos der Plattformen (Menü „Reklamationen“) */, "callAiToday", "callRecheckStatus", "apiErrorCount", /* v499: Karte „Integrationsgesundheit“ */ "interfaceHealth", "dialerIntake", "agentAliasOverview", "listCalls", "getCall", "callStatistics", "callCategoryOptions", "dialerAgentReport", "callAgentNames", "listTerritories", "territoryOverlaps", "listSalesReps", "callAttempts", "listDialerCalls", "getDialerCall", "listDialerCampaigns", "listDialerQueue", "listDialerSessions", "currentDialerSession", "sipgateDevices", "dialerLiveBoard", "listRawBatches", "listRawContacts", "rawCategoryReport", "getD2dSettings", "listD2dAgencies", "listD2dReps", "listD2dCaptures", "d2dOverview", "automationRuleChecks" /* v441: Regel-Check */, "callAiFeedbackOverview" /* v444 */, "listContactBlocks", "contactBlockState" /* v474: Sperrliste für Leads */]);
+const INTERNAL_QUERIES = new Set(["partnerReport", "partnerContacts", "revenueSplit", "companyReport", /* v409: Reiter Firmenkunden */ "deliveryReport" /* v563: Lieferbericht */, "callTraining", /* v410: Einarbeitung */ /* v400: Geld der Plattformen */ "wattfoxConnection", /* v402: Verbindung zu WattFox */ "apiErrorOverview", "databaseStorage" /* v478: Speicher der Datenbank – nur Inhaber und Admins */, "platformCancellations" /* v481: Stornos der Plattformen (Menü „Reklamationen“) */, "callAiToday", "callRecheckStatus", "apiErrorCount", /* v499: Karte „Integrationsgesundheit“ */ "interfaceHealth", "dialerIntake", "agentAliasOverview", "listCalls", "getCall", "callStatistics", "callCategoryOptions", "dialerAgentReport", "callAgentNames", "listTerritories", "territoryOverlaps", "listSalesReps", "callAttempts", "listDialerCalls", "getDialerCall", "listDialerCampaigns", "listDialerQueue", "listDialerSessions", "currentDialerSession", "sipgateDevices", "dialerLiveBoard", "listRawBatches", "listRawContacts", "rawCategoryReport", "getD2dSettings", "listD2dAgencies", "listD2dReps", "listD2dCaptures", "d2dOverview", "automationRuleChecks" /* v441: Regel-Check */, "callAiFeedbackOverview" /* v444 */, "listContactBlocks", "contactBlockState" /* v474: Sperrliste für Leads */]);
 const RESTRICTED_QUERIES = new Set(["shopProducts", "shopProduct", "shopBuyers", "shopWaitingCount", /* v396: Produkte */ "invoiceOverview", "invoiceDetail", "invoicePdf", "invoiceSettings", "billingPreview", "customerBillingInfo", "lexofficePdf", "partnerContacts", "partnerReport", "wattfoxConnection", "exportLeadsCsv", "revealSupplierToken", "revealBuyerToken" /* v487 */, "getMemberDetail", "listMemberActivity", "listSupplierCommissions", "getMemberIntegration", "getBuyerFeedback", "listEndpointTestTargets", "listPartnerAccounts", "getCallQaSettings", "callTrainingSetups" /* v466 */, "getTelephonySettings", "listIntegrationPresets", "integrationPresetRequirements", ...Array.from(INTERNAL_QUERIES), "databaseStorage" /* v478: Speicher der Datenbank – nur Inhaber und Admins */]);
 /** Abfragen, die nur Administratoren sehen dürfen (Zugangsdaten, Benutzerakten). */
 const ADMIN_ONLY_QUERIES = new Set(["shopProducts", "shopProduct", "shopBuyers", "shopWaitingCount", /* v396: Produkte */ "invoiceOverview", "invoiceDetail", "invoicePdf", "invoiceSettings", "billingPreview", "customerBillingInfo", "lexofficePdf", /* v393: Rechnungen */ "revealSupplierToken", "revealBuyerToken" /* v487 */, "getMemberDetail", "listMemberActivity", "listSupplierCommissions", "getMemberIntegration", "getBuyerFeedback", "listEndpointTestTargets", "listPartnerAccounts", "getCallQaSettings", "callTrainingSetups" /* v466 */, "getTelephonySettings", "listIntegrationPresets", "integrationPresetRequirements", "databaseStorage" /* v478: Speicher der Datenbank – nur Inhaber und Admins */]);
@@ -1082,6 +1115,16 @@ export const appRouter = router({
       const leadRows = leadIds.length ? await db.select({ id: leads.id, publicId: leads.publicId, firstName: leads.firstName, lastName: leads.lastName, company: leads.company, postcode: leads.postcode, city: leads.city, status: leads.status, categoryId: leads.categoryId, categoryName: leadCategories.name }).from(leads).leftJoin(leadCategories, eq(leadCategories.id, leads.categoryId)).where(and(eq(leads.tenantId, tenant.id), inArray(leads.id, leadIds))) : [];
       const byId = new Map(leadRows.map((row) => [row.id, row]));
       return { total: picked.length, items: shown.map((item, index) => { const lead = byId.get(item.leadId); return { key: `${item.leadId}-${item.at.getTime()}-${index}`, leadId: item.leadId, publicId: lead?.publicId ?? null, name: lead ? [lead.firstName, lead.lastName].filter(Boolean).join(" ").trim() || lead.company || lead.publicId : "Lead gelöscht", place: lead ? [lead.postcode, lead.city].filter(Boolean).join(" ") || null : null, status: lead?.status ?? null, categoryName: lead?.categoryName ?? null, at: item.at, buyerName: item.buyerName, note: orderPickNote(item, input.figure) }; }) };
+    }),
+    /**
+     * v563 – Lieferbericht zum Herunterladen (Dashboard → Auslieferungsverteilung → „Lieferbericht“, Wunsch vom 26.12., 16:05): alle Leads, die beim Kunden
+     * angekommen sind („Ausgeliefert“ der Tabelle, gleiche Filter), je Kunde die Kennzahlen. Nur interne Zugänge; ohne Telefon, E-Mail, Straße, Gespräch.
+     */
+    deliveryReport: leadopsProcedure.input(z.object({ from: z.coerce.date().optional(), until: z.coerce.date().optional(), categoryIds: z.array(z.number().int().positive()).max(200).optional(), customers: customerScopeInput, suppliers: supplierScopeInput })).query(async ({ ctx, input }) => {
+      const tenant = await requireTenant(ctx.user.id); const { buildDeliveryReport, DELIVERY_REPORT_INTERNAL } = await import("../shared/delivery-report");
+      if (partnerScopeOf(tenant)) throw new TRPCError({ code: "FORBIDDEN", message: DELIVERY_REPORT_INTERNAL });
+      const db = await getDb(); if (!db) return buildDeliveryReport({ leads: [], customers: [], platformMoney: [], from: input.from, until: input.until, hidesMoney: hidesMoney(tenant) });
+      return deliveryReportFor(db, tenant, input);
     }),
     listLeads: leadopsProcedure.input(z.object({ status: z.enum(LEAD_STATUSES).optional(), query: z.string().trim().max(120).optional() })).query(async ({ ctx, input }) => {
       const tenant = await requireTenant(ctx.user.id); const db = await getDb(); if (!db) return [];

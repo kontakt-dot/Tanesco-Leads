@@ -13106,4 +13106,54 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       if (pvLeadId) await db.update(leads).set({ status: "deaktiviert" } as never).where(eq(leads.id, pvLeadId));
     }
   }, 120000);
+  it("v563. Lieferbericht (Wunsch vom 26.12., 16:05: „Lieferbericht download – Excel/CSV, Kunde, Leads, wann, Gebiete, Geld, KPIs, Kategorie, Auslieferzeit“; 16:08: „A – Angekommen“): nur angekommene Leads, je Kunde die Kennzahlen wie in der Auslieferungsverteilung, „Gesamt“ = Gesamtumsatz; vom Lead nur Nummer, Name, PLZ und Ort (Namen erfunden)", async () => {
+    const tenantId = S.tenantId as number; const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase(); const digits = String(Date.now()).slice(-6);
+    const { partnerAccounts: accountsTable } = await import("../drizzle/schema");
+    const cat = (await owner.leadops.createCategory({ shortcode: `LB3${tag}`, name: `V563 Bericht ${stamp}`, defaultLeadPrice: "40.00" })).id!;
+    const firmName = `V563 Dachfirma ${stamp}`; const platformName = `V563 Fox-Kunde ${stamp}`;
+    const userOf = async (name: string, key: string) => { const id = Number((await db.insert(users).values({ openId: `v563-${key}-${stamp}`, name, company: name } as never))[0].insertId); await db.insert(memberships).values({ tenantId, userId: id, partnerType: "käufer", status: "aktiv" } as never); return id; };
+    const firmId = await userOf(firmName, "firm"); const platformId = await userOf(platformName, "fox");
+    const accountId = Number((await db.insert(accountsTable).values({ tenantId, provider: "wattfox", label: `V563 ${stamp}`, buyerUserId: platformId } as never))[0].insertId);
+    const make = async (index: number, postcode: string, city: string) => Number((await db.insert(leads).values({ tenantId, publicId: `LB3${tag}${index}`, categoryId: cat, kind: "verkauf", firstName: "Lea", lastName: `Beispiel${index}`, email: `v563-${stamp}-${index}@beispiel.de`, phone: `+49 176 ${digits}${index}`, postcode, city, country: "DE", status: "zugewiesen", cost: "0.00", supplierId: null, supplierName: `V563 Quelle ${stamp}`, metadata: { street: `Sonnenweg ${index}` }, createdAt: new Date(Date.now() - 2 * 3_600_000) } as never))[0].insertId);
+    const [f1, f2, f3, f4, p1, p2] = [await make(1, "60311", "Frankfurt am Main"), await make(2, "63065", "Offenbach"), await make(3, "60329", "Frankfurt am Main"), await make(4, "55116", "Mainz"), await make(5, "60313", "Frankfurt am Main"), await make(6, "65183", "Wiesbaden")];
+    const at = new Date(Math.floor((Date.now() - 3_600_000) / 1000) * 1000);
+    await db.update(leads).set({ status: "genehmigt" } as never).where(eq(leads.id, f4)); // die Absage ist noch offen (steht unter „API-Fehler“) – so zählt sie bei „Abgelehnt“ wie in der Tabelle
+    await db.insert(leadDeliveries).values([
+      { tenantId, leadId: f1, buyerName: firmName, unitPrice: "40.00", result: "angenommen", occurredAt: at },
+      { tenantId, leadId: f2, buyerName: firmName, unitPrice: "45.00", result: "angenommen", occurredAt: new Date(at.getTime() + 60_000) },
+      { tenantId, leadId: f3, buyerName: firmName, unitPrice: "40.00", result: "abgelehnt", skipReason: `Dublette bei ${firmName}`, occurredAt: at },
+      { tenantId, leadId: f4, buyerName: firmName, unitPrice: "40.00", result: "abgelehnt", skipReason: "PLZ nicht im Gebiet", occurredAt: at },
+      { tenantId, leadId: p1, buyerName: platformName, unitPrice: "20.00", result: "angenommen", occurredAt: new Date(at.getTime() + 120_000) },
+      { tenantId, leadId: p2, buyerName: platformName, unitPrice: "20.00", result: "angenommen", occurredAt: new Date(at.getTime() + 180_000) },
+    ] as never);
+    await db.insert(partnerTransactions).values({ tenantId, accountId, externalId: `v563-${stamp}-1`, leadId: p1, status: "confirmed", transactionAt: new Date(), processedAt: new Date(), commission: "61.50" } as never);
+    try {
+      const range = { from: new Date(Date.now() - 3 * 3_600_000), until: new Date(Date.now() + 60_000), categoryIds: [cat] };
+      const report = await owner.leadops.deliveryReport(range);
+      expect(report.shown).toBe(4); expect(report.total).toBe(4); // nur angekommene – keine Dublette, keine Absage
+      const head = report.overview.columns.map((column) => column.label); const cell = (row: (string | number | null)[], label: string) => row[head.indexOf(label)];
+      const firm = report.overview.rows.find((row) => row[0] === firmName)!; const fox = report.overview.rows.find((row) => row[0] === platformName)!; const total = report.overview.rows[report.overview.rows.length - 1];
+      expect([cell(firm, "Art"), cell(firm, "Leads angekommen"), cell(firm, "Dubletten"), cell(firm, "Abgelehnt"), cell(firm, "Annahmequote"), cell(firm, "Umsatz (€)"), cell(firm, "Ø je Lead (€)")]).toEqual(["Firmenkunde (PPL)", 2, 1, 1, 0.5, 85, 42.5]);
+      expect([cell(fox, "Art"), cell(fox, "Leads angekommen"), cell(fox, "Validiert"), cell(fox, "Umsatz (€)")]).toEqual(["Plattform (validiert)", 2, 1, 61.5]);
+      expect(cell(firm, "Gebiete (PLZ-Bereiche)")).toBe("60… 1 · 63… 1"); expect(cell(firm, "Kategorien")).toBe(`V563 Bericht ${stamp} 2`);
+      // „Gesamt“ = Gesamtumsatz im Dashboard (PPL + validiert) mit denselben Filtern
+      const split = await owner.leadops.revenueSplit(range);
+      expect(total[0]).toBe("Gesamt"); expect(cell(total, "Umsatz (€)")).toBe(split.total); expect(split.total).toBe(146.5);
+      // je Lead: Nummer, Name, PLZ, Ort, Preis, Ergebnis – nie Telefon, E-Mail oder Straße
+      const rows = report.leads.rows; const columns = report.leads.columns.map((column) => column.label); const byNumber = new Map(rows.map((row) => [row[columns.indexOf("Lead-Nummer")], row]));
+      expect(Array.from(byNumber.keys()).sort()).toEqual([`LB3${tag}1`, `LB3${tag}2`, `LB3${tag}5`, `LB3${tag}6`]);
+      const p1Row = byNumber.get(`LB3${tag}5`)!; const f2Row = byNumber.get(`LB3${tag}2`)!;
+      expect([p1Row[columns.indexOf("Name")], p1Row[columns.indexOf("Kunde")], p1Row[columns.indexOf("PLZ")], p1Row[columns.indexOf("Preis (€)")], p1Row[columns.indexOf("Ergebnis")]]).toEqual(["Lea Beispiel5", platformName, "60313", 61.5, "validiert"]);
+      expect(byNumber.get(`LB3${tag}6`)![columns.indexOf("Ergebnis")]).toBe("angekommen – noch keine Rückmeldung");
+      expect([f2Row[columns.indexOf("Preis (€)")], f2Row[columns.indexOf("Ergebnis")], f2Row[columns.indexOf("Auslieferung")], f2Row[columns.indexOf("Lieferant")]]).toEqual([45, "angekommen", "Manuell ausgeliefert", `V563 Quelle ${stamp}`]);
+      expect(String(f2Row[columns.indexOf("Auslieferzeit")])).toMatch(/^1 Std\.( \d+ Min\.)?$/); // angelegt vor 2 Stunden, angekommen vor einer
+      const everything = JSON.stringify(report);
+      for (const secret of [`v563-${stamp}-1@beispiel.de`, `+49 176 ${digits}1`, "Sonnenweg"]) expect(everything, secret).not.toContain(secret);
+    } finally {
+      await db.delete(partnerTransactions).where(eq(partnerTransactions.accountId, accountId));
+      await db.delete(accountsTable).where(eq(accountsTable.id, accountId));
+      await db.delete(leadDeliveries).where(inArray(leadDeliveries.leadId, [f1, f2, f3, f4, p1, p2]));
+      for (const id of [firmId, platformId]) { await db.delete(memberships).where(and(eq(memberships.tenantId, tenantId), eq(memberships.userId, id))); await db.delete(users).where(eq(users.id, id)); }
+    }
+  }, 120000);
 });
