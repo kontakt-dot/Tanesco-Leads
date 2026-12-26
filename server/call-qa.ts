@@ -2373,7 +2373,14 @@ export async function leadCampaigns(db: Db, tenantId: number): Promise<Map<numbe
 /** v470: Kampagnen für die Auswahl der Seite „Leads“ – die eingerichteten und die, die nur an Gesprächen mit Lead stehen (Leads zum Verkauf – Kontakte der Vertriebspipeline zählen nicht); `visible` wie unter „Gespräche“ (v468). */
 export async function leadCampaignChoices(db: Db, tenantId: number, visible: readonly string[] | null): Promise<string[]> {
   const configured = await db.select({ name: callQaCampaigns.name }).from(callQaCampaigns).where(eq(callQaCampaigns.tenantId, tenantId));
-  const fromCalls = await db.selectDistinct({ campaign: callRecords.campaign }).from(callRecords).innerJoin(leads, eq(leads.id, callRecords.leadId)).where(and(eq(callRecords.tenantId, tenantId), eq(leads.kind, "verkauf"), isNotNull(callRecords.campaign)));
+  // v556: bis v555 wurden dafür alle Gespräche mit ihren Leads verbunden (bei vielen Gesprächen die langsamste Abfrage der Seite „Leads“). Jetzt: die
+  // Kampagnen kommen aus dem Verzeichnis (Mandant, Kampagne, Lead); je Kampagne genügt ein Gespräch zu einem Verkaufs-Lead (die Suche hört beim ersten auf).
+  // Gleiche Kampagnen wie vorher. Bei sehr vielen Kampagnen wie bisher in einer Abfrage.
+  const names = await db.selectDistinct({ campaign: callRecords.campaign }).from(callRecords).where(and(eq(callRecords.tenantId, tenantId), isNotNull(callRecords.campaign)));
+  const salesCallOf = async (campaign: string) => (await db.select({ campaign: callRecords.campaign }).from(callRecords).innerJoin(leads, eq(leads.id, callRecords.leadId)).where(and(eq(callRecords.tenantId, tenantId), eq(callRecords.campaign, campaign), eq(leads.kind, "verkauf"))).limit(1))[0];
+  const fromCalls = names.length <= 60
+    ? (await Promise.all(names.map((row) => salesCallOf(row.campaign!)))).filter((row): row is { campaign: string | null } => Boolean(row))
+    : await db.selectDistinct({ campaign: callRecords.campaign }).from(callRecords).innerJoin(leads, eq(leads.id, callRecords.leadId)).where(and(eq(callRecords.tenantId, tenantId), eq(leads.kind, "verkauf"), isNotNull(callRecords.campaign)));
   return campaignChoices(configured.map((row) => row.name), fromCalls.map((row) => row.campaign), visible);
 }
 export async function visibleCampaignsFor(db: Db, tenantId: number, userId: number): Promise<string[] | null> {

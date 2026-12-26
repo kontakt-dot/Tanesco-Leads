@@ -24,7 +24,22 @@ export const nameKey = (name: string | null | undefined) => (isNoAgent(name) ? "
 export const emptyBucket = (userId: number | null, name: string): AgentBucket => ({ userId, name, calls: 0, reached: 0, talkSeconds: 0, dispositions: {}, evaluated: 0, scoreSum: 0, approved: 0, review: 0, rejected: 0, verkaufbar: 0, nachfassen: 0, nichtVerkaufbar: 0, lastCallAt: null });
 
 /** Tag in deutscher Zeit als JJJJ-MM-TT. */
-export const berlinDay = (value: Date | string | number) => new Date(value).toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" });
+/**
+ * Tag in deutscher Zeit (JJJJ-MM-TT). v556 (Wunsch vom 23.12.: „… kann man das beschleunigen die Ladezeit?“): Bis v555 wurde der Tag bei jedem Aufruf
+ * neu über die Spracheinstellungen ausgerechnet (~50 µs) – auf der Seite „Leads“ (neue Leads je Tag, Verlauf je Auslieferung) ein Drittel der ganzen
+ * Rechenzeit. Jetzt mit einem fertigen Formatierer (gleiche Einstellungen wie toLocaleDateString, gleiche Ausgabe) und je Stunde gemerkt: In Deutschland
+ * wechselt der Tag (auch bei Sommer-/Winterzeit) immer zur vollen Stunde nach Weltzeit – alle Zeitpunkte einer Stunde haben denselben Tag.
+ */
+const BERLIN_DAY_FORMAT = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin", year: "numeric", month: "numeric", day: "numeric" });
+const berlinDayByHour = new Map<number, string>();
+export const berlinDay = (value: Date | string | number) => {
+  const ms = new Date(value).getTime();
+  if (!Number.isFinite(ms) || ms < 0) return new Date(value).toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" }); // „Invalid Date“ und vor 1970 wie bisher
+  const hour = Math.floor(ms / 3_600_000);
+  let day = berlinDayByHour.get(hour);
+  if (day === undefined) { if (berlinDayByHour.size >= 200_000) berlinDayByHour.clear(); day = BERLIN_DAY_FORMAT.format(ms); berlinDayByHour.set(hour, day); }
+  return day;
+};
 /** So viele Minuten liegt die deutsche Zeit gerade vor der Weltzeit (60 im Winter, 120 im Sommer). */
 export function berlinOffsetMinutes(now: Date = new Date()): number { const wall = (zone: string) => new Date(now.toLocaleString("en-US", { timeZone: zone })).getTime(); return Math.round((wall("Europe/Berlin") - wall("UTC")) / 60_000); }
 const dayNumber = (day: string) => { const [y, m, d] = day.split("-").map(Number); return Math.round(Date.UTC(y, m - 1, d) / 86_400_000); };

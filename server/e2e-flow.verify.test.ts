@@ -10669,6 +10669,8 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     try {
       // 1) Einarbeitung an für A und B (C nicht). Eingetragen: A → der Admin, B → die Qualitätskontrolle
       await save({ trainingMode: false }); await save({ trainingMode: true, trainingCampaigns: [campaignA, campaignB], autoDeliver: false, trainingRestart: true }); // v479: ausdrücklich neu beginnen
+      // v556: die Gespräche gelten als zum Beginn der Einarbeitung angelegt – sonst zählten sie nicht, wenn zwischen Anlegen und Neubeginn eine volle Sekunde wechselt (der Test hing am Zufall)
+      { const { callQaConfigs: qaConfigs } = await import("../drizzle/schema"); const since = (await db.select({ since: qaConfigs.trainingSince }).from(qaConfigs).where(eq(qaConfigs.tenantId, tenantId)))[0]?.since; if (since) await db.update(callsTable).set({ createdAt: since } as never).where(inArray(callsTable.id, mine)); }
       await owner.leadops.saveCallTrainingSetup({ campaign: campaignA, listeners: [adminMember.userId] });
       await owner.leadops.saveCallTrainingSetup({ campaign: campaignB, listeners: [checker.userId] });
       // 2) Die Qualitätskontrolle sieht nur Kampagne B – in der Liste (auch mit Filter und Suche) …
@@ -12852,5 +12854,39 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     } finally {
       await db.delete(accountsTable).where(eq(accountsTable.id, accountId));
     }
+  }, 120000);
+  it("v556. Seite „Leads“ als Ganzes schneller (Wunsch vom 26.12.: „Ja mach sie schneller“): ohne Filter kommen Zahlen je Reiter und Seite auf dem schnellen Weg – genau wie mit Filter (bisheriger Weg); Auswahl „Kampagne“ nur mit Gesprächen zu Verkaufs-Leads wie bisher; Lieferanten ohne Profil wie bisher; die Datenbank hat die neuen Stichwortverzeichnisse (Namen erfunden)", async () => {
+    const tenantId = S.tenantId as number; const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase(); const digits = String(Date.now()).slice(-6);
+    const { callRecords: callsTable } = await import("../drizzle/schema");
+    const cat = (await owner.leadops.createCategory({ shortcode: `LS6${tag}`, name: `V556 Leads ${stamp}`, defaultLeadPrice: "30.00" })).id!;
+    const make = async (index: number, extra: Record<string, unknown> = {}) => Number((await db.insert(leads).values({ tenantId, publicId: `LS6${tag}${index}`, categoryId: cat, kind: "verkauf", firstName: "Nele", lastName: `Beispiel${index}`, email: `v556-${stamp}-${index}@beispiel.de`, phone: `+49 172 ${digits}${index}`, postcode: "60311", city: "Frankfurt am Main", country: "DE", status: "neu", cost: "0.00", supplierId: null, supplierName: `V556 Quelle ${stamp}`, metadata: { street: `Sonnenweg ${index}` }, createdAt: new Date(Date.now() - index * 60_000), ...extra } as never))[0].insertId);
+    const sales = await make(1); await make(2, { status: "genehmigt" }); await make(3, { email: `v556-${stamp}-1@beispiel.de` }); // 1 und 3: gleiche E-Mail → Dubletten
+    await make(5, { status: "genehmigt", createdAt: new Date(Date.now() - 60_000) }); await make(6, { status: "genehmigt", createdAt: new Date(Date.now() - 60_000) }); // gleiche Zeit: der neuere zuerst
+    const internal = await make(4, { kind: "vertrieb", supplierName: `V556 Intern-Quelle ${stamp}` });
+    // ohne Filter (schneller Weg) = mit einem Filter, der alle Leads behält (bisheriger Weg)
+    type Paged = { rows: Array<{ id: number; buyerName?: string | null }>; total: number; page: number; pageCount: number; counts: Record<string, number>; duplicateIds: number[] };
+    const list = async (input: Record<string, unknown>) => (await owner.leadops.listLeadsPaged(input as never)) as unknown as Paged;
+    const comparable = (result: Paged) => ({ ids: result.rows.map((row) => row.id), buyers: result.rows.map((row) => row.buyerName ?? null), total: result.total, page: result.page, pageCount: result.pageCount, counts: result.counts, duplicates: [...result.duplicateIds].sort((a, b) => a - b) });
+    for (const input of [{ page: 1, pageSize: 5 }, { page: 2, pageSize: 5 }, { page: 1, pageSize: 25, status: "neu" }, { page: 2, pageSize: 10, status: "genehmigt" }, { page: 999, pageSize: 25 }, { page: 1, pageSize: 25, query: "" }]) {
+      expect(comparable(await list(input)), JSON.stringify(input)).toEqual(comparable(await list({ ...input, createdFrom: new Date(0) })));
+    }
+    const all = await list({ page: 1, pageSize: 25 }); expect(all.counts.dubletten).toBeGreaterThanOrEqual(2); expect(all.duplicateIds).toEqual(expect.arrayContaining([sales]));
+    expect(all.rows.map((row) => row.id)).not.toContain(internal); // Vertriebs-Leads stehen nicht in der Liste
+    // Auswahl „Kampagne“: nur Kampagnen mit einem Gespräch zu einem Verkaufs-Lead
+    const call = (leadId: number, campaign: string, index: number) => ({ tenantId, provider: "ondialer", externalCallId: `v556-${stamp}-${index}`, leadId, phone: `+49 172 ${digits}${index}`, agentName: "Agent Beispiel", campaign, direction: "ausgehend", startedAt: new Date(), durationSeconds: 120, status: "bewertet", score: 7, verdict: "verkaufbar", decision: "freigegeben", createdAt: new Date(), updatedAt: new Date() });
+    await db.insert(callsTable).values([call(sales, `V556 Solar ${stamp}`, 1), call(internal, `V556 Solar ${stamp}`, 2), call(internal, `V556 Intern ${stamp}`, 3)] as never);
+    try {
+      const { campaigns } = await owner.leadops.leadCampaignChoices();
+      expect(campaigns).toContain(`V556 Solar ${stamp}`); expect(campaigns).not.toContain(`V556 Intern ${stamp}`);
+    } finally {
+      await db.delete(callsTable).where(and(eq(callsTable.tenantId, tenantId), sql`${callsTable.externalCallId} LIKE ${`v556-${stamp}-%`}`));
+    }
+    // Lieferanten ohne Profil: aus Verkaufs-Leads (der Vertriebs-Lead zählt nicht)
+    const { suppliers } = await owner.leadops.dashboardSuppliers();
+    expect(suppliers.map((item) => item.name)).toContain(`V556 Quelle ${stamp}`); expect(suppliers.map((item) => item.name)).not.toContain(`V556 Intern-Quelle ${stamp}`);
+    // die neuen Stichwortverzeichnisse
+    const result = await db.execute(sql`SELECT INDEX_NAME AS name, TABLE_NAME AS tableName FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND INDEX_NAME IN ('lead_tenant_kind_created_idx', 'lead_tenant_kind_supplier_idx', 'call_records_tenant_campaign_idx')`);
+    const found = ((Array.isArray(result) ? result[0] : result) as unknown as Array<{ name: string; tableName: string }>).map((item) => `${item.tableName}.${item.name}`);
+    expect(new Set(found)).toEqual(new Set(["leads.lead_tenant_kind_created_idx", "leads.lead_tenant_kind_supplier_idx", "callRecords.call_records_tenant_campaign_idx"]));
   }, 120000);
 });

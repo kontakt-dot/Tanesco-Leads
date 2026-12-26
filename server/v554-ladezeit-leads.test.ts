@@ -15,12 +15,14 @@ describe("Version 554 – Liste der Leads lädt nur das Nötige", () => {
   it("für Filter und Zahlen nur wenige Spalten – nicht mehr alle Leads mit allen Angaben", () => {
     const list = listCode();
     expect(list).not.toContain("const matching = await db.select().from(leads)");
-    expect(list).toContain("const matching = await db.select({ id: leads.id, status: leads.status, assignedUserId: leads.assignedUserId, country: leads.country, postcode: leads.postcode, createdAt: leads.createdAt }).from(leads)");
-    expect(list).toContain(".orderBy(desc(leads.createdAt), desc(leads.id))"); // gleiche Zeit: der neuere zuerst – Seiten bleiben stabil
+    // v556: dieselben Spalten (ohne Datum – sortiert die Datenbank) direkt als rohe Abfrage; ohne Filter gar nicht (schneller Weg)
+    expect(list).toContain("SELECT ${leads.id} AS id, ${leads.status} AS status, ${leads.assignedUserId} AS assignedUserId, ${leads.country} AS country, ${leads.postcode} AS postcode FROM ${leads} WHERE ${and(...conditions)}");
+    expect(list).toContain("ORDER BY ${leads.createdAt} DESC, ${leads.id} DESC`)"); // gleiche Zeit: der neuere zuerst – Seiten bleiben stabil
+    expect(list).toContain(".orderBy(desc(leads.createdAt), desc(leads.id))"); // auch auf dem schnellen Weg (v556)
   });
   it("die ganzen Angaben nur für die angezeigte Seite, in derselben Reihenfolge", () => {
     const list = listCode();
-    expect(list).toContain("const pageLean = filtered.slice((page - 1) * effectivePageSize, page * effectivePageSize);");
+    expect(list).toContain(": filtered.slice((page - 1) * effectivePageSize, page * effectivePageSize);"); // v556: mit Filter; ohne Filter die Seite direkt aus der Datenbank
     expect(list).toContain("await db.select().from(leads).where(and(eq(leads.tenantId, tenant.id), inArray(leads.id, pageLean.map((lead) => lead.id))))");
     expect(list).toContain("const pageRows = pageLean.map((lead) => fullById.get(lead.id))");
   });
