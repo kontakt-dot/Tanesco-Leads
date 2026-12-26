@@ -117,7 +117,7 @@ describe("Version 550 – Kontingent im Dashboard steuert die Auslieferung (Rege
     expect(read("./direct-delivery.ts")).toContain("const quotaFull = input.overQuota ? null : fullBlock(await loadGateData(db, tenantId, now), buyer.userId, { id: lead.id, categoryId: lead.categoryId }, now);"); // v560: „Jetzt ausliefern“ unter „Kontingent voll“ geht bewusst darüber hinaus
     expect(read("../shared/api-errors.ts")).toContain("if ((lead.status === \"genehmigt\" || lead.status === \"neu\") && meta.quotaWait && typeof meta.quotaWait === \"object\") continue;");
     expect(read("./partner-report.ts")).toContain("cards: withWaiting(cards, waiting)");
-    expect(read("./routers.ts")).toContain("return { order, config, events, dashboardQuotas }; }),");
+    expect(read("./routers.ts")).toContain("return { order, config, events, dashboardQuotas, kombi }; }),"); // v562: dazu der Stand der Kombi-Leads
     expect(read("./routers.ts")).toContain("return { ...order, dashboardQuota: dashboardQuotaOf(order, configuration),");
     expect(read("../client/src/components/OrderOverview.tsx")).toContain('className="order-progress order-card-progress is-dashboard"');
     expect(read("../client/src/components/OrderWorkspace.tsx")).toContain("Leadmenge kommt aus dem Kontingent im Dashboard");

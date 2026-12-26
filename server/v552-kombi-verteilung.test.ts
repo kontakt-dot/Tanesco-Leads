@@ -73,9 +73,9 @@ describe("Version 552 – Kombi-Leads nach Wochentagen verteilen", () => {
 
   it("eingebaut: Zeitplaner (aus = wie bisher), Speichern, Karte, Vorschau, Hilfe", () => {
     const server = read("./kombi-leads.ts");
-    expect(server).toContain("if (settings.plan.enabled) return releaseByPlan(db, tenantId, settings, now); // v552: Verteilung nach Wochentagen");
+    expect(server).toContain("if (settings.plan.enabled) return releaseByPlan(db, tenantId, settings, now, via); // v552: Verteilung nach Wochentagen"); // v562: auch der Plan einer Auslieferung, die mitliefert
     expect(server).toContain("const plannedAt = settings.plan.enabled ? kombiFirstSlot(settings.plan, fresh.createdAt).toISOString() : null; // v552: Tag der Verteilung");
-    expect(server).toContain("if (input.plan && JSON.stringify(plan) !== JSON.stringify(current.plan)) await planWaiting(db, tenantId, next, now, true);");
+    expect(server).toContain("if (input.plan && JSON.stringify(plan) !== JSON.stringify(current.plan)) await planWaiting(db, tenantId, (await effectiveKombi(db, tenantId, next)).settings /* v562: liefert eine Auslieferung mit, gilt ihr Plan */, now, true);");
     expect(read("./routers.ts")).toContain("plan: z.object({ enabled: z.boolean().optional(), days: z.array(z.object({ weekday: z.number().int().min(1).max(7), amount: z.number().int().min(1).max(100000).nullable() })).min(1).max(7).optional() }).optional()");
     expect(read("./quota-gate.ts")).toContain("if (refillOver(item.plan, item.wait.since, now))"); // v560: Nachliefern nach Plan – die Frist zählt ab dem Beginn des Wartens (bei Kombi-Leads nach ihrer Freigabe)
     const panel = read("../client/src/components/KombiLeadsPanel.tsx");

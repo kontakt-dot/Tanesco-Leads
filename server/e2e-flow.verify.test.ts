@@ -13036,4 +13036,74 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await db.delete(memberships).where(and(eq(memberships.tenantId, tenantId), eq(memberships.userId, buyerId))); await db.delete(users).where(eq(users.id, buyerId));
     }
   }, 120000);
+  it("v562. Kombi-Leads mitliefern (Wunsch vom 26.12., 16:27: „Bei den wartenden Leads mit Kombi-Leads will ich keine extra Auslieferung … alles in einer Auslieferung einstellen und steuern“): Haken im Kasten „Nachliefern“ – speichern nimmt die Kategorie „Kombi-Leads“ dazu (Haken weg: heraus); der Kombi-Lead bekommt den Tag aus dem Plan dieser Auslieferung (Woche nach dem PV-Lead) und geht dann an ihren Käufer – über dessen Schnittstelle der Wärmepumpe (Namen erfunden)", async () => {
+    const tenantId = S.tenantId as number; const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase();
+    const { tenantSettings: settingsTable, deliveryEndpoints: endpointsTable } = await import("../drizzle/schema");
+    const kombiServer = await import("./kombi-leads"); const outboundServer = await import("./outbound-endpoints"); const { kombiFirstSlot } = await import("../shared/kombi-leads");
+    const savedSettings = (await db.select({ kombiLeads: settingsTable.kombiLeads }).from(settingsTable).where(eq(settingsTable.tenantId, tenantId)).limit(1))[0]?.kombiLeads ?? null;
+    const pv = (await owner.leadops.createCategory({ shortcode: `PK6${tag}`, name: `V562 Photovoltaik ${stamp}`, defaultLeadPrice: "40.00" })).id!;
+    const wp = (await owner.leadops.createCategory({ shortcode: `WK6${tag}`, name: `V562 Wärmepumpe ${stamp}`, defaultLeadPrice: "50.00" })).id!;
+    const kombiId = ((await owner.leadops.kombiSetup()) as unknown as { categoryId: number }).categoryId; expect(kombiId).toBeGreaterThan(0);
+    const company = `V562 Hauswerk ${stamp}`;
+    const created = await owner.leadops.createMember({ firstName: "Hanna", lastName: "Beispiel", company, email: `v562-kaeufer-${stamp}@kunde.example`, password: "Sicher!Passwort2026", kind: "benutzer", status: "aktiv" });
+    const buyer = { membershipId: created.membershipId, userId: (await owner.leadops.getMemberDetail({ membershipId: created.membershipId })).user.id };
+    const url = `https://v562-${stamp}.example/api/waermepumpe`;
+    // der Käufer hat nur eine Schnittstelle für die Wärmepumpe – keine für Kombi-Leads
+    expect(await outboundServer.kombiEndpointCategory(db, tenantId, buyer.membershipId, kombiId)).toBeNull();
+    await owner.leadops.saveDeliveryEndpoint({ membershipId: buyer.membershipId, categoryId: wp, enabled: true, method: "POST", url, sourceFilterMode: "alle", sourceSupplierIds: [], fieldFilters: [], headers: [], authEnabled: false, auth: null, bodyTemplate: "", omitAutoFields: false, rotate: false, valueMappings: [] });
+    const order = await owner.leadops.createOrder({ name: `V562 PV ${stamp}`, buyerName: company, categoryId: pv, quantity: 10, unitPrice: 40, status: "aktiv" });
+    const plan = { on: true, days: [{ day: 2, amount: null }, { day: 4, amount: null }] };
+    const save = (kombi: boolean) => owner.leadops.saveOrderWorkspace({ orderId: order.orderId, name: `V562 PV ${stamp}`, buyerName: company, buyerUserId: buyer.userId, categoryId: pv, categoryIds: [pv], quantity: 10, unitPrice: 40, supplierId: null, supplierMode: "alle", supplierIds: [], deliveryInterval: "sofort", compensateClaims: true, priority: 1, realtimeDelivery: true, startsAt: null, endsAt: null, ongoing: true, deliveryDays: ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"], deliveryArea: "landesweit", pauses: [], advancedFilters: { minAgeDays: null, maxLeadPrice: null, postcodes: null, refill: { ...plan, kombi } } } as never);
+    const categoriesOf = async () => ((await db.select({ categoryIds: orderOperationalConfigs.categoryIds }).from(orderOperationalConfigs).where(eq(orderOperationalConfigs.orderId, order.orderId)).limit(1))[0]?.categoryIds ?? []) as number[];
+    const notesOf = async (id: number) => (await db.select({ note: leadStatusEvents.note }).from(leadStatusEvents).where(eq(leadStatusEvents.leadId, id))).map((row) => String(row.note ?? ""));
+    let copyId = 0; let pvLeadId = 0;
+    // Auslieferungen für Kombi-Leads aus früheren Abläufen (v538, v552) ruhen während dieses Ablaufs – sonst bekäme eine von ihnen den Kombi-Lead
+    const resting = (await db.select({ orderId: orderOperationalConfigs.orderId, categoryIds: orderOperationalConfigs.categoryIds, active: orderOperationalConfigs.active }).from(orderOperationalConfigs).where(eq(orderOperationalConfigs.tenantId, tenantId)))
+      .filter((row) => row.orderId !== order.orderId && row.active !== false && Array.isArray(row.categoryIds) && (row.categoryIds as number[]).includes(kombiId)).map((row) => row.orderId);
+    if (resting.length) await db.update(orderOperationalConfigs).set({ active: false }).where(inArray(orderOperationalConfigs.orderId, resting));
+    try {
+      // Haken setzen und speichern: die Auslieferung nimmt die Kategorie „Kombi-Leads“ dazu
+      await save(true); await owner.leadops.setOrderWorkspaceActive({ orderId: order.orderId, active: true });
+      expect(await categoriesOf()).toEqual([pv, kombiId]);
+      const workspace = await owner.leadops.getOrderWorkspace({ orderId: order.orderId } as never) as unknown as { config: { advancedFilters: { refill?: unknown } }; kombi: { ready: boolean; categoryId: number | null; others: unknown[] } };
+      expect(workspace.config.advancedFilters.refill).toEqual({ ...plan, kombi: true }); expect(workspace.kombi).toMatchObject({ ready: true, categoryId: kombiId, others: [] });
+      // ihr Plan gilt jetzt für die Kombi-Leads (vor der Verteilung der Karte)
+      const effective = await kombiServer.effectiveKombi(db, tenantId, await kombiServer.readTenantKombi(db, tenantId));
+      expect(effective.withOrder?.orderId).toBe(order.orderId); expect(effective.settings.plan).toEqual({ enabled: true, days: [{ weekday: 2, amount: null }, { weekday: 4, amount: null }] });
+      // PV-Lead, der Kunde will auch eine Wärmepumpe → Kombi-Lead mit dem Tag aus dem Plan der Auslieferung
+      pvLeadId = Number((await db.insert(leads).values({ tenantId, publicId: `PK6${tag}1`, categoryId: pv, kind: "verkauf", firstName: "Paul", lastName: "Beispiel", email: `v562-${stamp}@beispiel.de`, phone: "+49 151 56200 5621", postcode: "60311", city: "Frankfurt am Main", country: "DE", status: "genehmigt", cost: "0.00", supplierId: null, metadata: { street: "Sonnenweg 6", kombi_lead: "ja" }, createdAt: new Date(Math.floor(Date.now() / 1000) * 1000 + 2000) } as never))[0].insertId);
+      const pvRow = (await db.select().from(leads).where(eq(leads.id, pvLeadId)))[0];
+      await kombiServer.runKombiLeads(db, { tenantId, now: new Date(pvRow.createdAt.getTime() + 60_000) });
+      const copy = (await db.select().from(leads).where(and(eq(leads.tenantId, tenantId), eq(leads.categoryId, kombiId)))).find((row) => (row.metadata as { kombi?: { of?: number } } | null)?.kombi?.of === pvLeadId);
+      expect(copy).toBeTruthy(); copyId = copy!.id;
+      const mark = (copy!.metadata as { kombi: { plannedAt: string } }).kombi;
+      expect(mark.plannedAt).toBe(kombiFirstSlot(effective.settings.plan, pvRow.createdAt).toISOString()); // Dienstag der Woche danach, 8 Uhr
+      // an diesem Tag ab 8 Uhr: mitgeliefert – an den Käufer dieser Auslieferung, über seine Schnittstelle der Wärmepumpe
+      const before = outbound.length;
+      await kombiServer.runKombiLeads(db, { tenantId, now: new Date(new Date(mark.plannedAt).getTime() + 3_600_000) });
+      expect(await notesOf(copyId)).toContain(`Kombi-Lead von PK6${tag}1 nach dem Plan der Auslieferung „V562 PV ${stamp}“ mitgeliefert (Dienstag der Rest) – geht als Wärmepumpe an den Käufer.`);
+      const deliveries = await db.select().from(leadDeliveries).where(eq(leadDeliveries.leadId, copyId));
+      expect(deliveries.some((row) => row.orderId === order.orderId && row.buyerName === company)).toBe(true);
+      expect(outbound.slice(before).filter((call) => call.url === url && JSON.stringify(call.body).includes(`v562-${stamp}@beispiel.de`))).toHaveLength(1);
+      expect(await outboundServer.kombiEndpointCategory(db, tenantId, buyer.membershipId, kombiId)).toBe(wp);
+      expect(await outboundServer.kombiEndpointCategory(db, tenantId, buyer.membershipId, pv)).toBeNull(); // nur für Kombi-Leads
+      // eine eigene Schnittstelle für Kombi-Leads geht vor
+      await owner.leadops.saveDeliveryEndpoint({ membershipId: buyer.membershipId, categoryId: kombiId, enabled: true, method: "POST", url: `${url}-kombi`, sourceFilterMode: "alle", sourceSupplierIds: [], fieldFilters: [], headers: [], authEnabled: false, auth: null, bodyTemplate: "", omitAutoFields: false, rotate: false, valueMappings: [] });
+      expect((await outboundServer.loadBuyerEndpoints(db, tenantId, buyer.userId, kombiId)).endpoints.map((row) => row.categoryId)).toEqual([kombiId]);
+      // Haken wieder weg: die Kategorie fällt heraus, der Plan gilt nicht mehr für Kombi-Leads
+      await save(false);
+      expect(await categoriesOf()).toEqual([pv]);
+      expect((await kombiServer.effectiveKombi(db, tenantId, await kombiServer.readTenantKombi(db, tenantId))).withOrder).toBeNull();
+      // nicht eingerichtet: der Haken geht nicht – mit klarem Satz
+      await db.update(settingsTable).set({ kombiLeads: null } as never).where(eq(settingsTable.tenantId, tenantId));
+      await expect(save(true)).rejects.toThrow("Kombi-Leads sind noch nicht eingerichtet");
+    } finally {
+      if (resting.length) await db.update(orderOperationalConfigs).set({ active: true }).where(inArray(orderOperationalConfigs.orderId, resting));
+      await db.update(settingsTable).set({ kombiLeads: savedSettings } as never).where(eq(settingsTable.tenantId, tenantId));
+      await db.update(endpointsTable).set({ enabled: false }).where(and(eq(endpointsTable.tenantId, tenantId), inArray(endpointsTable.categoryId, [wp, kombiId]), eq(endpointsTable.membershipId, buyer.membershipId)));
+      await owner.leadops.setOrderWorkspaceActive({ orderId: order.orderId, active: false }).catch(() => undefined);
+      if (copyId) await db.update(leads).set({ status: "deaktiviert" } as never).where(eq(leads.id, copyId));
+      if (pvLeadId) await db.update(leads).set({ status: "deaktiviert" } as never).where(eq(leads.id, pvLeadId));
+    }
+  }, 120000);
 });

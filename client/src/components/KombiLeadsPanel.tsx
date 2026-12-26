@@ -1,10 +1,11 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { toast } from "sonner";
-import { ArrowRight, CalendarClock, CalendarDays, Layers3, PackagePlus, Plus, TriangleAlert, X } from "lucide-react";
+import { ArrowRight, CalendarClock, CalendarDays, Layers3, PackageCheck, PackagePlus, Plus, TriangleAlert, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { trpc } from "@/lib/trpc";
 import { KOMBI_CATEGORY, KOMBI_MAX_WAIT_DAYS, KOMBI_PLAN_MAX, KOMBI_WAIT_DAYS, KOMBI_WEEKDAYS, kombiPlanText, kombiWhen, type KombiPlanDay } from "../../../shared/kombi-leads";
+import { REFILL_HOUR, refillDaysText, type RefillPlan } from "../../../shared/refill"; // v562
 
 /**
  * v538 – Kombi-Leads (PV + Wärmepumpe) unter Lead-Kategorien (Wunsch vom 22.12., 09:00): einrichten, ein- und ausschalten, Wartezeit – und auf einen
@@ -45,6 +46,9 @@ export default function KombiLeadsPanel() {
   </section>;
 
   const { settings, counts, outlets } = data;
+  // v562: Auslieferungen, die Kombi-Leads mitliefern (Haken „Kombi-Leads mitliefern“ im Kasten „Nachliefern“) – dann gelten deren Tage und Mengen
+  const withOrders = (data as { withOrders?: Array<{ orderId: number; orderNumber: string; name: string; buyerName: string; plan: RefillPlan }> }).withOrders ?? [];
+  const leading = withOrders[0] ?? null;
   const hasOutlet = outlets.orders.length > 0 || outlets.chains > 0;
   const buyers = Array.from(new Set(outlets.orders.map((row) => row.buyerName))).join(", ");
   const waitNumber = Math.round(Number(wait));
@@ -78,7 +82,8 @@ export default function KombiLeadsPanel() {
         <li><b>{count(counts.out)}</b> ausgeliefert</li>
         {counts.stopped > 0 && <li><b>{count(counts.stopped)}</b> gehen nicht raus</li>}
       </ul>
-      <div className={`kb-plan${plan.enabled ? " is-on" : ""}`} role="group" aria-label="Verteilung nach Wochentagen">
+      {leading ? <div className="kb-with" role="note"><PackageCheck aria-hidden="true" /><p><strong>Mitgeliefert mit der Auslieferung „{leading.name}“ ({leading.buyerName}){withOrders.length > 1 ? ` und ${withOrders.length - 1} ${withOrders.length === 2 ? "weiteren Auslieferung" : "weiteren Auslieferungen"}` : ""}</strong><span>{leading.plan.on ? `Tage und Mengen stehen dort unter „Nachliefern“: ${refillDaysText(leading.plan)}, je ab ${REFILL_HOUR} Uhr – in der Woche nach dem PV-Lead.` : `Nachliefern ist dort aus – Kombi-Leads gehen nach der Wartezeit (${settings.waitDays} ${settings.waitDays === 1 ? "Tag" : "Tage"}) raus.`} Sie gehen als Wärmepumpe an den Käufer. Die Verteilung hier gilt dann nicht.</span></p><Button size="sm" variant="outline" onClick={() => go("/?page=Bestellungen")}>Zur Auslieferung <ArrowRight aria-hidden="true" /></Button></div> : null}
+      <div className={`kb-plan${plan.enabled ? " is-on" : ""}${leading ? " is-replaced" : ""}`} role="group" aria-label="Verteilung nach Wochentagen">
         <div className="kb-plan-head">
           <CalendarDays aria-hidden="true" />
           <strong>Verteilung nach Wochentagen</strong>

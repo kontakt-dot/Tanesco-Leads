@@ -6247,3 +6247,26 @@ html.dark .pr-mark.has-picture,html.dark .pr-card.has-brand .pr-mark.has-picture
 .qf-other select{height:32px;min-width:180px;padding:0 10px;border:1px solid var(--lt-line-2);border-radius:9px;background:var(--lt-field);font:inherit;font-size:12.5px;color:var(--lt-ink)}
 .af-tile.qf-tile-stopped.has-items strong{color:var(--fx-bad)}
 @media (max-width:640px){.qf-group-head{padding:12px 14px 8px}.qf-rules{margin:0}.qf-other select{flex:1 1 160px;min-width:0}}
+
+/* ─────────────────────────── Version 562 ─────────────────────────── */
+/* Auslieferung → „Nachliefern“ → Haken „Kombi-Leads mitliefern“ (nur Farben der Bausteine) */
+.of-refill-kombi{display:grid;gap:8px;padding-top:12px;border-top:1px solid var(--lt-line)}
+.of-refill-kombi-row{display:flex;align-items:flex-start;gap:12px;padding:12px 14px;border:1px solid var(--lt-line);border-radius:12px;background:var(--lt-field);cursor:pointer}
+.of-refill-kombi.is-on .of-refill-kombi-row{border-color:var(--lt-accent)}
+/* Der Haken selbst: die allgemeinen Knopf-Regeln des hellen Designs (mit !important) machten ihn zu einem blassen runden Knopf – hier ein klares Kästchen */
+.of-refill .of-refill-kombi-row button[role="checkbox"]{flex:none;width:18px;height:18px;margin-top:2px;padding:0;border:1.5px solid var(--lt-line-2) !important;border-radius:5px !important;background:var(--lt-field) !important;color:var(--lt-accent-ink) !important;box-shadow:none;backdrop-filter:none}
+.of-refill .of-refill-kombi-row button[role="checkbox"][data-state="checked"]{border-color:var(--lt-accent) !important;background:var(--lt-accent) !important}
+.of-refill .of-refill-kombi-row button[role="checkbox"]:focus-visible{outline:2px solid var(--lt-accent);outline-offset:2px}
+.of-refill .of-refill-kombi-row button[role="checkbox"]:disabled{opacity:.5;cursor:not-allowed}
+.of-refill-kombi-row strong{display:block;font-size:13px;font-weight:700;color:var(--lt-ink)}
+.of-refill-kombi-row small{display:block;margin-top:3px;font-size:12px;line-height:1.45;color:var(--lt-muted)}
+.of-refill-kombi-warn{margin:0;padding:8px 12px;border:1px solid var(--fx-warn-line);border-radius:10px;font-size:12px;line-height:1.45;color:var(--fx-warn)}
+.of-refill-kombi-note{margin:0;font-size:12px;line-height:1.45;color:var(--lt-muted)}
+@media (max-width:640px){.of-refill-kombi-row{padding:10px 12px}}
+/* Lead-Kategorien → Karte „Kombi-Leads“: mitgeliefert mit einer Auslieferung */
+.kb-with{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:12px 14px;border:1px solid var(--lt-accent);border-radius:12px;background:var(--lt-field)}
+.kb-with>svg{flex:none;width:18px;height:18px;color:var(--lt-accent-strong)}
+.kb-with p{flex:1 1 260px;margin:0;min-width:0}
+.kb-with strong{display:block;font-size:13px;font-weight:700;color:var(--lt-ink)}
+.kb-with span{display:block;margin-top:3px;font-size:12px;line-height:1.45;color:var(--lt-muted)}
+.kb-plan.is-replaced{opacity:.6}

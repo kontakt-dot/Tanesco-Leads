@@ -6,13 +6,14 @@
  *  - Antworten werden protokolliert (integrationEvents.endpointId), die Partner-Referenz im Lead gespeichert.
  *  - Fehlerantworten laufen durch das Response-Mapping → Reklamationsgrund (siehe evaluateResponseRules).
  */
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { categoryFields, deliveryEndpoints, integrationEvents, leadCategories, leadStatusEvents, leads, memberOperationalSettings, memberships, partnerResponseRules, reclamationReasons, supplierReturnWebhooks, type DeliveryEndpoint, type PartnerResponseRule } from "../drizzle/schema";
 import { decryptIntegrationSecret, encryptIntegrationSecret } from "./integration-secrets";
 import { conversationFieldKeys, leadSalutation } from "../shared/lead-fields";
 import { isWattfoxTemplate, wattfoxProductName, wattfoxRejectedOption, wattfoxSwapMain, wattfoxWithoutField, type WattfoxPayload } from "../shared/wattfox";
 import { isAroundhomeTemplate } from "../shared/aroundhome";
 import { isPartnerDuplicate } from "../shared/partner-duplicate";
+import { categoryTier, isKombiCategory } from "../shared/category-order"; // v562
 import { QUICK_RETRY_POLICY } from "../shared/delivery-retry";
 import { isGhlTemplate } from "../shared/gohighlevel";
 import type { BuyerPushItem } from "../shared/buyer-pull";
@@ -144,11 +145,26 @@ function stripEmpty(value: unknown): unknown {
 
 /* ------------------------------------------------------------------ Laden je Käufer */
 
+/**
+ * v562 – Kombi-Leads gehen als Wärmepumpe raus („Kombi-Leads mitliefern“ in der Auslieferung): Hat der Käufer keine eigene Schnittstelle für „Kombi-Leads“,
+ * nimmt die Software seine Schnittstelle der Wärmepumpe – mit deren Einstellungen (bei Aroundhome z. B. „Heizung (586)“). Eine eigene Schnittstelle für
+ * Kombi-Leads geht immer vor. Sonst (keine Kombi-Kategorie, keine Wärmepumpen-Schnittstelle): null – dann gilt wie bisher die Kategorie des Leads.
+ */
+export async function kombiEndpointCategory(db: Db, tenantId: number, membershipId: number, categoryId: number): Promise<number | null> {
+  const rows = await db.select({ id: leadCategories.id, name: leadCategories.name, shortcode: leadCategories.shortcode, isTemplate: leadCategories.isTemplate }).from(leadCategories).where(eq(leadCategories.tenantId, tenantId));
+  const own = rows.find((row) => row.id === categoryId); if (!own || !isKombiCategory(own)) return null;
+  const heat = rows.filter((row) => !row.isTemplate && row.id !== categoryId && categoryTier(row) === 1); if (!heat.length) return null;
+  const used = new Set((await db.select({ categoryId: deliveryEndpoints.categoryId }).from(deliveryEndpoints).where(and(eq(deliveryEndpoints.tenantId, tenantId), eq(deliveryEndpoints.membershipId, membershipId), inArray(deliveryEndpoints.categoryId, heat.map((row) => row.id))))).map((row) => row.categoryId));
+  return heat.find((row) => used.has(row.id))?.id ?? null;
+}
+
 export async function loadBuyerEndpoints(db: Db, tenantId: number, buyerUserId: number, categoryId: number) {
   const membership = (await db.select({ id: memberships.id, status: memberships.status }).from(memberships).where(and(eq(memberships.tenantId, tenantId), eq(memberships.userId, buyerUserId))).limit(1))[0];
   if (!membership) return { membership: null, endpoints: [] as DeliveryEndpoint[], rules: [] as PartnerResponseRule[], mappingEnabled: false };
+  const own = await db.select().from(deliveryEndpoints).where(and(eq(deliveryEndpoints.tenantId, tenantId), eq(deliveryEndpoints.membershipId, membership.id), eq(deliveryEndpoints.categoryId, categoryId)));
+  const asHeat = own.length ? null : await kombiEndpointCategory(db, tenantId, membership.id, categoryId); // v562: Kombi-Lead ohne eigene Schnittstelle → die der Wärmepumpe
   const [endpoints, settings, rules] = await Promise.all([
-    db.select().from(deliveryEndpoints).where(and(eq(deliveryEndpoints.tenantId, tenantId), eq(deliveryEndpoints.membershipId, membership.id), eq(deliveryEndpoints.categoryId, categoryId))),
+    asHeat ? db.select().from(deliveryEndpoints).where(and(eq(deliveryEndpoints.tenantId, tenantId), eq(deliveryEndpoints.membershipId, membership.id), eq(deliveryEndpoints.categoryId, asHeat))) : Promise.resolve(own),
     db.select({ responseMappingEnabled: memberOperationalSettings.responseMappingEnabled }).from(memberOperationalSettings).where(eq(memberOperationalSettings.membershipId, membership.id)).limit(1),
     db.select().from(partnerResponseRules).where(and(eq(partnerResponseRules.tenantId, tenantId), eq(partnerResponseRules.membershipId, membership.id))),
   ]);
@@ -176,7 +192,9 @@ export async function buyerEndpointGap(db: Db, input: { tenantId: number; buyerU
   const all = await db.select().from(deliveryEndpoints).where(and(eq(deliveryEndpoints.tenantId, input.tenantId), eq(deliveryEndpoints.membershipId, membership.id)));
   if (!all.length) return null;
   const category = await deliveryCategory(db, input.lead.categoryId);
-  return endpointGapReason(all, { categoryId: input.lead.categoryId, supplierId: input.lead.supplierId }, leadFilterValues(input.lead, category, input.extraValues), { buyer: input.buyerName, category: category?.name ?? "diese Kategorie" });
+  // v562: Kombi-Lead ohne eigene Schnittstelle – geprüft wird die Schnittstelle der Wärmepumpe (dieselbe Auswahl wie beim Senden)
+  const asHeat = all.some((endpoint) => endpoint.categoryId === input.lead.categoryId) ? null : await kombiEndpointCategory(db, input.tenantId, membership.id, input.lead.categoryId);
+  return endpointGapReason(all, { categoryId: asHeat ?? input.lead.categoryId, supplierId: input.lead.supplierId }, leadFilterValues(input.lead, category, input.extraValues), { buyer: input.buyerName, category: category?.name ?? "diese Kategorie" });
 }
 
 export type BuyerHandOver = { attempted: boolean; ok: boolean; status: number | undefined; results: EndpointSendResult[]; partnerReference: string | null; matchedRule: (PartnerResponseRule & { reasonName: string; forwardToNextStop: boolean }) | null; summary: string; /** v414: Antwort des Empfängers bei einer Ablehnung (Dublette erkennen, Grund im Lead-Log) */ failureText?: string; /** v515: Die Schnittstelle, an der es scheiterte, hat die Regel „3 Versuche im Abstand von 5 Minuten“ – jede Antwort 400 bis 599 zählt dann als Störung, nicht als Nein */ quickRetry?: boolean };

@@ -12,6 +12,8 @@
  *  - Der PV-Lead selbst bleibt, wie er ist. An der Bewertung der Gespräche, am Opt-in und an der Freigabe ändert sich nichts.
  *  - v552 – Verteilung nach Wochentagen (aus, bis man sie einschaltet): Die Kombi-Leads einer Woche gehen in der Woche darauf raus – an den Tagen
  *    der Verteilung, je ab 8 Uhr, der älteste zuerst, höchstens so viele am Tag wie eingestellt (releaseByPlan). Ist sie aus, läuft alles wie bisher.
+ *  - v562 – „Kombi-Leads mitliefern“ (Haken im Kasten „Nachliefern“ einer Auslieferung): Dann gilt der Plan dieser Auslieferung (Tage und Mengen) für die
+ *    Kombi-Leads – vor der Verteilung der Karte. Die Auslieferung nimmt die Kategorie „Kombi-Leads“ (beim Speichern dazu). Ohne Haken: wie bisher.
  */
 import { and, asc, eq, gte, inArray, or, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
@@ -26,6 +28,7 @@ import {
   kombiDueAt, kombiFirstSlot, kombiNextSlot, kombiOfAt, kombiPlanCopyNote, kombiPlanCreatedNote, kombiPlanReleaseNote, kombiPlanToday, kombiSameDay, readKombiPlan, type KombiPlanDay,
 } from "../shared/kombi-leads";
 import type { Db } from "./lead-pipeline";
+import { REFILL_KOMBI_NOT_READY, readRefill, refillKombi, refillKombiReleaseNote, type RefillPlan } from "../shared/refill"; // v562
 
 const plain = (value: unknown): Record<string, unknown> => (value && typeof value === "object" && !Array.isArray(value) ? { ...(value as Record<string, unknown>) } : {});
 
@@ -47,6 +50,44 @@ export async function kombiOutlets(db: Db, tenantId: number, categoryId: number)
   ]);
   const fits = orderRows.filter((row) => row.active !== false && (row.categoryId === categoryId || (Array.isArray(row.categoryIds) ? (row.categoryIds as unknown[]).map(Number) : []).includes(categoryId)));
   return { orders: fits.map((row) => ({ orderNumber: row.orderNumber, buyerName: row.buyerName })), chains: chainRows.length };
+}
+
+/** v562: Auslieferungen, die Kombi-Leads mitliefern (Haken im Kasten „Nachliefern“) – laufend und eingeschaltet, die älteste zuerst */
+export type KombiWithOrder = { orderId: number; orderNumber: string; name: string | null; buyerName: string; plan: RefillPlan };
+export async function kombiWithOrders(db: Db, tenantId: number): Promise<KombiWithOrder[]> {
+  const rows = await db.select({ id: orders.id, orderNumber: orders.orderNumber, name: orders.name, buyerName: orders.buyerName, active: orderOperationalConfigs.active, advancedFilters: orderOperationalConfigs.advancedFilters }).from(orders).innerJoin(orderOperationalConfigs, eq(orderOperationalConfigs.orderId, orders.id)).where(and(eq(orders.tenantId, tenantId), inArray(orders.status, ["offen", "aktiv"]))).orderBy(asc(orders.id));
+  return rows.filter((row) => row.active !== false && refillKombi(readRefill(row.advancedFilters))).map((row) => ({ orderId: row.id, orderNumber: row.orderNumber, name: row.name, buyerName: row.buyerName, plan: readRefill(row.advancedFilters) }));
+}
+/** v562: Name einer Auslieferung für Texte */
+export const kombiOrderLabel = (order: Pick<KombiWithOrder, "name" | "orderNumber">): string => order.name?.trim() || order.orderNumber;
+/**
+ * v562: Welche Verteilung gilt? Liefert eine Auslieferung Kombi-Leads mit, ihr Plan „Nachliefern“ (Tage und Mengen; ist er aus: die Wartezeit) – sonst die
+ * Verteilung der Karte (v552) bzw. die Wartezeit. Mehrere solche Auslieferungen: die älteste bestimmt die Tage (ausgeliefert wird über alle wie sonst auch).
+ */
+export async function effectiveKombi(db: Db, tenantId: number, settings: KombiSettings): Promise<{ settings: KombiSettings; withOrder: KombiWithOrder | null }> {
+  const withOrder = (await kombiWithOrders(db, tenantId))[0] ?? null; if (!withOrder) return { settings, withOrder: null };
+  const plan = withOrder.plan.on ? { enabled: true, days: withOrder.plan.days.map((day) => ({ weekday: day.day, amount: day.amount })) } : { ...settings.plan, enabled: false };
+  return { settings: { ...settings, plan }, withOrder };
+}
+/** v562: Nach dem Speichern einer Auslieferung mit (oder bis eben mit) „Kombi-Leads mitliefern“: die wartenden Kombi-Leads bekommen ihren Tag neu */
+export async function replanKombiWaiting(db: Db, tenantId: number, now: Date = new Date()): Promise<void> {
+  const settings = await readTenantKombi(db, tenantId); if (!settings.categoryId) return;
+  const { settings: effective } = await effectiveKombi(db, tenantId, settings);
+  await planWaiting(db, tenantId, effective, now, true);
+}
+
+/**
+ * v562 – „Kombi-Leads mitliefern“ (Haken im Kasten „Nachliefern“, shared/refill.ts): Beim Speichern kommt die Kategorie „Kombi-Leads“ zur Auslieferung dazu;
+ * wird der Haken entfernt, fällt sie wieder heraus (nur dann – eine Auslieferung, die schon vorher Kombi-Leads nahm, behält sie). `touched`: der Haken ist oder war gesetzt.
+ */
+export async function kombiCategoryChange(db: Db, tenantId: number, refill: { kombi?: boolean } | undefined, previous: unknown, categoryIds: number[], mainCategoryId: number): Promise<{ categoryIds: number[]; touched: boolean }> {
+  const now = refill === undefined ? refillKombi(readRefill(previous)) : refill.kombi === true; const before = refillKombi(readRefill(previous));
+  if (!now && !before) return { categoryIds, touched: false };
+  const kombi = await readTenantKombi(db, tenantId);
+  if (!kombi.categoryId) { if (now) throw new Error(REFILL_KOMBI_NOT_READY); return { categoryIds, touched: false }; }
+  if (now) return { categoryIds: categoryIds.includes(kombi.categoryId) ? categoryIds : [...categoryIds, kombi.categoryId], touched: true };
+  const without = categoryIds.filter((id) => id !== kombi.categoryId);
+  return { categoryIds: without.length && mainCategoryId !== kombi.categoryId ? without : categoryIds, touched: true };
 }
 
 /** Einmal einrichten: Kategorie „Kombi-Leads“ (falls es sie noch nicht gibt) und ab jetzt einschalten. Schon eingeschaltet: nichts ändert sich. */
@@ -91,7 +132,7 @@ export async function saveKombi(db: Db, tenantId: number, input: { enabled?: boo
   const next: KombiSettings = { ...current, enabled, waitDays, since: enabled && !current.enabled ? now.toISOString() : current.since, plan };
   await writeTenantKombi(db, tenantId, next);
   // v552: Verteilung an/aus oder andere Tage – die wartenden Kombi-Leads bekommen gleich ihren Tag (oder wieder ihre Wartezeit)
-  if (input.plan && JSON.stringify(plan) !== JSON.stringify(current.plan)) await planWaiting(db, tenantId, next, now, true);
+  if (input.plan && JSON.stringify(plan) !== JSON.stringify(current.plan)) await planWaiting(db, tenantId, (await effectiveKombi(db, tenantId, next)).settings /* v562: liefert eine Auslieferung mit, gilt ihr Plan */, now, true);
   return next;
 }
 
@@ -116,12 +157,13 @@ export async function kombiOverview(db: Db, tenantId: number, now: Date = new Da
   const categories = await db.select({ id: leadCategories.id, name: leadCategories.name, shortcode: leadCategories.shortcode, emoji: leadCategories.emoji, color: leadCategories.color, isTemplate: leadCategories.isTemplate }).from(leadCategories).where(eq(leadCategories.tenantId, tenantId));
   const category = settings.categoryId ? categories.find((row) => row.id === settings.categoryId) ?? null : null;
   const sources = kombiSourceCategories(categories, category?.id ?? null).map((row) => ({ id: row.id, name: row.name }));
-  if (!category) return { settings: { ...settings, enabled: false }, category: null, sources, counts: kombiCounts([], now), outlets: { orders: [] as Array<{ orderNumber: string; buyerName: string }>, chains: 0 } };
-  const [rows, outlets] = await Promise.all([
+  if (!category) return { settings: { ...settings, enabled: false }, category: null, sources, counts: kombiCounts([], now), outlets: { orders: [] as Array<{ orderNumber: string; buyerName: string }>, chains: 0 }, withOrders: [] as Array<{ orderId: number; orderNumber: string; name: string; buyerName: string; plan: RefillPlan }> };
+  const [rows, outlets, withOrders] = await Promise.all([
     db.select({ status: leads.status, metadata: leads.metadata }).from(leads).where(and(eq(leads.tenantId, tenantId), eq(leads.categoryId, category.id))),
     kombiOutlets(db, tenantId, category.id),
+    kombiWithOrders(db, tenantId), // v562: Auslieferungen, die Kombi-Leads mitliefern – ihr Plan gilt
   ]);
-  return { settings, category: { id: category.id, name: category.name, shortcode: category.shortcode, emoji: category.emoji, color: category.color }, sources, counts: kombiCounts(rows, now), outlets };
+  return { settings, category: { id: category.id, name: category.name, shortcode: category.shortcode, emoji: category.emoji, color: category.color }, sources, counts: kombiCounts(rows, now), outlets, withOrders: withOrders.map((order) => ({ orderId: order.orderId, orderNumber: order.orderNumber, name: kombiOrderLabel(order), buyerName: order.buyerName, plan: order.plan })) };
 }
 
 /** Kombi-Leads, die geplant warten (noch nicht fällig) – zählen nicht als „bereit zum Ausliefern“, sonst stünde dort ein Lead, der absichtlich wartet. */
@@ -187,8 +229,8 @@ async function stopKombi(db: Db, tenantId: number, lead: { id: number; status: s
   await db.insert(leadStatusEvents).values({ tenantId, leadId: lead.id, previousStatus: lead.status, nextStatus: deactivate ? "deaktiviert" : lead.status, actorUserId: null, note: kombiStopNote(reason).slice(0, 900), occurredAt: now });
 }
 
-async function releaseKombiLeads(db: Db, tenantId: number, now: Date, settings: KombiSettings = EMPTY_KOMBI): Promise<{ released: number; stopped: number; waitingForOutlet: number; moved?: number }> {
-  if (settings.plan.enabled) return releaseByPlan(db, tenantId, settings, now); // v552: Verteilung nach Wochentagen
+async function releaseKombiLeads(db: Db, tenantId: number, now: Date, settings: KombiSettings = EMPTY_KOMBI, /** v562: Auslieferung, die mitliefert */ via: KombiWithOrder | null = null): Promise<{ released: number; stopped: number; waitingForOutlet: number; moved?: number }> {
+  if (settings.plan.enabled) return releaseByPlan(db, tenantId, settings, now, via); // v552: Verteilung nach Wochentagen (v562: auch der Plan einer Auslieferung, die mitliefert)
   const out = { released: 0, stopped: 0, waitingForOutlet: 0 };
   await planWaiting(db, tenantId, settings, now, false).catch(() => undefined); // v552: Verteilung aus – kein Tag mehr an wartenden Kombi-Leads
   const rows = await db.select().from(leads).where(and(eq(leads.tenantId, tenantId), eq(leads.status, "genehmigt"), sql`JSON_EXTRACT(${leads.metadata}, '$.kombi') IS NOT NULL`));
@@ -222,7 +264,7 @@ async function releaseKombiLeads(db: Db, tenantId: number, now: Date, settings: 
  *    nach 14 Tagen nur noch von Hand.
  *  - Ausgeliefert wird wie bisher über deliverAfterApproval – also auch mit dem Kontingent im Dashboard (v550): ist es voll, wartet er dort.
  */
-async function releaseByPlan(db: Db, tenantId: number, settings: KombiSettings, now: Date): Promise<{ released: number; stopped: number; waitingForOutlet: number; moved: number }> {
+async function releaseByPlan(db: Db, tenantId: number, settings: KombiSettings, now: Date, via: KombiWithOrder | null = null): Promise<{ released: number; stopped: number; waitingForOutlet: number; moved: number }> {
   const out = { released: 0, stopped: 0, waitingForOutlet: 0, moved: 0 }; const plan = settings.plan;
   await planWaiting(db, tenantId, settings, now, false); // neue Kombi-Leads (und ältere ohne Tag) bekommen ihren Tag
   const rows = await db.select().from(leads).where(and(eq(leads.tenantId, tenantId), eq(leads.status, "genehmigt"), sql`JSON_EXTRACT(${leads.metadata}, '$.kombi') IS NOT NULL`));
@@ -252,7 +294,7 @@ async function releaseByPlan(db: Db, tenantId: number, settings: KombiSettings, 
     if (left > 0 && today.plan) {
       left -= 1;
       await db.update(leads).set({ metadata: { ...plain(row.metadata), kombi: { ...mark, releasedAt: now.toISOString() } } }).where(eq(leads.id, row.id));
-      await db.insert(leadStatusEvents).values({ tenantId, leadId: row.id, previousStatus: row.status, nextStatus: row.status, actorUserId: null, note: kombiPlanReleaseNote(mark, today.plan), occurredAt: now });
+      await db.insert(leadStatusEvents).values({ tenantId, leadId: row.id, previousStatus: row.status, nextStatus: row.status, actorUserId: null, note: via ? refillKombiReleaseNote(mark.ofPublicId, today.plan, kombiOrderLabel(via)) : kombiPlanReleaseNote(mark, today.plan), occurredAt: now });
       await deliverAfterApproval(db, tenantId, row.id, null, now).catch((error) => console.error("[Kombi-Leads] Auslieferung:", error instanceof Error ? error.message : error));
       out.released += 1; continue;
     }
@@ -268,9 +310,11 @@ export async function runKombiLeads(db: Db, options: { tenantId?: number; now?: 
   const rows = await db.select({ tenantId: tenantSettings.tenantId, kombiLeads: tenantSettings.kombiLeads }).from(tenantSettings).where(options.tenantId ? eq(tenantSettings.tenantId, options.tenantId) : sql`${tenantSettings.kombiLeads} IS NOT NULL`);
   const out: KombiRun[] = [];
   for (const row of rows) {
-    const settings = readKombiSettings(row.kombiLeads); if (!settings.categoryId) continue;
+    const own = readKombiSettings(row.kombiLeads); if (!own.categoryId) continue;
+    // v562: Liefert eine Auslieferung Kombi-Leads mit, gilt ihr Plan „Nachliefern“
+    const { settings, withOrder } = await effectiveKombi(db, row.tenantId, own).catch(() => ({ settings: own, withOrder: null }));
     const created = await createKombiLeads(db, row.tenantId, settings, now).catch((error) => { console.error("[Kombi-Leads] Anlegen:", error instanceof Error ? error.message : error); return 0; });
-    const done = await releaseKombiLeads(db, row.tenantId, now, settings).catch((error) => { console.error("[Kombi-Leads] Ausliefern:", error instanceof Error ? error.message : error); return { released: 0, stopped: 0, waitingForOutlet: 0 }; });
+    const done = await releaseKombiLeads(db, row.tenantId, now, settings, withOrder).catch((error) => { console.error("[Kombi-Leads] Ausliefern:", error instanceof Error ? error.message : error); return { released: 0, stopped: 0, waitingForOutlet: 0 }; });
     out.push({ tenantId: row.tenantId, created, ...done });
   }
   return out;

@@ -86,9 +86,13 @@ export function aroundhomeCategoryProduct(name: string | null | undefined): numb
  * Produkt bei Aroundhome: die Zahl aus der Vorlage – sonst aus der Lead-Kategorie (Photovoltaik → Solaranlagen, Wärmepumpe → Heizung, beides →
  * Solaranlagen). v467: danach auch die anderen Produkte am Namen der Kategorie (Energieberatung, Wintergarten, …) – Photovoltaik und Wärmepumpe gehen vor.
  */
+/** v562: Hinweis im Endpoint der Kategorie „Kombi-Leads“ (Produkt „aus der Lead-Kategorie“) */
+export const KOMBI_AROUNDHOME_HINT = "Aus der Lead-Kategorie: Kombi-Leads gehen als Heizung (586) an Aroundhome – die Photovoltaik hatte der Käufer schon mit dem PV-Lead.";
 export function aroundhomeProduct(values: Values, options: Pick<AroundhomeOptions, "product_id">): number | null {
   const own = options.product_id.replace(/\D/g, ""); if (own) return Number(own);
   const name = `${text(values.lead_type)} ${text(values.lead_type_shortcode)}`;
+  // v562: Kombi-Leads gehen als Wärmepumpe raus – die Photovoltaik bekam der Käufer schon eine Woche vorher mit dem PV-Lead (bis v561: Solaranlagen)
+  if (/\bkombi/i.test(name)) return AROUNDHOME.products.heating;
   const category = categoryProducts(name);
   if (category.pv) return AROUNDHOME.products.solar;
   if (category.wp) return AROUNDHOME.products.heating;

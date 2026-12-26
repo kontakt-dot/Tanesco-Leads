@@ -100,7 +100,7 @@ describe("v460 – Käufer mit Schnittstelle, aber kein passender Endpoint für 
     expect(pipeline).toContain(guard);
     expect(pipeline.indexOf(guard)).toBeLessThan(pipeline.indexOf('result: "angeboten", windowEndsAt')); // bevor die Lieferung angelegt und der Lead „Ausgeliefert“ wird
     expect(endpoints).toContain("if (!membership || membership.integrationId) return null;"); // ältere Partner-Anbindung: liefert weiter darüber
-    expect(endpoints).toContain("return endpointGapReason(all, { categoryId: input.lead.categoryId, supplierId: input.lead.supplierId }, leadFilterValues(input.lead, category, input.extraValues)");
+    expect(endpoints).toContain("return endpointGapReason(all, { categoryId: asHeat ?? input.lead.categoryId, supplierId: input.lead.supplierId }, leadFilterValues(input.lead, category, input.extraValues)"); // v562: Kombi-Lead ohne eigene Schnittstelle → die der Wärmepumpe
     expect(demo).toContain("?? demoEndpointGap(buyerUserId, current, String(stop.buyerName))");
     expect(demo).toContain("const membership = T().memberships.find((row) => row.userId === buyerUserId); if (!membership || membership.integrationId) return null;");
   });

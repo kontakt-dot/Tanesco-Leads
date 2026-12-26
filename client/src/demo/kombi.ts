@@ -3,6 +3,8 @@
  * shared/kombi-leads.ts. Statt alle 15 Minuten (Zeitplaner am Server) schaut die Vorschau nach, sobald die Karte, die Leads oder die Zahlen darüber
  * geladen werden. Ausgeliefert wird an die erste aktive Auslieferung der Kategorie „Kombi-Leads“ (wie „angenommen“).
  * v552: Verteilung nach Wochentagen wie am Server (releaseByPlan) – aus, bis man sie einschaltet.
+ * v562: „Kombi-Leads mitliefern“ (Haken im Kasten „Nachliefern“ einer Auslieferung) – dann gelten deren Tage und Mengen, und die Auslieferung nimmt die
+ * Kategorie „Kombi-Leads“ (wie am Server: effectiveKombi, kombiCategoryChange, orderKombiInfo).
  */
 import { categoryTier } from "../../../shared/category-order";
 import { LEAD_STATUS_LABEL, type LeadStatus } from "../../../shared/lead-status";
@@ -13,6 +15,7 @@ import {
   kombiDueAt, kombiFirstSlot, kombiNextSlot, kombiOfAt, kombiPlanCopyNote, kombiPlanCreatedNote, kombiPlanReleaseNote, kombiPlanToday, kombiSameDay, readKombiPlan, type KombiPlanDay,
 } from "../../../shared/kombi-leads";
 import { insert, randomId, update, type Row, type Store } from "./store";
+import { REFILL_KOMBI_NOT_READY, readRefill, refillKombi, refillKombiReleaseNote, type RefillPlan } from "../../../shared/refill"; // v562
 
 type Handler = (input: any) => unknown;
 type Env = { store: () => Store; tenantId: () => number; statusEvent: (leadId: number, previous: string | null, next: string, note: string) => void };
@@ -34,9 +37,25 @@ export function kombiProcedures(env: Env) {
     return { orders: orders.map((order) => ({ id: Number(order.id), orderNumber: String(order.orderNumber), buyerName: String(order.buyerName), buyerUserId: (configs.find((row) => row.orderId === order.id)?.buyerUserId ?? null) as number | null, unitPrice: order.unitPrice })), chains: 0 };
   };
 
+  /** v562: Auslieferungen, die Kombi-Leads mitliefern – laufend und eingeschaltet, die älteste zuerst (wie kombiWithOrders am Server) */
+  const withOrders = (): Array<{ orderId: number; orderNumber: string; name: string; buyerName: string; plan: RefillPlan }> => {
+    const configs = T().orderOperationalConfigs as Row[];
+    return (T().orders as Row[]).filter((order) => order.tenantId === env.tenantId() && ["offen", "aktiv"].includes(String(order.status))).sort((a, b) => Number(a.id) - Number(b.id)).flatMap((order) => {
+      const config = configs.find((row) => row.orderId === order.id); if (!config || config.active === false) return [];
+      const plan = readRefill(config.advancedFilters); if (!refillKombi(plan)) return [];
+      return [{ orderId: Number(order.id), orderNumber: String(order.orderNumber), name: String((order.name as string | null)?.trim() || order.orderNumber), buyerName: String(order.buyerName), plan }];
+    });
+  };
+  /** v562: Liefert eine Auslieferung mit, gilt ihr Plan „Nachliefern“ (wie effectiveKombi am Server) */
+  const effective = (settings: KombiSettings) => {
+    const via = withOrders()[0] ?? null; if (!via) return { settings, via };
+    return { settings: { ...settings, plan: via.plan.on ? { enabled: true, days: via.plan.days.map((day) => ({ weekday: day.day, amount: day.amount })) } : { ...settings.plan, enabled: false } }, via };
+  };
+
   /** Neue Kombi-Leads anlegen und fällige ausliefern – wie runKombiLeads am Server. */
   function run(now = new Date()) {
-    const settings = read(); if (!settings.categoryId) return;
+    const own = read(); if (!own.categoryId) return;
+    const { settings, via } = effective(own); // v562
     const all = categories(); const kombi = all.find((row) => row.id === settings.categoryId); if (!kombi) return;
     if (settings.enabled && settings.since) {
       const sources = kombiSourceCategories(all, kombi.id).map((row) => row.id); const look = now.getTime() - KOMBI_LOOK_DAYS * 86_400_000; const since = time(settings.since);
@@ -71,7 +90,7 @@ export function kombiProcedures(env: Env) {
       const outlet = outlets(Number(lead.categoryId)).orders[0];
       if (settings.plan.enabled) {
         if (!outlet) { if (now.getTime() - time(kombiDueAt(mark)) > KOMBI_LATE_DAYS * 86_400_000) stop(kombiLateReason(KOMBI_LATE_DAYS), false); continue; }
-        if (left > 0 && today?.plan) { left -= 1; releaseOne(lead, mark, outlet, kombiPlanReleaseNote(mark, today.plan), now); continue; }
+        if (left > 0 && today?.plan) { left -= 1; releaseOne(lead, mark, outlet, via ? refillKombiReleaseNote(mark.ofPublicId, today.plan, via.name) : kombiPlanReleaseNote(mark, today.plan), now); continue; }
         if (nextSlot && mark.plannedAt !== nextSlot) update(env.store(), "leads", (row) => row.id === lead.id, { metadata: { ...plain(lead.metadata), kombi: { ...mark, plannedAt: nextSlot } } });
         continue;
       }
@@ -105,10 +124,10 @@ export function kombiProcedures(env: Env) {
     "leadops.kombiOverview": () => {
       run(); const settings = read(); const all = categories(); const category = settings.categoryId ? all.find((row) => row.id === settings.categoryId) ?? null : null;
       const sources = kombiSourceCategories(all, category ? Number(category.id) : null).map((row) => ({ id: Number(row.id), name: String(row.name) }));
-      if (!category) return { settings: { ...settings, enabled: false }, category: null, sources, counts: kombiCounts([]), outlets: { orders: [], chains: 0 } };
+      if (!category) return { settings: { ...settings, enabled: false }, category: null, sources, counts: kombiCounts([]), outlets: { orders: [], chains: 0 }, withOrders: [] };
       const rows = (T().leads as Row[]).filter((lead) => lead.tenantId === env.tenantId() && lead.categoryId === category.id).map((lead) => ({ status: String(lead.status), metadata: lead.metadata }));
       const found = outlets(Number(category.id));
-      return { settings, category: { id: Number(category.id), name: String(category.name), shortcode: String(category.shortcode), emoji: category.emoji ?? null, color: category.color ?? null }, sources, counts: kombiCounts(rows), outlets: { orders: found.orders.map((row) => ({ orderNumber: row.orderNumber, buyerName: row.buyerName })), chains: found.chains } };
+      return { settings, category: { id: Number(category.id), name: String(category.name), shortcode: String(category.shortcode), emoji: category.emoji ?? null, color: category.color ?? null }, sources, counts: kombiCounts(rows), outlets: { orders: found.orders.map((row) => ({ orderNumber: row.orderNumber, buyerName: row.buyerName })), chains: found.chains }, withOrders: withOrders() /* v562 */ };
     },
     "leadops.kombiSetup": () => {
       const now = new Date(); const current = read(); const all = categories();
@@ -133,7 +152,7 @@ export function kombiProcedures(env: Env) {
       const enabled = input?.enabled ?? current.enabled; const waitDays = input?.waitDays === undefined ? current.waitDays : Math.max(1, Math.min(KOMBI_MAX_WAIT_DAYS, Math.round(Number(input.waitDays))));
       const plan = input?.plan ? readKombiPlan({ enabled: input.plan.enabled ?? current.plan.enabled, days: input.plan.days ?? current.plan.days }) : current.plan; // v552
       const next: KombiSettings = { ...current, enabled, waitDays, since: enabled && !current.enabled ? new Date().toISOString() : current.since, plan };
-      write(next); if (input?.plan && JSON.stringify(plan) !== JSON.stringify(current.plan)) planWaiting(next, true);
+      write(next); if (input?.plan && JSON.stringify(plan) !== JSON.stringify(current.plan)) planWaiting(effective(next).settings /* v562 */, true);
       return { success: true as const, settings: next };
     },
   };
@@ -169,5 +188,28 @@ export function kombiProcedures(env: Env) {
     const rows = all.rows.filter((row) => !heldIds.has(String(row.publicId)));
     return { ...all, rows: rows.slice((page - 1) * pageSize, page * pageSize), total: rows.length, page, pageCount: Math.max(1, Math.ceil(rows.length / pageSize)) };
   };
-  return { procedures, run, adjustOverview, adjustPeriod, listWithoutWaiting };
+  /**
+   * v562: Auslieferung öffnen und speichern – der Haken „Kombi-Leads mitliefern“ (wie orderKombiInfo und kombiCategoryChange am Server): gesetzt → die
+   * Kategorie „Kombi-Leads“ kommt dazu; entfernt → sie fällt wieder heraus. Danach bekommen wartende Kombi-Leads ihren Tag neu.
+   */
+  const wrapOrders = (all: Record<string, Handler>) => {
+    const open = all["leadops.getOrderWorkspace"]; const save = all["leadops.saveOrderWorkspace"];
+    if (open) all["leadops.getOrderWorkspace"] = async (input: { orderId?: number } | undefined) => {
+      const out = await open(input) as Record<string, unknown>; const settings = read();
+      return { ...out, kombi: { ready: Boolean(settings.categoryId), enabled: settings.enabled, waitDays: settings.waitDays, categoryId: settings.categoryId, others: withOrders().filter((order) => order.orderId !== Number(input?.orderId)).map(({ orderNumber, name, buyerName }) => ({ orderNumber, name, buyerName })) } };
+    };
+    if (save) all["leadops.saveOrderWorkspace"] = async (input: { orderId: number; categoryId: number; categoryIds: number[]; advancedFilters?: { refill?: { kombi?: boolean } } }) => {
+      const config = (T().orderOperationalConfigs as Row[]).find((row) => row.orderId === input.orderId);
+      const before = refillKombi(readRefill(config?.advancedFilters)); const refill = input.advancedFilters?.refill; const now = refill === undefined ? before : refill.kombi === true;
+      if (!now && !before) return save(input);
+      const settings = read();
+      if (!settings.categoryId) { if (now) throw new Error(REFILL_KOMBI_NOT_READY); return save(input); }
+      const kombiId = settings.categoryId; const without = input.categoryIds.filter((id) => id !== kombiId);
+      const categoryIds = now ? (input.categoryIds.includes(kombiId) ? input.categoryIds : [...input.categoryIds, kombiId]) : without.length && input.categoryId !== kombiId ? without : input.categoryIds;
+      const result = await save({ ...input, categoryIds });
+      planWaiting(effective(read()).settings, true);
+      return result;
+    };
+  };
+  return { procedures, run, adjustOverview, adjustPeriod, listWithoutWaiting, wrapOrders };
 }

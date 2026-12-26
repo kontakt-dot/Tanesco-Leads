@@ -15,7 +15,7 @@ import { coveredCategoryIds, ruleText, type OrderQuotaInfo } from "../../../shar
 import { quotaPeriod } from "../../../shared/partner-report";
 import { toast } from "sonner";
 import { OrderOverview } from "./OrderOverview";
-import { RefillBox } from "./RefillBox"; // v560
+import { RefillBox, type RefillKombi } from "./RefillBox"; // v560, v562
 import { readRefill, refillProblem, type RefillPlan } from "../../../shared/refill"; // v560
 
 type Tab = "einstellungen" | "pausen" | "filter";
@@ -90,6 +90,9 @@ export default function OrderWorkspace() {
   const chooseBuyer = (value: string) => { const buyer = buyers.data?.find((member) => member.userId === Number(value)); update({ buyerUserId: value, buyerName: buyer ? buyerText(buyer) : "" }); };
   // v550 (Wunsch vom 23.12.: „… die Menge, die ich im Dashboard einstelle … muss auch mit der Auslieferung synchronisiert werden“): Hat der Käufer im Dashboard ein
   // Kontingent, kommt die Leadmenge von dort – für die Kategorien des Kontingents. Nur für den gespeicherten Käufer (ein eben gewählter anderer hat seine eigenen).
+  // v562: „Kombi-Leads mitliefern“ – die Kategorie „Kombi-Leads“ kommt gleich sichtbar dazu (Haken weg: sie fällt wieder heraus); gespeichert wird es auch am Server so
+  const kombiInfo = ((workspace.data as { kombi?: RefillKombi | null } | undefined)?.kombi) ?? null;
+  const withKombiCategory = (refill: RefillPlan): Partial<Form> => { const id = kombiInfo?.categoryId; if (!id || Boolean(refill.kombi) === Boolean(form.refill.kombi)) return { refill }; return { refill, categoryIds: refill.kombi ? (form.categoryIds.includes(id) ? form.categoryIds : [...form.categoryIds, id]) : form.categoryIds.length > 1 ? form.categoryIds.filter((item) => item !== id) : form.categoryIds }; };
   const dashboardQuota: OrderQuotaInfo | null = workspace.data && String(workspace.data.config?.buyerUserId ?? "") === form.buyerUserId ? (workspace.data as { dashboardQuotas?: OrderQuotaInfo | null }).dashboardQuotas ?? null : null;
   const quotaCategoryIds = form.categoryIds.length ? form.categoryIds : (categories.data?.[0] ? [categories.data[0].id] : []);
   const coveredIds = coveredCategoryIds(dashboardQuota, quotaCategoryIds); const allFromDashboard = quotaCategoryIds.length > 0 && coveredIds.length === quotaCategoryIds.length;
@@ -137,7 +140,7 @@ export default function OrderWorkspace() {
           </div>
         </FormCard>
         {/* v560 (Wunsch vom 26.12., 16:23: „… bei der Auslieferung einfach einstellen … wann wir was nochmal ausliefern, die Menge, Wochentage, Wartezeit“): Nachliefern, wenn das Kontingent voll war */}
-        <FormCard step={5} title="Nachliefern" text="Wann Leads nachgeliefert werden, die warten mussten, weil das Kontingent im Dashboard voll war."><RefillBox value={form.refill} onChange={(refill) => update({ refill })} /></FormCard>
+        <FormCard step={5} title="Nachliefern" text="Wann Leads nachgeliefert werden, die warten mussten, weil das Kontingent im Dashboard voll war."><RefillBox value={form.refill} kombi={kombiInfo} onChange={(refill) => update(withKombiCategory(refill))} /></FormCard>
       </div>
       {(() => {
         // Rechts: die Bestellung in einfachen Worten – und was ihr noch fehlt

@@ -19,7 +19,7 @@ import { berlinBound, berlinDay } from "./partner-report";
 
 /** day: 1 = Montag … 7 = Sonntag; amount: so viele Leads an diesem Tag – null = „der Rest“ (alle übrigen) */
 export type RefillDay = { day: number; amount: number | null };
-export type RefillPlan = { on: boolean; days: RefillDay[] };
+export type RefillPlan = { on: boolean; days: RefillDay[]; /** v562: Kombi-Leads mitliefern (Haken im Kasten) – ohne Angabe: nein */ kombi?: boolean };
 
 export const REFILL_HOUR = 8;
 export const REFILL_DAY_NAMES = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"] as const;
@@ -48,7 +48,7 @@ export function readRefill(advancedFilters: unknown): RefillPlan {
     days.push({ day, amount: amount === null || !Number.isFinite(amount) || amount < 1 ? null : Math.min(REFILL_MAX_AMOUNT, amount) });
   }
   days.sort((a, b) => a.day - b.day);
-  return { on: row.on !== false, days: days.length ? days : REFILL_DEFAULT.days.map((day) => ({ ...day })) };
+  return { on: row.on !== false, days: days.length ? days : REFILL_DEFAULT.days.map((day) => ({ ...day })), ...(row.kombi === true ? { kombi: true } : {}) };
 }
 
 /** Prüfung beim Speichern – null = in Ordnung, sonst der Satz für die Meldung */
@@ -143,3 +143,22 @@ export function keepRefill<T extends { refill?: unknown }>(next: T, previous: un
   const before = previous && typeof previous === "object" && !Array.isArray(previous) ? (previous as Record<string, unknown>).refill : undefined;
   return before === undefined ? next : { ...next, refill: before };
 }
+
+/* ------------------------------------------------------------------ v562: Kombi-Leads mitliefern */
+/**
+ * v562 – Wunsch vom 26.12., 16:27: „Bei den wartenden Leads mit Kombi-Leads will ich keine extra Auslieferung dafür haben – ich will, dass man das alles in einer
+ * Auslieferung einstellen und steuern kann … es muss simpel sein, selbsterklärend.“ Haken „Kombi-Leads mitliefern“ im Kasten „Nachliefern“: Kunden, die zusätzlich eine
+ * Wärmepumpe wollen (Kombi-Leads, v538), gehen in der Woche nach ihrem PV-Lead an den Käufer dieser Auslieferung – als Wärmepumpe, an den Tagen dieses Plans
+ * (je Tag bis zur Menge, für Kombi-Leads extra gezählt). Die Auslieferung nimmt dafür die Kategorie „Kombi-Leads“ dazu. Ohne Haken bleibt alles wie bisher.
+ */
+export const refillKombi = (plan: Pick<RefillPlan, "kombi"> | null | undefined): boolean => plan?.kombi === true;
+/** Der Satz unter dem Haken (waitDays: Wartezeit der Kombi-Leads, wenn Nachliefern aus ist) */
+export function refillKombiText(plan: RefillPlan, waitDays: number): string {
+  const when = plan.on ? `in der Woche nach ihrem PV-Lead an diesen Käufer – an denselben Tagen (${refillDaysText(plan)}, je ab ${REFILL_HOUR} Uhr), je Tag bis zur selben Menge, für Kombi-Leads extra gezählt` : `${waitDays} ${waitDays === 1 ? "Tag" : "Tage"} nach ihrem PV-Lead an diesen Käufer (Nachliefern ist aus – deshalb nach der Wartezeit)`;
+  return `Kunden, die zusätzlich eine Wärmepumpe wollen, gehen ${when}. Sie gehen als Wärmepumpe raus (bei Aroundhome Produkt 586). Eine eigene Auslieferung für Kombi-Leads braucht es nicht.`;
+}
+export const REFILL_KOMBI_NOT_READY = "Kombi-Leads sind noch nicht eingerichtet – zuerst unter Lead-Kategorien → „Kombi-Leads (PV + Wärmepumpe)“ auf „Kombi-Leads einrichten“ klicken.";
+export const REFILL_KOMBI_OFF = "Achtung: „Kombi-Leads anlegen“ ist unter Lead-Kategorien aus – es entstehen gerade keine neuen Kombi-Leads.";
+/** Im Lead-Log, wenn ein Kombi-Lead nach dem Plan einer Auslieferung mitgeliefert wird */
+export const refillKombiReleaseNote = (ofPublicId: string, day: RefillDay | { weekday: number; amount: number | null }, order: string) =>
+  `Kombi-Lead von ${ofPublicId} nach dem Plan der Auslieferung „${order}“ mitgeliefert (${REFILL_DAY_NAMES[("day" in day ? day.day : day.weekday) - 1]} ${day.amount === null ? "der Rest" : day.amount.toLocaleString("de-DE")}) – geht als Wärmepumpe an den Käufer.`.slice(0, 900);

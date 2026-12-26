@@ -4567,6 +4567,8 @@ registerHandAnswers({ store: () => store, userId: () => (currentUser().id as num
 registerCallSummary({ store: () => store, tenantId: () => tenant().id, procedures });
 /** v559: „… validiert“ in der Auslieferungsverteilung und in „Umsatz aus Plattformen“ anklicken – die validierten Leads der Plattformen (./validated, wie am Server) */
 registerValidatedLeads({ procedures });
+/** v562: „Kombi-Leads mitliefern“ in der Auslieferung – öffnen zeigt den Stand der Kombi-Leads, speichern nimmt die Kategorie „Kombi-Leads“ dazu (./kombi, wie am Server) */
+v538Kombi.wrapOrders(procedures);
 export async function callProcedure(path: string, input: unknown) {
   if (path === "leadops.listCalls" || path === "leadops.getCall" || path === "leadops.callStatistics") await releaseDuePlans();
   const handler = procedures[path];

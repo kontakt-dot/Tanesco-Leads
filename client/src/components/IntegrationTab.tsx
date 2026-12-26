@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { confirmAction, promptAction } from "@/lib/confirm";
 import { WATTFOX, WATTFOX_TEMPLATE, isTestAddress, isWattfoxTemplate, wattfoxOriginCheck, wattfoxTemplateWithAgreedOrigin } from "../../../shared/wattfox";
-import { AROUNDHOME, AROUNDHOME_PRODUCTS, AROUNDHOME_TEMPLATE, aroundhomeProduct, aroundhomeProductName, aroundhomeTemplateOptions, aroundhomeTemplateWith } from "../../../shared/aroundhome";
+import { AROUNDHOME, AROUNDHOME_PRODUCTS, AROUNDHOME_TEMPLATE, KOMBI_AROUNDHOME_HINT /* v562 */, aroundhomeProduct, aroundhomeProductName, aroundhomeTemplateOptions, aroundhomeTemplateWith } from "../../../shared/aroundhome";
 import { aroundhomeFieldQuestion, aroundhomeHasQuestionnaire } from "../../../shared/aroundhome-questions";
 import { Eye, EyeOff } from "lucide-react";
 import { ERGOFLIX_VALUE_MAPPINGS, ergoflixProductOf, ergoflixTemplate, isErgoflixTemplate } from "../../../shared/ergoflix";
@@ -168,6 +168,7 @@ function EndpointEditor({ data, membershipId, endpoint, onClose, onDone }: { dat
         <span className="ig-aroundhome-product-hint mt-1 block text-slate-400">{aroundhome.product_id ? `Jeder Lead dieser Kategorie geht als „${AROUNDHOME_PRODUCTS.find((product) => String(product.id) === aroundhome.product_id)?.name ?? `Produkt ${aroundhome.product_id}`}“ an Aroundhome.` : (() => {
           // v467: für die Kategorie dieses Endpoints sagen, welches Produkt die Software nimmt – Energieberatung, Wintergarten und die anderen Produkte erkennt sie am Namen
           const category = data.categories.find((item) => item.id === form.categoryId); const general = "Aus der Lead-Kategorie: Photovoltaik geht als Solaranlagen (30), Wärmepumpe als Heizung (586), beides als Solaranlagen.";
+          if (/\bkombi/i.test(`${category?.name ?? ""} ${category?.shortcode ?? ""}`)) return KOMBI_AROUNDHOME_HINT; // v562: Kombi-Leads als Wärmepumpe
           const own = aroundhomeProduct({ lead_type: category?.name ?? "", lead_type_shortcode: category?.shortcode ?? "" }, { product_id: "" });
           if (own === AROUNDHOME.products.solar || own === AROUNDHOME.products.heating) return general;
           if (own) return `Aus der Lead-Kategorie: „${category?.name ?? ""}“ geht als ${aroundhomeProductName(own)} (${own}) an Aroundhome.`;
