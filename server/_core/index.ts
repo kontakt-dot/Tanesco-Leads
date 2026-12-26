@@ -15,6 +15,7 @@ import { registerFileRoutes } from "../storage";
 import { registerTelephonyRoutes } from "../telephony-routes";
 import { ENV } from "./env";
 import { serveStatic, setupVite } from "./vite";
+import { packResponses } from "../fast-delivery";
 
 function isPortAvailable(port: number): Promise<boolean> {
   return new Promise(resolve => {
@@ -38,6 +39,7 @@ async function findAvailablePort(startPort: number = 3000): Promise<number> {
 async function startServer() {
   const app = express();
   const server = createServer(app);
+  app.use(packResponses()); // v557: alles Packbare gepackt schicken (Brotli/gzip) – Programm, Gestaltung, Antworten der Software
   ensurePublicAppUrl(); // APP_URL fehlt? → Railway-Domain, sonst die Adresse des ersten Aufrufs (Links/Zähler in E-Mails brauchen eine volle Adresse)
   app.use((req, _res, next) => { rememberPublicHost(req); next(); });
   registerStripeWebhook(app);

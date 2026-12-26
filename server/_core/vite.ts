@@ -3,6 +3,7 @@ import fs from "fs";
 import { type Server } from "http";
 import { nanoid } from "nanoid";
 import path from "path";
+import { sendAppPage, staticHeaders } from "../fast-delivery";
 
 export async function setupVite(app: Express, server: Server) {
   const serverOptions = {
@@ -48,21 +49,21 @@ export async function setupVite(app: Express, server: Server) {
   });
 }
 
-export function serveStatic(app: Express) {
-  const distPath =
+export function serveStatic(app: Express, distPath: string =
     process.env.NODE_ENV === "development"
       ? path.resolve(import.meta.dirname, "../..", "dist", "public")
-      : path.resolve(import.meta.dirname, "public");
+      : path.resolve(import.meta.dirname, "public")) {
   if (!fs.existsSync(distPath)) {
     console.error(
       `Could not find the build directory: ${distPath}, make sure to build the client first`
     );
   }
 
-  app.use(express.static(distPath));
+  // v557: Programmdateien („assets“) behält der Browser ein Jahr, die Seite selbst fragt er jedes Mal kurz nach (server/fast-delivery.ts)
+  app.use(express.static(distPath, { setHeaders: staticHeaders }));
 
   // fall through to index.html if the file doesn't exist
   app.use("*", (_req, res) => {
-    res.sendFile(path.resolve(distPath, "index.html"));
+    sendAppPage(res, distPath);
   });
 }
