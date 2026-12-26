@@ -5,11 +5,16 @@
  *  • Gezählt wird genau wie auf der Karte der Vorschau unter „Plattformen“ / „Firmenkunden“ (Vorschau-„partnerReport“): dieselbe Zahl „ausgeliefert“.
  *  • Wie am Server gelten nur gespeicherte Konten (Tabelle „partnerAccounts“) – die erfundenen Beispielkarten der Vorschau gehören zu keinem Käufer.
  *  • Die Auslieferung selbst (deliverLeadCore in ./backend) fragt `session(…)`; wartende Leads schiebt „leadops.runScheduledDeliveries“ nach
- *    (ab 8 Uhr morgens, der älteste zuerst, höchstens 14 Tage).
+ *    (v560: nach dem Plan der Auslieferung – „Nachliefern“, nie montags, je Tag die Menge, spätestens am letzten Tag in der Woche danach).
+ *  • v560: API Controlling → „Kontingent voll“ (`leadops.quotaFullOverview`, `leadops.quotaFullAction`).
  */
-import { QUOTA_WAIT_EXPIRED, quotaWaitSince, fullBlock, gatesFor, orderDashboardQuota, orderQuotaInfo, quotaWaitNote, quotaWaitOf, releaseHourReached, waitExpired, type BuyerGate, type GateAccount, type GateData, type GateEndpoint, type GateRule, type QuotaWait } from "../../../shared/quota-gate";
+import { fullBlock, gatesFor, orderDashboardQuota, orderQuotaInfo, quotaWaitNote, quotaWaitOf, type BuyerGate, type GateAccount, type GateData, type GateEndpoint, type GateRule, type QuotaWait } from "../../../shared/quota-gate";
 import { readQuotaRules, withWaiting, type ReportCard, type ReportQuota } from "../../../shared/partner-report";
 import { update, type Row, type Store } from "./store";
+import { readRefill, refillDeadline, refillNote, refillOver, refillPlanFor, refillStoppedNote, refillToday, refillWaitText, type RefillOrder } from "../../../shared/refill"; // v560
+import { QUOTA_FULL_NOW_NOTE, QUOTA_FULL_STOP_NOTE, buildQuotaFull } from "../../../shared/quota-full"; // v560
+import { STREET_MISSING_REFUSAL, leadStreetMissing } from "../../../shared/api-errors"; // v560
+import { berlinBound, berlinDay } from "../../../shared/partner-report"; // v560
 
 type Handler = (input: any) => unknown;
 type Env = {
@@ -49,6 +54,15 @@ export function registerQuotaGate(env: Env): DemoQuota {
     return { accounts, endpoints, used, waiting: waitingLeads(), names };
   };
 
+  /** v560: laufende Auslieferungen mit ihrem Plan zum Nachliefern (wie loadRefillOrders am Server) */
+  const refillOrders = (): RefillOrder[] => {
+    const configs = T().orderOperationalConfigs ?? [];
+    return (T().orders ?? []).filter((order) => ["offen", "aktiv"].includes(String(order.status))).flatMap((order) => {
+      const config = configs.find((row) => row.orderId === order.id); if (!config || config.active === false) return [];
+      const ids = Array.isArray(config.categoryIds) && (config.categoryIds as unknown[]).length ? (config.categoryIds as unknown[]).map(Number).filter((id) => Number.isInteger(id) && id > 0) : [Number(order.categoryId)];
+      return [{ orderId: order.id as number, orderNumber: String(order.orderNumber ?? ""), name: (order.name as string | null) ?? null, buyerUserId: (config.buyerUserId as number | null) ?? null, categoryIds: ids, plan: readRefill(config.advancedFilters), priority: Number(config.priority ?? 1) }];
+    }).sort((a, b) => a.priority - b.priority || a.orderId - b.orderId).map(({ priority: _priority, ...order }) => order);
+  };
   const quota: DemoQuota = {
     session: (lead, now, releasing) => {
       let data: GateData | null | undefined; const known = new Map<number, BuyerGate | undefined>();
@@ -61,9 +75,10 @@ export function registerQuotaGate(env: Env): DemoQuota {
     mark: (leadId, blocked, now) => {
       const lead = (T().leads ?? []).find((row) => row.id === leadId); if (!lead || !WAITING.has(String(lead.status))) return;
       const meta = metaOf(lead.metadata); const before = quotaWaitOf(meta);
-      const wait: QuotaWait = { accountId: blocked.accountId, buyerUserId: blocked.buyerUserId, categoryId: blocked.categoryId, since: before && before.accountId === blocked.accountId ? before.since : now.toISOString(), who: blocked.who };
+      const same = Boolean(before && before.accountId === blocked.accountId && !before.stopped); // v560: lag er schon, wartet er von heute an neu
+      const wait: QuotaWait = { accountId: blocked.accountId, buyerUserId: blocked.buyerUserId, categoryId: blocked.categoryId, since: same ? before!.since : now.toISOString(), who: blocked.who };
       update(env.store(), "leads", (row) => row.id === leadId, { metadata: { ...meta, quotaWait: wait } });
-      if (!before || before.accountId !== blocked.accountId) env.statusEvent(leadId, String(lead.status), String(lead.status), quotaWaitNote(wait, blocked.block));
+      if (!same) { const { plan, order } = refillPlanFor(refillOrders(), blocked.buyerUserId, blocked.categoryId); env.statusEvent(leadId, String(lead.status), String(lead.status), quotaWaitNote(wait, blocked.block, refillWaitText(plan, wait.since, order))); }
     },
     clear: (leadId) => {
       const lead = (T().leads ?? []).find((row) => row.id === leadId); if (!lead) return;
@@ -72,25 +87,38 @@ export function registerQuotaGate(env: Env): DemoQuota {
     },
   };
 
-  /** Zeitplaner (wie releaseQuotaWaiting am Server): je Kontingent der älteste zuerst – erst ab 8 Uhr; ist es noch voll, wird nicht gefragt */
+  /** Zeitplaner (wie releaseQuotaWaiting am Server, v560 „Nachliefern“): nur an den Tagen des Plans ab 8 Uhr, je Auslieferung und Tag höchstens die Menge, je Kontingent der älteste zuerst; letzter Tag vorbei → liegt */
   const release = (now: Date) => {
     const summary = { checked: 0, released: 0, waiting: 0, expired: 0, details: [] as string[] };
-    const list = (T().leads ?? []).flatMap((lead) => { const wait = WAITING.has(String(lead.status)) ? quotaWaitOf(lead.metadata) : null; return wait ? [{ lead, wait }] : []; })
+    const list = (T().leads ?? []).flatMap((lead) => { const wait = WAITING.has(String(lead.status)) ? quotaWaitOf(lead.metadata) : null; return wait && !wait.stopped ? [{ lead, wait }] : []; })
       .sort((a, b) => a.wait.since.localeCompare(b.wait.since) || new Date(a.lead.createdAt as string).getTime() - new Date(b.lead.createdAt as string).getTime() || Number(a.lead.id) - Number(b.lead.id));
     summary.checked = list.length; if (!list.length) return summary;
-    for (const item of list) if (waitExpired(quotaWaitSince({ createdAt: item.lead.createdAt as string, metadata: item.lead.metadata }), now)) { quota.clear(item.lead.id as number); summary.expired += 1; env.statusEvent(item.lead.id as number, String(item.lead.status), String(item.lead.status), QUOTA_WAIT_EXPIRED); }
-    const open = list.filter((item) => !waitExpired(quotaWaitSince({ createdAt: item.lead.createdAt as string, metadata: item.lead.metadata }), now)); summary.waiting = open.length;
-    if (!open.length || !releaseHourReached(now)) return summary;
+    const orders = refillOrders(); const planned = list.map((item) => ({ ...item, ...refillPlanFor(orders, item.wait.buyerUserId, item.wait.categoryId) }));
+    for (const item of planned) if (refillOver(item.plan, item.wait.since, now)) {
+      update(env.store(), "leads", (row) => row.id === item.lead.id, { metadata: { ...metaOf(item.lead.metadata), quotaWait: { ...item.wait, stopped: now.toISOString() } } }); summary.expired += 1;
+      env.statusEvent(item.lead.id as number, String(item.lead.status), String(item.lead.status), refillStoppedNote(item.wait.who, refillDeadline(item.plan, item.wait.since)));
+    }
+    const open = planned.filter((item) => !refillOver(item.plan, item.wait.since, now)); summary.waiting = open.length;
+    const due = open.filter((item) => refillToday(item.plan, now)); if (!due.length) return summary;
+    const todayStart = berlinBound(berlinDay(now)).toISOString(); const doneToday = new Map<string, number>();
+    for (const lead of T().leads ?? []) { const mark = metaOf(lead.metadata).quotaRefill as { at?: string; key?: string } | undefined; if (mark?.at && mark.key && mark.at >= todayStart) doneToday.set(mark.key, (doneToday.get(mark.key) ?? 0) + 1); }
     const stuck = new Set<string>();
-    for (const item of open) {
+    for (const item of due) {
       const key = `${item.wait.accountId}:${item.wait.categoryId}`; if (stuck.has(key)) continue;
+      const day = refillToday(item.plan, now)!; const planKey = item.order ? `auslieferung-${item.order.orderId}` : "standard";
+      if (day.amount !== null && (doneToday.get(planKey) ?? 0) >= day.amount) continue;
       const gate = quota.session(item.lead, now, true)(item.wait.buyerUserId);
       if (gate?.states.some((state) => state.full)) { stuck.add(key); continue; }
       const fresh = (T().leads ?? []).find((row) => row.id === item.lead.id); if (!fresh) continue;
       try {
         const result = env.deliver(fresh, true);
         if (result.result === "abgelehnt") { summary.details.push(`${fresh.publicId}: noch kein Abnehmer`); if (quotaWaitOf((T().leads ?? []).find((row) => row.id === fresh.id)?.metadata)) stuck.add(key); }
-        else { summary.released += 1; summary.details.push(`${fresh.publicId}: nachgeschoben (Kontingent)`); }
+        else {
+          summary.released += 1; summary.details.push(`${fresh.publicId}: nachgeliefert (${planKey})`); doneToday.set(planKey, (doneToday.get(planKey) ?? 0) + 1);
+          const after = (T().leads ?? []).find((row) => row.id === fresh.id);
+          update(env.store(), "leads", (row) => row.id === fresh.id, { metadata: { ...metaOf(after?.metadata), quotaRefill: { at: now.toISOString(), key: planKey } } });
+          env.statusEvent(fresh.id as number, String(after?.status ?? fresh.status), String(after?.status ?? fresh.status), refillNote(item.plan, day));
+        }
       } catch (error) { summary.details.push(`${fresh.publicId}: ${error instanceof Error ? error.message : "unbekannter Fehler"}`); stuck.add(key); }
     }
     summary.waiting = open.length - summary.released;
@@ -100,13 +128,13 @@ export function registerQuotaGate(env: Env): DemoQuota {
   // Karten im Dashboard: wie viele Leads auf jedes Kontingent warten
   if (baseReport) env.procedures["leadops.partnerReport"] = async (input: unknown) => {
     const report = await baseReport(input) as { cards?: ReportCard[] } & Record<string, unknown>;
-    return report?.cards ? { ...report, cards: withWaiting(report.cards, waitingLeads().map((row) => ({ accountId: row.wait.accountId, categoryId: row.wait.categoryId }))) } : report;
+    return report?.cards ? { ...report, cards: withWaiting(report.cards, waitingLeads().filter((row) => !row.wait.stopped /* v560 */).map((row) => ({ accountId: row.wait.accountId, categoryId: row.wait.categoryId }))) } : report;
   };
   // Firmenkunden und Plattformen im Fenster „Kontingent einstellen“: dieselben wartenden Leads an ihren Kontingenten
   const firms = env.procedures["leadops.firmQuotas"];
   if (firms) env.procedures["leadops.firmQuotas"] = async (input: unknown) => {
     const out = await firms(input) as { firms?: Array<{ accountId: number | null; quotas: ReportQuota[] }>; platforms?: Array<{ accountId: number | null; quotas: ReportQuota[] }> } & Record<string, unknown>;
-    const waiting = waitingLeads(); const add = <F extends { accountId: number | null; quotas: ReportQuota[] }>(list: F[] | undefined) => list?.map((firm) => firm.accountId === null ? firm : { ...firm, quotas: firm.quotas.map((item) => { const count = waiting.filter((row) => row.wait.accountId === firm.accountId && (!item.categoryIds || item.categoryIds.includes(row.wait.categoryId))).length; return count ? { ...item, waiting: count } : item; }) });
+    const waiting = waitingLeads().filter((row) => !row.wait.stopped /* v560 */); const add = <F extends { accountId: number | null; quotas: ReportQuota[] }>(list: F[] | undefined) => list?.map((firm) => firm.accountId === null ? firm : { ...firm, quotas: firm.quotas.map((item) => { const count = waiting.filter((row) => row.wait.accountId === firm.accountId && (!item.categoryIds || item.categoryIds.includes(row.wait.categoryId))).length; return count ? { ...item, waiting: count } : item; }) });
     return { ...out, ...(out?.firms ? { firms: add(out.firms) } : {}), ...(out?.platforms ? { platforms: add(out.platforms) } : {}) };
   };
   // Auslieferung: die Kontingente im Dashboard für ihren Käufer – die Leadmenge kommt dann von dort
@@ -142,6 +170,33 @@ export function registerQuotaGate(env: Env): DemoQuota {
       if (lead && Number(one?.sent ?? 0) > 0) quota.clear(lead.id as number);
     }
     return out;
+  };
+  // v560: API Controlling → „Kontingent voll“ (wie quotaFullOverview / quotaFullAction am Server)
+  env.procedures["leadops.quotaFullOverview"] = () => {
+    const categories = T().leadCategories ?? []; const leadsNow = (T().leads ?? []).filter((lead) => WAITING.has(String(lead.status)) && quotaWaitOf(lead.metadata));
+    return buildQuotaFull({ leads: leadsNow.map((lead) => ({ id: lead.id as number, publicId: String(lead.publicId), name: [lead.firstName, lead.lastName].filter(Boolean).join(" ").trim() || String(lead.company ?? "") || String(lead.publicId), categoryId: Number(lead.categoryId), createdAt: lead.createdAt as string, metadata: lead.metadata })), orders: refillOrders(), gate: leadsNow.length ? loadData() : null, categoryName: (id) => String(categories.find((row) => row.id === id)?.name ?? "Kategorie"), now: new Date() });
+  };
+  env.procedures["leadops.quotaFullAction"] = async (input: { publicIds?: unknown; action?: string; buyerUserId?: number | null } | null | undefined) => {
+    const ids = Array.isArray(input?.publicIds) ? input!.publicIds.map(String) : []; const action = input?.action;
+    if (!ids.length) throw new Error("Lead wurde nicht gefunden."); if (action === "kunde" && !input?.buyerUserId) throw new Error("Bitte einen Kunden wählen.");
+    const results: Array<{ publicId: string; name: string; ok: boolean; message: string }> = [];
+    for (const publicId of ids) {
+      const lead = (T().leads ?? []).find((row) => String(row.publicId) === publicId); if (!lead) continue;
+      const name = [lead.firstName, lead.lastName].filter(Boolean).join(" ").trim() || String(lead.company ?? "") || publicId; const wait = quotaWaitOf(lead.metadata);
+      if (!wait) { results.push({ publicId, name, ok: false, message: "Wartet nicht (mehr) auf ein Kontingent." }); continue; }
+      if (action === "stopp") { quota.clear(lead.id as number); env.statusEvent(lead.id as number, String(lead.status), String(lead.status), QUOTA_FULL_STOP_NOTE); results.push({ publicId, name, ok: true, message: "wird nicht mehr nachgeliefert" }); continue; }
+      if (action === "jetzt") {
+        if (leadStreetMissing(lead.metadata)) { results.push({ publicId, name, ok: false, message: STREET_MISSING_REFUSAL }); continue; }
+        const one = (direct ? await direct({ publicIds: [publicId], buyerUserId: wait.buyerUserId }) : null) as { sent?: number; results?: Array<{ ok?: boolean; message?: string; buyerName?: string }> } | null; // ohne Prüfung des Kontingents – bewusst darüber hinaus
+        const row = one?.results?.[0]; const ok = Number(one?.sent ?? 0) > 0;
+        if (ok) { quota.clear(lead.id as number); const after = (T().leads ?? []).find((item) => item.id === lead.id); env.statusEvent(lead.id as number, String(after?.status ?? lead.status), String(after?.status ?? lead.status), QUOTA_FULL_NOW_NOTE); }
+        results.push({ publicId, name, ok, message: ok ? `an ${row?.buyerName ?? wait.who} ausgeliefert` : row?.message ?? "nicht ausgeliefert" }); continue;
+      }
+      const one = await env.procedures["leadops.deliverLeadsToBuyer"]({ publicIds: [publicId], buyerUserId: input!.buyerUserId }) as { sent?: number; results?: Array<{ message?: string; buyerName?: string }> };
+      const row = one?.results?.[0]; const ok = Number(one?.sent ?? 0) > 0; if (ok) quota.clear(lead.id as number);
+      results.push({ publicId, name, ok, message: ok ? `an ${row?.buyerName ?? "den Kunden"} ausgeliefert` : row?.message ?? "nicht ausgeliefert" });
+    }
+    return { done: results.filter((row) => row.ok).length, failed: results.filter((row) => !row.ok).length, results };
   };
   return quota;
 }

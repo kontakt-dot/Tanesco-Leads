@@ -64,7 +64,7 @@ describe("Version 372", () => {
 
   it("Bestellung definieren: vier Abschnitte, Kategorien mit Zeichen, Liefertage als Knöpfe – rechts die Bestellung in einfachen Worten mit dem, was fehlt", async () => {
     const root = await open("page=Bestellungen&orderId=1");
-    const form = root.querySelector(".order-main.of")!; expect(Array.from(form.querySelectorAll(".of-card > header h2")).map((node) => node.textContent)).toEqual(["Wer bekommt was?", "Preis und Menge", "Zeitraum und Gebiet", "Regeln und Liefertage"]);
+    const form = root.querySelector(".order-main.of")!; expect(Array.from(form.querySelectorAll(".of-card > header h2")).map((node) => node.textContent)).toEqual(["Wer bekommt was?", "Preis und Menge", "Zeitraum und Gebiet", "Regeln und Liefertage", "Nachliefern" /* v560 */]);
     const summary = () => form.querySelector(".of-summary")!; const line = (name: string) => Array.from(summary().querySelectorAll("dl > div")).find((row) => row.querySelector("dt")!.textContent === name)!.querySelector("dd")!.textContent!;
     const pv = Array.from(form.querySelectorAll<HTMLButtonElement>(".of-cats button")).find((node) => node.textContent === "PhotovoltaikPV")!; expect(pv.getAttribute("data-emoji")).toBe("☀️"); expect(pv.className).toContain("selected");
     expect(line("Kategorien")).toContain("Photovoltaik"); expect(line("Takt")).toMatch(/Mo–Fr$/); expect(summary().querySelector(".of-fine")).toBeTruthy();

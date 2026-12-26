@@ -31,14 +31,14 @@ describe("Version 542 – API Controlling", () => {
     const nav = Array.from(view.container.querySelectorAll(".nav-item")).map((node) => clean(node.textContent)); expect(nav.some((text) => text.startsWith("API Controlling"))).toBe(true); expect(nav.some((text) => text.startsWith("API-Fehler"))).toBe(false);
     expect(clean(view.container.querySelector(".af h1")?.textContent)).toBe("API Controlling");
     const tabs = Array.from(view.container.querySelectorAll<HTMLButtonElement>(".ac-tabs [role=tab]"));
-    expect(tabs.map((tab) => clean(tab.textContent).replace(/\s*\d[\d.]*$/, ""))).toEqual(["API-Fehler", "Nicht ausgeliefert", "Fehlgeschlagene Gespräche"]);
+    expect(tabs.map((tab) => clean(tab.textContent).replace(/\s*\d[\d.]*$/, ""))).toEqual(["API-Fehler", "Nicht ausgeliefert", "Kontingent voll" /* v560 */, "Fehlgeschlagene Gespräche"]);
     expect(tabs[0].getAttribute("aria-selected")).toBe("true");
     expect(Array.from(view.container.querySelectorAll(".af .page-intro button")).some((node) => clean(node.textContent) === "Absagen auswerten")).toBe(true); // die Knöpfe der Seite stehen weiter oben
     // die Zahl am Reiter „Nicht ausgeliefert“ ist die der Kachel unter „Leads“
     const overview = await callProcedure("leadops.leadsOverview", undefined) as { ready: number };
     await until(() => clean(tabs[1].querySelector(".ac-tab-count")?.textContent) === overview.ready.toLocaleString("de-DE"));
     expect(clean(tabs[1].querySelector(".ac-tab-count")?.textContent)).toBe(overview.ready.toLocaleString("de-DE"));
-    await act(async () => { fireEvent.click(tabs[2]); }); await settle(400);
+    await act(async () => { fireEvent.click(tabs[3] /* v560: davor „Kontingent voll“ */); }); await settle(400);
     expect(window.location.search).toContain("reiter=gespraeche");
     await until(() => Boolean(view.container.querySelector(".ac-failed .ac-periods")));
     expect(clean(view.container.querySelector(".ac-failed h2")?.textContent)).toBe("Fehlgeschlagene Gespräche");

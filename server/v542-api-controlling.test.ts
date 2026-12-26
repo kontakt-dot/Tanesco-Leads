@@ -58,7 +58,7 @@ describe("Version 542 – API Controlling", () => {
     const shell = read("../client/src/components/FluxoraWorkspace.tsx");
     expect(shell).toContain('PAGE_LABELS["API-Fehler"] = "API Controlling";'); expect(shell).toContain(': page === "API-Fehler" ? <ApiControllingWorkspace /> :');
     const page = read("../client/src/components/ApiControllingWorkspace.tsx");
-    expect(Array.from(page.matchAll(/\{ key: "(\w+)", label: "([^"]+)"/g)).map((match) => `${match[1]}:${match[2]}`)).toEqual(["fehler:API-Fehler", "nicht_ausgeliefert:Nicht ausgeliefert", "gespraeche:Fehlgeschlagene Gespräche"]);
+    expect(Array.from(page.matchAll(/\{ key: "(\w+)", label: "([^"]+)"/g)).map((match) => `${match[1]}:${match[2]}`)).toEqual(["fehler:API-Fehler", "nicht_ausgeliefert:Nicht ausgeliefert", "kontingent:Kontingent voll" /* v560 */, "gespraeche:Fehlgeschlagene Gespräche"]);
     expect(page).toContain('className="dashboard-tabs dashboard-segments ac-tabs" role="tablist"'); expect(page).toContain("<h1>API Controlling</h1>");
     expect(page).toContain('url.searchParams.set("reiter", next)'); expect(page).toContain("const notDelivered = trpc.leadops.leadsOverview.useQuery(");
     expect(read("../client/src/components/ApiErrorsWorkspace.tsx")).toContain("return head ? head(actions) : <header");

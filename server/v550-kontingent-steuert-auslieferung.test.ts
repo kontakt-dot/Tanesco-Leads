@@ -48,7 +48,8 @@ describe("Version 550 – Kontingent im Dashboard steuert die Auslieferung (Rege
     expect(isQuotaReason(gate.block)).toBe(true);
     // Platz, aber ein anderer Lead wartet schon → hinten anstellen; der wartende selbst zählt nicht mit; beim Nachschieben zählt nur der Platz
     const room = full.slice(0, 2); const waiting = [{ id: 5, categoryId: 2, createdAt: "2026-12-22T09:00:00Z", wait: wait(7, 2, 40) }];
-    expect(gatesFor(data(room, waiting), [40], { id: 1, categoryId: 2 }, NOW).get(40)!.block).toBe("Es warten schon Leads auf das Kontingent (1) – dieser stellt sich hinten an");
+    // v560: neue Leads stellen sich nicht mehr hinten an (Wunsch vom 26.12.: montags laufen die neuen Leads) – gesperrt nur, wenn voll
+    expect(gatesFor(data(room, waiting), [40], { id: 1, categoryId: 2 }, NOW).get(40)!.block).toBeNull(); expect(gatesFor(data(room, waiting), [40], { id: 1, categoryId: 2 }, NOW).get(40)!.waiting).toBe(1);
     expect(gatesFor(data(room, waiting), [40], { id: 5, categoryId: 2 }, NOW).get(40)!.block).toBeNull();
     expect(gatesFor(data(room, waiting), [40], { id: 1, categoryId: 2 }, NOW, true).get(40)!.block).toBeNull();
     // ohne Kontingent für die Kategorie: kein Tor – wie bisher
@@ -101,7 +102,7 @@ describe("Version 550 – Kontingent im Dashboard steuert die Auslieferung (Rege
     const [card] = withWaiting([{ account: { id: 7 }, quota, quotas: [quota, all] }], [{ accountId: 7, categoryId: 2 }, { accountId: 7, categoryId: 1 }, { accountId: 8, categoryId: 2 }]);
     expect(card.quotas.map((item) => item.waiting)).toEqual([1, 2]); expect(card.quota?.waiting).toBe(1);
     const reason = notDeliveredReason({ problem: null, deliveries: [], autoDeliver: true, fromCall: true, quotaWait: { who: "Aroundhome" } } as never);
-    expect(reason).toMatchObject({ kind: "wartet", title: "Wartet auf das Kontingent von Aroundhome", inApiErrors: false, todo: "Nichts zu tun – oder das Kontingent im Dashboard erhöhen (dann geht er beim nächsten Lauf raus)." });
+    expect(reason).toMatchObject({ kind: "wartet", title: "Wartet auf das Kontingent von Aroundhome", inApiErrors: false, todo: "Nichts zu tun – oder unter API Controlling → „Kontingent voll“ steuern (jetzt ausliefern, an einen anderen Kunden, Kontingent erhöhen)." }); // v560
   });
 
   it("eingebaut: Auslieferung, Zeitplaner, API Controlling, direkt an einen Käufer, Dashboard, Auslieferungs-Formular, Vorschau, Hilfe", () => {
@@ -113,7 +114,7 @@ describe("Version 550 – Kontingent im Dashboard steuert die Auslieferung (Rege
     expect(read("./delivery-scheduler.ts")).toContain("releaseQuotaWaiting(db, tenantId, now, (lead) => deliverLeadNow(db, { tenantId, actorUserId: null, lead, now, settings, quotaRelease: true }))");
     expect(read("./delivery-scheduler.ts")).toContain("if (quotaWaitOf(lead.metadata)) { summary.skipped += 1; continue; }");
     expect(read("./call-qa.ts")).toContain("if (!(await waitsForQuota(db, leadId))) await queueForOrder(");
-    expect(read("./direct-delivery.ts")).toContain("const quotaFull = fullBlock(await loadGateData(db, tenantId, now), buyer.userId, { id: lead.id, categoryId: lead.categoryId }, now);");
+    expect(read("./direct-delivery.ts")).toContain("const quotaFull = input.overQuota ? null : fullBlock(await loadGateData(db, tenantId, now), buyer.userId, { id: lead.id, categoryId: lead.categoryId }, now);"); // v560: „Jetzt ausliefern“ unter „Kontingent voll“ geht bewusst darüber hinaus
     expect(read("../shared/api-errors.ts")).toContain("if ((lead.status === \"genehmigt\" || lead.status === \"neu\") && meta.quotaWait && typeof meta.quotaWait === \"object\") continue;");
     expect(read("./partner-report.ts")).toContain("cards: withWaiting(cards, waiting)");
     expect(read("./routers.ts")).toContain("return { order, config, events, dashboardQuotas }; }),");

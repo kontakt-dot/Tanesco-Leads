@@ -77,7 +77,7 @@ describe("Version 552 – Kombi-Leads nach Wochentagen verteilen", () => {
     expect(server).toContain("const plannedAt = settings.plan.enabled ? kombiFirstSlot(settings.plan, fresh.createdAt).toISOString() : null; // v552: Tag der Verteilung");
     expect(server).toContain("if (input.plan && JSON.stringify(plan) !== JSON.stringify(current.plan)) await planWaiting(db, tenantId, next, now, true);");
     expect(read("./routers.ts")).toContain("plan: z.object({ enabled: z.boolean().optional(), days: z.array(z.object({ weekday: z.number().int().min(1).max(7), amount: z.number().int().min(1).max(100000).nullable() })).min(1).max(7).optional() }).optional()");
-    expect(read("./quota-gate.ts")).toContain("waitExpired(quotaWaitSince(item.lead), now)");
+    expect(read("./quota-gate.ts")).toContain("if (refillOver(item.plan, item.wait.since, now))"); // v560: Nachliefern nach Plan – die Frist zählt ab dem Beginn des Wartens (bei Kombi-Leads nach ihrer Freigabe)
     const panel = read("../client/src/components/KombiLeadsPanel.tsx");
     expect(panel).toContain("Verteilung nach Wochentagen"); expect(panel).toContain('placeholder="der Rest"');
     expect(read("../client/src/demo/kombi.ts")).toContain("kombiPlanReleaseNote(mark, today.plan)");

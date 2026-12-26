@@ -61,7 +61,7 @@ describe("Version 550 – das Kontingent im Dashboard steuert die Auslieferung",
     await expect(call("leadops.deliverLead", { publicId: second.publicId })).rejects.toThrow(/Kontingent im Dashboard erreicht \(\d+\/1 diese Woche\) – geht ab Montag, \d\d\.\d\d\., 8 Uhr wieder/);
     expect(sentTo(second.id)).toEqual([]); expect(leadById(second.id).status).toBe("genehmigt");
     expect(leadById(second.id).metadata.quotaWait).toMatchObject({ accountId: setup.account.id, buyerUserId: setup.buyerUserId, categoryId: setup.categoryId, who: setup.who });
-    expect(notesOf(second.id).some((note) => /^Wartet auf das Kontingent von .+ \(Kontingent im Dashboard erreicht \(\d+\/1 diese Woche\)/.test(note) && note.includes(setup.who) && note.endsWith("Die Software liefert ihn von selbst, sobald wieder Platz ist – ab 8 Uhr morgens, der älteste zuerst, höchstens 14 Tage."))).toBe(true);
+    expect(notesOf(second.id).some((note) => /^Wartet auf das Kontingent von .+ \(Kontingent im Dashboard erreicht \(\d+\/1 diese Woche\)/.test(note) && note.includes(setup.who) && note.includes("Die Software liefert ihn nach dem Plan der Auslieferung") /* v560: Nachliefern nach Plan */ && note.includes("je ab 8 Uhr, nie montags) – spätestens "))).toBe(true);
     // an der Karte im Dashboard, unter „Nicht ausgeliefert“ als „wartet“ – kein API-Fehler
     const card = (await call("leadops.partnerReport", {})).cards.find((item: Row) => item.account.id === setup.account.id);
     expect(card.quotas[0]).toMatchObject({ amount: 1, waiting: 1 }); expect(card.quotas[0].accepted).toBeGreaterThanOrEqual(1); const used = card.quotas[0].accepted as number;
@@ -77,22 +77,23 @@ describe("Version 550 – das Kontingent im Dashboard steuert die Auslieferung",
     const direct = await call("leadops.deliverLeadsToBuyer", { publicIds: [third.publicId], buyerUserId: setup.buyerUserId });
     expect(direct.sent).toBe(0); expect(direct.results[0].message).toMatch(/^Kontingent im Dashboard erreicht \(\d+\/1 diese Woche\)/); expect(sentTo(third.id)).toEqual([]);
 
-    // Kontingent erhöht – aber ein Lead wartet schon: der neue stellt sich hinten an
+    // Kontingent erhöht – v560: neue Leads stellen sich nicht mehr hinten an (montags laufen die neuen Leads), der neue geht gleich raus
     await call("leadops.setPartnerQuota", { accountId: setup.account.id, quotas: [{ amount: used + 5, period: "week", categoryIds: [setup.categoryId] }] });
-    await expect(call("leadops.deliverLead", { publicId: third.publicId })).rejects.toThrow("Es warten schon Leads auf das Kontingent (1) – dieser stellt sich hinten an");
-    expect(leadById(third.id).metadata.quotaWait).toMatchObject({ accountId: setup.account.id });
+    await call("leadops.deliverLead", { publicId: third.publicId });
+    expect(sentTo(third.id)).toHaveLength(1); expect(leadById(third.id).metadata.quotaWait).toBeUndefined();
+    expect(leadById(second.id).metadata.quotaWait).toMatchObject({ accountId: setup.account.id }); // der wartende wird nach Plan nachgeliefert
 
     // vor 8 Uhr geht nichts raus – ab 8 Uhr der älteste zuerst
     vi.useFakeTimers({ toFake: ["Date"] }); const day = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" });
     const berlinHour = (value: Date) => Number(new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hourCycle: "h23", timeZone: "Europe/Berlin" }).formatToParts(value).find((part) => part.type === "hour")?.value);
     const at = (hour: number) => [1, 2].map((offset) => new Date(`${day}T${String(hour).padStart(2, "0")}:30:00+0${offset}:00`)).find((value) => berlinHour(value) === hour)!; // Winter- und Sommerzeit
     vi.setSystemTime(at(6)); await call("leadops.runScheduledDeliveries", {});
-    expect(sentTo(second.id)).toEqual([]); expect(sentTo(third.id)).toEqual([]);
-    vi.setSystemTime(at(9)); const run = await call("leadops.runScheduledDeliveries", {}); expect(run.quota).toMatchObject({ checked: 2, released: 2, waiting: 0 });
-    expect(sentTo(second.id)).toHaveLength(1); expect(sentTo(third.id)).toHaveLength(1);
-    expect(new Date(sentTo(second.id)[0].occurredAt).getTime()).toBeLessThanOrEqual(new Date(sentTo(third.id)[0].occurredAt).getTime());
-    expect(table("leadDeliveries").indexOf(sentTo(second.id)[0])).toBeLessThan(table("leadDeliveries").indexOf(sentTo(third.id)[0])); // der älteste zuerst
-    expect(leadById(second.id).metadata.quotaWait).toBeUndefined(); expect(leadById(third.id).metadata.quotaWait).toBeUndefined();
+    expect(sentTo(second.id)).toEqual([]);
+    // v560: nachgeliefert wird an einem Tag des Plans (voreingestellt Di 40 · Mi 40 · Do der Rest) ab 8 Uhr – der nächste Dienstag, 9:30 Uhr
+    const tuesday = (() => { for (let offset = 1; offset <= 8; offset += 1) { const value = new Date(at(9).getTime() + offset * 86_400_000); if (new Intl.DateTimeFormat("en-GB", { weekday: "short", timeZone: "Europe/Berlin" }).format(value) === "Tue") return value; } throw new Error("kein Dienstag"); })();
+    vi.setSystemTime(tuesday); const run = await call("leadops.runScheduledDeliveries", {}); expect(run.quota.released).toBeGreaterThanOrEqual(1);
+    expect(sentTo(second.id)).toHaveLength(1); expect(leadById(second.id).metadata.quotaWait).toBeUndefined();
+    expect(notesOf(second.id)).toContain("Nachgeliefert nach Plan (Dienstag 40)");
     vi.useRealTimers();
     // die Auslieferung zählt ihre eigene Leadmenge für diese Kategorie nicht mehr und wird nicht „erfüllt“
     expect(table("orders").find((row) => row.id === setup.orderId)!.status).not.toBe("erfüllt");

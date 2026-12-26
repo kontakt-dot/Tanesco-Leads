@@ -12695,25 +12695,27 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       // direkt an den Käufer: auch nicht über das Kontingent hinaus
       const direct = await owner.leadops.deliverLeadsToBuyer({ publicIds: [four.publicId], buyerUserId: buyer.userId });
       expect(direct).toMatchObject({ sent: 0, failed: 1 }); expect(direct.results[0].message).toMatch(/^Kontingent im Dashboard erreicht \(2\/2 diese Woche\)/); expect(toBuyer(before)).toHaveLength(2);
-      // Kontingent erhöht – der dritte wartet schon: der vierte stellt sich hinten an
+      // Kontingent erhöht – v560: neue Leads stellen sich nicht mehr hinten an (Wunsch vom 26.12.: montags laufen die neuen Leads), der vierte geht gleich raus
       await owner.leadops.setPartnerQuota({ accountId: account.id, quotas: [{ amount: 4, period: "week", categoryIds: [cat] }] });
-      await expect(owner.leadops.deliverLead({ publicId: four.publicId, orderId: order.orderId })).rejects.toThrow("Es warten schon Leads auf das Kontingent (1) – dieser stellt sich hinten an");
-      expect((await leadRow(four.publicId)).metadata).toMatchObject({ quotaWait: { accountId: account.id } }); expect(toBuyer(before)).toHaveLength(2);
-      // nach 14 Tagen wartet er nicht mehr von selbst
+      await owner.leadops.deliverLead({ publicId: four.publicId, orderId: order.orderId });
+      expect((await leadRow(four.publicId)).metadata).not.toHaveProperty("quotaWait"); expect(toBuyer(before)).toHaveLength(3);
+      expect((await leadRow(three.publicId)).metadata).toMatchObject({ quotaWait: { accountId: account.id } }); // der dritte wartet weiter – er wird nach Plan nachgeliefert
+      // v560: der letzte Tag zum Nachliefern ist vorbei (Donnerstag der Woche danach) – er wartet nicht mehr von selbst, er liegt (API Controlling → „Kontingent voll“)
       const old = await make(5, { createdAt: new Date(Date.now() - 15 * 86_400_000), metadata: { street: "Sonnenweg 5", quotaWait: { accountId: account.id, buyerUserId: buyer.userId, categoryId: cat, since: new Date(Date.now() - 15 * 86_400_000).toISOString(), who: company } } });
       const deliver = (now: Date) => (lead: typeof one) => deliverLeadNow(db, { tenantId, actorUserId: null, lead, now, quotaRelease: true });
       // vor 8 Uhr geht nichts raus
       const early = await releaseQuotaWaiting(db, tenantId, at(6), deliver(at(6)));
-      expect(early).toMatchObject({ released: 0, expired: 1 }); expect(toBuyer(before)).toHaveLength(2);
-      expect((await leadRow(old.publicId)).metadata).not.toHaveProperty("quotaWait"); expect(await notesOf(old.id)).toContain("Wartet auf das Kontingent: seit 14 Tagen kein Platz – er wartet nicht mehr von selbst. Bitte von Hand ausliefern oder das Kontingent erhöhen.");
-      // ab 8 Uhr: der älteste zuerst
-      const morning = await releaseQuotaWaiting(db, tenantId, at(9), deliver(at(9)));
-      expect(morning).toMatchObject({ released: 2, waiting: 0 }); expect(toBuyer(before)).toHaveLength(4);
-      expect(toBuyer(before).slice(2).map((call) => JSON.stringify(call.body).includes(`Beispiel3`) ? 3 : JSON.stringify(call.body).includes(`Beispiel4`) ? 4 : 0)).toEqual([3, 4]);
-      expect((await leadRow(three.publicId)).metadata).not.toHaveProperty("quotaWait"); expect((await leadRow(four.publicId)).metadata).not.toHaveProperty("quotaWait");
-      // jetzt voll (4/4): nichts mehr wartet, die Karte zeigt es
+      expect(early).toMatchObject({ released: 0 }); expect(early.expired).toBeGreaterThanOrEqual(1); expect(toBuyer(before)).toHaveLength(3);
+      expect((await leadRow(old.publicId)).metadata).toMatchObject({ quotaWait: { stopped: at(6).toISOString() } }); expect((await notesOf(old.id)).some((note) => note.startsWith("Wartet nicht mehr von selbst: bis "))).toBe(true);
+      // v560: nachgeliefert wird an einem Tag des Plans (voreingestellt Di 40 · Mi 40 · Do der Rest) ab 8 Uhr – der nächste Dienstag, 9:30 Uhr
+      const tuesday = (() => { for (let offset = 1; offset <= 8; offset += 1) { const value = new Date(at(9).getTime() + offset * 86_400_000); if (new Intl.DateTimeFormat("en-GB", { weekday: "short", timeZone: "Europe/Berlin" }).format(value) === "Tue") return value; } throw new Error("kein Dienstag"); })();
+      await releaseQuotaWaiting(db, tenantId, tuesday, deliver(tuesday));
+      expect(toBuyer(before)).toHaveLength(4); expect(JSON.stringify(toBuyer(before)[3].body)).toContain("Beispiel3");
+      expect((await leadRow(three.publicId)).metadata).not.toHaveProperty("quotaWait"); expect((await notesOf(three.id))).toContain("Nachgeliefert nach Plan (Dienstag 40)");
+      expect(toBuyer(before).some((call) => JSON.stringify(call.body).includes("Beispiel5"))).toBe(false); // der liegende geht nicht von selbst
+      // die Karte: nichts wartet mehr (der liegende zählt nicht als wartend)
       const after = (await owner.leadops.partnerReport({})).cards.find((item) => item.account.id === account.id)!.quotas[0];
-      expect(after).toMatchObject({ amount: 4, accepted: 4 }); expect(after.waiting ?? 0).toBe(0);
+      expect(after).toMatchObject({ amount: 4 }); expect(after.waiting ?? 0).toBe(0);
     } finally {
       await db.update(endpointsTable).set({ enabled: false }).where(and(eq(endpointsTable.tenantId, tenantId), eq(endpointsTable.categoryId, cat)));
       await owner.leadops.setOrderWorkspaceActive({ orderId: order.orderId, active: false }).catch(() => undefined);
@@ -12939,6 +12941,62 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await db.delete(partnerTransactions).where(eq(partnerTransactions.accountId, accountId));
       await db.delete(accountsTable).where(eq(accountsTable.id, accountId));
       await db.delete(leadDeliveries).where(inArray(leadDeliveries.leadId, [p1, p2, p3, f1, f2]));
+      await db.delete(memberships).where(and(eq(memberships.tenantId, tenantId), eq(memberships.userId, buyerId))); await db.delete(users).where(eq(users.id, buyerId));
+    }
+  }, 120000);
+  it("v560. „Nachliefern“ (Wunsch vom 26.12.: „40 Dienstag, Mittwoch 40 und der Rest am Donnerstag – montags sollen keine Leads extra rausgehen … spätestens bis Donnerstag“ und „bei API Controlling eine extra Anzeige für diese volles-Kontingent-Operation“): wartende Leads nach dem Plan ihrer Auslieferung – montags nichts, Dienstag ab 8 Uhr höchstens die Menge, Donnerstag der Rest; nach dem letzten Tag liegt er und steht unter „Kontingent voll“; „Nicht mehr ausliefern“ (Namen erfunden)", async () => {
+    const tenantId = S.tenantId as number; const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase(); const digits = String(Date.now()).slice(-6);
+    const { partnerAccounts: accountsTable } = await import("../drizzle/schema"); const { releaseQuotaWaiting, clearQuotaWait } = await import("./quota-gate");
+    const cat = (await owner.leadops.createCategory({ shortcode: `NL6${tag}`, name: `V560 Nachliefern ${stamp}`, defaultLeadPrice: "30.00" })).id!;
+    const buyerName = `V560 Wärme-Kunde ${stamp}`;
+    const buyerId = Number((await db.insert(users).values({ openId: `v560-${stamp}`, name: buyerName, company: buyerName } as never))[0].insertId);
+    await db.insert(memberships).values({ tenantId, userId: buyerId, partnerType: "käufer", status: "aktiv" } as never);
+    const accountId = Number((await db.insert(accountsTable).values({ tenantId, provider: "aroundhome", label: `V560 ${stamp}`, buyerUserId: buyerId, quotas: [{ amount: 50, period: "week", categoryIds: [cat] }], quotaAmount: 50, quotaPeriod: "week" } as never))[0].insertId);
+    const orderId = Number((await db.insert(orders).values({ tenantId, orderNumber: `V560-${tag}`, name: `V560 WP ${stamp}`, buyerName, categoryId: cat, unitPrice: "30.00", status: "aktiv" } as never))[0].insertId);
+    await db.insert(orderOperationalConfigs).values({ tenantId, orderId, buyerUserId: buyerId, categoryIds: [cat], syncKey: `v560-${stamp}`, active: true, advancedFilters: { refill: { on: true, days: [{ day: 2, amount: 2 }, { day: 4, amount: null }] } } } as never);
+    const wait = (since: string) => ({ quotaWait: { accountId, buyerUserId: buyerId, categoryId: cat, since, who: buyerName } });
+    const make = async (index: number, since: string) => Number((await db.insert(leads).values({ tenantId, publicId: `NL6${tag}${index}`, categoryId: cat, kind: "verkauf", firstName: "Ole", lastName: `Beispiel${index}`, email: `v560-${stamp}-${index}@beispiel.de`, phone: `+49 174 ${digits}${index}`, postcode: "60311", city: "Frankfurt am Main", country: "DE", status: "genehmigt", cost: "0.00", supplierId: null, metadata: { street: `Sonnenweg ${index}`, ...wait(since) }, createdAt: new Date(since) } as never))[0].insertId);
+    const l1 = await make(1, "2026-12-23T09:00:00.000Z"); const l2 = await make(2, "2026-12-23T10:00:00.000Z"); const l3 = await make(3, "2026-12-23T11:00:00.000Z"); const l4 = await make(4, "2026-12-01T09:00:00.000Z");
+    const mine = new Set([l1, l2, l3, l4]); const delivered: number[] = [];
+    const deliver = async (lead: { id: number }) => { if (!mine.has(lead.id)) return { result: "abgelehnt" }; delivered.push(lead.id); await clearQuotaWait(db, lead.id); return { result: "angeboten" }; };
+    const metaOfLead = async (id: number) => ((await db.select({ metadata: leads.metadata }).from(leads).where(eq(leads.id, id)).limit(1))[0]?.metadata ?? {}) as Record<string, any>;
+    const notesOf = async (id: number) => (await db.select({ note: leadStatusEvents.note }).from(leadStatusEvents).where(eq(leadStatusEvents.leadId, id))).map((row) => String(row.note ?? ""));
+    const berlin = (local: string) => new Date(`${local}+01:00`);
+    try {
+      // Montag: nichts geht raus – der Lead vom 01.12. hatte bis Donnerstag, 10.12. Zeit: er liegt jetzt
+      await releaseQuotaWaiting(db, tenantId, berlin("2026-12-28T10:00:00"), deliver as never);
+      expect(delivered).toEqual([]);
+      expect((await metaOfLead(l4)).quotaWait.stopped).toBe(berlin("2026-12-28T10:00:00").toISOString());
+      expect((await notesOf(l4)).some((note) => note.startsWith(`Wartet nicht mehr von selbst: bis Donnerstag, 10.12. kein Platz bei ${buyerName}.`))).toBe(true);
+      // Dienstag vor 8 Uhr: nichts; ab 8 Uhr höchstens 2 (Plan der Auslieferung), der älteste zuerst
+      await releaseQuotaWaiting(db, tenantId, berlin("2026-12-29T07:30:00"), deliver as never); expect(delivered).toEqual([]);
+      await releaseQuotaWaiting(db, tenantId, berlin("2026-12-29T09:00:00"), deliver as never); expect(delivered).toEqual([l1, l2]);
+      expect((await metaOfLead(l1)).quotaRefill).toEqual({ at: berlin("2026-12-29T09:00:00").toISOString(), key: `auslieferung-${orderId}` });
+      expect(await notesOf(l1)).toContain("Nachgeliefert nach Plan (Dienstag 2)");
+      await releaseQuotaWaiting(db, tenantId, berlin("2026-12-29T15:00:00"), deliver as never); expect(delivered).toEqual([l1, l2]); // die Menge des Tages ist erreicht
+      // Mittwoch steht nicht im Plan dieser Auslieferung; Donnerstag: der Rest
+      await releaseQuotaWaiting(db, tenantId, berlin("2026-12-30T09:00:00"), deliver as never); expect(delivered).toEqual([l1, l2]);
+      await releaseQuotaWaiting(db, tenantId, berlin("2026-12-31T09:00:00"), deliver as never); expect(delivered).toEqual([l1, l2, l3]);
+      expect(await notesOf(l3)).toContain("Nachgeliefert nach Plan (Donnerstag der Rest)");
+      expect(delivered).not.toContain(l4); // liegt – geht nicht mehr von selbst raus
+      // API Controlling → „Kontingent voll“: der liegende Lead beim Kunden, mit seinem Kontingent
+      const overview = await owner.leadops.quotaFullOverview();
+      const group = overview.groups.find((item) => item.buyerUserId === buyerId)!;
+      expect(group).toMatchObject({ who: buyerName, stopped: 1, waiting: 0 });
+      expect(group.rules[0]).toMatchObject({ amount: 50, full: false });
+      expect(group.leads.map((lead) => [lead.publicId, lead.state, lead.plan, lead.order?.orderId])).toEqual([[`NL6${tag}4`, "liegt", "Di 2 · Do der Rest", orderId]]);
+      await expect(owner.leadops.quotaFullAction({ publicIds: [`NL6${tag}4`], action: "kunde" })).rejects.toThrow("Bitte einen Kunden wählen.");
+      const stop = await owner.leadops.quotaFullAction({ publicIds: [`NL6${tag}4`], action: "stopp" });
+      expect(stop).toMatchObject({ done: 1, failed: 0 }); expect((await metaOfLead(l4)).quotaWait).toBeUndefined();
+      expect(await notesOf(l4)).toContain("Wird nicht mehr nachgeliefert – von Hand unter API Controlling → „Kontingent voll“. Er bleibt in seinem Status; ausliefern geht weiter von Hand.");
+      expect((await owner.leadops.quotaFullOverview()).groups.find((item) => item.buyerUserId === buyerId)).toBeUndefined();
+      expect((await owner.leadops.quotaFullAction({ publicIds: [`NL6${tag}1`], action: "stopp" })).results[0]).toMatchObject({ ok: false, message: "Wartet nicht (mehr) auf ein Kontingent." });
+      // Auslieferung speichern: der Plan steht in den Angaben der Auslieferung – Montag geht nicht
+      const saved = await owner.leadops.getOrderWorkspace({ orderId } as never) as unknown as { config: { advancedFilters: { refill?: unknown } } };
+      expect(saved.config.advancedFilters.refill).toEqual({ on: true, days: [{ day: 2, amount: 2 }, { day: 4, amount: null }] });
+    } finally {
+      await db.delete(orderOperationalConfigs).where(eq(orderOperationalConfigs.orderId, orderId)); await db.delete(orders).where(eq(orders.id, orderId));
+      await db.delete(accountsTable).where(eq(accountsTable.id, accountId));
       await db.delete(memberships).where(and(eq(memberships.tenantId, tenantId), eq(memberships.userId, buyerId))); await db.delete(users).where(eq(users.id, buyerId));
     }
   }, 120000);

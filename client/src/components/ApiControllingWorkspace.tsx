@@ -1,11 +1,12 @@
 import { Button } from "@/components/ui/button";
 import { trpc } from "@/lib/trpc";
 import { confirmAction } from "@/lib/confirm";
-import { Check, ExternalLink, PackageX, PhoneOff, Search, Send, Unplug, X } from "lucide-react";
+import { Check, ExternalLink, Gauge, PackageX, PhoneOff, Search, Send, Unplug, X } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import ApiErrorsWorkspace from "./ApiErrorsWorkspace";
 import { FailedCallList } from "./FailedCallList"; // v546
+import { QuotaFullPanel } from "./QuotaFullPanel"; // v560
 import { DONE_LABEL } from "../../../shared/call-lead-owner";
 import { FAILED_DONE_HINT, failedDoneLine, failedDoneQuestion, retryProgressLine, type FailedCallGroup, type FailedCallLists, type FailedOverview } from "../../../shared/call-failure";
 import { CALL_QUICK_PERIODS, type CallPeriodKey } from "../../../shared/call-period";
@@ -18,10 +19,12 @@ import { NOT_DELIVERED_KINDS, notDeliveredLabel, sinceDays, type NotDeliveredKin
  * Drei Reiter oben im Kopf, wie im Dashboard: API-Fehler (die Seite wie bisher) · Nicht ausgeliefert · Fehlgeschlagene Gespräche. Der Reiter steht in der
  * Adresse (?page=API-Fehler&reiter=…); die Adresse der Seite bleibt, damit alte Links weiter gehen.
  */
-export type ControllingTab = "fehler" | "nicht_ausgeliefert" | "gespraeche";
+export type ControllingTab = "fehler" | "nicht_ausgeliefert" | "kontingent" | "gespraeche";
 const TABS: Array<{ key: ControllingTab; label: string; icon: typeof Unplug; intro: string }> = [
   { key: "fehler", label: "API-Fehler", icon: Unplug, intro: "Was beim Käufer nicht ankam. Du siehst den Grund in einfachen Worten, korrigierst den Lead und schickst ihn noch einmal los." },
   { key: "nicht_ausgeliefert", label: "Nicht ausgeliefert", icon: PackageX, intro: "Freigegebene Leads, die bei keinem Käufer sind – bei jedem steht, warum er nicht rausgeht und was hilft." },
+  // v560 (Wunsch vom 26.12., 16:23: „… bei API Controlling eine extra Anzeige für diese volles-Kontingent-Operation, damit ich es von da aus perfekt steuern kann“)
+  { key: "kontingent", label: "Kontingent voll", icon: Gauge, intro: "Leads, die warten, weil das Kontingent im Dashboard voll ist – wann sie nachgeliefert werden, und was du jetzt tun kannst." },
   { key: "gespraeche", label: "Fehlgeschlagene Gespräche", icon: PhoneOff, intro: "Gespräche, die nicht bewertet werden konnten – ihr Lead wird nicht freigegeben und geht deshalb nicht raus. Je Grund steht, was hilft." },
 ];
 const readTab = (): ControllingTab => { try { const value = new URLSearchParams(window.location.search).get("reiter"); return TABS.some((tab) => tab.key === value) ? value as ControllingTab : "fehler"; } catch { return "fehler"; } };
@@ -39,7 +42,8 @@ export default function ApiControllingWorkspace() {
   const apiOpen = trpc.leadops.apiErrorCount.useQuery(undefined, { retry: false, staleTime: 30_000 }).data?.open;
   const notDelivered = trpc.leadops.leadsOverview.useQuery(undefined, { retry: false, staleTime: 30_000 }).data?.ready;
   const failed = (trpc.leadops.failedCallsOverview.useQuery(failedFilter(period), { retry: false, staleTime: 30_000 }).data as FailedOverview | undefined)?.total;
-  const badge: Record<ControllingTab, number | undefined> = { fehler: apiOpen, nicht_ausgeliefert: notDelivered, gespraeche: failed };
+  const quotaFull = trpc.leadops.quotaFullOverview.useQuery(undefined, { retry: false, staleTime: 30_000 }).data?.total; // v560
+  const badge: Record<ControllingTab, number | undefined> = { fehler: apiOpen, nicht_ausgeliefert: notDelivered, kontingent: quotaFull, gespraeche: failed };
   const current = TABS.find((item) => item.key === tab)!;
   const head = (actions?: ReactNode) => <header className="page-intro compact ac-intro"><div><span className="eyebrow">ANALYSE</span><h1>API Controlling</h1><p>{current.intro}</p></div>
     <div className="ac-head-side">
@@ -47,7 +51,7 @@ export default function ApiControllingWorkspace() {
       {actions}
     </div></header>;
   if (tab === "fehler") return <ApiErrorsWorkspace head={head} />;
-  return <div className="fx-scope af ac">{head()}{tab === "nicht_ausgeliefert" ? <NotDeliveredPanel onShowErrors={() => setTab("fehler")} /> : <FailedCallsPanel period={period} onPeriod={setPeriod} />}</div>;
+  return <div className="fx-scope af ac">{head()}{tab === "nicht_ausgeliefert" ? <NotDeliveredPanel onShowErrors={() => setTab("fehler")} /> : tab === "kontingent" ? <QuotaFullPanel /> : <FailedCallsPanel period={period} onPeriod={setPeriod} />}</div>;
 }
 
 const failedFilter = (period: CallPeriodKey) => ({ campaign: null, agentName: null, period, from: null, to: null, categoryIds: null });

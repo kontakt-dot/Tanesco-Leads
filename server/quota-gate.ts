@@ -1,11 +1,14 @@
 /**
  * v550 – das Kontingent im Dashboard steuert die Auslieferung (Regeln: shared/quota-gate.ts). Hier: die Daten aus der Datenbank, der Vermerk am Lead
  * („wartet auf das Kontingent“) und das Nachschieben durch den Zeitplaner (ab 8 Uhr morgens, der älteste zuerst).
+ * v560: Nachgeliefert wird nach dem Plan der Auslieferung („Nachliefern“, shared/refill.ts) – nie montags, je Tag höchstens die Menge, spätestens am letzten
+ * Tag des Plans in der Woche danach; danach bleibt der Lead liegen (API Controlling → „Kontingent voll“, quotaFullOverview / quotaFullAction).
  */
 import { and, asc, eq, gte, inArray, ne, sql } from "drizzle-orm";
-import { deliveryEndpoints, deliveryStops, leadDeliveries, leadStatusEvents, leads, memberships, orderOperationalConfigs, orders, partnerAccounts, users } from "../drizzle/schema";
-import { assembleReport, readQuotaRules, type RawAccount, type RawBuyer, type RawEndpoint } from "../shared/partner-report";
-import { QUOTA_COUNTED_RESULTS, QUOTA_WAIT_EXPIRED, quotaWaitSince, gatesFor, orderQuotaInfo, quotaWaitNote, quotaWaitOf, releaseHourReached, ruleUsed, ruleWindow, waitExpired, type BuyerGate, type GateData, type QuotaWait } from "../shared/quota-gate";
+import { readRefill, refillDeadline, refillNote, refillOver, refillPlanFor, refillStoppedNote, refillToday, refillWaitText, type RefillOrder } from "../shared/refill"; // v560
+import { deliveryEndpoints, deliveryStops, leadCategories, leadDeliveries, leadStatusEvents, leads, memberships, orderOperationalConfigs, orders, partnerAccounts, users } from "../drizzle/schema";
+import { assembleReport, berlinBound, berlinDay, readQuotaRules, type RawAccount, type RawBuyer, type RawEndpoint } from "../shared/partner-report";
+import { QUOTA_COUNTED_RESULTS, gatesFor, orderQuotaInfo, quotaWaitNote, quotaWaitOf, ruleUsed, ruleWindow, type BuyerGate, type GateData, type QuotaWait } from "../shared/quota-gate";
 import type { Db } from "./lead-pipeline";
 
 type LeadRow = typeof leads.$inferSelect;
@@ -55,9 +58,10 @@ export async function markQuotaWait(db: Db, tenantId: number, leadId: number, bl
   const lead = (await db.select().from(leads).where(and(eq(leads.id, leadId), eq(leads.tenantId, tenantId))).limit(1))[0];
   if (!lead || !(WAITING_STATUSES as readonly string[]).includes(lead.status)) return;
   const meta = metaOf(lead.metadata); const before = quotaWaitOf(meta);
-  const wait: QuotaWait = { accountId: blocked.accountId, buyerUserId: blocked.buyerUserId, categoryId: blocked.categoryId, since: before && before.accountId === blocked.accountId ? before.since : now.toISOString(), who: blocked.who };
+  const same = Boolean(before && before.accountId === blocked.accountId && !before.stopped); // v560: lag er schon (letzter Tag vorbei), wartet er von heute an neu
+  const wait: QuotaWait = { accountId: blocked.accountId, buyerUserId: blocked.buyerUserId, categoryId: blocked.categoryId, since: same ? before!.since : now.toISOString(), who: blocked.who };
   await db.update(leads).set({ metadata: { ...meta, quotaWait: wait } }).where(eq(leads.id, lead.id));
-  if (!before || before.accountId !== blocked.accountId) await db.insert(leadStatusEvents).values({ tenantId, leadId: lead.id, previousStatus: lead.status, nextStatus: lead.status, actorUserId, note: quotaWaitNote(wait, blocked.block) });
+  if (!same) { const { plan, order } = refillPlanFor(await loadRefillOrders(db, tenantId), blocked.buyerUserId, blocked.categoryId); await db.insert(leadStatusEvents).values({ tenantId, leadId: lead.id, previousStatus: lead.status, nextStatus: lead.status, actorUserId, note: quotaWaitNote(wait, blocked.block, refillWaitText(plan, wait.since, order)) }); }
 }
 export async function clearQuotaWait(db: Db, leadId: number) {
   const lead = (await db.select({ metadata: leads.metadata }).from(leads).where(eq(leads.id, leadId)).limit(1))[0]; if (!lead) return;
@@ -65,32 +69,59 @@ export async function clearQuotaWait(db: Db, leadId: number) {
   await db.update(leads).set({ metadata: rest }).where(eq(leads.id, leadId));
 }
 
+/** v560: die laufenden Auslieferungen mit ihrem Plan zum Nachliefern – die erste passende (Rang, dann die ältere) gibt den Plan für einen wartenden Lead */
+export async function loadRefillOrders(db: Db, tenantId: number): Promise<RefillOrder[]> {
+  const rows = await db.select({ id: orders.id, orderNumber: orders.orderNumber, name: orders.name, categoryId: orders.categoryId, buyerUserId: orderOperationalConfigs.buyerUserId, categoryIds: orderOperationalConfigs.categoryIds, advancedFilters: orderOperationalConfigs.advancedFilters, priority: orderOperationalConfigs.priority })
+    .from(orders).innerJoin(orderOperationalConfigs, eq(orderOperationalConfigs.orderId, orders.id))
+    .where(and(eq(orders.tenantId, tenantId), inArray(orders.status, ["offen", "aktiv"]), eq(orderOperationalConfigs.active, true)));
+  return rows.sort((a, b) => (a.priority ?? 1) - (b.priority ?? 1) || a.id - b.id).map((row) => ({ orderId: row.id, orderNumber: row.orderNumber, name: row.name ?? null, buyerUserId: row.buyerUserId ?? null, categoryIds: Array.isArray(row.categoryIds) && row.categoryIds.length ? (row.categoryIds as unknown[]).map(Number).filter((id) => Number.isInteger(id) && id > 0) : [row.categoryId], plan: readRefill(row.advancedFilters) }));
+}
+
 export type QuotaReleaseSummary = { checked: number; released: number; waiting: number; expired: number; details: string[] };
+/** Vermerk am Lead, wenn er nachgeliefert wurde – zählt die Menge des Tages je Auslieferung */
+type RefillMark = { at: string; key: string };
+const refillMarkOf = (metadata: unknown): RefillMark | null => { const value = metaOf(metadata).quotaRefill; if (!value || typeof value !== "object") return null; const row = value as Record<string, unknown>; return typeof row.at === "string" && typeof row.key === "string" ? { at: row.at, key: row.key } : null; };
 /**
- * Zeitplaner: wartende Leads losschicken, sobald ihr Kontingent Platz hat – erst ab 8 Uhr morgens, je Kontingent der älteste zuerst. Ist es noch voll,
- * fragt er gar nicht erst (kein neuer Vermerk, keine Lieferung). Nach 14 Tagen wartet ein Lead nicht mehr von selbst.
+ * Zeitplaner (v560 „Nachliefern“): wartende Leads nach dem Plan ihrer Auslieferung losschicken – nur an den Tagen des Plans (nie montags), ab 8 Uhr, je
+ * Auslieferung und Tag höchstens die Menge, je Kontingent der älteste zuerst und nur, wenn das Kontingent Platz hat. Ist der letzte Tag vorbei
+ * (voreingestellt Donnerstag der Woche danach), wartet er nicht mehr von selbst: Er bleibt liegen (API Controlling → „Kontingent voll“).
  */
 export async function releaseQuotaWaiting(db: Db, tenantId: number, now: Date, deliver: (lead: LeadRow) => Promise<{ result: string }>): Promise<QuotaReleaseSummary> {
   const summary: QuotaReleaseSummary = { checked: 0, released: 0, waiting: 0, expired: 0, details: [] };
   const rows = await db.select().from(leads).where(and(eq(leads.tenantId, tenantId), inArray(leads.status, [...WAITING_STATUSES]), sql`JSON_EXTRACT(${leads.metadata}, '$.quotaWait') IS NOT NULL`)).orderBy(asc(leads.createdAt), asc(leads.id));
-  const list = rows.flatMap((lead) => { const wait = quotaWaitOf(lead.metadata); return wait ? [{ lead, wait }] : []; }).sort((a, b) => a.wait.since.localeCompare(b.wait.since) || new Date(a.lead.createdAt).getTime() - new Date(b.lead.createdAt).getTime() || a.lead.id - b.lead.id);
+  const list = rows.flatMap((lead) => { const wait = quotaWaitOf(lead.metadata); return wait && !wait.stopped ? [{ lead, wait }] : []; }).sort((a, b) => a.wait.since.localeCompare(b.wait.since) || new Date(a.lead.createdAt).getTime() - new Date(b.lead.createdAt).getTime() || a.lead.id - b.lead.id);
   summary.checked = list.length; if (!list.length) return summary;
-  for (const item of list) if (waitExpired(quotaWaitSince(item.lead), now)) {
-    await clearQuotaWait(db, item.lead.id); summary.expired += 1;
-    await db.insert(leadStatusEvents).values({ tenantId, leadId: item.lead.id, previousStatus: item.lead.status, nextStatus: item.lead.status, actorUserId: null, note: QUOTA_WAIT_EXPIRED });
+  const refillOrders = await loadRefillOrders(db, tenantId);
+  const planned = list.map((item) => ({ ...item, ...refillPlanFor(refillOrders, item.wait.buyerUserId, item.wait.categoryId) }));
+  // letzter Tag vorbei: wartet nicht mehr von selbst – bleibt liegen, steht unter „Kontingent voll“
+  for (const item of planned) if (refillOver(item.plan, item.wait.since, now)) {
+    const deadline = refillDeadline(item.plan, item.wait.since);
+    await db.update(leads).set({ metadata: { ...metaOf(item.lead.metadata), quotaWait: { ...item.wait, stopped: now.toISOString() } } }).where(eq(leads.id, item.lead.id)); summary.expired += 1;
+    await db.insert(leadStatusEvents).values({ tenantId, leadId: item.lead.id, previousStatus: item.lead.status, nextStatus: item.lead.status, actorUserId: null, note: refillStoppedNote(item.wait.who, deadline) });
   }
-  const open = list.filter((item) => !waitExpired(quotaWaitSince(item.lead), now)); summary.waiting = open.length;
-  if (!open.length || !releaseHourReached(now)) return summary;
+  const open = planned.filter((item) => !refillOver(item.plan, item.wait.since, now)); summary.waiting = open.length;
+  const due = open.filter((item) => refillToday(item.plan, now)); if (!due.length) return summary;
+  // schon heute nachgeliefert – je Auslieferung (die Menge des Tages)
+  const todayStart = berlinBound(berlinDay(now)).toISOString();
+  const doneRows = await db.select({ metadata: leads.metadata }).from(leads).where(and(eq(leads.tenantId, tenantId), sql`JSON_UNQUOTE(JSON_EXTRACT(${leads.metadata}, '$.quotaRefill.at')) >= ${todayStart}`));
+  const doneToday = new Map<string, number>(); for (const row of doneRows) { const mark = refillMarkOf(row.metadata); if (mark && mark.at >= todayStart) doneToday.set(mark.key, (doneToday.get(mark.key) ?? 0) + 1); }
   const stuck = new Set<string>(); // Kontingent (Karte + Kategorie), das in diesem Lauf voll ist – die übrigen Leads dazu warten weiter
-  for (const item of open) {
+  for (const item of due) {
     const key = `${item.wait.accountId}:${item.wait.categoryId}`; if (stuck.has(key)) continue;
+    const day = refillToday(item.plan, now)!; const planKey = item.order ? `auslieferung-${item.order.orderId}` : "standard";
+    if (day.amount !== null && (doneToday.get(planKey) ?? 0) >= day.amount) continue; // die Menge des Tages ist erreicht – morgen (am nächsten Tag des Plans) weiter
     const gate = (await quotaGates(db, tenantId, [item.wait.buyerUserId], { id: item.lead.id, categoryId: item.lead.categoryId }, now, true)).get(item.wait.buyerUserId);
     if (gate?.states.some((state) => state.full)) { stuck.add(key); continue; }
     const fresh = (await db.select().from(leads).where(eq(leads.id, item.lead.id)).limit(1))[0]; if (!fresh) continue;
     try {
       const result = await deliver(fresh);
       if (result.result === "abgelehnt") { summary.details.push(`${fresh.publicId}: noch kein Abnehmer`); if (quotaWaitOf((await db.select({ metadata: leads.metadata }).from(leads).where(eq(leads.id, fresh.id)).limit(1))[0]?.metadata)) stuck.add(key); }
-      else { summary.released += 1; summary.details.push(`${fresh.publicId}: nachgeschoben (Kontingent)`); }
+      else {
+        summary.released += 1; summary.details.push(`${fresh.publicId}: nachgeliefert (${planKey})`); doneToday.set(planKey, (doneToday.get(planKey) ?? 0) + 1);
+        const after = (await db.select({ metadata: leads.metadata, status: leads.status }).from(leads).where(eq(leads.id, fresh.id)).limit(1))[0];
+        await db.update(leads).set({ metadata: { ...metaOf(after?.metadata), quotaRefill: { at: now.toISOString(), key: planKey } } }).where(eq(leads.id, fresh.id));
+        await db.insert(leadStatusEvents).values({ tenantId, leadId: fresh.id, previousStatus: after?.status ?? fresh.status, nextStatus: after?.status ?? fresh.status, actorUserId: null, note: refillNote(item.plan, day) });
+      }
     } catch (error) { summary.details.push(`${fresh.publicId}: ${error instanceof Error ? error.message : "unbekannter Fehler"}`); stuck.add(key); }
   }
   summary.waiting = open.length - summary.released;
@@ -106,5 +137,39 @@ export async function orderDashboardQuotas(db: Db, tenantId: number, buyerUserId
 /** Für die Karten im Dashboard: wie viele Leads auf jedes Kontingent warten (je Karte und Kontingent) */
 export async function waitingForQuotas(db: Db, tenantId: number): Promise<Array<{ accountId: number; categoryId: number }>> {
   const rows = await db.select({ metadata: leads.metadata }).from(leads).where(and(eq(leads.tenantId, tenantId), inArray(leads.status, [...WAITING_STATUSES]), sql`JSON_EXTRACT(${leads.metadata}, '$.quotaWait') IS NOT NULL`));
-  return rows.flatMap((row) => { const wait = quotaWaitOf(row.metadata); return wait ? [{ accountId: wait.accountId, categoryId: wait.categoryId }] : []; });
+  return rows.flatMap((row) => { const wait = quotaWaitOf(row.metadata); return wait && !wait.stopped ? [{ accountId: wait.accountId, categoryId: wait.categoryId }] : []; }); // v560: liegen gebliebene warten nicht mehr
+}
+
+/** v560: API Controlling → „Kontingent voll“ – je Kunde sein Kontingent und die wartenden bzw. liegen gebliebenen Leads (nur lesen) */
+export async function quotaFullOverview(db: Db, tenantId: number, now = new Date()) {
+  const { buildQuotaFull } = await import("../shared/quota-full");
+  const rows = await db.select({ id: leads.id, publicId: leads.publicId, firstName: leads.firstName, lastName: leads.lastName, company: leads.company, categoryId: leads.categoryId, createdAt: leads.createdAt, metadata: leads.metadata }).from(leads)
+    .where(and(eq(leads.tenantId, tenantId), inArray(leads.status, [...WAITING_STATUSES]), sql`JSON_EXTRACT(${leads.metadata}, '$.quotaWait') IS NOT NULL`)).orderBy(asc(leads.createdAt), asc(leads.id));
+  const [orderList, gate, categoryRows] = await Promise.all([loadRefillOrders(db, tenantId), rows.length ? loadGateData(db, tenantId, now) : Promise.resolve(null), rows.length ? db.select({ id: leadCategories.id, name: leadCategories.name }).from(leadCategories).where(eq(leadCategories.tenantId, tenantId)) : Promise.resolve([] as Array<{ id: number; name: string }>)]);
+  const names = new Map(categoryRows.map((row) => [row.id, row.name] as [number, string]));
+  return buildQuotaFull({ leads: rows.map((row) => ({ id: row.id, publicId: row.publicId, name: [row.firstName, row.lastName].filter(Boolean).join(" ").trim() || row.company || row.publicId, categoryId: row.categoryId, createdAt: row.createdAt, metadata: row.metadata })), orders: orderList, gate, categoryName: (id) => names.get(id) ?? "Kategorie", now });
+}
+
+/** v560: Aktionen unter „Kontingent voll“ – jetzt ausliefern (an den wartenden Kunden, auch über das Kontingent hinaus), an einen anderen Kunden, nicht mehr ausliefern */
+export async function quotaFullAction(db: Db, tenantId: number, actorUserId: number, input: { publicIds: string[]; action: "jetzt" | "kunde" | "stopp"; buyerUserId?: number | null }) {
+  const { QUOTA_FULL_NOW_NOTE, QUOTA_FULL_STOP_NOTE } = await import("../shared/quota-full");
+  const { deliverLeadToBuyer } = await import("./direct-delivery");
+  const rows = await db.select().from(leads).where(and(eq(leads.tenantId, tenantId), inArray(leads.publicId, input.publicIds)));
+  if (!rows.length) throw new Error("Lead wurde nicht gefunden.");
+  if (input.action === "kunde" && !input.buyerUserId) throw new Error("Bitte einen Kunden wählen.");
+  const results: Array<{ publicId: string; name: string; ok: boolean; message: string }> = [];
+  for (const lead of rows) {
+    const name = [lead.firstName, lead.lastName].filter(Boolean).join(" ").trim() || lead.company || lead.publicId; const wait = quotaWaitOf(lead.metadata);
+    if (!wait) { results.push({ publicId: lead.publicId, name, ok: false, message: "Wartet nicht (mehr) auf ein Kontingent." }); continue; }
+    if (input.action === "stopp") {
+      await clearQuotaWait(db, lead.id);
+      await db.insert(leadStatusEvents).values({ tenantId, leadId: lead.id, previousStatus: lead.status, nextStatus: lead.status, actorUserId, note: QUOTA_FULL_STOP_NOTE });
+      results.push({ publicId: lead.publicId, name, ok: true, message: "wird nicht mehr nachgeliefert" }); continue;
+    }
+    const buyerUserId = input.action === "jetzt" ? wait.buyerUserId : input.buyerUserId!;
+    const result = await deliverLeadToBuyer(db, { tenantId, actorUserId, lead, buyerUserId, overQuota: input.action === "jetzt" });
+    if (result.ok && input.action === "jetzt") await db.insert(leadStatusEvents).values({ tenantId, leadId: lead.id, previousStatus: lead.status, nextStatus: lead.status, actorUserId, note: QUOTA_FULL_NOW_NOTE });
+    results.push({ publicId: lead.publicId, name, ok: result.ok, message: result.ok ? `an ${result.buyerName} ausgeliefert` : result.message });
+  }
+  return { done: results.filter((row) => row.ok).length, failed: results.filter((row) => !row.ok).length, results };
 }

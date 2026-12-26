@@ -31,7 +31,7 @@ export async function directDeliveryPrice(db: Db, tenantId: number, buyerUserId:
   return match ? { unitPrice: String(match.unitPrice ?? "0.00"), orderNumber: match.orderNumber } : { unitPrice: "0.00", orderNumber: null };
 }
 
-export async function deliverLeadToBuyer(db: Db, input: { tenantId: number; actorUserId: number | null; lead: LeadRow; buyerUserId: number; allowRepeat?: boolean }): Promise<DirectDeliveryResult> {
+export async function deliverLeadToBuyer(db: Db, input: { tenantId: number; actorUserId: number | null; lead: LeadRow; buyerUserId: number; allowRepeat?: boolean; /** v560: „Jetzt ausliefern“ unter API Controlling → „Kontingent voll“ – bewusst über das volle Kontingent hinaus */ overQuota?: boolean }): Promise<DirectDeliveryResult> {
   const { tenantId, lead } = input; const now = new Date();
   const buyer = (await db.select({ userId: memberships.userId, partnerType: memberships.partnerType, status: memberships.status, name: users.name, company: users.company }).from(memberships).innerJoin(users, eq(users.id, memberships.userId)).where(and(eq(memberships.tenantId, tenantId), eq(memberships.userId, input.buyerUserId))).limit(1))[0];
   if (!buyer || buyer.partnerType !== "käufer") throw new Error("Der Käufer wurde nicht gefunden.");
@@ -54,7 +54,7 @@ export async function deliverLeadToBuyer(db: Db, input: { tenantId: number; acto
   if (leadStreetMissing(lead.metadata)) { await noteDeliveryFailure(db, tenantId, lead, STREET_MISSING_REFUSAL, input.actorUserId); return fail(STREET_MISSING_REFUSAL); }
   // v550: Ist das Kontingent dieses Käufers im Dashboard für die Kategorie voll, geht auch direkt nichts raus (mehr als eingestellt geht nicht raus).
   // Die Reihenfolge der wartenden Leads zählt hier nicht – wer direkt sendet, entscheidet selbst, welcher Lead den freien Platz bekommt.
-  const quotaFull = fullBlock(await loadGateData(db, tenantId, now), buyer.userId, { id: lead.id, categoryId: lead.categoryId }, now);
+  const quotaFull = input.overQuota ? null : fullBlock(await loadGateData(db, tenantId, now), buyer.userId, { id: lead.id, categoryId: lead.categoryId }, now);
   if (quotaFull) return fail(`${quotaFull.text}. Das Kontingent stellt man im Dashboard unter „Plattformen“ bzw. „Firmenkunden“ ein.`);
 
   const { unitPrice, orderNumber } = await directDeliveryPrice(db, tenantId, buyer.userId, lead.categoryId);

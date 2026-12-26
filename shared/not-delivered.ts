@@ -67,10 +67,12 @@ function plainMessage(message: string): string {
 export function notDeliveredReason(input: {
   problem: ProblemForLead | null; retry: RetryInfo | null; notes: Array<{ note: string }>; categoryName: string; hasActiveDelivery: boolean;
   /** Einstellung der Qualitätskontrolle: freigegebene Leads gleich ausliefern (sonst „nur empfangen“) */ autoDeliver: boolean; fromCall: boolean;
-  /** v550: Er wartet auf ein Kontingent im Dashboard (shared/quota-gate.ts, quotaWaitOf) */ quotaWait?: { who: string } | null;
+  /** v550: Er wartet auf ein Kontingent im Dashboard (shared/quota-gate.ts, quotaWaitOf) – v560: `stopped` = letzter Tag zum Nachliefern vorbei, er liegt */ quotaWait?: { who: string; stopped?: string | null } | null;
 }): NotDeliveredReason {
   const { problem } = input;
-  if (input.quotaWait) return { kind: "wartet", title: `Wartet auf das Kontingent von ${input.quotaWait.who}`, detail: "Das Kontingent im Dashboard ist für diesen Zeitraum voll – oder es warten schon ältere Leads darauf. Die Software liefert ihn von selbst, sobald wieder Platz ist: ab 8 Uhr morgens, der älteste zuerst, höchstens 14 Tage.", parts: [], todo: "Nichts zu tun – oder das Kontingent im Dashboard erhöhen (dann geht er beim nächsten Lauf raus).", inApiErrors: false };
+  // v560 („Nachliefern“): nach dem Plan der Auslieferung – spätestens am letzten Tag des Plans in der Woche danach; danach liegt er und man entscheidet unter „Kontingent voll“
+  if (input.quotaWait?.stopped) return { kind: "wartet", title: `Liegt – kein Platz im Kontingent von ${input.quotaWait.who}`, detail: "Bis zum letzten Tag zum Nachliefern war im Kontingent kein Platz. Er geht nicht mehr von selbst raus.", parts: [], todo: "Unter API Controlling → „Kontingent voll“ entscheiden: jetzt ausliefern, an einen anderen Kunden, Kontingent erhöhen oder nicht mehr ausliefern.", inApiErrors: false };
+  if (input.quotaWait) return { kind: "wartet", title: `Wartet auf das Kontingent von ${input.quotaWait.who}`, detail: "Das Kontingent im Dashboard ist für diesen Zeitraum voll. Die Software liefert ihn nach dem Plan der Auslieferung nach („Nachliefern“, voreingestellt Di 40 · Mi 40 · Do der Rest, je ab 8 Uhr, nie montags) – spätestens am letzten Tag des Plans in der Woche danach.", parts: [], todo: "Nichts zu tun – oder unter API Controlling → „Kontingent voll“ steuern (jetzt ausliefern, an einen anderen Kunden, Kontingent erhöhen).", inApiErrors: false };
   if (problem) {
     const kind: NotDeliveredKind = problem.kind === "kein_abnehmer" ? "kein_kaeufer" : problem.kind === "einrichtung" ? "keine_auslieferung" : "api_fehler";
     return { kind, title: problem.title, detail: problem.detail ? clip(problem.detail) : null, parts: problem.parts.slice(0, 8), todo: problem.advice, inApiErrors: true };

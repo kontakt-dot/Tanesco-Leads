@@ -11,6 +11,9 @@
  *  • Ist es voll, geht der Lead nicht an diesen Käufer. Kann ein anderer Käufer ihn nehmen, bekommt der ihn – sonst wartet er (`metadata.quotaWait`).
  *  • Wartende Leads schickt der Zeitplaner von selbst los, sobald wieder Platz ist – erst ab 8 Uhr morgens, der älteste zuerst, höchstens 14 Tage nach
  *    dem Eingang. Solange Leads warten, stellt sich jeder neue Lead für dieses Kontingent hinten an.
+ *  • v560 („Nachliefern“, shared/refill.ts): Wartende Leads gehen nach dem Plan ihrer Auslieferung raus (voreingestellt Di 40 · Mi 40 · Do der Rest, je ab
+ *    8 Uhr, nie montags), spätestens am letzten Tag des Plans in der Woche danach – danach wartet er nicht mehr von selbst (`quotaWait.stopped`) und steht unter
+ *    API Controlling → „Kontingent voll“. Neue Leads stellen sich nicht mehr hinten an: Sie laufen normal, solange das Kontingent Platz hat.
  */
 import { kombiMarkOf } from "./kombi-leads"; // v552
 import { berlinBound, berlinDay, buildQuota, endpointAccount, providerName, quotaPeriod, quotaWindow, readQuotaRules, type QuotaPeriod, type ReportDelivery } from "./partner-report";
@@ -30,7 +33,7 @@ export type GateEndpoint = { url: string; bodyTemplate: string | null; buyerUser
 export type GateRule = { accountId: number; amount: number; period: QuotaPeriod; categoryIds: number[] | null };
 /** Eine Lieferung an eine Karte – genau wie im Dashboard (assembleReport): je Versuch, die Karte über den Käufer der Lieferung */
 export type GateDelivery = ReportDelivery;
-export type QuotaWait = { accountId: number; buyerUserId: number; categoryId: number; since: string; who: string };
+export type QuotaWait = { accountId: number; buyerUserId: number; categoryId: number; since: string; who: string; /** v560: seit wann er nicht mehr von selbst wartet (letzter Tag zum Nachliefern vorbei) */ stopped?: string | null };
 export type QuotaState = { rule: GateRule; used: number; full: boolean };
 export type BuyerGate = { accountId: number; who: string; covered: boolean; states: QuotaState[]; waiting: number; block: string | null };
 /** Alles, was die Prüfung braucht (Server: server/quota-gate.ts, Vorschau: client/src/demo/quota-gate.ts). `used`: wie viele Leads im laufenden Zeitraum schon zählen – dieselbe Zahl wie auf der Karte. */
@@ -82,7 +85,8 @@ export function buyerGate(input: { buyerUserId: number; categoryId: number; acco
   if (!account || !rules.length) return null;
   const states = rules.map((rule) => { const used = input.used(rule); return { rule, used, full: used >= rule.amount }; });
   const full = states.find((state) => state.full); const waiting = input.waitingOthers(account.id, rules);
-  const block = full ? quotaFullText(full, input.now) : waiting > 0 && !input.releasing ? quotaQueueText(waiting) : null;
+  // v560: Neue Leads stellen sich nicht mehr hinten an (Wunsch: montags laufen die neuen Leads normal) – gesperrt ist der Käufer nur, wenn das Kontingent voll ist
+  const block = full ? quotaFullText(full, input.now) : null;
   return { accountId: account.id, who: input.who ? input.who(account) : account.label?.trim() || "Käufer", covered: true, states, waiting, block };
 }
 
@@ -91,7 +95,7 @@ export const accountName = (data: Pick<GateData, "names">, account: GateAccount)
 /** Für diese Käufer und die Kategorie des Leads: Kontingent voll – oder warten schon Leads? (`releasing`: der Zeitplaner schiebt gerade nach) */
 export function gatesFor(data: GateData | null, buyerUserIds: number[], lead: { id: number; categoryId: number }, now: Date, releasing = false): Map<number, BuyerGate> {
   const out = new Map<number, BuyerGate>(); if (!data) return out;
-  const waitingOthers = (accountId: number, rules: GateRule[]) => data.waiting.filter((row) => row.id !== lead.id && waitsFor(row.wait, accountId, rules)).length;
+  const waitingOthers = (accountId: number, rules: GateRule[]) => data.waiting.filter((row) => row.id !== lead.id && !row.wait.stopped && waitsFor(row.wait, accountId, rules)).length;
   for (const buyerUserId of Array.from(new Set(buyerUserIds))) {
     if (!valid(buyerUserId)) continue;
     const gate = buyerGate({ buyerUserId, categoryId: lead.categoryId, accounts: data.accounts, endpoints: data.endpoints, used: data.used, waitingOthers, now, releasing, who: (account) => accountName(data, account) });
@@ -114,7 +118,7 @@ export function orderQuotaInfo(data: GateData | null, buyerUserId: number | null
   const rules = readQuotaRules(account).map((rule) => ({ accountId: account.id, amount: rule.amount, period: rule.period, categoryIds: rule.categoryIds })); if (!rules.length) return null;
   return { accountId: account.id, who: accountName(data, account), rules: rules.map((rule) => {
     const used = data.used(rule); const full = used >= rule.amount;
-    const waiting = data.waiting.filter((row) => row.wait.accountId === account.id && (!rule.categoryIds || rule.categoryIds.includes(row.wait.categoryId))).length;
+    const waiting = data.waiting.filter((row) => !row.wait.stopped && row.wait.accountId === account.id && (!rule.categoryIds || rule.categoryIds.includes(row.wait.categoryId))).length;
     return { amount: rule.amount, period: rule.period, categoryIds: rule.categoryIds, used, waiting, full, resume: full ? quotaResumeText(rule.period, now) : null };
   }) };
 }
@@ -139,12 +143,14 @@ export function quotaWaitOf(metadata: unknown): QuotaWait | null {
   const accountId = Number(row.accountId); const buyerUserId = Number(row.buyerUserId); const categoryId = Number(row.categoryId);
   if (!Number.isInteger(accountId) || !valid(buyerUserId) || !valid(categoryId)) return null;
   const since = typeof row.since === "string" ? row.since : row.since instanceof Date ? row.since.toISOString() : new Date(0).toISOString();
-  return { accountId, buyerUserId, categoryId, since, who: typeof row.who === "string" ? row.who : "Käufer" };
+  const stopped = typeof row.stopped === "string" && row.stopped ? row.stopped : null;
+  return { accountId, buyerUserId, categoryId, since, who: typeof row.who === "string" ? row.who : "Käufer", ...(stopped ? { stopped } : {}) };
 }
 /** Gehört ein wartender Lead zu einem dieser Kontingente? (gleiche Karte, Kategorie im Kontingent) */
 export const waitsFor = (wait: QuotaWait | null, accountId: number, rules: GateRule[]): boolean => Boolean(wait && wait.accountId === accountId && rules.some((rule) => !rule.categoryIds || rule.categoryIds.includes(wait.categoryId)));
 /** Der Vermerk im Lead-Log, wenn ein Lead anfängt zu warten */
-export function quotaWaitNote(wait: QuotaWait, reason: string | null): string {
+export function quotaWaitNote(wait: QuotaWait, reason: string | null, /** v560: wann er nachgeliefert wird – „nach dem Plan der Auslieferung (Di 40 · Mi 40 · Do der Rest), spätestens Donnerstag, 31.12.“ */ refill?: string | null): string {
+  if (refill) return `${QUOTA_WAIT_PREFIX} von ${wait.who}${reason ? ` (${reason})` : ""}: ${refill}`.slice(0, 900);
   return `${QUOTA_WAIT_PREFIX} von ${wait.who}${reason ? ` (${reason})` : ""}: Die Software liefert ihn von selbst, sobald wieder Platz ist – ab ${QUOTA_RELEASE_HOUR} Uhr morgens, der älteste zuerst, höchstens ${QUOTA_WAIT_DAYS} Tage.`.slice(0, 900);
 }
 export const QUOTA_WAIT_EXPIRED = `${QUOTA_WAIT_PREFIX}: seit ${QUOTA_WAIT_DAYS} Tagen kein Platz – er wartet nicht mehr von selbst. Bitte von Hand ausliefern oder das Kontingent erhöhen.`;
