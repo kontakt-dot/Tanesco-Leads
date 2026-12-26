@@ -13,7 +13,8 @@ describe("Version 534 – Kunden in der Kachel „Ausgelieferte Leads“", () =>
     const page = read("../client/src/components/LiveDashboard.tsx");
     expect(page).toContain('role="listitem" className="db-whom-row" data-mono={whomMono(row.name)} title={`${row.name}: ${leadsWord(row.leads)}${share ? ` – ${share} dieser Seite` : ""}`}>');
     expect(page).toContain('<span className="db-split-whom-count"><b>{row.leads.toLocaleString("de-DE")}<span className="db-whom-unit"> {row.leads === 1 ? "Lead" : "Leads"}</span></b></span>');
-    expect(page).toContain('{many ? <span className="db-whom-line" aria-hidden="true"><i style={{ width: `${Math.max(2, Math.round(sum > 0 ? (row.leads / sum) * 100 : 0))}%` }} /></span> : null}');
+    // v558 (Wunsch vom 26.12.: „Ladebalken bei Around und bei Wattfox weg“): statt der Linie „… % angekommen“
+    expect(page).not.toContain('<span className="db-whom-line"'); expect(page).toContain("{whomCategories(row.byCategory)}{whomArrived(row.name)}</span>");
     // Sparten als Schilder in ihrer Farbe, mit Zeichen – der Punkt dazwischen bleibt im Text
     expect(page).toContain('<span className="db-whom-chip" data-emoji={category ? categoryEmoji(category) || undefined : undefined} style={category ? ({ "--c": categoryColor(category) } as CSSProperties) : undefined}>');
     expect(page).toContain('{index ? <span className="db-whom-sep" aria-hidden="true">{"\\u00a0· "}</span> : null}');

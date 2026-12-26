@@ -48,9 +48,11 @@ describe("Version 405 – „Ausgelieferte Leads“ an Firmenkunden und an Platt
     const cats = (rows?: Array<{ categoryId: number | null; leads: number }>) => byCategoryOrder((rows ?? []).filter((row) => row.leads > 0), (row) => rank(row.categoryId)).map((row) => `${row.leads.toLocaleString("de-DE")} ${short(row.categoryId)}`).join(" · ");
     const toWhom = (rows: Array<{ name: string; leads: number; byCategory?: Array<{ categoryId: number | null; leads: number }> }>, _many: string) => rows.map((row) => `${row.name}${row.leads.toLocaleString("de-DE")} ${row.leads === 1 ? "Lead" : "Leads"}${cats(row.byCategory)}`).join("");
     const firms = (split.byCompany as Array<{ name: string; leads: number; byCategory?: Array<{ categoryId: number | null; leads: number }> }>).filter((row) => row.leads > 0).sort((a, b) => b.leads - a.leads || a.name.localeCompare(b.name, "de"));
-    expect(clean(parts[0].querySelector(".db-split-who")?.textContent)).toBe(toWhom(firms, "Firmenkunden"));
+    // v558: „… % angekommen“ unter dem Kunden ist eigene Prüfung (v558.test.tsx) – hier Name, Zahl und Sparten
+    const withoutArrived = (node: Element | null) => { const copy = node?.cloneNode(true) as HTMLElement | undefined; copy?.querySelectorAll(".db-whom-arrived").forEach((item) => item.remove()); return clean(copy?.textContent); };
+    expect(withoutArrived(parts[0].querySelector(".db-split-who"))).toBe(toWhom(firms, "Firmenkunden"));
     for (const firm of firms) expect(parts[0].title).toContain(`${firm.name}: ${firm.leads} ${firm.leads === 1 ? "Lead" : "Leads"}`);
-    const platforms = split.platformByBuyer as Array<{ name: string; leads: number; byCategory?: Array<{ categoryId: number | null; leads: number }> }>; expect(clean(parts[1].querySelector(".db-split-who")?.textContent)).toBe(toWhom(platforms, "Plattformen"));
+    const platforms = split.platformByBuyer as Array<{ name: string; leads: number; byCategory?: Array<{ categoryId: number | null; leads: number }> }>; expect(withoutArrived(parts[1].querySelector(".db-split-who"))).toBe(toWhom(platforms, "Plattformen"));
     expect(parts[1].title).toBe(`An Plattformen: ${platforms.map((row) => `${row.name}: ${row.leads} ${row.leads === 1 ? "Lead" : "Leads"}`).join(" · ")}`);
     expect(parts.map((part) => part.getAttribute("aria-label"))).toEqual([`An Firmenkunden: ${split.companyLeads} ${split.companyLeads === 1 ? "Lead" : "Leads"}`, `An Plattformen: ${split.platformDelivered} ${split.platformDelivered === 1 ? "Lead" : "Leads"}`]);
     // der Balken: Anteile wie die Zahlen

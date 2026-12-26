@@ -6181,3 +6181,8 @@ html.dark .pr-mark.has-picture,html.dark .pr-card.has-brand .pr-mark.has-picture
 .lc .kb-plan-actions small{font-size:11.5px;line-height:1.45;color:var(--lt-muted)}
 .lc .kb-plan select:focus-visible,.lc .kb-plan input:focus-visible,.lc .kb-plan-remove:focus-visible{outline:2px solid var(--lt-accent);outline-offset:1px}
 @media (max-width:640px){.lc .kb-plan-switch{margin-left:0}.lc .kb-plan-days li{flex:1 1 100%;min-width:0}.lc .kb-plan-day{flex:1 1 auto;min-width:0}.lc .kb-plan-amount{width:80px}.lc .kb-plan-unit{display:none}}
+/* ─────────────────────────── Version 558 ─────────────────────────── */
+/* Unter dem Kunden in „Ausgelieferte Leads“: „98 % angekommen“ statt der Linie (nur Farben der Bausteine) */
+.db-split-whom>.db-whom-row .db-whom-arrived{grid-column:2/-1;grid-row:3;display:inline-flex;align-items:center;gap:4px;margin-top:2px;font-size:10.5px;font-weight:600;line-height:1.3;color:var(--lt-muted);white-space:nowrap}
+.db-split-whom>.db-whom-row .db-whom-arrived svg{width:11px;height:11px;flex:none;color:var(--lt-good)}
+.db-split-whom>.db-whom-row .db-whom-arrived b{font-weight:800;color:var(--lt-good)}

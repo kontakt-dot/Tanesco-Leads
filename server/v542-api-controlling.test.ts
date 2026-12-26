@@ -75,7 +75,7 @@ describe("Version 542 – API Controlling", () => {
     const dashboard = read("../client/src/components/LiveDashboard.tsx");
     expect(dashboard).not.toContain("dashboard-gesundheit"); expect(dashboard).toContain('<section id="dashboard-stundenverlauf" className="analytics-grid mt-4">');
     expect(dashboard).toContain('<span className="db-split-whom-count"><b>'); expect(dashboard).not.toContain("data-share=");
-    expect(dashboard).toContain('{many ? <span className="db-whom-line" aria-hidden="true">');
+    expect(dashboard).toContain("{whomArrived(row.name)}"); // v558: statt der Linie „… % angekommen“ (Wunsch vom 26.12.)
     expect(read("../client/src/bausteine.css")).not.toContain("content:attr(data-share)");
   });
 });

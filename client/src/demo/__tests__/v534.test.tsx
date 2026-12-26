@@ -43,7 +43,8 @@ describe("Version 534 – Kunden in der Kachel „Ausgelieferte Leads“", () =>
         for (const row of rows) { expect(row.querySelector<HTMLElement>(".db-split-whom-count")!.dataset.share).toBeUndefined(); expect(clean(row.querySelector(".db-split-whom-count")?.textContent)).not.toContain("%"); }
         const shares = rows.map((row) => Number((/– ([\d,]+) % dieser Seite/.exec(row.title)?.[1] ?? "").replace(",", ".")));
         expect(Math.abs(shares.reduce((sum, value) => sum + value, 0) - 100)).toBeLessThan(2);
-        for (const row of rows) expect(row.querySelector<HTMLElement>(".db-whom-line i")!.style.width).toMatch(/^\d+%$/);
+        // v558 (Wunsch vom 26.12.: „Ladebalken weg“ – „Nimm A – Angekommen“): keine Linie mehr unter dem Kunden, dafür „… % angekommen“
+        for (const row of rows) { expect(row.querySelector(".db-whom-line")).toBeNull(); const arrived = row.querySelector(".db-whom-arrived"); if (arrived) expect(clean(arrived.textContent)).toMatch(/^\d+(,\d)? % angekommen$/); }
       } else expect(rows[0].querySelector(".db-whom-line")).toBeNull();
     }
   }, 60_000);
