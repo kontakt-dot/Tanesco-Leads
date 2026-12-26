@@ -27,7 +27,7 @@ export function formatIntegrationAuditEvent(event: IntegrationAuditEvent, extra:
     event.responseBody ? `Rückmeldung: ${event.responseBody}` : null,
   ].filter(Boolean).join(" · ");
   return {
-    title: event.eventType === "geliefert" || event.eventType === "angenommen" ? "API-Übergabe erfolgreich" : event.eventType === "abgelehnt" ? "API-Übergabe abgelehnt" : `API-Übergabe ${event.eventType}`,
+    title: event.eventType === "geliefert" || event.eventType === "angenommen" ? "API-Übergabe erfolgreich" : event.eventType === "abgelehnt" ? "API-Übergabe abgelehnt" : event.eventType === "anerkannt" ? "API-Übergabe validiert" /* v559: das Wort im Verlauf; gespeichert bleibt „anerkannt“ */ : `API-Übergabe ${event.eventType}`,
     detail,
     tone: event.eventType === "abgelehnt" ? "rot" : event.eventType === "geliefert" || event.eventType === "angenommen" ? "gruen" : "blau",
   };

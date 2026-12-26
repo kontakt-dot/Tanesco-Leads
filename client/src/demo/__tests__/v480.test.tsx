@@ -35,7 +35,7 @@ describe("Version 480 – Auslieferungsverteilung in drei Blöcken", () => {
     expect(Array.from(section.querySelectorAll("thead tr:last-child th")).map((th) => clean(th.textContent))).toEqual(["Ausgeliefert", "diese Woche" /* v527: Kontingent */, "Dublette", "Abgelehnt", "Storno", "Umsatz"]);
     expect(Array.from(section.querySelectorAll("thead tr:last-child th.db-g-start")).map((th) => clean(th.textContent))).toEqual(["diese Woche" /* v527 */, "Dublette", "Storno"]); // Trennlinie vor jedem Block
     expect(clean(section.querySelector(".panel-title p")?.textContent)).toContain("„Ausgeliefert“ ist beim Kunden angekommen; daneben, was er nicht genommen hat (Dublette, Abgelehnt) – das steckt nicht in „Ausgeliefert“.");
-    const rows = Array.from(section.querySelectorAll("tbody tr, tfoot tr")); expect(rows.length).toBeGreaterThan(2);
+    const rows = Array.from(section.querySelectorAll("tbody tr, tfoot tr:not(.db-cash-sum)" /* v559: der Satz „Umsatz gesamt …“ unter „Gesamt“ hat keine Zahlen-Spalten */)); expect(rows.length).toBeGreaterThan(2);
     for (const row of rows) expect(row.querySelectorAll("td.num:not(.db-quota-cell)" /* v527: dazu „Kontingent“ */), clean(row.textContent).slice(0, 60)).toHaveLength(5);
     // „Gesamt“ wie der Server: Ausgeliefert, Dublette, Abgelehnt (je die Zahl – darunter ihr Anteil)
     const data = await callProcedure("leadops.orderDeliveryStatistics", { from: new Date(0), until: new Date() }) as { totals: Record<string, number> };

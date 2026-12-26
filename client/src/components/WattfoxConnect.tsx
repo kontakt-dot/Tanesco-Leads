@@ -40,7 +40,7 @@ export function WattfoxConnect({ card, connection, embedded = false }: { card: R
     catch { toast.error("Kopieren nicht möglich – bitte die Adresse von Hand markieren."); }
   };
   return <section className={`wf-connect ${embedded ? "is-embedded" : ""}`} aria-label="WattFox verbinden">
-    {!embedded && <header className="wf-head"><span className="wf-icon" aria-hidden="true"><PlugZap /></span><div><h4>WattFox verbinden</h4><p>WattFox meldet jede Änderung an einer Bestellung an diese Software – ob offen, anerkannt oder storniert, mit Provision. Dafür legst du im WattFox-Partnerportal einen Webhook an. Das dauert etwa fünf Minuten.</p></div></header>}
+    {!embedded && <header className="wf-head"><span className="wf-icon" aria-hidden="true"><PlugZap /></span><div><h4>WattFox verbinden</h4><p>WattFox meldet jede Änderung an einer Bestellung an diese Software – ob offen, validiert oder storniert, mit Provision. Dafür legst du im WattFox-Partnerportal einen Webhook an. Das dauert etwa fünf Minuten.</p></div></header>}
     <div className="wf-address">
       {connection?.address ? <>
         <span className="wf-label">Adresse für WattFox – mit den Feldern</span>

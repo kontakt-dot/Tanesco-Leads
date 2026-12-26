@@ -9,7 +9,7 @@ import { and, eq, inArray, ne, or, isNull, isNotNull, sql } from "drizzle-orm";
 import { deliveryEndpoints, deliveryStops, integrationEvents, leadCategories, leadDeliveries, leads, memberOperationalSettings, memberships, orderOperationalConfigs, orders, partnerAccounts, partnerTransactions, users } from "../drizzle/schema";
 import { leadDisplayName } from "../shared/lead-fields";
 import { HEALTH_CHECK } from "../shared/api-errors";
-import { assembleReport, withWaiting, berlinBound, berlinDay, buildPartnerReport, buildPlatformCancellations, cleanQuotaRules, computePlatformMoney, endpointAccount, isDay, listPartnerContacts, quickRange, type ContactStatus, customerKindChoice, type CustomerKindChoice, type RawAccount, type RawEndpoint, type ReportBasis, type ReportFilter, type ReportLead, type ReportTransaction, type QuotaPeriod } from "../shared/partner-report";
+import { assembleReport, withWaiting, berlinBound, berlinDay, buildPartnerReport, buildPlatformCancellations, cleanQuotaRules, computePlatformMoney, platformMoneyEntries, endpointAccount, isDay, listPartnerContacts, quickRange, type ContactFilter, type ContactStatus, customerKindChoice, type CustomerKindChoice, type RawAccount, type RawEndpoint, type ReportBasis, type ReportFilter, type ReportLead, type ReportTransaction, type QuotaPeriod } from "../shared/partner-report";
 import type { Db } from "./lead-pipeline";
 import { onlyLeads } from "../shared/supplier-scope";
 import { sharedRead } from "./shared-read";
@@ -87,6 +87,15 @@ export async function platformMoney(db: Db, tenantId: number, range: { from?: Da
 }
 
 /**
+ * v559 (Wunsch vom 26.12., 16:17: „ich will, dass man die anerkannten auch anklicken kann, sodass man sieht, welche Leads ausbezahlt werden“):
+ * die validierten (und offenen) Leads der Plattformen – Lead für Lead, genau die Zählung von „Umsatz aus Plattformen“ im Dashboard.
+ */
+export async function platformMoneyEntriesFor(db: Db, tenantId: number, range: { from?: Date; until?: Date; categoryIds?: number[] | null; onlyAccountIds?: number[] | null; onlyLeadIds?: ReadonlySet<number> | null }) {
+  const rows = await loadReportRows(db, tenantId);
+  return platformMoneyEntries({ ...rows, from: range.from ?? new Date(0), until: range.until ?? new Date(), categoryIds: range.categoryIds ?? null, onlyAccountIds: range.onlyAccountIds ?? null, onlyLeadIds: range.onlyLeadIds ?? null }).entries;
+}
+
+/**
  * Kontingente eines Partnerkontos setzen oder entfernen (seit v378, seit v407 mehrere – jedes mit Sparten): „30 Leads je Woche – Photovoltaik“.
  * `quotas` ist die ganze Liste (leer = keine). Ohne `quotas` gilt wie bis v406: `amount` + `period` = ein Kontingent für alle Sparten (leer oder 0 = keins).
  * Eine Sparte, die es im Lead-Bereich nicht gibt, lehnt die Software ab. quotaAmount/quotaPeriod spiegeln das erste Kontingent (für ältere Stellen).
@@ -121,7 +130,7 @@ export async function setPartnerQuota(db: Db, tenantId: number, input: { account
   return result;
 }
 
-export async function partnerContacts(db: Db, tenantId: number, query: ReportQuery & { accountId: number; status?: "all" | ContactStatus; search?: string; offset?: number; limit?: number }, /** v445: Lieferanten-Filter */ supplierLeadIds: ReadonlySet<number> | null = null) {
+export async function partnerContacts(db: Db, tenantId: number, query: ReportQuery & { accountId: number; status?: ContactFilter; search?: string; offset?: number; limit?: number }, /** v445: Lieferanten-Filter */ supplierLeadIds: ReadonlySet<number> | null = null) {
   const range = reportFilter(query); const loaded = await loadReportRows(db, tenantId); const rows = { ...loaded, deliveries: onlyLeads(loaded.deliveries, supplierLeadIds), transactions: onlyLeads(loaded.transactions, supplierLeadIds) };
   const leadIds = Array.from(new Set(rows.deliveries.filter((row) => row.accountId === query.accountId).map((row) => row.leadId)));
   const leadRows: ReportLead[] = [];

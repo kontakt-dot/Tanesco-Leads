@@ -27,7 +27,7 @@ export type ReportBasis = "delivery" | "transaction" | "processed" | "paid";
 export const REPORT_BASES: Array<{ key: ReportBasis; label: string; note: string }> = [
   { key: "delivery", label: "Zustelldatum", note: "" },
   { key: "transaction", label: "Transaktionsdatum", note: "Gezählt werden nur Leads, zu denen der Partner im Zeitraum eine Transaktion angelegt hat. Abgelehnte und Leads ohne Rückmeldung fehlen deshalb." },
-  { key: "processed", label: "Bearbeitungsdatum", note: "Gezählt werden nur Leads, die der Partner im Zeitraum entschieden hat (anerkannt oder storniert). Offene fehlen deshalb." },
+  { key: "processed", label: "Bearbeitungsdatum", note: "Gezählt werden nur Leads, die der Partner im Zeitraum entschieden hat (validiert oder storniert). Offene fehlen deshalb." },
   { key: "paid", label: "Auszahlungsdatum (Gutschrift)", note: "Gezählt werden nur Leads, die der Partner im Zeitraum ausgezahlt hat. Mit dem Tag einer Gutschrift als Zeitraum ergibt das deren Inhalt." },
 ];
 /** Wie der Status zurückkommt: „pull“ = wir rufen ab · „push“ = der Partner ruft uns auf · „none“ = noch kein Rückkanal */
@@ -84,10 +84,17 @@ export const CONTACT_STATUS: Record<ContactStatus, { label: string; tone: "good"
   // v481: Absagen wie im Dashboard getrennt – „Dublette“ (hatte der Käufer schon) und „Abgelehnt“ (anderer Grund); bis v480 beides „Vorab abgelehnt“
   rejected: { label: "Abgelehnt", tone: "bad" }, duplicate: { label: "Dublette", tone: "calm" }, none: { label: "Ohne Rückmeldung", tone: "calm" }, open: { label: "Offen", tone: "calm" },
   // v406: dieselben Wörter wie auf der Karte – „Anerkannt“ (nicht „Bestätigt“), „Noch ohne Antwort“ (nicht „Ausstehend“)
-  confirmed: { label: "Anerkannt", tone: "good" }, paid: { label: "Ausgezahlt", tone: "good" }, cancelled: { label: "Storniert", tone: "bad" }, pending: { label: "Noch ohne Antwort", tone: "calm" },
+  // v559 (Wunsch vom 26.12., 16:17: „benutze nur das Wort validiert – ersetze anerkannt durch validiert“)
+  confirmed: { label: "Validiert", tone: "good" }, paid: { label: "Ausgezahlt", tone: "good" }, cancelled: { label: "Storniert", tone: "bad" }, pending: { label: "Noch ohne Antwort", tone: "calm" },
 };
-export const CONTACT_FILTERS: Array<{ key: "all" | ContactStatus; label: string }> = [
-  { key: "all", label: "Alle" }, { key: "confirmed", label: "Nur anerkannt" }, { key: "paid", label: "Nur ausgezahlt" }, { key: "cancelled", label: "Nur storniert" },
+/**
+ * v559: „Nur validiert“ = alle validierten Leads, auch die schon ausgezahlten – genau die Zahl der Kachel „Validiert“ und das Geld in „Umsatz aus Plattformen“.
+ * Die validierten, noch nicht ausgezahlten stehen unter „Validiert, nicht ausgezahlt“.
+ */
+export type ContactFilter = "all" | ContactStatus | "validated";
+export const contactMatches = (status: ContactStatus, wanted: ContactFilter | null | undefined): boolean => !wanted || wanted === "all" || (wanted === "validated" ? status === "confirmed" || status === "paid" : status === wanted);
+export const CONTACT_FILTERS: Array<{ key: ContactFilter; label: string }> = [
+  { key: "all", label: "Alle" }, { key: "validated", label: "Nur validiert" }, { key: "confirmed", label: "Validiert, nicht ausgezahlt" }, { key: "paid", label: "Nur ausgezahlt" }, { key: "cancelled", label: "Nur storniert" },
   { key: "open", label: "Nur offen" }, { key: "none", label: "Ohne Rückmeldung" }, { key: "duplicate", label: "Nur Dubletten" }, { key: "rejected", label: "Nur abgelehnt" },
 ];
 
@@ -459,10 +466,12 @@ export function buildPartnerReport(input: { accounts: ReportAccount[]; deliverie
 
 /** Was die Plattformen im Zeitraum zahlen – für die Kachel „Umsatz aus Plattformen“ im Dashboard. */
 export type PlatformMoney = {
-  /** anerkannte Leads mit ihrer Provision (auch schon ausgezahlte) · noch offene Leads (die Plattform hat noch nicht entschieden) */
+  /** validierte Leads mit ihrer Provision (auch schon ausgezahlte) · noch offene Leads (die Plattform hat noch nicht entschieden) */
   confirmed: number; confirmedLeads: number; open: number; openLeads: number;
   /** je Plattform (z. B. Aroundhome, WattFox) – die mit dem meisten Geld zuerst */
   byPlatform: Array<{ name: string; confirmed: number; confirmedLeads: number; openLeads: number }>;
+  /** v559: dasselbe Geld je Käufer, wie er in der Auslieferung heißt (z. B. „Around Home GmbH“) – für die Auslieferungsverteilung („validiert“ je Kunde) */
+  byBuyer?: Array<{ name: string; confirmed: number; confirmedLeads: number; open: number; openLeads: number }>;
   /** Käufer, die eine Plattform sind (Nummer des Käufer-Kontos und Name) – ihre Lieferungen zählen nicht beim „Umsatz aus Firmenkunden“ */
   buyerUserIds: number[]; buyerNames: string[];
 };
@@ -473,27 +482,44 @@ export const isPaidPlatform = (account: Pick<ReportAccount, "provider">): boolea
  * am Tag der Zustellung ihres Leads. Geld bringen nur anerkannte Leads – stornierte nicht, offene stehen extra. Mit gewählten Sparten zählen nur
  * Leads dieser Sparten. v502: nur Leads, die über uns gingen – Transaktionen ohne unsere Zustellung (z. B. Haustür, andere Software) zählen nicht mehr.
  */
-export function computePlatformMoney(input: { accounts: ReportAccount[]; deliveries: ReportDelivery[]; transactions: ReportTransaction[]; from: Date; until: Date; categoryIds?: number[] | null; /** v432: Geld nur dieser Konten (Kunden-Filter) – erkannt werden weiter alle Plattformen */ onlyAccountIds?: number[] | null; /** v445: Geld nur für diese Leads (Lieferanten-Filter) – erkannt werden weiter alle Plattformen */ onlyLeadIds?: ReadonlySet<number> | null; /** v434: eigene Wahl unter Kunden („Art des Kunden“) */ kinds?: CustomerKindChoice[] | null }): PlatformMoney {
+/** v559: ein validierter (oder noch offener) Lead einer Plattform – was computePlatformMoney zählt, Lead für Lead („Welche Leads werden ausbezahlt?“) */
+export type PlatformMoneyEntry = { txId: number; accountId: number; platform: string; leadId: number; buyerName: string; categoryId: number | null; deliveredAt: Date | string; commission: number; status: "confirmed" | "open"; paidAt: Date | string | null };
+/** Schlüssel für einen Käufer-Namen: ohne Groß-/Kleinschreibung und Leerzeichen am Rand (wie die Auslieferungsverteilung) */
+const moneyBuyerKey = (name: string | null | undefined) => String(name ?? "").trim().toLowerCase();
+export function platformMoneyEntries(input: { accounts: ReportAccount[]; deliveries: ReportDelivery[]; transactions: ReportTransaction[]; from: Date; until: Date; categoryIds?: number[] | null; /** v432: Geld nur dieser Konten (Kunden-Filter) – erkannt werden weiter alle Plattformen */ onlyAccountIds?: number[] | null; /** v445: Geld nur für diese Leads (Lieferanten-Filter) – erkannt werden weiter alle Plattformen */ onlyLeadIds?: ReadonlySet<number> | null; /** v434: eigene Wahl unter Kunden („Art des Kunden“) */ kinds?: CustomerKindChoice[] | null }): { entries: PlatformMoneyEntry[]; identity: ReturnType<typeof platformIdentityOf> } {
   const identity = platformIdentityOf(input); const only = input.onlyAccountIds ? new Set(input.onlyAccountIds) : null;
   const counted = new Set(identity.accounts.map((account) => account.id)); // v434: Konten eines Käufers, der als Firmenkunde eingestellt ist, bringen kein Plattform-Geld
   const platforms = new Map(input.accounts.filter((account) => counted.has(account.id) && (!only || only.has(account.id))).map((account) => [account.id, account]));
   const filter: ReportFilter = { from: input.from, until: input.until, basis: "delivery" }; const picked = input.categoryIds?.length ? new Set(input.categoryIds) : null;
   const deliveries = input.deliveries.filter((row) => platforms.has(row.accountId)); const { txOf } = link(deliveries, input.transactions.filter((tx) => platforms.has(tx.accountId)));
-  const total = { confirmed: 0, confirmedLeads: 0, open: 0, openLeads: 0 }; const groups = new Map<string, PlatformMoney["byPlatform"][number]>();
+  const entries: PlatformMoneyEntry[] = [];
   const booked = new Set<number>(); // v481: je Versuch eine Zustellung – das Geld eines Leads zählt trotzdem nur einmal
-  const book = (accountId: number, tx: ReportTransaction) => {
-    if (tx.status === "cancelled" || booked.has(tx.id)) return; booked.add(tx.id); const name = providerName(platforms.get(accountId)!.provider); const group = groups.get(name) ?? { name, confirmed: 0, confirmedLeads: 0, openLeads: 0 };
-    if (tx.status === "confirmed") { total.confirmed += tx.commission; total.confirmedLeads += 1; group.confirmed += tx.commission; group.confirmedLeads += 1; } else { total.open += tx.commission; total.openLeads += 1; group.openLeads += 1; }
-    groups.set(name, group);
-  };
   const leadsOnly = input.onlyLeadIds ?? null; // v445: Lieferanten-Filter
   for (const delivery of deliveries) {
     if (delivery.result !== "accepted" || !inRange(delivery.deliveredAt, filter) || (picked && (delivery.categoryId === null || !picked.has(delivery.categoryId))) || (leadsOnly && !leadsOnly.has(delivery.leadId))) continue;
-    const tx = txOf(delivery); if (tx) book(delivery.accountId, tx);
+    const tx = txOf(delivery); if (!tx || tx.status === "cancelled" || booked.has(tx.id)) continue; booked.add(tx.id);
+    entries.push({ txId: tx.id, accountId: delivery.accountId, platform: providerName(platforms.get(delivery.accountId)!.provider), leadId: delivery.leadId, buyerName: delivery.buyerName, categoryId: delivery.categoryId, deliveredAt: delivery.deliveredAt, commission: tx.commission, status: tx.status === "confirmed" ? "confirmed" : "open", paidAt: tx.paidAt });
+  }
+  return { entries, identity };
+}
+/**
+ * v559: die Summen aus den Einträgen – gleiche Reihenfolge, gleiche Rechnung wie bis v558. Dazu je Käufer (Name wie in der Auslieferung).
+ */
+export function computePlatformMoney(input: { accounts: ReportAccount[]; deliveries: ReportDelivery[]; transactions: ReportTransaction[]; from: Date; until: Date; categoryIds?: number[] | null; /** v432: Geld nur dieser Konten (Kunden-Filter) – erkannt werden weiter alle Plattformen */ onlyAccountIds?: number[] | null; /** v445: Geld nur für diese Leads (Lieferanten-Filter) – erkannt werden weiter alle Plattformen */ onlyLeadIds?: ReadonlySet<number> | null; /** v434: eigene Wahl unter Kunden („Art des Kunden“) */ kinds?: CustomerKindChoice[] | null }): PlatformMoney {
+  const { entries, identity } = platformMoneyEntries(input);
+  const total = { confirmed: 0, confirmedLeads: 0, open: 0, openLeads: 0 }; const groups = new Map<string, PlatformMoney["byPlatform"][number]>();
+  const buyers = new Map<string, NonNullable<PlatformMoney["byBuyer"]>[number]>();
+  for (const entry of entries) {
+    const group = groups.get(entry.platform) ?? { name: entry.platform, confirmed: 0, confirmedLeads: 0, openLeads: 0 };
+    const key = moneyBuyerKey(entry.buyerName); const buyer = buyers.get(key) ?? { name: entry.buyerName.trim() || entry.platform, confirmed: 0, confirmedLeads: 0, open: 0, openLeads: 0 };
+    if (entry.status === "confirmed") { total.confirmed += entry.commission; total.confirmedLeads += 1; group.confirmed += entry.commission; group.confirmedLeads += 1; buyer.confirmed += entry.commission; buyer.confirmedLeads += 1; }
+    else { total.open += entry.commission; total.openLeads += 1; group.openLeads += 1; buyer.open += entry.commission; buyer.openLeads += 1; }
+    groups.set(entry.platform, group); buyers.set(key, buyer);
   }
   return {
     confirmed: cents(total.confirmed), confirmedLeads: total.confirmedLeads, open: cents(total.open), openLeads: total.openLeads,
     byPlatform: Array.from(groups.values()).map((row) => ({ ...row, confirmed: cents(row.confirmed) })).sort((a, b) => b.confirmed - a.confirmed || b.confirmedLeads - a.confirmedLeads || a.name.localeCompare(b.name, "de")),
+    byBuyer: Array.from(buyers.values()).map((row) => ({ ...row, confirmed: cents(row.confirmed), open: cents(row.open) })).sort((a, b) => b.confirmed - a.confirmed || b.confirmedLeads - a.confirmedLeads || a.name.localeCompare(b.name, "de")),
     buyerUserIds: identity.buyerUserIds, buyerNames: identity.buyerNames,
   };
 }
@@ -533,13 +559,13 @@ export function platformIdentityOf(input: { accounts: ReportAccount[]; deliverie
 
 export type ContactRow = { /** v481: eindeutig je Versuch */ key: string; leadId: number; publicId: string; name: string; city: string | null; categoryId: number | null; buyerName: string; deliveredAt: string; status: ContactStatus; cancelReason: string | null; commission: number | null };
 /** Kontakte eines Kontos: folgen den Filtern der Seite; Statusfilter und Suche (Name, Ort, Lead-Nummer) laufen über alle Zeilen, geladen wird in Portionen. */
-export function listPartnerContacts(input: { accountId: number; deliveries: ReportDelivery[]; transactions: ReportTransaction[]; leads: ReportLead[]; filter: ReportFilter; status?: "all" | ContactStatus; search?: string; offset?: number; limit?: number }): { total: number; rows: ContactRow[] } {
+export function listPartnerContacts(input: { accountId: number; deliveries: ReportDelivery[]; transactions: ReportTransaction[]; leads: ReportLead[]; filter: ReportFilter; status?: ContactFilter; search?: string; offset?: number; limit?: number }): { total: number; rows: ContactRow[] } {
   const { txOf } = link(input.deliveries, input.transactions); const leadById = new Map(input.leads.map((lead) => [lead.id, lead]));
   const words = (input.search ?? "").toLowerCase().split(/\s+/).filter(Boolean);
   const rows: ContactRow[] = []; const skip = supersededRefusals(input.deliveries, (row) => row.accountId === input.accountId && inReportCategories(row.categoryId, input.filter) && inRange(row.deliveredAt, input.filter)); // v493: je Lead eine Absage
   for (const delivery of input.deliveries) {
     if (delivery.accountId !== input.accountId || skip.has(delivery)) continue; const tx = delivery.result === "accepted" ? txOf(delivery) : undefined; if (!counts(delivery, tx, input.filter)) continue; // v481: eine Absage hat keine Rückmeldung
-    const status = contactStatus(delivery, tx); if (input.status && input.status !== "all" && status !== input.status) continue;
+    const status = contactStatus(delivery, tx); if (!contactMatches(status, input.status)) continue;
     const lead = leadById.get(delivery.leadId); const name = lead?.name || "Name unbekannt"; const publicId = lead?.publicId ?? String(delivery.leadId);
     if (words.length && !words.every((word) => `${name} ${lead?.city ?? ""} ${publicId} ${delivery.leadId}`.toLowerCase().includes(word))) continue;
     rows.push({ key: delivery.key ?? `${delivery.leadId}-${time(delivery.deliveredAt)}-${rows.length}`, leadId: delivery.leadId, publicId, name, city: lead?.city ?? null, categoryId: delivery.categoryId, buyerName: delivery.buyerName, deliveredAt: new Date(time(delivery.deliveredAt)).toISOString(), status, cancelReason: tx?.status === "cancelled" ? tx.cancelReason?.trim() || null : null, commission: tx?.status === "confirmed" ? tx.commission : null });

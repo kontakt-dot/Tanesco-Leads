@@ -35,8 +35,8 @@ const day = (at: Date | null) => (at ? ` am ${at.toLocaleDateString("de-DE", { d
 /** Für die Spalte „Preis“: der Betrag (bei „offen“ keiner), darunter ein kurzes Wort, beim Drüberfahren der ganze Satz. */
 export function platformPriceView(price: PlatformPrice, leadPrice: number): { amount: number | null; note: string; title: string } {
   const own = ` Der Preis beim Lead (${euro(leadPrice)}) bleibt unverändert.`;
-  if (price.status === "open") return { amount: null, note: `${price.partner} prüft`, title: `${price.partner} prüft den Lead noch. Sobald ${price.partner} ihn anerkennt, steht hier die Provision.${own}` };
+  if (price.status === "open") return { amount: null, note: `${price.partner} prüft`, title: `${price.partner} prüft den Lead noch. Sobald ${price.partner} ihn validiert, steht hier die Provision.${own}` };
   if (price.status === "cancelled") return { amount: 0, note: "storniert", title: `${price.partner} hat den Lead storniert${day(price.at)} – dafür gibt es kein Geld.${own}` };
   if (price.paid) return { amount: price.commission, note: "ausgezahlt", title: `Provision von ${price.partner}: ${euro(price.commission)} – ausgezahlt${day(price.at)}.${own}` };
-  return { amount: price.commission, note: `von ${price.partner}`, title: `Provision von ${price.partner}: ${euro(price.commission)} – anerkannt${day(price.at)}, noch nicht ausgezahlt.${own}` };
+  return { amount: price.commission, note: `von ${price.partner}`, title: `Provision von ${price.partner}: ${euro(price.commission)} – validiert${day(price.at)}, noch nicht ausgezahlt.${own}` };
 }

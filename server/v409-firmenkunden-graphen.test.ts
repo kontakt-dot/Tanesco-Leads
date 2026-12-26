@@ -153,7 +153,7 @@ describe("Version 409 – was die Plattform zahlt, steht unter Leads in „Preis
     expect(prices.get(42)).toMatchObject({ partner: "Aroundhome", paid: true, at: new Date("2026-11-25T08:00:00Z") });
     expect(prices.get(43)).toMatchObject({ status: "cancelled", commission: 0 });
     const view = (leadId: number) => { const result = platformPriceView(prices.get(leadId)!, 0); return { ...result, title: nbsp(result.title) }; };
-    expect(view(41)).toEqual({ amount: 92.5, note: "von WattFox", title: "Provision von WattFox: 92,50 € – anerkannt am 30.11.2026, noch nicht ausgezahlt. Der Preis beim Lead (0,00 €) bleibt unverändert." });
+    expect(view(41)).toEqual({ amount: 92.5, note: "von WattFox", title: "Provision von WattFox: 92,50 € – validiert am 30.11.2026, noch nicht ausgezahlt. Der Preis beim Lead (0,00 €) bleibt unverändert." });
     expect(view(42)).toMatchObject({ amount: 81.04, note: "ausgezahlt" }); expect(view(43)).toMatchObject({ amount: 0, note: "storniert" });
     expect(platformPriceView({ provider: "wattfox", partner: "WattFox", status: "open", commission: 0, paid: false, at: null }, 0)).toMatchObject({ amount: null, note: "WattFox prüft" });
   });

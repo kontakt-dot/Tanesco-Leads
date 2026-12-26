@@ -129,6 +129,8 @@ export type RevenueSplit = {
   /** Plattformen: das Geld, das sie zahlen (anerkannte Leads mit Provision) – dazu offene Leads und wie viele Leads an sie gingen */
   platforms: number; platformConfirmedLeads: number; platformOpen: number; platformOpenLeads: number; platformDelivered: number;
   byPlatform: PlatformMoney["byPlatform"];
+  /** v559: das validierte Geld der Plattformen je Käufer (Name wie in der Auslieferung) – „validiert“ in der Auslieferungsverteilung */
+  platformMoneyByBuyer: NonNullable<PlatformMoney["byBuyer"]>;
   /** v405: an welche Plattform-Käufer die Leads gingen (Name wie in der Auslieferung) – für die Kachel „Ausgelieferte Leads“; die meisten zuerst */
   platformByBuyer: Array<{ name: string; leads: number; /** v481 (Wunsch vom 10.12.: „Schreib hinter 245 Leads und hinter 127 Leads, wie viele PV und wie viele WP es sind – nicht unten alles zusammen“) */ byCategory?: Array<{ categoryId: number | null; leads: number }> }>;
   /** v405: Leads, die im Zeitraum an einen Firmenkunden UND an eine Plattform gingen – sie stehen auf beiden Seiten */
@@ -166,7 +168,7 @@ export function computeRevenueSplit(deliveries: RevenueDeliveryEvent[], platform
   const byCompany = Array.from(perCompany.values()).map((row) => ({ name: row.name, revenue: round(row.revenue), leads: row.leads.size, byCategory: bySparte(row.sparten) })).sort((a, b) => b.revenue - a.revenue || b.leads - a.leads || a.name.localeCompare(b.name, "de"));
   const platformByBuyer = Array.from(perPlatformBuyer.values()).map((row) => ({ name: row.name, leads: row.leads.size, byCategory: bySparte(row.sparten) })).sort((a, b) => b.leads - a.leads || a.name.localeCompare(b.name, "de"));
   const bothLeads = Array.from(companyLeads).filter((leadId) => platformLeads.has(leadId)).length;
-  return { companies: round(companies), companyLeads: companyLeads.size, byCompany, platforms: platform.confirmed, platformConfirmedLeads: platform.confirmedLeads, platformOpen: platform.open, platformOpenLeads: platform.openLeads, platformDelivered: platformLeads.size, byPlatform: platform.byPlatform, platformByBuyer, bothLeads, companyByCategory: bySparte(sparten.company), platformByCategory: bySparte(sparten.platform), total: round(companies + platform.confirmed) };
+  return { companies: round(companies), companyLeads: companyLeads.size, byCompany, platforms: platform.confirmed, platformConfirmedLeads: platform.confirmedLeads, platformOpen: platform.open, platformOpenLeads: platform.openLeads, platformDelivered: platformLeads.size, byPlatform: platform.byPlatform, platformMoneyByBuyer: platform.byBuyer ?? [], platformByBuyer, bothLeads, companyByCategory: bySparte(sparten.company), platformByCategory: bySparte(sparten.platform), total: round(companies + platform.confirmed) };
 }
 
 export type StatisticsDelivery = { leadId: number; buyerName: string; supplierName: string | null; chainName: string | null; stopName: string | null; result: "angeboten" | "angenommen" | "abgelehnt" | "übersprungen" | "reklamiert"; unitPrice: number };
@@ -335,7 +337,7 @@ export const orderRowKey = (row: { orderId: number | null; buyerName: string; su
  * v430 (Wunsch vom 02.12.: „ich will, dass man hier die gepushten Leads, die Dubletten – also alle Szenarien, die hier auftreten – anklicken kann, damit ich sehe,
  * um welche Leads es sich handelt“): die Zahlen der Auslieferungsverteilung, hinter denen Leads stehen. „Abgelehnt“ heißt hier ohne Dubletten (wie in der Tabelle).
  */
-export const ORDER_PICK_FIGURES = ["pushed", "duplicates", "refused", "accepted", "claims", /* v480: die ausgelieferten Leads des Zeitraums mit Reklamation (Ausgeliefert − Übrig) */ "claimed", "remaining", "cancelled"] as const;
+export const ORDER_PICK_FIGURES = ["pushed", "duplicates", "refused", "accepted", "claims", /* v480: die ausgelieferten Leads des Zeitraums mit Reklamation (Ausgeliefert − Übrig) */ "claimed", "remaining", "cancelled", /* v559: von der Plattform validiert (bezahlt) – Liste aus dem Geld der Plattformen */ "validated"] as const;
 export type OrderPickFigure = (typeof ORDER_PICK_FIGURES)[number];
 /** Ein Lead hinter einer Zahl: die Auslieferung (bzw. Reklamation), die mitgezählt wurde. */
 export type OrderPick = { leadId: number; at: Date; result: string; buyerName: string; skipReason: string | null; claimStatus: string | null; duplicate: boolean; rowKey: string };

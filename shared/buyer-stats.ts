@@ -87,6 +87,6 @@ export function shortMoney(value: number): string {
 export function activityTone(title: string): "warn" | "bad" | "good" | "info" {
   if (/reklamation/i.test(title)) return "warn";
   if (/abgelehnt|fehler|storniert/i.test(title)) return "bad";
-  if (/geliefert|anerkannt|angenommen|auslieferung|gesendet/i.test(title)) return "good";
+  if (/geliefert|anerkannt|validiert|angenommen|auslieferung|gesendet/i.test(title)) return "good";
   return "info";
 }

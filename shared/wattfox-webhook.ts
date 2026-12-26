@@ -18,12 +18,12 @@
 
 /**
  * So zählt die Software einen Status von WattFox. „unknown“ zählt wie offen – die Liste zeigt ihn, damit man ihn zuordnen kann.
- * Seit v406 dieselben Wörter wie überall im Reiter „Plattformen“ (Offen, Anerkannt, Ausgezahlt, Storniert) – groß geschrieben wie dort.
+ * Seit v406 dieselben Wörter wie überall im Reiter „Plattformen“ (Offen, Validiert – bis v558 „Anerkannt“ –, Ausgezahlt, Storniert) – groß geschrieben wie dort.
  */
 export type WattfoxKind = "open" | "confirmed" | "paid" | "cancelled" | "unknown";
 export const WATTFOX_KIND: Record<WattfoxKind, { label: string; tone: "good" | "bad" | "calm" | "warn" }> = {
   open: { label: "Offen", tone: "calm" },
-  confirmed: { label: "Anerkannt", tone: "good" },
+  confirmed: { label: "Validiert", tone: "good" },
   paid: { label: "Ausgezahlt", tone: "good" },
   cancelled: { label: "Storniert", tone: "bad" },
   unknown: { label: "Unbekannt – zählt als offen", tone: "warn" },

@@ -12889,4 +12889,57 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const found = ((Array.isArray(result) ? result[0] : result) as unknown as Array<{ name: string; tableName: string }>).map((item) => `${item.tableName}.${item.name}`);
     expect(new Set(found)).toEqual(new Set(["leads.lead_tenant_kind_created_idx", "leads.lead_tenant_kind_supplier_idx", "callRecords.call_records_tenant_campaign_idx"]));
   }, 120000);
+  it("v559. „validiert“ und „PPL“ (Wunsch vom 26.12.: „Der Gesamtumsatz oben ist unten anders – aktualisier das“ und „einmal validiert und einmal PPL … außerdem will ich, dass man die anerkannten auch anklicken kann“): Gesamt der Auslieferungsverteilung = PPL der Firmenkunden + validiert der Plattformen = Gesamtumsatz; die validierten Leads anklicken – je Kunde, je Plattform und alle, genau so viele und so viel Geld wie oben; „Nur validiert“ zählt auch ausgezahlte (Namen erfunden)", async () => {
+    const tenantId = S.tenantId as number; const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase(); const digits = String(Date.now()).slice(-6);
+    const { partnerAccounts: accountsTable } = await import("../drizzle/schema"); const { buyerGroupKey, groupOrderRows } = await import("../shared/order-groups");
+    const cat = (await owner.leadops.createCategory({ shortcode: `VP9${tag}`, name: `V559 Validiert ${stamp}`, defaultLeadPrice: "30.00" })).id!;
+    const make = async (index: number) => Number((await db.insert(leads).values({ tenantId, publicId: `VP9${tag}${index}`, categoryId: cat, kind: "verkauf", firstName: "Lina", lastName: `Beispiel${index}`, email: `v559-${stamp}-${index}@beispiel.de`, phone: `+49 173 ${digits}${index}`, postcode: "60311", city: "Frankfurt am Main", country: "DE", status: "zugewiesen", cost: "0.00", supplierId: null, metadata: { street: `Sonnenweg ${index}` }, createdAt: new Date(Date.now() - 3_600_000) } as never))[0].insertId);
+    const platformName = `V559 Plattform-Kunde ${stamp}`; const firmName = `V559 Firma ${stamp}`;
+    const buyerId = Number((await db.insert(users).values({ openId: `v559-${stamp}`, name: platformName, company: platformName } as never))[0].insertId);
+    await db.insert(memberships).values({ tenantId, userId: buyerId, partnerType: "käufer", status: "aktiv" } as never);
+    const accountId = Number((await db.insert(accountsTable).values({ tenantId, provider: "aroundhome", label: `V559 ${stamp}`, buyerUserId: buyerId } as never))[0].insertId);
+    const [p1, p2, p3, f1, f2] = [await make(1), await make(2), await make(3), await make(4), await make(5)];
+    const at = new Date(Math.floor((Date.now() - 30 * 60_000) / 1000) * 1000);
+    await db.insert(leadDeliveries).values([
+      ...[p1, p2, p3].map((leadId) => ({ tenantId, leadId, buyerName: platformName, unitPrice: "25.00", result: "angenommen", occurredAt: at })),
+      ...[f1, f2].map((leadId) => ({ tenantId, leadId, buyerName: firmName, unitPrice: "40.00", result: "angenommen", occurredAt: at })),
+    ] as never);
+    await db.insert(partnerTransactions).values([
+      { tenantId, accountId, externalId: `v559-${stamp}-1`, leadId: p1, status: "confirmed", transactionAt: new Date(), processedAt: new Date(), paidAt: new Date(), commission: "80.00" },
+      { tenantId, accountId, externalId: `v559-${stamp}-2`, leadId: p2, status: "confirmed", transactionAt: new Date(), processedAt: new Date(), commission: "45.50" },
+      { tenantId, accountId, externalId: `v559-${stamp}-3`, leadId: p3, status: "open", transactionAt: new Date(), commission: "60.00" },
+    ] as never);
+    try {
+      const range = { from: new Date(Date.now() - 2 * 3_600_000), until: new Date(Date.now() + 60_000), categoryIds: [cat] };
+      const split = await owner.leadops.revenueSplit(range);
+      expect(split).toMatchObject({ companies: 80, platforms: 125.5, platformConfirmedLeads: 2, platformOpenLeads: 1, total: 205.5 });
+      expect(split.platformMoneyByBuyer).toEqual([{ name: platformName, confirmed: 125.5, confirmedLeads: 2, open: 60, openLeads: 1 }]);
+      // die Tabelle: PPL der Firmenkunden + validiert der Plattformen = Gesamtumsatz oben (bis v558 stand unten nur der Preis der Lieferungen)
+      const groups = groupOrderRows((await owner.leadops.orderDeliveryStatistics(range)).rows as never);
+      const platformKeys = new Set([...split.platformByBuyer, ...split.platformMoneyByBuyer].map((row) => buyerGroupKey(row.name)));
+      expect(platformKeys.has(buyerGroupKey(platformName))).toBe(true); expect(platformKeys.has(buyerGroupKey(firmName))).toBe(false);
+      const ppl = groups.filter((group) => !platformKeys.has(group.key)).reduce((sum, group) => sum + group.totals.revenue, 0);
+      expect(ppl).toBe(split.companies); expect(Math.round((ppl + split.platforms) * 100) / 100).toBe(split.total);
+      expect(groups.find((group) => group.key === buyerGroupKey(platformName))?.totals.revenue).toBe(75); // der Preis an die Plattform – zählt nicht als Umsatz
+      // anklicken: die validierten Leads
+      type Picked = { total: number; sum: number | null; items: Array<{ leadId: number; note: string; buyerName: string; publicId: string | null }> };
+      const pick = async (buyer?: string) => (await owner.leadops.orderDistributionLeads({ ...range, rowKey: null, figure: "validated", ...(buyer ? { buyer } : {}) } as never)) as unknown as Picked;
+      const euro = (value: number) => value.toLocaleString("de-DE", { style: "currency", currency: "EUR" });
+      const mine = await pick(platformName);
+      expect(mine).toMatchObject({ total: 2, sum: 125.5 }); expect(mine.items.map((item) => item.leadId).sort((a, b) => a - b)).toEqual([p1, p2].sort((a, b) => a - b));
+      expect(mine.items.find((item) => item.leadId === p1)).toMatchObject({ publicId: `VP9${tag}1`, buyerName: platformName, note: `validiert von Aroundhome · ${euro(80)} · ausgezahlt` });
+      expect(mine.items.find((item) => item.leadId === p2)?.note).toBe(`validiert von Aroundhome · ${euro(45.5)}`);
+      expect((await pick("Aroundhome")).items.map((item) => item.leadId)).toEqual(expect.arrayContaining([p1, p2])); // je Plattform
+      const all = await pick(); expect(all.total).toBe(split.platformConfirmedLeads); expect(all.sum).toBe(split.platforms); // alle = „Umsatz aus Plattformen“
+      expect((await pick(firmName)).total).toBe(0); // Firmenkunden: PPL, nichts validiert
+      // „Gesendete Leads“ auf der Karte: „Nur validiert“ auch mit ausgezahlten – wie die Kachel „Validiert“
+      const contacts = async (status: string) => ((await owner.leadops.partnerContacts({ accountId, status } as never)) as unknown as { total: number }).total;
+      expect(await contacts("validated")).toBe(2); expect(await contacts("confirmed")).toBe(1); expect(await contacts("paid")).toBe(1); expect(await contacts("open")).toBe(1);
+    } finally {
+      await db.delete(partnerTransactions).where(eq(partnerTransactions.accountId, accountId));
+      await db.delete(accountsTable).where(eq(accountsTable.id, accountId));
+      await db.delete(leadDeliveries).where(inArray(leadDeliveries.leadId, [p1, p2, p3, f1, f2]));
+      await db.delete(memberships).where(and(eq(memberships.tenantId, tenantId), eq(memberships.userId, buyerId))); await db.delete(users).where(eq(users.id, buyerId));
+    }
+  }, 120000);
 });

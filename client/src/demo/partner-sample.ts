@@ -39,7 +39,7 @@ export function samplePartnerData(leads: Array<{ id: number; categoryId: number 
   }
   // v402: WattFox meldet selbst – die letzte Rückmeldung steht im Kopf der Karte (wie auf dem Server am Konto gespeichert)
   const latest = sampleWattfoxCalls({ transactions, leads: [] })[0];
-  if (latest) { accounts[2].lastSyncAt = latest.at; accounts[2].lastSyncNote = `Bestell-ID ${latest.order}: ${latest.status} → ${latest.kind === "paid" ? "ausgezahlt" : latest.kind === "confirmed" ? "anerkannt" : latest.kind === "cancelled" ? "storniert" : "offen"}`; }
+  if (latest) { accounts[2].lastSyncAt = latest.at; accounts[2].lastSyncNote = `Bestell-ID ${latest.order}: ${latest.status} → ${latest.kind === "paid" ? "ausgezahlt" : latest.kind === "confirmed" ? "validiert" : latest.kind === "cancelled" ? "storniert" : "offen"}`; }
   return { accounts, deliveries, transactions };
 }
 

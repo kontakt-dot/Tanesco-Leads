@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import DemoApp from "../App.demo";
 import { localDemoLink } from "../link";
 import { callProcedure, getStore, resetStore } from "../backend";
-import { groupOrderRows, orderGroupLine, orderGroupParts, type OrderGroupRow } from "../../../../shared/order-groups";
+import { buyerGroupKey, groupOrderRows, orderGroupLine, orderGroupParts, type OrderGroupRow } from "../../../../shared/order-groups";
 import { categoryRanker } from "../../../../shared/category-order";
 /** v536: die Zeilen eines Kunden stehen in der festen Reihenfolge der Kategorien (Photovoltaik, Wärmepumpe, dann wie die Liste) */
 const rankOf = async () => categoryRanker(await callProcedure("leadops.listCategories", undefined) as Array<{ id: number; name: string; shortcode?: string | null }>);
@@ -54,6 +54,11 @@ describe("Version 469 – Dashboard: Kunden stehen zusammen, Filter direkt in de
     const root = await open("page=Dashboard&period=all"); await until(() => root.querySelectorAll("#dashboard-bestellverteilung tbody.db-group").length > 0);
     const data = await call("leadops.orderDeliveryStatistics", { from: new Date(0), until: new Date() }) as { rows: Row[]; totals: Record<string, number> };
     const groups = groupOrderRows(data.rows, await rankOf()); const shown = groups.slice(0, 10);
+    // v559: Umsatz mit seiner Art – Firmenkunden „PPL“, Plattformen ihr validiertes Geld („8 validiert“), ihre Zeilen „–“; „Gesamt“ = PPL + validiert
+    const split = await call("leadops.revenueSplit", { from: new Date(0), until: new Date() }) as { platforms: number; platformByBuyer: Array<{ name: string }>; platformMoneyByBuyer: Array<{ name: string; confirmed: number; confirmedLeads: number }> };
+    const platformKeys = new Set([...split.platformByBuyer, ...split.platformMoneyByBuyer].map((row) => buyerGroupKey(row.name)));
+    const revenueHead = (group: { key: string; totals: { revenue: number } }) => { if (!platformKeys.has(group.key)) return clean(`${money(group.totals.revenue)}PPL`); const paid = split.platformMoneyByBuyer.find((row) => buyerGroupKey(row.name) === group.key); return clean(`${money(paid?.confirmed ?? 0)}${paid?.confirmedLeads ? `${count(paid.confirmedLeads)} validiert` : "validiert"}`); };
+    const pplTotal = groups.filter((group) => !platformKeys.has(group.key)).reduce((sum, group) => sum + group.totals.revenue, 0);
     expect(groups.some((group) => group.rows.length > 1), "die Vorschau hat einen Kunden mit mehreren Zeilen").toBe(true); expect(groups[0]).toMatchObject({ buyerName: single.name, orders: 0, manual: true }); expect(groups[0].rows).toHaveLength(1); expect(groups[0].totals.pushed).toBe(single.pushed);
     const section = root.querySelector("#dashboard-bestellverteilung")!; const blocks = Array.from(section.querySelectorAll("tbody.db-group")); expect(blocks).toHaveLength(shown.length);
     // jeder Kunde einmal, in der Reihenfolge seiner Summe, mit der Nummer 1, 2, 3 …
@@ -64,22 +69,23 @@ describe("Version 469 – Dashboard: Kunden stehen zusammen, Filter direkt in de
     blocks.forEach((block, index) => {
       const group = shown[index]; const rows = Array.from(block.querySelectorAll("tr")); expect(block.getAttribute("aria-label")).toBe(`Kunde: ${group.buyerName}`);
       if (group.rows.length === 1) { // eine Zeile: alles in einer Zeile – Kunde mit Kategorie, daneben Lieferant und Auslieferung
-        expect(rows).toHaveLength(1); expect(rows[0].className).toBe("db-group-head db-group-only"); expect(cells(rows[0])).toEqual(figures(group.rows[0] as unknown as Record<string, number>, true));
+        expect(rows).toHaveLength(1); expect(rows[0].className).toBe("db-group-head db-group-only"); expect(cells(rows[0]).slice(0, 4)).toEqual(figures(group.rows[0] as unknown as Record<string, number>, true).slice(0, 4)); expect(cells(rows[0])[4]).toBe(revenueHead(group)); // v559
         // v485: links Name und Kategorie, in der Mitte Lieferant und Auslieferung – wie bei den anderen Zeilen (bis v484 stand beides links unter dem Namen)
         // v492: Lieferant, Auslieferung und Lead-Kategorie je in einer eigenen Spalte – die Kategorie direkt vor den Zahlen
         const tds = rows[0].querySelectorAll("td"); expect(clean(tds[1]?.querySelector(".db-supply-name")?.textContent)).toBe(group.rows[0].supplierName); expect(Boolean(tds[1]?.querySelector(".db-direct"))).toBe(!(group.rows[0] as unknown as { hasChain: boolean }).hasChain); expect(clean(tds[2]?.querySelector(".db-order-name")?.textContent)).toBe(group.rows[0].orderName); expect(clean(tds[3]?.querySelector(".db-cat .dash-pill")?.textContent)).toBe(group.rows[0].categoryName);
         expect(rows[0].querySelector(".db-customer small")).toBeNull(); expect(tds[0].querySelector(".dash-pill")).toBeNull(); expect(tds[0].getAttribute("colspan")).toBeNull();
       } else { // mehrere Zeilen: oben die Summe des Kunden, darunter jede Zeile
-        expect(rows).toHaveLength(group.rows.length + 1); expect(rows[0].className).toBe("db-group-head"); expect(cells(rows[0])).toEqual(figures(group.totals, true, true));
+        expect(rows).toHaveLength(group.rows.length + 1); expect(rows[0].className).toBe("db-group-head"); expect(cells(rows[0]).slice(0, 4)).toEqual(figures(group.totals, true, true).slice(0, 4)); expect(cells(rows[0])[4]).toBe(revenueHead(group)); // v559
         expect(clean(rows[0].querySelector(".db-customer small")?.textContent)).toBe(`${orderGroupLine(group)} · ${orderGroupParts(group)}`); expect(rows[0].querySelector("td")?.getAttribute("colspan")).toBe("4"); // die Zeile des Kunden geht über alle vier Textspalten (v492; vorher zwei)
-        rows.slice(1).forEach((tr, position) => { expect(tr.className).toBe("db-group-row"); expect(cells(tr)).toEqual(figures(group.rows[position] as unknown as Record<string, number>)); const tds = tr.querySelectorAll("td"); expect(tds[0].className).toBe("db-tree"); expect(tds[0].querySelector(".dash-pill")).toBeNull(); expect(clean(tds[3].querySelector(".db-cat .dash-pill")?.textContent)).toBe(group.rows[position].categoryName); expect(tr.querySelector(".db-customer")).toBeNull(); expect(clean(tds[1].querySelector(".db-supply-name")?.textContent)).toBe(group.rows[position].supplierName); expect(clean(tds[2].querySelector(".db-order-name")?.textContent)).toBe(group.rows[position].orderName); }); /* v492: links nur die Linie, dann Lieferant, Auslieferung und Kategorie (v483–v491: links die Kategorie) */
+        rows.slice(1).forEach((tr, position) => { expect(tr.className).toBe("db-group-row"); expect(cells(tr).slice(0, 4)).toEqual(figures(group.rows[position] as unknown as Record<string, number>).slice(0, 4)); expect(cells(tr)[4]).toBe(platformKeys.has(group.key) ? "–" : clean(money(group.rows[position].revenue))); /* v559 */ const tds = tr.querySelectorAll("td"); expect(tds[0].className).toBe("db-tree"); expect(tds[0].querySelector(".dash-pill")).toBeNull(); expect(clean(tds[3].querySelector(".db-cat .dash-pill")?.textContent)).toBe(group.rows[position].categoryName); expect(tr.querySelector(".db-customer")).toBeNull(); expect(clean(tds[1].querySelector(".db-supply-name")?.textContent)).toBe(group.rows[position].supplierName); expect(clean(tds[2].querySelector(".db-order-name")?.textContent)).toBe(group.rows[position].orderName); }); /* v492: links nur die Linie, dann Lieferant, Auslieferung und Kategorie (v483–v491: links die Kategorie) */
       }
     });
     // keine Farbe der Kategorie mehr an der Zeile oder der Nummer – farbig ist nur das Schild der Sparte
     expect(section.querySelector("tbody tr[style]")).toBeNull(); expect(section.querySelector(".db-customer em[style]")).toBeNull(); expect(section.querySelector("tbody .dash-pill.cat-strong[style]")).toBeTruthy();
     expect(clean(section.querySelector("thead th")?.textContent)).toBe("Kunde");
     expect(clean(section.querySelector(".db-count")?.textContent)).toBe(groups.length > 10 ? `10 von ${groups.length} Kunden` : `${groups.length} ${groups.length === 1 ? "Kunde" : "Kunden"}`);
-    const total = section.querySelector("tfoot tr")!; expect(clean(total.querySelector("th")?.textContent)).toMatch(/^Gesamt/); expect(cells(total)).toEqual(figures(data.totals, true)); // v481: in „Gesamt“ unter jeder Zahl ihr Anteil
+    const total = section.querySelector("tfoot tr")!; expect(clean(total.querySelector("th")?.textContent)).toMatch(/^Gesamt/); expect(cells(total).slice(0, 4)).toEqual(figures(data.totals, true).slice(0, 4)); // v481: in „Gesamt“ unter jeder Zahl ihr Anteil
+    expect(cells(total)[4]).toBe(clean(money(Math.round((pplTotal + split.platforms) * 100) / 100))); // v559: Gesamt = PPL + validiert = Gesamtumsatz oben
     expect(clean(section.querySelector(".panel-title p")?.textContent)).toBe("Je Kunde seine Kategorien, Lieferanten und Auslieferungen – bei mehreren Zeilen mit Summe. „Ausgeliefert“ ist beim Kunden angekommen; daneben, was er nicht genommen hat (Dublette, Abgelehnt) – das steckt nicht in „Ausgeliefert“. In der obersten Zeile je Kunde und in „Gesamt“ steht unter jeder Zahl ihr Anteil. Ein Klick auf „Abgelehnt“ führt zu „API-Fehler“ zum Korrigieren, ein Klick auf „Storno“ zu den Stornos unter „Reklamationen“. Warum abgelehnt? Absagen auswerten"); // v476; v480: drei Blöcke; v481: ohne Reklamiert, mit Prozenten und Klicks
   }, 60_000);
 

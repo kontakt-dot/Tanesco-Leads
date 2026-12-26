@@ -69,7 +69,7 @@ describe("Version 383 – Statistik je Käufer von selbst", () => {
     expect(card(stats, "WattFox").querySelector(".pr-card-head p")!.textContent).toBe("Käufer: Sonnenwerk Süd");
     // Leiste: seit v406 steht davor in Worten, welche Partner gemeint sind (statt der Kachel „Plattformen 5“) – die Kacheln folgen dem Weg der Leads
     const rail = Array.from(stats.querySelectorAll(".pr-rail .pr-stat")).map((stat) => [(stat.querySelector("span")!.textContent ?? "").trim(), stat.querySelector("strong")!.firstChild!.textContent]);
-    expect(rail.map((item) => item[0]).slice(0, 4)).toEqual(["Gesendet", "Ausgeliefert" /* v481: Wörter des Dashboards */, "Anerkannt", "Provision"]); // danach „Noch nachschieben“ (die Vorschau hat Kontingente) expect(rail[0][1]).toBe(cards.reduce((sum, item) => sum + item.counts.delivered, 0).toLocaleString("de-DE"));
+    expect(rail.map((item) => item[0]).slice(0, 4)).toEqual(["Gesendet", "Ausgeliefert" /* v481: Wörter des Dashboards */, "Validiert" /* v559 */, "Provision"]); // danach „Noch nachschieben“ (die Vorschau hat Kontingente) expect(rail[0][1]).toBe(cards.reduce((sum, item) => sum + item.counts.delivered, 0).toLocaleString("de-DE"));
     expect(rail[1][1]).toBe(cards.filter((item) => item.side !== "firma").reduce((sum, item) => sum + item.counts.accepted, 0).toLocaleString("de-DE")); expect(stats.querySelector(".pr-rail-cap b")!.textContent).toBe("Alle 3 zusammen:"); // v437: oben nur Plattformen
     expect(first.closest(".pr-firms")).toBeNull(); expect(stats.querySelector(".pr-firms")).toBeNull(); // v539: Firmenkunden nur im Reiter „Firmenkunden“
     expect(stats.querySelector(".pr-rail")!.getAttribute("aria-label")).toBe("Alle Partner zusammen");

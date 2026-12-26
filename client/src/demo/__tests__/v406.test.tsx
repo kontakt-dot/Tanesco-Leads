@@ -45,7 +45,7 @@ describe("Version 406 – Plattformen kinderleicht", () => {
     expect(root.querySelector(".pr-firms")).toBeNull(); // v539: die Firmenkunden mit Schnittstelle stehen im Reiter „Firmenkunden“
     expect(clean(cap.querySelector("span")?.textContent)).toBe(`${day(range.from)} – ${day(range.to)}`);
     // keine Kachel mit der Zahl der Partner mehr
-    const stats = Array.from(root.querySelectorAll<HTMLElement>(".pr-rail .pr-stat")); expect(stats.map((node) => clean(node.querySelector("span")?.textContent))).toEqual(["Gesendet", "Ausgeliefert", "Anerkannt", "Provision", "Noch nachschieben"]); /* v481: Wörter des Dashboards */
+    const stats = Array.from(root.querySelectorAll<HTMLElement>(".pr-rail .pr-stat")); expect(stats.map((node) => clean(node.querySelector("span")?.textContent))).toEqual(["Gesendet", "Ausgeliefert", "Validiert", "Provision", "Noch nachschieben"]); /* v481: Wörter des Dashboards; v559: „validiert“ */
     const sum = (pick: (item: ReportCard) => number) => cards.reduce((total, item) => total + pick(item), 0);
     const delivered = sum((item) => item.counts.delivered); const accepted = sum((item) => item.counts.accepted); const rejected = sum((item) => item.counts.rejected); const confirmed = sum((item) => item.counts.confirmed); const undecided = sum((item) => item.counts.open);
     const matched = sum((item) => item.counts.commission); // v502: Provision nur noch für Leads von uns (bis v501 abzüglich „ohne Lead bei uns“)
@@ -54,7 +54,7 @@ describe("Version 406 – Plattformen kinderleicht", () => {
     const duplicates = sum((item) => item.counts.duplicates); // v481: nicht genommen – Dubletten und Abgelehnte getrennt (bis v480 „vorab abgelehnt – hatten die Partner schon“)
     expect(rejected).toBeGreaterThan(0); expect(clean(stats[1].querySelector("small")?.textContent)).toBe(`${rejected} nicht genommen – ${notTakenText(duplicates, rejected - duplicates)}`);
     expect(undecided).toBeGreaterThan(0); expect(clean(stats[2].querySelector("small")?.textContent)).toBe(`${undecided} noch offen – die Partner entscheiden noch`); expect(clean(stats[2].querySelector("strong em")?.textContent)).toBe(share(confirmed, delivered));
-    expect(clean(stats[3].querySelector("small")?.textContent)).toBe(`Ø ${clean(euro(matched / confirmed))} je anerkanntem Lead`);
+    expect(clean(stats[3].querySelector("small")?.textContent)).toBe(`Ø ${clean(euro(matched / confirmed))} je validiertem Lead`); // v559
   }, 40_000);
 
   it("die Karte von WattFox: zwei Blöcke in Worten, jede Zahl nennt WattFox; die Anteile im zweiten Block ergeben mit „ohne Rückmeldung“ 100 %", async () => {
@@ -63,7 +63,7 @@ describe("Version 406 – Plattformen kinderleicht", () => {
     expect(texts(node, ".pr-block h4")[0]).toBe("Was wir an WattFox geschickt haben"); const head = node.querySelector('section[aria-label="Ergebnis beim Partner"] h4')!; expect(clean(head.textContent!.replace(head.querySelector("span")!.textContent!, ""))).toBe("Was WattFox daraus gemacht hat");
     expect(tiles(node, "Gesendet").map((tile) => tile[0])).toEqual(["Gesendet", "Nicht genommen", "Ausgeliefert", "Gesamtquote"]); // v481: Wörter des Dashboards
     expect(tiles(node, "Gesendet")[2]).toEqual(["Ausgeliefert", String(c.accepted), `${share(c.accepted, c.delivered)} · bei WattFox angekommen`]);
-    expect(tiles(node, "Ergebnis beim Partner").map((tile) => tile[0])).toEqual(["Offen", "Anerkannt", "Storniert", "Provision"]);
+    expect(tiles(node, "Ergebnis beim Partner").map((tile) => tile[0])).toEqual(["Offen", "Validiert", "Storniert", "Provision"]); // v559
     expect(tiles(node, "Ergebnis beim Partner")[0][2]).toBe(`${share(c.open, c.accepted)} · WattFox entscheidet noch`); expect(tiles(node, "Ergebnis beim Partner")[2][2]).toBe(`${share(c.cancelled, c.accepted)} · dafür zahlt WattFox nicht`);
     expect(c.open + c.confirmed + c.cancelled + c.silent).toBe(c.accepted); // zusammen alle angenommenen
     // der Balken liest sich als Satz: „Von n gesendeten Leads: …“
@@ -85,7 +85,7 @@ describe("Version 406 – Plattformen kinderleicht", () => {
     expect(clean(sent.querySelector(".pr-note")?.textContent)).toBe("Jeder Lead, den wir an WattFox geschickt haben – mit seinem Stand bei WattFox.");
     await act(async () => { sent.open = true; fireEvent(sent, new Event("toggle")); }); await until(() => Boolean(sent.querySelector(".pr-contacts .pr-table tbody tr")));
     expect(texts(sent, ".pr-contacts .pr-table thead th")).toEqual(["Lead", "Ort", "Kategorie", "Käufer", "Gesendet am", "Stand", "Stornogrund", "Provision"]);
-    for (const status of texts(sent, ".pr-contacts .pr-status")) expect(["Dublette", "Abgelehnt" /* v481: bis v480 „Vorab abgelehnt“ */, "Ohne Rückmeldung", "Offen", "Anerkannt", "Ausgezahlt", "Storniert", "Noch ohne Antwort"]).toContain(status);
+    for (const status of texts(sent, ".pr-contacts .pr-status")) expect(["Dublette", "Abgelehnt" /* v481: bis v480 „Vorab abgelehnt“ */, "Ohne Rückmeldung", "Offen", "Validiert" /* v559 */, "Ausgezahlt", "Storniert", "Noch ohne Antwort"]).toContain(status);
     expect(texts(sent, ".pr-contacts .pr-status")).not.toContain("Bestätigt");
   }, 40_000);
 });

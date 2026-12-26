@@ -7,7 +7,7 @@ import type { AppRouter } from "../../../../server/routers";
 import DemoApp from "../App.demo";
 import { localDemoLink } from "../link";
 import { callProcedure, getStore, resetStore } from "../backend";
-import { groupOrderRows, type OrderGroupRow } from "../../../../shared/order-groups";
+import { buyerGroupKey, groupOrderRows, type OrderGroupRow } from "../../../../shared/order-groups";
 import { categoryRanker } from "../../../../shared/category-order";
 
 /**
@@ -93,10 +93,16 @@ describe("Version 399 – Produkte anlegen, Kategorien im Dashboard, Menü im Se
     const cells = (tr: Element) => Array.from(tr.querySelectorAll("td:not(.db-quota-cell)" /* v527: ohne „Kontingent“ */)).slice(-5).map((td) => clean(td.textContent));
     // seit v469 je Kunde: die Zeilen stehen unter ihrem Kunden – bei mehreren Zeilen steht darüber die Summe des Kunden
     const groups = groupOrderRows(data.rows as unknown as OrderGroupRow[], categoryRanker(await callProcedure("leadops.listCategories", undefined) as Array<{ id: number; name: string; shortcode?: string | null }>)).slice(0, 10); // v536: Zeilen eines Kunden in der festen Reihenfolge der Kategorien
-    const expected = groups.flatMap((group) => group.rows.length > 1 ? [figures(group.totals, true, true), ...group.rows.map((row) => figures(row as unknown as Record<string, number>))] : [figures(group.rows[0] as unknown as Record<string, number>, true)]);
+    // v559: Umsatz mit seiner Art – Firmenkunden „PPL“, Plattformen ihr validiertes Geld („8 validiert“), ihre Zeilen „–“; „Gesamt“ = PPL + validiert = Gesamtumsatz oben
+    const split = await callProcedure("leadops.revenueSplit", { from: new Date(0), until: new Date() }) as { platforms: number; platformByBuyer: Array<{ name: string }>; platformMoneyByBuyer: Array<{ name: string; confirmed: number; confirmedLeads: number }> };
+    const platformKeys = new Set([...split.platformByBuyer, ...split.platformMoneyByBuyer].map((row) => buyerGroupKey(row.name)));
+    const headCash = (group: { key: string; totals: { revenue: number } }) => { if (!platformKeys.has(group.key)) return clean(`${money(group.totals.revenue)}PPL`); const paid = split.platformMoneyByBuyer.find((row) => buyerGroupKey(row.name) === group.key); return clean(`${money(paid?.confirmed ?? 0)}${paid?.confirmedLeads ? `${count(paid.confirmedLeads)} validiert` : "validiert"}`); };
+    const withCash = (list: string[], cash: string) => [...list.slice(0, 4), cash];
+    const expected = groups.flatMap((group) => group.rows.length > 1 ? [withCash(figures(group.totals, true, true), headCash(group)), ...group.rows.map((row) => withCash(figures(row as unknown as Record<string, number>), platformKeys.has(group.key) ? "–" : clean(money(row.revenue))))] : [withCash(figures(group.rows[0] as unknown as Record<string, number>, true), headCash(group))]);
     const rows = Array.from(section.querySelectorAll("tbody tr")); expect(rows.map(cells)).toEqual(expected); expect(expected.length).toBeGreaterThan(0);
     expect(data.rows.map((row) => row.pushed)).toEqual([...data.rows.map((row) => row.pushed)].sort((a, b) => b - a)); // meiste gepusht zuerst
-    const total = section.querySelector("tfoot tr")!; expect(clean(total.querySelector("th")?.textContent)).toMatch(/^Gesamt/); expect(cells(total)).toEqual(figures(data.totals, true));
+    const total = section.querySelector("tfoot tr")!; expect(clean(total.querySelector("th")?.textContent)).toMatch(/^Gesamt/); const allGroups = groupOrderRows(data.rows as unknown as OrderGroupRow[]); const ppl = allGroups.filter((group) => !platformKeys.has(group.key)).reduce((sum, group) => sum + group.totals.revenue, 0);
+    expect(cells(total)).toEqual(withCash(figures(data.totals, true), clean(money(Math.round((ppl + split.platforms) * 100) / 100)))); // v559: Gesamt = PPL + validiert
     expect(data.totals.accepted).toBe(data.rows.reduce((sum, row) => sum + row.accepted, 0)); expect(data.totals.remaining).toBeLessThanOrEqual(data.totals.accepted);
   }, 60_000);
 

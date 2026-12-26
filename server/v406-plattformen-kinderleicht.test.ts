@@ -14,10 +14,10 @@ const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf
 
 describe("Version 406 – eine Sprache für die Seite „Plattformen“", () => {
   it("dieselben Wörter für den Stand eines Leads – auf der Karte, in der Liste der gesendeten Leads und bei WattFox", () => {
-    expect(Object.values(WATTFOX_KIND).map((item) => item.label)).toEqual(["Offen", "Anerkannt", "Ausgezahlt", "Storniert", "Unbekannt – zählt als offen"]);
-    expect(WATTFOX_STATUS_LEGEND.map((item) => WATTFOX_KIND[item.kind].label)).toEqual(["Offen", "Anerkannt", "Ausgezahlt", "Storniert"]);
-    expect(CONTACT_STATUS.confirmed.label).toBe("Anerkannt"); expect(CONTACT_STATUS.pending.label).toBe("Noch ohne Antwort"); expect(CONTACT_STATUS.rejected.label).toBe("Abgelehnt"); expect(CONTACT_STATUS.duplicate.label).toBe("Dublette"); // v481: wie im Dashboard getrennt (bis v480 „Vorab abgelehnt“)
-    expect(CONTACT_FILTERS.map((item) => item.label)).toEqual(["Alle", "Nur anerkannt", "Nur ausgezahlt", "Nur storniert", "Nur offen", "Ohne Rückmeldung", "Nur Dubletten", "Nur abgelehnt"]);
+    expect(Object.values(WATTFOX_KIND).map((item) => item.label)).toEqual(["Offen", "Validiert" /* v559 */, "Ausgezahlt", "Storniert", "Unbekannt – zählt als offen"]);
+    expect(WATTFOX_STATUS_LEGEND.map((item) => WATTFOX_KIND[item.kind].label)).toEqual(["Offen", "Validiert" /* v559 */, "Ausgezahlt", "Storniert"]);
+    expect(CONTACT_STATUS.confirmed.label).toBe("Validiert") /* v559 */; expect(CONTACT_STATUS.pending.label).toBe("Noch ohne Antwort"); expect(CONTACT_STATUS.rejected.label).toBe("Abgelehnt"); expect(CONTACT_STATUS.duplicate.label).toBe("Dublette"); // v481: wie im Dashboard getrennt (bis v480 „Vorab abgelehnt“)
+    expect(CONTACT_FILTERS.map((item) => item.label)).toEqual(["Alle", "Nur validiert", "Validiert, nicht ausgezahlt", "Nur ausgezahlt", "Nur storniert", "Nur offen", "Ohne Rückmeldung", "Nur Dubletten", "Nur abgelehnt"] /* v559: „validiert“; „Nur validiert“ auch mit ausgezahlten */);
     // in den Kurztexten am Konto steht der Stand weiter klein im Satz („Bestell-ID …: Offen → offen“)
     expect(read("./partner-accounts.ts")).toContain("${shown} → ${WATTFOX_KIND[call.kind].label.toLowerCase()}");
   });
@@ -38,7 +38,7 @@ describe("Version 406 – eine Sprache für die Seite „Plattformen“", () => 
     const report = read("../client/src/components/PartnerReport.tsx");
     expect(report).toContain('<p className="pr-rail-cap">{one ? <b>{partnerNames}</b> : <><b>Alle {count(cards.length)} zusammen:</b> {partnerNames}</>}{" "}<span>{rangeText}</span></p>'); // mit Leerzeichen – Vorleseprogramme lesen „… Energie 01.11.2026“
     expect(report).not.toContain("<Cable aria-hidden=\"true\" /> Plattformen</span>");
-    for (const tile of ["<Send aria-hidden=\"true\" /> Gesendet</span>", "<Inbox aria-hidden=\"true\" /> Ausgeliefert</span>" /* v481: wie im Dashboard */, "<BadgeCheck aria-hidden=\"true\" /> Anerkannt</span>", "<Wallet aria-hidden=\"true\" /> Provision</span>"]) expect(report).toContain(tile);
+    for (const tile of ["<Send aria-hidden=\"true\" /> Gesendet</span>", "<Inbox aria-hidden=\"true\" /> Ausgeliefert</span>" /* v481: wie im Dashboard */, "<BadgeCheck aria-hidden=\"true\" /> Validiert</span>" /* v559 */, "<Wallet aria-hidden=\"true\" /> Provision</span>"]) expect(report).toContain(tile);
     expect(report).toContain('aria-label="Alle Partner zusammen"');
   });
 
@@ -63,7 +63,7 @@ describe("Version 406 – eine Sprache für die Seite „Plattformen“", () => 
 
   it("die Hilfe spricht dieselbe Sprache", () => {
     const topic = HELP_TOPICS.find((item) => item.id === "integrationen-statistik")!;
-    expect(topic.answer).toContain("Seit Version 406 überall dieselben Wörter: Gesendet · Vorab abgelehnt · Angenommen · Offen · Anerkannt · Storniert · Ausgezahlt · Provision");
+    expect(topic.answer).toContain("Seit Version 406 überall dieselben Wörter: Gesendet · Vorab abgelehnt · Angenommen · Offen · Validiert · Storniert · Ausgezahlt · Provision"); // v559: „validiert“
     expect(topic.answer).toContain("Block „Was wir an … geschickt haben“"); expect(topic.answer).not.toContain("Transaktionen ohne unsere Zustellung");
     expect(helpAnswer("Was heißt bei den Plattformen oben Gesendet und Angenommen?")).toContain("Über der Leiste steht, welche Partner und welcher Zeitraum gemeint sind");
     expect(HELP_TOPICS.find((item) => item.id === "wattfox-webhook")!.answer).toContain("„Meldungen von WattFox“ (hieß bis Version 405 „Verbindung zu WattFox“)");

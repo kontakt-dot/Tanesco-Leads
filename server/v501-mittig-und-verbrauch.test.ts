@@ -16,7 +16,7 @@ describe("v501 – Dashboard: alle Zahlen-Spalten mittig", () => {
     const cells = dashboard.slice(dashboard.indexOf("function OrderFigureCells("), dashboard.indexOf("/** Dieselben Zahlen als Paare"));
     expect(cells.match(/<td className="num db-center/g)).toHaveLength(6); // v527: dazu „Kontingent“ (num db-center db-g-start db-quota-cell)
     expect(cells).not.toMatch(/<td className="num( db-g-start)?">/);
-    expect(cells).toContain('<td className="num db-center">{money(row.revenue)}</td>');
+    expect(cells).toContain('<td className="num db-center">{cash ? <CashCell cash={cash} money={money} /> : money(row.revenue)}</td>'); // v559: mit PPL / validiert
     expect(read("../client/src/bausteine.css")).toContain(".db .db-orders td.num.db-center{text-align:center}");
   });
 });

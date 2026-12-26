@@ -10,7 +10,7 @@ import PartnerReport, { type ReportFilters } from "@/components/PartnerReport";
  */
 export default function StatisticsWorkspace({ embedded = false, filters }: { embedded?: boolean; filters?: ReportFilters } = {}) {
   return <>
-    {!embedded && <header className="page-intro compact"><div><h1>Plattformen</h1><p>Was aus den gelieferten Leads bei deinen Partnern wurde – geliefert, angenommen, anerkannt, storniert, ausgezahlt.</p></div></header>}
+    {!embedded && <header className="page-intro compact"><div><h1>Plattformen</h1><p>Was aus den gelieferten Leads bei deinen Partnern wurde – geliefert, angenommen, validiert, storniert, ausgezahlt.</p></div></header>}
     <PartnerReport filters={filters} />
   </>;
 }

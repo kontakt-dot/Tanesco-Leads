@@ -57,7 +57,7 @@ describe("Version 402 – WattFox verbinden im Reiter „Plattformen“", () => 
     expect(texts(fold, ".wf-calls thead th")).toEqual(["Lead", "Bestell-ID", "Gemeldet am", "Stand", "WattFox schreibt", "Provision"]);
     const first = connection.recent[0]; expect(first.leadName).toBeTruthy(); expect(rows()[0].querySelector("code")!.textContent).toBe(first.order); expect(rows()[0].querySelector(".pr-status")!.textContent).toBe(WATTFOX_KIND[first.kind as keyof typeof WATTFOX_KIND].label);
     expect(rows()[0].querySelector("a")!.getAttribute("href")).toBe(`/?page=Leads&lead=${encodeURIComponent(first.leadPublicId)}`); expect(rows()[0].querySelector("a b")!.textContent).toBe(first.leadName); expect(rows()[0].querySelector("a small")!.textContent).toBe(first.leadPublicId);
-    for (const row of rows()) { const status = row.querySelectorAll("td")[4].firstChild!.textContent!; expect(["Offen", "Bestätigt", "Ausgezahlt", "Abgelehnt"]).toContain(status); expect(row.querySelector(".pr-status")!.textContent).toBe(WATTFOX_KIND[wattfoxStatusKind(status)].label); expect(["Offen", "Anerkannt", "Ausgezahlt", "Storniert"]).toContain(row.querySelector(".pr-status")!.textContent); }
+    for (const row of rows()) { const status = row.querySelectorAll("td")[4].firstChild!.textContent!; expect(["Offen", "Bestätigt", "Ausgezahlt", "Abgelehnt"]).toContain(status); expect(row.querySelector(".pr-status")!.textContent).toBe(WATTFOX_KIND[wattfoxStatusKind(status)].label); expect(["Offen", "Validiert" /* v559 */, "Ausgezahlt", "Storniert"]).toContain(row.querySelector(".pr-status")!.textContent); }
     await click(button(fold, `Weitere anzeigen (${connection.recent.length - 10})`), 300); expect(rows()).toHaveLength(connection.recent.length); expect(button(fold, `Weitere anzeigen (${connection.recent.length - 10})`)).toBeUndefined();
     // Adresse und Anleitung: gekürzt gezeigt, ganz kopiert; fünf Schritte; sieben Felder; die Legende
     const howto = fold.querySelector<HTMLDetailsElement>(".wf-howto")!; await act(async () => { howto.open = true; fireEvent(howto, new Event("toggle")); }); await settle(200);
@@ -66,7 +66,7 @@ describe("Version 402 – WattFox verbinden im Reiter „Plattformen“", () => 
     // seit v403: die Einträge der Auswahlliste bei WattFox – Name und Code wie im Portal
     expect(texts(howto, ".wf-fields tbody td code")).toEqual(["bestell_id", "status", "provision", "zeitpunkt", "grund"]); expect(texts(howto, ".wf-fields tbody td:nth-child(2) b")).toEqual(["Order ID", "Conversion status", "Commission amount", "Timestamp", "Note"]);
     expect(texts(howto, ".wf-fields tbody .wf-code")).toEqual(["#{ORDER_ID}", "#{CONVERSION_STATUS}", "#{COMM_AMOUNT}", "#{TIME_STAMP}", "#{CONVERSION_NOTE}"]);
-    expect(texts(howto, ".wf-legend em")).toEqual(["Offen", "Anerkannt", "Ausgezahlt", "Storniert"]); // seit v406 dieselben Wörter wie auf der Karte
+    expect(texts(howto, ".wf-legend em")).toEqual(["Offen", "Validiert", "Ausgezahlt", "Storniert"]); // seit v406 dieselben Wörter wie auf der Karte (v559: „validiert“)
     const writeText = clipboard(); await click(button(howto, "Adresse kopieren"), 400); expect(writeText).toHaveBeenCalledWith(connection.address); expect(said("Adresse kopiert – jetzt bei WattFox als Tracking-URL einfügen.")).toBe(true);
   }, 40_000);
 

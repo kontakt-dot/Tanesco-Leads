@@ -116,9 +116,9 @@ describe("Version 400 – Dashboard: eine Leiste für beide Reiter, Umsatz in zw
     expect(split.companies).toBeLessThan(figures.revenue); // die Lead-Preise der Plattform-Lieferungen stecken nicht mehr im Umsatz der Firmenkunden
     expect(clean(tiles[1].querySelector("small")?.textContent)).toBe(`Ø ${money(split.companies / split.companyLeads)} je Lead · ${split.companyLeads.toLocaleString("de-DE")} Leads`);
     expect(split.byPlatform.length).toBeGreaterThan(1); // v493: mit nur einer Plattform stünde ihr Name vorn im Satz und keine Zeile darunter
-    expect(clean(tiles[2].querySelector("small")?.textContent)).toBe(`${split.platformConfirmedLeads} Leads anerkannt${split.platformOpenLeads ? ` · ${split.platformOpenLeads} noch offen` : ""}`);
+    expect(clean(tiles[2].querySelector("small")?.textContent)).toBe(`${split.platformConfirmedLeads} Leads validiert${split.platformOpenLeads ? ` · ${split.platformOpenLeads} noch offen` : ""}`); // v559: „validiert“
     // jede Plattform eine Zeile – auch ohne Geld; zusammen die Zahl oben
-    expect(rowsOf(tiles[2])).toEqual(lines(split.byPlatform, (row) => [row.name, [row.confirmedLeads ? `${row.confirmedLeads.toLocaleString("de-DE")} anerkannt` : "", row.openLeads ? `${row.openLeads.toLocaleString("de-DE")} offen` : ""].filter(Boolean).join(" · ") || "noch nichts anerkannt", money(row.confirmed)], (row) => row.confirmed));
+    expect(rowsOf(tiles[2])).toEqual(lines(split.byPlatform, (row) => [row.name, [row.confirmedLeads ? `${row.confirmedLeads.toLocaleString("de-DE")} validiert` : "", row.openLeads ? `${row.openLeads.toLocaleString("de-DE")} offen` : ""].filter(Boolean).join(" · ") || "noch nichts validiert", money(row.confirmed)], (row) => row.confirmed));
     expect(Math.round(split.byPlatform.reduce((sum, row) => sum + row.confirmed, 0) * 100) / 100).toBe(split.platforms);
     // Gesamtumsatz: oben die Summe – seit v493 ohne die beiden Teile darunter (sie stehen in den Kacheln links daneben)
     expect(clean(tiles[3].querySelector("strong")?.textContent)).toBe(money(split.total)); expect(split.total).toBeCloseTo(split.companies + split.platforms, 2);

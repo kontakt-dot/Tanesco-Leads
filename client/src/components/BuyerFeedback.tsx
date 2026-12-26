@@ -18,7 +18,7 @@ const title = (account: { provider: string; label: string }) => { const name = p
 const STATS_URL = "/?page=Statistik&view=Integrationen";
 
 /**
- * Rückmeldung des Käufers (seit v383): Meldet der Partner zurück, was aus einem Lead wurde – anerkannt, storniert, Provision?
+ * Rückmeldung des Käufers (seit v383): Meldet der Partner zurück, was aus einem Lead wurde – validiert, storniert, Provision?
  * Eingerichtet wird das hier, beim Käufer, an derselben Stelle wie seine Schnittstelle: WattFox ruft unsere Adresse auf, bei Aroundhome
  * rufen wir den Export ab, für weitere Plattformen wird der Zugang hinterlegt. Das Konto gehört von Anfang an zu diesem Käufer.
  * Ohne Rückmeldung zeigt das Dashboard (Reiter „Integrationen“) trotzdem, was geliefert, abgelehnt und angenommen wurde.
@@ -30,7 +30,7 @@ export default function BuyerFeedback({ membershipId }: { membershipId: number }
   const [adding, setAdding] = useState(false);
   const data = feedback.data;
   return <section className="fx-scope bf" aria-label="Rückmeldung des Käufers">
-    <header className="bf-head"><div><h3 className="fx-h">Rückmeldung des Käufers</h3><p>Meldet der Käufer zurück, was aus einem Lead wurde – anerkannt, storniert, Provision? Dann steht das im Dashboard unter „Integrationen“, und ein Storno kann von selbst zur Reklamation werden.</p></div><a className="fx-tool" href={STATS_URL}><BarChart3 aria-hidden="true" /> Im Dashboard ansehen</a></header>
+    <header className="bf-head"><div><h3 className="fx-h">Rückmeldung des Käufers</h3><p>Meldet der Käufer zurück, was aus einem Lead wurde – validiert, storniert, Provision? Dann steht das im Dashboard unter „Integrationen“, und ein Storno kann von selbst zur Reklamation werden.</p></div><a className="fx-tool" href={STATS_URL}><BarChart3 aria-hidden="true" /> Im Dashboard ansehen</a></header>
     {feedback.error ? <p className="bf-note is-bad">{feedback.error.message}</p> : !data ? <p className="bf-note">Rückmeldung wird geladen …</p> : <>
       {data.accounts.map((account) => <FeedbackAccount key={account.id} account={account} data={data} onDone={refresh} />)}
       {data.accounts.length === 0 || adding ? <FeedbackSetup data={data} first={data.accounts.length === 0} onClose={() => setAdding(false)} onDone={() => { setAdding(false); refresh(); }} />

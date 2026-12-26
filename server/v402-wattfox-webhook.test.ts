@@ -29,7 +29,7 @@ describe("Version 402 – Adresse und Felder für WattFox", () => {
     expect(WATTFOX_PORTAL_STEPS[1].text).toContain("Integrationen → Webhooks → Reiter „Ziel-Konfigurationen“"); expect(WATTFOX_PORTAL_STEPS[1].text).toContain("Connector type „GET“"); expect(WATTFOX_PORTAL_STEPS[1].text).toContain("bei „Tracking-URL“ die Adresse einfügen");
     expect(WATTFOX_PORTAL_STEPS[3].text).toContain("Zustellungsart „Serverseite“"); expect(WATTFOX_PORTAL_STEPS[3].text).toContain("Werbefläche und Advertiser „Alle“");
     expect(WATTFOX_PORTAL_STEPS[4].text).toContain("„200 OK“");
-    expect(WATTFOX_STATUS_LEGEND.map((item) => `${item.from} → ${WATTFOX_KIND[item.kind].label}`)).toEqual(["Offen → Offen", "Bestätigt oder Genehmigt → Anerkannt", "Ausgezahlt oder Bezahlt → Ausgezahlt", "Abgelehnt oder Storniert → Storniert"]); // seit v406 groß wie auf der Karte
+    expect(WATTFOX_STATUS_LEGEND.map((item) => `${item.from} → ${WATTFOX_KIND[item.kind].label}`)).toEqual(["Offen → Offen", "Bestätigt oder Genehmigt → Validiert" /* v559: „validiert“ statt „anerkannt“ */, "Ausgezahlt oder Bezahlt → Ausgezahlt", "Abgelehnt oder Storniert → Storniert"]); // seit v406 groß wie auf der Karte
   });
 });
 

@@ -97,7 +97,7 @@ describe("v481: Die Karten unter „Plattformen“ zählen wie das Dashboard", (
     expect(contactStatus({ result: "rejected", duplicate: true }, undefined)).toBe("duplicate");
     expect(contactStatus({ result: "rejected", duplicate: false }, undefined)).toBe("rejected");
     expect([CONTACT_STATUS.duplicate.label, CONTACT_STATUS.rejected.label]).toEqual(["Dublette", "Abgelehnt"]);
-    expect(CONTACT_FILTERS.map((item) => item.label)).toEqual(["Alle", "Nur anerkannt", "Nur ausgezahlt", "Nur storniert", "Nur offen", "Ohne Rückmeldung", "Nur Dubletten", "Nur abgelehnt"]);
+    expect(CONTACT_FILTERS.map((item) => item.label)).toEqual(["Alle", "Nur validiert", /* v559: „Nur validiert“ = auch ausgezahlte */ "Validiert, nicht ausgezahlt", "Nur ausgezahlt", "Nur storniert", "Nur offen", "Ohne Rückmeldung", "Nur Dubletten", "Nur abgelehnt"]);
     const quota = buildQuota({ accountId: 5, amount: 10, period: "week", deliveries: assembled().deliveries, today: "2026-12-04" })!;
     expect(quota).toMatchObject({ sent: 3, rejected: 1, duplicates: 1, accepted: 2, open: 8, daysLeft: 3 }); // Woche vom 30.11. bis 06.12. – v493: Lead 3 kam nach der Absage doch noch an
     expect(quotaSentence(quota, "Aroundhome")).toBe("Du musst diese Woche noch 8 Leads nachschieben. 1 Lead hatte Aroundhome schon (Dublette) – er zählt nicht.");
@@ -117,7 +117,7 @@ describe("v481: Die Karten unter „Plattformen“ zählen wie das Dashboard", (
     const server = read("./partner-report.ts");
     expect(server).toContain("rows: rows.map((row) => ({ ...row, categoryId: row.categoryId ?? null, result: String(row.result) }))");
     expect(server).toContain("outsideLeads: card.outside.leadIds.map((id) => byId.get(id))");
-    expect(read("./routers.ts")).toContain('status: z.enum(["all", "rejected", "duplicate" /* v481 */, "none", "open", "confirmed", "paid", "cancelled", "pending"])');
+    expect(read("./routers.ts")).toContain('status: z.enum(["all", "rejected", "duplicate" /* v481 */, "none", "open", "confirmed", "paid", "cancelled", "pending", /** v559: validiert, auch ausgezahlt */ "validated"])');
   });
 });
 

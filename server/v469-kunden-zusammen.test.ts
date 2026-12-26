@@ -74,7 +74,7 @@ describe("Version 469 – Auslieferungsverteilung: je Kunde zusammen", () => {
     const picked = (buyer: string | null, figure: (typeof ORDER_PICK_FIGURES)[number], key: string | null = null) => computeOrderDistribution(events, { pick: { key, figure, buyer } }).picked;
     for (const group of byBuyer) {
       const shown = { pushed: group.totals.pushed, duplicates: group.totals.duplicates, refused: group.totals.rejected - group.totals.duplicates, accepted: group.totals.accepted, claims: group.totals.claims, /* v480 */ claimed: group.totals.accepted - group.totals.remaining, remaining: group.totals.remaining, cancelled: group.totals.cancelled };
-      for (const figure of ORDER_PICK_FIGURES) expect(picked(group.buyerName, figure).length, `${group.buyerName} ${figure}`).toBe(shown[figure]);
+      for (const figure of ORDER_PICK_FIGURES) if (figure !== "validated" /* v559: Geld der Plattformen, keine Zahl der Tabelle */) expect(picked(group.buyerName, figure).length, `${group.buyerName} ${figure}`).toBe(shown[figure]);
       expect(picked(group.buyerName, "pushed").every((item) => item.buyerName === group.buyerName)).toBe(true);
     }
     expect(picked("Sonnenfeld GmbH", "pushed").map((item) => item.leadId).sort()).toEqual([1, 2, 3, 4]); expect(picked(" sonnenfeld gmbh ", "accepted").map((item) => item.leadId).sort()).toEqual([1, 3, 4]);

@@ -6186,3 +6186,24 @@ html.dark .pr-mark.has-picture,html.dark .pr-card.has-brand .pr-mark.has-picture
 .db-split-whom>.db-whom-row .db-whom-arrived{grid-column:2/-1;grid-row:3;display:inline-flex;align-items:center;gap:4px;margin-top:2px;font-size:10.5px;font-weight:600;line-height:1.3;color:var(--lt-muted);white-space:nowrap}
 .db-split-whom>.db-whom-row .db-whom-arrived svg{width:11px;height:11px;flex:none;color:var(--lt-good)}
 .db-split-whom>.db-whom-row .db-whom-arrived b{font-weight:800;color:var(--lt-good)}
+/* ─────────────────────────── Version 559 ─────────────────────────── */
+/* Umsatz mit seiner Art in der Auslieferungsverteilung: „PPL“ (Firmenkunden) · „validiert“ (Plattformen) · „Gesamt“ = beides; „… validiert“ anklicken (nur Farben der Bausteine) */
+.db .db-cash{display:inline-grid;justify-items:center;gap:1px;line-height:1.2;font-variant-numeric:tabular-nums}
+.db .db-cash>b{font-weight:inherit}
+.db .db-cash.is-total>b{font-weight:800}
+.db .db-cash-sum td{padding:6px 16px 12px;text-align:left;font-size:12px;line-height:1.55;font-weight:500;color:var(--lt-muted);border-top:0}
+.db .db-cash-sum b{font-weight:750;color:var(--lt-ink);font-variant-numeric:tabular-nums}
+.db .db-cash-sum small{display:inline;font-size:11px;color:var(--lt-muted)}
+.db .db-cash-sum .db-cash-link b{color:inherit}
+.db .db-cash>small{font-size:10.5px;font-weight:600;line-height:1.3;color:var(--lt-muted);white-space:nowrap}
+.db-cash-link,.db-row-meta-link{appearance:none;border:0;background:none;padding:0;margin:0;font:inherit;color:var(--lt-accent-strong);text-decoration:underline;text-decoration-style:dotted;text-underline-offset:2px;cursor:pointer}
+.db-cash-link:hover,.db-row-meta-link:hover{text-decoration-style:solid}
+.db-cash-link:focus-visible,.db-row-meta-link:focus-visible{outline:2px solid var(--lt-accent);outline-offset:2px;border-radius:3px}
+.db .order-cards .order-cash-line{display:block;margin-top:2px;font-size:12px;font-weight:600;color:var(--lt-muted);font-variant-numeric:tabular-nums}
+.db .order-cards .order-cash-line .db-cash{display:inline-flex;align-items:baseline;gap:6px;justify-items:start}
+/* Reiter „Plattformen“: Kachel „Validiert“ anklickbar – öffnet „Gesendete Leads“ mit „Nur validiert“ */
+.pr-tile.is-open{appearance:none;width:100%;font:inherit;text-align:left;color:inherit;cursor:pointer;transition:border-color .15s ease}
+.pr-tile.is-open:hover{border-color:var(--lt-accent)}
+.pr-tile.is-open:focus-visible{outline:2px solid var(--lt-accent);outline-offset:2px}
+.pr-tile .pr-tile-open{font-style:normal;font-size:12px;font-weight:650;color:var(--lt-accent-strong);text-decoration:underline;text-decoration-style:dotted;text-underline-offset:2px}
+@media (prefers-reduced-motion:reduce){.pr-tile.is-open{transition:none}}
