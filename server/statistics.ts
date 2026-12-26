@@ -328,6 +328,7 @@ export type OrderDistributionRow = {
   /** an den Käufer geschickt: angenommen oder vorab abgelehnt */ pushed: number; /** vorab abgelehnt (alle Gründe) */ rejected: number; /** v422: davon Dubletten – „Abgelehnt“ in der Tabelle ist rejected − duplicates */ duplicates: number; /** beim Käufer angekommen (auch wenn später reklamiert) */ accepted: number;
   /** Reklamationen, die im Zeitraum eingegangen sind */ claims: number; /** davon zu Leads, die vor dem Zeitraum ausgeliefert wurden */ claimsOlder: number;
   /** angenommene Leads, die der Käufer storniert hat (Rückmeldung des Käufers) */ cancelled: number; /** angenommen ohne (nicht abgelehnte) Reklamation */ remaining: number; revenue: number;
+  /** v561: validiertes Geld der Plattform für die Leads dieser Zeile (setzt die Abfrage „orderDeliveryStatistics“) */ validated?: { amount: number; leads: number };
   /** bis v398: alle Ereignisse bzw. alles außer angenommen/abgelehnt */ delivered: number; open: number;
 };
 const SENT_RESULTS = new Set(["angeboten", "angenommen", "abgelehnt", "reklamiert"]);
@@ -341,6 +342,27 @@ export const ORDER_PICK_FIGURES = ["pushed", "duplicates", "refused", "accepted"
 export type OrderPickFigure = (typeof ORDER_PICK_FIGURES)[number];
 /** Ein Lead hinter einer Zahl: die Auslieferung (bzw. Reklamation), die mitgezählt wurde. */
 export type OrderPick = { leadId: number; at: Date; result: string; buyerName: string; skipReason: string | null; claimStatus: string | null; duplicate: boolean; rowKey: string };
+/**
+ * v561 (Bild vom 26.12., 21:09: bei Wattfox stand in den Auslieferungen „– (validiert je Kunde)“ – „Meine das hier ist leer“): das validierte Geld der Plattformen
+ * je Zeile der Auslieferungsverteilung. Jeder validierte Lead gehört zu der Zeile, über die er bei diesem Kunden angekommen ist („Ausgeliefert“ der Tabelle,
+ * `accepted` = die Leads hinter „Ausgeliefert“ aller Zeilen) – erkannt am Lead und am Kunden der Lieferung; kam er mehrmals an, zählt die letzte Lieferung.
+ */
+/** Zu welcher Zeile gehört ein Lead bei diesem Kunden? (die letzte Lieferung, über die er ankam) */
+export function validatedRowOf(accepted: Array<Pick<OrderPick, "leadId" | "buyerName" | "rowKey" | "at">>): (leadId: number, buyerName: string) => string | null {
+  const rowOfLead = new Map<string, { rowKey: string; at: number }>();
+  for (const pick of accepted) { const key = `${pick.leadId}|${buyerGroupKey(pick.buyerName)}`; const at = new Date(pick.at).getTime(); const known = rowOfLead.get(key); if (!known || at >= known.at) rowOfLead.set(key, { rowKey: pick.rowKey, at }); }
+  return (leadId, buyerName) => rowOfLead.get(`${leadId}|${buyerGroupKey(buyerName)}`)?.rowKey ?? null;
+}
+export function validatedByRow(accepted: Array<Pick<OrderPick, "leadId" | "buyerName" | "rowKey" | "at">>, entries: Array<{ leadId: number; buyerName: string; commission: number; status: string }>): Map<string, { amount: number; leads: number }> {
+  const rowOf = validatedRowOf(accepted);
+  const out = new Map<string, { amount: number; leads: number }>();
+  for (const entry of entries) {
+    if (entry.status !== "confirmed") continue; const rowKey = rowOf(entry.leadId, entry.buyerName); if (!rowKey) continue;
+    const sum = out.get(rowKey) ?? { amount: 0, leads: 0 }; sum.amount += entry.commission; sum.leads += 1; out.set(rowKey, sum);
+  }
+  for (const sum of Array.from(out.values())) sum.amount = Math.round(sum.amount * 100) / 100;
+  return out;
+}
 const CLAIM_STATUS_WORD: Record<string, string> = { offen: "offen", "in_prüfung": "in Prüfung", genehmigt: "anerkannt", abgelehnt: "abgelehnt" };
 /** Kurzer Grund je Lead in der Liste: Dublette bei …, Grund der Absage, Stand der Reklamation, Ergebnis. */
 export function orderPickNote(pick: OrderPick, figure: OrderPickFigure): string {

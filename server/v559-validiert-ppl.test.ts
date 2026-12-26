@@ -98,7 +98,7 @@ describe("Version 559 – Geld der Plattformen je Kunde und je Lead", () => {
     const routers = read("./routers.ts");
     expect(routers).toContain('if (input.figure === "validated") return validatedLeadItems(db, tenant, input);');
     expect(routers).toContain("const money = !hidesMoney(tenant); // Qualitätskontrolle sieht kein Geld");
-    expect(routers).toContain('.filter((entry) => entry.status === "confirmed" && (!wanted || buyerGroupKey(entry.buyerName) === wanted || buyerGroupKey(entry.platform) === wanted))');
+    expect(routers).toContain('.filter((entry) => entry.status === "confirmed" && (!wanted || buyerGroupKey(entry.buyerName) === wanted || buyerGroupKey(entry.platform) === wanted)'); // v561: dazu je Zeile
     const dashboard = read("../client/src/components/LiveDashboard.tsx");
     expect(dashboard).toContain('validated: "Validiert – diese Leads zahlt die Plattform"');
     expect(dashboard).toContain('return <span className="db-cash"><b>{money(cash.amount)}</b><small title={PPL_HINT}>PPL</small></span>;');

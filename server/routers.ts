@@ -73,7 +73,7 @@ import { normalizeSignature, renderSignatureHtml, renderSignatureText } from "..
 import { computeDashboardKpis } from "./leadops";
 import { catalog, requireStripe } from "./stripe";
 import { computeCompanyReport } from "./company-report";
-import { computeDeliveredByCategory, computeOrderDistribution, computeRevenueSplit, computeDeliveryDistribution, computeDeliveryFigures, computeHourlyDeliverySeries, computeDeliverySeries, computeIntegrationStatistics, computeOperationsStatistics, computeStatistics, filterStatisticsLeads, ORDER_PICK_FIGURES, orderPickNote } from "./statistics";
+import { validatedByRow, validatedRowOf /* v561 */, computeDeliveredByCategory, computeOrderDistribution, computeRevenueSplit, computeDeliveryDistribution, computeDeliveryFigures, computeHourlyDeliverySeries, computeDeliverySeries, computeIntegrationStatistics, computeOperationsStatistics, computeStatistics, filterStatisticsLeads, ORDER_PICK_FIGURES, orderPickNote } from "./statistics";
 import { makeCsv } from "./leadops";
 import { nanoid } from "nanoid";
 import { reorderCategoryFields } from "./category-field-ordering";
@@ -206,12 +206,19 @@ function byCustomers<T extends { buyerName: string | null; stopBuyerUserId?: num
  * die von den Plattformen validierten Leads – genau die, deren Geld in „Umsatz aus Plattformen“ und in der Auslieferungsverteilung („validiert“) steckt.
  * `buyer`: ein Kunde (Name wie in der Auslieferung, z. B. „Around Home GmbH“) oder eine Plattform (z. B. „Aroundhome“) – ohne: alle Plattformen.
  */
-async function validatedLeadItems(db: NonNullable<Awaited<ReturnType<typeof getDb>>>, tenant: Awaited<ReturnType<typeof requireTenant>>, input: { from?: Date; until?: Date; categoryIds?: number[]; buyer?: string; customers?: z.infer<typeof customerScopeInput>; suppliers?: z.infer<typeof supplierScopeInput> }) {
+async function validatedLeadItems(db: NonNullable<Awaited<ReturnType<typeof getDb>>>, tenant: Awaited<ReturnType<typeof requireTenant>>, input: { from?: Date; until?: Date; categoryIds?: number[]; buyer?: string; /** v561: eine Zeile der Auslieferungsverteilung */ rowKey?: string | null; orderId?: number; customers?: z.infer<typeof customerScopeInput>; suppliers?: z.infer<typeof supplierScopeInput> }) {
   const customers = await customerFilterFor(db, tenant.id, input.customers); const supplierLeads = await supplierLeadIds(db, tenant.id, input.suppliers);
   const { platformMoneyEntriesFor } = await import("./partner-report");
   const wanted = input.buyer ? buyerGroupKey(input.buyer) : null;
+  // v561: eine Zeile – die validierten Leads, die über diese Zeile beim Kunden ankamen (dieselbe Zuordnung wie die Spalte „Umsatz“)
+  let rowOf: ((leadId: number, buyerName: string) => string | null) | null = null;
+  if (input.rowKey) {
+    const { deliveryRows, cancelledLeadIds, claimsByLead } = await orderDistributionData(db, tenant.id); const fromSupplier = supplierMatcher(input.suppliers);
+    const events = byCustomers(fromSupplier ? deliveryRows.filter(fromSupplier) : deliveryRows, customers.match, { orderRows: true });
+    rowOf = validatedRowOf(computeOrderDistribution(events, { from: input.from, until: input.until, categoryIds: input.categoryIds, orderId: input.orderId, cancelledLeadIds, claimsByLead, pick: { key: null, figure: "accepted" } }).picked);
+  }
   const entries = (await platformMoneyEntriesFor(db, tenant.id, { from: input.from, until: input.until, categoryIds: input.categoryIds ?? null, onlyAccountIds: customers.accountIds, onlyLeadIds: supplierLeads }))
-    .filter((entry) => entry.status === "confirmed" && (!wanted || buyerGroupKey(entry.buyerName) === wanted || buyerGroupKey(entry.platform) === wanted))
+    .filter((entry) => entry.status === "confirmed" && (!wanted || buyerGroupKey(entry.buyerName) === wanted || buyerGroupKey(entry.platform) === wanted) && (!rowOf || rowOf(entry.leadId, entry.buyerName) === input.rowKey))
     .sort((a, b) => new Date(b.deliveredAt).getTime() - new Date(a.deliveredAt).getTime() || b.txId - a.txId);
   const shown = entries.slice(0, 500); const leadIds = Array.from(new Set(shown.map((entry) => entry.leadId)));
   const leadRows = leadIds.length ? await db.select({ id: leads.id, publicId: leads.publicId, firstName: leads.firstName, lastName: leads.lastName, company: leads.company, postcode: leads.postcode, city: leads.city, status: leads.status, categoryName: leadCategories.name }).from(leads).leftJoin(leadCategories, eq(leadCategories.id, leads.categoryId)).where(and(eq(leads.tenantId, tenant.id), inArray(leads.id, leadIds))) : [];
@@ -1048,8 +1055,15 @@ export const appRouter = router({
       if (!db) return { rows: [], totals: computeOrderDistribution([]).totals, orders: [] };
       const [{ deliveryRows, orderRows, cancelledLeadIds, claimsByLead }, customers] = await Promise.all([orderDistributionData(db, tenant.id), customerFilterFor(db, tenant.id, input.customers)]);
       const fromSupplier = supplierMatcher(input.suppliers); // v445: Lieferanten-Filter (Lieferant des Leads)
-      const { picked: _picked, ...distribution } = computeOrderDistribution(byCustomers(fromSupplier ? deliveryRows.filter(fromSupplier) : deliveryRows, customers.match, { orderRows: true }), { from: input.from, until: input.until, categoryId: input.categoryId, categoryIds: input.categoryIds, orderId: input.orderId, cancelledLeadIds, claimsByLead });
-      return { ...distribution, orders: orderRows };
+      const events = byCustomers(fromSupplier ? deliveryRows.filter(fromSupplier) : deliveryRows, customers.match, { orderRows: true }); const options = { from: input.from, until: input.until, categoryId: input.categoryId, categoryIds: input.categoryIds, orderId: input.orderId, cancelledLeadIds, claimsByLead };
+      const { picked: _picked, ...distribution } = computeOrderDistribution(events, options);
+      // v561 (Bild vom 26.12., 21:09: „Meine das hier ist leer“ – bei den Auslieferungen von Wattfox stand nur „validiert je Kunde“): das validierte Geld je Zeile
+      const [entries, accepted] = await Promise.all([
+        import("./partner-report").then(async ({ platformMoneyEntriesFor }) => platformMoneyEntriesFor(db, tenant.id, { from: input.from, until: input.until, categoryIds: input.categoryIds?.length ? input.categoryIds : input.categoryId ? [input.categoryId] : null, onlyAccountIds: customers.accountIds, onlyLeadIds: await supplierLeadIds(db, tenant.id, input.suppliers) })),
+        Promise.resolve(computeOrderDistribution(events, { ...options, pick: { key: null, figure: "accepted" } }).picked),
+      ]);
+      const validated = validatedByRow(accepted, entries);
+      return { ...distribution, rows: distribution.rows.map((row) => (validated.has(row.key) ? { ...row, validated: validated.get(row.key)! } : row)), orders: orderRows };
     }),
     /** v430: die Leads hinter einer Zahl der Auslieferungsverteilung (Zeile oder „Gesamt“) – dieselbe Zählung wie in der Tabelle, neueste zuerst */
     orderDistributionLeads: leadopsProcedure.input(z.object({ from: z.coerce.date().optional(), until: z.coerce.date().optional(), categoryIds: z.array(z.number().int().positive()).max(200).optional(), orderId: z.number().int().positive().optional(), rowKey: z.string().max(800).nullable(), /** v469: die Summe eines Kunden – alle seine Zeilen */ buyer: z.string().trim().min(1).max(200).optional(), figure: z.enum(ORDER_PICK_FIGURES), /** v432 */ customers: customerScopeInput, /** v445 */ suppliers: supplierScopeInput })).query(async ({ ctx, input }) => {

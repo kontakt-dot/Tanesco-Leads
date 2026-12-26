@@ -7,6 +7,7 @@
 export type OrderGroupFigures = { pushed: number; rejected: number; duplicates: number; accepted: number; claims: number; claimsOlder: number; cancelled: number; remaining: number; revenue: number };
 export type OrderGroupRow = Omit<OrderGroupFigures, "duplicates"> & {
   key: string; orderId: number | null; buyerName: string; supplierName: string; categoryId: number | null; categoryName: string; /** davon Dubletten (fehlt bei älteren Antworten) */ duplicates?: number;
+  /** v561: validiertes Geld der Plattform für die Leads dieser Zeile – nur bei Plattformen */ validated?: { amount: number; leads: number } | null;
 };
 export type OrderGroup<Row extends OrderGroupRow = OrderGroupRow> = {
   /** Schlüssel des Kunden: der Name, ohne Groß-/Kleinschreibung und Leerzeichen am Rand */ key: string;

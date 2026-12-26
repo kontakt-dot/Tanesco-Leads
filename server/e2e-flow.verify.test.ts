@@ -13000,4 +13000,40 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await db.delete(memberships).where(and(eq(memberships.tenantId, tenantId), eq(memberships.userId, buyerId))); await db.delete(users).where(eq(users.id, buyerId));
     }
   }, 120000);
+  it("v561. Validiert je Zeile (Bild vom 26.12., 21:09: „Meine das hier ist leer und was heißt validiert je Kunde?“): jede Zeile einer Plattform in der Auslieferungsverteilung bekommt ihr eigenes validiertes Geld – die Leads, die über diese Zeile ankamen; „… validiert“ einer Zeile zeigt genau diese Leads (Namen erfunden)", async () => {
+    const tenantId = S.tenantId as number; const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase(); const digits = String(Date.now()).slice(-6);
+    const { partnerAccounts: accountsTable } = await import("../drizzle/schema");
+    const cat = (await owner.leadops.createCategory({ shortcode: `VZ1${tag}`, name: `V561 Zeilen ${stamp}`, defaultLeadPrice: "30.00" })).id!;
+    const platformName = `V561 Fox-Kunde ${stamp}`;
+    const buyerId = Number((await db.insert(users).values({ openId: `v561-${stamp}`, name: platformName, company: platformName } as never))[0].insertId);
+    await db.insert(memberships).values({ tenantId, userId: buyerId, partnerType: "käufer", status: "aktiv" } as never);
+    const accountId = Number((await db.insert(accountsTable).values({ tenantId, provider: "wattfox", label: `V561 ${stamp}`, buyerUserId: buyerId } as never))[0].insertId);
+    const make = async (index: number, supplierName: string) => Number((await db.insert(leads).values({ tenantId, publicId: `VZ1${tag}${index}`, categoryId: cat, kind: "verkauf", firstName: "Ina", lastName: `Beispiel${index}`, email: `v561-${stamp}-${index}@beispiel.de`, phone: `+49 175 ${digits}${index}`, postcode: "60311", city: "Frankfurt am Main", country: "DE", status: "zugewiesen", cost: "0.00", supplierId: null, supplierName, metadata: { street: `Sonnenweg ${index}` }, createdAt: new Date(Date.now() - 3_600_000) } as never))[0].insertId);
+    const supplierA = `V561 Quelle A ${stamp}`; const supplierB = `V561 Quelle B ${stamp}`;
+    const [p1, p2, p3] = [await make(1, supplierA), await make(2, supplierB), await make(3, supplierA)];
+    const at = new Date(Math.floor((Date.now() - 30 * 60_000) / 1000) * 1000);
+    await db.insert(leadDeliveries).values([p1, p2, p3].map((leadId) => ({ tenantId, leadId, buyerName: platformName, unitPrice: "20.00", result: "angenommen", occurredAt: at })) as never);
+    await db.insert(partnerTransactions).values([
+      { tenantId, accountId, externalId: `v561-${stamp}-1`, leadId: p1, status: "confirmed", transactionAt: new Date(), processedAt: new Date(), commission: "61.50" },
+      { tenantId, accountId, externalId: `v561-${stamp}-2`, leadId: p2, status: "confirmed", transactionAt: new Date(), processedAt: new Date(), commission: "48.00" },
+      { tenantId, accountId, externalId: `v561-${stamp}-3`, leadId: p3, status: "open", transactionAt: new Date(), commission: "50.00" },
+    ] as never);
+    try {
+      const range = { from: new Date(Date.now() - 2 * 3_600_000), until: new Date(Date.now() + 60_000), categoryIds: [cat] };
+      const rows = (await owner.leadops.orderDeliveryStatistics(range)).rows.filter((row) => row.buyerName === platformName) as Array<{ key: string; supplierName: string; accepted: number; validated?: { amount: number; leads: number } }>;
+      expect(rows.map((row) => [row.supplierName, row.accepted, row.validated ?? null]).sort((a, b) => String(a[0]).localeCompare(String(b[0])))).toEqual([[supplierA, 2, { amount: 61.5, leads: 1 }], [supplierB, 1, { amount: 48, leads: 1 }]]);
+      // Summe der Zeilen = Geld des Kunden (wie in „Umsatz aus Plattformen“)
+      const split = await owner.leadops.revenueSplit(range);
+      expect(split.platformMoneyByBuyer.find((row) => row.name === platformName)).toMatchObject({ confirmed: 109.5, confirmedLeads: 2 });
+      // „… validiert“ einer Zeile: genau ihre Leads
+      const rowA = rows.find((row) => row.supplierName === supplierA)!;
+      const picked = (await owner.leadops.orderDistributionLeads({ ...range, rowKey: rowA.key, figure: "validated" } as never)) as unknown as { total: number; sum: number | null; items: Array<{ leadId: number }> };
+      expect(picked).toMatchObject({ total: 1, sum: 61.5 }); expect(picked.items.map((item) => item.leadId)).toEqual([p1]);
+    } finally {
+      await db.delete(partnerTransactions).where(eq(partnerTransactions.accountId, accountId));
+      await db.delete(accountsTable).where(eq(accountsTable.id, accountId));
+      await db.delete(leadDeliveries).where(inArray(leadDeliveries.leadId, [p1, p2, p3]));
+      await db.delete(memberships).where(and(eq(memberships.tenantId, tenantId), eq(memberships.userId, buyerId))); await db.delete(users).where(eq(users.id, buyerId));
+    }
+  }, 120000);
 });
