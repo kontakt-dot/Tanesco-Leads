@@ -5,7 +5,7 @@
 export const SETTING_GROUPS = [
   { label: "Mein Zugang", items: ["Profil", "Passwort"] },
   { label: "Firma", items: ["Branding", "Rechnung & Rechtliches", "Nutzungsbedingungen"] },
-  { label: "Leads & Auslieferung", items: ["System", "Reklamationen"] },
+  { label: "Leads & Auslieferung", items: ["System", "Reklamationen", /* v564 */ "Alarm"] },
   { label: "Versand & Schnittstellen", items: ["E-Mail-Versand", "Integrationen", "API-Dokumentation"] },
 ] as const;
 export type Setting = typeof SETTING_GROUPS[number]["items"][number];
@@ -20,6 +20,7 @@ export const SETTING_INFO: Record<Setting, string> = {
   Nutzungsbedingungen: "Die Bedingungen der Plattform – und wann sie angenommen wurden.",
   System: "Wie Leads verteilt und übergeben werden – und was mit doppelten Kontakten passiert.",
   Reklamationen: "Die Gründe, aus denen ein Käufer reklamieren kann.",
+  Alarm: "Eine E-Mail, wenn etwas stockt: kein Gespräch vom Dialer, ein Käufer lehnt alles ab oder die KI kann nicht bewerten.",
   "E-Mail-Versand": "Anbieter, Zugang, Testmail, Domain-Prüfung und Antworten-Abgleich für alle ausgehenden E-Mails.",
   Integrationen: "Schnittstellen zu Käufern und Lieferanten und die Zugänge der Partner.",
   "API-Dokumentation": "Zugangsschlüssel und Anleitung für Lead-Import, Reklamationen und Rechnungen.",

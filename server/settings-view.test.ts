@@ -3,11 +3,11 @@ import { validatePasswordStrength } from "./_core/auth";
 import { movedReasons, passwordIssue, SETTING_GROUPS, SETTING_INFO, settingFromAddress, SYSTEM_SWITCHES, systemSwitchGroups } from "../shared/settings-view";
 
 describe("Einstellungen: Bereiche in Gruppen", () => {
-  it("vier Gruppen, zehn Bereiche – die leeren Platzhalter von früher sind nicht mehr dabei", () => {
+  it("vier Gruppen, elf Bereiche (seit v564 mit „Alarm“) – die leeren Platzhalter von früher sind nicht mehr dabei", () => {
     expect(SETTING_GROUPS.map((group) => [group.label, [...group.items]])).toEqual([
       ["Mein Zugang", ["Profil", "Passwort"]],
       ["Firma", ["Branding", "Rechnung & Rechtliches", "Nutzungsbedingungen"]],
-      ["Leads & Auslieferung", ["System", "Reklamationen"]],
+      ["Leads & Auslieferung", ["System", "Reklamationen", "Alarm"]], // v564: „Alarm“ dazu
       ["Versand & Schnittstellen", ["E-Mail-Versand", "Integrationen", "API-Dokumentation"]],
     ]);
     const all = SETTING_GROUPS.flatMap((group) => [...group.items] as string[]);

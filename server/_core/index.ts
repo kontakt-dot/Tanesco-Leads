@@ -57,6 +57,7 @@ async function startServer() {
   startDeliveryScheduler(); // Lieferintervalle + Wiederholungen (DELIVERY_SCHEDULER_INTERVAL_MINUTES, Standard 15, 0 = aus)
   void import("../invoicing").then((module) => module.startLexofficeSync()); // Zahlstand der Rechnungen aus lexoffice (LEXOFFICE_SYNC_MINUTES, Standard 30, 0 = aus)
   void import("../shop").then((module) => module.startShopRhythmBilling()); // v397: Shop-Buchungen „Je Lead“ wöchentlich / alle 2 Wochen abrechnen (SHOP_BILLING_MINUTES, Standard 60, 0 = aus)
+  void import("../alarm").then((module) => module.startAlarmScheduler()); // v564: Alarm, wenn etwas stockt – Dialer, Schnittstellen, KI (ALARM_TICK_MINUTES, Standard 5, 0 = aus)
   registerFileRoutes(app);
   app.use("/api/telephony", express.urlencoded({ extended: false }));
   registerTelephonyRoutes(app);

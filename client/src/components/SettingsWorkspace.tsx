@@ -1,13 +1,14 @@
 import AvatarUpload, { useOwnAvatar } from "@/components/AvatarUpload";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { ArrowDown, ArrowUp, Cable, ChevronLeft, ChevronRight, Code2, FileText, KeyRound, Palette, Plus, Receipt, Save, Send, Settings2, ShieldQuestion, Upload, UserRound, Users } from "lucide-react";
+import { ArrowDown, ArrowUp, BellRing, Cable, ChevronLeft, ChevronRight, Code2, FileText, KeyRound, Palette, Plus, Receipt, Save, Send, Settings2, ShieldQuestion, Upload, UserRound, Users } from "lucide-react";
 import { useEffect, useMemo, useReducer, useState, type FormEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 import { trpc } from "@/lib/trpc";
 import { openInApp } from "@/lib/navigate";
 import AppearanceSettings from "@/components/AppearanceSettings";
 import MailSettingsPanel from "@/components/MailSettingsPanel";
+import AlarmSettingsPanel from "@/components/AlarmSettingsPanel";
 import ApiTokenPanel from "@/components/ApiTokenPanel";
 import IntegrationPanel from "@/components/IntegrationPanel";
 import PartnerAccountsPanel, { IntegrationSettingsHead } from "@/components/PartnerAccountsPanel";
@@ -17,7 +18,7 @@ import TermsPanel from "@/components/TermsPanel";
 import { COMPANY_FOOTER, COMPANY_WEBSITE } from "../../../shared/email-design";
 import { movedReasons, passwordIssue, SETTING_GROUPS, SETTING_INFO, settingFromAddress, SYSTEM_SWITCHES, systemSwitchGroups, type Setting, type SystemSwitchKey } from "../../../shared/settings-view";
 
-const SETTINGS_ICONS: Record<Setting, typeof Settings2> = { Profil: UserRound, Passwort: KeyRound, Branding: Palette, "Rechnung & Rechtliches": Receipt, Nutzungsbedingungen: FileText, System: Settings2, Reklamationen: ShieldQuestion, "E-Mail-Versand": Send, Integrationen: Cable, "API-Dokumentation": Code2 };
+const SETTINGS_ICONS: Record<Setting, typeof Settings2> = { Profil: UserRound, Passwort: KeyRound, Branding: Palette, "Rechnung & Rechtliches": Receipt, Nutzungsbedingungen: FileText, System: Settings2, Reklamationen: ShieldQuestion, Alarm: BellRing, "E-Mail-Versand": Send, Integrationen: Cable, "API-Dokumentation": Code2 };
 /** Breite Bereiche bringen ihren eigenen Seitenkopf mit – sie stehen über die ganze Breite, darüber die Zurück-Leiste. */
 const WIDE: ReadonlySet<Setting> = new Set<Setting>(["API-Dokumentation", "Integrationen", "Rechnung & Rechtliches", "Nutzungsbedingungen", "Reklamationen"]);
 
@@ -192,7 +193,7 @@ export default function SettingsWorkspace() {
       <aside className="st-menu settings-list" aria-label="Bereiche der Einstellungen">{SETTING_GROUPS.map((group) => <div key={group.label} className="st-group"><span className="st-group-label">{group.label}</span>{group.items.map((item) => { const Icon = SETTINGS_ICONS[item]; return <button key={item} type="button" onClick={() => open(item)} aria-current={active === item && !phoneList ? "page" : undefined} className={`settings-tab ${active === item && !phoneList ? "active" : ""}`}><Icon className="settings-tab-icon" aria-hidden="true" /><span>{item}</span><ChevronRight className="settings-tab-arrow" aria-hidden="true" /></button>; })}</div>)}</aside>
       {!phoneList && <section className="st-panel settings-detail" aria-label={active}>
         <header className="st-panel-head"><h2>{active}</h2><p>{SETTING_INFO[active]}</p></header>
-        {active === "Profil" ? <ProfileSection /> : active === "Passwort" ? <PasswordSection /> : active === "System" ? <SystemSection /> : active === "Branding" ? <BrandingSection /> : <MailSettingsPanel />}
+        {active === "Profil" ? <ProfileSection /> : active === "Passwort" ? <PasswordSection /> : active === "System" ? <SystemSection /> : active === "Branding" ? <BrandingSection /> : active === "Alarm" ? <AlarmSettingsPanel /> : <MailSettingsPanel />}
       </section>}
     </section>
   </div>;

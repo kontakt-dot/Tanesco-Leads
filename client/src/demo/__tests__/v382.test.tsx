@@ -206,7 +206,7 @@ describe("Version 382 – Einstellungen", () => {
   it("Menü in vier Gruppen, ohne die leeren Platzhalter; rechts eine Überschrift, eine Zeile dazu und Kästen mit eigener Überschrift", async () => {
     const root = await open("page=Einstellungen"); await until(() => root.querySelectorAll(".st-menu .settings-tab").length > 0);
     expect(texts(root, ".st-menu .st-group-label")).toEqual(SETTING_GROUPS.map((group) => group.label)); expect(menu(root)).toEqual(SETTING_GROUPS.flatMap((group) => [...group.items]));
-    expect(Array.from(root.querySelectorAll(".st-menu .st-group")).map((group) => group.querySelectorAll(".settings-tab").length)).toEqual([2, 3, 2, 3]);
+    expect(Array.from(root.querySelectorAll(".st-menu .st-group")).map((group) => group.querySelectorAll(".settings-tab").length)).toEqual([2, 3, 3, 3]); // v564: „Alarm“ unter „Leads & Auslieferung“
     for (const gone of ["E-Mail", "Domain", "Zahlung", "Abonnement", "Affiliate", "Ansicht"]) expect(menu(root), gone).not.toContain(gone);
     for (const node of Array.from(root.querySelectorAll(".st-menu .settings-tab"))) expect(node.querySelector("svg.settings-tab-icon"), node.textContent ?? "").toBeTruthy();
     // Profil ist der erste Bereich

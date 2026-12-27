@@ -6278,3 +6278,54 @@ html.dark .pr-mark.has-picture,html.dark .pr-card.has-brand .pr-mark.has-picture
 .db-orders-actions .lt-export-menu p{margin:0 0 6px;max-width:none;text-align:left}
 /* Handy: der Knopf zuerst (links) – so passt das Menü auf den Bildschirm */
 @media (max-width:760px){.db-orders-actions{flex-wrap:wrap;justify-content:flex-start}.db-orders-actions .lt-export{order:-1}.db-orders-actions .lt-export-menu{right:auto;left:0;width:min(300px,calc(100vw - 48px))}}
+
+/* ─────────────────────────── Version 564 ─────────────────────────── */
+/* Einstellungen → Alarm: Stand, offene Alarme, Callcenter-Tage, Verlauf (nur Farben der Bausteine) */
+.al-state{display:flex;align-items:center;gap:8px;margin:0;font-size:14px;font-weight:650;color:var(--lt-ink)}
+.al-state svg{flex:none;width:18px;height:18px}
+.al-state.is-ok,.al-state.is-ok svg{color:var(--lt-good)}
+.al-state.is-off,.al-state.is-off svg{color:var(--lt-muted)}
+.al-open{display:grid;gap:10px;margin:0;padding:0;list-style:none}
+.al-open-item{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:start;gap:4px 12px;padding:12px 14px;border:1px solid var(--fx-bad-line);border-left:3px solid var(--fx-bad);border-radius:12px;background:var(--lt-tile)}
+.al-open-icon{width:18px;height:18px;margin-top:1px;color:var(--fx-bad)}
+.al-open-text{display:grid;gap:3px;min-width:0}
+.al-open-text b{font-size:14px;font-weight:700;color:var(--lt-ink);overflow-wrap:anywhere}
+.al-open-text span{font-size:13px;line-height:1.5;color:var(--lt-ink-2)}
+.al-open-text small{font-size:12px;color:var(--lt-muted)}
+.al-open-text .al-open-todo{font-size:12.5px;color:var(--lt-muted)}
+.al-checked{margin:0}
+.al-where{margin:0;max-width:86ch;font-size:13px;line-height:1.55;color:var(--lt-ink-2)}
+.al-warn{margin:0;padding:8px 12px;border:1px solid var(--fx-warn-line);border-radius:10px;font-size:12.5px;line-height:1.5;color:var(--fx-warn)}
+.al-link{padding:0;border:0;background:none;font:inherit;font-weight:650;color:var(--lt-accent-strong);text-decoration:underline;cursor:pointer}
+.al-link:focus-visible{outline:2px solid var(--lt-ink-2);outline-offset:2px}
+.al-actions{display:flex;flex-wrap:wrap;gap:8px}
+.al-actions svg{width:15px;height:15px}
+.al-recipients{max-width:560px}
+.al-block{padding-top:10px;border-top:1px solid var(--lt-line)}
+.al-dialer{display:grid;gap:10px;padding:2px 0 4px}
+.al-days{display:flex;flex-wrap:wrap;gap:6px}
+.al-day{min-width:44px;height:36px;padding:0 10px;border:1px solid var(--lt-line-2);border-radius:10px;background:var(--lt-field);font-size:13px;font-weight:650;color:var(--lt-ink-2);cursor:pointer}
+.al-day:hover{border-color:var(--lt-accent-strong);color:var(--lt-ink)}
+.al-day[aria-pressed="true"]{border-color:var(--lt-accent-strong);background:var(--lt-accent);color:var(--lt-accent-ink)}
+.al-day:focus-visible{outline:2px solid var(--lt-ink-2);outline-offset:2px}
+.al-times{display:grid;grid-template-columns:repeat(3,minmax(0,180px));gap:10px 14px}
+.al-log-list{display:grid;margin:0;padding:0;list-style:none}
+.al-log-list li{display:grid;grid-template-columns:150px 104px minmax(0,1fr);align-items:baseline;gap:3px 12px;padding:9px 0;border-top:1px solid var(--lt-line);font-size:13px}
+.al-log-list li:first-child{padding-top:2px;border-top:0}
+.al-log-when{color:var(--lt-muted);font-variant-numeric:tabular-nums}
+.al-log-event{justify-self:start;padding:1px 8px;border:1px solid var(--lt-line-2);border-radius:999px;font-size:11.5px;font-weight:700;color:var(--lt-ink-2)}
+.al-log-list li.is-alarm .al-log-event,.al-log-list li.is-erinnerung .al-log-event{border-color:var(--fx-bad-line);color:var(--fx-bad)}
+.al-log-list li.is-entwarnung .al-log-event{border-color:var(--lt-good-line);color:var(--lt-good)}
+.al-log-title{font-weight:600;color:var(--lt-ink);overflow-wrap:anywhere}
+.al-log-mail{grid-column:3;font-size:12px;color:var(--lt-muted);overflow-wrap:anywhere}
+.al-empty{margin:0}
+@media (max-width:760px){
+  .al-open-item{grid-template-columns:auto minmax(0,1fr)}
+  .al-open-item>button{grid-column:2;justify-self:start}
+  .al-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
+  .al-day{min-width:0;padding:0}
+  .al-times{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .al-times>label:last-child{grid-column:1 / -1}
+  .al-log-list li{grid-template-columns:auto minmax(0,1fr)}
+  .al-log-title,.al-log-mail{grid-column:1 / -1}
+}

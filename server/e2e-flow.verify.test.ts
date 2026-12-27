@@ -13156,4 +13156,91 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       for (const id of [firmId, platformId]) { await db.delete(memberships).where(and(eq(memberships.tenantId, tenantId), eq(memberships.userId, id))); await db.delete(users).where(eq(users.id, id)); }
     }
   }, 120000);
+  it("v564. Alarm, wenn etwas stockt (Wunsch vom 26.12., 16:30; Ok vom 27.12., 12:08): Dialer still und ein Käufer lehnt alles ab → je ein Alarm (Verlauf + Glocke), kein zweiter beim nächsten Lauf, Entwarnung, sobald es wieder läuft; Erinnerung nach 2 Stunden; Callcenter-Zeit vorbei → ohne Entwarnung beendet; nur Inhaber und Admins (Namen erfunden)", async () => {
+    const tenantId = S.tenantId as number; const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase();
+    const { tenantSettings, activityLog } = await import("../drizzle/schema");
+    const { runAlarmForTenant } = await import("./alarm");
+    const { berlinDayKey } = await import("../shared/berlin-time"); const { berlinAt } = await import("../shared/alarm");
+    const kept = (await db.select({ alarm: tenantSettings.alarm, alarmState: tenantSettings.alarmState, alarmCheckedAt: tenantSettings.alarmCheckedAt }).from(tenantSettings).where(eq(tenantSettings.tenantId, tenantId)))[0];
+    const startedAt = new Date(Math.floor(Date.now() / 1000) * 1000 - 1000);
+    const buyerName = `V564 Käufer ${stamp}`; const otherBuyer = `V564 Zweiter ${stamp}`;
+    // Übermorgen, 12:00 Uhr deutscher Zeit – alle übrigen Gespräche und Lieferungen der Prüfung liegen davor
+    const day = berlinDayKey(new Date(Date.now() + 2 * 86_400_000)); const noon = berlinAt(day, 12 * 60);
+    const nextMorning = berlinAt(berlinDayKey(new Date(noon.getTime() + 86_400_000)), 10 * 60);
+    const later = (minutes: number) => new Date(noon.getTime() + minutes * 60_000);
+    // E-Mails nur simuliert (wie ohne eingerichteten Versand) – eingerichtete Zugänge anderer Prüfungen kurz aus
+    const mailRows = await db.select({ id: mailSettings.id, enabled: mailSettings.enabled }).from(mailSettings).where(eq(mailSettings.tenantId, tenantId));
+    if (mailRows.length) await db.update(mailSettings).set({ enabled: false } as never).where(eq(mailSettings.tenantId, tenantId));
+    const userOf = async (name: string, key: string, values: Record<string, unknown>) => { const id = Number((await db.insert(users).values({ openId: `v564-${key}-${stamp}`, name } as never))[0].insertId); await db.insert(memberships).values({ tenantId, userId: id, status: "aktiv", ...values } as never); return id; };
+    const salesId = await userOf("V564 Vertrieb", "sales", { role: "vertrieb", partnerType: "intern" }); const buyerId = await userOf("V564 Käuferzugang", "buyer", { partnerType: "käufer" });
+    const sales = appRouter.createCaller({ user: { id: salesId } } as never); const buyerCaller = appRouter.createCaller({ user: { id: buyerId } } as never);
+    const cat = (await owner.leadops.createCategory({ shortcode: `AL4${tag}`, name: `V564 Alarm ${stamp}`, defaultLeadPrice: "30.00" })).id!;
+    const leadId = Number((await db.insert(leads).values({ tenantId, publicId: `AL4${tag}`, categoryId: cat, kind: "verkauf", firstName: "Alma", lastName: "Beispiel", postcode: "60311", city: "Frankfurt am Main", country: "DE", status: "zugewiesen", cost: "0.00" } as never))[0].insertId);
+    const deliver = (name: string, result: string, at: Date, skipReason: string | null = null) => db.insert(leadDeliveries).values({ tenantId, leadId, buyerName: name, unitPrice: "30.00", result, skipReason, occurredAt: at } as never);
+    const call = (key: string, at: Date, provider = "ondialer") => db.insert(callRecords).values({ tenantId, provider, externalCallId: `v564-${stamp}-${key}`, status: "bewertet", createdAt: at } as never);
+    const base = { on: true, recipients: `alarm-${stamp}@beispiel.de`, dialer: { on: true, minutes: 30, days: [1, 2, 3, 4, 5, 6, 7], from: "08:00", to: "20:00" }, interfaces: { on: true }, ki: { on: false } };
+    try {
+      // Standard: an, an den Inhaber; nur Inhaber und Admins
+      const first = (await owner.leadops.alarmSettings())!;
+      expect(first.settings).toMatchObject({ on: true, recipients: [], dialer: { on: true, minutes: 30, days: [1, 2, 3, 4, 5], from: "09:00", to: "19:00" } });
+      expect(first.targets).toHaveLength(1); expect(first.targets[0]).toMatch(/^owner-.+@example\.de$/);
+      await expect(sales.leadops.alarmSettings()).rejects.toThrow("Administratoren"); await expect(sales.leadops.saveAlarmSettings(base)).rejects.toThrow("Administratoren");
+      await expect(buyerCaller.leadops.alarmSettings()).rejects.toThrow(); await expect(buyerCaller.leadops.sendTestAlarm()).rejects.toThrow();
+      // Speichern prüft Adressen und Zeiten
+      await expect(owner.leadops.saveAlarmSettings({ ...base, recipients: "kein-mail" })).rejects.toThrow("keine gültige E-Mail-Adresse");
+      await expect(owner.leadops.saveAlarmSettings({ ...base, dialer: { ...base.dialer, from: "19:00", to: "09:00" } })).rejects.toThrow("„bis“ muss nach „von“");
+      const saved = await owner.leadops.saveAlarmSettings(base);
+      expect(saved.targets).toEqual([`alarm-${stamp}@beispiel.de`]); expect(saved.settings.dialer.days).toEqual([1, 2, 3, 4, 5, 6, 7]); expect(saved.settings.ki.on).toBe(false);
+      // Dialer: letztes Gespräch 11:20 (eine hochgeladene Datei um 11:50 zählt nicht); Käufer: 6 Ablehnungen in der Stunde, dazu 2 Dubletten; zweiter Käufer nur 3
+      await call("1", later(-40)); await call("datei", later(-10), "datei");
+      for (const minutes of [-55, -45, -35, -25, -15, -5]) await deliver(buyerName, "abgelehnt", later(minutes));
+      for (const minutes of [-4, -3]) await deliver(buyerName, "abgelehnt", later(minutes), `Dublette bei ${buyerName}`);
+      for (const minutes of [-30, -20, -10]) await deliver(otherBuyer, "abgelehnt", later(minutes));
+      const run1 = await runAlarmForTenant(db as never, tenantId, { now: noon, force: true, appUrl: "https://app.beispiel.de" });
+      expect(run1).toMatchObject({ ran: true, sent: 2, cleared: 0, closed: 0, open: 2 });
+      let view = (await owner.leadops.alarmSettings())!;
+      expect(view.open.map((item) => item.key).sort()).toEqual(["dialer", `schnittstelle:${buyerName.toLowerCase()}`]);
+      expect(view.open.find((item) => item.kind === "dialer")!.title).toBe("Seit 40 Minuten kein Gespräch vom Dialer");
+      expect(view.open.find((item) => item.kind === "schnittstelle")!).toMatchObject({ title: `${buyerName} lehnt alle Leads ab`, detail: "In der letzten Stunde 6 Leads abgelehnt, keiner angenommen." });
+      expect(view.log.slice(0, 2).map((entry) => entry.event)).toEqual(["alarm", "alarm"]); for (const entry of view.log.slice(0, 2)) expect(entry).toMatchObject({ mailed: true, note: expect.stringContaining("simuliert") });
+      const bell = async () => (await db.select({ title: activityLog.title, detail: activityLog.detail }).from(activityLog).where(and(eq(activityLog.tenantId, tenantId), eq(activityLog.kind, "alarm"), sql`${activityLog.createdAt} >= ${startedAt}`)).orderBy(asc(activityLog.id))).map((row) => row.title);
+      expect((await bell()).sort()).toEqual([`Alarm: ${buyerName} lehnt alle Leads ab`, "Alarm: Seit 40 Minuten kein Gespräch vom Dialer"].sort());
+      const everything = JSON.stringify(view);
+      for (const secret of ["Alma", "Beispiel", "60311", `v564-${stamp}`]) expect(everything, secret).not.toContain(secret); // keine Lead- oder Gesprächsdaten
+      // 10 Minuten später: kein zweiter Alarm; ohne „Jetzt prüfen“ prüft innerhalb von 4 Minuten nur einer
+      expect(await runAlarmForTenant(db as never, tenantId, { now: later(10), force: true })).toMatchObject({ ran: true, sent: 0, cleared: 0, open: 2 });
+      expect(await runAlarmForTenant(db as never, tenantId, { now: later(12) })).toMatchObject({ ran: false });
+      view = (await owner.leadops.alarmSettings())!; expect(view.open.find((item) => item.kind === "dialer")!.title).toBe("Seit 50 Minuten kein Gespräch vom Dialer");
+      // wieder in Ordnung: ein Gespräch um 12:14, der Käufer nimmt um 12:15 einen Lead an → zwei Entwarnungen
+      await call("2", later(14)); await deliver(buyerName, "angenommen", later(15));
+      expect(await runAlarmForTenant(db as never, tenantId, { now: later(16), force: true })).toMatchObject({ ran: true, sent: 0, cleared: 2, open: 0 });
+      view = (await owner.leadops.alarmSettings())!;
+      expect(view.log.slice(0, 2).map((entry) => [entry.event, entry.title]).sort()).toEqual([["entwarnung", "Gespräche vom Dialer kommen wieder an"], ["entwarnung", `${buyerName} nimmt wieder Leads an`]]);
+      expect((await bell()).filter((title) => title.startsWith("Entwarnung: "))).toHaveLength(2);
+      // Dialer wieder still: Alarm um 13:00, Erinnerung nach 2 Stunden (15:01), um 20:05 ohne Entwarnung beendet
+      expect(await runAlarmForTenant(db as never, tenantId, { now: later(60), force: true })).toMatchObject({ sent: 1, open: 1 });
+      expect(await runAlarmForTenant(db as never, tenantId, { now: later(150), force: true })).toMatchObject({ sent: 0, open: 1 });
+      expect(await runAlarmForTenant(db as never, tenantId, { now: later(181), force: true })).toMatchObject({ sent: 1, open: 1 });
+      expect((await owner.leadops.alarmSettings())!.log[0]).toMatchObject({ event: "erinnerung", key: "dialer" });
+      expect(await runAlarmForTenant(db as never, tenantId, { now: later(8 * 60 + 5), force: true })).toMatchObject({ sent: 0, cleared: 0, closed: 1, open: 0 });
+      expect((await owner.leadops.alarmSettings())!.log[0]).toMatchObject({ event: "beendet", key: "dialer", mailed: false, note: "Callcenter-Zeit vorbei – ohne Entwarnung beendet." });
+      // Testalarm: Verlauf und Glocke, offene Alarme bleiben unverändert
+      const test = await owner.leadops.sendTestAlarm(); expect(test.to).toEqual([`alarm-${stamp}@beispiel.de`]);
+      expect((await owner.leadops.alarmSettings())!.log[0]).toMatchObject({ event: "test", kind: "test" }); expect(await bell()).toContain("Testalarm");
+      // Am nächsten Morgen um 10:00 noch kein Gespräch (Beginn 08:00) → „Heute noch kein Gespräch vom Dialer“
+      expect(await runAlarmForTenant(db as never, tenantId, { now: nextMorning, force: true })).toMatchObject({ ran: true, sent: 1, open: 1 });
+      expect((await owner.leadops.alarmSettings())!.open.map((item) => [item.key, item.title])).toEqual([["dialer", "Heute noch kein Gespräch vom Dialer"]]);
+      // Ausgeschaltet: „Jetzt prüfen“ prüft nichts, der offene Alarm endet ohne E-Mail
+      await owner.leadops.saveAlarmSettings({ ...base, on: false });
+      const off = await owner.leadops.runAlarmCheck(); expect(off.run.ran).toBe(false); expect(off.view.open).toEqual([]); expect(off.view.log[0]).toMatchObject({ event: "beendet", note: "Alarm ausgeschaltet." });
+    } finally {
+      await db.update(tenantSettings).set({ alarm: kept?.alarm ?? null, alarmState: kept?.alarmState ?? null, alarmCheckedAt: kept?.alarmCheckedAt ?? null } as never).where(eq(tenantSettings.tenantId, tenantId));
+      for (const row of mailRows) await db.update(mailSettings).set({ enabled: row.enabled } as never).where(eq(mailSettings.id, row.id));
+      await db.delete(activityLog).where(and(eq(activityLog.tenantId, tenantId), eq(activityLog.kind, "alarm"), sql`${activityLog.createdAt} >= ${startedAt}`));
+      await db.delete(leadDeliveries).where(eq(leadDeliveries.leadId, leadId));
+      await db.delete(callRecords).where(and(eq(callRecords.tenantId, tenantId), like(callRecords.externalCallId, `v564-${stamp}-%`)));
+      await db.delete(leads).where(eq(leads.id, leadId));
+      for (const id of [salesId, buyerId]) { await db.delete(memberships).where(and(eq(memberships.tenantId, tenantId), eq(memberships.userId, id))); await db.delete(users).where(eq(users.id, id)); }
+    }
+  }, 120000);
 });
