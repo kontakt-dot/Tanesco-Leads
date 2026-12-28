@@ -6357,3 +6357,10 @@ html.dark .pr-mark.has-picture,html.dark .pr-card.has-brand .pr-mark.has-picture
 @media (max-width:760px){
   .rl-row{grid-template-columns:minmax(0,1fr)}
 }
+
+/* Version 566: Gesamtumsatz – darunter der Durchschnitt je Lead getrennt für Firmenkunden und Plattformen
+   (der Punkt hat die Farbe der Seite wie im Balken unter „Ausgelieferte Leads“) */
+.db-avg-split{display:flex;flex-direction:column;gap:2px}
+.db-avg{display:flex;align-items:center;gap:6px}
+.db-avg::before{content:"";flex:none;width:7px;height:7px;border-radius:999px;background:var(--lt-accent)}
+.db-avg.is-platforms::before{background:color-mix(in srgb,var(--lt-ink) 42%,transparent)}

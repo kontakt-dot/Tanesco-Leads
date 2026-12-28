@@ -123,7 +123,10 @@ describe("Version 400 – Dashboard: eine Leiste für beide Reiter, Umsatz in zw
     // Gesamtumsatz: oben die Summe – seit v493 ohne die beiden Teile darunter (sie stehen in den Kacheln links daneben)
     expect(clean(tiles[3].querySelector("strong")?.textContent)).toBe(money(split.total)); expect(split.total).toBeCloseTo(split.companies + split.platforms, 2);
     expect(rowsOf(tiles[3])).toEqual([]); expect(tiles[3].querySelector(".db-rows")).toBeNull();
-    expect(clean(tiles[3].querySelector("small")?.textContent)).toBe(`Ø ${money(split.total / figures.delivered)} je ausgeliefertem Lead`); expect(tiles[3].className).toContain("is-good");
+    // v566: statt „Ø … je ausgeliefertem Lead“ (über alle) der Durchschnitt getrennt für Firmenkunden und Plattformen
+    expect(figures.delivered).toBeGreaterThan(0);
+    expect(Array.from(tiles[3].querySelectorAll("small .db-avg")).map((line) => clean(line.textContent))).toEqual([`Ø ${money(split.companies / split.companyLeads)} je Lead an Firmenkunden`, split.platforms > 0 ? `Ø ${money(split.platforms / split.platformDelivered)} je Lead an Plattformen` : "Plattformen: noch nichts validiert"]);
+    expect(tiles[3].className).toContain("is-good");
     // ⓘ: ein Klick zeigt die Erklärung, ein zweiter schließt sie
     await click(tiles[2].querySelector(".info-tip-trigger"), 400); expect(clean(popover()?.querySelector("strong")?.textContent)).toBe("Umsatz aus Plattformen"); expect(clean(popover()?.querySelector("span")?.textContent)).toBe(REVENUE_HINTS.platforms);
     await click(tiles[2].querySelector(".info-tip-trigger"), 400); expect(popover()).toBeNull();
