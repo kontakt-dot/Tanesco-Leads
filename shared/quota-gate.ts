@@ -136,6 +136,8 @@ export function orderDashboardQuota(info: OrderQuotaInfo | null, categoryIds: nu
   return { who: info.who, rules, coveredIds, allCovered: coveredIds.length === categoryIds.length };
 }
 
+/** v568: In diesen Status wartet ein Lead auf das Kontingent (wie WAITING_STATUSES in server/quota-gate.ts) – für den Reiter „Kontingent voll“ unter Leads */
+export const QUOTA_WAITING_STATUSES = ["genehmigt", "neu"] as const;
 /** Der Vermerk am Lead: wartet er auf ein Kontingent? */
 export function quotaWaitOf(metadata: unknown): QuotaWait | null {
   if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return null; const wait = (metadata as Record<string, unknown>).quotaWait;

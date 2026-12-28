@@ -42,7 +42,7 @@ describe("Version 556 – Tag in deutscher Zeit: gleiches Ergebnis, viel schnell
 describe("Version 556 – eingebaut an den richtigen Stellen", () => {
   it("Liste der Leads: ohne Filter der schnelle Weg, mit Filter wie bisher", () => {
     const routers = read("./routers.ts"); const list = routers.slice(routers.indexOf("    listLeadsPaged: leadopsProcedure"), routers.indexOf("    leadCampaignChoices: leadopsProcedure"));
-    expect(list).toContain("const quick = conditions.length === 1 && !input.duplicatesOnly && input.pageSize !== -1 && !(input.buyerId && !partnerScopeOf(tenant)) && !(input.campaign !== undefined && !partnerScopeOf(tenant) && !hidesMoney(tenant)) && !input.state && !input.postcodePrefixes?.length && !input.deliveredFrom && !input.deliveredTo && !input.deliveryResult;");
+    expect(list).toContain("const quick = conditions.length === 1 && !input.duplicatesOnly && !input.quotaWaitingOnly && input.pageSize !== -1 && !(input.buyerId && !partnerScopeOf(tenant)) && !(input.campaign !== undefined && !partnerScopeOf(tenant) && !hidesMoney(tenant)) && !input.state && !input.postcodePrefixes?.length && !input.deliveredFrom && !input.deliveredTo && !input.deliveryResult;");
     expect(list).toContain("if (quick) { counts.alle = duplicateRows.length; for (const row of duplicateRows) {");
     expect(list).toContain(".orderBy(desc(leads.createdAt), desc(leads.id)).limit(effectivePageSize).offset((page - 1) * effectivePageSize)");
     expect(list).toContain("ORDER BY ${leads.createdAt} DESC, ${leads.id} DESC`)"); // mit Filter: gleiche Reihenfolge wie der schnelle Weg

@@ -98,8 +98,8 @@ describe("Version 560 – Nachliefern nach Plan und „Kontingent voll“", () =
     expect(notesOf(third.id).some((note) => note.startsWith(`Wartet nicht mehr von selbst: bis `) && note.includes(`kein Platz bei ${setup.who}`))).toBe(true);
     window.history.replaceState(null, "", "/?page=API-Fehler&reiter=kontingent");
     const view = mount(); await until(() => Boolean(view.container.querySelector(".qf-group")));
-    const tab = Array.from(view.container.querySelectorAll<HTMLButtonElement>(".ac-tabs button")).find((button) => clean(button.textContent).startsWith("Kontingent voll"))!;
-    expect(tab.getAttribute("aria-selected")).toBe("true"); expect(clean(tab.querySelector(".ac-tab-count")?.textContent)).toBe("2");
+    const tab = Array.from(view.container.querySelectorAll<HTMLButtonElement>(".ac-areas button")).find((button) => clean(button.querySelector("span")?.textContent) === "Kontingent voll")!; // v568: Kästen statt Reiter
+    expect(tab.getAttribute("aria-selected")).toBe("true"); expect(clean(tab.querySelector(".ac-area-count")?.textContent)).toBe("2");
     const group = Array.from(view.container.querySelectorAll<HTMLElement>(".qf-group")).find((node) => clean(node.querySelector("h3")?.textContent) === setup.who)!; expect(group).toBeTruthy();
     expect(clean(group.querySelector(".qf-rules li")?.textContent)).toMatch(/: \d+ \/ 1 diese Woche · voll$/);
     const rows = Array.from(group.querySelectorAll<HTMLElement>(".qf-row"));

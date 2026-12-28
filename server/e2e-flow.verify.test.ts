@@ -13340,4 +13340,23 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await db.delete(memberships).where(eq(memberships.id, membershipId)); await db.delete(users).where(eq(users.id, userId));
     }
   }, 120000);
+  it("v568. Leads → Reiter „Kontingent voll“ (Wunsch vom 28.12., 15:48: „… die Leads, die bei Kontingent voll sind, … als eigene Liste …, damit wir sehen, welche dort noch liegen und später ausgeliefert werden“): nur freigegebene/neue Leads mit dem Vermerk „wartet auf das Kontingent“, Zahl am Reiter für dieselben Filter (Namen erfunden)", async () => {
+    const tenantId = S.tenantId as number; const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase();
+    const cat = (await owner.leadops.createCategory({ shortcode: `KV8${tag}`, name: `V568 Kontingent ${stamp}`, defaultLeadPrice: "20.00" })).id!;
+    const wait = { accountId: -1, buyerUserId: 1, categoryId: cat, since: new Date().toISOString(), who: "V568 Beispiel GmbH" };
+    const ids: number[] = [];
+    const make = async (key: string, status: string, metadata: Record<string, unknown>) => { const id = Number((await db.insert(leads).values({ tenantId, publicId: `KV8${tag}${key}`, categoryId: cat, kind: "verkauf", firstName: "Rita", lastName: `Kontingent${key}`, country: "DE", status, cost: "0.00", metadata } as never))[0].insertId); ids.push(id); return id; };
+    try {
+      const a = await make("A", "genehmigt", { quotaWait: wait }); const b = await make("B", "neu", { quotaWait: wait });
+      await make("C", "genehmigt", {}); await make("D", "zugewiesen", { quotaWait: wait }); // ohne Vermerk bzw. schon ausgeliefert: nicht in der Liste
+      const list = await owner.leadops.listLeadsPaged({ quotaWaitingOnly: true, categoryId: cat, pageSize: 25 });
+      expect(list.rows.map((row: { id: number }) => row.id).sort()).toEqual([a, b].sort()); expect(list.total).toBe(2); expect(list.counts.kontingent).toBe(2);
+      const all = await owner.leadops.listLeadsPaged({ categoryId: cat, pageSize: 25 });
+      expect(all.total).toBe(4); expect(all.counts.kontingent).toBe(2); expect(all.counts.genehmigt).toBe(2);
+      // mit einer Suche, die nur einen trifft
+      expect((await owner.leadops.listLeadsPaged({ quotaWaitingOnly: true, categoryId: cat, query: "KontingentA", pageSize: 25 })).counts.kontingent).toBe(1);
+    } finally {
+      await db.delete(leads).where(inArray(leads.id, ids));
+    }
+  }, 120000);
 });

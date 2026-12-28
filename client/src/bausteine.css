@@ -6364,3 +6364,28 @@ html.dark .pr-mark.has-picture,html.dark .pr-card.has-brand .pr-mark.has-picture
 .db-avg{display:flex;align-items:center;gap:6px}
 .db-avg::before{content:"";flex:none;width:7px;height:7px;border-radius:999px;background:var(--lt-accent)}
 .db-avg.is-platforms::before{background:color-mix(in srgb,var(--lt-ink) 42%,transparent)}
+
+/* Version 568: API Controlling – die vier Bereiche als große Kästen gleich unter dem Kopf (im Look der Kästen „Offene Probleme“), statt kleiner Reiter im Kopf */
+.ac-areas{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0 0 16px}
+.ac-area{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:118px;padding:16px 12px 14px;border:1px solid var(--lt-line);border-radius:16px;background:var(--lt-tile);font-family:inherit;text-align:center;color:var(--lt-ink);cursor:pointer;transition:border-color .15s,background-color .15s,transform .15s}
+.ac-area .ac-area-icon{width:18px;height:18px;margin-bottom:2px;color:var(--lt-muted)}
+.ac-area .ac-area-count{font-size:30px;line-height:1.05;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.ac-area span{font-size:13px;font-weight:700;color:var(--lt-ink-2)}
+.ac-area small{font-size:11px;color:var(--lt-muted)}
+.ac-area:hover{border-color:var(--lt-line-2);transform:translateY(-1px)}
+.ac-area.is-active{border-color:var(--lt-accent-strong);background:var(--lt-tile-on);box-shadow:inset 0 0 0 1px var(--lt-accent-strong)}
+.ac-area.is-active .ac-area-icon{color:var(--lt-accent)}
+.ac-area.has-open .ac-area-count{color:var(--lt-accent-strong)}
+.ac-area:focus-visible{outline:2px solid var(--lt-accent);outline-offset:2px}
+@media (max-width:900px){.ac-areas{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.ac-area{min-height:104px;padding:12px 10px}.ac-area .ac-area-count{font-size:26px}}
+@media (prefers-reduced-motion:reduce){.ac-area{transition:none}.ac-area:hover{transform:none}}
+/* Version 568: Leads → Reiter „Kontingent voll“ – der Weg zum Steuern unter API Controlling */
+.lt-quota-note .lt-quota-link{font-weight:700;color:var(--lt-accent);text-decoration:underline;text-underline-offset:2px;white-space:normal}
+/* Version 568: Übersicht der Auslieferungen – mehrere Kontingente im Dashboard je mit eigenem Balken (wie bei einer Menge) */
+.order-quota-rows{display:grid;gap:4px;margin:1px 0 4px}
+.order-quota-row{display:grid;grid-template-columns:minmax(0,max-content) minmax(36px,1fr) max-content;align-items:center;gap:8px;font-size:12px;font-variant-numeric:tabular-nums;color:var(--ov-muted)}
+.order-quota-row .oq-name{max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;font-weight:800;letter-spacing:.02em;color:var(--ov-ink-2)}
+.order-quota-row .order-bar.is-mini{height:5px;margin:0}
+.order-quota-row .oq-num{white-space:nowrap}
+.order-quota-row .oq-num b{font-size:13px;font-weight:800;color:var(--ov-ink)}
+.order-quota-row.is-full .oq-num b,.order-quota-row.is-full .oq-name{color:var(--ov-ink)}

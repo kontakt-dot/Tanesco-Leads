@@ -59,7 +59,7 @@ describe("Version 542 – API Controlling", () => {
     expect(shell).toContain('PAGE_LABELS["API-Fehler"] = "API Controlling";'); expect(shell).toContain(': page === "API-Fehler" ? <ApiControllingWorkspace /> :');
     const page = read("../client/src/components/ApiControllingWorkspace.tsx");
     expect(Array.from(page.matchAll(/\{ key: "(\w+)", label: "([^"]+)"/g)).map((match) => `${match[1]}:${match[2]}`)).toEqual(["fehler:API-Fehler", "nicht_ausgeliefert:Nicht ausgeliefert", "kontingent:Kontingent voll" /* v560 */, "gespraeche:Fehlgeschlagene Gespräche"]);
-    expect(page).toContain('className="dashboard-tabs dashboard-segments ac-tabs" role="tablist"'); expect(page).toContain("<h1>API Controlling</h1>");
+    expect(page).toContain('<nav className="ac-areas" role="tablist" aria-label="Bereiche von API Controlling">'); // v568: große Kästen statt Reiter im Kopf expect(page).toContain("<h1>API Controlling</h1>");
     expect(page).toContain('url.searchParams.set("reiter", next)'); expect(page).toContain("const notDelivered = trpc.leadops.leadsOverview.useQuery(");
     expect(read("../client/src/components/ApiErrorsWorkspace.tsx")).toContain("return head ? head(actions) : <header");
     const routers = read("./routers.ts");

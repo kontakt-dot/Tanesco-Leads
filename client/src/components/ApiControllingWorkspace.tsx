@@ -29,6 +29,8 @@ const TABS: Array<{ key: ControllingTab; label: string; icon: typeof Unplug; int
 ];
 const readTab = (): ControllingTab => { try { const value = new URLSearchParams(window.location.search).get("reiter"); return TABS.some((tab) => tab.key === value) ? value as ControllingTab : "fehler"; } catch { return "fehler"; } };
 const count = (value: number) => value.toLocaleString("de-DE");
+/** v568: die kleine Zeile unter dem Namen des Bereichs – was die Zahl zählt */
+export const AREA_NOTE: Record<ControllingTab, string> = { fehler: "beim Käufer nicht angekommen", nicht_ausgeliefert: "bei keinem Käufer", kontingent: "warten auf Platz beim Kunden", gespraeche: "nicht bewertet" };
 
 export default function ApiControllingWorkspace() {
   const [tab, setTabState] = useState<ControllingTab>(readTab);
@@ -45,11 +47,12 @@ export default function ApiControllingWorkspace() {
   const quotaFull = trpc.leadops.quotaFullOverview.useQuery(undefined, { retry: false, staleTime: 30_000 }).data?.total; // v560
   const badge: Record<ControllingTab, number | undefined> = { fehler: apiOpen, nicht_ausgeliefert: notDelivered, kontingent: quotaFull, gespraeche: failed };
   const current = TABS.find((item) => item.key === tab)!;
-  const head = (actions?: ReactNode) => <header className="page-intro compact ac-intro"><div><span className="eyebrow">ANALYSE</span><h1>API Controlling</h1><p>{current.intro}</p></div>
-    <div className="ac-head-side">
-      <div className="dashboard-tabs dashboard-segments ac-tabs" role="tablist" aria-label="Bereiche von API Controlling">{TABS.map(({ key, label, icon: Icon }) => <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? "active" : ""} onClick={() => setTab(key)}><Icon className="h-3.5 w-3.5" aria-hidden="true" /> {label}{badge[key] ? <em className="ac-tab-count" aria-label={`${count(badge[key]!)} offen`}>{count(badge[key]!)}</em> : null}</button>)}</div>
-      {actions}
-    </div></header>;
+  // v568 (Wunsch vom 28.12., 15:48: „… die Felder API-Fehler, Nicht ausgeliefert, Kontingent voll, Fehlgeschlagene Gespräche … sollen … präsenter erscheinen als Box,
+  // so wie bei Offene Probleme … weil das ist ein sehr wichtiger, relevanter Bereich“): die vier Bereiche als große Kästen mit Zahl gleich unter dem Kopf –
+  // im Look der Kästen „Offene Probleme“; die kleinen Reiter im Kopf sind dafür weg. Ein Klick öffnet den Bereich.
+  const areas = <nav className="ac-areas" role="tablist" aria-label="Bereiche von API Controlling">{TABS.map(({ key, label, icon: Icon }) => <button key={key} type="button" role="tab" aria-selected={tab === key} className={`ac-area ${tab === key ? "is-active" : ""} ${badge[key] ? "has-open" : ""}`} onClick={() => setTab(key)}><Icon className="ac-area-icon" aria-hidden="true" /><strong className="ac-area-count">{typeof badge[key] === "number" ? count(badge[key]!) : "–"}</strong><span>{label}</span><small>{AREA_NOTE[key]}</small></button>)}</nav>;
+  const head = (actions?: ReactNode) => <><header className="page-intro compact ac-intro"><div><span className="eyebrow">ANALYSE</span><h1>API Controlling</h1><p>{current.intro}</p></div>
+    {actions ? <div className="ac-head-side">{actions}</div> : null}</header>{areas}</>;
   if (tab === "fehler") return <ApiErrorsWorkspace head={head} />;
   return <div className="fx-scope af ac">{head()}{tab === "nicht_ausgeliefert" ? <NotDeliveredPanel onShowErrors={() => setTab("fehler")} /> : tab === "kontingent" ? <QuotaFullPanel /> : <FailedCallsPanel period={period} onPeriod={setPeriod} />}</div>;
 }

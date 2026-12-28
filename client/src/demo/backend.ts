@@ -15,6 +15,7 @@ import { registerValidatedLeads } from "./validated"; // v559
 import { registerDeliveryReport } from "./delivery-report"; // v563
 import { registerAlarm } from "./alarm"; // v564
 import { registerReclaimLog } from "./reclaim-log"; // v565
+import { registerQuotaLeads } from "./quota-leads"; // v568
 import { registerQuotaGate, type DemoQuota, type QuotaBlocked as DemoQuotaBlocked } from "./quota-gate"; // v550
 import { callLeadOutcome as v520Outcome, summarizeOutcomes as v520Summarize, type CallLeadOutcome as V520Outcome, type LeadOwnerFacts as V520Facts } from "../../../shared/call-lead-owner"; // v520
 import { buyerIdentity as v520BuyerIdentity, type BuyerIdentity as V520Buyer } from "../../../shared/lead-list-filter"; // v520
@@ -4576,6 +4577,7 @@ v538Kombi.wrapOrders(procedures);
 registerDeliveryReport({ procedures, store: () => store });
   registerAlarm({ procedures, store: () => store }); // v564: Alarm, wenn etwas stockt
   registerReclaimLog({ procedures, store: () => store }); // v565: Rückmeldungen über die Schnittstelle
+  registerQuotaLeads({ procedures, store: () => store }); // v568: Reiter „Kontingent voll“ unter Leads
 export async function callProcedure(path: string, input: unknown) {
   if (path === "leadops.listCalls" || path === "leadops.getCall" || path === "leadops.callStatistics") await releaseDuePlans();
   const handler = procedures[path];

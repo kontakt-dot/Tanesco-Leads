@@ -27,23 +27,23 @@ describe("Version 542 – API Controlling", () => {
   it("Menüpunkt „API Controlling“; oben drei Reiter wie im Dashboard – „API-Fehler“ zeigt die Seite wie bisher, die Reiter stehen in der Adresse", async () => {
     window.history.replaceState(null, "", "/?page=API-Fehler");
     const view = renderApp();
-    await until(() => Boolean(view.container.querySelector(".ac-tabs")) && Boolean(view.container.querySelector(".af-tiles .af-tile")));
+    await until(() => Boolean(view.container.querySelector(".ac-areas")) && Boolean(view.container.querySelector(".af-tiles .af-tile")));
     const nav = Array.from(view.container.querySelectorAll(".nav-item")).map((node) => clean(node.textContent)); expect(nav.some((text) => text.startsWith("API Controlling"))).toBe(true); expect(nav.some((text) => text.startsWith("API-Fehler"))).toBe(false);
     expect(clean(view.container.querySelector(".af h1")?.textContent)).toBe("API Controlling");
-    const tabs = Array.from(view.container.querySelectorAll<HTMLButtonElement>(".ac-tabs [role=tab]"));
-    expect(tabs.map((tab) => clean(tab.textContent).replace(/\s*\d[\d.]*$/, ""))).toEqual(["API-Fehler", "Nicht ausgeliefert", "Kontingent voll" /* v560 */, "Fehlgeschlagene Gespräche"]);
+    const tabs = Array.from(view.container.querySelectorAll<HTMLButtonElement>(".ac-areas [role=tab]"));
+    expect(tabs.map((tab) => clean(tab.querySelector("span")?.textContent))).toEqual(["API-Fehler", "Nicht ausgeliefert", "Kontingent voll" /* v560 */, "Fehlgeschlagene Gespräche"]); // v568: Kästen mit Zahl, Name und Zeile darunter
     expect(tabs[0].getAttribute("aria-selected")).toBe("true");
     expect(Array.from(view.container.querySelectorAll(".af .page-intro button")).some((node) => clean(node.textContent) === "Absagen auswerten")).toBe(true); // die Knöpfe der Seite stehen weiter oben
     // die Zahl am Reiter „Nicht ausgeliefert“ ist die der Kachel unter „Leads“
     const overview = await callProcedure("leadops.leadsOverview", undefined) as { ready: number };
-    await until(() => clean(tabs[1].querySelector(".ac-tab-count")?.textContent) === overview.ready.toLocaleString("de-DE"));
-    expect(clean(tabs[1].querySelector(".ac-tab-count")?.textContent)).toBe(overview.ready.toLocaleString("de-DE"));
+    await until(() => clean(tabs[1].querySelector(".ac-area-count")?.textContent) === overview.ready.toLocaleString("de-DE"));
+    expect(clean(tabs[1].querySelector(".ac-area-count")?.textContent)).toBe(overview.ready.toLocaleString("de-DE"));
     await act(async () => { fireEvent.click(tabs[3] /* v560: davor „Kontingent voll“ */); }); await settle(400);
     expect(window.location.search).toContain("reiter=gespraeche");
     await until(() => Boolean(view.container.querySelector(".ac-failed .ac-periods")));
     expect(clean(view.container.querySelector(".ac-failed h2")?.textContent)).toBe("Fehlgeschlagene Gespräche");
     expect(Array.from(view.container.querySelectorAll(".ac-periods button")).map((node) => clean(node.textContent))).toEqual(["Heute", "Gestern", "7 Tage", "30 Tage", "Gesamt"]);
-    await act(async () => { fireEvent.click(Array.from(view.container.querySelectorAll<HTMLButtonElement>(".ac-tabs [role=tab]"))[0]); }); await settle(300);
+    await act(async () => { fireEvent.click(Array.from(view.container.querySelectorAll<HTMLButtonElement>(".ac-areas [role=tab]"))[0]); }); await settle(300);
     expect(window.location.search).not.toContain("reiter=");
   }, 60_000);
 
@@ -55,7 +55,7 @@ describe("Version 542 – API Controlling", () => {
     window.history.replaceState(null, "", "/?page=API-Fehler&reiter=nicht_ausgeliefert");
     const view = renderApp();
     await until(() => view.container.querySelectorAll(".ac-list .ac-row").length > 0);
-    expect(Array.from(view.container.querySelectorAll(".ac-tabs [role=tab]"))[1].getAttribute("aria-selected")).toBe("true");
+    expect(Array.from(view.container.querySelectorAll(".ac-areas [role=tab]"))[1].getAttribute("aria-selected")).toBe("true");
     const rows = () => Array.from(view.container.querySelectorAll<HTMLElement>(".ac-list .ac-row"));
     expect(rows()).toHaveLength(Math.min(50, data.rows.length));
     const first = rows()[0]; const want = data.rows[0];
