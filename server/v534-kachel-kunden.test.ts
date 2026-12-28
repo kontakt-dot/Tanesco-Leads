@@ -11,14 +11,15 @@ const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf
 describe("Version 534 – Kunden in der Kachel „Ausgelieferte Leads“", () => {
   it("Zeile je Kunde: Kürzel-Schild und Anteil kommen aus der Gestaltung, der Text bleibt Name · Zahl · Sparten", () => {
     const page = read("../client/src/components/LiveDashboard.tsx");
-    expect(page).toContain('role="listitem" className="db-whom-row" data-mono={whomMono(row.name)} title={`${row.name}: ${leadsWord(row.leads)}${share ? ` – ${share} dieser Seite` : ""}`}>');
-    expect(page).toContain('<span className="db-split-whom-count"><b>{row.leads.toLocaleString("de-DE")}<span className="db-whom-unit"> {row.leads === 1 ? "Lead" : "Leads"}</span></b></span>');
+    // v570: die Zeilen stehen jetzt in den Umsatz-Kacheln – Kürzel-Schild aus der Gestaltung, Name, Geld, darunter Leads mit Sparten
+    expect(page).toContain('<li key={row.name} className="db-cust-row" data-mono={whomMono(row.name)} title={`${row.name}: ${leadsWord(row.leads)} · ${currency(row.amount)}`}>');
+    expect(page).toContain('<b>{row.leads.toLocaleString("de-DE")}</b> {row.leads === 1 ? "Lead" : "Leads"}{whomCategories(row.byCategory)}');
     // v558 (Wunsch vom 26.12.: „Ladebalken bei Around und bei Wattfox weg“): statt der Linie „… % angekommen“
-    expect(page).not.toContain('<span className="db-whom-line"'); expect(page).toContain("{whomCategories(row.byCategory)}{whomArrived(row.name)}</span>");
+    expect(page).not.toContain('<span className="db-whom-line"'); expect(page).toContain("{whomArrived(row.name)}"); // v570: „angekommen“ in eigener Zeile der Kunden-Zeile
     // Sparten als Schilder in ihrer Farbe, mit Zeichen – der Punkt dazwischen bleibt im Text
     expect(page).toContain('<span className="db-whom-chip" data-emoji={category ? categoryEmoji(category) || undefined : undefined} style={category ? ({ "--c": categoryColor(category) } as CSSProperties) : undefined}>');
     expect(page).toContain('{index ? <span className="db-whom-sep" aria-hidden="true">{"\\u00a0· "}</span> : null}');
-    expect(page).toContain("const whomShare = (part: number, whole: number) => whole > 0 ? `${((part / whole) * 100).toLocaleString(\"de-DE\", { maximumFractionDigits: part / whole < 0.1 ? 1 : 0 })} %` : \"\";");
+    expect(page).not.toContain("const whomShare ="); // v570: der Anteil je Kunde (bis v569 beim Drüberfahren) entfällt – die Kunden stehen in ihren Umsatz-Kacheln
   });
 
   it("Gestaltung: nur Farben aus dem Schema; seit Version 535 flach und schmal (zwei kurze Zeilen je Kunde)", () => {

@@ -13,7 +13,7 @@ describe("Version 535 – Profilbilder und eine schmale Liste in „Ausgeliefert
     expect(page).toContain('import { useBuyerAvatar } from "./AvatarUpload";');
     expect(page).toContain("const buyerPicture = useBuyerAvatar();");
     expect(page).toContain("const picture = buyerPicture(null, row.name, true);");
-    expect(page).toContain('{picture ? <img className="db-whom-pic" src={picture} alt="" decoding="async" draggable={false} onError={(event) => { event.currentTarget.style.display = "none";');
+    expect(page).toContain('{picture ? <img className="db-cust-pic" src={picture} alt="" decoding="async" draggable={false} onError={(event) => { event.currentTarget.style.display = "none";'); // v570: in den Umsatz-Kacheln
   });
 
   it("ab sieben Kunden je Seite die ersten fünf – der Rest auf Klick („+ n weitere anzeigen“ / „Weniger anzeigen“)", () => {

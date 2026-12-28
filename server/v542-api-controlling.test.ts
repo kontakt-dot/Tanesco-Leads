@@ -74,7 +74,7 @@ describe("Version 542 – API Controlling", () => {
   it("Dashboard: Integrationsgesundheit wieder neben dem Lead-Verlauf; unter „Ausgelieferte Leads“ keine Prozentzahl mehr unter der Zahl – die Linie bleibt", () => {
     const dashboard = read("../client/src/components/LiveDashboard.tsx");
     expect(dashboard).not.toContain("dashboard-gesundheit"); expect(dashboard).toContain('<section id="dashboard-stundenverlauf" className="analytics-grid mt-4">');
-    expect(dashboard).toContain('<span className="db-split-whom-count"><b>'); expect(dashboard).not.toContain("data-share=");
+    expect(dashboard).toContain('<b className="db-cust-money">{currency(row.amount)}</b>'); expect(dashboard).not.toContain("data-share="); // v570: rechts je Kunde sein Geld, ohne Prozentzahl
     expect(dashboard).toContain("{whomArrived(row.name)}"); // v558: statt der Linie „… % angekommen“ (Wunsch vom 26.12.)
     expect(read("../client/src/bausteine.css")).not.toContain("content:attr(data-share)");
   });

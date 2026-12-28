@@ -99,14 +99,15 @@ describe("Version 484 – Dashboard: gewählte Kategorie oben links", () => {
     const scope = tile.querySelector(".db-stat-scope")!; expect(scope).toBeTruthy();
     expect(Array.from(scope.querySelectorAll(".dash-pill")).map((node) => clean(node.textContent))).toEqual([first.name]);
     expect(scope.getAttribute("title")).toBe(`Nur ${first.name}`);
-    expect(tile.querySelectorAll(".db-split-whom > span").length).toBeGreaterThan(0); // die Kunden stehen weiter da …
-    expect(tile.querySelectorAll(".db-split-whom-cats")).toHaveLength(0); // … nur ohne „151 PV“ dahinter
+    // v570: die Kunden stehen in ihren Umsatz-Kacheln – dort weiter da, nur ohne „151 PV“ dahinter
+    expect(root.querySelectorAll(".db-rail .db-cust-row").length).toBeGreaterThan(0);
+    expect(root.querySelectorAll(".db-rail .db-split-whom-cats")).toHaveLength(0);
     expect(root.querySelectorAll(".db-rail .db-stat-scope")).toHaveLength(1); // nur oben links
     cleanup(); forget();
     root = await open("page=Dashboard&period=all", 3500); await until(() => Boolean(root.querySelector(".db-rail .db-split")));
     tile = root.querySelector(".db-rail .db-stat")!;
     expect(tile.querySelector(".db-stat-scope")).toBeNull(); // alle Kategorien: kein Schild
-    expect(tile.querySelectorAll(".db-split-whom-cats").length).toBeGreaterThan(0); // und hinter den Kunden wieder „100 PV · 51 WP“
+    expect(root.querySelectorAll(".db-rail .db-split-whom-cats").length).toBeGreaterThan(0); // und hinter den Kunden wieder „100 PV · 51 WP“ (seit v570 in den Umsatz-Kacheln)
     if (categories.length > 2) { // zwei von mehreren: beide Schilder, die Aufteilung bleibt
       cleanup(); window.localStorage.setItem("tanesco.dashboard-categories", JSON.stringify([categories[0].id, categories[1].id]));
       root = await open("page=Dashboard&period=all", 3500); await until(() => Boolean(root.querySelector(".db-rail .db-split")));

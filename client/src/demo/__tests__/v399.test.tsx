@@ -55,7 +55,7 @@ describe("Version 399 – Produkte anlegen, Kategorien im Dashboard, Menü im Se
   it("Dashboard: unter „Ausgelieferte Leads“ stehen die Lead-Kategorien mit ihrer Zahl – seit v408 je Seite (an Firmenkunden, an Plattformen), die stärkste zuerst, höchstens drei, der Rest als „+ n weitere“", async () => {
     // derselbe Zeitraum wie im Dashboard („Gesamt“ = bis jetzt) – sonst zählten Auslieferungen später am Tag schon mit (je nach Uhrzeit des Laufs)
     const before = new Date();
-    const root = await open("page=Dashboard&period=all", 2500); await until(() => root.querySelectorAll(".db-stat .db-split-cats").length === 2);
+    const root = await open("page=Dashboard&period=all", 2500); await until(() => root.querySelectorAll(".db-rail .db-cust-row").length > 1);
     const split = await callProcedure("leadops.revenueSplit", { from: new Date(0), until: before }) as { companyByCategory: Array<{ categoryId: number | null; leads: number }>; platformByCategory: Array<{ categoryId: number | null; leads: number }> };
     const nameOf = (id: number | null) => table("leadCategories").find((row) => row.id === id)?.name ?? "Ohne Kategorie";
     const tile = root.querySelector(".db-rail .db-stat")!; expect(clean(tile.querySelector(".db-stat-label")?.textContent)).toBe("Ausgelieferte Leads");
@@ -66,9 +66,10 @@ describe("Version 399 – Produkte anlegen, Kategorien im Dashboard, Menü im Se
       const rows = sides[index]; expect(parts[index].querySelector(".db-split-cats")).toBeNull();
       // jeder Lead hat eine Sparte: zusammen genau die Zahl dieser Seite
       expect(rows.reduce((sum, row) => sum + row.leads, 0)).toBe(Number(clean(parts[index].querySelector("b")?.textContent).replace(/\./g, "")));
-      const lines = Array.from(parts[index].querySelectorAll(".db-split-whom > span")); expect(lines.length).toBeGreaterThan(0);
+      // v570: die Kunden stehen in ihren Umsatz-Kacheln (Firmenkunden, Plattformen) – je Zeile seine Leads mit ihren Sparten
+      const lines = Array.from(root.querySelectorAll(".db-rail .db-stat")[index + 1].querySelectorAll(".db-cust-row")).filter((row) => row.querySelector(".db-cust-leads > b")); expect(lines.length).toBeGreaterThan(0);
       for (const line of lines) {
-        const leads = Number(clean(line.querySelector(".db-split-whom-count b")?.textContent).replace(/\D/g, ""));
+        const leads = Number(clean(line.querySelector(".db-cust-leads > b")?.textContent).replace(/\D/g, ""));
         const counts = clean(line.querySelector(".db-split-whom-cats")?.textContent).split(" · ").map((part) => Number(part.replace(/^([\d.]+).*$/, "$1").replace(/\./g, "")));
         expect(counts.reduce((sum, value) => sum + value, 0), clean(line.textContent)).toBe(leads); // je Kunde: seine Sparten ergeben seine Zahl
       }

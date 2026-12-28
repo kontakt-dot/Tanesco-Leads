@@ -146,8 +146,9 @@ describe("v493: Dublette und Abgelehnt zählen jeden Lead einmal – wie „API-
 describe("v493: Oberfläche – Dashboard, API-Fehler, Handy-Menü", () => {
   it("Umsatz-Kacheln ohne doppelte Beträge; „gesamt“ unter der Summe eines Kunden", () => {
     const dashboard = read("../client/src/components/LiveDashboard.tsx");
-    expect(dashboard).toContain("const companyFoot = companyRows.length > 1 ?"); expect(dashboard).toContain("const platformFoot = platformRows.length > 1 ?"); expect(dashboard).not.toContain("totalFoot");
-    expect(dashboard).toContain('const onlyName = (rows: MoneyRow[]) => (rows.length === 1 ? `${rows[0].name} · ` : "");');
+    // v570: je Kunde eine Zeile in seiner Umsatz-Kachel (auch bei einem) – darum steht sein Name nicht mehr vorn im Satz unter der Zahl
+    expect(dashboard).toContain('moneyList(firmLines, "firms", "Umsatz je Firmenkunde")'); expect(dashboard).toContain('moneyList(platformLines, "platforms", "Geld je Plattform")'); expect(dashboard).not.toContain("totalFoot");
+    expect(dashboard).not.toContain("onlyName(");
     expect(dashboard).toContain('<small className="db-pct db-total-word"'); expect(dashboard).toMatch(/percent total( quota=\{[^}]+\} quotaEmpty=\{noQuota\})? onPick=/); // v527: dazu das Kontingent
     expect(dashboard).toContain("{several ? `${count(group.rows.length)} Auslieferungen` : group.rows[0]?.categoryName ?? \"\"}"); // v569: am Handy beim Kunden „N Auslieferungen“, daneben groß die Summe (bis v568 „… · insgesamt …“)
   });

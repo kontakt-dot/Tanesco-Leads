@@ -48,6 +48,6 @@ describe("v464 – Lead-Daten im Gespräch", () => {
   it("Dashboard: alle Kunden mit ihrer Zahl statt „5 davon an …“", () => {
     const dashboard = read("../client/src/components/LiveDashboard.tsx");
     expect(dashboard).not.toContain("davon an ${rows[0].name}");
-    expect(dashboard).toContain('<span className="db-split-whom" role="list">');
+    expect(dashboard).toContain('<ul className="db-cust-list" aria-label={label}>'); // v570: alle Kunden mit ihrer Zahl – in ihren Umsatz-Kacheln
   });
 });

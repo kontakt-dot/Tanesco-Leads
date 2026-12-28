@@ -14,7 +14,7 @@ describe("Version 558 – „… % angekommen“ statt der Linie unter dem Kunde
     expect(dashboard).toContain("const group = orderGroups.find((entry) => entry.key === buyerGroupKey(name)); if (!group) return null;");
     expect(dashboard).toContain("const sent = sentOf(group.totals); if (sent <= 0) return null;");
     expect(dashboard).toContain("<b>{rate(group.totals.accepted, sent)}</b> angekommen</span>");
-    expect(dashboard).toContain("{whomCategories(row.byCategory)}{whomArrived(row.name)}</span>");
+    expect(dashboard).toContain("{whomArrived(row.name)}\n      </li>"); // v570: in der Kunden-Zeile der Umsatz-Kachel
   });
   it("beim Drüberfahren: wie viele von wie vielen, und was nicht genommen wurde (Dubletten, Absagen)", () => {
     const dashboard = read("../client/src/components/LiveDashboard.tsx");

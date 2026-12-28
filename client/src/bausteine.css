@@ -6461,3 +6461,44 @@ html.dark .pr-mark.has-picture,html.dark .pr-card.has-brand .pr-mark.has-picture
 .db .db-orders.is-grouped tfoot>tr:last-child>:last-child{border-bottom-right-radius:16px}
 /* Version 569: unten im Handy-Menü „Qualitätskontrolle“ in zwei Zeilen (weicher Trennstrich) statt abgeschnitten */
 .mobile-tabbar button span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:1.12;text-align:center;white-space:normal}
+/* Version 570 (Bild vom 28.12., 17:05: „design diesen Bereich generell um – Plattformen Around und Wattfox sollen bei Umsatz aus Plattformen rein und
+   Wärmekraft bei Firmenkunden; was links kommt, kannst du episch umdesignen – professionell, sinnvoll, modern“ und 17:03: „mach den Graphen sinnvoller“):
+   links der Verlauf mit Durchschnitt, stärkstem Punkt und Zeitpunkten, darunter die Aufteilung und wie viel ankam; je Kunde eine Zeile in seiner Umsatz-Kachel.
+   Nur Farben aus dem Design. */
+.db-rail .db-stat .db-trend{position:relative;display:grid;gap:6px;width:100%;margin:6px 0 2px;padding:0;border:0;background:none;font:inherit;color:inherit;text-align:left;cursor:pointer}
+.db-rail .db-stat .db-trend:focus-visible{outline:2px solid var(--lt-accent);outline-offset:4px;border-radius:10px}
+.db-rail .db-stat .db-trend .db-spark.lg-spark{position:relative;right:auto;top:auto;width:100%;max-width:none;height:84px;pointer-events:auto}
+.db-trend-axis{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:10.5px;font-weight:600;line-height:1.2;color:var(--lt-muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.db-trend-axis .db-trend-avg{display:inline-flex;align-items:center;gap:5px;color:var(--lt-ink-2)}
+.db-trend-axis .db-trend-avg::before{content:"";width:14px;border-top:2px dashed var(--lt-faint)}
+.lg-trend .lg-trend-avg{stroke:var(--lt-faint);stroke-width:1.5;stroke-dasharray:5 5}
+.lg-trend-peak{position:absolute;z-index:2;transform:translate(-50%,-50%);padding:1px 7px;border-radius:999px;font-size:10.5px;font-weight:800;line-height:1.45;color:var(--lt-accent-ink);background:var(--lt-accent);white-space:nowrap;pointer-events:none}
+.lg-trend-peak.is-left{transform:translate(calc(-100% - 9px),-50%)}
+.lg-trend-peak.is-right{transform:translate(9px,-50%)}
+.lg-trend-cross{position:absolute;top:0;bottom:0;border-left:1px dashed var(--lt-line-2);pointer-events:none}
+.lg-trend-dot{position:absolute;z-index:2;width:9px;height:9px;transform:translate(-50%,-50%);border-radius:50%;background:var(--lt-accent);box-shadow:0 0 0 2px var(--lg-ring);pointer-events:none}
+.lg-trend-tip{position:absolute;top:calc(100% + 4px);z-index:4;transform:translateX(-50%);padding:5px 9px;border-radius:9px;font-size:11.5px;font-weight:600;line-height:1.3;color:var(--lt-ink-2);background:var(--lg-tip-bg);box-shadow:var(--lt-pop-shadow);white-space:nowrap;pointer-events:none}
+.lg-trend-tip b{font-weight:800;color:var(--lt-ink)}
+.lg-trend-tip.is-left{transform:translateX(calc(-100% + 12px))}
+.lg-trend-tip.is-right{transform:translateX(-12px)}
+.db-rail .db-stat:first-child>strong{font-size:40px;letter-spacing:-.04em}
+.db-split .db-arrival{grid-column:1/-1;display:flex;align-items:center;flex-wrap:wrap;gap:3px 5px;margin-top:6px;padding-top:9px;border-top:1px solid var(--lt-line);font-size:12px;font-weight:600;line-height:1.35;color:var(--lt-muted)}
+.db-split .db-arrival svg{width:13px;height:13px;flex:none;color:var(--lt-good)}
+.db-split .db-arrival>b{font-weight:800;color:var(--lt-good)}
+.db-stat .db-cust{margin-top:4px;padding-top:8px;border-top:1px solid var(--lt-line)}
+.db-cust-list{display:grid;margin:0;padding:0;list-style:none}
+.db-cust-row{position:relative;display:grid;grid-template-columns:30px minmax(0,1fr) auto;grid-template-areas:"mono name money" "mono leads paid" ". arrived arrived";column-gap:10px;row-gap:2px;align-items:center;padding:9px 0;border-bottom:1px solid var(--lt-line)}
+.db-cust-row:last-child{border-bottom:0;padding-bottom:2px}
+.db-cust-row::before{content:attr(data-mono);grid-area:mono;align-self:start;display:grid;place-items:center;width:30px;height:30px;border-radius:9px;font-size:10.5px;font-weight:800;letter-spacing:.03em;color:var(--lt-accent-ink);background:linear-gradient(150deg,color-mix(in srgb,var(--lt-accent-strong) 72%,white),var(--lt-accent-strong))}
+.db-cust-pic{grid-area:mono;align-self:start;position:relative;z-index:1;display:block;width:30px;height:30px;border-radius:9px;object-fit:cover;background:white;box-shadow:0 0 0 1px var(--lt-line);user-select:none}
+.db-cust-name{grid-area:name;min-width:0;font-size:13px;font-weight:750;line-height:1.3;color:var(--lt-ink);overflow-wrap:break-word}
+.db-cust-money{grid-area:money;align-self:start;font-size:15px;font-weight:800;line-height:1.3;color:var(--lt-ink);font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
+.db-cust-leads{grid-area:leads;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;min-width:0;font-size:11.5px;font-weight:600;line-height:1.35;color:var(--lt-muted);font-variant-numeric:tabular-nums}
+.db-cust-leads>b{font-weight:800;color:var(--lt-ink-2)}
+.db-cust-leads .db-split-whom-cats{display:inline-flex;flex-wrap:wrap;gap:0 8px}
+.db-cust-paid{grid-area:paid;align-self:start;font-size:11px;font-weight:600;line-height:1.35;color:var(--lt-muted);text-align:right;white-space:nowrap}
+.db-cust-paid .db-row-meta-link{font-size:inherit}
+.db-cust-row .db-whom-arrived{grid-area:arrived;display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:600;line-height:1.3;color:var(--lt-muted)}
+.db-cust-row .db-whom-arrived svg{width:11px;height:11px;flex:none;color:var(--lt-good)}
+.db-cust-row .db-whom-arrived b{font-weight:800;color:var(--lt-good)}
+@media (max-width:760px){.db-rail .db-stat .db-trend .db-spark.lg-spark{height:72px}.db-rail .db-stat:first-child>strong{font-size:36px}}

@@ -98,7 +98,7 @@ describe("v503 – Dashboard: „Lead-Verlauf“ mit Tag, Woche, Monat und Jahr"
     expect(dashboard).toContain('trpc.leadops.deliverySeries.useQuery({ from: range.from, until: range.until, unit: SPARK_UNIT[period] ?? "auto",'); // sonst wählt der Server (Spanne ab dem ersten Lead)
     expect(dashboard).toContain('const SPARK_UNIT: Partial<Record<DashboardPeriod, "hour" | "day">> = { today: "hour", yesterday: "hour", day: "hour", week: "day", last_week: "day", last_two_weeks: "day", month: "day", last_month: "day" };');
     expect(dashboard).toContain('const sparkUnit = (spark.data?.[0]?.key.length ?? 2) === 2 ? "hour" : spark.data![0].key.length === 10 ? "day" : "month";');
-    expect(dashboard).toContain('<Sparkline values={hours} className="db-spark" title={sparkTitle} />');
+    expect(dashboard).toContain('<TrendSpark values={hours} labels={sparkLabels} title={sparkTitle} average={sparkAverage} className="db-spark" />'); // v570: mit Durchschnitt, Zahl am stärksten Punkt und Zeitpunkten
   });
 
   it("Gestaltung: Wahl als Pille, Pfeile, „Heute“ – Farben über die Bausteine, Rot nur im hellen Design", () => {

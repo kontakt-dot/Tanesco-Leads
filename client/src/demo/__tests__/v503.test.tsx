@@ -98,11 +98,11 @@ describe("Version 503 – Lead-Verlauf: Tag, Woche, Monat, Jahr", () => {
     const auto = await callProcedure("leadops.deliverySeries", { from: new Date(0), until: new Date(), unit: "auto" }) as Bucket[];
     expect(auto[0].key).toMatch(/^\d{4}-\d{2}-\d{2}$/); expect(auto.length).toBeGreaterThan(5); expect(auto.length).toBeLessThan(63);
     const root = await open("page=Dashboard&period=all"); await until(() => Boolean(root.querySelector(".db-rail .db-stat .db-spark")));
-    expect(root.querySelector(".db-rail .db-stat .db-spark")?.getAttribute("title")).toBe("Je Tag im Zeitraum");
+    expect(root.querySelector(".db-rail .db-stat .db-spark")?.getAttribute("aria-label")).toBe("Je Tag im Zeitraum"); // v570: als Name des Graphen (der Hinweis beim Drüberfahren zeigt jetzt je Punkt Zeit und Anzahl)
     cleanup(); const busiest = [...auto].sort((a, b) => b.delivered - a.delivered)[0].key;
     try { window.localStorage.setItem("tanesco.dashboard-open-range", JSON.stringify({ since: busiest, before: busiest, day: busiest })); } catch { /* egal */ }
     const day = await open("page=Dashboard&period=day"); await until(() => Boolean(day.querySelector(".db-rail .db-stat .db-spark")));
-    expect(day.querySelector(".db-rail .db-stat .db-spark")?.getAttribute("title")).toBe("Verteilung über den Tag (0–23 Uhr)");
+    expect(day.querySelector(".db-rail .db-stat .db-spark")?.getAttribute("aria-label")).toBe("Verteilung über den Tag (0–23 Uhr)");
     expect(clean(day.querySelector(".lead-timeline .ltl-views button.is-on")?.textContent)).toBe("Tag");
   }, 90_000);
 });

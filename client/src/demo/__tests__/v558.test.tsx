@@ -28,14 +28,15 @@ describe("Version 558 – „angekommen“ statt der Linie unter dem Kunden", ()
 
   it("keine Linie mehr – je Kunde „… % angekommen“, genau wie in der Auslieferungsverteilung", async () => {
     window.history.replaceState(null, "", "/?page=Dashboard&period=all"); const { container: root } = renderApp();
-    await until(() => Boolean(root.querySelector(".db-split .db-whom-row .db-whom-arrived")));
-    const rows = Array.from(root.querySelectorAll<HTMLElement>(".db-split .db-split-whom > .db-whom-row")); expect(rows.length).toBeGreaterThan(1);
-    expect(root.querySelector(".db-split .db-whom-line")).toBeNull();
+    // v570: die Kunden stehen in ihren Umsatz-Kacheln – je Zeile „… % angekommen“; dazu in „Ausgelieferte Leads“ eine Zeile für alle zusammen
+    await until(() => Boolean(root.querySelector(".db-rail .db-cust-row .db-whom-arrived")));
+    const rows = Array.from(root.querySelectorAll<HTMLElement>(".db-rail .db-cust-row")); expect(rows.length).toBeGreaterThan(1);
+    expect(root.querySelector(".db-rail .db-whom-line")).toBeNull();
     const data = await callProcedure("leadops.orderDeliveryStatistics", { from: new Date(0), until: new Date() }) as { rows: OrderGroupRow[] };
     const groups = groupOrderRows(data.rows);
     let checked = 0;
     for (const row of rows) {
-      const name = clean(row.querySelector(".db-split-whom-name")?.textContent); const group = groups.find((entry) => entry.key === buyerGroupKey(name));
+      const name = clean(row.querySelector(".db-cust-name")?.textContent); const group = groups.find((entry) => entry.key === buyerGroupKey(name));
       const arrived = row.querySelector<HTMLElement>(".db-whom-arrived");
       if (!group || group.totals.accepted + group.totals.rejected === 0) { expect(arrived).toBeNull(); continue; }
       expect(arrived, name).not.toBeNull();
@@ -44,9 +45,12 @@ describe("Version 558 – „angekommen“ statt der Linie unter dem Kunden", ()
       checked += 1;
     }
     expect(checked).toBeGreaterThan(0);
-    // Reihenfolge im Text bleibt: Name · Zahl · Sparten – „angekommen“ steht danach
+    // Reihenfolge im Text: Name · Geld · Zahl · Sparten – „angekommen“ steht danach
     const first = rows.find((row) => row.querySelector(".db-whom-arrived"))!;
     expect(clean(first.textContent).endsWith("angekommen")).toBe(true);
+    // alle zusammen: wie „Gesamt“ in der Auslieferungsverteilung
+    const all = groups.reduce((sum, group) => ({ accepted: sum.accepted + group.totals.accepted, sent: sum.sent + group.totals.accepted + group.totals.rejected }), { accepted: 0, sent: 0 });
+    expect(clean(root.querySelector(".db-split .db-arrival > b")?.textContent)).toBe(rate(all.accepted, all.sent));
   }, 60_000);
 
   it("Gestaltung: nur Farben der Bausteine, in einer Zeile unter den Sparten", async () => {

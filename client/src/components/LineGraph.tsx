@@ -54,6 +54,31 @@ export function Sparkline({ values, className = "", title }: { values: number[];
 }
 
 /**
+ * v570 (Frage vom 28.12., 17:01: „Was zeigt der Graph oben rechts – macht das Sinn?“ – 17:03: „mach den Graphen sinnvoller“): der kleine Verlauf mit
+ * Bedeutung – gestrichelt der Durchschnitt, am stärksten Punkt seine Zahl, beim Drüberfahren für jeden Punkt Zeit und Anzahl („Mo., 15.12.: 214“).
+ * Die Beschriftung unten (erster und letzter Zeitpunkt, Durchschnitt) setzt die Kachel selbst darunter.
+ */
+export function TrendSpark({ values, labels, title, average, className = "", format = (value: number) => value.toLocaleString("de-DE") }: { values: number[]; labels: string[]; title: string; average: number; className?: string; format?: (value: number) => string }) {
+  const gradient = useId().replace(/:/g, ""); const [hover, setHover] = useState<number | null>(null);
+  if (values.length < 2 || !values.some((value) => value > 0)) return null; // ein einzelner Punkt ist kein Verlauf
+  const max = Math.max(...values); const n = values.length; const last = n - 1;
+  const points = values.map((value, index): [number, number] => [n === 1 ? W / 2 : (index / last) * W, H - (value / max) * (H - TOP)]);
+  const line = smoothPath(points); const peak = values.indexOf(max); const avgY = H - (Math.min(average, max) / max) * (H - TOP);
+  const left = (index: number) => `${(points[index][0] / W) * 100}%`; const top = (index: number) => `${(points[index][1] / H) * 100}%`;
+  const side = (index: number) => (n > 1 && index / last > 0.72 ? " is-left" : n > 1 && index / last < 0.18 ? " is-right" : "");
+  // die Zahl am stärksten Punkt steht neben dem Punkt (er liegt immer oben) – in der rechten Hälfte links davon, sonst rechts
+  const beside = (index: number) => (n > 1 && index / last > 0.5 ? " is-left" : " is-right");
+  const move = (event: React.PointerEvent<HTMLSpanElement>) => { const box = event.currentTarget.getBoundingClientRect(); if (box.width <= 0) return; setHover(Math.max(0, Math.min(n - 1, Math.round(((event.clientX - box.left) / box.width) * last)))); };
+  return <span className={`lg-spark lg-trend ${className}`} role="img" aria-label={title} onPointerMove={move} onPointerLeave={() => setHover(null)}>
+    <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id={gradient} x1="0" y1="0" x2="0" y2="1"><stop offset="0%" className="lg-area-top" /><stop offset="100%" className="lg-area-bottom" /></linearGradient></defs>
+      <path className="lg-area" d={`${line}L${W},${H}L0,${H}Z`} fill={`url(#${gradient})`} /><line className="lg-trend-avg" x1="0" x2={W} y1={fixed(avgY)} y2={fixed(avgY)} vectorEffect="non-scaling-stroke" /><path className="lg-line" d={line} vectorEffect="non-scaling-stroke" /></svg>
+    <i className="lg-spark-peak" style={{ left: left(peak), top: top(peak) }} />
+    {hover === null || hover === peak ? <b className={`lg-trend-peak${beside(peak)}`} style={{ left: left(peak), top: top(peak) }} aria-hidden="true">{format(max)}</b> : null}
+    {hover !== null ? <><span className="lg-trend-cross" style={{ left: left(hover) }} aria-hidden="true" /><span className="lg-trend-dot" style={{ left: left(hover), top: top(hover) }} aria-hidden="true" /><span className={`lg-trend-tip${side(hover)}`} style={{ left: left(hover) }} role="status">{labels[hover] ?? ""}: <b>{format(values[hover])}</b></span></> : null}
+  </span>;
+}
+
+/**
  * v511 (Bild vom 14.12., 18:46, Handy: „das ist so zusammengeschoben, das Datum und sowas – mach das passend“): Die Beschriftung unten in zwei Teilen,
  * z. B. „Mo.,“ und „16.11.“ – am Rechner nebeneinander wie bisher, auf dem Handy untereinander (siehe bausteine.css). Ohne Leerzeichen bleibt sie ein Teil („09:00“, „Jan“).
  */

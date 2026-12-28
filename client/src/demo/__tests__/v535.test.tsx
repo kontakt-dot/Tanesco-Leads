@@ -30,11 +30,12 @@ describe("Version 535 – Profilbilder in „Ausgelieferte Leads“", () => {
     const target = members.find((row) => /Nordlicht/i.test(`${row.company ?? ""} ${row.name ?? ""}`)); expect(target, "Nordlicht Energie unter „Kunden“").toBeTruthy();
     await call("leadops.setMemberAvatar", { membershipId: target!.membershipId, dataUrl: DOT });
     window.history.replaceState(null, "", "/?page=Dashboard&period=all"); const { container: root } = renderApp();
-    await until(() => Boolean(root.querySelector(".db-split .db-whom-row img.db-whom-pic")));
-    const rows = Array.from(root.querySelectorAll<HTMLElement>(".db-split .db-whom-row"));
-    const withPicture = rows.filter((row) => row.querySelector("img.db-whom-pic"));
-    expect(withPicture.map((row) => clean(row.querySelector(".db-split-whom-name")?.textContent))).toEqual(["Nordlicht Energie"]);
-    expect(withPicture[0].querySelector<HTMLImageElement>("img.db-whom-pic")!.getAttribute("src")).toBeTruthy();
+    // v570: die Kunden stehen in ihren Umsatz-Kacheln – das Bild dort vor dem Namen
+    await until(() => Boolean(root.querySelector(".db-rail .db-cust-row img.db-cust-pic")));
+    const rows = Array.from(root.querySelectorAll<HTMLElement>(".db-rail .db-cust-row"));
+    const withPicture = rows.filter((row) => row.querySelector("img.db-cust-pic"));
+    expect(withPicture.map((row) => clean(row.querySelector(".db-cust-name")?.textContent))).toEqual(["Nordlicht Energie"]);
+    expect(withPicture[0].querySelector<HTMLImageElement>("img.db-cust-pic")!.getAttribute("src")).toBeTruthy();
     expect(withPicture[0].dataset.mono).toBe("NE"); // das Kürzel bleibt darunter (falls das Bild nicht lädt)
     expect(clean(withPicture[0].textContent).startsWith("Nordlicht Energie")).toBe(true); // das Bild bringt keinen Text
   }, 60_000);

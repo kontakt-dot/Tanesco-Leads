@@ -101,28 +101,31 @@ describe("Version 400 – Dashboard: eine Leiste für beide Reiter, Umsatz in zw
     const figures = await callProcedure("leadops.statistics", range) as { revenue: number; delivered: number };
     const tiles = Array.from(root.querySelectorAll<HTMLElement>(".db-rail .db-stat"));
     expect(tiles.map((tile) => clean(tile.querySelector(".db-stat-label")?.textContent))).toEqual(["Ausgelieferte Leads", "Umsatz aus Firmenkunden", "Umsatz aus Plattformen", "Gesamtumsatz"]); // seit v400 ohne Kachel „Vorab abgelehnt“, seit v408 mit „Gesamtumsatz“
-    // Zeilen untereinander: Name, klein die Leads, rechts der Betrag – ab sieben Zeilen die übrigen als „+ n weitere“ mit ihrer Summe
-    const rowsOf = (tile: Element) => Array.from(tile.querySelectorAll(".db-rows > li")).map((li) => [clean(li.querySelector(".db-row-name")?.textContent), clean(li.querySelector("small")?.textContent), clean(li.querySelector("b")?.textContent)]);
+    // v570: je Kunde eine Zeile in seiner Umsatz-Kachel – Name, rechts das Geld, darunter seine Leads (ab sieben Kunden die ersten fünf, der Rest auf Klick)
+    const rowsOf = (tile: Element) => Array.from(tile.querySelectorAll(".db-cust-row")).map((li) => [clean(li.querySelector(".db-cust-name")?.textContent), clean(li.querySelector(".db-cust-leads > b")?.textContent), clean(li.querySelector(".db-cust-money")?.textContent)]);
+    const euros = (text: string | null | undefined) => Number(clean(text).replace(/[^\d,]/g, "").replace(",", "."));
     const leadsWord = (count: number) => `${count.toLocaleString("de-DE")} ${count === 1 ? "Lead" : "Leads"}`;
-    const lines = <T,>(list: T[], line: (row: T) => string[], amount: (row: T) => number) => list.length > 6 ? [...list.slice(0, 5).map(line), [`+ ${list.length - 5} weitere`, "zusammen", money(list.slice(5).reduce((sum, row) => sum + amount(row), 0))]] : list.map(line);
+    const shown = <T,>(list: T[]) => (list.length >= 7 ? list.slice(0, 5) : list);
     // jeder Firmenkunde eine Zeile – die Zahl oben ist ihre Summe, der stärkste zuerst
     const firms = split.byCompany.filter((row) => row.leads > 0 || row.revenue > 0); expect(firms.length).toBeGreaterThan(1);
-    expect(rowsOf(tiles[1])).toEqual(lines(firms, (row) => [row.name, leadsWord(row.leads), money(row.revenue)], (row) => row.revenue));
-    expect(tiles[1].querySelector(".db-rows")!.getAttribute("aria-label")).toBe("Umsatz je Firmenkunde");
+    expect(rowsOf(tiles[1])).toEqual(shown([...firms].sort((a, b) => b.revenue - a.revenue || b.leads - a.leads || a.name.localeCompare(b.name, "de"))).map((row) => [row.name, row.leads ? row.leads.toLocaleString("de-DE") : "", money(row.revenue)]));
+    expect(tiles[1].querySelector(".db-cust-list")!.getAttribute("aria-label")).toBe("Umsatz je Firmenkunde");
     expect(Math.round(firms.reduce((sum, row) => sum + row.revenue, 0) * 100) / 100).toBe(split.companies);
     expect(firms.map((row) => row.revenue)).toEqual([...firms.map((row) => row.revenue)].sort((a, b) => b - a)); // der stärkste zuerst
     expect(clean(tiles[1].querySelector("strong")?.textContent)).toBe(money(split.companies)); expect(clean(tiles[2].querySelector("strong")?.textContent)).toBe(money(split.platforms));
     expect(split.platformDelivered).toBeGreaterThan(0); expect(split.platforms).toBeGreaterThan(0); // die Vorschau liefert auch an Aroundhome – dort zählt, was Aroundhome zahlt
     expect(split.companies).toBeLessThan(figures.revenue); // die Lead-Preise der Plattform-Lieferungen stecken nicht mehr im Umsatz der Firmenkunden
     expect(clean(tiles[1].querySelector("small")?.textContent)).toBe(`Ø ${money(split.companies / split.companyLeads)} je Lead · ${split.companyLeads.toLocaleString("de-DE")} Leads`);
-    expect(split.byPlatform.length).toBeGreaterThan(1); // v493: mit nur einer Plattform stünde ihr Name vorn im Satz und keine Zeile darunter
+    expect(split.byPlatform.length).toBeGreaterThan(1);
     expect(clean(tiles[2].querySelector("small")?.textContent)).toBe(`${split.platformConfirmedLeads} Leads validiert${split.platformOpenLeads ? ` · ${split.platformOpenLeads} noch offen` : ""}`); // v559: „validiert“
-    // jede Plattform eine Zeile – auch ohne Geld; zusammen die Zahl oben
-    expect(rowsOf(tiles[2])).toEqual(lines(split.byPlatform, (row) => [row.name, [row.confirmedLeads ? `${row.confirmedLeads.toLocaleString("de-DE")} validiert` : "", row.openLeads ? `${row.openLeads.toLocaleString("de-DE")} offen` : ""].filter(Boolean).join(" · ") || "noch nichts validiert", money(row.confirmed)], (row) => row.confirmed));
+    // jede Plattform eine Zeile – auch ohne Geld; zusammen die Zahl oben; darunter „… validiert · … offen“
+    const platformRows = Array.from(tiles[2].querySelectorAll(".db-cust-row")); expect(platformRows.length).toBeGreaterThan(1); expect(tiles[2].querySelector(".db-cust-list")!.getAttribute("aria-label")).toBe("Geld je Plattform");
+    for (const row of platformRows) expect(clean(row.querySelector(".db-cust-paid")?.textContent)).toMatch(/^([\d.]+ validiert|noch nichts validiert)( · [\d.]+ offen)?$/);
+    if (platformRows.length < 7) expect(Math.round(platformRows.reduce((sum, row) => sum + euros(row.querySelector(".db-cust-money")?.textContent), 0) * 100) / 100).toBe(split.platforms);
     expect(Math.round(split.byPlatform.reduce((sum, row) => sum + row.confirmed, 0) * 100) / 100).toBe(split.platforms);
     // Gesamtumsatz: oben die Summe – seit v493 ohne die beiden Teile darunter (sie stehen in den Kacheln links daneben)
     expect(clean(tiles[3].querySelector("strong")?.textContent)).toBe(money(split.total)); expect(split.total).toBeCloseTo(split.companies + split.platforms, 2);
-    expect(rowsOf(tiles[3])).toEqual([]); expect(tiles[3].querySelector(".db-rows")).toBeNull();
+    expect(rowsOf(tiles[3])).toEqual([]); expect(tiles[3].querySelector(".db-cust")).toBeNull();
     // v566: statt „Ø … je ausgeliefertem Lead“ (über alle) der Durchschnitt getrennt für Firmenkunden und Plattformen
     expect(figures.delivered).toBeGreaterThan(0);
     expect(Array.from(tiles[3].querySelectorAll("small .db-avg")).map((line) => clean(line.textContent))).toEqual([`Ø ${money(split.companies / split.companyLeads)} je Lead an Firmenkunden`, split.platforms > 0 ? `Ø ${money(split.platforms / split.platformDelivered)} je Lead an Plattformen` : "Plattformen: noch nichts validiert"]);

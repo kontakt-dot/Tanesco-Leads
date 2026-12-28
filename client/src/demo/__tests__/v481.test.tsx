@@ -87,10 +87,11 @@ describe("Version 481 – Auslieferungsverteilung: Prozente oben, ohne Reklamier
   }, 60_000);
 
   it("„Ausgelieferte Leads“: hinter jedem Kunden seine Kategorien – die Kategorien aller Kunden stehen nicht mehr zusammen darunter", async () => {
-    const root = await open("page=Dashboard&period=all"); await until(() => Boolean(root.querySelector(".db-split-whom")));
-    const lines = Array.from(root.querySelectorAll(".db-split-whom > span")); expect(lines.length).toBeGreaterThan(0);
+    // v570: die Kunden stehen in ihren Umsatz-Kacheln – je Zeile hinter „n Leads“ seine Kategorien
+    const root = await open("page=Dashboard&period=all"); await until(() => Boolean(root.querySelector(".db-cust-row .db-split-whom-cats")));
+    const lines = Array.from(root.querySelectorAll(".db-cust-row")).filter((row) => row.querySelector(".db-cust-leads > b")); expect(lines.length).toBeGreaterThan(0);
     for (const line of lines) {
-      const leads = Number(clean(line.querySelector(".db-split-whom-count b")?.textContent).replace(/\D/g, ""));
+      const leads = Number(clean(line.querySelector(".db-cust-leads > b")?.textContent).replace(/\D/g, ""));
       const parts = clean(line.querySelector(".db-split-whom-cats")?.textContent).split(" · ").map((part) => Number(part.replace(/^([\d.]+).*$/, "$1").replace(/\./g, "")));
       expect(parts.reduce((sum, value) => sum + value, 0), clean(line.textContent)).toBeGreaterThanOrEqual(leads); // ein Lead in zwei Sparten zählt in beiden
     }

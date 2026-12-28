@@ -33,7 +33,8 @@ const table = (name: string) => (getStore().tables as unknown as Record<string, 
 const call = (path: string, input?: unknown) => callProcedure(path, input) as Promise<any>;
 const said = (text: string) => (document.body.textContent ?? "").includes(text);
 const forget = () => { try { for (const key of ["tanesco.dashboard-categories", "tanesco.dashboard-period", "tanesco.dashboard-custom-range"]) localStorage.removeItem(key); } catch { /* egal */ } };
-const rowsOf = (tile: Element) => Array.from(tile.querySelectorAll(".db-rows > li")).map((li) => [clean(li.querySelector(".db-row-name")?.textContent), clean(li.querySelector("small")?.textContent), clean(li.querySelector("b")?.textContent)]);
+/** v570: je Kunde eine Zeile in seiner Umsatz-Kachel – Name, Zahl der Leads, Geld */
+const rowsOf = (tile: Element) => Array.from(tile.querySelectorAll(".db-cust-row")).map((li) => [clean(li.querySelector(".db-cust-name")?.textContent), clean(li.querySelector(".db-cust-leads > b")?.textContent), clean(li.querySelector(".db-cust-money")?.textContent)]);
 const leadsWord = (count: number) => `${count.toLocaleString("de-DE")} ${count === 1 ? "Lead" : "Leads"}`;
 /** Der Käufer der Vorschau mit eigener Schnittstelle (Nordlicht Energie). */
 const buyer = () => { const endpoint = table("deliveryEndpoints")[0]; const membership = table("memberships").find((row) => row.id === endpoint.membershipId)!; return { membershipId: membership.id as number, userId: membership.userId as number }; };
@@ -47,30 +48,29 @@ describe("Version 408 – Dashboard: Gesamtumsatz, Zeilen je Kunde, Kategorien j
   beforeEach(() => { cleanup(); resetStore(); forget(); vi.spyOn(console, "error").mockImplementation(() => {}); });
   afterEach(() => { cleanup(); vi.restoreAllMocks(); resetStore(); forget(); });
 
-  it("viele Firmenkunden: die ersten fünf als Zeilen, der Rest als „+ n weitere“ mit seiner Summe – zusammen genau die Zahl oben; Gesamtumsatz = beide Teile", async () => {
+  it("viele Firmenkunden: die ersten fünf als Zeilen, der Rest auf Klick („+ n weitere anzeigen“, seit v570) – zusammen genau die Zahl oben; Gesamtumsatz = beide Teile", async () => {
     // fünf erfundene Firmenkunden mehr (Lieferungen ohne Bestellung): so stehen mehr als sechs Zeilen an
     const base = table("leadDeliveries").find((row) => row.result === "angenommen")!; const at = new Date(Date.now() - 2 * 3_600_000);
     for (let index = 1; index <= 5; index += 1) table("leadDeliveries").push({ ...base, id: 990_000 + index, buyerName: `Testkunde ${index}`, result: "angenommen", unitPrice: 10 * index, occurredAt: at, createdAt: at, stopId: null, orderId: null });
-    const before = new Date(); const root = await open("page=Dashboard&period=all"); await until(() => root.querySelectorAll(".db-rail .db-stat").length === 4 && root.querySelectorAll(".db-rail .db-rows").length === 2); // v493: der Gesamtumsatz ohne Zeilen
+    const before = new Date(); const root = await open("page=Dashboard&period=all"); await until(() => root.querySelectorAll(".db-rail .db-stat").length === 4 && root.querySelectorAll(".db-rail .db-cust").length === 2); // v493: der Gesamtumsatz ohne Zeilen
     const split = await call("leadops.revenueSplit", { from: new Date(0), until: before });
     const firms = (split.byCompany as Array<{ name: string; revenue: number; leads: number }>).filter((row) => row.leads > 0 || row.revenue > 0); expect(firms.length).toBeGreaterThan(6);
     expect(firms.filter((row) => row.name.startsWith("Testkunde")).map((row) => row.revenue).sort((a, b) => a - b)).toEqual([10, 20, 30, 40, 50]);
     const tiles = Array.from(root.querySelectorAll<HTMLElement>(".db-rail .db-stat"));
-    const rows = rowsOf(tiles[1]); expect(rows).toHaveLength(6);
-    expect(rows.slice(0, 5)).toEqual(firms.slice(0, 5).map((row) => [row.name, leadsWord(row.leads), money(row.revenue)]));
-    const rest = firms.slice(5); expect(rows[5]).toEqual([`+ ${rest.length} weitere`, "zusammen", money(rest.reduce((sum, row) => sum + row.revenue, 0))]);
-    const more = tiles[1].querySelector<HTMLElement>(".db-rows > li.is-more")!; for (const row of rest) expect(clean(more.title)).toContain(`${row.name}: ${money(row.revenue)} · ${leadsWord(row.leads)}`); // alle Namen beim Drüberfahren
+    const sorted = [...firms].sort((a, b) => b.revenue - a.revenue || b.leads - a.leads || a.name.localeCompare(b.name, "de")); const line = (row: { name: string; revenue: number; leads: number }) => [row.name, row.leads ? row.leads.toLocaleString("de-DE") : "", money(row.revenue)];
+    expect(rowsOf(tiles[1])).toEqual(sorted.slice(0, 5).map(line)); // die stärksten fünf
+    const more = tiles[1].querySelector<HTMLButtonElement>(".db-cust .db-whom-more")!; expect(clean(more.textContent)).toBe(`+ ${sorted.length - 5} weitere anzeigen`);
+    await click(more, 200); expect(rowsOf(tiles[1])).toEqual(sorted.map(line)); expect(clean(tiles[1].querySelector(".db-cust .db-whom-more")?.textContent)).toBe("Weniger anzeigen");
     expect(clean(tiles[1].querySelector("strong")?.textContent)).toBe(money(split.companies));
     // Gesamtumsatz: oben die Summe – seit v493 ohne die beiden Teile darunter (sie stehen in den Kacheln links daneben)
     expect(clean(tiles[3].querySelector(".db-stat-label")?.textContent)).toBe("Gesamtumsatz"); expect(clean(tiles[3].querySelector("strong")?.textContent)).toBe(money(split.total));
     expect(split.total).toBeCloseTo(split.companies + split.platforms, 2);
     expect(rowsOf(tiles[3])).toEqual([]);
     await click(tiles[3].querySelector(".info-tip-trigger"), 400); expect(clean(document.querySelector('[data-slot="popover-content"].info-tip span')?.textContent)).toBe(REVENUE_HINTS.total);
-    // an wen in Worten – nicht mehr „Name Zahl“
-    const who = Array.from(tiles[0].querySelectorAll(".db-split-who")).map((node) => clean(node.textContent));
-    // seit v464 (Wunsch vom 09.12.: „alle Kunden direkt sehen“): jeder Kunde mit „n Leads“ – nie eine nackte Zahl hinter dem Namen
-    const lines = Array.from(tiles[0].querySelectorAll(".db-split-whom > span")).map((node) => clean(node.textContent));
-    expect(who.length).toBe(2); expect(lines.length).toBeGreaterThan(1); expect(lines.every((line) => /\d+ Leads?\d/.test(line))).toBe(true); // v481: hinter „n Leads“ die Sparten des Kunden („10 PV · 6 WP“)
+    // v570: in „Ausgelieferte Leads“ keine Kunden mehr – sie stehen in ihren Umsatz-Kacheln, jeder mit „n Leads“ (seit v464), dahinter seine Sparten (v481)
+    expect(tiles[0].querySelectorAll(".db-split-who")).toHaveLength(0);
+    const lines = Array.from(tiles[1].querySelectorAll(".db-cust-leads")).map((node) => clean(node.textContent));
+    expect(lines.length).toBeGreaterThan(1); expect(lines.every((line) => /^[\d.]+ Leads?/.test(line))).toBe(true); expect(lines.some((line) => /^[\d.]+ Leads?\d/.test(line))).toBe(true);
   }, 60_000);
 
   it("mit Kategorie in der Leiste: je Seite nur diese Kategorie – und alle Zahlen nur für sie", async () => {

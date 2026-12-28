@@ -47,11 +47,14 @@ describe("Version 408 – Gesamtumsatz, Zeilen je Kunde, Kategorien je Seite", (
     const view = read("../client/src/components/LiveDashboard.tsx");
     expect(view).toContain('<Stat icon={<Wallet aria-hidden="true" />} label="Gesamtumsatz" hint={REVENUE_HINTS.total} value={split ? currency(split.total) : "–"}');
     // v493 (iPhone-Bild vom 11.12.: dieselben Beträge zweimal): Zeilen erst ab zwei – der Gesamtumsatz zeigt seine Teile nicht mehr (sie stehen links daneben)
-    expect(view).toContain('const companyFoot = companyRows.length > 1 ? <MoneyRows rows={companyRows} label="Umsatz je Firmenkunde" /> : null;');
-    expect(view).toContain('const platformFoot = platformRows.length > 1 ? <MoneyRows rows={platformRows} label="Geld je Plattform" /> : null;');
+    // v570 (Bild vom 28.12., 17:05): je Kunde eine Zeile in seiner Umsatz-Kachel – auch bei nur einem Kunden (Name, Leads, Geld)
+    expect(view).toContain('foot={sides.firms ? moneyList(firmLines, "firms", "Umsatz je Firmenkunde") : null}');
+    expect(view).toContain('foot={sides.platforms ? moneyList(platformLines, "platforms", "Geld je Plattform") : null}');
     expect(view).not.toContain("totalFoot"); expect(view).not.toContain("Gesamtumsatz aus Firmenkunden und Plattformen");
-    expect(view).toContain('<span className="db-split-whom" role="list">{shown.map((row) => { const share = many ? whomShare(row.leads, sum) : ""; const picture = buyerPicture(null, row.name, true); return <span key={row.name} role="listitem" className="db-whom-row" data-mono={whomMono(row.name)}'); // v534: je Kunde eine eigene Zeile – Name, Zahl, Sparten wie bisher; v535: Profilbild, ab sieben Kunden die ersten fünf
-    expect(view).toContain('<span className="db-split-whom-name">{row.name}</span><span className="db-split-whom-count"><b>{row.leads.toLocaleString("de-DE")}<span className="db-whom-unit"> {row.leads === 1 ? "Lead" : "Leads"}</span></b></span>{whomCategories(row.byCategory)}');
+    // v570: die Kunden stehen in ihren Umsatz-Kacheln – je Zeile Bild oder Kürzel, Name, Geld, Leads mit Sparten
+    expect(view).toContain('<ul className="db-cust-list" aria-label={label}>{shown.map((row) => { const picture = buyerPicture(null, row.name, true); const paid = row.paid;');
+    expect(view).toContain('<span className="db-cust-name">{row.name}</span><b className="db-cust-money">{currency(row.amount)}</b>');
+    expect(view).toContain('<span className="db-cust-leads">{row.leads ? <><b>{row.leads.toLocaleString("de-DE")}</b> {row.leads === 1 ? "Lead" : "Leads"}{whomCategories(row.byCategory)}</> : "Geld für Leads aus früheren Zeiträumen"}</span>');
     expect(view).not.toContain("catPills("); // v481 (Wunsch vom 10.12.: „nicht unten alles zusammen“): die Sparten stehen je Kunde hinter seiner Zahl
     expect(view).toContain('"noch nichts validiert"'); // Plattformen stehen auch mit 0 € da (v559: „validiert“)
     expect(view).not.toContain("const paying ="); // die alten Schilder der zahlenden Plattformen sind durch die Zeilen ersetzt

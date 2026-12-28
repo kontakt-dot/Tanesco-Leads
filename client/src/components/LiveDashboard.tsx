@@ -17,7 +17,7 @@ import type { ApiHealthState } from "../../../shared/api-errors";
 import LeadMap from "@/components/LeadMap";
 import StatisticsWorkspace from "@/components/StatisticsWorkspace";
 import { InfoTip } from "@/components/InfoTip";
-import { LineGraph, Sparkline } from "@/components/LineGraph";
+import { LineGraph, TrendSpark } from "@/components/LineGraph";
 import CompanyCustomers from "@/components/CompanyCustomers";
 import PartnerReport from "@/components/PartnerReport"; // v539
 import { StorageWarning } from "@/components/DatabaseStorage"; // v478: Warnung, wenn der Speicher der Datenbank knapp wird
@@ -94,17 +94,6 @@ export const REVENUE_HINTS = {
  * v408: Zeilen untereinander – je Firmenkunde bzw. je Plattform mit seinem Betrag; die Zahl oben in der Kachel ist ihre Summe.
  * Ab sieben Zeilen stehen die übrigen als „+ n weitere“ mit ihrer Summe (Namen beim Drüberfahren).
  */
-type MoneyRow = { key: string; name: string; meta: string; amount: number; /** v559: „11 validiert“ anklicken → welche Leads die Plattform zahlt */ onMeta?: () => void };
-const SHOWN_ROWS = 6;
-function MoneyRows({ rows, label }: { rows: MoneyRow[]; label: string }) {
-  if (!rows.length) return null;
-  const shown = rows.length > SHOWN_ROWS ? rows.slice(0, SHOWN_ROWS - 1) : rows; const rest = rows.slice(shown.length);
-  const line = (row: MoneyRow) => `${row.name}: ${currency(row.amount)} · ${row.meta}`;
-  return <ul className="db-rows" aria-label={label}>
-    {shown.map((row) => <li key={row.key} title={line(row)}><span className="db-row-name">{row.name}</span>{row.onMeta ? <small><button type="button" className="db-row-meta-link" onClick={row.onMeta} title="Welche Leads hat die Plattform validiert?">{row.meta}</button></small> : <small>{row.meta}</small>}<b>{currency(row.amount)}</b></li>)}
-    {rest.length > 0 && <li className="is-more" title={rest.map(line).join("\n")}><span className="db-row-name">+ {rest.length} weitere</span><small>zusammen</small><b>{currency(rest.reduce((total, row) => total + row.amount, 0))}</b></li>}
-  </ul>;
-}
 const percent = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : 0);
 /** „Vorab abgelehnt“ (hieß bis v395 „PrePing abgelehnt“): in einfachen Worten, für den Hinweis beim Drüberfahren. */
 export const PREPING_HINT = "Vorab abgelehnt: Bevor ein Lead rausgeht, wird der Käufer kurz gefragt, ob er ihn nimmt. Hat er Nein gesagt – zum Beispiel weil er den Kontakt schon kennt oder das Gebiet nicht passt –, ging der Lead nicht an ihn und kostet ihn nichts.";
@@ -192,6 +181,13 @@ export type PickFigure = "pushed" | "duplicates" | "refused" | "accepted" | "cla
 export const PICK_LABEL: Record<PickFigure, string> = { pushed: "Gepusht", duplicates: "Dublette", refused: "Abgelehnt", accepted: "Ausgeliefert", claims: "Reklamationen im Zeitraum", claimed: "Reklamiert", remaining: "Übrig nach Reklamationen", cancelled: "Storniert", validated: "Validiert – diese Leads zahlt die Plattform" };
 export type OrderPickState = { rowKey: string | null; figure: PickFigure; context: string; /** v469: die Summe eines Kunden – alle seine Zeilen */ buyer?: string };
 /** v469: so viele Kunden zeigt die Auslieferungsverteilung zuerst – jeder Kunde ganz, mit allen seinen Zeilen (am Handy weniger, dort ist jede Zeile eine Karte) */
+/** v570: Zeitpunkt eines Punkts im kleinen Verlauf – Stunde „9 Uhr“, Tag „Mo., 15.12.“ (unten kurz „15.12.“), Monat „Dez. 2026“ (unten „Dez. 26“) */
+export function trendLabel(key: string, unit: "hour" | "day" | "month", short: boolean): string {
+  if (unit === "hour") return `${Number(key)} Uhr`;
+  if (unit === "day") { const date = new Date(`${key}T12:00:00Z`); if (Number.isNaN(date.getTime())) return key; return short ? `${key.slice(8, 10)}.${key.slice(5, 7)}.` : date.toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", timeZone: "UTC" }); }
+  const month = new Date(`${key}-15T12:00:00Z`); if (Number.isNaN(month.getTime())) return key;
+  return month.toLocaleDateString("de-DE", { month: "short", year: short ? "2-digit" : "numeric", timeZone: "UTC" });
+}
 const ORDER_GROUP_LIMIT = 10; const ORDER_GROUP_LIMIT_MOBILE = 3;
 /** v481: wohin ein Klick führt – „Abgelehnt“ zu „API-Fehler“, „Storno“ zu „Reklamationen“; alle anderen Zahlen zeigen ihre Leads in einem Fenster */
 const PICK_ACTION: Partial<Record<PickFigure, string>> = { refused: "in „API-Fehler“ korrigieren", cancelled: "unter „Reklamationen“ ansehen" };
@@ -451,11 +447,15 @@ export default function LiveDashboard({ setPage, initialTab = "uebersicht" }: { 
   /** v534: Kürzel für das Schild vor dem Namen – „Around Home GmbH“ → „AH“, „Wattfox GmbH“ → „WA“ (ohne GmbH, AG …) */
   const whomMono = (name: string) => { const words = name.replace(/\b(gmbh|mbh|ag|kg|ug|gbr|ohg|se|co|inc|ltd)\b\.?/gi, " ").split(/[\s&+·,/-]+/).filter((word) => /[0-9A-Za-zÄÖÜäöüß]/.test(word)); return (words.length >= 2 ? `${words[0][0]}${words[1][0]}` : (words[0] ?? name).slice(0, 2)).toUpperCase(); };
   /** v534: Anteil an dieser Seite („91 %“, unter 10 % mit einer Stelle) */
-  const whomShare = (part: number, whole: number) => whole > 0 ? `${((part / whole) * 100).toLocaleString("de-DE", { maximumFractionDigits: part / whole < 0.1 ? 1 : 0 })} %` : "";
   // v409: kleiner Graph oben rechts in „Ausgelieferte Leads“ – v503: je Stunde, Tag oder Monat wie der Zeitraum oben; was noch kommt (Stunden nach jetzt, Tage nach heute), fehlt
   const sparkUnit = (spark.data?.[0]?.key.length ?? 2) === 2 ? "hour" : spark.data![0].key.length === 10 ? "day" : "month"; // Stunde „09“, Tag „2026-12-13“, Monat „2026-12“
   const sparkNow = new Date(clock); const sparkToday = berlinDayKey(sparkNow); const sparkPoints = (spark.data ?? []).filter((bucket) => sparkUnit === "hour" ? !(berlinDayKey(range.from) === sparkToday && Number(bucket.key) > berlinHour(sparkNow)) : sparkUnit === "day" ? bucket.key <= sparkToday : bucket.key <= sparkToday.slice(0, 7));
   const hours = sparkPoints.map((bucket) => bucket.delivered); const sparkTitle = sparkUnit === "hour" ? "Verteilung über den Tag (0–23 Uhr)" : sparkUnit === "day" ? "Je Tag im Zeitraum" : "Je Monat im Zeitraum";
+  // v570: Beschriftung des kleinen Verlaufs – je Punkt für den Hinweis beim Drüberfahren, unten erster und letzter Zeitpunkt, in der Mitte der Durchschnitt
+  const sparkLabels = sparkPoints.map((bucket) => trendLabel(bucket.key, sparkUnit, false)); const sparkEnds: [string, string] = sparkPoints.length ? [trendLabel(sparkPoints[0].key, sparkUnit, true), trendLabel(sparkPoints[sparkPoints.length - 1].key, sparkUnit, true)] : ["", ""];
+  const sparkAverage = hours.length ? hours.reduce((sum, value) => sum + value, 0) / hours.length : 0; const sparkAverageText = `Ø ${sparkAverage.toLocaleString("de-DE", { maximumFractionDigits: sparkAverage < 10 ? 1 : 0 })} je ${sparkUnit === "hour" ? "Stunde" : sparkUnit === "day" ? "Tag" : "Monat"}`;
+  const toTimeline = () => document.getElementById("dashboard-stundenverlauf")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const trend = hours.length > 1 && hours.some((value) => value > 0) ? <button type="button" className="db-trend" aria-label={`${sparkTitle}, ${sparkAverageText} – zum Lead-Verlauf mit Datum und Zahlen`} title="Klick: zum Lead-Verlauf mit Datum und Zahlen" onClick={toTimeline}><TrendSpark values={hours} labels={sparkLabels} title={sparkTitle} average={sparkAverage} className="db-spark" /><span className="db-trend-axis" aria-hidden="true"><span>{sparkEnds[0]}</span><span className="db-trend-avg">{sparkAverageText}</span><span>{sparkEnds[1]}</span></span></button> : null;
   // v400: Umsatz in zwei Kacheln – Firmenkunden zahlen den Lead-Preis, bei Plattformen zählt ihr Geld (anerkannte Leads mit Provision)
   const split = range.valid ? revenue.data : undefined; const leadsWord = (count: number) => `${count.toLocaleString("de-DE")} ${count === 1 ? "Lead" : "Leads"}`;
   const waiting = range.valid ? "wird geladen …" : "–";
@@ -481,12 +481,18 @@ export default function LiveDashboard({ setPage, initialTab = "uebersicht" }: { 
   ].filter((line): line is { key: string; text: string; title: string } => Boolean(line)) : [];
   const totalNote: ReactNode = !split ? waiting : split.total <= 0 ? "noch kein Umsatz" : averageLines.length ? <span className="db-avg-split">{averageLines.map((line) => <span key={line.key} className={`db-avg is-${line.key}`} title={line.title}>{line.text}</span>)}</span> : "Firmenkunden + Plattformen";
   // v408: unter den Umsätzen jeder Firmenkunde und jede Plattform einzeln untereinander – auch mit 0 € – die Zahl oben ist ihre Summe
-  const companyRows: MoneyRow[] = (split?.byCompany ?? []).filter((row) => row.leads > 0 || row.revenue > 0).map((row) => ({ key: row.name, name: row.name, meta: leadsWord(row.leads), amount: row.revenue }));
-  const platformRows: MoneyRow[] = (split?.byPlatform ?? []).map((row) => ({ key: row.name, name: row.name, meta: [row.confirmedLeads ? `${row.confirmedLeads.toLocaleString("de-DE")} validiert` : "", row.openLeads ? `${row.openLeads.toLocaleString("de-DE")} offen` : ""].filter(Boolean).join(" · ") || "noch nichts validiert", amount: row.confirmed, onMeta: row.confirmedLeads ? () => openFigure({ rowKey: null, figure: "validated", buyer: row.name, context: row.name }) : undefined }));
-  // v493 (iPhone-Bild vom 11.12.: dieselben Beträge zweimal): Zeilen je Firmenkunde bzw. je Plattform erst ab zwei – eine einzige Zeile wäre nur die Zahl
-  // oben noch einmal; ihr Name steht dann vorn im Satz unter der Zahl. Der Gesamtumsatz zeigt seine Teile nicht mehr – sie stehen in den Kacheln links daneben.
-  const onlyName = (rows: MoneyRow[]) => (rows.length === 1 ? `${rows[0].name} · ` : "");
-  const companyFoot = companyRows.length > 1 ? <MoneyRows rows={companyRows} label="Umsatz je Firmenkunde" /> : null;
+  // v570 (Bild vom 28.12., 17:05: „Plattformen Around und Wattfox sollen bei Umsatz aus Plattformen reinkommen und Wärmekraft bei Firmenkunden“): je Kunde eine
+  // Zeile in seiner Umsatz-Kachel – Bild oder Kürzel, Name, rechts sein Geld; darunter seine Leads mit Kategorien und wie viele davon angekommen sind, bei
+  // Plattformen dazu „… validiert · … offen“. Bis v569 standen die Kunden mit ihren Leads in „Ausgelieferte Leads“ und das Geld je Kunde erst ab zwei Kunden.
+  type CustomerLine = { name: string; leads: number; byCategory?: Array<{ categoryId: number | null; leads: number }>; amount: number; paid?: { confirmedLeads: number; openLeads: number } };
+  const firmLines: CustomerLine[] = (split?.byCompany ?? []).filter((row) => row.leads > 0 || row.revenue > 0).map((row) => ({ name: row.name, leads: row.leads, byCategory: row.byCategory, amount: row.revenue })).sort((a, b) => b.amount - a.amount || b.leads - a.leads || a.name.localeCompare(b.name, "de"));
+  const platformLines: CustomerLine[] = (() => {
+    if (!split) return [];
+    const money = new Map((split.platformMoneyByBuyer ?? []).map((row) => [buyerGroupKey(row.name), row] as const));
+    const out: CustomerLine[] = (split.platformByBuyer ?? []).map((row) => { const paid = money.get(buyerGroupKey(row.name)); money.delete(buyerGroupKey(row.name)); return { name: row.name, leads: row.leads, byCategory: row.byCategory, amount: paid?.confirmed ?? 0, paid: { confirmedLeads: paid?.confirmedLeads ?? 0, openLeads: paid?.openLeads ?? 0 } }; });
+    for (const row of Array.from(money.values())) if (row.confirmed > 0 || row.confirmedLeads > 0 || row.openLeads > 0) out.push({ name: row.name, leads: 0, amount: row.confirmed, paid: { confirmedLeads: row.confirmedLeads, openLeads: row.openLeads } }); // Geld im Zeitraum für Leads von früher
+    return out.sort((a, b) => b.leads - a.leads || b.amount - a.amount || a.name.localeCompare(b.name, "de"));
+  })();
   // v400: eine Leiste für beide Reiter – die Plattformen bekommen Tage (deutsche Zeit), Sparten und „Zeitraum nach“ von hier
   const reportFilters = useMemo(() => ({ from: berlinDay(range.from), to: berlinDay(range.until), basis, categoryIds: scopeIds ?? null, customers: platformScope, suppliers }), [range, basis, scopeIds, platformScope, suppliers]); // v436: nur die Plattformen dieses Reiters; v445: Lieferanten
   const firmReportFilters = useMemo(() => ({ ...reportFilters, customers: firmScope }), [reportFilters, firmScope]); // v539: Karten der Firmenkunden im Reiter „Firmenkunden“
@@ -524,17 +530,30 @@ export default function LiveDashboard({ setPage, initialTab = "uebersicht" }: { 
     const notTaken = [duplicates > 0 ? `${count(duplicates)} ${duplicates === 1 ? "Dublette" : "Dubletten"}` : "", refused > 0 ? `${count(refused)} ${refused === 1 ? "Absage" : "Absagen"}` : ""].filter(Boolean).join(" und ");
     return <span className="db-whom-arrived" title={`Angekommen: ${count(group.totals.accepted)} von ${count(sent)}${notTaken ? ` – nicht genommen: ${notTaken}` : ""}`}><Check aria-hidden="true" /><b>{rate(group.totals.accepted, sent)}</b> angekommen</span>;
   };
-  const toWhom = (rows: Array<{ name: string; leads: number; byCategory?: Array<{ categoryId: number | null; leads: number }> }>, side: string) => { if (!rows.length) return "noch keine"; const sum = rows.reduce((total, row) => total + row.leads, 0); const many = rows.length > 1; const long = rows.length >= 7; const shown = long && !whomOpen[side] ? rows.slice(0, 5) : rows; return <><span className="db-split-whom" role="list">{shown.map((row) => { const share = many ? whomShare(row.leads, sum) : ""; const picture = buyerPicture(null, row.name, true); return <span key={row.name} role="listitem" className="db-whom-row" data-mono={whomMono(row.name)} title={`${row.name}: ${leadsWord(row.leads)}${share ? ` – ${share} dieser Seite` : ""}`}>{picture ? <img className="db-whom-pic" src={picture} alt="" decoding="async" draggable={false} onError={(event) => { event.currentTarget.style.display = "none"; /* dann bleibt das Kürzel darunter */ }} /> : null}<span className="db-split-whom-name">{row.name}</span><span className="db-split-whom-count"><b>{row.leads.toLocaleString("de-DE")}<span className="db-whom-unit"> {row.leads === 1 ? "Lead" : "Leads"}</span></b></span>{whomCategories(row.byCategory)}{whomArrived(row.name)}</span>; })}</span>{long ? <button type="button" className="db-whom-more" aria-expanded={Boolean(whomOpen[side])} onClick={() => setWhomOpen((open) => ({ ...open, [side]: !open[side] }))}>{whomOpen[side] ? "Weniger anzeigen" : `+ ${(rows.length - 5).toLocaleString("de-DE")} weitere anzeigen`}</button> : null}</>; };
+  const moneyList = (rows: CustomerLine[], side: "firms" | "platforms", label: string) => {
+    if (!rows.length) return null; const long = rows.length >= 7; const shown = long && !whomOpen[side] ? rows.slice(0, 5) : rows;
+    return <div className={`db-cust is-${side}`}><ul className="db-cust-list" aria-label={label}>{shown.map((row) => { const picture = buyerPicture(null, row.name, true); const paid = row.paid;
+      return <li key={row.name} className="db-cust-row" data-mono={whomMono(row.name)} title={`${row.name}: ${leadsWord(row.leads)} · ${currency(row.amount)}`}>
+        {picture ? <img className="db-cust-pic" src={picture} alt="" decoding="async" draggable={false} onError={(event) => { event.currentTarget.style.display = "none"; /* dann bleibt das Kürzel darunter */ }} /> : null}
+        <span className="db-cust-name">{row.name}</span><b className="db-cust-money">{currency(row.amount)}</b>
+        <span className="db-cust-leads">{row.leads ? <><b>{row.leads.toLocaleString("de-DE")}</b> {row.leads === 1 ? "Lead" : "Leads"}{whomCategories(row.byCategory)}</> : "Geld für Leads aus früheren Zeiträumen"}</span>
+        {paid ? <span className="db-cust-paid">{paid.confirmedLeads ? <button type="button" className="db-row-meta-link" onClick={() => openFigure({ rowKey: null, figure: "validated", buyer: row.name, context: row.name })} title="Welche Leads hat die Plattform validiert?">{paid.confirmedLeads.toLocaleString("de-DE")} validiert</button> : "noch nichts validiert"}{paid.openLeads ? ` · ${paid.openLeads.toLocaleString("de-DE")} offen` : ""}</span> : null}
+        {whomArrived(row.name)}
+      </li>; })}</ul>{long ? <button type="button" className="db-whom-more" aria-expanded={Boolean(whomOpen[side])} onClick={() => setWhomOpen((open) => ({ ...open, [side]: !open[side] }))}>{whomOpen[side] ? "Weniger anzeigen" : `+ ${(rows.length - 5).toLocaleString("de-DE")} weitere anzeigen`}</button> : null}</div>;
+  };
+  // v570: in „Ausgelieferte Leads“ bleibt die Aufteilung (Leiste, je Seite die Zahl) – darunter, wie viel beim Käufer ankam: dieselbe Rechnung wie „Gesamt“ in der Auslieferungsverteilung
+  const arrivedTotals = orderDistribution.data?.totals ?? null; const arrivedSent = arrivedTotals ? sentOf(arrivedTotals) : 0;
+  const arrival = arrivedTotals && arrivedSent > 0 ? <span className="db-arrival" title={`Angekommen: ${count(arrivedTotals.accepted)} von ${count(arrivedSent)} – wie „Gesamt“ in der Auslieferungsverteilung`}><Check aria-hidden="true" /><b>{rate(arrivedTotals.accepted, arrivedSent)}</b> beim Käufer angekommen{duplicatesOf(arrivedTotals) ? <span> · {count(duplicatesOf(arrivedTotals))} {duplicatesOf(arrivedTotals) === 1 ? "Dublette" : "Dubletten"}</span> : null}{refusedOf(arrivedTotals) ? <span> · {count(refusedOf(arrivedTotals))} abgelehnt</span> : null}</span> : null;
   const buyerTitle = (label: string, rows: Array<{ name: string; leads: number }>) => rows.length ? `${label}: ${rows.map((row) => `${row.name}: ${leadsWord(row.leads)}`).join(" · ")}` : `${label}: keine`;
   const shareOf = (value: number) => shippedTo && shippedTo.firms + shippedTo.platforms ? `${(value / (shippedTo.firms + shippedTo.platforms)) * 100}%` : "0%";
   const deliveredSplit = shippedTo ? <div className={`db-split${sides.firms !== sides.platforms ? " is-single" : ""}`} role="list" aria-label="Ausgeliefert an Firmenkunden und an Plattformen">
     <span className="db-split-bar" aria-hidden="true">{shippedTo.firms > 0 && <i className="is-firms" style={{ width: shareOf(shippedTo.firms) }} />}{shippedTo.platforms > 0 && <i className="is-platforms" style={{ width: shareOf(shippedTo.platforms) }} />}</span>
     {/* v432: Seiten, die im Filter „Kunden“ nicht gewählt sind, stehen hier nicht */}
-    {sides.firms && <span role="listitem" className="db-split-part is-firms" title={buyerTitle("An Firmenkunden", shippedTo.firmRows)} aria-label={`An Firmenkunden: ${leadsWord(shippedTo.firms)}`}><span className="db-split-label"><Building2 aria-hidden="true" />an Firmenkunden</span><b>{shippedTo.firms.toLocaleString("de-DE")}</b><small className="db-split-who">{toWhom(shippedTo.firmRows, "Firmenkunden")}</small></span>}
-    {sides.platforms && <span role="listitem" className="db-split-part is-platforms" title={buyerTitle("An Plattformen", shippedTo.platformRows)} aria-label={`An Plattformen: ${leadsWord(shippedTo.platforms)}`}><span className="db-split-label"><Handshake aria-hidden="true" />an Plattformen</span><b>{shippedTo.platforms.toLocaleString("de-DE")}</b><small className="db-split-who">{toWhom(shippedTo.platformRows, "Plattformen")}</small></span>}
+    {sides.firms && <span role="listitem" className="db-split-part is-firms" title={buyerTitle("An Firmenkunden", shippedTo.firmRows)} aria-label={`An Firmenkunden: ${leadsWord(shippedTo.firms)}`}><span className="db-split-label"><Building2 aria-hidden="true" />an Firmenkunden</span><b>{shippedTo.firms.toLocaleString("de-DE")}</b></span>}
+    {sides.platforms && <span role="listitem" className="db-split-part is-platforms" title={buyerTitle("An Plattformen", shippedTo.platformRows)} aria-label={`An Plattformen: ${leadsWord(shippedTo.platforms)}`}><span className="db-split-label"><Handshake aria-hidden="true" />an Plattformen</span><b>{shippedTo.platforms.toLocaleString("de-DE")}</b></span>}
     {shippedTo.both > 0 && <small className="db-split-both">{leadsWord(shippedTo.both)} gingen an beide – sie stehen auf beiden Seiten.</small>}
+    {arrival}
   </div> : null;
-  const platformFoot = platformRows.length > 1 ? <MoneyRows rows={platformRows} label="Geld je Plattform" /> : null;
 
   return <div className="fx-scope db">
     <header className="page-intro"><div>{tab === "statistik" ? <span className="eyebrow has-icon"><BarChart3 className="eyebrow-icon" aria-hidden="true" /> PARTNER-PLATTFORMEN</span> : tab === "firmenkunden" ? <span className="eyebrow has-icon"><Building2 className="eyebrow-icon" aria-hidden="true" /> FIRMENKUNDEN</span> : <span className="eyebrow has-icon"><LayoutDashboard className="eyebrow-icon" aria-hidden="true" /> OPERATIONS OVERVIEW</span>}<h1>{tab === "statistik" ? "Plattformen" : tab === "firmenkunden" ? "Firmenkunden" : `${greeting}, Team Tanesco Leads.`}</h1><p>{tab === "statistik" ? "Was aus den gelieferten Leads bei deinen Partnern wurde – geliefert, angenommen, validiert, storniert, ausgezahlt." : tab === "firmenkunden" ? "Wer welche Leads bekommt – Mengen, Kategorien, Umsatz und offene Auslieferungen deiner Firmenkunden auf einen Blick." : "Deine Lead-Operations im Blick — klarer Fokus, mehr Raum für Umsatz."}</p></div><div className="dashboard-tabs dashboard-segments" role="tablist" aria-label="Dashboard-Bereiche"><button type="button" role="tab" aria-selected={tab === "uebersicht"} className={tab === "uebersicht" ? "active" : ""} onClick={() => setTab("uebersicht")}><LayoutDashboard className="h-3.5 w-3.5" aria-hidden="true" /> Übersicht</button>{/* v482 (Wunsch vom 10.12.): Reihenfolge Übersicht · Plattformen · Firmenkunden (bis v481 Firmenkunden vor Plattformen) */}<button type="button" role="tab" aria-selected={tab === "statistik"} className={tab === "statistik" ? "active" : ""} onClick={() => setTab("statistik")}><BarChart3 className="h-3.5 w-3.5" aria-hidden="true" /> Plattformen</button><button type="button" role="tab" aria-selected={tab === "firmenkunden"} className={tab === "firmenkunden" ? "active" : ""} onClick={() => setTab("firmenkunden")}><Building2 className="h-3.5 w-3.5" aria-hidden="true" /> Firmenkunden</button></div></header>
@@ -557,9 +576,9 @@ export default function LiveDashboard({ setPage, initialTab = "uebersicht" }: { 
     <StorageWarning />
     <CallServiceWarning />
     <section className="db-rail" aria-label="Kennzahlen im gewählten Zeitraum">
-      <Stat icon={<Send aria-hidden="true" />} label="Ausgelieferte Leads" hint={REVENUE_HINTS.delivered} foot={deliveredSplit} scope={scopeChips} value={ready ? delivered.toLocaleString("de-DE") : "–"} note={!ready ? "wird geladen …" : !delivered ? "noch nichts ausgeliefert" : days > 1 ? `Ø ${(delivered / days).toLocaleString("de-DE", { maximumFractionDigits: 1 })} am Tag · ${days} Tage` : days === 1 ? "an diesem Tag" : "im gesamten Zeitraum"}><Sparkline values={hours} className="db-spark" title={sparkTitle} /></Stat>
-      <Stat icon={<Building2 aria-hidden="true" />} label="Umsatz aus Firmenkunden" hint={REVENUE_HINTS.companies} value={split && sides.firms ? currency(split.companies) : "–"} note={!sides.firms ? "kein Firmenkunde gewählt" : !split ? waiting : split.companyLeads ? `${onlyName(companyRows)}Ø ${currency(split.companies / split.companyLeads)} je Lead · ${leadsWord(split.companyLeads)}` : "noch kein Umsatz"} foot={companyFoot} tone={split && split.companies > 0 ? "good" : undefined} />
-      <Stat icon={<Handshake aria-hidden="true" />} label="Umsatz aus Plattformen" hint={REVENUE_HINTS.platforms} value={split && sides.platforms ? currency(split.platforms) : "–"} note={sides.platforms ? (split?.platformConfirmedLeads ? <button type="button" className="db-row-meta-link" onClick={() => openFigure({ rowKey: null, figure: "validated", context: "Alle Plattformen" })} title="Welche Leads haben die Plattformen validiert?">{`${onlyName(platformRows)}${platformNote}`}</button> : `${split ? onlyName(platformRows) : ""}${platformNote}`) : "keine Plattform gewählt"} foot={platformFoot} tone={split && split.platforms > 0 ? "good" : undefined} />
+      <Stat icon={<Send aria-hidden="true" />} label="Ausgelieferte Leads" hint={REVENUE_HINTS.delivered} foot={<>{trend}{deliveredSplit}</>} scope={scopeChips} value={ready ? delivered.toLocaleString("de-DE") : "–"} note={!ready ? "wird geladen …" : !delivered ? "noch nichts ausgeliefert" : days > 1 ? `Ø ${(delivered / days).toLocaleString("de-DE", { maximumFractionDigits: 1 })} am Tag · ${days} Tage` : days === 1 ? "an diesem Tag" : "im gesamten Zeitraum"} />
+      <Stat icon={<Building2 aria-hidden="true" />} label="Umsatz aus Firmenkunden" hint={REVENUE_HINTS.companies} value={split && sides.firms ? currency(split.companies) : "–"} note={!sides.firms ? "kein Firmenkunde gewählt" : !split ? waiting : split.companyLeads ? `Ø ${currency(split.companies / split.companyLeads)} je Lead · ${leadsWord(split.companyLeads)}` : "noch kein Umsatz"} foot={sides.firms ? moneyList(firmLines, "firms", "Umsatz je Firmenkunde") : null} tone={split && split.companies > 0 ? "good" : undefined} />
+      <Stat icon={<Handshake aria-hidden="true" />} label="Umsatz aus Plattformen" hint={REVENUE_HINTS.platforms} value={split && sides.platforms ? currency(split.platforms) : "–"} note={sides.platforms ? (split?.platformConfirmedLeads ? <button type="button" className="db-row-meta-link" onClick={() => openFigure({ rowKey: null, figure: "validated", context: "Alle Plattformen" })} title="Welche Leads haben die Plattformen validiert?">{platformNote}</button> : platformNote) : "keine Plattform gewählt"} foot={sides.platforms ? moneyList(platformLines, "platforms", "Geld je Plattform") : null} tone={split && split.platforms > 0 ? "good" : undefined} />
       {/* v408: neue Spalte „Gesamtumsatz“ – Firmenkunden + Plattformen; v566: darunter der Durchschnitt je Lead getrennt für Firmenkunden und Plattformen */}
       <Stat icon={<Wallet aria-hidden="true" />} label="Gesamtumsatz" hint={REVENUE_HINTS.total} value={split ? currency(split.total) : "–"} note={totalNote} tone={split && split.total > 0 ? "good" : undefined} />
     </section>

@@ -22,7 +22,7 @@ describe("Version 484 – gewählte Kategorie oben links, Schild in der Unterzei
 
   it("die Kachel „Ausgelieferte Leads“ bekommt die gewählten Kategorien als Schild; bei genau einer fällt die Aufteilung hinter den Kunden weg", () => {
     const dashboard = read("../client/src/components/LiveDashboard.tsx"); const css = read("../client/src/bausteine.css");
-    expect(dashboard).toContain('label="Ausgelieferte Leads" hint={REVENUE_HINTS.delivered} foot={deliveredSplit} scope={scopeChips}');
+    expect(dashboard).toContain('label="Ausgelieferte Leads" hint={REVENUE_HINTS.delivered} foot={<>{trend}{deliveredSplit}</>} scope={scopeChips}'); // v570: davor der Verlauf
     expect(dashboard).toContain("const onlyOneCategory = pickedCategories.length === 1;");
     expect(dashboard).toContain("const shown = onlyOneCategory ? [] : byCategoryOrder((cats ?? []).filter((cat) => cat.leads > 0), (cat) => rankCategory(cat.categoryId));"); // v536: feste Reihenfolge der Kategorien
     expect(dashboard).toContain('</span>{scope}<strong>{value}</strong>');

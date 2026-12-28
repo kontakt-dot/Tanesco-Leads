@@ -23,29 +23,24 @@ describe("Version 534 – Kunden in der Kachel „Ausgelieferte Leads“", () =>
   beforeEach(() => { cleanup(); resetStore(); try { window.localStorage.clear(); } catch { /* ohne Speicher */ } vi.spyOn(console, "error").mockImplementation(() => {}); });
   afterEach(() => { cleanup(); vi.restoreAllMocks(); resetStore(); });
 
-  it("je Kunde eine Zeile mit Kürzel, Zahl, Anteil und Sparten-Schildern – die Anteile einer Seite ergeben zusammen etwa 100 %", async () => {
+  it("je Kunde eine Zeile mit Kürzel, Zahl und Sparten-Schildern – seit v570 in seiner Umsatz-Kachel (Firmenkunden, Plattformen), rechts sein Geld", async () => {
     window.history.replaceState(null, "", "/?page=Dashboard&period=all"); const { container: root } = renderApp();
-    await until(() => Boolean(root.querySelector(".db-split .db-whom-row")));
-    const parts = Array.from(root.querySelectorAll(".db-split .db-split-part")); expect(parts.length).toBe(2);
-    for (const part of parts) {
-      const rows = Array.from(part.querySelectorAll<HTMLElement>(".db-split-whom > .db-whom-row")); expect(rows.length).toBeGreaterThan(0);
+    await until(() => root.querySelectorAll(".db-rail .db-cust").length === 2);
+    const lists = Array.from(root.querySelectorAll(".db-rail .db-cust")); expect(lists.map((list) => (list.classList.contains("is-firms") ? "firms" : "platforms"))).toEqual(["firms", "platforms"]);
+    expect(root.querySelectorAll(".db-split .db-whom-row")).toHaveLength(0); // nicht mehr in „Ausgelieferte Leads“ (Bild vom 28.12., 17:05)
+    for (const list of lists) {
+      const rows = Array.from(list.querySelectorAll<HTMLElement>(".db-cust-row")); expect(rows.length).toBeGreaterThan(0);
       for (const row of rows) {
         expect(row.dataset.mono).toMatch(/^[A-ZÄÖÜ0-9]{1,2}$/);
-        const name = clean(row.querySelector(".db-split-whom-name")?.textContent); const words = name.replace(/\b(GmbH|AG|KG|UG|GbR)\b/g, "").trim().split(/\s+/);
+        const name = clean(row.querySelector(".db-cust-name")?.textContent); const words = name.replace(/\b(GmbH|AG|KG|UG|GbR)\b/g, "").trim().split(/\s+/);
         expect(row.dataset.mono).toBe((words.length >= 2 ? `${words[0][0]}${words[1][0]}` : words[0].slice(0, 2)).toUpperCase());
-        expect(clean(row.querySelector(".db-split-whom-count b")?.textContent)).toMatch(/^[\d.]+ Leads?$/);
+        expect(clean(row.querySelector(".db-cust-money")?.textContent)).toMatch(/^[\d.]+,\d\d €$/);
+        if (row.querySelector(".db-cust-leads > b")) expect(clean(row.querySelector(".db-cust-leads")?.textContent)).toMatch(/^[\d.]+ Leads?/);
         for (const chip of Array.from(row.querySelectorAll<HTMLElement>(".db-whom-chip"))) { expect(chip.style.getPropertyValue("--c")).not.toBe(""); expect(clean(chip.textContent)).toMatch(/^[\d.]+ \S+/); }
-        // im Text wie bisher: Name, Zahl, Sparten
-        expect(clean(row.textContent).startsWith(`${name}${clean(row.querySelector(".db-split-whom-count b")?.textContent)}`)).toBe(true);
+        // v542: keine Prozentzahl je Kunde; v558: keine Linie, dafür „… % angekommen“
+        expect(row.querySelector(".db-whom-line")).toBeNull(); expect(row.title).not.toContain("dieser Seite");
+        const arrived = row.querySelector(".db-whom-arrived"); if (arrived) expect(clean(arrived.textContent)).toMatch(/^\d+(,\d)? % angekommen$/);
       }
-      if (rows.length > 1) {
-        // v542 (Wunsch vom 22.12., 15:14: „die Prozentanzeige kann weg“): kein „71 %“ mehr unter der Zahl – der Anteil steht nur noch beim Drüberfahren
-        for (const row of rows) { expect(row.querySelector<HTMLElement>(".db-split-whom-count")!.dataset.share).toBeUndefined(); expect(clean(row.querySelector(".db-split-whom-count")?.textContent)).not.toContain("%"); }
-        const shares = rows.map((row) => Number((/– ([\d,]+) % dieser Seite/.exec(row.title)?.[1] ?? "").replace(",", ".")));
-        expect(Math.abs(shares.reduce((sum, value) => sum + value, 0) - 100)).toBeLessThan(2);
-        // v558 (Wunsch vom 26.12.: „Ladebalken weg“ – „Nimm A – Angekommen“): keine Linie mehr unter dem Kunden, dafür „… % angekommen“
-        for (const row of rows) { expect(row.querySelector(".db-whom-line")).toBeNull(); const arrived = row.querySelector(".db-whom-arrived"); if (arrived) expect(clean(arrived.textContent)).toMatch(/^\d+(,\d)? % angekommen$/); }
-      } else expect(rows[0].querySelector(".db-whom-line")).toBeNull();
     }
   }, 60_000);
 });
