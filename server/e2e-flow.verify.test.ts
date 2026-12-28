@@ -13459,4 +13459,26 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await db.delete(callAiFeedback).where(inArray(callAiFeedback.callId, ids)); await db.delete(callRecords).where(inArray(callRecords.id, ids));
     }
   }, 120000);
+  it("v574. Schnittstelle zu Enpal (Wunsch vom 28.12., 19:24): „Vorlage Enpal“ speichern – „Test senden“ sendet nichts, sondern zeigt die Vorschau; ohne Partner-ID fehlt etwas (Adresse erfunden)", async () => {
+    const members = await owner.leadops.listMembers() as Array<{ membershipId: number; status: string; partnerType?: string | null }>;
+    const buyer = members.find((member) => member.status === "aktiv" && member.partnerType === "käufer") ?? members.find((member) => member.status === "aktiv")!;
+    const category = (await owner.leadops.listCategories())[0];
+    const { ENPAL_TEMPLATE, enpalTemplateWith } = await import("../shared/enpal");
+    const before = outbound.length;
+    const base = { membershipId: buyer.membershipId, categoryId: category.id, enabled: false, method: "POST" as const, url: "https://enpal-stub.example/hook", sourceFilterMode: "alle" as const, sourceSupplierIds: [], fieldFilters: [], headers: [{ name: "x-make-apikey", value: "key-e2e-0000" }], authEnabled: false, auth: null, omitAutoFields: true, rotate: false, valueMappings: [] };
+    const saved = await owner.leadops.saveDeliveryEndpoint({ ...base, bodyTemplate: ENPAL_TEMPLATE }) as { id: number };
+    try {
+      const missing = await owner.leadops.testDeliveryEndpoint({ membershipId: buyer.membershipId, id: saved.id });
+      expect(missing).toMatchObject({ ok: false, status: 0, loginOnly: true, partner: "enpal" }); expect(missing.responseBody).toBe("Für Enpal fehlt: Partner-ID (utm_campaign) – so ginge kein Lead raus. Es wurde nichts gesendet.");
+      await owner.leadops.saveDeliveryEndpoint({ ...base, id: saved.id, headers: [{ name: "x-make-apikey", value: "key-e2e-0000" }], bodyTemplate: enpalTemplateWith(ENPAL_TEMPLATE, { utm_campaign: "partner-e2e" }) });
+      const preview = await owner.leadops.testDeliveryEndpoint({ membershipId: buyer.membershipId, id: saved.id });
+      expect(preview).toMatchObject({ ok: true, status: 0, loginOnly: true, partner: "enpal" }); expect(preview.responseBody).toMatch(/^Enpal hat keine Testumgebung – es wurde nichts gesendet/);
+      const body = JSON.parse(preview.requestBody) as Record<string, unknown>;
+      expect(body).toMatchObject({ lead_entry_point: "POST_API", sales_channel: "VIDEO_SALES", utm_campaign: "partner-e2e", house_owner: "yes", "contact[first_name]": "Test", "contact[last_name]": "Lead", "contact[zipcode]": "10115" });
+      expect(["DE_PV", "DE_HP", "DE_PV_HP"]).toContain(body.product); expect(String(body.uuid)).toMatch(/^TEST-/);
+      expect(outbound.length).toBe(before); // nichts gesendet
+    } finally {
+      await owner.leadops.deleteDeliveryEndpoint({ membershipId: buyer.membershipId, id: saved.id });
+    }
+  }, 120000);
 });

@@ -13,6 +13,7 @@ import { maskSecretText, maskSecrets, type ApiExportSent } from "../shared/api-e
 import { formatTemplateValue, isTemplateFormat } from "../shared/template-format";
 import { buyerPushItem, isPullFormatTemplate } from "../shared/buyer-pull";
 import { isGhlTemplate } from "../shared/gohighlevel";
+import { enpalPayload, enpalTemplateOptions } from "../shared/enpal"; // v574
 
 export type TemplateLead = { id: number; publicId: string; firstName: string | null; lastName: string | null; email: string | null; phone: string | null; postcode: string | null; city: string | null; country: string | null; metadata: unknown; createdAt: Date | string };
 export type EndpointLike = { id: number; enabled: boolean; url: string; sourceFilterMode: "alle" | "nur" | "ausser"; sourceSupplierIds: unknown; fieldFilters: unknown; rotate: boolean; sentCount: number; position: number; bodyTemplate: string | null; omitAutoFields: boolean; valueMappings: unknown };
@@ -123,6 +124,9 @@ export function buildEndpointBody(endpoint: Pick<EndpointLike, "bodyTemplate" | 
   // v451: Aroundhome-Vorlage – die Anfrage baut die Software selbst (Projekt-ID, Produkt, Kontakt, Sub-ID); aus dem Body kommen nur diese Angaben
   const aroundhome = aroundhomeTemplateOptions(endpoint.bodyTemplate);
   if (aroundhome) { const built = aroundhomePayload(applyValueMappings(values, mappings), aroundhome); return { body: JSON.stringify(built.payload), json: true as const, payload: built.payload, missing: built.missing }; }
+  // v574: Enpal-Vorlage – die Anfrage baut die Software selbst (Format je Produkt: PV, Wärmepumpe, Kombi – Felder und Werte wie in der Doku von Enpal)
+  const enpal = enpalTemplateOptions(endpoint.bodyTemplate);
+  if (enpal) { const built = enpalPayload(applyValueMappings(values, mappings), enpal); return { body: JSON.stringify(built.payload), json: true as const, payload: built.payload, missing: built.missing }; }
   // v516: Vorlage „wie beim Abholen“ – der Body ist ein Eintrag wie beim Abholen per Schnittstelle (Wärmekraft: Push statt Abholen)
   if (isPullFormatTemplate(endpoint.bodyTemplate)) { const payload = buyerPushItem(applyValueMappings(values, mappings)); return { body: JSON.stringify(payload), json: true as const, payload }; }
   // v519: Vorlage „GoHighLevel“ – dieselben Angaben wie beim Abholen; Kontakt, Karte und Notiz baut sendToGhl daraus (shared/gohighlevel.ts)

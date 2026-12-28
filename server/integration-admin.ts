@@ -16,6 +16,7 @@ import { endpointTestTargets, testFieldValue } from "../shared/endpoint-test";
 import { buyerPushItem, isPullFormatTemplate } from "../shared/buyer-pull";
 import { buyerTestItems, buyerTestSource } from "./buyer-pull";
 import { ghlMappingAnswers, isGhlTemplate } from "../shared/gohighlevel";
+import { ENPAL_TEST_TEXT, enpalTemplateOptions } from "../shared/enpal"; // v574
 import { metaLabel } from "../shared/lead-fields";
 import { checkGhlConnection } from "./gohighlevel";
 import { PLACEHOLDERS, buildEndpointBody, checkEndpointLogin, decryptAuth, decryptHeaders, encryptJson, forgetEndpointToken, leadTemplateValues, sendToEndpoint, type AuthConfig, type FieldFilter, type HeaderPair, type ValueMapping } from "./outbound-endpoints";
@@ -194,6 +195,11 @@ export async function testDeliveryEndpoint(db: Db, tenantId: number, membershipI
   }
   const values = await endpointTestValues(db, tenantId, membershipId, endpoint);
   const preview = buildEndpointBody(endpoint, values);
+  // v574: Enpal hat keine Testumgebung – ein erfundener Lead wäre dort echt. Es geht nichts raus; gezeigt wird, was gesendet würde (und was fehlt)
+  if (enpalTemplateOptions(endpoint.bodyTemplate)) {
+    const missing = preview.missing ?? []; const pretty = preview.json ? JSON.stringify(preview.payload, null, 2) : preview.body;
+    return { ok: missing.length === 0, status: 0, loginOnly: true, partner: "enpal" as const, requestBody: pretty, responseBody: missing.length ? `Für Enpal fehlt: ${missing.join(", ")} – so ginge kein Lead raus. Es wurde nichts gesendet.` : ENPAL_TEST_TEXT };
+  }
   const result = await sendToEndpoint(endpoint, values, { fetchImpl });
   // v519: GoHighLevel – der Testlead geht wie ein echter Lead durch alle Schritte; gezeigt wird, was angelegt wurde (gesendet: der Kontakt)
   const ghl = isGhlTemplate(endpoint.bodyTemplate);

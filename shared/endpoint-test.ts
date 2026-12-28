@@ -1,5 +1,6 @@
 import { isTestAddress, isWattfoxTemplate } from "./wattfox";
 import { isAroundhomeTemplate } from "./aroundhome";
+import { isEnpalTemplate } from "./enpal"; // v574
 
 /**
  * Leads → „Testlead senden“ (seit v377): die eingeschalteten Schnittstellen der Käufer als Ziele.
@@ -12,13 +13,14 @@ export function endpointHost(url: string | null | undefined): string {
   try { return new URL(String(url ?? "").trim()).host; } catch { return ""; }
 }
 
-export type EndpointTestKind = "wattfox-live" | "wattfox-test" | "aroundhome" | "standard";
+export type EndpointTestKind = "wattfox-live" | "wattfox-test" | "aroundhome" | /** v574: keine Testumgebung – nur die Vorschau */ "enpal" | "standard";
 /**
  * Was „Test senden“ bei dieser Schnittstelle tut: Wattfox-Vorlage auf der Live-Adresse → nur die Anmeldung wird geprüft, kein Lead geht raus.
  * v451: Aroundhome-Vorlage → nur der Zugang (Projekt-ID) wird geprüft – Aroundhome hat keine Testumgebung.
  */
 export function endpointTestKind(endpoint: { url: string | null | undefined; bodyTemplate: string | null | undefined }): EndpointTestKind {
   if (isAroundhomeTemplate(endpoint.bodyTemplate)) return "aroundhome";
+  if (isEnpalTemplate(endpoint.bodyTemplate)) return "enpal"; // v574
   if (!isWattfoxTemplate(endpoint.bodyTemplate)) return "standard";
   return isTestAddress(endpoint.url) ? "wattfox-test" : "wattfox-live";
 }
@@ -44,7 +46,7 @@ export function endpointTestTargets(rows: EndpointTestRow[]): EndpointTestTarget
 /** Was in der Auswahl steht: „Käufer · Kategorie“ – bei mehreren Schnittstellen desselben Käufers in derselben Kategorie mit dem Ziel dahinter. */
 export function endpointTestLabel(target: EndpointTestTarget, all: EndpointTestTarget[]): string {
   const twins = all.filter((item) => item.membershipId === target.membershipId && item.categoryId === target.categoryId).length > 1;
-  const system = target.kind === "wattfox-live" ? " – Wattfox live" : target.kind === "wattfox-test" ? " – Wattfox Testumgebung" : target.kind === "aroundhome" ? " – Aroundhome (nur Zugang prüfen)" : "";
+  const system = target.kind === "wattfox-live" ? " – Wattfox live" : target.kind === "wattfox-test" ? " – Wattfox Testumgebung" : target.kind === "aroundhome" ? " – Aroundhome (nur Zugang prüfen)" : target.kind === "enpal" ? " – Enpal (nur Vorschau)" : "";
   return `${target.buyerName} · ${target.categoryName}${system}${twins && target.host ? ` (${target.host})` : ""}`;
 }
 
@@ -52,6 +54,7 @@ export function endpointTestLabel(target: EndpointTestTarget, all: EndpointTestT
 export function endpointTestNote(kind: EndpointTestKind): string {
   if (kind === "wattfox-live") return "Diese Schnittstelle zeigt auf das Live-System von Wattfox. Dorthin geht kein erfundener Lead – geprüft wird nur die Anmeldung. Testleads gehen an die Testumgebung: beim Käufer unter „Integration“ umstellen.";
   if (kind === "aroundhome") return "Aroundhome hat keine Testumgebung. Dorthin geht kein erfundener Lead – geprüft wird nur die Projekt-ID, mit einer Anfrage ohne Kunde. Dabei entsteht bei Aroundhome keine Anfrage. Einen echten Testlead (nur nach Absprache mit Aroundhome) schickst du in der Schnittstelle beim Käufer: Endpoint öffnen → „Testlead an Aroundhome“.";
+  if (kind === "enpal") return "Enpal hat keine Testumgebung. Dorthin geht kein erfundener Lead – du siehst nur, was gesendet würde (Felder und Werte wie in der Doku von Enpal). Ob alles ankommt, zeigt der erste echte Lead.";
   if (kind === "wattfox-test") return "Testumgebung von Wattfox: Es geht ein erfundener Lead ohne Kundendaten raus. Die drei Testleads je Kategorie sendest du beim Käufer unter „Integration“.";
   return "Es geht ein erfundener Lead ohne Kundendaten an diese Schnittstelle – mit den Feldern ihrer Kategorie.";
 }

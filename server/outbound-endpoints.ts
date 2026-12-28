@@ -12,6 +12,7 @@ import { decryptIntegrationSecret, encryptIntegrationSecret } from "./integratio
 import { conversationFieldKeys, leadSalutation } from "../shared/lead-fields";
 import { isWattfoxTemplate, wattfoxProductName, wattfoxRejectedOption, wattfoxSwapMain, wattfoxWithoutField, type WattfoxPayload } from "../shared/wattfox";
 import { isAroundhomeTemplate } from "../shared/aroundhome";
+import { isEnpalTemplate } from "../shared/enpal"; // v574
 import { isPartnerDuplicate } from "../shared/partner-duplicate";
 import { categoryTier, isKombiCategory } from "../shared/category-order"; // v562
 import { QUICK_RETRY_POLICY } from "../shared/delivery-retry";
@@ -90,10 +91,11 @@ export async function sendToEndpoint(endpoint: DeliveryEndpoint, values: Record<
     const current = (payload as WattfoxPayload)[field]; if (current === undefined || !refused.has(refusedKey(current))) continue;
     const without = wattfoxWithoutField(payload as WattfoxPayload, field); if (without) { payload = without.payload; dropped.push({ field, label: without.label, value: without.value }); }
   }
-  const serialize = () => (built.json ? JSON.stringify(options.skipEmptyFields ? stripEmpty(payload) : payload) : built.body);
+  // v574: bei Enpal gehen leere Pflichtfelder mit („probieren wir es mit einem leeren Feld“) – nie weggelassen
+  const serialize = () => (built.json ? JSON.stringify(options.skipEmptyFields && !isEnpalTemplate(endpoint.bodyTemplate) ? stripEmpty(payload) : payload) : built.body);
   let body = serialize();
   // Wattfox-Vorlage: Fehlt eine Pflichtangabe, geht der Lead gar nicht erst raus – sonst lehnt Wattfox ihn ab. 422 = „Angaben falsch“ unter API-Fehler (Lead korrigieren, noch einmal ausliefern)
-  if (built.missing?.length) { const message = `Für ${isAroundhomeTemplate(endpoint.bodyTemplate) ? "Aroundhome" : "Wattfox"} fehlt: ${built.missing.join(", ")} – nicht gesendet`; /* v451: auch die Aroundhome-Vorlage */ return { endpointId: endpoint.id, url: endpoint.url, status: 422, ok: false, body: JSON.stringify({ error: message }), partnerReference: null, error: message, requestBody: body }; }
+  if (built.missing?.length) { const message = `Für ${isAroundhomeTemplate(endpoint.bodyTemplate) ? "Aroundhome" : isEnpalTemplate(endpoint.bodyTemplate) /* v574 */ ? "Enpal" : "Wattfox"} fehlt: ${built.missing.join(", ")} – nicht gesendet`; /* v451: auch die Aroundhome-Vorlage */ return { endpointId: endpoint.id, url: endpoint.url, status: 422, ok: false, body: JSON.stringify({ error: message }), partnerReference: null, error: message, requestBody: body }; }
   const headers: Record<string, string> = { "content-type": "application/json", accept: "application/json" };
   for (const pair of decryptHeaders(endpoint.headersEncrypted)) if (pair.name) headers[pair.name.toLowerCase()] = pair.value;
   const auth = endpoint.authEnabled ? decryptAuth(endpoint.authConfigEncrypted) : null;

@@ -18,6 +18,7 @@ import { registerReclaimLog } from "./reclaim-log"; // v565
 import { registerQuotaLeads } from "./quota-leads"; // v568
 import { registerControllingExport } from "./controlling-export"; // v571
 import { registerReviewCalls } from "./review-calls"; // v572
+import { registerEnpal } from "./enpal"; // v574
 import { registerQuotaGate, type DemoQuota, type QuotaBlocked as DemoQuotaBlocked } from "./quota-gate"; // v550
 import { callLeadOutcome as v520Outcome, summarizeOutcomes as v520Summarize, type CallLeadOutcome as V520Outcome, type LeadOwnerFacts as V520Facts } from "../../../shared/call-lead-owner"; // v520
 import { buyerIdentity as v520BuyerIdentity, type BuyerIdentity as V520Buyer } from "../../../shared/lead-list-filter"; // v520
@@ -4582,6 +4583,7 @@ registerDeliveryReport({ procedures, store: () => store });
   registerQuotaLeads({ procedures, store: () => store }); // v568: Reiter „Kontingent voll“ unter Leads
   registerControllingExport({ procedures, store: () => store }); // v571: Listen unter API Controlling herunterladen, Fehlgeschlagene als Leads
   registerReviewCalls({ procedures }); // v572: Massenaktion in der Qualitätskontrolle
+  registerEnpal({ procedures, store: () => store }); // v574: Vorlage Enpal – „Vorschau zeigen“ statt Testlead
 export async function callProcedure(path: string, input: unknown) {
   if (path === "leadops.listCalls" || path === "leadops.getCall" || path === "leadops.callStatistics") await releaseDuePlans();
   const handler = procedures[path];
