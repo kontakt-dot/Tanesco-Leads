@@ -13405,4 +13405,24 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await db.delete(callRecords).where(inArray(callRecords.id, callIds)); await db.delete(leads).where(eq(leads.id, leadId));
     }
   }, 120000);
+  it("v572. Massenaktion in der Qualitätskontrolle (Bild vom 28.12., 16:53: „… wie bei den Leads, sobald ich welche auswähle – freigeben, prüfen …“): mehrere Gespräche auf einmal zur Prüfung geben oder zurückweisen – jedes wie ein einzelnes, ein unbekanntes kommt mit Grund zurück (Namen erfunden)", async () => {
+    const tenantId = S.tenantId as number; const stamp = Date.now().toString(36).slice(-6); const campaign = `V572 Kampagne ${stamp}`; const ids: number[] = [];
+    const call = async (values: Record<string, unknown>) => { const id = Number((await db.insert(callRecords).values({ tenantId, campaign, status: "bewertet", decision: "offen", phone: "+49 171 5720001", startedAt: new Date(), ...values } as never))[0].insertId); ids.push(id); return id; };
+    try {
+      const a = await call({ aiDecision: "pruefen" }); const b = await call({ aiDecision: "pruefen" });
+      const result = await owner.leadops.reviewCalls({ callIds: [a, b, 999_999_999], decision: "pruefen" });
+      expect(result.decision).toBe("pruefen"); expect(result.done).toBe(2); expect(result.failed).toBe(1);
+      expect(result.results.find((row) => row.callId === 999_999_999)).toMatchObject({ ok: false, message: "Gespräch wurde nicht gefunden." });
+      const rows = await db.select({ id: callRecords.id, decision: callRecords.decision, decidedBy: callRecords.decidedBy }).from(callRecords).where(inArray(callRecords.id, [a, b]));
+      expect(rows.map((row) => [row.decision, row.decidedBy])).toEqual([["pruefen", "manuell"], ["pruefen", "manuell"]]);
+      const c = await call({ aiDecision: "zurueckgewiesen" });
+      expect((await owner.leadops.reviewCalls({ callIds: [c], decision: "zurueckgewiesen" })).done).toBe(1);
+      expect((await db.select({ decision: callRecords.decision }).from(callRecords).where(eq(callRecords.id, c)))[0].decision).toBe("zurueckgewiesen");
+      // ohne Auswahl und über 100 geht es nicht
+      await expect(owner.leadops.reviewCalls({ callIds: [], decision: "pruefen" })).rejects.toThrow();
+      await expect(owner.leadops.reviewCalls({ callIds: Array.from({ length: 101 }, (_, index) => index + 1), decision: "pruefen" })).rejects.toThrow();
+    } finally {
+      await db.delete(callRecords).where(inArray(callRecords.id, ids));
+    }
+  }, 120000);
 });

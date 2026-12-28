@@ -62,6 +62,20 @@ const LeadsAccess = createContext(true);
 
 type Settings = inferRouterOutputs<AppRouter>["leadops"]["getCallQaSettings"];
 type CallRow = inferRouterOutputs<AppRouter>["leadops"]["listCalls"][number];
+/** v572: Ergebnis der Massenaktion „Freigeben / Zur Prüfung / Zurückweisen“ */
+type BulkDecision = inferRouterOutputs<AppRouter>["leadops"]["reviewCalls"];
+const BULK_WORD: Record<BulkDecision["decision"], string> = { freigegeben: "freigegeben", pruefen: "zur Prüfung gegeben", zurueckgewiesen: "zurückgewiesen" };
+const BULK_LABEL: Record<BulkDecision["decision"], string> = { freigegeben: "Freigeben", pruefen: "Zur Prüfung", zurueckgewiesen: "Zurückweisen" };
+/** v572: so viele Gespräche je Anfrage – eine Freigabe wartet wie eine einzelne bis zu 12 Sekunden auf die Angaben aus dem Gespräch und liefert dann aus */
+export const BULK_CHUNK = 5;
+/** v572: die Frage vor der Massenaktion – in einfachen Worten, was passiert */
+export function bulkQuestion(decision: BulkDecision["decision"], amount: number): string {
+  const what = amount === 1 ? "Dieses Gespräch" : `Diese ${amount.toLocaleString("de-DE")} Gespräche`;
+  const rest = "Jedes läuft wie eine einzelne Entscheidung. Was so nicht geht – zum Beispiel noch nicht angehört oder ohne Begründung, wo die KI anders entschieden hat –, bleibt, wie es ist, und steht danach mit dem Grund über der Liste.";
+  if (decision === "freigegeben") return `${what} freigeben? Wie bei einer einzelnen Freigabe: Opt-in-Prüfung, Lead und Auslieferung an den Käufer der Kampagne. ${rest}`;
+  if (decision === "pruefen") return `${what} auf „Zur Prüfung“ setzen? Ihr Lead geht dann noch nicht raus. ${rest}`;
+  return `${what} zurückweisen? Ihr Lead geht nicht raus. ${rest}`;
+}
 const verdictLabel: Record<string, string> = { verkaufbar: "Verkaufbar", nachfassen: "Nachfassen", nicht_verkaufbar: "Nicht verkaufbar", unklar: "Unklar" };
 const decisionLabel: Record<string, string> = { offen: "Offen", freigegeben: "Freigegeben", pruefen: "Zur Prüfung", zurueckgewiesen: "Zurückgewiesen" };
 const statusLabel: Record<string, string> = { eingegangen: "Eingegangen", transkribiert: "Transkribiert", bewertet: "Bewertet", fehlgeschlagen: "Fehlgeschlagen", ohne_einwilligung: "Ohne Einwilligung" };
@@ -258,6 +272,30 @@ function CallList({ onOpen, agent, onAgent, campaign, onCampaign, range, bar, on
   const undoFailedDone = trpc.leadops.undoFailedCallsDone.useMutation({ onSuccess: (result) => { toast.success(result.undone ? `${result.undone === 1 ? "1 Gespräch zählt" : `${result.undone.toLocaleString("de-DE")} Gespräche zählen`} wieder als fehlgeschlagen.` : "Hier war nichts als erledigt markiert."); afterFailedDone(); }, onError: (error) => toast.error(error.message) });
   const askFailedDone = async () => { const amount = failed?.actionable ?? 0; if (!amount) return; if (!(await confirmAction(failedDoneQuestion(amount), { confirmLabel: DONE_LABEL }))) return; markFailedDone.mutate(outcomeFilter); };
   const reevaluateMany = trpc.leadops.reevaluateCalls.useMutation({ onSuccess: (result) => { toast.success(`${result.queued} ${result.queued === 1 ? "Gespräch wird" : "Gespräche werden"} neu bewertet – die Liste aktualisiert sich von selbst.`); setSelected(new Set()); utils.leadops.listCalls.invalidate(); utils.leadops.callStatistics.invalidate(); }, onError: (error) => toast.error(error.message) });
+  // v572 (Bild vom 28.12., 16:53: „hier soll eine Massenaktion möglich sein wie bei den Leads, sobald ich welche auswähle – wie freigeben, prüfen, neu bewerten etc.“):
+  // die ausgewählten Gespräche freigeben, zur Prüfung geben oder zurückweisen – jedes läuft wie eine einzelne Entscheidung; was nicht geht, steht mit Grund über der Liste
+  const [bulkResult, setBulkResult] = useState<BulkDecision | null>(null);
+  // in Päckchen zu je BULK_CHUNK – jede Freigabe wartet wie eine einzelne auf die Angaben aus dem Gespräch und liefert aus; so bleibt jede Anfrage kurz und man sieht den Fortschritt
+  const [bulkProgress, setBulkProgress] = useState<{ decision: BulkDecision["decision"]; done: number; total: number } | null>(null);
+  const decideMany = trpc.leadops.reviewCalls.useMutation();
+  const runDecide = async (decision: BulkDecision["decision"], callIds: number[]) => {
+    const results: BulkDecision["results"] = []; setBulkResult(null); setBulkProgress({ decision, done: 0, total: callIds.length });
+    for (let index = 0; index < callIds.length; index += BULK_CHUNK) {
+      const part = callIds.slice(index, index + BULK_CHUNK);
+      try { results.push(...(await decideMany.mutateAsync({ callIds: part, decision })).results); }
+      catch (error) { const message = error instanceof Error ? error.message : "Nicht entschieden."; for (const callId of part) results.push({ callId, ok: false, message }); }
+      setBulkProgress({ decision, done: Math.min(callIds.length, index + part.length), total: callIds.length });
+    }
+    setBulkProgress(null); setSelected(new Set());
+    const done = results.filter((row) => row.ok).length; const failed = results.length - done; const word = BULK_WORD[decision];
+    setBulkResult(failed ? { decision, done, failed, results } : null);
+    utils.leadops.listCalls.invalidate(); utils.leadops.callStatistics.invalidate(); utils.leadops.listLeadsPaged.invalidate();
+    if (!failed) toast.success(`${done === 1 ? "1 Gespräch" : `${done.toLocaleString("de-DE")} Gespräche`} ${word}.`);
+    else if (!done) toast.error(`Keins der ${failed.toLocaleString("de-DE")} Gespräche wurde ${word} – die Gründe stehen über der Liste.`);
+    else toast.message(`${done.toLocaleString("de-DE")} ${word}, ${failed.toLocaleString("de-DE")} nicht – die Gründe stehen über der Liste.`);
+  };
+  const askDecide = async (decision: BulkDecision["decision"]) => { const ids = Array.from(selected); if (!ids.length || bulkProgress || !(await confirmAction(bulkQuestion(decision, ids.length), { confirmLabel: BULK_LABEL[decision], danger: decision === "zurueckgewiesen" }))) return; await runDecide(decision, ids); };
+  const bulkBusy = (decision: BulkDecision["decision"], idle: string, busy: string) => bulkProgress?.decision === decision ? `${busy} ${bulkProgress.done.toLocaleString("de-DE")}/${bulkProgress.total.toLocaleString("de-DE")}` : idle;
   const removeMany = trpc.leadops.deleteCalls.useMutation({ onSuccess: (result) => { toast.success(`${result.deleted} ${result.deleted === 1 ? "Gespräch" : "Gespräche"} gelöscht.`); setSelected(new Set()); utils.leadops.listCalls.invalidate(); utils.leadops.callStatistics.invalidate(); }, onError: (error) => toast.error(error.message) });
   const campaigns = trpc.leadops.listCallQaCampaigns.useQuery(undefined, { retry: false });
   // Die Liste zeigt die neuesten Gespräche – bei sehr vielen erst 200, auf Wunsch mehr. Ändert sich ein Filter, beginnt sie wieder bei 200.
@@ -346,7 +384,11 @@ function CallList({ onOpen, agent, onAgent, campaign, onCampaign, range, bar, on
       {rechecked && <div className="gq-result-line"><span>Die Liste zeigt nur Gespräche, deren Entscheidung die Nachprüfung geändert hat – {rows.length === 1 ? "1 Gespräch" : `${rows.length} Gespräche`}.</span><button type="button" className="gq-link" onClick={() => setRechecked(false)}>Alle zeigen</button></div>}
       {searchTerm && <div className="gq-result-line gq-search-line"><span>Suche nach „{searchTerm}“: <span className="gq-search-hits" role="status">{calls.isPlaceholderData ? "sucht …" : `${rows.length === 1 ? "1 Gespräch" : `${rows.length}${rows.length >= limit ? "+" : ""} Gespräche`} gefunden`}</span></span>{rows.length > 0 && <button type="button" className="gq-link" onClick={onClearSearch}>Suche leeren</button>}</div>}
       {decision && <div className="gq-result-line"><span>{decision === BY_HAND ? "Die Liste zeigt nur Gespräche, die ein Mensch von Hand freigegeben hat" : `Die Liste zeigt nur Gespräche mit dem Ergebnis „${FILTER_LABEL[decision]}“`} – {rows.length === 1 ? "1 Gespräch" : `${rows.length} Gespräche`}.</span><button type="button" className="gq-link" onClick={() => onDecision("")}>Alle zeigen</button></div>}
-      {selected.size > 0 && <div className="cq-bulk gq-bulk"><b>{selected.size} ausgewählt</b><Button size="sm" variant="outline" className="cq-bulk-reevaluate" disabled={reevaluateMany.isPending} title="Die ausgewählten Gespräche nach den aktuellen Regeln der Kampagne neu bewerten" onClick={() => reevaluateMany.mutate({ callIds: Array.from(selected) })}>{reevaluateMany.isPending ? "Starte …" : "Neu bewerten"}</Button><Button size="sm" variant="outline" className="gq-danger" disabled={removeMany.isPending} onClick={async () => { if (!(await confirmAction(`${selected.size} ${selected.size === 1 ? "Gespräch" : "Gespräche"} samt Transkript, Bewertung und hochgeladenen Aufnahmen endgültig löschen? Kontakte/Leads bleiben erhalten.`, { confirmLabel: "Löschen", danger: true }))) return; removeMany.mutate({ callIds: Array.from(selected) }); }}>{removeMany.isPending ? "Lösche …" : "Ausgewählte löschen"}</Button><button type="button" className="gq-link" onClick={() => setSelected(new Set())}>Auswahl aufheben</button></div>}
+      {bulkResult && <div className="cq-bulk-result" role="status"><header><strong>{bulkResult.done ? `${bulkResult.done.toLocaleString("de-DE")} ${BULK_WORD[bulkResult.decision]}, ${bulkResult.failed.toLocaleString("de-DE")} nicht` : `Keins ${BULK_WORD[bulkResult.decision]}`} – warum:</strong><button type="button" aria-label="Ergebnis schließen" onClick={() => setBulkResult(null)}><X /></button></header>
+        <ul>{bulkResult.results.filter((row) => !row.ok).map((row) => { const call = rows.find((item) => item.id === row.callId); return <li key={row.callId}><button type="button" className="gq-link" onClick={() => onOpen(row.callId)}>{call ? `Gespräch vom ${new Date(call.startedAt ?? call.createdAt).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}${call.campaign ? ` · ${call.campaign}` : ""}` : `Gespräch ${row.callId}`}</button><span>{row.message}</span></li>; })}</ul></div>}
+      {selected.size > 0 && <div className="cq-bulk gq-bulk"><b>{selected.size} ausgewählt</b>
+        {/* v572: entscheiden wie bei einem einzelnen Gespräch */}<Button size="sm" className="flux-button cq-bulk-approve" disabled={Boolean(bulkProgress)} onClick={() => void askDecide("freigegeben")}>{bulkBusy("freigegeben", "Freigeben", "Gebe frei …")}</Button><Button size="sm" variant="outline" className="cq-bulk-check" disabled={Boolean(bulkProgress)} onClick={() => void askDecide("pruefen")}>{bulkBusy("pruefen", "Zur Prüfung", "Setze …")}</Button><Button size="sm" variant="outline" className="cq-bulk-reject" disabled={Boolean(bulkProgress)} onClick={() => void askDecide("zurueckgewiesen")}>{bulkBusy("zurueckgewiesen", "Zurückweisen", "Weise zurück …")}</Button>
+        <Button size="sm" variant="outline" className="cq-bulk-reevaluate" disabled={reevaluateMany.isPending} title="Die ausgewählten Gespräche nach den aktuellen Regeln der Kampagne neu bewerten" onClick={() => reevaluateMany.mutate({ callIds: Array.from(selected) })}>{reevaluateMany.isPending ? "Starte …" : "Neu bewerten"}</Button><Button size="sm" variant="outline" className="gq-danger" disabled={removeMany.isPending} onClick={async () => { if (!(await confirmAction(`${selected.size} ${selected.size === 1 ? "Gespräch" : "Gespräche"} samt Transkript, Bewertung und hochgeladenen Aufnahmen endgültig löschen? Kontakte/Leads bleiben erhalten.`, { confirmLabel: "Löschen", danger: true }))) return; removeMany.mutate({ callIds: Array.from(selected) }); }}>{removeMany.isPending ? "Lösche …" : "Ausgewählte löschen"}</Button><button type="button" className="gq-link" onClick={() => setSelected(new Set())}>Auswahl aufheben</button></div>}
       {rows.length > 0 && <div className="gq-table-wrap"><table className={`flux-table no-stack gq-table${quality ? " is-view" : ""}`}>
         <thead><tr>
           {!quality && <th className="gq-col-check"><input type="checkbox" aria-label="Alle auswählen" checked={allSelected} onChange={(event) => setSelected(event.target.checked ? new Set(rows.map((row) => row.id)) : new Set())} /></th>}
