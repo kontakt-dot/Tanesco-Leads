@@ -1241,6 +1241,14 @@ export async function failedCallsList(db: Db, tenantId: number, filter: Paramete
     .from(callRecords).where(and(...lightCallConditions(tenantId, filter), eq(callRecords.status, "fehlgeschlagen"))).orderBy(desc(callRecords.createdAt));
   return failedCallLists(rows);
 }
+/**
+ * v571 (Wunsch vom 28.12., 16:54: „ich will die fehlgeschlagenen als Leads sehen und die Möglichkeit haben, diese als Liste runterzuladen“): die offenen
+ * fehlgeschlagenen Gespräche der Auswahl mit ihrem Lead – nur, was die Liste und die Datei brauchen (kein Agent, keine Aufnahme, keine Abschrift). Neueste zuerst.
+ */
+export async function failedCallsForLeads(db: Db, tenantId: number, filter: Parameters<typeof listCalls>[2] = {}, limit = 5000) {
+  return db.select({ id: callRecords.id, leadId: callRecords.leadId, phone: callRecords.phone, leadCategoryId: callRecords.leadCategoryId, campaign: callRecords.campaign, startedAt: callRecords.startedAt, createdAt: callRecords.createdAt, error: callRecords.error })
+    .from(callRecords).where(and(...lightCallConditions(tenantId, filter), eq(callRecords.status, "fehlgeschlagen"), isNull(callRecords.failedDoneAt))).orderBy(desc(callRecords.createdAt)).limit(limit);
+}
 /** v533: alle geplanten Freigaben (früheste zuerst) und die, deren geplante Freigabe nicht geklappt hat – unabhängig vom Zeitraum oben; nur sichtbare Kampagnen. */
 export async function plannedCallsList(db: Db, tenantId: number, filter: { campaigns?: string[] | null } = {}): Promise<PlannedCallLists> {
   const conditions = [eq(callRecords.tenantId, tenantId)];

@@ -62,13 +62,14 @@ describe("Version 550 – das Kontingent im Dashboard steuert die Auslieferung",
     expect(sentTo(second.id)).toEqual([]); expect(leadById(second.id).status).toBe("genehmigt");
     expect(leadById(second.id).metadata.quotaWait).toMatchObject({ accountId: setup.account.id, buyerUserId: setup.buyerUserId, categoryId: setup.categoryId, who: setup.who });
     expect(notesOf(second.id).some((note) => /^Wartet auf das Kontingent von .+ \(Kontingent im Dashboard erreicht \(\d+\/1 diese Woche\)/.test(note) && note.includes(setup.who) && note.includes("Die Software liefert ihn nach dem Plan der Auslieferung") /* v560: Nachliefern nach Plan */ && note.includes("je ab 8 Uhr, nie montags) – spätestens "))).toBe(true);
-    // an der Karte im Dashboard, unter „Nicht ausgeliefert“ als „wartet“ – kein API-Fehler
+    // an der Karte im Dashboard, unter „Kontingent voll“ (seit v571 nicht mehr unter „Nicht ausgeliefert“) – kein API-Fehler
     const card = (await call("leadops.partnerReport", {})).cards.find((item: Row) => item.account.id === setup.account.id);
     expect(card.quotas[0]).toMatchObject({ amount: 1, waiting: 1 }); expect(card.quotas[0].accepted).toBeGreaterThanOrEqual(1); const used = card.quotas[0].accepted as number;
     const firms = await call("leadops.firmQuotas"); const firm = [...(firms.firms ?? []), ...(firms.platforms ?? [])].find((item: Row) => item.accountId === setup.account.id);
     if (firm) expect(firm.quotas[0].waiting).toBe(1); // „Kontingent einstellen“ bei Firmenkunden (nur wenn der Käufer dort steht)
-    const open = (await call("leadops.notDeliveredLeads")).rows.find((item: Row) => item.publicId === second.publicId);
-    expect(open).toBeTruthy(); expect(open.reason).toMatchObject({ kind: "wartet", title: `Wartet auf das Kontingent von ${setup.who}`, inApiErrors: false });
+    // v571 („Freigeben und Kontingent voll überschneidet sich“): der wartende Lead steht nur unter „Kontingent voll“ – unter „Nicht ausgeliefert“ zählt er als „wartet auf Kontingent“
+    const notDelivered = await call("leadops.notDeliveredLeads"); expect(notDelivered.rows.some((item: Row) => item.publicId === second.publicId)).toBe(false); expect(notDelivered.quotaWaiting).toBeGreaterThanOrEqual(1);
+    const full = await call("leadops.quotaFullOverview"); expect(full.groups.some((group: Row) => group.leads.some((item: Row) => item.publicId === second.publicId && item.state === "wartet"))).toBe(true);
     expect((await call("leadops.apiErrorOverview", { days: 30 })).problems.some((item: Row) => item.leadId === second.id)).toBe(false);
     // die Auslieferung: Leadmenge kommt aus dem Dashboard
     const workspace = await call("leadops.getOrderWorkspace", { orderId: setup.orderId });

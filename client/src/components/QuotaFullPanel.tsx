@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/button";
+import { ControllingDownload } from "./ControllingDownload"; // v571
 import { confirmAction } from "@/lib/confirm";
 import { trpc } from "@/lib/trpc";
 import { Ban, Check, ExternalLink, Gauge, Send, Shuffle, X } from "lucide-react";
@@ -46,7 +47,8 @@ export function QuotaFullPanel() {
       <button type="button" className={`af-tile qf-tile-stopped ${state === "liegt" ? "is-active" : ""} ${data.stopped ? "has-items" : ""}`} aria-pressed={state === "liegt"} onClick={() => setState(state === "liegt" ? "" : "liegt")}><strong>{count(data.stopped)}</strong><span>Liegen</span><small>letzter Tag vorbei – du entscheidest</small></button>
     </section>}
     <section className="af-panel" aria-label="Kontingent voll">
-      <header className="af-head"><div><h2>Warten auf ein volles Kontingent</h2><p>{summary} Nachgeliefert wird nach dem Plan der Auslieferung („Nachliefern“) – nie montags, nur soweit das Kontingent im Dashboard Platz hat.</p></div></header>
+      <header className="af-head"><div><h2>Warten auf ein volles Kontingent</h2><p>{summary} Nachgeliefert wird nach dem Plan der Auslieferung („Nachliefern“) – nie montags, nur soweit das Kontingent im Dashboard Platz hat.</p></div>
+        {/* v571: die angezeigten (oder ausgewählten) Leads als Excel oder CSV */}<div className="ac-head-tools"><ControllingDownload area="kontingent" publicIds={selected.length ? selected : shown.flatMap((group) => group.leads.map((lead) => lead.publicId))} total={shown.reduce((sum, group) => sum + group.leads.length, 0)} picked={selected.length} /></div></header>
       {results && <div className="af-results" role="status"><header><strong>Ergebnis</strong><button type="button" aria-label="Ergebnis schließen" onClick={() => setResults(null)}><X /></button></header><ul>{results.map((row) => <li key={row.publicId} className={row.ok ? "is-ok" : "is-bad"}><b>{row.ok ? "Erledigt" : "Nicht erledigt"}</b><span>{row.name}</span><em>{row.message}</em></li>)}</ul></div>}
       {selected.length > 0 && <div className="af-bulk qf-bulk"><span>{count(selected.length)} ausgewählt</span>
         <span className="qf-bulk-actions">

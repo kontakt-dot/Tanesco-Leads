@@ -6502,3 +6502,59 @@ html.dark .pr-mark.has-picture,html.dark .pr-card.has-brand .pr-mark.has-picture
 .db-cust-row .db-whom-arrived svg{width:11px;height:11px;flex:none;color:var(--lt-good)}
 .db-cust-row .db-whom-arrived b{font-weight:800;color:var(--lt-good)}
 @media (max-width:760px){.db-rail .db-stat .db-trend .db-spark.lg-spark{height:72px}.db-rail .db-stat:first-child>strong{font-size:36px}}
+/* Version 571 (Wünsche vom 28.12., 16:54 und 16:59: „… bei API Controlling will ich generell jeden Lead auch als Liste runterladen können, Excel oder CSV“ –
+   „ich will die fehlgeschlagenen als Leads sehen“): „Liste herunterladen“ im Kopf jedes Bereichs; bei den fehlgeschlagenen Gesprächen die Wahl „Nach Grund“ /
+   „Als Leads“ und die Tabelle der Leads. Nur Farben aus dem Design. */
+.af-head .ac-head-tools{display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:8px}
+.af-head .ac-head-tools .ac-search{margin:0}
+.ac-view{display:inline-flex;gap:4px;margin:2px 0 12px;padding:3px;border:1px solid var(--lt-line);border-radius:12px}
+.ac-view button{min-height:34px;padding:6px 12px;border:0;border-radius:9px;background:none;font:inherit;font-size:13px;font-weight:650;color:var(--lt-ink-2);cursor:pointer}
+.ac-view button.is-active{color:var(--lt-accent-ink);background:var(--lt-accent)}
+.ac-view button:focus-visible{outline:2px solid var(--lt-accent);outline-offset:2px}
+.ac-leads-scroll{overflow-x:auto;border:1px solid var(--lt-line);border-radius:14px}
+.ac-leads-table{width:100%;min-width:720px;border-collapse:collapse;font-size:13px;color:var(--lt-ink-2)}
+.ac-leads-table th{padding:10px 12px;border-bottom:1px solid var(--lt-line);font-size:11.5px;font-weight:700;text-align:left;color:var(--lt-muted);white-space:nowrap}
+.ac-leads-table td{padding:10px 12px;border-bottom:1px solid var(--lt-line);vertical-align:top}
+.ac-leads-table tbody tr:last-child td{border-bottom:0}
+.ac-leads-table td small{display:block;margin-top:2px;font-size:11px;color:var(--lt-muted)}
+.ac-leads-table .ac-name{font-weight:700;color:var(--lt-ink)}
+.ac-leads-table .ac-muted{color:var(--lt-muted)}
+@media (max-width:760px){.ac-leads-table{min-width:0}.ac-leads-scroll{border:0;border-radius:0;overflow:visible}.af-head .ac-head-tools{justify-content:flex-start;width:100%}}
+/* Version 571 (Bild vom 28.12., 18:33: „mach das Design der Boxen edler, epischer, professioneller, dezenter, schmaler“): die vier Kästen unter API Controlling
+   schmal und ruhig – links das Zeichen in einem feinen Rahmen, Zahl und Name in einer Zeile, darunter klein, was die Zahl zählt. Der gewählte Kasten mit
+   feiner Linie in der Akzentfarbe und einem Strich unten; keine farbige Fläche, kein Springen beim Drüberfahren. */
+.ac-areas{gap:10px;margin:0 0 14px}
+.ac-area{display:grid;grid-template-columns:auto auto minmax(0,1fr);grid-template-areas:"icon count label" "icon note note";align-items:center;justify-items:start;column-gap:10px;row-gap:1px;min-height:0;padding:11px 14px;border:1px solid var(--lt-line);border-radius:14px;background:var(--lt-tile);text-align:left;box-shadow:none;transition:border-color .15s,box-shadow .15s}
+.ac-area .ac-area-icon{grid-area:icon;box-sizing:content-box;width:16px;height:16px;margin:0;padding:8px;border:1px solid var(--lt-line);border-radius:10px;color:var(--lt-muted)}
+.ac-area .ac-area-count{grid-area:count;font-size:22px;line-height:1.1;font-weight:800;letter-spacing:-.02em;color:var(--lt-muted)}
+.ac-area span{grid-area:label;min-width:0;font-size:13px;font-weight:700;line-height:1.25;color:var(--lt-ink)}
+.ac-area small{grid-area:note;font-size:11.5px;line-height:1.3;color:var(--lt-muted)}
+.ac-area:hover{border-color:var(--lt-line-2);transform:none}
+.ac-area.has-open .ac-area-count{color:var(--lt-accent-strong)}
+.ac-area.is-active{border-color:var(--lt-accent-strong);background:var(--lt-tile);box-shadow:inset 0 -3px 0 var(--lt-accent-strong)}
+.ac-area.is-active .ac-area-icon{border-color:var(--lt-accent-strong);color:var(--lt-accent-strong)}
+@media (max-width:900px){.ac-areas{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.ac-area{min-height:0;padding:10px 11px;column-gap:8px}.ac-area .ac-area-count{font-size:19px}.ac-area .ac-area-icon{padding:6px}}
+/* Version 571: die Kästen der Gründe darunter (Nicht ausgeliefert, Kontingent voll) im selben ruhigen Stil – Zahl und Name in einer Zeile, darunter klein der Satz */
+.ac-kinds{gap:8px}
+.ac-kinds .af-tile{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-areas:"count label" "note note";align-items:baseline;justify-items:start;column-gap:8px;row-gap:2px;min-height:0;padding:10px 13px;border-radius:12px;text-align:left}
+.ac-kinds .af-tile strong{grid-area:count;font-size:20px;line-height:1.15}
+.ac-kinds .af-tile span{grid-area:label;font-size:12.5px;font-weight:700;color:var(--lt-ink)}
+.ac-kinds .af-tile small{grid-area:note;text-align:left;font-size:11px;line-height:1.3}
+.ac-kinds .af-tile.is-active{background:var(--lt-tile);box-shadow:inset 0 -3px 0 var(--lt-accent-strong)}
+/* Version 571 (Handy-Bild vom 28.12., 18:47: „Mach es auch hier mobil besser lesbar“): Kunden-Zeilen in den Umsatz-Kacheln – „34 Leads“ ohne Lücke zwischen Zahl
+   und Wort, die Kategorien dahinter; am Handy je Angabe eine eigene Zeile (Leads · validiert/offen · angekommen), größere Schrift und mehr Luft. */
+.db-cust-leads{display:block}
+.db-cust-leads .db-split-whom-cats{display:inline-flex;flex-wrap:wrap;gap:0 8px;margin-left:8px;vertical-align:baseline}
+@media (max-width:760px){
+  .db-cust-row{grid-template-columns:36px minmax(0,1fr) auto;grid-template-areas:"mono name money" "mono leads leads" "mono paid paid" "mono arrived arrived";column-gap:12px;row-gap:4px;padding:13px 0}
+  .db-cust-row::before,.db-cust-pic{width:36px;height:36px;border-radius:10px}
+  .db-cust-name{font-size:15px;line-height:1.3}
+  .db-cust-money{font-size:16px}
+  .db-cust-leads{font-size:13.5px;line-height:1.45}
+  .db-cust-leads .db-whom-chip{font-size:12.5px}
+  .db-cust-paid{text-align:left;white-space:normal;font-size:13px}
+  .db-cust-row .db-whom-arrived{font-size:13px}
+  .db-cust-row .db-whom-arrived svg{width:13px;height:13px}
+  .db-split .db-arrival{font-size:13.5px}
+  .db-stat .db-cust{margin-top:6px;padding-top:4px}
+}

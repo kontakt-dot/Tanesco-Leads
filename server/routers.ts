@@ -13,6 +13,7 @@ import { AGENT_FORBIDDEN, AGENT_NOT_OWN, agentMay, isAgentRole, isOwnCall } from
 import { CALL_SCOPED_PROCEDURES, CAMPAIGN_NOT_VISIBLE, campaignScopeApplies, seesCampaign, TEAM_PERIOD_KEYS } from "../shared/call-training";
 import { callSummaryDownload } from "./call-summary-download"; // v549: Zusammenfassung zum Herunterladen
 import { CALL_PERIOD_KEYS } from "../shared/call-period";
+import { CONTROLLING_EXPORT_AREAS } from "../shared/controlling-export"; // v571
 import { claimedDelivery } from "../shared/claim-view";
 import { isListTag, LIST_TAG_RESERVED } from "../shared/list-tags";
 import { copyableLeadMetadata, extraMetaFields, fieldOptions, realText } from "../shared/lead-fields";
@@ -441,7 +442,7 @@ export const ASSIGN_DELIVER_NOW = 50;
 export const ASSIGNABLE_TO_BUYER = new Set(["neu", "genehmigt", "hängend", "dublette", "vorab_abgelehnt"]);
 /** „Bestellung zuordnen“ und „Lieferkette zuordnen“ liefern gleich aus – v416: auch nach einer Absage („Dublette“, „PrePing abgelehnt“), der Lead liegt dann bei niemandem */
 const DELIVERABLE_NOW = new Set<string>(["neu", "genehmigt", "dublette", "vorab_abgelehnt"]);
-const OPERATOR_MUTATIONS = new Set(["blockContacts", "unblockContact", /* v474: Sperrliste für Leads */ "exportApiErrors", /* v497: Download auf „API-Fehler“ – wie „Leads exportieren“ */ "importLead", "startLeadImportBatch", "finishLeadImportBatch", "undoLeadImportBatch", "updateLeadStatus", "duplicateLeads", "deactivateLeads", "assignLeadsToSupplier", "assignLeadsToMember", "assignLeadsToAutomation", "assignLeadsToDeliveryChain", "assignLeadsToOrder", "assignLeadTag", "removeLeadTag", "deliverLead", "correctLead", "retryLeadDeliveries", "dismissApiErrors", "runLeadAutomation", "exportLeadToPartnerIntegration", "sendIntegrationTestLead", "createClaim", "resolveClaim", "bulkResolveClaims", "updateClaimDeadline", "createTicket", "updateTicketStatus", "recordEmailEvent", "addMarketplaceOffer", "updateMarketplacePrice", "removeMarketplaceOffer", "createMarketplaceCheckout", "exportSelectedLeadsCsv", "exportLeadsTable", "exportLeadsCsv", "reviewCall", "reportCallListening", "markCallListened", "setCallQualificationAnswer", "saveCallLeadData", /* v410: Einarbeitung – wer freigeben darf, darf auch anhören und Antworten korrigieren */ "reevaluateCall", "fetchCallTimeline", "linkCallToLead", "simulateCall", "startDialerSession", "updateDialerSession", "placeManualCall", "nextDialerCall", "runPredictiveTick", "endDialerCall", "markCallConsent", "setCallDisposition", "convertRawContact", "discardRawContact", "restoreRawContact", "createD2dCapture", "retryD2dCapture", "exportD2dCsv", "noteCallAiFeedback" /* v444: Notiz zur KI-Abweichung (Vertrieb und Support entscheiden auch) */]);
+const OPERATOR_MUTATIONS = new Set(["blockContacts", "unblockContact", /* v474: Sperrliste für Leads */ "exportApiErrors", /* v497: Download auf „API-Fehler“ – wie „Leads exportieren“ */ "exportControllingLeads", /* v571: Listen unter „API Controlling“ herunterladen */ "importLead", "startLeadImportBatch", "finishLeadImportBatch", "undoLeadImportBatch", "updateLeadStatus", "duplicateLeads", "deactivateLeads", "assignLeadsToSupplier", "assignLeadsToMember", "assignLeadsToAutomation", "assignLeadsToDeliveryChain", "assignLeadsToOrder", "assignLeadTag", "removeLeadTag", "deliverLead", "correctLead", "retryLeadDeliveries", "dismissApiErrors", "runLeadAutomation", "exportLeadToPartnerIntegration", "sendIntegrationTestLead", "createClaim", "resolveClaim", "bulkResolveClaims", "updateClaimDeadline", "createTicket", "updateTicketStatus", "recordEmailEvent", "addMarketplaceOffer", "updateMarketplacePrice", "removeMarketplaceOffer", "createMarketplaceCheckout", "exportSelectedLeadsCsv", "exportLeadsTable", "exportLeadsCsv", "reviewCall", "reportCallListening", "markCallListened", "setCallQualificationAnswer", "saveCallLeadData", /* v410: Einarbeitung – wer freigeben darf, darf auch anhören und Antworten korrigieren */ "reevaluateCall", "fetchCallTimeline", "linkCallToLead", "simulateCall", "startDialerSession", "updateDialerSession", "placeManualCall", "nextDialerCall", "runPredictiveTick", "endDialerCall", "markCallConsent", "setCallDisposition", "convertRawContact", "discardRawContact", "restoreRawContact", "createD2dCapture", "retryD2dCapture", "exportD2dCsv", "noteCallAiFeedback" /* v444: Notiz zur KI-Abweichung (Vertrieb und Support entscheiden auch) */]);
 const SELF_SERVICE_MUTATIONS = new Set(["acceptInvitation", "acceptTerms", "updateNavigationPreferences"]);
 /** v410: Anhören ist Lesen – melden, was gelaufen ist (für „angehört“ und die Erfolgsmeldungen), darf jeder interne Zugang. Partner nicht. */
 const LISTEN_MUTATIONS = new Set(["reportCallListening", "markCallListened"]);
@@ -676,12 +677,15 @@ export const appRouter = router({
       // v538: Kombi-Leads, die geplant ihre Woche warten, sind nicht „bereit zum Ausliefern“ – sie gehen an ihrem Tag von selbst raus
       const held = await import("./kombi-leads").then((mod) => mod.heldKombiLeads(db, tenant.id, now)).catch(() => [] as Array<{ id: number; createdAt: Date }>); const heldIds = held.map((row) => row.id);
       const notHeld = heldIds.length ? sql`${leads.id} NOT IN (${sql.join(heldIds.map((id) => sql`${id}`), sql`, `)})` : undefined;
-      const ready = Math.max(0, (statusCounts.find((row) => row.status === "genehmigt")?.count ?? 0) - heldIds.length);
+      // v571 (Wünsche vom 28.12., 18:32/18:33): Leads, die auf ein volles Kontingent warten, zählen nur unter „Kontingent voll“ – nicht bei „bereit“ / „Nicht ausgeliefert“
+      const quotaFree = sql`JSON_EXTRACT(${leads.metadata}, '$.quotaWait') IS NULL`;
+      const quotaWaiting = Number((await db.select({ n: sql<number>`count(*)` }).from(leads).where(and(leadScope(tenant), eq(leads.status, "genehmigt"), notHeld, sql`JSON_EXTRACT(${leads.metadata}, '$.quotaWait') IS NOT NULL`)))[0]?.n ?? 0);
+      const ready = Math.max(0, (statusCounts.find((row) => row.status === "genehmigt")?.count ?? 0) - heldIds.length - quotaWaiting);
       const [oldest, deliveries, claimRows, waiting] = await Promise.all([
-        ready ? db.select({ createdAt: leads.createdAt }).from(leads).where(and(leadScope(tenant), eq(leads.status, "genehmigt"), notHeld)).orderBy(asc(leads.createdAt)).limit(1) : [],
+        ready ? db.select({ createdAt: leads.createdAt }).from(leads).where(and(leadScope(tenant), eq(leads.status, "genehmigt"), notHeld, quotaFree)).orderBy(asc(leads.createdAt)).limit(1) : [],
         db.select({ leadId: leadDeliveries.leadId, unitPrice: leadDeliveries.unitPrice, occurredAt: leadDeliveries.occurredAt }).from(leadDeliveries).where(and(eq(leadDeliveries.tenantId, tenant.id), gte(leadDeliveries.occurredAt, new Date(now.getTime() - 8 * 86_400_000)), inArray(leadDeliveries.result, ["angeboten", "angenommen"]))),
         db.select({ n: sql<number>`count(*)` }).from(claims).where(and(eq(claims.tenantId, tenant.id), inArray(claims.status, ["offen", "in_prüfung"]))),
-        ready ? db.select({ categoryId: leads.categoryId, n: sql<number>`count(*)`, fromCalls: sql<number>`sum(case when JSON_EXTRACT(${leads.metadata}, '$.callRecordId') is not null then 1 else 0 end)` }).from(leads).where(and(leadScope(tenant), eq(leads.status, "genehmigt"), notHeld)).groupBy(leads.categoryId) : [],
+        ready ? db.select({ categoryId: leads.categoryId, n: sql<number>`count(*)`, fromCalls: sql<number>`sum(case when JSON_EXTRACT(${leads.metadata}, '$.callRecordId') is not null then 1 else 0 end)` }).from(leads).where(and(leadScope(tenant), eq(leads.status, "genehmigt"), notHeld, quotaFree)).groupBy(leads.categoryId) : [],
       ]);
       // Hinweise nur, wenn etwas wartet: Kann die Kategorie überhaupt ausliefern (Kette mit Kunde oder offene Bestellung)? Liefert eine Automation von selbst aus?
       let hints: OverviewHint[] = [];
@@ -702,7 +706,7 @@ export const appRouter = router({
           callsDeliverThemselves: Boolean((await db.select({ autoDeliver: callQaConfigs.autoDeliver }).from(callQaConfigs).where(eq(callQaConfigs.tenantId, tenant.id)).limit(1))[0]?.autoDeliver), // v419: „Freigeben & verkaufen“ liefert seit v416 selbst aus
         });
       }
-      const overview = leadsOverview(statusCounts, createdAts, now, { oldestReadyAt: oldest[0]?.createdAt ?? null, deliveries, claimsOpen: Number(claimRows[0]?.n ?? 0), hints, kombiWaiting: heldIds.length });
+      const overview = leadsOverview(statusCounts, createdAts, now, { oldestReadyAt: oldest[0]?.createdAt ?? null, deliveries, claimsOpen: Number(claimRows[0]?.n ?? 0), hints, kombiWaiting: heldIds.length, quotaWaiting });
       return hidesMoney(tenant) ? { ...overview, valueWeek: 0, hints: [] } : overview; // v411: Qualitätskontrolle ohne Geld und ohne Admin-Hinweise
     }),
     globalSearch: leadopsProcedure.input(z.object({ query: z.string().trim().min(2).max(120), limit: z.number().int().min(1).max(20).default(6) })).query(async ({ ctx, input }) => {
@@ -1183,14 +1187,16 @@ export const appRouter = router({
       // liegen und später ausgeliefert werden“): Leads, die auf das Kontingent im Dashboard warten (wie unter API Controlling → „Kontingent voll“) – nur intern
       const quotaIds = partnerScopeOf(tenant) ? new Set<number>() : new Set((await db.select({ id: leads.id }).from(leads).where(and(eq(leads.tenantId, tenant.id), inArray(leads.status, [...QUOTA_WAITING_STATUSES]), sql`JSON_EXTRACT(${leads.metadata}, '$.quotaWait') IS NOT NULL`))).map((row) => row.id));
       const counts = emptyLeadCounts();
-      if (quick) { counts.alle = duplicateRows.length; for (const row of duplicateRows) { counts[row.status as typeof leads.$inferSelect.status] += 1; if (duplicateIds.has(row.id)) counts.dubletten += 1; } }
-      else { counts.alle = inFilters.length; for (const lead of inFilters) { counts[lead.status] += 1; if (duplicateIds.has(lead.id)) counts.dubletten += 1; } }
+      // v571 (Wünsche vom 28.12., 18:32: „Freigeben und Kontingent voll überschneidet sich von den Leads her – das verwirrt“): wer auf das Kontingent wartet,
+      // zählt und steht nur unter „Kontingent voll“ – nicht mehr unter „Neu“ oder „Freigegeben“ (unter „Alle“ weiter)
+      if (quick) { counts.alle = duplicateRows.length; for (const row of duplicateRows) { if (!quotaIds.has(row.id)) counts[row.status as typeof leads.$inferSelect.status] += 1; if (duplicateIds.has(row.id)) counts.dubletten += 1; } }
+      else { counts.alle = inFilters.length; for (const lead of inFilters) { if (!quotaIds.has(lead.id)) counts[lead.status] += 1; if (duplicateIds.has(lead.id)) counts.dubletten += 1; } }
       counts.kontingent = quick ? quotaIds.size : inFilters.filter((lead) => quotaIds.has(lead.id)).length;
-      const filtered = quick ? [] : inFilters.filter((lead) => (input.duplicatesOnly ? duplicateIds.has(lead.id) : true) && (!input.quotaWaitingOnly || quotaIds.has(lead.id)) && (!input.status || lead.status === input.status));
+      const filtered = quick ? [] : inFilters.filter((lead) => (input.duplicatesOnly ? duplicateIds.has(lead.id) : true) && (!input.quotaWaitingOnly || quotaIds.has(lead.id)) && (!input.status || lead.status === input.status) && (!input.status || input.quotaWaitingOnly || !quotaIds.has(lead.id)) /* v571 */);
       const total = quick ? (input.status ? counts[input.status] : counts.alle) : filtered.length;
       const effectivePageSize = input.pageSize === -1 ? Math.max(1, total) : input.pageSize; const pageCount = Math.max(1, Math.ceil(total / effectivePageSize)); const page = Math.min(input.page, pageCount);
       const pageLean = quick
-        ? await db.select({ id: leads.id }).from(leads).where(and(leadScope(tenant), input.status ? eq(leads.status, input.status) : undefined)).orderBy(desc(leads.createdAt), desc(leads.id)).limit(effectivePageSize).offset((page - 1) * effectivePageSize)
+        ? await db.select({ id: leads.id }).from(leads).where(and(leadScope(tenant), input.status ? eq(leads.status, input.status) : undefined, /* v571: ohne die, die auf das Kontingent warten */ input.status && quotaIds.size && (QUOTA_WAITING_STATUSES as readonly string[]).includes(input.status) ? sql`JSON_EXTRACT(${leads.metadata}, '$.quotaWait') IS NULL` : undefined)).orderBy(desc(leads.createdAt), desc(leads.id)).limit(effectivePageSize).offset((page - 1) * effectivePageSize)
         : filtered.slice((page - 1) * effectivePageSize, page * effectivePageSize);
       // v554: die ganze Zeile nur für die Leads dieser Seite – in derselben Reihenfolge; ohne Lieferungs-Filter die Lieferungen nur dieser Leads
       const fullById = new Map((pageLean.length ? await db.select().from(leads).where(and(eq(leads.tenantId, tenant.id), inArray(leads.id, pageLean.map((lead) => lead.id)))) : []).map((lead) => [lead.id, lead]));
@@ -1742,6 +1748,24 @@ export const appRouter = router({
     exportApiErrors: leadopsProcedure.input(z.object({ scope: z.enum(["probleme", "absagen"]), from: z.coerce.date().nullable().optional(), until: z.coerce.date().nullable().optional(), categoryIds: z.array(z.number().int().positive()).max(200).optional(), publicIds: z.array(z.string().trim().min(4).max(16)).max(5000).optional() })).mutation(async ({ ctx, input }) => {
       const tenant = await requireTenant(ctx.user.id); const db = await getDb(); if (!db) return { columns: [] as string[], rows: [] as string[][], count: 0 };
       return apiErrorExport(db, tenant.id, { scope: input.scope, ...(input.from !== undefined || input.until !== undefined ? { from: input.from ?? null, until: input.until ?? null } : {}), categoryIds: input.categoryIds?.length ? input.categoryIds : null, publicIds: input.publicIds?.length ? input.publicIds : null });
+    }),
+    /**
+     * v571 (Wünsche vom 28.12., 16:54 und 16:59: „… bei API Controlling will ich generell jeden Lead auch als Liste runterladen können, Excel oder CSV“): die Datei
+     * eines Bereichs – „Nicht ausgeliefert“, „Kontingent voll“ oder die Leads der fehlgeschlagenen Gespräche. Kunde wie bei „Leads exportieren“, dahinter die
+     * Spalten des Bereichs; nie Agent, Aufnahme, Abschrift, Bewertung oder Opt-in. Nur intern, nur lesen.
+     */
+    exportControllingLeads: leadopsProcedure.input(z.object({ area: z.enum(CONTROLLING_EXPORT_AREAS), publicIds: z.array(z.string().trim().min(4).max(16)).max(5000).optional(), callIds: z.array(z.number().int().positive()).max(5000).optional(), period: z.enum(CALL_PERIOD_KEYS).nullable().optional(), from: z.string().max(10).nullable().optional(), to: z.string().max(10).nullable().optional() })).mutation(async ({ ctx, input }) => {
+      const tenant = await requireTenant(ctx.user.id); if (partnerScopeOf(tenant)) throw new TRPCError({ code: "FORBIDDEN", message: "Das geht nur intern." });
+      const db = await getDb(); if (!db) return { columns: [] as string[], rows: [] as string[][], count: 0 };
+      const { controllingExport } = await import("./controlling-export");
+      return controllingExport(db, tenant.id, { area: input.area, publicIds: input.publicIds ?? null, callIds: input.callIds ?? null, calls: { ...(ownCallFilter(tenant, { period: input.period ?? null, from: input.from ?? null, to: input.to ?? null, agentName: null }) ?? {}), campaigns: await visibleCampaignsOf(db, tenant) } });
+    }),
+    /** v571 (Wunsch vom 28.12., 16:54: „ich will die fehlgeschlagenen als Leads sehen“): die offenen fehlgeschlagenen Gespräche als Leads – nur intern, nur lesen */
+    failedCallLeads: leadopsProcedure.input(z.object({ period: z.enum(CALL_PERIOD_KEYS).nullable().optional(), from: z.string().max(10).nullable().optional(), to: z.string().max(10).nullable().optional() }).optional()).query(async ({ ctx, input }) => {
+      const tenant = await requireTenant(ctx.user.id); if (partnerScopeOf(tenant)) throw new TRPCError({ code: "FORBIDDEN", message: "Diese Übersicht ist nur intern sichtbar." });
+      const db = await getDb(); if (!db) return { total: 0, rows: [] };
+      const { failedCallLeads } = await import("./controlling-export");
+      return failedCallLeads(db, tenant.id, { ...(ownCallFilter(tenant, { ...(input ?? {}), agentName: null }) ?? {}), campaigns: await visibleCampaignsOf(db, tenant) });
     }),
     /** v478 (nach dem 10.12.: Speicher der Datenbank voll): wie voll, was braucht am meisten Platz – nur lesen; `force` misst sofort neu (sonst höchstens alle 5 Minuten) */
     databaseStorage: leadopsProcedure.input(z.object({ force: z.boolean().optional() }).optional()).query(async ({ ctx, input }) => { await requireTenant(ctx.user.id); const db = await getDb(); if (!db) return storageReport({ now: new Date(), volumeGb: 50, tables: [], innodbFilesBytes: null, binlogBytes: null, binlogFiles: null, redoBytes: null, settings: { logBin: null, expireSeconds: null, rowImage: null }, lastFullAt: null }); const { databaseStorage } = await import("./db-storage"); return databaseStorage(db, { force: Boolean(input?.force) }); }),

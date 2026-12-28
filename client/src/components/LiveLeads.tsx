@@ -1,7 +1,7 @@
 import { isBuyerAccount, memberLabel } from "../../../shared/member-label";
 import { HOLD_EXPLAINED } from "../../../shared/lead-hold"; // v494
 /** v568: Text über dem Reiter „Kontingent voll“ */
-export const QUOTA_LIST_EXPLAINED = "Diese Leads sind freigegeben, aber das Kontingent ihres Kunden im Dashboard ist voll. Sie warten und werden nach dem Plan der Auslieferung („Nachliefern“) später ausgeliefert.";
+export const QUOTA_LIST_EXPLAINED = "Diese Leads sind freigegeben, aber das Kontingent ihres Kunden im Dashboard ist voll. Sie warten und werden nach dem Plan der Auslieferung („Nachliefern“) später ausgeliefert. Seit Version 571 stehen sie nur hier – nicht unter „Freigegeben“ und nicht bei „Nicht ausgeliefert“.";
 import { sourceOptions, supplierInput } from "../../../shared/lead-list-filter";
 import { NO_CAMPAIGN_VALUE, campaignInput, campaignValue } from "../../../shared/lead-campaign-filter";
 import { Badge } from "@/components/ui/badge";

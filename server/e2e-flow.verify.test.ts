@@ -12689,7 +12689,9 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       expect((await leadRow(three.publicId)).metadata).toMatchObject({ quotaWait: { accountId: account.id, buyerUserId: buyer.userId, categoryId: cat, who: company } });
       expect((await notesOf(three.id)).some((note) => note.startsWith(`Wartet auf das Kontingent von ${company} (Kontingent im Dashboard erreicht (2/2 diese Woche)`))).toBe(true);
       expect((await owner.leadops.apiErrorOverview({ days: 30 })).problems.some((item) => item.publicId === three.publicId)).toBe(false);
-      expect((await owner.leadops.notDeliveredLeads()).rows.find((row) => row.publicId === three.publicId)?.reason).toMatchObject({ kind: "wartet", title: `Wartet auf das Kontingent von ${company}`, inApiErrors: false });
+      // v571 (Wunsch vom 28.12., 18:33: „hier überschneidet es sich auch“): unter „Nicht ausgeliefert“ nur noch gezählt – er steht unter „Kontingent voll“ (bis v570 mit dem Grund „wartet“ in der Liste)
+      const open = await owner.leadops.notDeliveredLeads(); expect(open.rows.find((row) => row.publicId === three.publicId)).toBeUndefined(); expect(open.quotaWaiting).toBeGreaterThanOrEqual(1);
+      expect((await owner.leadops.quotaFullOverview()).groups.flatMap((group) => group.leads).some((lead) => lead.publicId === three.publicId)).toBe(true);
       const card = (await owner.leadops.partnerReport({})).cards.find((item) => item.account.id === account.id)!;
       expect(card.quotas[0]).toMatchObject({ amount: 2, accepted: 2, waiting: 1 });
       expect((await owner.leadops.getOrderWorkspace({ orderId: order.orderId })).dashboardQuotas).toMatchObject({ accountId: account.id, who: company, rules: [{ amount: 2, period: "week", categoryIds: [cat], used: 2, waiting: 1, full: true }] });
@@ -13348,15 +13350,59 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     const make = async (key: string, status: string, metadata: Record<string, unknown>) => { const id = Number((await db.insert(leads).values({ tenantId, publicId: `KV8${tag}${key}`, categoryId: cat, kind: "verkauf", firstName: "Rita", lastName: `Kontingent${key}`, country: "DE", status, cost: "0.00", metadata } as never))[0].insertId); ids.push(id); return id; };
     try {
       const a = await make("A", "genehmigt", { quotaWait: wait }); const b = await make("B", "neu", { quotaWait: wait });
-      await make("C", "genehmigt", {}); await make("D", "zugewiesen", { quotaWait: wait }); // ohne Vermerk bzw. schon ausgeliefert: nicht in der Liste
+      const c = await make("C", "genehmigt", {}); await make("D", "zugewiesen", { quotaWait: wait }); // ohne Vermerk bzw. schon ausgeliefert: nicht in der Liste
       const list = await owner.leadops.listLeadsPaged({ quotaWaitingOnly: true, categoryId: cat, pageSize: 25 });
       expect(list.rows.map((row: { id: number }) => row.id).sort()).toEqual([a, b].sort()); expect(list.total).toBe(2); expect(list.counts.kontingent).toBe(2);
       const all = await owner.leadops.listLeadsPaged({ categoryId: cat, pageSize: 25 });
-      expect(all.total).toBe(4); expect(all.counts.kontingent).toBe(2); expect(all.counts.genehmigt).toBe(2);
+      // v571 (Wunsch vom 28.12., 18:32: „Freigeben und Kontingent voll überschneidet sich“): wer wartet, zählt nur unter „Kontingent voll“ – „Alle“ bleibt alle
+      expect(all.total).toBe(4); expect(all.counts.kontingent).toBe(2); expect(all.counts.genehmigt).toBe(1); expect(all.counts.neu).toBe(0);
+      const approved = await owner.leadops.listLeadsPaged({ status: "genehmigt", categoryId: cat, pageSize: 25 }); expect(approved.rows.map((row: { id: number }) => row.id)).toEqual([c]); expect(approved.total).toBe(1);
+      expect((await owner.leadops.listLeadsPaged({ status: "neu", categoryId: cat, pageSize: 25 })).total).toBe(0);
+      // v571 (Wunsch vom 28.12., 18:33: „hier überschneidet es sich auch“): unter API Controlling → „Nicht ausgeliefert“ nur C – A wartet und steht unter „Kontingent voll“
+      const open = await owner.leadops.notDeliveredLeads(); expect(open.rows.some((row: { leadId: number }) => row.leadId === a)).toBe(false); expect(open.rows.some((row: { leadId: number }) => row.leadId === c)).toBe(true); expect(open.quotaWaiting).toBeGreaterThanOrEqual(1);
+      const overview = await owner.leadops.leadsOverview(); expect(overview.quotaWaiting).toBeGreaterThanOrEqual(1); expect(overview.ready).toBe(Math.max(0, overview.status.genehmigt - overview.kombiWaiting - overview.quotaWaiting));
       // mit einer Suche, die nur einen trifft
       expect((await owner.leadops.listLeadsPaged({ quotaWaitingOnly: true, categoryId: cat, query: "KontingentA", pageSize: 25 })).counts.kontingent).toBe(1);
     } finally {
       await db.delete(leads).where(inArray(leads.id, ids));
+    }
+  }, 120000);
+  it("v571. API Controlling (Wünsche vom 28.12., 16:54 und 16:59: „… die fehlgeschlagenen als Leads sehen … als Liste runterladen“ – „generell jeden Lead als Liste, Excel oder CSV“): fehlgeschlagene Gespräche als Leads und als Datei – Kunde ja, Agent, Aufnahme, Abschrift und Opt-in nie; ein Gespräch ohne Lead mit Telefon; „Nicht ausgeliefert“ mit Grund (Namen erfunden)", async () => {
+    const tenantId = S.tenantId as number; const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase();
+    const cat = (await owner.leadops.createCategory({ shortcode: `DL1${tag}`, name: `V571 Download ${stamp}`, defaultLeadPrice: "20.00" })).id!;
+    const leadId = Number((await db.insert(leads).values({ tenantId, publicId: `DL1${tag}A`, categoryId: cat, kind: "verkauf", firstName: "Rita", lastName: "Download", phone: "+49 171 5710001", email: "rita.download@example.org", postcode: "55252", city: "Beispielstadt", country: "DE", status: "neu", cost: "0.00", metadata: { optin_text: "Ich willige ein, angerufen zu werden", optin_timestamp: "2026-12-28T10:00:00Z", dachflaeche: "Süd" } } as never))[0].insertId);
+    const callIds: number[] = []; const campaign = `V571 Kampagne ${stamp}`;
+    const call = async (values: Record<string, unknown>) => { const id = Number((await db.insert(callRecords).values({ tenantId, leadCategoryId: cat, campaign, status: "fehlgeschlagen", ...values } as never))[0].insertId); callIds.push(id); return id; };
+    try {
+      const withLead = await call({ leadId, phone: "+49 171 5710001", agentName: `V571 Agentin ${stamp}`, recordingUrl: "https://example.org/aufnahme-v571.mp3", transcript: "Agent: Guten Tag aus dem Test", error: "Aufnahme beim Dialer nicht abrufbar (404)", startedAt: new Date(Date.now() - 600_000), createdAt: new Date(Date.now() - 600_000) });
+      const noLead = await call({ leadId: null, phone: "+49 171 5710002", agentName: `V571 Agentin ${stamp}`, error: "KI nicht erreichbar", startedAt: new Date(Date.now() - 300_000), createdAt: new Date(Date.now() - 300_000) });
+      await call({ leadId, phone: "+49 171 5710001", error: "KI nicht erreichbar", startedAt: new Date(), failedDoneAt: new Date() }); // als erledigt markiert: nicht dabei
+      // als Leads – neueste zuerst; nur Kunde, Kategorie, Kampagne, Zeit und Grund
+      const listed = await owner.leadops.failedCallLeads({ period: "7" });
+      const mine = listed.rows.filter((row) => row.campaign === campaign);
+      expect(mine.map((row) => row.callId)).toEqual([noLead, withLead]);
+      expect(mine[1].lead).toEqual({ publicId: `DL1${tag}A`, name: "Rita Download" }); expect(mine[1].phone).toBe("+49 171 5710001"); expect(mine[1].categoryName).toBe(`V571 Download ${stamp}`); expect(mine[1].reason).toBeTruthy();
+      expect(mine[0].lead).toBeNull(); expect(mine[0].phone).toBe("+49 171 5710002");
+      for (const secret of ["Agentin", "aufnahme-v571", "Guten Tag"]) expect(JSON.stringify(mine), secret).not.toContain(secret);
+      // als Datei: dieselben zwei Gespräche, vorn der Kunde, hinten Zeit, Kampagne, Grund
+      const file = await owner.leadops.exportControllingLeads({ area: "gespraeche", period: "7" });
+      const col = (name: string) => file.columns.indexOf(name); expect(file.columns.slice(-3)).toEqual(["Gespräch am", "Kampagne", "Grund"]);
+      const rows = file.rows.filter((row) => row[col("Kampagne")] === campaign); expect(rows).toHaveLength(2);
+      const leadRow = rows.find((row) => row[col("ID")] === `DL1${tag}A`)!; expect(leadRow[col("Vorname")]).toBe("Rita"); expect(leadRow[col("E-Mail")]).toBe("rita.download@example.org"); expect(leadRow[col("Telefon")]).toBe("+49 171 5710001");
+      const bare = rows.find((row) => row[col("Status")] === "ohne Lead")!; expect(bare[col("Telefon")]).toBe("+49 171 5710002"); expect(bare[col("Kategorie")]).toBe(`V571 Download ${stamp}`);
+      const text = JSON.stringify(file); for (const secret of ["Agentin", "aufnahme-v571", "Guten Tag", "Ich willige ein", "2026-12-28T10:00:00Z"]) expect(text, secret).not.toContain(secret);
+      // nur die gewählten Gespräche
+      expect((await owner.leadops.exportControllingLeads({ area: "gespraeche", period: "7", callIds: [noLead] })).rows).toHaveLength(1);
+      // „Nicht ausgeliefert“: der freigegebene Lead mit Grund
+      await db.update(leads).set({ status: "genehmigt" } as never).where(eq(leads.id, leadId));
+      const open = await owner.leadops.exportControllingLeads({ area: "nicht_ausgeliefert", publicIds: [`DL1${tag}A`] });
+      expect(open.rows).toHaveLength(1); expect(open.columns.slice(-4)).toEqual(["Warum nicht raus", "Grund", "Was hilft", "Freigegeben am"]);
+      expect(open.rows[0][open.columns.indexOf("ID")]).toBe(`DL1${tag}A`); expect(open.rows[0][open.columns.length - 3]).toBeTruthy();
+      expect(JSON.stringify(open)).not.toContain("Ich willige ein");
+      // „Kontingent voll“: ohne wartende Leads eine leere Datei
+      expect((await owner.leadops.exportControllingLeads({ area: "kontingent", publicIds: [`DL1${tag}A`] })).rows).toHaveLength(0);
+    } finally {
+      await db.delete(callRecords).where(inArray(callRecords.id, callIds)); await db.delete(leads).where(eq(leads.id, leadId));
     }
   }, 120000);
 });

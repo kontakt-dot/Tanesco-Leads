@@ -19,7 +19,9 @@ export function notDeliveredProcedures(env: Env) {
       const approved = (T.leads ?? []).filter((row) => row.tenantId === tenantId && (row.kind ?? "verkauf") === "verkauf" && row.status === "genehmigt");
       // Kombi-Leads, die geplant ihre Woche warten, gehören nicht dazu (wie die Kachel unter „Leads“)
       const held = new Set(approved.filter((row) => { const mark = kombiWaiting(row.metadata, String(row.status)); return Boolean(mark && timeOf(kombiDueAt(mark)) > now.getTime()); }).map((row) => row.id));
-      const list = approved.filter((row) => !held.has(row.id));
+      // v571 (Wunsch vom 28.12., 18:33: „hier überschneidet es sich auch“): wer auf ein volles Kontingent wartet, steht nur unter „Kontingent voll“ – hier nur seine Zahl
+      const quotaWaiting = approved.filter((row) => !held.has(row.id) && quotaWaitOf(row.metadata)).length;
+      const list = approved.filter((row) => !held.has(row.id) && !quotaWaitOf(row.metadata));
       const ids = new Set(list.map((row) => row.id));
       const byLead = new Map<number, Row[]>();
       for (const event of (T.leadStatusEvents ?? []).filter((row) => ids.has(Number(row.leadId)))) { const items = byLead.get(Number(event.leadId)) ?? []; items.push(event); byLead.set(Number(event.leadId), items); }
@@ -45,7 +47,7 @@ export function notDeliveredProcedures(env: Env) {
         const name = [lead.firstName, lead.lastName].filter(Boolean).join(" ") || String(lead.company ?? lead.publicId);
         return { leadId: lead.id, publicId: String(lead.publicId), name, categoryId: (lead.categoryId ?? null) as number | null, categoryName: category, supplierName: (lead.supplierName as string | null) ?? (lead.supplierId ? supplierName.get(lead.supplierId) ?? null : null), createdAt: created.toISOString(), approvedAt: approvedAt.toISOString(), days: daysBetween(approvedAt, now), reason };
       });
-      return notDeliveredOverview(rows, held.size);
+      return notDeliveredOverview(rows, held.size, quotaWaiting);
     },
   };
 }

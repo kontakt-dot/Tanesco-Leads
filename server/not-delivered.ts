@@ -20,8 +20,10 @@ export async function notDeliveredLeads(db: Db, tenantId: number, now = new Date
   const held = await heldKombiLeads(db, tenantId, now).catch(() => [] as Array<{ id: number }>); const heldIds = held.map((row) => row.id);
   const notHeld = heldIds.length ? sql`${leads.id} NOT IN (${sql.join(heldIds.map((id) => sql`${id}`), sql`, `)})` : undefined;
   const leadRows = await db.select({ id: leads.id, publicId: leads.publicId, firstName: leads.firstName, lastName: leads.lastName, company: leads.company, categoryId: leads.categoryId, supplierId: leads.supplierId, supplierName: leads.supplierName, status: leads.status, metadata: leads.metadata, createdAt: leads.createdAt })
-    .from(leads).where(and(eq(leads.tenantId, tenantId), eq(leads.kind, "verkauf"), eq(leads.status, "genehmigt"), notHeld)).orderBy(leads.createdAt).limit(MAX_LEADS);
-  if (!leadRows.length) return notDeliveredOverview([], heldIds.length);
+    .from(leads).where(and(eq(leads.tenantId, tenantId), eq(leads.kind, "verkauf"), eq(leads.status, "genehmigt"), notHeld, sql`JSON_EXTRACT(${leads.metadata}, '$.quotaWait') IS NULL`)).orderBy(leads.createdAt).limit(MAX_LEADS);
+  // v571 (Wunsch vom 28.12., 18:33: „hier überschneidet es sich auch“): Leads, die auf ein volles Kontingent warten, stehen nur unter „Kontingent voll“ – hier nur ihre Zahl
+  const quotaWaiting = Number((await db.select({ n: sql<number>`count(*)` }).from(leads).where(and(eq(leads.tenantId, tenantId), eq(leads.kind, "verkauf"), eq(leads.status, "genehmigt"), notHeld, sql`JSON_EXTRACT(${leads.metadata}, '$.quotaWait') IS NOT NULL`)))[0]?.n ?? 0);
+  if (!leadRows.length) return notDeliveredOverview([], heldIds.length, quotaWaiting);
   const ids = leadRows.map((row) => row.id);
   // Lead-Log: die Wechsel nach „Freigegeben“ und die Vermerke der Auslieferung – die neuesten zuerst
   const events: Array<{ leadId: number; previousStatus: string | null; nextStatus: string | null; note: string | null; occurredAt: Date }> = [];
@@ -58,5 +60,5 @@ export async function notDeliveredLeads(db: Db, tenantId: number, now = new Date
     const reason = notDeliveredReason({ quotaWait: quotaWaitOf(lead.metadata) /* v550 */, problem: problem ? { kind: problem.kind, title: problem.title, advice: problem.advice, detail: problem.detail, parts: problem.parts } : null, retry: retryInfoOf(lead.metadata, lead.status), notes, categoryName: category, hasActiveDelivery: covered.has(lead.categoryId), autoDeliver, fromCall: Boolean(meta.callRecordId) });
     return { leadId: lead.id, publicId: lead.publicId, name: leadDisplayName(lead) || lead.company || lead.publicId, categoryId: lead.categoryId, categoryName: category, supplierName: lead.supplierName ?? (lead.supplierId ? supplierName.get(lead.supplierId) ?? null : null), createdAt: lead.createdAt.toISOString(), approvedAt: approvedAt.toISOString(), days: daysBetween(approvedAt, now), reason };
   });
-  return notDeliveredOverview(rows, heldIds.length);
+  return notDeliveredOverview(rows, heldIds.length, quotaWaiting);
 }

@@ -36,6 +36,7 @@ export type NotDeliveredRow = {
 export type NotDeliveredOverview = {
   total: number; rows: NotDeliveredRow[]; counts: Partial<Record<NotDeliveredKind, number>>; oldestDays: number | null;
   /** Kombi-Leads, die geplant warten – nicht in der Liste */ kombiWaiting: number;
+  /** v571 (Wunsch vom 28.12., 18:33: „hier überschneidet es sich auch“): Leads, die auf ein volles Kontingent warten – nicht in der Liste, sie stehen unter „Kontingent voll“ */ quotaWaiting?: number;
 };
 /** So viele Leads zeigt der Reiter höchstens (die ältesten zuerst) – gezählt werden alle. */
 export const NOT_DELIVERED_LIMIT = 500;
@@ -107,10 +108,10 @@ export const daysBetween = (from: Date | string, to: Date): number => Math.max(0
 export const sinceDays = (days: number): string => (days <= 0 ? "seit heute" : days === 1 ? "seit gestern" : `seit ${days.toLocaleString("de-DE")} Tagen`);
 
 /** Liste und Zahlen je Grund – die ältesten zuerst. */
-export function notDeliveredOverview(rows: NotDeliveredRow[], kombiWaiting: number): NotDeliveredOverview {
+export function notDeliveredOverview(rows: NotDeliveredRow[], kombiWaiting: number, /** v571 */ quotaWaiting = 0): NotDeliveredOverview {
   const sorted = rows.slice().sort((a, b) => a.approvedAt.localeCompare(b.approvedAt) || a.leadId - b.leadId);
   const counts: Partial<Record<NotDeliveredKind, number>> = {}; for (const row of rows) counts[row.reason.kind] = (counts[row.reason.kind] ?? 0) + 1;
-  return { total: rows.length, rows: sorted.slice(0, NOT_DELIVERED_LIMIT), counts, oldestDays: sorted.length ? sorted[0].days : null, kombiWaiting };
+  return { total: rows.length, rows: sorted.slice(0, NOT_DELIVERED_LIMIT), counts, oldestDays: sorted.length ? sorted[0].days : null, kombiWaiting, quotaWaiting };
 }
 
 /** Wann wurde der Lead (zuletzt) freigegeben? Der neueste Wechsel nach „genehmigt“ – ohne einen solchen der Tag, an dem er entstand. */
