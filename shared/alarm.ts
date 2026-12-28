@@ -189,7 +189,7 @@ export function interfaceCheck(rows: AlarmDeliveryRow[], open: AlarmOpen[], now:
   }
   return { problems: problems.sort((a, b) => a.key.localeCompare(b.key)), paused };
 }
-/** KI: Ausfall des Dienstes (wie die rote Warnung auf der Seite Gespräche) oder Tagesgrenze erreicht, während Gespräche warten */
+/** KI: Ausfall des Dienstes (wie die rote Warnung in der Qualitätskontrolle) oder Tagesgrenze erreicht, während Gespräche warten */
 export function kiCheck(ki: AlarmKiInput, open: AlarmOpen[], now: Date): AlarmProblem[] {
   const problems: AlarmProblem[] = [];
   if (ki.outage) {
@@ -197,7 +197,7 @@ export function kiCheck(ki: AlarmKiInput, open: AlarmOpen[], now: Date): AlarmPr
     const due = kind === "guthaben" || kind === "zugang" || open.some((item) => item.key === "ki") || now.getTime() - started >= ALARM_KI_GRACE_MINUTES * 60_000;
     if (due) problems.push({ key: "ki", kind: "ki", title: `Die KI kann keine Gespräche bewerten: ${outageShort(kind, service)}`, okTitle: "Die KI bewertet wieder Gespräche", detail: waiting ? `${calls(waiting)}${since ? ` seit ${alarmStamp(since)} Uhr` : ""}.` : "Neue Gespräche warten, bis es wieder geht.", todo: OUTAGE_TODO[kind], path: PATH_CALLS });
   }
-  if (ki.reached && ki.waiting > 0) problems.push({ key: "ki-grenze", kind: "ki", title: "Tagesgrenze der KI erreicht", okTitle: "Die KI bewertet wieder Gespräche", detail: `${calls(ki.waiting)} – bewertet wird ab morgen früh von selbst.`, todo: "Soll heute noch bewertet werden: auf der Seite Gespräche bei „KI heute“ die Grenze erhöhen.", path: PATH_CALLS, noReminder: true, quietClear: "Es wird wieder bewertet (neuer Tag oder höhere Grenze)." });
+  if (ki.reached && ki.waiting > 0) problems.push({ key: "ki-grenze", kind: "ki", title: "Tagesgrenze der KI erreicht", okTitle: "Die KI bewertet wieder Gespräche", detail: `${calls(ki.waiting)} – bewertet wird ab morgen früh von selbst.`, todo: "Soll heute noch bewertet werden: in der Qualitätskontrolle bei „KI heute“ die Grenze erhöhen.", path: PATH_CALLS, noReminder: true, quietClear: "Es wird wieder bewertet (neuer Tag oder höhere Grenze)." });
   return problems;
 }
 /** Alle Prüfungen zusammen – rein rechnerisch, für Server und Vorschau gleich */

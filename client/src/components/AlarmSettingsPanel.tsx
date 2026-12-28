@@ -54,7 +54,8 @@ export default function AlarmSettingsPanel() {
   const put = (view: AlarmView | null) => utils.leadops.alarmSettings.setData(undefined, view);
   const save = trpc.leadops.saveAlarmSettings.useMutation({ onSuccess: (next) => { put(next); toast.success("Alarm wurde gespeichert."); }, onError: (error) => toast.error(error.message) });
   const test = trpc.leadops.sendTestAlarm.useMutation({
-    onSuccess: (result) => { void utils.leadops.alarmSettings.invalidate(); if (result.mailed) toast.success(`Testalarm an ${result.to.join(", ")} gesendet – und in der Glocke.`); else toast.warning(`Nur in der Glocke: ${result.note ?? "keine E-Mail."}`); },
+    // v565: jede Adresse bekommt ihre eigene E-Mail – ging sie nicht an alle, steht da, an wen nicht
+    onSuccess: (result) => { void utils.leadops.alarmSettings.invalidate(); const missed = (result as { missed?: string[] }).missed ?? []; const reached = result.to.filter((to) => !missed.includes(to)); if (result.mailed && missed.length) toast.warning(`Testalarm an ${reached.join(", ")} gesendet. ${result.note ?? `Nicht zugestellt an ${missed.join(", ")}.`}`); else if (result.mailed) toast.success(`Testalarm an ${result.to.join(", ")} gesendet – und in der Glocke.`); else toast.warning(`Nur in der Glocke: ${result.note ?? "keine E-Mail."}`); },
     onError: (error) => toast.error(error.message),
   });
   const check = trpc.leadops.runAlarmCheck.useMutation({

@@ -44,14 +44,25 @@ async function kiInput(db: Db, tenantId: number, now: Date): Promise<AlarmKiInpu
   const today = await callAiToday(db, tenantId);
   return { outage: today.outage ? { kind: today.outage.kind, service: today.outage.service, waiting: Number(today.outage.waiting) || 0, since: today.outage.since ?? null } : null, reached: Boolean(today.reached), waiting: Number(today.waiting) || 0 };
 }
-/** Eine E-Mail an alle Empfänger. Ohne eingerichteten Versand geht nichts raus (das steht dann im Verlauf). */
-async function mailTo(db: Db, tenantId: number, targets: string[], mail: { subject: string; text: string; html: string }): Promise<{ mailed: boolean; note: string | null }> {
-  if (!targets.length) return { mailed: false, note: "Keine Empfänger – nur in der Glocke." };
+/**
+ * Eine E-Mail je Empfänger. Ohne eingerichteten Versand geht nichts raus (das steht dann im Verlauf).
+ * v565 (Bild vom 28.12., 15:31: „kommatrennung geht nicht fix das“): Bis v564 ging EINE E-Mail an „a, b“ – der Versand über Brevo kennt nur eine
+ * Adresse je E-Mail und meldete „Keine gültige Empfängeradresse“. Jetzt bekommt jede Adresse ihre eigene E-Mail (die Adressen sehen einander nicht).
+ */
+export async function mailTo(db: Db, tenantId: number, targets: string[], mail: { subject: string; text: string; html: string }): Promise<{ mailed: boolean; note: string | null; missed: string[] }> {
+  if (!targets.length) return { mailed: false, note: "Keine Empfänger – nur in der Glocke.", missed: [] };
   const { deliverMail } = await import("./email-onboarding");
-  const result = await deliverMail({ to: targets.join(", "), subject: mail.subject, html: mail.html, text: mail.text }, { db, tenantId }).catch((error: unknown) => ({ ok: false as const, status: "fehlgeschlagen", note: error instanceof Error ? error.message.slice(0, 200) : "Versand fehlgeschlagen" }));
-  const outcome = result as { ok: boolean; status?: string; note?: string; notConfigured?: boolean };
-  if (!outcome.ok) return { mailed: false, note: outcome.notConfigured ? ALARM_NO_MAIL : (outcome.note ?? "Versand fehlgeschlagen").slice(0, 200) };
-  return { mailed: true, note: outcome.status === "simuliert" ? "Versand nur simuliert (kein E-Mail-Versand eingerichtet)." : null };
+  let sent = 0; let simulated = 0; const missed: string[] = []; const reasons: string[] = [];
+  for (const to of targets) {
+    const result = await deliverMail({ to, subject: mail.subject, html: mail.html, text: mail.text }, { db, tenantId }).catch((error: unknown) => ({ ok: false as const, status: "fehlgeschlagen", note: error instanceof Error ? error.message.slice(0, 200) : "Versand fehlgeschlagen" }));
+    const outcome = result as { ok: boolean; status?: string; note?: string; notConfigured?: boolean };
+    if (!outcome.ok && outcome.notConfigured) return { mailed: false, note: ALARM_NO_MAIL, missed: [...targets] };
+    if (!outcome.ok) { missed.push(to); const reason = (outcome.note ?? "Versand fehlgeschlagen").slice(0, 160); if (!reasons.includes(reason)) reasons.push(reason); continue; }
+    sent += 1; if (outcome.status === "simuliert") simulated += 1;
+  }
+  if (!sent) return { mailed: false, note: reasons.join(" · ").slice(0, 200) || "Versand fehlgeschlagen", missed };
+  if (missed.length) return { mailed: true, note: `Nicht zugestellt an ${missed.join(", ")}: ${reasons.join(" · ")}`.slice(0, 200), missed };
+  return { mailed: true, note: simulated === sent ? "Versand nur simuliert (kein E-Mail-Versand eingerichtet)." : null, missed };
 }
 
 /** Was die Einstellungen zeigen: Einstellungen, Empfänger, offene Alarme, Verlauf */
@@ -129,11 +140,11 @@ export async function sendTestAlarm(db: Db, tenantId: number, options: { now?: D
   const now = options.now ?? new Date(); const row = await settingsRow(db, tenantId); const settings = readAlarmSettings(row?.alarm);
   const targets = alarmTargets(settings, await ownerEmail(db, tenantId).catch(() => null));
   const result = await mailTo(db, tenantId, targets, alarmMail("test", ALARM_TEST_PROBLEM, { appUrl: options.appUrl ?? process.env.APP_URL ?? "", now }));
-  await logActivity(db, tenantId, { kind: "alarm", title: "Testalarm", detail: result.mailed ? `E-Mail an ${targets.length} Empfänger.` : (result.note ?? "Keine E-Mail."), refType: "alarm" });
+  await logActivity(db, tenantId, { kind: "alarm", title: "Testalarm", detail: result.mailed ? (result.missed.length ? `E-Mail an ${targets.length - result.missed.length} von ${targets.length} Empfängern.` : `E-Mail an ${targets.length} Empfänger.`) : (result.note ?? "Keine E-Mail."), refType: "alarm" });
   const fresh = readAlarmState((await settingsRow(db, tenantId))?.alarmState);
   if (row) await writeState(db, tenantId, { open: fresh.open, log: alarmLogAdd(fresh.log, [alarmLogEntry("test", ALARM_TEST_PROBLEM, now, result)]) });
   else await db.insert(tenantSettings).values({ tenantId, alarmState: { open: [], log: [alarmLogEntry("test", ALARM_TEST_PROBLEM, now, result)] } });
-  return { mailed: result.mailed, note: result.note, to: targets };
+  return { mailed: result.mailed, note: result.note, to: targets, /** v565: Adressen, an die nichts ging */ missed: result.missed };
 }
 
 let timer: ReturnType<typeof setInterval> | null = null;

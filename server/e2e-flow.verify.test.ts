@@ -13243,4 +13243,66 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       for (const id of [salesId, buyerId]) { await db.delete(memberships).where(and(eq(memberships.tenantId, tenantId), eq(memberships.userId, id))); await db.delete(users).where(eq(users.id, id)); }
     }
   }, 120000);
+  it("v565. Rückmeldungen über die Schnittstelle (/api/reclaim – z. B. Hyper über GoHighLevel; Wunsch vom 28.12., 14:44): jede Meldung steht mit Zeit, Lead, Grund und Ergebnis beim Käufer – Testlead, ohne Grund, unbekannter Lead, angelegt, schon reklamiert, Frist vorbei, unbekannter Grund; Firmen-Token ohne Käufer; nie Kommentar oder Token; nur Inhaber und Admins (Namen erfunden)", async () => {
+    const tenantId = S.tenantId as number; const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase();
+    const { reclaimLog, claims, claimEvents, orders, orderOperationalConfigs, apiTokens, reclamationReasons } = await import("../drizzle/schema");
+    const { registerPublicApiRoutes } = await import("./publicApi"); const { issueBuyerToken } = await import("./buyer-pull"); const { createHash } = await import("node:crypto"); const { isNull } = await import("drizzle-orm");
+    const startedAt = new Date(Math.floor(Date.now() / 1000) * 1000 - 1000);
+    // die Adresse /api/reclaim ohne laufenden Server: die Route bei der Anmeldung der öffentlichen Schnittstelle abgreifen
+    const routes: Record<string, (req: unknown, res: unknown) => Promise<unknown>> = {};
+    registerPublicApiRoutes(new Proxy({}, { get: (_target, method) => (path: unknown, ...handlers: unknown[]) => { if (typeof path === "string") routes[`${String(method)} ${path}`] = handlers[handlers.length - 1] as never; } }) as never);
+    const reclaim = routes["post /api/reclaim"]; expect(typeof reclaim).toBe("function");
+    const send = async (token: string, body: Record<string, unknown>) => { const res = { code: 0, body: null as unknown, status(code: number) { this.code = code; return this; }, json(payload: unknown) { this.body = payload; return this; } }; await reclaim({ headers: { authorization: `Bearer ${token}` }, body }, res); return res; };
+    const userOf = async (name: string, key: string, values: Record<string, unknown>) => { const id = Number((await db.insert(users).values({ openId: `v565-${key}-${stamp}`, name } as never))[0].insertId); const membershipId = Number((await db.insert(memberships).values({ tenantId, userId: id, status: "aktiv", ...values } as never))[0].insertId); return { id, membershipId }; };
+    const buyer = await userOf("V565 Käufer", "buyer", { partnerType: "käufer" }); const sales = await userOf("V565 Vertrieb", "sales", { role: "vertrieb", partnerType: "intern" });
+    const { token } = await issueBuyerToken(db as never, tenantId, buyer.membershipId);
+    const tenantToken = `fxt_v565_${stamp}_firmenweit_erfunden`;
+    await db.insert(apiTokens).values({ tenantId, name: `V565 Firma ${stamp}`, tokenHash: createHash("sha256").update(tenantToken).digest("hex"), scopes: ["leads:write"] } as never);
+    let reasonId = (await db.select({ id: reclamationReasons.id }).from(reclamationReasons).where(and(eq(reclamationReasons.tenantId, tenantId), eq(reclamationReasons.name, "Dublette"), eq(reclamationReasons.active, true))).limit(1))[0]?.id; const ownReason = !reasonId;
+    if (!reasonId) reasonId = Number((await db.insert(reclamationReasons).values({ tenantId, name: "Dublette", active: true } as never))[0].insertId);
+    const cat = (await owner.leadops.createCategory({ shortcode: `RL5${tag}`, name: `V565 Rückmeldung ${stamp}`, defaultLeadPrice: "30.00" })).id!;
+    const orderId = Number((await db.insert(orders).values({ tenantId, orderNumber: `V565-${tag}`, buyerName: "V565 Käufer", categoryId: cat, unitPrice: "30.00" } as never))[0].insertId);
+    await db.insert(orderOperationalConfigs).values({ tenantId, orderId, buyerUserId: buyer.id, syncKey: `v565-${stamp}`, active: false } as never);
+    const leadIds: number[] = [];
+    const delivered = async (key: string, hoursAgo: number) => { const id = Number((await db.insert(leads).values({ tenantId, publicId: `RL5${tag}${key}`, categoryId: cat, kind: "verkauf", firstName: "Rita", lastName: "Beispiel", postcode: "60311", city: "Frankfurt am Main", country: "DE", status: "zugewiesen", cost: "0.00" } as never))[0].insertId); leadIds.push(id); await db.insert(leadDeliveries).values({ tenantId, leadId: id, orderId, buyerName: "V565 Käufer", unitPrice: "30.00", result: "angenommen", occurredAt: new Date(Date.now() - hoursAgo * 3_600_000) } as never); return id; };
+    const fresh = await delivered("A", 2); const old = await delivered("B", 30);
+    const comment = "Dublette laut Hyper – Rita Beispiel, 0171 0000000"; // darf nirgends gespeichert werden
+    try {
+      expect((await send(token, { reason: "duplikat", lead_number: "TEST-7KQ2MX", comment })).code).toBe(200);
+      expect((await send(token, { lead_number: String(fresh), comment })).code).toBe(422);
+      expect((await send(token, { reason: "duplikat", lead_number: "999999999", comment })).code).toBe(404);
+      const created = await send(token, { reason: "duplikat", lead_number: String(fresh), comment }); expect(created.code).toBe(200); expect(created.body).toMatchObject({ status: "open" });
+      expect((await send(token, { reason: "duplikat", lead_number: String(fresh), comment })).code).toBe(409);
+      expect((await send(token, { reason: "duplikat", lead_number: String(old), comment })).code).toBe(403);
+      expect((await send(token, { reason: "gibt_es_nicht", lead_number: String(fresh), comment })).code).toBe(422);
+      expect((await send(tenantToken, { reason: "duplikat", lead_number: String(fresh), comment })).code).toBe(403);
+      // die Liste beim Käufer: neueste oben, ohne die Meldung mit dem Firmen-Token
+      const view = await owner.leadops.reclaimLog({ membershipId: buyer.membershipId });
+      expect(view.rows.map((row) => row.outcome)).toEqual(["grund_unbekannt", "frist_vorbei", "schon_reklamiert", "angelegt", "nicht_gefunden", "ohne_grund", "test"]);
+      expect(view.total).toBe(7);
+      const made = view.rows.find((row) => row.outcome === "angelegt")!;
+      expect(made).toMatchObject({ leadId: fresh, leadRef: String(fresh), leadPublicId: `RL5${tag}A`, reason: "duplikat", httpStatus: 200 }); expect(made.claimId).toBeGreaterThan(0);
+      expect(view.rows.find((row) => row.outcome === "test")).toMatchObject({ leadId: null, leadRef: "TEST-7KQ2MX", leadPublicId: null, httpStatus: 200 });
+      expect(view.rows.find((row) => row.outcome === "nicht_gefunden")).toMatchObject({ leadId: null, leadRef: "999999999", httpStatus: 404 });
+      expect(view.rows.find((row) => row.outcome === "frist_vorbei")).toMatchObject({ leadId: old, leadPublicId: `RL5${tag}B`, httpStatus: 403 });
+      expect(view.rows.find((row) => row.outcome === "ohne_grund")).toMatchObject({ reason: null, httpStatus: 422 });
+      const firm = await db.select().from(reclaimLog).where(and(eq(reclaimLog.tenantId, tenantId), isNull(reclaimLog.membershipId), eq(reclaimLog.outcome, "firmen_token"), sql`${reclaimLog.createdAt} >= ${startedAt}`));
+      expect(firm).toHaveLength(1); expect(firm[0].httpStatus).toBe(403);
+      // nie gespeichert: Kommentar (mit Name und Nummer), Token
+      const stored = JSON.stringify(await db.select().from(reclaimLog).where(and(eq(reclaimLog.tenantId, tenantId), sql`${reclaimLog.createdAt} >= ${startedAt}`)));
+      for (const secret of ["Rita", "0171", "laut Hyper", token, tenantToken, "fxb_"]) expect(stored, secret).not.toContain(secret);
+      // nur Inhaber und Admins
+      await expect(appRouter.createCaller({ user: { id: sales.id } } as never).leadops.reclaimLog({ membershipId: buyer.membershipId })).rejects.toThrow("Administratoren");
+      await expect(appRouter.createCaller({ user: { id: buyer.id } } as never).leadops.reclaimLog({ membershipId: buyer.membershipId })).rejects.toThrow();
+    } finally {
+      const claimIds = (await db.select({ id: claims.id }).from(claims).where(inArray(claims.leadId, leadIds))).map((row) => row.id);
+      if (claimIds.length) { await db.delete(claimEvents).where(inArray(claimEvents.claimId, claimIds)); await db.delete(claims).where(inArray(claims.id, claimIds)); }
+      await db.delete(reclaimLog).where(and(eq(reclaimLog.tenantId, tenantId), sql`${reclaimLog.createdAt} >= ${startedAt}`, or(eq(reclaimLog.membershipId, buyer.membershipId), isNull(reclaimLog.membershipId))));
+      await db.delete(leadDeliveries).where(inArray(leadDeliveries.leadId, leadIds)); await db.delete(leads).where(inArray(leads.id, leadIds));
+      await db.delete(orderOperationalConfigs).where(eq(orderOperationalConfigs.orderId, orderId)); await db.delete(orders).where(eq(orders.id, orderId));
+      await db.delete(apiTokens).where(and(eq(apiTokens.tenantId, tenantId), or(eq(apiTokens.membershipId, buyer.membershipId), eq(apiTokens.name, `V565 Firma ${stamp}`))));
+      if (ownReason) await db.delete(reclamationReasons).where(eq(reclamationReasons.id, reasonId!));
+      for (const id of [buyer.id, sales.id]) { await db.delete(memberships).where(and(eq(memberships.tenantId, tenantId), eq(memberships.userId, id))); await db.delete(users).where(eq(users.id, id)); }
+    }
+  }, 120000);
 });

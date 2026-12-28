@@ -14,6 +14,7 @@ import { registerCallSummary } from "./call-summary"; // v549
 import { registerValidatedLeads } from "./validated"; // v559
 import { registerDeliveryReport } from "./delivery-report"; // v563
 import { registerAlarm } from "./alarm"; // v564
+import { registerReclaimLog } from "./reclaim-log"; // v565
 import { registerQuotaGate, type DemoQuota, type QuotaBlocked as DemoQuotaBlocked } from "./quota-gate"; // v550
 import { callLeadOutcome as v520Outcome, summarizeOutcomes as v520Summarize, type CallLeadOutcome as V520Outcome, type LeadOwnerFacts as V520Facts } from "../../../shared/call-lead-owner"; // v520
 import { buyerIdentity as v520BuyerIdentity, type BuyerIdentity as V520Buyer } from "../../../shared/lead-list-filter"; // v520
@@ -4574,6 +4575,7 @@ v538Kombi.wrapOrders(procedures);
 /** v563: Lieferbericht zum Herunterladen – dieselben Zahlen wie die Auslieferungsverteilung der Vorschau (./delivery-report, wie am Server) */
 registerDeliveryReport({ procedures, store: () => store });
   registerAlarm({ procedures, store: () => store }); // v564: Alarm, wenn etwas stockt
+  registerReclaimLog({ procedures, store: () => store }); // v565: Rückmeldungen über die Schnittstelle
 export async function callProcedure(path: string, input: unknown) {
   if (path === "leadops.listCalls" || path === "leadops.getCall" || path === "leadops.callStatistics") await releaseDuePlans();
   const handler = procedures[path];

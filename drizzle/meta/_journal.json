@@ -1135,6 +1135,13 @@
       "when": 1800268800000,
       "tag": "0161_alarm",
       "breakpoints": true
+    },
+    {
+      "idx": 162,
+      "version": "5",
+      "when": 1800355200000,
+      "tag": "0162_rueckmeldungen",
+      "breakpoints": true
     }
   ]
 }

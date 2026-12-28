@@ -489,7 +489,8 @@ function DialerCampaignMap({ campaigns, defaultCampaign, onChanged }: { campaign
         <select className="filter-select h-9 cq-dialer-target" aria-label={`Kampagne für „${row.name}“`} value={row.via === "zuordnung" ? row.target ?? "" : ""} disabled={assign.isPending} onChange={(event) => { void choose(row, event.target.value); }}>
           <option value="">{row.via === "zuordnung" ? "keine Zuordnung" : row.via === "name" ? `„${row.target ?? row.name}“ (gleicher Name)` : `Nicht zugeordnet – landet in „${row.target ?? row.name}“`}</option>
           {names.map((name) => <option key={name} value={name}>{name}</option>)}
-          {!names.some((name) => campaignKey(name) === campaignKey(row.name)) ? <option value="__neu__">Neue Kampagne „{row.name}“</option> : null}
+          {/* v565 (Wunsch vom 28.12., 15:11: „wieso steht da neue Kampagne Hyper Energie noch, das soll weg“): nur, solange die Dialer-Kampagne nirgends hingehört */}
+          {row.via !== "zuordnung" && !names.some((name) => campaignKey(name) === campaignKey(row.name)) ? <option value="__neu__">Neue Kampagne „{row.name}“</option> : null}
         </select>
         <span className={`cq-dialer-state${row.via === "standard" || row.via === "dialer" ? " is-open" : ""}`}>{row.via === "zuordnung" ? "zugeordnet" : VIA_TEXT[row.via]}{row.elsewhere ? ` · ${row.elsewhere} ${row.elsewhere === 1 ? "liegt" : "liegen"} noch woanders` : ""}</span>
         {/* v473: Ohne feste Zuordnung hängt es am Feld oben – oder die Gespräche landen in einer eigenen Kampagne ohne die Prüffragen und den Käufer des Kunden */}

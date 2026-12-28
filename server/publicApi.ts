@@ -1,4 +1,6 @@
 import type { Express, Request, Response } from "express";
+import { logReclaim } from "./reclaim-log"; // v565
+import type { ReclaimOutcome } from "../shared/reclaim-log"; // v565
 import { and, eq, isNull, or } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { apiTokens, categoryFields, claimEvents, claims, deliveryStopReasons, deliveryStops, invoices, leadCategories, leadDeliveries, leadStatusEvents, leads, memberOperationalSettings, memberships, orderOperationalConfigs, reclamationReasons, supplierInboundMappings, suppliers, metaConnections } from "../drizzle/schema";
@@ -136,31 +138,38 @@ export function registerPublicApiRoutes(app: Express) {
   /** Reklamation per API (persönlicher Token des Käufers): reason + lead_number | lead_id | partner_lead_id, optional comment. */
   const reclaimHandler = async (req: Request, res: Response) => {
     const auth = (await verifyBearer(req, "leads:write")) ?? (await verifyBearer(req, BUYER_PULL_SCOPE)); /* v487: auch der Käufer-Token (Abholen per Schnittstelle) */ if (!auth) return res.status(401).json({ error: "Unauthorized" });
-    if (!auth.membershipId) return res.status(403).json({ error: "a personal buyer token is required (tenant-wide tokens are rejected)" });
+    // v565: jede Meldung kommt in die Liste der Rückmeldungen beim Käufer (Zeit, Lead, Grund, Ergebnis) – ohne Kommentar, ohne Token, ohne Angaben aus dem Lead
+    const sent = req.body && typeof req.body === "object" ? req.body as Record<string, unknown> : {};
+    const logged = { leadRef: [text(sent.lead_number), text(sent.lead_id ?? sent.leadId), text(sent.partner_lead_id)].find(Boolean) ?? null, reason: text(sent.reason) || null };
+    const finish = async (status: number, payload: Record<string, unknown>, outcome: ReclaimOutcome, ids: { membershipId?: number | null; leadId?: number | null; claimId?: number | null } = {}) => {
+      await logReclaim(auth.db, { tenantId: auth.tenantId, membershipId: ids.membershipId === undefined ? auth.membershipId ?? null : ids.membershipId, leadId: ids.leadId ?? null, leadRef: logged.leadRef, reason: logged.reason, httpStatus: status, outcome, claimId: ids.claimId ?? null }).catch((error) => console.warn("[Rückmeldungen]", error instanceof Error ? error.message : error));
+      return res.status(status).json(payload);
+    };
+    if (!auth.membershipId) return finish(403, { error: "a personal buyer token is required (tenant-wide tokens are rejected)" }, "firmen_token", { membershipId: null });
     const body = req.body as Record<string, unknown>;
-    const reasonKey = text(body.reason); if (!reasonKey) return res.status(422).json({ error: "reason is required" });
+    const reasonKey = text(body.reason); if (!reasonKey) return finish(422, { error: "reason is required" }, "ohne_grund");
     const membership = (await auth.db.select().from(memberships).where(and(eq(memberships.id, auth.membershipId), eq(memberships.tenantId, auth.tenantId))).limit(1))[0];
-    if (!membership) return res.status(403).json({ error: "membership not found" });
+    if (!membership) return finish(403, { error: "membership not found" }, "konto_fehlt");
     const settings = (await auth.db.select().from(memberOperationalSettings).where(eq(memberOperationalSettings.membershipId, membership.id)).limit(1))[0];
     // Lead auflösen
     const leadNumber = Number(body.lead_number); const leadId = text(body.lead_id ?? body.leadId); const partnerRef = text(body.partner_lead_id);
     // v519: Testlead („TEST-…“ – z. B. die Testkarte bei GoHighLevel in die Phase für Dubletten gezogen): Der Rückweg klappt, gespeichert und berechnet wird nichts
     const testNumber = [text(body.lead_number), leadId].find((value) => /^TEST-/i.test(value));
-    if (testNumber) return res.status(200).json({ ok: true, test: true, lead: testNumber, message: "Testlead erkannt – der Rückweg klappt. Es wurde nichts gespeichert und nichts berechnet." });
+    if (testNumber) return finish(200, { ok: true, test: true, lead: testNumber, message: "Testlead erkannt – der Rückweg klappt. Es wurde nichts gespeichert und nichts berechnet." }, "test");
     let lead =Number.isInteger(leadNumber) && leadNumber > 0 ? (await auth.db.select().from(leads).where(and(eq(leads.tenantId, auth.tenantId), eq(leads.kind, "verkauf"), eq(leads.id, leadNumber))).limit(1))[0] : undefined;
     if (!lead && leadId) lead = (await auth.db.select().from(leads).where(and(eq(leads.tenantId, auth.tenantId), eq(leads.kind, "verkauf"), eq(leads.publicId, leadId))).limit(1))[0];
     if (!lead && partnerRef) lead = (await auth.db.select().from(leads).where(and(eq(leads.tenantId, auth.tenantId), eq(leads.kind, "verkauf"), sql`JSON_UNQUOTE(JSON_EXTRACT(${leads.metadata}, '$.partnerReference')) = ${partnerRef}`)).limit(1))[0];
-    if (!lead) return res.status(404).json({ error: "no matching lead assigned to this buyer" });
+    if (!lead) return finish(404, { error: "no matching lead assigned to this buyer" }, "nicht_gefunden");
     // Zuteilung an diesen Käufer prüfen (letzte Zustellung)
     const viaOrder = (await auth.db.select({ delivery: leadDeliveries }).from(leadDeliveries).innerJoin(orderOperationalConfigs, eq(orderOperationalConfigs.orderId, leadDeliveries.orderId)).leftJoin(deliveryStops, eq(deliveryStops.id, leadDeliveries.stopId)).where(and(eq(leadDeliveries.tenantId, auth.tenantId), eq(leadDeliveries.leadId, lead.id), eq(orderOperationalConfigs.buyerUserId, membership.userId), /* nur Lieferungen an den Käufer der Bestellung selbst – nicht an eine weitere Station ihrer Kette mit eigenem Käufer-Konto (v376) */ or(isNull(deliveryStops.buyerUserId), eq(deliveryStops.buyerUserId, membership.userId)))).orderBy(desc(leadDeliveries.occurredAt)).limit(1))[0];
     const viaStop = (await auth.db.select({ delivery: leadDeliveries }).from(leadDeliveries).innerJoin(deliveryStops, eq(deliveryStops.id, leadDeliveries.stopId)).where(and(eq(leadDeliveries.tenantId, auth.tenantId), eq(leadDeliveries.leadId, lead.id), eq(deliveryStops.buyerUserId, membership.userId))).orderBy(desc(leadDeliveries.occurredAt)).limit(1))[0];
     const delivery = [viaOrder, viaStop].filter((item): item is NonNullable<typeof item> => Boolean(item)).sort((a, b) => b.delivery.occurredAt.getTime() - a.delivery.occurredAt.getTime())[0];
-    if (!delivery || delivery.delivery.result === "abgelehnt" || delivery.delivery.result === "übersprungen") return res.status(404).json({ error: "no matching lead assigned to this buyer" });
+    if (!delivery || delivery.delivery.result === "abgelehnt" || delivery.delivery.result === "übersprungen") return finish(404, { error: "no matching lead assigned to this buyer" }, "nicht_gefunden", { leadId: lead.id });
     // Reklamationsfenster: das des Stops (0 h = sofort angenommen, keine Reklamation), sonst das des Käufer-Kontos
-    if (delivery.delivery.windowEndsAt) { if (delivery.delivery.windowEndsAt.getTime() <= delivery.delivery.occurredAt.getTime()) return res.status(403).json({ error: "no reclamation possible for this delivery (accepted immediately)" }); if (Date.now() > delivery.delivery.windowEndsAt.getTime()) return res.status(403).json({ error: "reclamation window expired" }); }
-    else { const windowHours = settings?.reclamationPeriodHours ?? 24; if (Date.now() - delivery.delivery.occurredAt.getTime() > windowHours * 3_600_000) return res.status(403).json({ error: "reclamation window expired" }); }
+    if (delivery.delivery.windowEndsAt) { if (delivery.delivery.windowEndsAt.getTime() <= delivery.delivery.occurredAt.getTime()) return finish(403, { error: "no reclamation possible for this delivery (accepted immediately)" }, "sofort_angenommen", { leadId: lead.id }); if (Date.now() > delivery.delivery.windowEndsAt.getTime()) return finish(403, { error: "reclamation window expired" }, "frist_vorbei", { leadId: lead.id }); }
+    else { const windowHours = settings?.reclamationPeriodHours ?? 24; if (Date.now() - delivery.delivery.occurredAt.getTime() > windowHours * 3_600_000) return finish(403, { error: "reclamation window expired" }, "frist_vorbei", { leadId: lead.id }); }
     const blocked = Array.isArray(settings?.blockedClaimCategoryIds) ? (settings!.blockedClaimCategoryIds as unknown[]).map(Number) : [];
-    if (blocked.includes(lead.categoryId)) return res.status(403).json({ error: "reclamations are blocked for this lead type" });
+    if (blocked.includes(lead.categoryId)) return finish(403, { error: "reclamations are blocked for this lead type" }, "art_gesperrt", { leadId: lead.id });
     // Grund auflösen (Key = Name in snake_case, Aliasse wie duplikat/storno)
     const reasons = await auth.db.select().from(reclamationReasons).where(and(eq(reclamationReasons.tenantId, auth.tenantId), eq(reclamationReasons.active, true)));
     const slug = (value: string) => value.toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss").replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
@@ -168,13 +177,13 @@ export function registerPublicApiRoutes(app: Express) {
     const wanted = aliases[slug(reasonKey)] ?? slug(reasonKey);
     const excluded = Array.isArray(settings?.excludedClaimReasonIds) ? (settings!.excludedClaimReasonIds as unknown[]).map(Number) : [];
     const reason = reasons.find((row) => slug(row.name) === wanted);
-    if (!reason) return res.status(422).json({ error: "unknown reason", valid: reasons.filter((row) => !excluded.includes(row.id)).map((row) => slug(row.name)) });
-    if (excluded.includes(reason.id)) return res.status(403).json({ error: "reason not allowed for this buyer" });
+    if (!reason) return finish(422, { error: "unknown reason", valid: reasons.filter((row) => !excluded.includes(row.id)).map((row) => slug(row.name)) }, "grund_unbekannt", { leadId: lead.id });
+    if (excluded.includes(reason.id)) return finish(403, { error: "reason not allowed for this buyer" }, "grund_gesperrt", { leadId: lead.id });
     const stopRule = delivery.delivery.stopId ? (await auth.db.select().from(deliveryStopReasons).where(and(eq(deliveryStopReasons.stopId, delivery.delivery.stopId), eq(deliveryStopReasons.reasonId, reason.id))).limit(1))[0] : undefined;
-    if (stopRule && !stopRule.allowed) return res.status(403).json({ error: "reason not allowed for this buyer" });
+    if (stopRule && !stopRule.allowed) return finish(403, { error: "reason not allowed for this buyer" }, "grund_gesperrt", { leadId: lead.id });
     const open = (await auth.db.select({ id: claims.id, status: claims.status }).from(claims).where(and(eq(claims.tenantId, auth.tenantId), eq(claims.leadId, lead.id))).orderBy(desc(claims.createdAt)).limit(1))[0];
-    if (open && (open.status === "offen" || open.status === "in_prüfung" || open.status === "genehmigt")) return res.status(409).json({ error: "already reclaimed" });
-    if (lead.status !== "zugewiesen") return res.status(409).json({ error: "lead is not in a reclaimable state" });
+    if (open && (open.status === "offen" || open.status === "in_prüfung" || open.status === "genehmigt")) return finish(409, { error: "already reclaimed" }, "schon_reklamiert", { leadId: lead.id });
+    if (lead.status !== "zugewiesen") return finish(409, { error: "lead is not in a reclaimable state" }, "nicht_reklamierbar", { leadId: lead.id });
     const autoAccept = settings?.autoAcceptApiClaims ?? false;
     const comment = text(body.comment);
     const inserted = await auth.db.insert(claims).values({ tenantId: auth.tenantId, leadId: lead.id, reason: reason.name, details: comment || `Per API gemeldet (${reasonKey})`, status: autoAccept ? "genehmigt" : "offen", refundAmount: autoAccept ? delivery.delivery.unitPrice : null, dueAt: new Date(Date.now() + 7 * 24 * 3_600_000), resolvedAt: autoAccept ? new Date() : null });
@@ -192,7 +201,7 @@ export function registerPublicApiRoutes(app: Express) {
         try { const result = await deliverLeadNow(auth.db, { tenantId: auth.tenantId, actorUserId: null, lead: { ...lead, status: claimedStatus }, allowRepeat: true, ignoreAssignment: !delivery.delivery.chainId, preferChainId: delivery.delivery.chainId ?? null, passedOn: true }); reinjected = result.result !== "abgelehnt"; } catch { reinjected = false; }
       }
     }
-    return res.status(200).json({ reclamation_id: claimId, reinjected, refund_cents: autoAccept ? Math.round(Number(delivery.delivery.unitPrice) * 100) : 0, status: autoAccept ? "approved" : "open" });
+    return finish(200, { reclamation_id: claimId, reinjected, refund_cents: autoAccept ? Math.round(Number(delivery.delivery.unitPrice) * 100) : 0, status: autoAccept ? "approved" : "open" }, autoAccept ? "genehmigt" : "angelegt", { leadId: lead.id, claimId });
   };
   /** WattFox-Tracking-URL (GET oder POST): Statusmeldungen des Partners je Konto-Token. */
   const wattfoxHandler = async (req: Request, res: Response) => {
