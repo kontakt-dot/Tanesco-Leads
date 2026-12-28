@@ -45,10 +45,11 @@ describe("Version 444 – KI-Abweichungen", () => {
     expect(clean(box.querySelector(".ka-box-head")?.textContent)).toBe("Du entscheidest anders als die KIKI: Freigeben, anders: Du: Zurückweisen");
     expect(table("callRecords").find((row) => row.id === target.id)!.decision).toBe("freigegeben"); // noch nichts gespeichert
     const save = buttonWith(box, "Mit Notiz bestätigen")!; expect(save.disabled).toBe(true); expect(buttonWith(box, "Zurückweisen")).toBeUndefined(); // v446: der Knopf im Kasten heißt nicht mehr wie die Wahl darüber
-    expect(clean(box.querySelector("small")?.textContent)).toContain("Noch offen: Grund wählen und kurz schreiben, warum.");
+    expect(clean(box.querySelector("small")?.textContent)).toContain("Grund wählen und kurz schreiben, warum."); // v573 (E3): davor ggf. „sagen, ob der Grund der KI stimmt“
     await click(buttonWith(box, "Abbrechen"), 300); expect(root.querySelector(".ka-box")).toBeNull();
     await click(choice(root, "Zurückweisen"), 500); box = root.querySelector(".ka-box")!;
     await click(buttonWith(box, "Interesse falsch eingeschätzt"), 200);
+    if (box.querySelector(".ka-check-btn.is-wrong")) await click(box.querySelector(".ka-check-btn.is-wrong"), 150); // v573 (E3): ein Klick, ob der Grund der KI stimmt
     await write(box.querySelector("textarea"), "Kunde wollte nur Infos zum Preis, keinen Termin.");
     expect(buttonWith(box, "Mit Notiz bestätigen")!.disabled).toBe(false);
     await click(buttonWith(box, "Mit Notiz bestätigen"), 1200);
@@ -172,6 +173,7 @@ describe("Version 444 – untereinander, verkaufen auch gegen die KI, Leads für
     expect(clean(box.querySelector(".ka-box-head")?.textContent)).toBe("Du entscheidest anders als die KIKI: Zurückweisen, anders: Du: Freigeben & verkaufen"); // v446: die Wahl mit ihrem Namen am Knopf
     expect(Array.from(decide.querySelectorAll("button")).filter((node) => clean(node.textContent) === "Freigeben & verkaufen")).toHaveLength(1); // v446: nur einmal da – in der Reihe
     await click(buttonWith(box, "Interesse falsch eingeschätzt"), 150); await write(box.querySelector("textarea"), "Klares Ja zum Termin bei Minute 2.");
+    if (box.querySelector(".ka-check-btn.is-wrong")) await click(box.querySelector(".ka-check-btn.is-wrong"), 150); // v573 (E3)
     await click(buttonWith(box, "Mit Notiz bestätigen"), 1800);
     expect(table("callRecords").find((item) => item.id === target.id)).toMatchObject({ decision: "freigegeben", decidedBy: "manuell" });
     expect(table("leadDeliveries").length).toBeGreaterThan(before); expect(table("leadDeliveries").slice(before).every((item) => item.leadId === target.leadId)).toBe(true); // nur dieser Lead
@@ -186,6 +188,7 @@ describe("Version 444 – untereinander, verkaufen auch gegen die KI, Leads für
     await click(second.querySelector(".gq-plan-open"), 400);
     const form = second.querySelector('[aria-label="Freigabe planen"]')!; const sell = form.querySelector<HTMLInputElement>(".gq-plan-sell input")!; expect(clean(form.querySelector(".gq-plan-sell")?.textContent)).toBe("dann gleich verkaufen");
     await click(sell, 150); await click(form.querySelector(".ka-chip"), 150); await write(form.querySelector("textarea"), "Termin ist fest vereinbart.");
+    if (form.querySelector(".ka-check-btn.is-wrong")) await click(form.querySelector(".ka-check-btn.is-wrong"), 150); // v573 (E3): auch beim Planen gegen die KI
     await click(Array.from(form.querySelectorAll("button")).find((node) => clean(node.textContent) === "Freigabe planen"), 1200);
     expect(table("callRecords").find((item) => item.id === planned.id)).toMatchObject({ plannedReleaseSell: true });
     await until(() => Boolean(second.querySelector(".gq-plan.is-set")));

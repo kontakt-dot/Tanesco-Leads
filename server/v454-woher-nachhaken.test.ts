@@ -58,8 +58,11 @@ describe("v454: Antwort festlegen", () => {
     expect(applyDataOriginRule({}, ASKED, { followUp: true })[DATA_ORIGIN_KEY].answer).toBe("unklar"); // keine Antwort der KI (z. B. nicht erreichbar)
   });
   // v496 (Punkt 7 der Auswertung vom 11.12., Go vom 12.12.): einmal gefragt und freundlich weiter = unklar (Zur Prüfung); noch einmal gefragt = Nein
-  it("Wattfox (und alle ohne Häkchen): einmal gefragt und freundlich weiter → Zur Prüfung; fragt er noch einmal, bleibt es K.-o.", () => {
-    expect(applyDataOriginRule(ai("ja"), ASKED)[DATA_ORIGIN_KEY]).toEqual({ answer: "unklar", note: "Der Kunde fragt einmal, woher wir seine Daten haben („woher haben Sie meine Daten“), und macht danach weiter – bitte reinhören." });
+  // v573 (A5, Auswertung vom 28.12.): erklärt (Ja der KI) und der Kunde macht weiter mit → Ja; ohne klares Ja der KI weiter Zur Prüfung
+  it("Wattfox (und alle ohne Häkchen): einmal gefragt und freundlich weiter → Zur Prüfung (seit v573: mit Ja der KI → Ja); fragt er noch einmal, bleibt es K.-o.", () => {
+    expect(applyDataOriginRule(ai("unklar"), ASKED)[DATA_ORIGIN_KEY]).toEqual({ answer: "unklar", note: "Der Kunde fragt einmal, woher wir seine Daten haben („woher haben Sie meine Daten“), und macht danach weiter – bitte reinhören." });
+    expect(applyDataOriginRule(ai("ja"), ASKED)[DATA_ORIGIN_KEY].answer).toBe("ja");
+    expect(applyDataOriginRule(ai("ja"), ASKED)[DATA_ORIGIN_KEY].note).toContain("es wird erklärt, und er macht danach weiter mit – das zählt als Ja.");
     const again = `${ASKED} Mitarbeiter: Dann zum Dach: Ist es nach Süden ausgerichtet und wie groß ist es ungefähr? Kunde: Ja, Süden, ungefähr achtzig Quadratmeter, das Haus ist von 1990 und wir heizen mit Gas. Mitarbeiter: Danke. Kunde: Aber noch mal: Woher haben Sie meine Nummer?`;
     expect(applyDataOriginRule(ai("ja"), again)[DATA_ORIGIN_KEY].answer).toBe("nein");
   });

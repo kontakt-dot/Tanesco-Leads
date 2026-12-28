@@ -9931,15 +9931,19 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       const ahOpen = await evaluated(ah, "ah-unklar", asked);
       expect((await row(ahOpen)).decision).toBe("pruefen"); expect((await origin(ahOpen)).note).toContain("bitte reinhören");
       // 4) Wattfox: derselbe Satz – seit v496 (Punkt 7) einmal gefragt und freundlich weiter → Zur Prüfung statt K.-o.; die KI bekommt den Hinweis ohne Nachhaken
+      //    seit v573 (A5, Auswertung vom 28.12.): wird es erklärt („Sie hatten sich … informiert“) und macht der Kunde weiter mit, ist es Ja; ohne Erklärung weiter Zur Prüfung
       stub.__answers = {};
       const wfAsked = await evaluated(wf, "wf", asked);
-      expect((await row(wfAsked)).decision).toBe("pruefen"); expect(await origin(wfAsked)).toEqual({ answer: "unklar", note: "Der Kunde fragt einmal, woher wir seine Daten haben („woher haben Sie meine Daten“), und macht danach weiter – bitte reinhören." });
+      expect((await row(wfAsked)).decision).toBe("freigegeben"); expect(await origin(wfAsked)).toMatchObject({ answer: "ja" }); expect((await origin(wfAsked)).note).toContain("es wird erklärt, und er macht danach weiter mit – das zählt als Ja.");
+      const wfUnexplained = await evaluated(wf, "wf-ohne-erklaerung", asked.replace("Mitarbeiter: Sie hatten sich bei uns über Photovoltaik informiert. Kunde: Ach ja, stimmt. ", ""));
+      expect((await row(wfUnexplained)).decision).toBe("pruefen"); expect(await origin(wfUnexplained)).toEqual({ answer: "unklar", note: "Der Kunde fragt einmal, woher wir seine Daten haben („woher haben Sie meine Daten“), und macht danach weiter – bitte reinhören." });
       expect(stub.__qualSystem).not.toContain("darf der Mitarbeiter in dieser Kampagne nachhaken");
       // 5) eigene Einstellung je Kampagne: bei Aroundhome aus → sofort K.-o.; bei Wattfox an → einmal nachhaken; „Vorlage übernehmen“ → wieder wie die Vorlage
       const ahQuestions = (await owner.leadops.callQaCampaignSummary({ campaign: ah })).questions;
       await owner.leadops.saveCallQaCampaign({ id: null, name: ah, questions: ahQuestions, dataOriginFollowUp: false } as never);
       expect((await owner.leadops.callQaCampaignSummary({ campaign: ah })).dataOriginFollowUp).toBe(false);
-      expect((await row(await evaluated(ah, "ah-aus", asked))).decision).toBe("pruefen"); // v496: ohne Nachhaken einmal gefragt = Zur Prüfung
+      expect((await row(await evaluated(ah, "ah-aus", asked))).decision).toBe("freigegeben"); // v496: ohne Nachhaken einmal gefragt = Zur Prüfung – seit v573 (A5): erklärt und weiter mitgemacht = Ja
+      expect((await row(await evaluated(ah, "ah-aus-ohne-erklaerung", asked.replace("Mitarbeiter: Sie hatten sich bei uns über Photovoltaik informiert. Kunde: Ach ja, stimmt. ", "")))).decision).toBe("pruefen"); // ohne Erklärung weiter Zur Prüfung
       const wfQuestions = (await owner.leadops.callQaCampaignSummary({ campaign: wf })).questions;
       await owner.leadops.saveCallQaCampaign({ id: null, name: wf, questions: wfQuestions, dataOriginFollowUp: true } as never);
       expect(await origin(await evaluated(wf, "wf-an", asked))).toMatchObject({ answer: "ja" });
@@ -9948,7 +9952,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await owner.leadops.applyPresetToCampaign({ preset: "aroundhome-pv-wp", campaign: ah });
       expect((await owner.leadops.callQaCampaignSummary({ campaign: ah })).dataOriginFollowUp).toBe(true);
       // 6) nichts rückwirkend: die schon bewerteten Gespräche bleiben, wie sie waren
-      expect((await row(wfAsked)).decision).toBe("pruefen"); expect((await row(ahNo)).decision).toBe("zurueckgewiesen");
+      expect((await row(wfAsked)).decision).toBe("freigegeben"); expect((await row(wfUnexplained)).decision).toBe("pruefen"); expect((await row(ahNo)).decision).toBe("zurueckgewiesen"); // v573: wfAsked wurde mit A5 freigegeben
     } finally {
       stub.__answers = undefined; if (keyBefore === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = keyBefore;
       await owner.leadops.saveCallQaSettings({ ...settings, instructions: settings.instructions ?? "" } as never).catch(() => undefined);
@@ -11746,8 +11750,11 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       expect(cut.decision).toBe("pruefen");
       expect((await row(cut.id)).nextStep).toMatch(/^Fortsetzung: Das Gespräch klingt wie die Fortsetzung eines anderen \(„da bin ich wieder“\), der erste Teil fehlt – bitte reinhören/);
       // 4) Punkt 7: „Woher haben Sie meine Daten?“ einmal gefragt und freundlich weiter → Zur Prüfung statt K.-o.; noch einmal gefragt → K.-o.
+      //    seit v573 (A5): erklärt („im Internet informiert“) und der Kunde macht weiter → Ja
       const once = await evaluated("Mitarbeiter: Guten Tag, es geht um Ihre Wärmepumpe. Kunde: Woher haben Sie meine Daten? Mitarbeiter: Sie hatten sich im Internet informiert. Kunde: Ach so. Ja, dann erzählen Sie mal.", {});
-      expect(once.decision).toBe("pruefen"); expect((await answersOf(once.id))._datenherkunft.answer).toBe("unklar");
+      expect(once.decision).toBe("freigegeben"); expect((await answersOf(once.id))._datenherkunft.answer).toBe("ja");
+      const onceUnexplained = await evaluated("Mitarbeiter: Guten Tag, es geht um Ihre Wärmepumpe. Kunde: Woher haben Sie meine Daten? Na gut, dann erzählen Sie mal.", {});
+      expect(onceUnexplained.decision).toBe("pruefen"); expect((await answersOf(onceUnexplained.id))._datenherkunft.answer).toBe("unklar");
       const twice = await evaluated("Mitarbeiter: Guten Tag, es geht um Ihre Wärmepumpe. Kunde: Woher haben Sie meine Daten? Mitarbeiter: Sie hatten sich im Internet informiert. Kunde: Ach so. Mitarbeiter: Dann melden sich bis zu drei Fachpartner. Kunde: Aber woher haben Sie denn meine Nummer?", {});
       expect(twice.decision).toBe("zurueckgewiesen"); expect((await answersOf(twice.id))._datenherkunft.answer).toBe("nein");
     } finally {
@@ -13423,6 +13430,33 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await expect(owner.leadops.reviewCalls({ callIds: Array.from({ length: 101 }, (_, index) => index + 1), decision: "pruefen" })).rejects.toThrow();
     } finally {
       await db.delete(callRecords).where(inArray(callRecords.id, ids));
+    }
+  }, 120000);
+  it("v573. KI-Abweichungen (Auswertung vom 28.12., A9): der erste Grund der KI bleibt – auch nach einer Prüffrage von Hand; die Excel zeigt ihn (Sätze erfunden)", async () => {
+    const tenantId = S.tenantId as number; const stamp = Date.now().toString(36).slice(-6); const campaign = `V573 Kampagne ${stamp}`; const ids: number[] = [];
+    const first = "K.-o.: „Ist der Kunde mit weiterem Kontakt einverstanden?“ = Nein";
+    try {
+      // ein älteres Gespräch ohne festgehaltenen ersten Vorschlag: die erste Antwort von Hand hält Vorschlag UND Grund der KI fest
+      const id = Number((await db.insert(callRecords).values({ tenantId, campaign, status: "bewertet", decision: "zurueckgewiesen", aiDecision: "zurueckgewiesen", decidedBy: "automatisch", nextStep: first, phone: "+49 171 5730001", startedAt: new Date(), qualificationAnswers: { _kontakt: { answer: "nein", note: "Erfunden: Der Kunde möchte keine Anrufe mehr." } } } as never))[0].insertId); ids.push(id);
+      await owner.leadops.setCallQualificationAnswer({ callId: id, key: "_kontakt", answer: "ja", note: "Erfunden: doch einverstanden" });
+      const after = (await db.select({ nextStep: callRecords.nextStep, aiFirstNextStep: callRecords.aiFirstNextStep, aiFirstDecision: callRecords.aiFirstDecision }).from(callRecords).where(eq(callRecords.id, id)))[0];
+      expect(after.aiFirstDecision).toBe("zurueckgewiesen"); expect(after.aiFirstNextStep).toBe(first); expect(after.nextStep).not.toBe(first);
+      // gegen die KI entschieden: in „KI-Abweichungen“ steht ihr erster Grund (nicht der neue)
+      await owner.leadops.reviewCall({ callId: id, decision: "pruefen", disagreement: { reason: "zustimmung", note: "Erfundene Notiz für den Test", aiCheck: "stimmt_nicht" } });
+      const row = (await owner.leadops.callAiFeedbackOverview({})).rows.find((item) => item.callId === id && item.kind === "entscheidung");
+      expect(row).toMatchObject({ aiValue: "zurueckgewiesen", humanValue: "pruefen", aiNote: first, aiCheck: "stimmt_nicht" });
+      // ein Gespräch mit festgehaltenem Grund: die Liste nimmt ihn, auch wenn nextStep schon ein anderer ist
+      const other = Number((await db.insert(callRecords).values({ tenantId, campaign, status: "bewertet", decision: "pruefen", aiDecision: "pruefen", aiFirstDecision: "zurueckgewiesen", aiFirstNextStep: first, decidedBy: "automatisch", nextStep: "Alle 3 entscheidenden Fragen erfüllt", phone: "+49 171 5730002", startedAt: new Date() } as never))[0].insertId); ids.push(other);
+      await owner.leadops.reviewCall({ callId: other, decision: "pruefen", disagreement: { reason: "zustimmung", note: "Erfundene Notiz für den Test", aiCheck: "stimmt" } });
+      expect((await owner.leadops.callAiFeedbackOverview({})).rows.find((item) => item.callId === other && item.kind === "entscheidung")).toMatchObject({ aiNote: first });
+      // Massenaktion: ohne Klick – in „KI-Abweichungen“ als solche vermerkt
+      const bulk = Number((await db.insert(callRecords).values({ tenantId, campaign, status: "bewertet", decision: "zurueckgewiesen", aiDecision: "zurueckgewiesen", aiFirstDecision: "zurueckgewiesen", aiFirstNextStep: first, decidedBy: "automatisch", nextStep: first, phone: "+49 171 5730003", startedAt: new Date() } as never))[0].insertId); ids.push(bulk);
+      const result = await owner.leadops.reviewCalls({ callIds: [bulk], decision: "pruefen" });
+      if (result.done) expect((await owner.leadops.callAiFeedbackOverview({})).rows.find((item) => item.callId === bulk && item.kind === "entscheidung")).toMatchObject({ note: "Massenaktion in der Liste – ohne Klick, ob der Grund der KI stimmt", aiCheck: null });
+      else expect(result.results[0].message).toMatch(/Einarbeitung|anders als die KI/); // gilt die Einarbeitung für alle Kampagnen, braucht es Grund und Notiz
+    } finally {
+      const { callAiFeedback } = await import("../drizzle/schema");
+      await db.delete(callAiFeedback).where(inArray(callAiFeedback.callId, ids)); await db.delete(callRecords).where(inArray(callRecords.id, ids));
     }
   }, 120000);
 });

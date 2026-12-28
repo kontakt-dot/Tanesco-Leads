@@ -38,7 +38,8 @@ describe("Version 570 – Kennzahlen oben im Dashboard", () => {
       '.sort((a, b) => b.amount - a.amount || b.leads - a.leads || a.name.localeCompare(b.name, "de"));', 'return out.sort((a, b) => b.leads - a.leads || b.amount - a.amount || a.name.localeCompare(b.name, "de"));',
       '<span className="db-cust-name">{row.name}</span><b className="db-cust-money">{currency(row.amount)}</b>', '"Geld für Leads aus früheren Zeiträumen"',
       '{paid.confirmedLeads.toLocaleString("de-DE")} validiert</button> : "noch nichts validiert"}{paid.openLeads ? ` · ${paid.openLeads.toLocaleString("de-DE")} offen` : ""}',
-      '<b>{rate(arrivedTotals.accepted, arrivedSent)}</b> beim Käufer angekommen', "{arrival}\n  </div> : null;"]) expect(board, part).toContain(part);
+      /* v573 (Wunsch vom 28.12., 19:33): die Zeile „… beim Käufer angekommen · Dubletten · abgelehnt“ für alle ist weg – je Käufer in seiner Zeile */]) expect(board, part).toContain(part);
+    expect(board).not.toContain("beim Käufer angekommen{duplicatesOf(arrivedTotals)"); expect(board).not.toContain("{arrival}");
     expect(board).not.toContain('<small className="db-split-who">'); expect(board).not.toContain("function MoneyRows("); expect(board).not.toContain("onlyName(");
   });
 
@@ -48,7 +49,7 @@ describe("Version 570 – Kennzahlen oben im Dashboard", () => {
     for (const rule of [".db-rail .db-stat .db-trend .db-spark.lg-spark{position:relative;right:auto;top:auto;width:100%;max-width:none;height:84px;pointer-events:auto}",
       ".lg-trend .lg-trend-avg{stroke:var(--lt-faint);stroke-width:1.5;stroke-dasharray:5 5}",
       '.db-cust-row{position:relative;display:grid;grid-template-columns:30px minmax(0,1fr) auto;grid-template-areas:"mono name money" "mono leads paid" ". arrived arrived";',
-      ".db-split .db-arrival>b{font-weight:800;color:var(--lt-good)}"]) expect(block, rule).toContain(rule);
+      ".db-split .db-arrival>b{font-weight:800;color:var(--lt-good)}" /* v573 überschreibt die Anordnung der Kunden-Zeile (erst Kunde, dann Umsatz) – die Zeile oben bleibt im Block 570 */]) expect(block, rule).toContain(rule);
   });
 
   it("Hilfe kennt die neue Aufteilung", () => {

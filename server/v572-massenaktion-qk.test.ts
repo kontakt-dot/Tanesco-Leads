@@ -13,7 +13,7 @@ describe("Version 572 – Massenaktion in der Qualitätskontrolle", () => {
   it("Server: jedes Gespräch über dieselbe Entscheidung wie ein einzelnes – was nicht geht, mit Grund; höchstens 100", () => {
     const routers = read("./routers.ts");
     expect(routers).toContain('reviewCalls: leadopsProcedure.input(z.object({ callIds: z.array(z.number().int().positive()).min(1).max(100), decision: z.enum(["freigegeben", "pruefen", "zurueckgewiesen"]) }))');
-    expect(routers).toContain("await callQa.reviewCall(db, tenant.id, ctx.user.id, { callId, decision: input.decision }, { mayDecideUnheard }); results.push({ callId, ok: true, message: word[input.decision] });");
+    expect(routers).toContain("await callQa.reviewCall(db, tenant.id, ctx.user.id, { callId, decision: input.decision }, { mayDecideUnheard, bulk: true /* v573: in „KI-Abweichungen“ als Massenaktion vermerkt */ }); results.push({ callId, ok: true, message: word[input.decision] });");
     expect(routers).toContain('} catch (error) { results.push({ callId, ok: false, message: error instanceof Error ? error.message : "Nicht entschieden." }); }');
     expect(routers).toContain("const mayDecideUnheard = await decidesWithoutListening(ctx.user.id);");
     // nur Gespräche der eigenen Kampagnen (Einarbeitung) – wie bei EINEM Gespräch; jedes im Verlauf wie ein einzelnes

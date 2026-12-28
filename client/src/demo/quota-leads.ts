@@ -17,7 +17,10 @@ export function registerQuotaLeads(env: { procedures: Record<string, Handler>; s
   if (base) env.procedures["leadops.listLeadsPaged"] = async (input: unknown) => {
     const args = { ...((input ?? {}) as Row) }; const only = Boolean(args.quotaWaitingOnly); delete args.quotaWaitingOnly;
     const waiting = waitingIds();
-    if (!waiting.size) { const result = await base(input === undefined ? input : args) as Row; return { ...result, counts: { ...(result.counts ?? {}), kontingent: 0 } }; }
+    if (!waiting.size) { // v573: wartet keiner, ist der Reiter „Kontingent voll“ leer – wie am Server (vorher zeigte die Vorschau dort alle Leads)
+      const result = await base(input === undefined ? input : args) as Row; const counts = { ...(result.counts ?? {}), kontingent: 0 };
+      return only ? { ...result, rows: [], total: 0, page: 1, pageCount: 1, counts } : { ...result, counts };
+    }
     // alle Leads in den Filtern (jeder Status) – daraus die Zahlen der Reiter und die Liste
     const all = await base({ ...args, status: undefined, duplicatesOnly: false, page: 1, pageSize: -1 }) as Row;
     const inFilters = ((all?.rows ?? []) as Row[]); const waitingInFilters = inFilters.filter((row) => waiting.has(Number(row.id)));

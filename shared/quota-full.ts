@@ -54,3 +54,18 @@ export function buildQuotaFull(input: {
   const waiting = list.reduce((sum, group) => sum + group.waiting, 0); const stopped = list.reduce((sum, group) => sum + group.stopped, 0);
   return { total: waiting + stopped, waiting, stopped, groups: list };
 }
+
+/**
+ * v573 (Handy-Bild vom 28.12., 19:34 – Reiter „Kontingent voll“ unter Leads: „Was ist mit diesen Leads, werden die freigegeben – nein oder ja? Da müsste ja ein
+ * Datum dazu stehen“): was unter dem Status eines wartenden Leads steht – an welchen Kunden er geht und wann („Geht raus: Di, 29.12. ab 8 Uhr“), spätestens
+ * wann; oder dass er liegen geblieben ist bzw. „Nachliefern“ aus ist und er nicht von selbst rausgeht. Dieselben Angaben wie unter API Controlling →
+ * „Kontingent voll“ (`planned` aus quotaFullOverview); fehlen sie (z. B. noch nicht geladen), steht da, auf wessen Kontingent er wartet.
+ */
+export function quotaWaitNote(wait: { who?: string | null; stopped?: string | null }, planned?: Pick<QuotaFullLead, "when" | "deadline" | "state"> & { who?: string | null } | null): { short: string; long: string } {
+  const who = planned?.who?.trim() || wait.who?.trim() || "seines Kunden";
+  const steer = "Steuern unter API Controlling → „Kontingent voll“ (jetzt ausliefern, an einen anderen Kunden, stoppen).";
+  if (planned?.state === "liegt" || wait.stopped) { const since = planned?.when?.replace(/^liegt\s+/i, "") ?? ""; return { short: `Liegt${since ? ` ${since}` : ""} – geht nicht mehr von selbst raus`, long: `Wartete auf das Kontingent von ${who}; der letzte Tag zum Nachliefern ist vorbei. ${steer}` }; }
+  if (!planned) return { short: `Wartet auf das Kontingent von ${who}`, long: `Freigegeben – wartet, bis bei ${who} wieder Platz im Kontingent ist. ${steer}` };
+  if (/nachliefern ist in der auslieferung aus/i.test(planned.when)) return { short: "Geht nicht von selbst raus – Nachliefern ist aus", long: `Wartet auf das Kontingent von ${who}. In der Auslieferung ist „Nachliefern“ aus – du entscheidest selbst. ${steer}` };
+  return { short: `Geht raus: ${planned.when} – an ${who}`, long: `Freigegeben – wartet auf das Kontingent von ${who}. Geht raus: ${planned.when}, spätestens ${planned.deadline}. ${steer}` };
+}

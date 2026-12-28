@@ -17,9 +17,13 @@ describe("v462 – „Photovoltaik Angebotsvergleich“ in verzerrter Schreibwei
     for (const said of ["Fotovoltec Angebotsvergleich meldet sich bei Ihnen", "Foto Voltaik Angebots Vergleich ruft Sie an", "Photovoltaik-Angebote Vergleich meldet sich", "die Photovoltaik Angebot Vergleich", "Fotovoltaik Angebotsvergleich"]) expect(soundsLikeBrand(`Mitarbeiter: Super. ${said}.`), said).not.toBeNull();
     for (const said of ["Haben Sie schon eine Photovoltaikanlage? Kunde: Ja, schon lange.", "Wir schicken Ihnen ein Angebot."]) expect(soundsLikeBrand(said), said).toBeNull();
   });
-  it("„Nein“ der KI wird unklar (Zur Prüfung statt zurückgewiesen) – nie automatisch Ja; ohne Anhalt bleibt Nein", () => {
+  // v573 (A7, Auswertung vom 28.12.): Hörfehler zählen, wenn dabei gesagt wird, dass er sich beim Kunden meldet → Ja; nur der verzerrte Name ohne diese Ankündigung bleibt „bitte reinhören“
+  it("„Nein“ der KI wird unklar (Zur Prüfung statt zurückgewiesen) – seit v573 Ja, wenn dabei angekündigt wird, dass er sich meldet; ohne Anhalt bleibt Nein", () => {
     const said = "Mitarbeiter: Wir tragen Ihre Anfrage ein, Fotovoltec Angebotsvergleich meldet sich, die Firma würde dann aus Ihrer Region diese 3-fach-Fahrt für Sie raussuchen.";
-    const out = applyBrandRule([question], { uebergabe: { answer: "nein", note: "Nicht explizit gesagt." } }, said);
+    const announced = applyBrandRule([question], { uebergabe: { answer: "nein", note: "Nicht explizit gesagt." } }, said);
+    expect(announced.uebergabe.answer).toBe("ja"); expect(announced.uebergabe.note).toContain("von der Abschrift verzerrt"); expect(announced.uebergabe.note).toContain("Einschätzung der KI: Nicht explizit gesagt.");
+    const bare = "Mitarbeiter: Danke für das Gespräch, Fotovoltec Angebotsvergleich. Schönen Tag noch.";
+    const out = applyBrandRule([question], { uebergabe: { answer: "nein", note: "Nicht explizit gesagt." } }, bare);
     expect(out.uebergabe.answer).toBe("unklar"); expect(out.uebergabe.note).toContain("klingt nach „Photovoltaik Angebotsvergleich“"); expect(out.uebergabe.note).toContain("Einschätzung der KI: Nicht explizit gesagt.");
     expect(decideByQuestions([question], out)?.decision).toBe("pruefen");
     expect(applyBrandRule([question], { uebergabe: { answer: "ja" } }, said).uebergabe.answer).toBe("ja");

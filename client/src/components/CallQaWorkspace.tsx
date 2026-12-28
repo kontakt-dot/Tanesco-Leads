@@ -802,7 +802,7 @@ function CallDetail({ callId, onBack, onOpenCall }: { callId: number; onBack: ()
   const releaseWarning = (choice: ChoiceKey | null) => { if (!choice || decisionOfChoice(choice) !== "freigegeben") return null; const parts = [phoneMissing ? "Laut KI fehlt der Satz, dass sich Aroundhome telefonisch meldet – oder der Kunde hat nicht zugestimmt. Ohne Zustimmung zum Anruf bitte nicht freigeben und den Agenten schulen. Ist der Satz doch gefallen, setz die Prüffrage auf „Ja“." : null, hausKompassMissing ? "Laut KI wurde HausKompass nicht genannt. Ohne HausKompass bitte nicht freigeben und den Agenten schulen. Ist der Name doch gefallen, setz die Prüffrage auf „Ja“." : null].filter(Boolean); return parts.length ? parts.join(" ") : null; };
   const suggestedReason = reasonFromAiNote(data.nextStep); // v496 (Punkt 11): Grund aus der Begründung der KI
   // v513 (Auswertung vom 14.12., Punkt 10 und Entscheidung B): der Grund der KI in Worten – mit „Stimmt nicht – war im Gespräch“ / „Stimmt – trotzdem …“
-  const aiReason = aiReasonText(data.nextStep); const ruleMissing = phoneMissing || hausKompassMissing;
+  const aiReason = aiReasonText(data.aiFirstNextStep ?? data.nextStep) /* v573 (A9): ihr erster Grund */; const ruleMissing = phoneMissing || hausKompassMissing;
   // v444: „Nur empfangen“ → zusätzlich „Freigeben & verkaufen“ (dieses eine Gespräch gleich ausliefern); „Sofort ausliefern“ → „Freigeben & verkaufen“ wie bisher
   const choices: Array<[ChoiceKey, string, string]> = [["freigegeben", "gruen", data.autoDeliver ? "Freigeben & verkaufen" : "Freigeben"], ...(data.autoDeliver ? [] : [["verkaufen", "gruen", "Freigeben & verkaufen"] as [ChoiceKey, string, string]]), ["pruefen", "gelb", "Zur Prüfung"], ["zurueckgewiesen", "rot", "Zurückweisen"]];
   const choiceLabel = (key: ChoiceKey) => choices.find(([item]) => item === key)?.[2] ?? key;
@@ -817,7 +817,7 @@ function CallDetail({ callId, onBack, onOpenCall }: { callId: number; onBack: ()
     setAnswer.mutate({ callId, key, answer });
   };
   // Einarbeitung: erst Grund und Notiz – verkaufen geht trotzdem. v484: Fehlt laut KI der Aroundhome-Satz, fragt der Kasten auch ohne Einarbeitung vor dem Freigeben nach (mit Warnung)
-  const choose = (key: ChoiceKey) => { setFollowUp(null); const decision = decisionOfChoice(key); if (aiView && aiView !== decision && (training || (decision === "freigegeben" && (phoneMissing || hausKompassMissing)))) { setPending(key); return; } setPending(null); review.mutate({ callId, decision, note, sell: key === "verkaufen" }); };
+  const choose = (key: ChoiceKey) => { setFollowUp(null); const decision = decisionOfChoice(key); if (aiView && aiView !== decision && (training || Boolean(aiReason) /* v573 (E3): gegen die KI – ein Klick, ob ihr Grund stimmt */ || (decision === "freigegeben" && (phoneMissing || hausKompassMissing)))) { setPending(key); return; } setPending(null); review.mutate({ callId, decision, note, sell: key === "verkaufen" }); };
   const changedByHand = new Map(aiNotes.filter((item) => item.kind === "prueffrage" && item.questionKey).map((item) => [item.questionKey as string, item.aiValue] as const));
   const handOf = new Map((data.handAnswers ?? []).map((item) => [item.key, item] as const)); // v547: Antworten von Hand – wer und wann
   // Anhören (v410, seit v413 immer – auch ohne Einarbeitung): Wer nicht Inhaber oder Admin ist (vor allem die Qualitätskontrolle), entscheidet erst, wenn
@@ -1345,7 +1345,7 @@ function ReleasePlan({ callId, decision, plannedAt, plannedBy, plannedNote, plan
   if (decision === "freigegeben") return plannedError ? <p className="gq-plan-error">Geplante Freigabe – {plannedError}</p> : null;
   const at = berlinWallToDate(inputs.date, inputs.time); const problem = planWindowError(at);
   const base = differs && training ? disagreementMissing(why) : []; const mustExplain = againstRule && why.aiCheck === "stimmt" && why.note.trim().length < NOTE_MIN;
-  const missing = [...(againstRule && !why.aiCheck ? ["sagen, ob der Grund der KI stimmt"] : []), ...base, ...(mustExplain && !base.includes("kurz schreiben, warum") ? ["kurz schreiben, warum"] : [])];
+  const missing = [...(differs && aiReason && !why.aiCheck /* v573 (E3) */ ? ["sagen, ob der Grund der KI stimmt"] : []), ...base, ...(mustExplain && !base.includes("kurz schreiben, warum") ? ["kurz schreiben, warum"] : [])];
   const filled = Boolean(why.reason || why.note.trim() || why.aiCheck);
   return <div className={`gq-plan ${open ? "is-open" : ""}`}>
     {plannedError && <p className="gq-plan-error">Die geplante Freigabe hat nicht geklappt ({plannedError}). Bitte von Hand freigeben oder neu planen.</p>}

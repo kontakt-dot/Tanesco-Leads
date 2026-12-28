@@ -53,7 +53,8 @@ describe("Version 484 – KI-Gespräche optimiert", () => {
     const thatch = await evaluated(GOOD.replace("das Dach hat Ziegel.", "wir haben ein Reetdach."));
     expect(answer(thatch, "_reetdach").answer).toBe("nein"); expect(thatch.decision).toBe("zurueckgewiesen");
     const annoyed = await evaluated(GOOD.replace("Kunde: Ja. Ich bin Eigentümer", "Kunde: Das ist schon der dritte Anruf heute. Ja. Ich bin Eigentümer"));
-    expect(answer(annoyed, "_genervt").answer).toBe("nein"); expect(annoyed.decision).toBe("freigegeben"); // nur ein Hinweis
+    expect(answer(annoyed, "_genervt").answer).toBe("nein"); expect(annoyed.decision).toBe("pruefen"); // kein K.-o. – seit v573 (A8, Auswertung vom 28.12.): verärgert über Anrufe → nie von selbst freigeben, ein Mensch hört rein
+    expect(String(annoyed.nextStep)).toMatch(/^Widerspruch: /);
   }, 60_000);
 
   it("v484.2 Freigeben, obwohl laut KI der Aroundhome-Satz fehlt: der Kasten fragt vorher nach – mit Warnung und dem Hinweis, auch die Prüffrage zu korrigieren", async () => {

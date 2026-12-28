@@ -9,8 +9,9 @@ import { agreementPercent } from "../shared/call-training";
 import type { CallRecord } from "../drizzle/schema";
 import type { Db } from "./lead-pipeline";
 
-type Snapshot = Pick<CallRecord, "id" | "agentName" | "campaign"> & { leadCategoryId?: number | null; /** v484: Grund der KI („K.-o.: … = Nein“) – für die Spalte „Begründung der KI“ */ nextStep?: string | null };
-const aiReasonOf = (call: Snapshot) => call.nextStep?.trim().slice(0, 1000) || null;
+type Snapshot = Pick<CallRecord, "id" | "agentName" | "campaign"> & { leadCategoryId?: number | null; /** v484: Grund der KI („K.-o.: … = Nein“) – für die Spalte „Begründung der KI“ */ nextStep?: string | null; /** v573 (A9): ihr erster Grund */ aiFirstNextStep?: string | null };
+/** v573 (A9 – „17-mal steht ‚Alle 9 entscheidenden Fragen erfüllt‘, obwohl die KI zurückgewiesen hat“): der erste Grund der KI – nicht der nach einer Prüffrage von Hand */
+const aiReasonOf = (call: Snapshot) => call.aiFirstNextStep?.trim().slice(0, 1000) || call.nextStep?.trim().slice(0, 1000) || null;
 const snapshotOf = (call: Snapshot) => ({ agentName: call.agentName?.slice(0, 160) ?? null, campaign: call.campaign?.slice(0, 160) ?? null, categoryId: call.leadCategoryId ?? null });
 
 /** `firstOnly`: nur beim ersten Eintrag (v484: Begründung der KI und der Grund von selbst – später nicht überschreiben) */
@@ -73,7 +74,7 @@ export type FeedbackFilter = { days?: number | null; kind?: FeedbackKind | null;
  */
 export async function feedbackOverview(db: Db, tenantId: number, filter: FeedbackFilter = {}, now = new Date()) {
   const since = filter.days ? new Date(now.getTime() - filter.days * 86_400_000) : null;
-  const rows = await db.select({ row: callAiFeedback, author: users.name, categoryName: leadCategories.name, phone: callRecords.phone, startedAt: callRecords.startedAt, decision: callRecords.decision, nextStep: callRecords.nextStep })
+  const rows = await db.select({ row: callAiFeedback, author: users.name, categoryName: leadCategories.name, phone: callRecords.phone, startedAt: callRecords.startedAt, decision: callRecords.decision, nextStep: sql<string | null>`coalesce(${callRecords.aiFirstNextStep}, ${callRecords.nextStep})` /* v573 (A9) */ })
     .from(callAiFeedback).leftJoin(users, eq(users.id, callAiFeedback.userId)).leftJoin(leadCategories, eq(leadCategories.id, callAiFeedback.categoryId)).leftJoin(callRecords, eq(callRecords.id, callAiFeedback.callId))
     .where(and(eq(callAiFeedback.tenantId, tenantId), ...(since ? [gte(callAiFeedback.createdAt, since)] : []))).orderBy(desc(callAiFeedback.createdAt), desc(callAiFeedback.id)).limit(5000);
   // v484: ältere Zeilen ohne gemerkte Begründung – bei Entscheidungen der Grund am Gespräch (den ändert eine Entscheidung von Hand nicht)

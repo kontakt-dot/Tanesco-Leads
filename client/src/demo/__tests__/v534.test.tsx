@@ -39,7 +39,7 @@ describe("Version 534 – Kunden in der Kachel „Ausgelieferte Leads“", () =>
         for (const chip of Array.from(row.querySelectorAll<HTMLElement>(".db-whom-chip"))) { expect(chip.style.getPropertyValue("--c")).not.toBe(""); expect(clean(chip.textContent)).toMatch(/^[\d.]+ \S+/); }
         // v542: keine Prozentzahl je Kunde; v558: keine Linie, dafür „… % angekommen“
         expect(row.querySelector(".db-whom-line")).toBeNull(); expect(row.title).not.toContain("dieser Seite");
-        const arrived = row.querySelector(".db-whom-arrived"); if (arrived) expect(clean(arrived.textContent)).toMatch(/^\d+(,\d)? % angekommen$/);
+        const arrived = row.querySelector(".db-whom-arrived"); if (arrived) expect(clean(arrived.textContent)).toMatch(/^\d+(,\d)? % angekommen( · \d+ Dubletten?)?( · \d+ abgelehnt)?$/); // v573: Dubletten und Abgelehnte je Käufer
       }
     }
   }, 60_000);

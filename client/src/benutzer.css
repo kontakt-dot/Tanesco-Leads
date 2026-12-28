@@ -163,3 +163,9 @@ html:not(.dark) .bn-welcome small{color:#5b6472}
  * In der Liste steht „Plattform“ vor Name und E-Mail (in der Kartenansicht als Angabe „Art“). Farbe über --bn-accent: hell Rot, dunkel Lila. */
 .bn-row-name small .bn-kind{font-style:normal;font-weight:700;color:var(--bn-accent)}
 .bn-row-name small .bn-kind::after{content:" · ";font-weight:400;color:var(--bn-faint)}
+
+/* ─────────────────────────── Version 573 (Handy-Bild vom 28.12., 19:55) ───────────────────────────
+ * „Bei der Liste sind die Kunden-Profilbilder verschieden groß – mach sie gleich groß“: In der Zeile ist das Bild ein Flex-Element
+ * und wurde bei langen Namen schmaler gedrückt. Jetzt schrumpft es nie – jedes Bild ist ein gleich großes Quadrat. */
+.bn-mono{flex:none;aspect-ratio:1/1}
+.bn-mono img{display:block}

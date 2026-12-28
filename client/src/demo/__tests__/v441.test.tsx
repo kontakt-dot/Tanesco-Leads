@@ -73,6 +73,9 @@ describe("Version 441 – Regel greift, Memo, Freigabe planen", () => {
     // Freigabe planen: Vorschlag morgen 08:00
     await click(buttonWith(root, "Freigabe planen"), 500);
     const form = root.querySelector('[aria-label="Freigabe planen"]')!; expect((form.querySelector('input[type="time"]') as HTMLInputElement).value).toBe("08:00");
+    if (form.querySelector(".ka-check-btn.is-wrong")) { // v573 (E3): gegen die KI („Zur Prüfung“) – erst ein Klick, ob ihr Grund stimmt
+      expect(clean(form.querySelector("small")?.textContent)).toContain("sagen, ob der Grund der KI stimmt"); await click(form.querySelector(".ka-check-btn.is-wrong"), 200);
+    }
     expect(clean(form.querySelector("small")?.textContent)).toMatch(/^Freigabe am \S+, .* um 08:00 Uhr \(in .+\) – bis dahin bleibt der Lead stehen/);
     await click(Array.from(form.querySelectorAll("button")).find((node) => clean(node.textContent) === "Freigabe planen"), 1200);
     expect(table("callRecords").find((row) => row.id === pending.id)!.plannedReleaseAt).toBeTruthy();

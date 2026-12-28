@@ -20,6 +20,7 @@ export type LeadTableRow = {
   /** v494: Ergebnis der letzten Übergabe (angenommen, angeboten, abgelehnt, übersprungen) – steht unter dem Käufer, wenn er den Lead nicht hat */ deliveryResult?: string | null;
   /** v494: warum der Lead „Hängend“ ist – kurz unter dem Status, lang beim Drüberfahren */ holdReason?: { short: string; long: string } | null;
   /** v494: geplanter neuer Versuch – nach „gerade kein Platz“ außerhalb der Arbeitszeit oder ohne Nein des Käufers */ retry?: { kind: string; short: string; long: string } | null;
+  /** v573: wartet auf ein volles Kontingent – an wen und wann er rausgeht („Geht raus: Di, 29.12. ab 8 Uhr – an …“) */ quotaNote?: { short: string; long: string } | null;
 };
 /** v494: Was unter dem Käufer steht, wenn der Lead nicht bei ihm ankam – statt einer Uhrzeit, die nach Auslieferung aussieht. */
 const NOT_ARRIVED: Record<string, { word: string; title: string }> = {
@@ -66,7 +67,7 @@ export default function LeadTable({ rows, visible, wide, loading, selectedIds, a
     if (key === "status") {
       const status = statusStyle(lead.status); const pill = <span className="lt-pill-status" style={tint(status.color)}><i aria-hidden="true" />{status.label}</span>;
       // v494: Grund bei „Hängend“ und ein geplanter neuer Versuch – sonst nur das Etikett (v417: kein Käufername unter dem Status)
-      const note = lead.holdReason ? <small className="lt-status-why" title={lead.holdReason.long}>{lead.holdReason.short}</small> : lead.retry ? <small className="lt-status-why is-retry" title={lead.retry.long}>{lead.retry.short}</small> : null;
+      const note = lead.holdReason ? <small className="lt-status-why" title={lead.holdReason.long}>{lead.holdReason.short}</small> : lead.quotaNote /* v573 */ ? <small className="lt-status-why is-quota" title={lead.quotaNote.long}>{lead.quotaNote.short}</small> : lead.retry ? <small className="lt-status-why is-retry" title={lead.retry.long}>{lead.retry.short}</small> : null;
       return note ? <span className="lt-status-two">{pill}{note}</span> : pill;
     }
     if (key === "supplier") return lead.supplier && lead.supplier !== DASH ? <span className="lt-text lt-soft" title={lead.supplier}>{lead.supplier}</span> : <span className="lt-none">{DASH}</span>;

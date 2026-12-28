@@ -46,12 +46,13 @@ describe("Version 496 – KI-Gespräche nach der Auswertung vom 11.12.", () => {
     const on = box.querySelector<HTMLButtonElement>(".ka-chip.is-on")!;
     expect(clean(on.textContent)).toBe("Zeitrahmen falsch erkannt (6 Monate)Vorschlag"); expect(on.getAttribute("aria-pressed")).toBe("true");
     expect(clean(box.querySelector(".ka-suggest-hint")?.textContent)).toBe("Vorgeschlagen aus der Begründung der KI – passt er nicht, wähl einen anderen.");
-    expect(clean(box.querySelector("small")?.textContent)).toContain("Noch offen: kurz schreiben, warum."); // der Grund ist schon da
+    expect(clean(box.querySelector("small")?.textContent)).toContain("kurz schreiben, warum."); expect(clean(box.querySelector("small")?.textContent)).not.toContain("Grund wählen"); // der Grund ist schon da (v573: davor „sagen, ob der Grund der KI stimmt“)
     await click(buttonWith(box, "Sonstiges"), 200);
     expect(clean(box.querySelector(".ka-other-hint")?.textContent)).toBe("„Sonstiges“ bitte nur, wenn wirklich kein anderer Grund passt – und im Satz genau sagen, woran es lag.");
     expect(clean(box.querySelector(".ka-chip.is-on")?.textContent)).toBe("Sonstiges");
     await click(Array.from(box.querySelectorAll<HTMLButtonElement>(".ka-chip")).find((node) => clean(node.textContent).startsWith("Zeitrahmen")), 200);
     await write(box.querySelector("textarea"), "Der Kunde sagt zuletzt: in drei Monaten.");
+    if (box.querySelector(".ka-check-btn.is-wrong")) await click(box.querySelector(".ka-check-btn.is-wrong"), 150); // v573 (E3)
     await click(buttonWith(box, "Mit Notiz bestätigen"), 1200);
     expect(feedback(target.id)).toMatchObject([{ kind: "entscheidung", aiValue: "zurueckgewiesen", humanValue: "freigegeben", reason: "zeitrahmen" }]);
   }, 60_000);

@@ -34,6 +34,7 @@ const config = () => table("callQaConfigs")[0];
 /** v444: anders als die KI – in der Einarbeitung erst Grund und ein Satz, dann die Entscheidung im Kasten bestätigen (seit v446 „Mit Notiz bestätigen“; die Wahl steht oben im Kasten) */
 async function explain(root: ParentNode, decisionLabel: string, reason = "Aufnahme schlecht verständlich", note = "Rauschen am Anfang – lieber noch einmal prüfen.") {
   const box = root.querySelector(".ka-box")!; expect(box).toBeTruthy(); expect(clean(box.querySelector(".ka-versus")?.textContent)).toContain(`Du: ${decisionLabel}`);
+  const check = box.querySelector<HTMLButtonElement>(".ka-check-btn.is-wrong"); if (check && check.getAttribute("aria-pressed") !== "true") await click(check, 100); // v573 (E3): gegen die KI – ein Klick, ob ihr Grund stimmt
   await click(Array.from(box.querySelectorAll("button")).find((node) => clean(node.textContent) === reason), 150);
   await act(async () => { fireEvent.change(box.querySelector("textarea")!, { target: { value: note } }); });
   await click(Array.from(box.querySelectorAll("button")).find((node) => clean(node.textContent) === "Mit Notiz bestätigen"), 1200);

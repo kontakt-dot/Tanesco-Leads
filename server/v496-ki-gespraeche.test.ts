@@ -174,8 +174,10 @@ describe("v496 Punkt 6 – Widersprüche der KI → Zur Prüfung", () => {
 describe("v496 Punkt 7 – „Woher haben Sie meine Daten?“ (ohne Nachhaken, z. B. Wattfox)", () => {
   const ai = (answer: QualificationAnswer["answer"], note = "Der Kunde ist danach einverstanden."): Record<string, QualificationAnswer> => ({ [DATA_ORIGIN_KEY]: { answer, note } });
   const ONCE = "Kunde: Woher haben Sie meine Daten? Agent: Sie hatten sich im Internet informiert. Kunde: Ach so. Ja, dann erzählen Sie mal.";
-  it("einmal gefragt und freundlich weiter → unklar (Zur Prüfung) statt K.-o.", () => {
-    expect(applyDataOriginRule(ai("ja"), ONCE)[DATA_ORIGIN_KEY]).toEqual({ answer: "unklar", note: "Der Kunde fragt einmal, woher wir seine Daten haben („Woher haben Sie meine Daten“), und macht danach weiter – bitte reinhören." });
+  // v573 (A5, Auswertung vom 28.12.): wird es erklärt und macht der Kunde weiter mit (Ja der KI), ist es Ja – ohne klares Ja der KI bleibt es „Zur Prüfung“
+  it("einmal gefragt und freundlich weiter → unklar (Zur Prüfung) statt K.-o. – seit v573 mit Ja der KI (erklärt) → Ja", () => {
+    expect(applyDataOriginRule(ai("unklar"), ONCE)[DATA_ORIGIN_KEY]).toEqual({ answer: "unklar", note: "Der Kunde fragt einmal, woher wir seine Daten haben („Woher haben Sie meine Daten“), und macht danach weiter – bitte reinhören." });
+    expect(applyDataOriginRule(ai("ja"), ONCE)[DATA_ORIGIN_KEY]).toEqual({ answer: "ja", note: "Der Kunde fragt einmal, woher wir seine Daten haben („Woher haben Sie meine Daten“); es wird erklärt, und er macht danach weiter mit – das zählt als Ja. Einschätzung der KI: Der Kunde ist danach einverstanden." });
     expect(applyDataOriginRule(ai("nein", "Der Kunde fragt nach der Herkunft."), ONCE)[DATA_ORIGIN_KEY].answer).toBe("unklar");
   });
   it("fragt er am Ende noch einmal, beschwert sich oder sieht die KI eine Beschwerde → Nein", () => {

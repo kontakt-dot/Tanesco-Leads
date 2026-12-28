@@ -2031,7 +2031,7 @@ export const appRouter = router({
       for (const callId of Array.from(new Set(input.callIds))) {
         try {
           if (scoped && !(await callQa.callVisibleTo(db, tenant.id, ctx.user.id, callId))) throw new Error(CAMPAIGN_NOT_VISIBLE);
-          await callQa.reviewCall(db, tenant.id, ctx.user.id, { callId, decision: input.decision }, { mayDecideUnheard }); results.push({ callId, ok: true, message: word[input.decision] });
+          await callQa.reviewCall(db, tenant.id, ctx.user.id, { callId, decision: input.decision }, { mayDecideUnheard, bulk: true /* v573: in „KI-Abweichungen“ als Massenaktion vermerkt */ }); results.push({ callId, ok: true, message: word[input.decision] });
           await activity.logActivity(db, tenant.id, { kind: "gespraech_bewertet", title: `Gespräch ${word[input.decision]}`, detail: "Massenaktion", actorUserId: ctx.user.id, refType: "callRecord", refId: callId }); // je Gespräch wie bei einem einzelnen
         } catch (error) { results.push({ callId, ok: false, message: error instanceof Error ? error.message : "Nicht entschieden." }); }
       }

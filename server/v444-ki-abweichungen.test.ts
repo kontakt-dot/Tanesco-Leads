@@ -86,7 +86,7 @@ describe("Version 444 – Rechte, Schnittstelle und Oberfläche", () => {
   it("Server: Pflicht in der Einarbeitung, Sammlung bei Entscheidung, Prüffrage und Planen – und der eigene Vorschlag der KI bleibt", () => {
     const qa = read("server/call-qa.ts"); const plan = read("server/call-release-plan.ts"); const routers = read("server/routers.ts"); const store = read("server/call-ai-feedback.ts");
     expect(qa).toContain("disagreementProblem(input.disagreement, trainingCovers(config, call.campaign) && differsFromAi(call, input.decision))"); // v451: Einarbeitung je Kampagne
-    expect(qa).toContain("feedback.recordDecisionFeedback(db, tenantId, call, userId, input.decision, input.disagreement)");
+    expect(qa).toContain("feedback.recordDecisionFeedback(db, tenantId, call, userId, input.decision, input.disagreement ?? (options.bulk ? { note: \"Massenaktion in der Liste – ohne Klick, ob der Grund der KI stimmt\" } : null)"); // v573: Massenaktion (v572) in der Auswertung erkennbar
     expect(qa).toContain("feedback.recordAnswerFeedback(db, tenantId, record, listener?.userId ?? null");
     expect(qa).toContain("aiFirstDecision: aiDecision /* v444"); // bei der Bewertung
     expect(qa).toContain("...(!call.aiFirstDecision && aiViewOf(call) ? { aiFirstDecision: aiViewOf(call) } : {})"); // die erste Entscheidung von Hand hält ihn fest
@@ -102,7 +102,7 @@ describe("Version 444 – Rechte, Schnittstelle und Oberfläche", () => {
 
   it("Oberfläche: Kasten unter den Knöpfen, Notizen am Gespräch, „Siehst du das anders?“, Reiter „KI-Abweichungen“ und der Weg von der Karte „Einarbeitung“", () => {
     const page = read("client/src/components/CallQaWorkspace.tsx"); const parts = read("client/src/components/CallAiFeedback.tsx"); const card = read("client/src/components/CallTraining.tsx"); const css = read("client/src/gespraeche.css");
-    expect(page).toContain("if (aiView && aiView !== decision && (training || (decision === \"freigegeben\" && (phoneMissing || hausKompassMissing)))) { setPending(key); return; }"); // Einarbeitung: erst Grund und Notiz (v484: auch beim Freigeben ohne Aroundhome-Satz, v496: ohne HausKompass)
+    expect(page).toContain("if (aiView && aiView !== decision && (training || Boolean(aiReason) /* v573 (E3): gegen die KI – ein Klick, ob ihr Grund stimmt */ || (decision === \"freigegeben\" && (phoneMissing || hausKompassMissing)))) { setPending(key); return; }"); // Einarbeitung: erst Grund und Notiz (v484: auch beim Freigeben ohne Aroundhome-Satz, v496: ohne HausKompass)
     expect(page).toContain("<DisagreementBox key={pending}"); expect(page).toContain("<CallAiNotes items={aiNotes} canEdit");
     expect(page).toContain("<DisagreementBox key={`f${followUp.id}`} after"); // sonst: gleich gespeichert, die Notiz danach freiwillig
     expect(page).toContain("<AgentObjection callId={callId}");

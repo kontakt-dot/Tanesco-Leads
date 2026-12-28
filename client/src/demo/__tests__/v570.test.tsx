@@ -58,9 +58,9 @@ describe("Version 570 – Kennzahlen oben im Dashboard", () => {
     await until(() => root.querySelectorAll(".db-rail .db-cust").length === 2);
     const split = await callProcedure("leadops.revenueSplit", { from: new Date(0), until: new Date() }) as { byCompany: Array<{ name: string; revenue: number; leads: number }>; platformByBuyer: Array<{ name: string; leads: number }>; platformMoneyByBuyer: Array<{ name: string; confirmed: number; confirmedLeads: number; openLeads: number }> };
     const tiles = Array.from(root.querySelectorAll<HTMLElement>(".db-rail .db-stat"));
-    // links: keine Kunden mehr, dafür „… % beim Käufer angekommen“
+    // links: keine Kunden mehr; seit v573 (Wunsch vom 28.12., 19:33) auch keine Zeile „… % beim Käufer angekommen“ für alle – das steht je Käufer in seiner Zeile
     expect(tiles[0].querySelector(".db-cust")).toBeNull(); expect(tiles[0].querySelector(".db-split-who")).toBeNull();
-    expect(clean(tiles[0].querySelector(".db-split .db-arrival")?.textContent)).toMatch(/^[\d,]+ % beim Käufer angekommen/);
+    expect(tiles[0].querySelector(".db-split .db-arrival")).toBeNull();
     // Firmenkunden: je Kunde Name, Geld, Leads – der stärkste Umsatz zuerst
     const firmRows = Array.from(tiles[1].querySelectorAll(".db-cust.is-firms .db-cust-row"));
     const firms = split.byCompany.filter((row) => row.leads > 0 || row.revenue > 0).sort((a, b) => b.revenue - a.revenue || b.leads - a.leads || a.name.localeCompare(b.name, "de"));

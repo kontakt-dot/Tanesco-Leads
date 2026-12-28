@@ -109,6 +109,8 @@ describe("Version 411 – Qualitätskontrolle", () => {
     expect(choices().every((node) => !node.disabled)).toBe(true); expect(answers().every((node) => !node.disabled)).toBe(true); expect(detail.querySelector(".tr-advice")).toBeNull();
     expect(table("callListens").find((row) => row.callId === recorded.id && row.userId === qk.userId)!.heardAt).toBeInstanceOf(Date);
     await click(choice(detail, "Zurückweisen"), 1200);
+    const against = detail.querySelector(".ka-box:not(.is-after)"); // v573 (E3): gegen die KI – erst ein Klick, ob ihr Grund stimmt
+    if (against) { await click(against.querySelector(".ka-check-btn.is-wrong"), 150); await click(buttonWith(against, "Mit Notiz bestätigen"), 1200); }
     expect(recorded).toMatchObject({ decision: "zurueckgewiesen", decidedBy: "manuell", reviewedByUserId: qk.userId });
     const other = Array.from(detail.querySelector(".gq-answers")!.querySelectorAll<HTMLButtonElement>(".gq-answer")).find((node) => node.getAttribute("aria-pressed") !== "true")!;
     const picked = clean(other.textContent).toLowerCase(); await click(other, 800); // Prüffragen beantworten geht auch

@@ -28,6 +28,8 @@ const choices = (root: ParentNode) => Array.from(root.querySelectorAll<HTMLButto
 const answers = (root: ParentNode) => Array.from(root.querySelectorAll<HTMLButtonElement>(".gq-answers .gq-answer"));
 const choice = (root: ParentNode, label: string) => choices(root).find((node) => clean(node.textContent) === label)!;
 const recordedCall = () => table("callRecords").find((row) => row.recordingUrl && row.status === "bewertet")!;
+/** v573 (E3): gegen die KI (mit Grund der KI) erst ein Klick, ob ihr Grund stimmt – dann bestätigen */
+const confirmAgainstAi = async (root: ParentNode) => { const box = root.querySelector(".ka-box:not(.is-after)"); if (!box) return; await click(box.querySelector(".ka-check-btn.is-wrong"), 150); await click(Array.from(box.querySelectorAll("button")).find((node) => clean(node.textContent) === "Mit Notiz bestätigen"), 1200); };
 
 describe("Version 413 – erst anhören, dann entscheiden", () => {
   beforeEach(() => { cleanup(); resetStore(); vi.spyOn(console, "error").mockImplementation(() => {}); });
@@ -39,7 +41,7 @@ describe("Version 413 – erst anhören, dann entscheiden", () => {
     expect(root.querySelector(".tr-meter")).toBeNull(); expect(root.querySelector(".tr-advice")).toBeNull();
     expect(choices(root).length).toBe(3); expect(choices(root).every((node) => !node.disabled)).toBe(true);
     expect(answers(root).length).toBeGreaterThan(0); expect(answers(root).every((node) => !node.disabled)).toBe(true);
-    await click(choice(root, "Zur Prüfung"), 1200); expect(recorded).toMatchObject({ decision: "pruefen", decidedBy: "manuell" });
+    await click(choice(root, "Zur Prüfung"), 1200); await confirmAgainstAi(root); expect(recorded).toMatchObject({ decision: "pruefen", decidedBy: "manuell" });
   }, 30_000);
 
   it("Vertrieb ohne Einarbeitung: mit Aufnahme gesperrt bis 100 % – ein Gespräch ohne Aufnahme ist frei", async () => {
@@ -55,6 +57,6 @@ describe("Version 413 – erst anhören, dann entscheiden", () => {
     cleanup(); const free = await open(`page=Gespräche&callId=${silent.id}`, 2000);
     expect(free.querySelector(".tr-meter")).toBeNull(); expect(free.querySelector(".tr-advice")).toBeNull();
     expect(choices(free).every((node) => !node.disabled)).toBe(true);
-    await click(choice(free, "Zurückweisen"), 1200); expect(silent).toMatchObject({ decision: "zurueckgewiesen", decidedBy: "manuell" });
+    await click(choice(free, "Zurückweisen"), 1200); await confirmAgainstAi(free); expect(silent).toMatchObject({ decision: "zurueckgewiesen", decidedBy: "manuell" });
   }, 30_000);
 });

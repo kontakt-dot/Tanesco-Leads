@@ -87,7 +87,8 @@ export function DisagreementBox({ ai, decision, label, humanLabel, training, aft
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => { box.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" }); }, []);
   // v513 (Entscheidung B): Freigeben, obwohl laut KI eine Pflicht fehlt – erst sagen, ob der Grund stimmt; bei „Stimmt“ kurz begründen
-  const againstRule = ruleMissing && decision === "freigegeben" && Boolean(aiReason); const mustChoose = againstRule && !after && !value.aiCheck;
+  // v573 (Auswertung vom 28.12., E3): gegen die KI immer ein Klick, ob ihr Grund stimmt – kein Tippen (bis v572 nur, wenn laut KI eine Pflicht fehlte)
+  const againstRule = ruleMissing && decision === "freigegeben" && Boolean(aiReason); const mustChoose = Boolean(aiReason) && !after && !value.aiCheck;
   const mustExplain = againstRule && value.aiCheck === "stimmt" && value.note.trim().length < NOTE_MIN;
   const base = training ? disagreementMissing(value) : after ? disagreementMissing(value, false) : [];
   const missing = [...(mustChoose ? ["sagen, ob der Grund der KI stimmt"] : []), ...base, ...(mustExplain && !base.includes("kurz schreiben, warum") ? ["kurz schreiben, warum"] : [])];

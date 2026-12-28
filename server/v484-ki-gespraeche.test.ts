@@ -67,10 +67,13 @@ describe("v484 – Aroundhome und HausKompass nach dem Klang", () => {
 
 describe("v484 – „Woher haben Sie meine Daten?“: Wattfox streng, Aroundhome lockerer", () => {
   // v496 (Punkt 7, Go vom 12.12.): erkannt werden die Sätze weiter – einmal gefragt und freundlich weiter ist aber „unklar“ (Zur Prüfung), erst eine Beschwerde danach ist Nein
-  it("streng (ohne Nachhaken, z. B. Wattfox): auch „Woher kennen Sie mich?“, „Wie kommen Sie auf mich?“ und „Ich habe mich nirgends eingetragen“ zählen – seit v496 einmal gefragt = Zur Prüfung", () => {
+  // v573 (A5): wird es erklärt und macht der Kunde weiter mit (Ja der KI), ist es Ja – noch einmal gefragt oder eine Beschwerde danach bleibt Nein
+  // v573 (A5, Auswertung vom 28.12., Go 15:39): erklärt und der Kunde macht weiter → Ja; ohne klares Ja der KI weiter „Zur Prüfung“
+  it("streng (ohne Nachhaken, z. B. Wattfox): auch „Woher kennen Sie mich?“, „Wie kommen Sie auf mich?“ und „Ich habe mich nirgends eingetragen“ zählen – seit v573 erklärt und weiter = Ja", () => {
     for (const said of ["Woher kennen Sie mich eigentlich?", "Wie kommen Sie denn auf mich?", "Ich habe mich nirgends eingetragen.", "Woher haben Sie meinen Namen?", "Ich habe keine Anfrage gestellt."]) {
       const out = applyDataOriginRule({ _datenherkunft: { answer: "ja", note: "Der Kunde erinnert sich." } }, `Kunde: ${said} Agent: Sie hatten sich informiert. Kunde: Ach so, stimmt.`);
-      expect(out._datenherkunft.answer, said).toBe("unklar");
+      expect(out._datenherkunft.answer, said).toBe("ja");
+      expect(applyDataOriginRule({ _datenherkunft: { answer: "unklar" } }, `Kunde: ${said} Agent: Sie hatten sich informiert. Kunde: Ach so, stimmt.`)._datenherkunft.answer, said).toBe("unklar");
       expect(applyDataOriginRule({ _datenherkunft: { answer: "ja" } }, `Kunde: ${said} Agent: Sie hatten sich informiert. Kunde: Das ist trotzdem unseriös.`)._datenherkunft.answer, said).toBe("nein");
     }
   });
@@ -84,7 +87,7 @@ describe("v484 – „Woher haben Sie meine Daten?“: Wattfox streng, Aroundhom
     const lenient = withDataOriginCheck([], undefined, { followUp: true }).find((question) => question.key === "_datenherkunft")!;
     expect(lenient.hint).toContain("einfach mit Interesse weitermacht"); expect(lenient.hint).not.toContain("EINMAL");
     const strict = withDataOriginCheck([], undefined, {}).find((question) => question.key === "_datenherkunft")!;
-    expect(strict.hint).toContain("„Woher kennen Sie mich?“"); expect(strict.hint).toContain("Fragt er nur einmal und macht danach freundlich weiter, antworte unklar"); // v496
+    expect(strict.hint).toContain("„Woher kennen Sie mich?“"); expect(strict.hint).toContain("und macht der Kunde danach weiter mit (beantwortet Fragen, stimmt einem Termin oder Anruf zu), ist die Antwort Ja"); expect(strict.hint).toContain("Fragt er nur einmal, ohne dass es erklärt wird, und macht freundlich weiter, antworte unklar"); // v496, seit v573 (A5)
   });
 });
 

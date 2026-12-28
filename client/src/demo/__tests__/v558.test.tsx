@@ -40,17 +40,18 @@ describe("Version 558 – „angekommen“ statt der Linie unter dem Kunden", ()
       const arrived = row.querySelector<HTMLElement>(".db-whom-arrived");
       if (!group || group.totals.accepted + group.totals.rejected === 0) { expect(arrived).toBeNull(); continue; }
       expect(arrived, name).not.toBeNull();
-      expect(clean(arrived!.textContent)).toBe(`${rate(group.totals.accepted, group.totals.accepted + group.totals.rejected)} angekommen`);
+      // v573 (Wunsch vom 28.12., 19:33): dahinter je Käufer seine Dubletten und Abgelehnten – anklickbar
+      const duplicates = Math.min(group.totals.rejected, group.totals.duplicates ?? 0); const refused = Math.max(0, group.totals.rejected - duplicates);
+      expect(clean(arrived!.textContent)).toBe([`${rate(group.totals.accepted, group.totals.accepted + group.totals.rejected)} angekommen`, duplicates ? `${duplicates.toLocaleString("de-DE")} ${duplicates === 1 ? "Dublette" : "Dubletten"}` : "", refused ? `${refused.toLocaleString("de-DE")} abgelehnt` : ""].filter(Boolean).join(" · "));
       expect(arrived!.title).toContain(`Angekommen: ${group.totals.accepted.toLocaleString("de-DE")} von ${(group.totals.accepted + group.totals.rejected).toLocaleString("de-DE")}`);
       checked += 1;
     }
     expect(checked).toBeGreaterThan(0);
     // Reihenfolge im Text: Name · Geld · Zahl · Sparten – „angekommen“ steht danach
     const first = rows.find((row) => row.querySelector(".db-whom-arrived"))!;
-    expect(clean(first.textContent).endsWith("angekommen")).toBe(true);
-    // alle zusammen: wie „Gesamt“ in der Auslieferungsverteilung
-    const all = groups.reduce((sum, group) => ({ accepted: sum.accepted + group.totals.accepted, sent: sum.sent + group.totals.accepted + group.totals.rejected }), { accepted: 0, sent: 0 });
-    expect(clean(root.querySelector(".db-split .db-arrival > b")?.textContent)).toBe(rate(all.accepted, all.sent));
+    expect(clean(first.textContent)).toMatch(/angekommen( · [\d.]+ (Dublette|Dubletten))?( · [\d.]+ abgelehnt)?$/);
+    // v573: keine Zeile mehr für alle zusammen – „… beim Käufer angekommen · Dubletten · abgelehnt“ steht je Käufer
+    expect(root.querySelector(".db-split .db-arrival")).toBeNull();
   }, 60_000);
 
   it("Gestaltung: nur Farben der Bausteine, in einer Zeile unter den Sparten", async () => {

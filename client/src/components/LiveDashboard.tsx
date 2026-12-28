@@ -528,7 +528,12 @@ export default function LiveDashboard({ setPage, initialTab = "uebersicht" }: { 
     const sent = sentOf(group.totals); if (sent <= 0) return null;
     const duplicates = group.totals.duplicates ?? 0; const refused = Math.max(0, group.totals.rejected - duplicates);
     const notTaken = [duplicates > 0 ? `${count(duplicates)} ${duplicates === 1 ? "Dublette" : "Dubletten"}` : "", refused > 0 ? `${count(refused)} ${refused === 1 ? "Absage" : "Absagen"}` : ""].filter(Boolean).join(" und ");
-    return <span className="db-whom-arrived" title={`Angekommen: ${count(group.totals.accepted)} von ${count(sent)}${notTaken ? ` – nicht genommen: ${notTaken}` : ""}`}><Check aria-hidden="true" /><b>{rate(group.totals.accepted, sent)}</b> angekommen</span>;
+    // v573 (Handy-Bild vom 28.12., 19:33: „Dubletten-Anzeige für jeden Käufer einzeln, die gesamte Anzeige weg“): Dubletten und Abgelehnte stehen beim Käufer
+    // selbst – ein Klick zeigt genau diese Leads (wie in der Auslieferungsverteilung); die Zeile „… % beim Käufer angekommen · Dubletten · abgelehnt“ für alle gibt es nicht mehr
+    return <span className="db-whom-arrived" title={`Angekommen: ${count(group.totals.accepted)} von ${count(sent)}${notTaken ? ` – nicht genommen: ${notTaken}` : ""}`}><Check aria-hidden="true" /><b>{rate(group.totals.accepted, sent)}</b> angekommen
+      {duplicates > 0 ? <><span className="db-whom-sep" aria-hidden="true"> · </span><button type="button" className="db-row-meta-link db-whom-dup" onClick={() => openFigure({ rowKey: null, figure: "duplicates", buyer: name, context: name })} title={`Welche Leads kannte ${name} schon?`}>{count(duplicates)} {duplicates === 1 ? "Dublette" : "Dubletten"}</button></> : null}
+      {refused > 0 ? <><span className="db-whom-sep" aria-hidden="true"> · </span><button type="button" className="db-row-meta-link db-whom-refused" onClick={() => openFigure({ rowKey: null, figure: "refused", buyer: name, context: name })} title={`Welche Leads hat ${name} abgelehnt?`}>{count(refused)} abgelehnt</button></> : null}
+    </span>;
   };
   const moneyList = (rows: CustomerLine[], side: "firms" | "platforms", label: string) => {
     if (!rows.length) return null; const long = rows.length >= 7; const shown = long && !whomOpen[side] ? rows.slice(0, 5) : rows;
@@ -542,8 +547,7 @@ export default function LiveDashboard({ setPage, initialTab = "uebersicht" }: { 
       </li>; })}</ul>{long ? <button type="button" className="db-whom-more" aria-expanded={Boolean(whomOpen[side])} onClick={() => setWhomOpen((open) => ({ ...open, [side]: !open[side] }))}>{whomOpen[side] ? "Weniger anzeigen" : `+ ${(rows.length - 5).toLocaleString("de-DE")} weitere anzeigen`}</button> : null}</div>;
   };
   // v570: in „Ausgelieferte Leads“ bleibt die Aufteilung (Leiste, je Seite die Zahl) – darunter, wie viel beim Käufer ankam: dieselbe Rechnung wie „Gesamt“ in der Auslieferungsverteilung
-  const arrivedTotals = orderDistribution.data?.totals ?? null; const arrivedSent = arrivedTotals ? sentOf(arrivedTotals) : 0;
-  const arrival = arrivedTotals && arrivedSent > 0 ? <span className="db-arrival" title={`Angekommen: ${count(arrivedTotals.accepted)} von ${count(arrivedSent)} – wie „Gesamt“ in der Auslieferungsverteilung`}><Check aria-hidden="true" /><b>{rate(arrivedTotals.accepted, arrivedSent)}</b> beim Käufer angekommen{duplicatesOf(arrivedTotals) ? <span> · {count(duplicatesOf(arrivedTotals))} {duplicatesOf(arrivedTotals) === 1 ? "Dublette" : "Dubletten"}</span> : null}{refusedOf(arrivedTotals) ? <span> · {count(refusedOf(arrivedTotals))} abgelehnt</span> : null}</span> : null;
+  // v573 (Wunsch vom 28.12., 19:33: „… die gesamte Anzeige weg“): keine Zeile „… % beim Käufer angekommen · Dubletten · abgelehnt“ für alle mehr – das steht je Käufer in seiner Zeile (whomArrived)
   const buyerTitle = (label: string, rows: Array<{ name: string; leads: number }>) => rows.length ? `${label}: ${rows.map((row) => `${row.name}: ${leadsWord(row.leads)}`).join(" · ")}` : `${label}: keine`;
   const shareOf = (value: number) => shippedTo && shippedTo.firms + shippedTo.platforms ? `${(value / (shippedTo.firms + shippedTo.platforms)) * 100}%` : "0%";
   const deliveredSplit = shippedTo ? <div className={`db-split${sides.firms !== sides.platforms ? " is-single" : ""}`} role="list" aria-label="Ausgeliefert an Firmenkunden und an Plattformen">
@@ -552,7 +556,6 @@ export default function LiveDashboard({ setPage, initialTab = "uebersicht" }: { 
     {sides.firms && <span role="listitem" className="db-split-part is-firms" title={buyerTitle("An Firmenkunden", shippedTo.firmRows)} aria-label={`An Firmenkunden: ${leadsWord(shippedTo.firms)}`}><span className="db-split-label"><Building2 aria-hidden="true" />an Firmenkunden</span><b>{shippedTo.firms.toLocaleString("de-DE")}</b></span>}
     {sides.platforms && <span role="listitem" className="db-split-part is-platforms" title={buyerTitle("An Plattformen", shippedTo.platformRows)} aria-label={`An Plattformen: ${leadsWord(shippedTo.platforms)}`}><span className="db-split-label"><Handshake aria-hidden="true" />an Plattformen</span><b>{shippedTo.platforms.toLocaleString("de-DE")}</b></span>}
     {shippedTo.both > 0 && <small className="db-split-both">{leadsWord(shippedTo.both)} gingen an beide – sie stehen auf beiden Seiten.</small>}
-    {arrival}
   </div> : null;
 
   return <div className="fx-scope db">

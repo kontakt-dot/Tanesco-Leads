@@ -6558,3 +6558,18 @@ html.dark .pr-mark.has-picture,html.dark .pr-card.has-brand .pr-mark.has-picture
   .db-split .db-arrival{font-size:13.5px}
   .db-stat .db-cust{margin-top:6px;padding-top:4px}
 }
+/* Version 573 (Handy-Bild vom 28.12., 19:33: „Dubletten-Anzeige für jeden Käufer einzeln, die gesamte Anzeige weg und erst Kunde, danach Umsatz“): in den
+   Umsatz-Kacheln steht je Kunde zuerst sein Name, darunter sein Umsatz – dann Leads, validiert/offen und „angekommen · Dubletten · abgelehnt“ (anklickbar).
+   Nur Farben aus dem Theme. */
+.db-cust-row{grid-template-columns:30px minmax(0,1fr) auto;grid-template-areas:"mono name name" "mono money money" "mono leads paid" ". arrived arrived"}
+.db-cust-money{justify-self:start;text-align:left;font-size:16px}
+.db-cust-row .db-whom-arrived{display:flex;flex-wrap:wrap;align-items:center;gap:2px 5px;white-space:normal}
+.db-cust-row .db-whom-sep{display:inline;color:var(--lt-muted)} /* der Punkt zwischen „angekommen“, Dubletten und abgelehnt (sonst ausgeblendet) */
+.db-cust-row .db-whom-dup,.db-cust-row .db-whom-refused{font:inherit;font-weight:700;color:var(--lt-ink-2)}
+@media (max-width:760px){
+  .db-cust-row{grid-template-columns:36px minmax(0,1fr);grid-template-areas:"mono name" "mono money" "mono leads" "mono paid" "mono arrived"}
+  .db-cust-money{font-size:18px}
+}
+/* Version 573 (Bild vom 28.12., 19:34: „… da müsste ja ein Datum dazu stehen“): unter dem Status eines Leads, der auf ein volles Kontingent wartet, steht, an wen
+   und wann er rausgeht – lesbar, ohne Abschneiden (bis zu drei Zeilen). */
+.lt-status-why.is-quota{-webkit-line-clamp:3;color:var(--lt-ink-2)}
