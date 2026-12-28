@@ -6389,3 +6389,75 @@ html.dark .pr-mark.has-picture,html.dark .pr-card.has-brand .pr-mark.has-picture
 .order-quota-row .oq-num{white-space:nowrap}
 .order-quota-row .oq-num b{font-size:13px;font-weight:800;color:var(--ov-ink)}
 .order-quota-row.is-full .oq-num b,.order-quota-row.is-full .oq-name{color:var(--ov-ink)}
+/* Version 569 (Bild vom 28.12., 15:54: „Mach diese Ansicht einfacher, übersichtlicher, simpler auf mobiler Ansicht – das ist zu anstrengend zum Lesen“):
+   Auslieferungsverteilung am Handy – je Kunde eine ruhige Karte: Name und große Zahl, Kontingent als Balken, Dubletten · Abgelehnt · Storno als drei Kästchen,
+   der Umsatz in einer Zeile. Die einzelnen Auslieferungen erst nach einem Tipp, alle Zahlen unter „Alle Zahlen“. Keine farbigen Flächen. */
+.db .order-cards .order-group-head.oc-group{display:flex;flex-direction:column;gap:12px;margin:0;padding:14px 14px 12px;border:1px solid var(--lt-line-2);border-radius:18px;background:var(--lt-tile)}
+.db .order-cards .order-group-head.oc-group:not(:first-child){margin-top:6px;padding-top:14px;border-top:1px solid var(--lt-line-2)}
+.db .order-cards .oc-group-top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;min-width:0}
+.db .order-cards .oc-group-top .db-order{min-width:0}
+.db .order-cards .oc-group-top .db-order strong{font-size:15px;font-weight:800;color:var(--lt-ink)}
+.db .order-cards .oc-group-top .db-order small{margin-top:2px;font-size:12px;color:var(--lt-muted)}
+.db .order-cards .oc-group-top .order-card-count .db-pick{display:inline;width:auto;max-width:none;margin:0;padding:0;border:0;background:none;font:inherit;color:inherit;cursor:pointer}
+.db .order-cards .oc-quota{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:6px 10px;font-size:12.5px;color:var(--lt-ink-2);font-variant-numeric:tabular-nums}
+.db .order-cards .oc-quota-text{grid-column:1;grid-row:1;min-width:0}
+.db .order-cards .oc-quota-text b{margin-right:6px;font-weight:750;color:var(--lt-ink)}
+.db .order-cards .oc-quota>small{grid-column:2;grid-row:1;font-size:12px;font-weight:650;color:var(--lt-muted);white-space:nowrap}
+.db .order-cards .oc-quota-bar{grid-column:1/-1;grid-row:2;display:block;height:6px;border-radius:999px;background:color-mix(in srgb,var(--lt-good) 14%,transparent);overflow:hidden}
+.db .order-cards .oc-quota-bar i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,color-mix(in srgb,var(--lt-good) 62%,transparent),var(--lt-good))}
+.db .order-cards .oc-chips{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.db .order-cards .oc-chip{display:flex;flex-direction:column;gap:3px;min-width:0;padding:8px 10px;border:1px solid var(--lt-line);border-radius:12px}
+.db .order-cards .oc-chip small{font-size:11px;font-weight:650;color:var(--lt-muted)}
+.db .order-cards .oc-chip b{overflow:hidden;font-size:17px;font-weight:800;line-height:1.15;color:var(--lt-ink);font-variant-numeric:tabular-nums;white-space:nowrap;text-overflow:ellipsis}
+.db .order-cards .oc-chip em{font-size:11.5px;font-style:normal;font-weight:650;color:var(--lt-muted);font-variant-numeric:tabular-nums}
+.db .order-cards .oc-chip:not(.has-value) b{color:var(--lt-muted)}
+.db .order-cards .oc-chip .db-pick,.db .order-cards .oc-cash .db-cash-link{display:inline;width:auto;max-width:none;margin:0;padding:0;border:0;background:none;font:inherit;color:inherit;cursor:pointer;text-decoration:underline;text-decoration-color:var(--lt-line-2);text-decoration-thickness:2px;text-underline-offset:3px}
+.db .order-cards .oc-cash{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 8px;font-size:12.5px;color:var(--lt-muted);font-variant-numeric:tabular-nums}
+.db .order-cards .oc-cash>span:first-child{font-weight:650}
+.db .order-cards .oc-cash>b,.db .order-cards .oc-cash .db-cash>b{font-size:15px;font-weight:800;color:var(--lt-ink)}
+.db .order-cards .oc-cash .db-cash{display:inline-flex;align-items:baseline;flex-wrap:wrap;gap:2px 6px}
+.db .order-cards .oc-cash .db-cash small{margin:0;font-size:12px}
+.db .order-cards .oc-cash>small{font-size:12px}
+.db .order-cards .oc-toggle{display:flex;align-items:center;justify-content:center;gap:8px;min-height:42px;padding:8px 12px;border:1px solid var(--lt-line-2);border-radius:12px;background:none;font:inherit;font-size:13px;font-weight:750;color:var(--lt-accent);cursor:pointer}
+.db .order-cards .oc-toggle::after{content:"";width:7px;height:7px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:translateY(-2px) rotate(45deg);transition:transform .15s}
+.db .order-cards .oc-toggle[aria-expanded="true"]::after{transform:translateY(2px) rotate(-135deg)}
+.db .order-cards .oc-toggle:focus-visible,.db .order-cards .oc-more>summary:focus-visible{outline:2px solid var(--lt-accent);outline-offset:2px}
+.db .order-cards .order-card[hidden]{display:none!important}
+.db .order-cards .order-card.oc-row{margin-left:14px;border-left:3px solid var(--lt-accent)}
+.db .order-cards .order-card.oc-row .order-card-cat{margin:0 0 6px}
+.db .order-cards .oc-more>summary{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;font-weight:700;color:var(--lt-ink-2);cursor:pointer;list-style:none}
+.db .order-cards .oc-more>summary::-webkit-details-marker{display:none}
+.db .order-cards .oc-more>summary::before{content:"";width:6px;height:6px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg);transition:transform .15s}
+.db .order-cards .oc-more[open]>summary::before{transform:rotate(45deg)}
+.db .order-cards .oc-more .order-card-meta{margin-top:10px}
+@media (prefers-reduced-motion:reduce){.db .order-cards .oc-toggle::after,.db .order-cards .oc-more>summary::before{transition:none}}
+/* Version 569 (Bild vom 28.12., 17:02: „ich will hier ein anderes Design für die Trennlinie – das verwirrt mich mit den ganzen anderen Linien; klar und leicht zu lesen,
+   was bei welchem Kunden passiert ist“): am Rechner steht jeder Kunde in einem eigenen Kasten mit Abstand zum nächsten. Ohne die Linie mit den Punkten und ohne
+   Linien zwischen den Zeilen eines Kunden; „Gesamt“ unten in einem eigenen Kasten in der Akzentfarbe. */
+.db .db-orders.is-grouped{border-collapse:separate;border-spacing:0}
+.db .db-orders.is-grouped tbody.db-group::before,.db .db-orders.is-grouped tfoot::before{content:"";display:block;height:12px}
+.db .db-orders.is-grouped tbody.db-group>tr>td{border-top:0!important;border-bottom:0!important}
+.db .db-orders.is-grouped tbody.db-group>tr:first-child>td{border-top:1px solid var(--lt-line-2)!important;padding-top:13px!important}
+.db .db-orders.is-grouped tbody.db-group>tr:last-child>td{border-bottom:1px solid var(--lt-line-2)!important;padding-bottom:13px}
+.db .db-orders.is-grouped tbody.db-group>tr>td:first-child{border-left:1px solid var(--lt-line-2)}
+.db .db-orders.is-grouped tbody.db-group>tr>td:last-child{border-right:1px solid var(--lt-line-2)}
+.db .db-orders.is-grouped tbody.db-group>tr:first-child>td:first-child{border-top-left-radius:16px}
+.db .db-orders.is-grouped tbody.db-group>tr:first-child>td:last-child{border-top-right-radius:16px}
+.db .db-orders.is-grouped tbody.db-group>tr:last-child>td:first-child{border-bottom-left-radius:16px}
+.db .db-orders.is-grouped tbody.db-group>tr:last-child>td:last-child{border-bottom-right-radius:16px}
+.db .db-orders.is-grouped .db-tree-line,.db .db-orders.is-grouped .db-group-row>td.db-tree::after,.db .db-orders.is-grouped .db-group-head:not(.db-group-only)>td:first-child::before{display:none}
+.db .db-orders.is-grouped .db-group-row>td:first-child{padding-left:16px}
+.db .db-orders.is-grouped tbody.db-group:not(.is-single)>tr.db-group-row>td{padding-top:7px;padding-bottom:7px}
+.db .db-orders.is-grouped tbody.db-group:not(.is-single)>tr.db-group-row:last-child>td{padding-bottom:13px}
+.db .db-orders.is-grouped tbody.db-group:not(.is-single)>tr.db-group-head>td{padding-bottom:10px}
+.db .db-orders.is-grouped tfoot th,.db .db-orders.is-grouped tfoot td{border-top:0!important;border-bottom:0!important}
+.db .db-orders.is-grouped tfoot>tr:first-child>th,.db .db-orders.is-grouped tfoot>tr:first-child>td{border-top:2px solid var(--lt-accent)!important}
+.db .db-orders.is-grouped tfoot>tr:last-child>th,.db .db-orders.is-grouped tfoot>tr:last-child>td{border-bottom:2px solid var(--lt-accent)!important}
+.db .db-orders.is-grouped tfoot>tr>:first-child{border-left:2px solid var(--lt-accent)}
+.db .db-orders.is-grouped tfoot>tr>:last-child{border-right:2px solid var(--lt-accent)}
+.db .db-orders.is-grouped tfoot>tr:first-child>:first-child{border-top-left-radius:16px}
+.db .db-orders.is-grouped tfoot>tr:first-child>:last-child{border-top-right-radius:16px}
+.db .db-orders.is-grouped tfoot>tr:last-child>:first-child{border-bottom-left-radius:16px}
+.db .db-orders.is-grouped tfoot>tr:last-child>:last-child{border-bottom-right-radius:16px}
+/* Version 569: unten im Handy-Menü „Qualitätskontrolle“ in zwei Zeilen (weicher Trennstrich) statt abgeschnitten */
+.mobile-tabbar button span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:1.12;text-align:center;white-space:normal}

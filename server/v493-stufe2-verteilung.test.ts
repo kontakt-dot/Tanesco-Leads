@@ -149,7 +149,7 @@ describe("v493: Oberfläche – Dashboard, API-Fehler, Handy-Menü", () => {
     expect(dashboard).toContain("const companyFoot = companyRows.length > 1 ?"); expect(dashboard).toContain("const platformFoot = platformRows.length > 1 ?"); expect(dashboard).not.toContain("totalFoot");
     expect(dashboard).toContain('const onlyName = (rows: MoneyRow[]) => (rows.length === 1 ? `${rows[0].name} · ` : "");');
     expect(dashboard).toContain('<small className="db-pct db-total-word"'); expect(dashboard).toMatch(/percent total( quota=\{[^}]+\} quotaEmpty=\{noQuota\})? onPick=/); // v527: dazu das Kontingent
-    expect(dashboard).toContain("· insgesamt ");
+    expect(dashboard).toContain("{several ? `${count(group.rows.length)} Auslieferungen` : group.rows[0]?.categoryName ?? \"\"}"); // v569: am Handy beim Kunden „N Auslieferungen“, daneben groß die Summe (bis v568 „… · insgesamt …“)
   });
   it("API-Fehler: nach Fehler filtern – die Sätze über den Leads, der häufigste oben", () => {
     const page = read("../client/src/components/ApiErrorsWorkspace.tsx");
@@ -161,7 +161,7 @@ describe("v493: Oberfläche – Dashboard, API-Fehler, Handy-Menü", () => {
   });
   it("Handy: unten „Gespräche“ statt „Reklamationen“; die Seite bleibt fest (keine Lücke rechts)", () => {
     const workspace = read("../client/src/components/FluxoraWorkspace.tsx");
-    expect(workspace).toContain('{ page: "Gespräche", label: "Gespräche", icon: PhoneCall }');
+    expect(workspace).toContain('{ page: "Gespräche", label: "Qualitäts\\u00adkontrolle", icon: PhoneCall }'); // v569: unten heißt es wie im Menü „Qualitätskontrolle“
     const css = read("../client/src/index.css"); const guard = css.slice(css.lastIndexOf("@media (max-width:760px){\n  html{overflow-x:hidden}"));
     expect(guard).toContain(".workspace{max-width:100vw;overflow-x:hidden;overflow-x:clip}"); expect(guard).toContain(".lead-map-grid{grid-template-columns:minmax(0,1fr)}");
   });

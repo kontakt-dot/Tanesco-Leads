@@ -148,7 +148,7 @@ describe("Version 493 – Einarbeitung in zwei Stufen, jeder Lead einmal, nach F
   it("v493.5 Handy-Menü: unten „Gespräche“ statt „Reklamationen“", async () => {
     const root = await open("page=Dashboard", 2600);
     const bar = root.querySelector(".mobile-tabbar") ?? document.querySelector(".mobile-tabbar"); expect(bar).toBeTruthy();
-    const labels = Array.from(bar!.querySelectorAll("button span")).map((node) => clean(node.textContent));
-    expect(labels).toContain("Gespräche"); expect(labels).not.toContain("Reklamationen");
+    const labels = Array.from(bar!.querySelectorAll("button span")).map((node) => clean(node.textContent).replace(/\u00ad/g, ""));
+    expect(labels).toContain("Qualitätskontrolle"); expect(labels).not.toContain("Reklamationen"); // v569: „Gespräche“ heißt auch unten „Qualitätskontrolle“
   }, 30_000);
 });
