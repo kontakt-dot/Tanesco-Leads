@@ -21,11 +21,11 @@ async function until(check: () => boolean, tries = 80) { for (let index = 0; ind
 const clean = (value: string | null | undefined) => (value ?? "").replace(/[  ]/g, " ").replace(/\s+/g, " ").trim();
 type Tables = Record<string, Array<Record<string, any>>>;
 const tables = () => getStore().tables as unknown as Tables;
-/** Ein Kombi-Lead, der geplant wartet (v538): einrichten, dann ein freigegebener PV-Lead mit „Wärmepumpe: Ja“. */
+/** Ein Kombi-Lead, der geplant wartet (v538): einrichten, dann ein freigegebener PV-Lead mit „Kombi Lead: ja“ (seit v567 zählt nur dieses Feld). */
 async function waitingKombi() {
   await callProcedure("leadops.kombiSetup", undefined);
   const pv = tables().leadCategories.find((row) => row.shortcode === "PV")!; const at = new Date(Date.now() + 1000);
-  insert(getStore(), "leads", { tenantId: tables().tenants[0].id, publicId: "KOMBI540A", categoryId: pv.id, kind: "verkauf", firstName: "Kai", lastName: "Beispiel", country: "DE", status: "genehmigt", cost: "0.00", metadata: { waermepumpe: "Ja" }, createdAt: at, updatedAt: at });
+  insert(getStore(), "leads", { tenantId: tables().tenants[0].id, publicId: "KOMBI540A", categoryId: pv.id, kind: "verkauf", firstName: "Kai", lastName: "Beispiel", country: "DE", status: "genehmigt", cost: "0.00", metadata: { kombi_lead: "ja" }, createdAt: at, updatedAt: at });
   await callProcedure("leadops.kombiOverview", undefined);
   return tables().leads.find((row) => row.metadata?.kombi?.ofPublicId === "KOMBI540A")!;
 }

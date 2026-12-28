@@ -8,8 +8,8 @@
  *  - Einmal einrichten (Lead-Kategorien → „Kombi-Leads einrichten“): Es entsteht die Kategorie „Kombi-Leads“ (Kürzel KOMBI) mit den Feldern von
  *    Photovoltaik und Wärmepumpe. Ab diesem Moment – nichts rückwirkend – schaut die Software bei jedem freigegebenen Photovoltaik-Lead nach,
  *    ob der Kunde auch eine Wärmepumpe will.
- *  - Woran sie das erkennt: an den Angaben des Leads („Wärmepumpe: Ja“, „Kombi Lead: ja“, „Interesse Wärmepumpe: Ja“) – wie das Zusatzinteresse bei
- *    Wattfox – oder daran, dass der Dialer im Gespräch die Leadsparte „PV+WP“ genannt hat.
+ *  - Woran sie das erkennt: seit v567 nur am Feld „Kombi Lead: ja“ (OnDialer: „kombi_lead“; bis v566 auch „Wärmepumpe: Ja“, „Interesse Wärmepumpe: Ja“)
+ *    – oder daran, dass der Dialer im Gespräch die Leadsparte „PV+WP“ genannt hat.
  *  - Dann legt sie eine Kopie als eigenen Lead in „Kombi-Leads“ an (Status „Freigegeben“). Der PV-Lead bleibt, wie er ist, und läuft normal weiter.
  *  - Die Kopie wartet 7 Tage (einstellbar) ab dem PV-Lead und geht dann über die Auslieferung für Kombi-Leads raus – wie jeder freigegebene Lead.
  *  - Nie dabei: Gespräch, Aufnahme, Bewertung, Agent und Einwilligung (Opt-in) – die Kopie trägt nur die Angaben des Kunden.
@@ -94,10 +94,14 @@ export function kombiSourceCategories<T extends { id: number; name: string; shor
 
 const keyOf = (value: string) => value.toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss").replace(/[^a-z0-9]+/g, "");
 const yes = (value: unknown) => typeof value === "boolean" ? value : typeof value === "number" ? value === 1 : typeof value === "string" && /^(ja|yes|true|1|x|j|y)\b/i.test(value.trim());
-/** Felder, die sagen „will auch eine Wärmepumpe“ – in jeder Schreibweise (wie das Zusatzinteresse bei Wattfox, shared/wattfox.ts). */
+/**
+ * Felder, die sagen „will auch eine Wärmepumpe“ – in jeder Schreibweise.
+ * v567 (28.12., 16:00: OnDialer schickt jetzt ein eigenes Feld „Kombi Lead“ als „kombi_lead“): Es zählt nur noch dieses Feld. Bis v566 zählte auch
+ * „Wärmepumpe: Ja“ (waermepumpe, pv_waermepumpe, Interesse Wärmepumpe …) – bei Hyper schickt OnDialer aber immer ein Feld „Wärmepumpe“ mit, das dort
+ * auch „hat schon eine Wärmepumpe“ heißen kann. Kombi-Leads, die vorher so entstanden sind, bleiben, wie sie sind.
+ */
 const KOMBI_FIELDS: Array<{ keys: string[]; label: string }> = [
   { keys: ["kombi_lead", "pv_kombi_lead", "wp_kombi_lead", "kombilead", "kombi"], label: "Kombi Lead: ja" },
-  { keys: ["waermepumpe", "pv_waermepumpe", "wärmepumpe", "interesse_waermepumpe", "pv_interesse_waermepumpe", "interesse_an_waermepumpe", "waermepumpe_interesse", "interesse_wp", "wp_interesse"], label: "Wärmepumpe: Ja" },
 ];
 const FIELD_INDEX = new Map<string, string>(KOMBI_FIELDS.flatMap((entry) => entry.keys.map((key) => [keyOf(key), entry.label] as const)));
 /**

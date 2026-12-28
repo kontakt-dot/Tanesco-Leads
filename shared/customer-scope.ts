@@ -63,6 +63,10 @@ export function customerOptions(input: CustomerSources): CustomerOption[] {
     const known = keyByUser.has(buyer.userId);
     if (!known && buyer.active === false) continue; // ausgeschaltete Käufer ohne Auslieferung stehen nicht in der Auswahl
     add(isPlatform(buyer.userId, buyer.company, buyer.name) ? "plattform" : "firma", buyer.userId, [buyer.company, buyer.name]);
+    // v567 (Bild vom 28.12., 16:03: „Hab Hyper Energie den Namen geändert, das wurde hier nicht übernommen“): Hat das Käufer-Konto einen Firmennamen,
+    // heißt der Kunde so – auch wenn ältere Auslieferungen noch den alten Namen tragen. Die alten Namen bleiben zweite Namen (Filter, Kontingente).
+    const company = cleanName(buyer.company); const group = groups.get(keyByUser.get(buyer.userId) ?? "");
+    if (company && group) group.name = company;
   }
   // Konten der Plattformen zuletzt: Der Name des Anbieters (z. B. „WattFox“) ist kein zweiter Name eines Käufers – mehrere Käufer können dieselbe
   // Plattform haben. Nur ein Konto ganz ohne Käufer heißt wie der Anbieter.

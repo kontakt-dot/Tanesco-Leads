@@ -27,7 +27,7 @@ describe("Version 538 – Kombi-Leads (PV + Wärmepumpe)", () => {
   beforeEach(() => { cleanup(); resetStore(); try { window.localStorage.clear(); } catch { /* ohne Speicher */ } window.history.replaceState(null, "", "/"); vi.spyOn(console, "error").mockImplementation(() => {}); });
   afterEach(() => { cleanup(); vi.restoreAllMocks(); resetStore(); window.history.replaceState(null, "", "/"); });
 
-  it("einrichten, Kopie eines PV-Leads mit „Wärmepumpe: Ja“, wartet geplant (nicht „bereit“), ohne Auslieferung bleibt sie liegen, mit Auslieferung geht sie raus", async () => {
+  it("einrichten, Kopie eines PV-Leads mit „Kombi Lead: ja“ (seit v567 nur dieses Feld), wartet geplant (nicht „bereit“), ohne Auslieferung bleibt sie liegen, mit Auslieferung geht sie raus", async () => {
     expect(((await callProcedure("leadops.kombiOverview", undefined)) as Overview).category).toBeNull();
     const setup = await callProcedure("leadops.kombiSetup", undefined) as { categoryId: number; created: boolean }; expect(setup.created).toBe(true);
     expect(((await callProcedure("leadops.kombiSetup", undefined)) as { created: boolean }).created).toBe(false);
@@ -42,13 +42,13 @@ describe("Version 538 – Kombi-Leads (PV + Wärmepumpe)", () => {
     const readyBefore = ((await callProcedure("leadops.leadsOverview", undefined)) as { ready: number }).ready;
     // ein neuer, freigegebener PV-Lead, dessen Kunde auch eine Wärmepumpe will (nach dem Einrichten)
     const tenantId = tables().tenants[0].id; const at = new Date(Date.now() + 1000);
-    const original = insert(getStore(), "leads", { tenantId, publicId: "KOMBI538A", categoryId: pv.id, kind: "verkauf", firstName: "Kai", lastName: "Beispiel", email: "kai.beispiel@beispiel.example", phone: "+49 171 5380001", postcode: "64283", city: "Darmstadt", country: "DE", status: "genehmigt", cost: "35.00", supplierName: "Signal Ads", metadata: { waermepumpe: "Ja", dachart: "Satteldach", callRecordId: 4711, optInNumber: "OI-DEMO" }, createdAt: at, updatedAt: at });
+    const original = insert(getStore(), "leads", { tenantId, publicId: "KOMBI538A", categoryId: pv.id, kind: "verkauf", firstName: "Kai", lastName: "Beispiel", email: "kai.beispiel@beispiel.example", phone: "+49 171 5380001", postcode: "64283", city: "Darmstadt", country: "DE", status: "genehmigt", cost: "35.00", supplierName: "Signal Ads", metadata: { kombi_lead: "ja", waermepumpe: "Ja", dachart: "Satteldach", callRecordId: 4711, optInNumber: "OI-DEMO" }, createdAt: at, updatedAt: at });
     insert(getStore(), "leads", { tenantId, publicId: "KOMBI538B", categoryId: pv.id, kind: "verkauf", firstName: "Nina", lastName: "Beispiel", email: "nina.beispiel@beispiel.example", phone: "+49 171 5380002", country: "DE", status: "genehmigt", cost: "35.00", metadata: { waermepumpe: "Nein" }, createdAt: at, updatedAt: at });
     view = await callProcedure("leadops.kombiOverview", undefined) as Overview;
     expect(view.counts).toMatchObject({ total: 1, waiting: 1, due: 0, out: 0 }); expect(view.counts.next).toBeTruthy();
     const copy = tables().leads.find((row) => row.categoryId === kombi.id)!;
     expect(copy).toMatchObject({ status: "genehmigt", firstName: "Kai", email: "kai.beispiel@beispiel.example", cost: "0.00" });
-    expect(copy.metadata.kombi).toMatchObject({ of: original.id, ofPublicId: "KOMBI538A", why: "Wärmepumpe: Ja", waitDays: 7 });
+    expect(copy.metadata.kombi).toMatchObject({ of: original.id, ofPublicId: "KOMBI538A", why: "Kombi Lead: ja", waitDays: 7 });
     expect(new Date(copy.metadata.kombi.releaseAt).getTime()).toBe(at.getTime() + 7 * 86_400_000);
     expect(copy.metadata).not.toHaveProperty("callRecordId"); expect(copy.metadata).not.toHaveProperty("optInNumber"); expect(copy.metadata.dachart).toBe("Satteldach");
     expect(tables().leads.find((row) => row.id === original.id)!.metadata.kombiLead).toMatchObject({ leadId: copy.id });

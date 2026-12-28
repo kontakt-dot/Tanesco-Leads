@@ -34,12 +34,14 @@ describe("Version 538 – Kombi-Leads (PV + Wärmepumpe)", () => {
     expect(readKombiSettings(JSON.stringify({ enabled: true, categoryId: 3, waitDays: 400 })).waitDays).toBe(60);
   });
 
-  it("Woran die Software das zweite Interesse erkennt: Wärmepumpe/Kombi Lead = Ja (jede Schreibweise) oder Leadsparte „PV+WP“ vom Dialer – Nein zählt nicht", () => {
-    expect(kombiReason({ waermepumpe: "Ja" })).toBe("Wärmepumpe: Ja");
-    expect(kombiReason({ pv_waermepumpe: "ja, Luft-Wasser" })).toBe("Wärmepumpe: Ja");
-    expect(kombiReason({ "Wärmepumpe": "Ja" })).toBe("Wärmepumpe: Ja");
-    expect(kombiReason({ interesse_waermepumpe: true })).toBe("Wärmepumpe: Ja");
+  it("Woran die Software das zweite Interesse erkennt: Kombi Lead = Ja (jede Schreibweise) oder Leadsparte „PV+WP“ vom Dialer – Nein zählt nicht", () => {
+    // v567: „Wärmepumpe: Ja“ allein zählt nicht mehr (bei Hyper kann es „hat schon eine Wärmepumpe“ heißen) – nur noch das Feld „Kombi Lead“
+    expect(kombiReason({ waermepumpe: "Ja" })).toBeNull();
+    expect(kombiReason({ pv_waermepumpe: "ja, Luft-Wasser" })).toBeNull();
+    expect(kombiReason({ "Wärmepumpe": "Ja" })).toBeNull();
+    expect(kombiReason({ interesse_waermepumpe: true })).toBeNull();
     expect(kombiReason({ kombi_lead: "ja" })).toBe("Kombi Lead: ja");
+    expect(kombiReason({ "Kombi Lead": "Ja" })).toBe("Kombi Lead: ja"); expect(kombiReason({ pv_kombi_lead: "yes" })).toBe("Kombi Lead: ja");
     expect(kombiReason({ waermepumpe: "Nein", kombi_lead: "nein" })).toBeNull();
     expect(kombiReason({ bevorzugte_waermepumpe: "Luftwärmepumpe" })).toBeNull(); // eine Wärmepumpen-Frage ist noch kein Interesse
     expect(kombiReason({}, "PV+WP")).toBe("Leadsparte laut Dialer: PV+WP");

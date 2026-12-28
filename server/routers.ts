@@ -756,7 +756,9 @@ export const appRouter = router({
           .where(and(eq(leadDeliveries.tenantId, tenant.id), inArray(leadDeliveries.result, ["angeboten", "angenommen", "reklamiert"]), ...(input.from ? [gte(leadDeliveries.occurredAt, input.from)] : []), ...(input.until ? [lte(leadDeliveries.occurredAt, input.until)] : []), ...conditions)),
         platformMoney(db, tenant.id, { from: input.from, until: input.until, categoryIds: input.categoryIds ?? null, onlyAccountIds: customers.accountIds, onlyLeadIds: supplierLeads }).catch(() => none), // ohne Plattform-Daten bleibt der Umsatz der Firmenkunden sichtbar
       ]);
-      return computeRevenueSplit(byCustomers(deliveryRows, customers.match).map(({ stopBuyerUserId, orderBuyerUserId, ...row }) => ({ ...row, buyerUserId: stopBuyerUserId ?? orderBuyerUserId ?? null })), platform, { from: input.from, until: input.until, categoryIds: input.categoryIds });
+      // v567 (Bild vom 28.12., 16:03): Lieferungen an einen Firmenkunden stehen unter seinem heutigen Namen – auch die älteren mit dem alten Namen
+      const currentName = new Map<number, string>(); for (const option of (await customerContext(db, tenant.id)).options) if (option.kind === "firma") for (const id of option.userIds) currentName.set(id, option.name);
+      return computeRevenueSplit(byCustomers(deliveryRows, customers.match).map(({ stopBuyerUserId, orderBuyerUserId, ...row }) => { const buyerUserId = stopBuyerUserId ?? orderBuyerUserId ?? null; return { ...row, buyerUserId, buyerName: (buyerUserId !== null && currentName.get(buyerUserId)) || row.buyerName }; }), platform, { from: input.from, until: input.until, categoryIds: input.categoryIds });
     }),
     /**
      * v409: Dashboard-Reiter „Firmenkunden“ – Kennzahlen, Verlauf, je Firmenkunde eine Zeile, Sparten je Kunde, letzte Auslieferungen und wer

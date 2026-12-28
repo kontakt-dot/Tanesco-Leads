@@ -12437,8 +12437,9 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     await new Promise((resolve) => setTimeout(resolve, 1100)); // erst nach dem Einrichten – nichts rückwirkend (die Datenbank speichert volle Sekunden)
     let seq = 0;
     const makeLead = async (categoryId: number, metadata: Record<string, unknown>, status = "genehmigt") => { seq += 1; const inserted = await db.insert(leads).values({ tenantId, publicId: `K8${tag}${seq}`, categoryId, kind: "verkauf", firstName: "Kai", lastName: `Kombi${seq}`, email: `v538-${seq}-${stamp}@beispiel.de`, phone: `+49 171 5380${seq}${seq} ${seq}`, postcode: "64283", city: "Darmstadt", country: "DE", status, cost: "35.00", supplierId: null, metadata } as never); return (await db.select().from(leads).where(eq(leads.id, Number(inserted[0].insertId))))[0]; };
-    const yes = await makeLead(pv.id!, { salutation: "Herr", street: "Rheinstraße 12a", waermepumpe: "Ja", dachart: "Satteldach", callRecordId: 999999, callScore: 88, dialerNote: "Kunde will auch eine Wärmepumpe", optInNumber: "OI-V538", assignedOrderId: 123456 });
-    const no = await makeLead(pv.id!, { waermepumpe: "Nein" });
+    // v567: nur noch das Feld „Kombi Lead“ macht einen Kombi-Lead (OnDialer: „kombi_lead“) – „Wärmepumpe: Ja“ allein nicht mehr
+    const yes = await makeLead(pv.id!, { salutation: "Herr", street: "Rheinstraße 12a", kombi_lead: "ja", waermepumpe: "Ja", dachart: "Satteldach", callRecordId: 999999, callScore: 88, dialerNote: "Kunde will auch eine Wärmepumpe", optInNumber: "OI-V538", assignedOrderId: 123456 });
+    const no = await makeLead(pv.id!, { waermepumpe: "Ja" }); // seit v567: ohne „Kombi Lead“ kein Kombi-Lead
     const wpLead = await makeLead(wpCat.id!, { interesse_photovoltaikanlage: "Ja", kombi_lead: "ja" }); // Wärmepumpen-Leads: kein Kombi-Lead
     const notYet = await makeLead(pv.id!, { kombi_lead: "ja" }, "neu"); // noch nicht freigegeben
     const first = (await kombi.runKombiLeads(db as never, { tenantId }))[0]; expect(first.created).toBe(1);
@@ -12446,7 +12447,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect(copies).toHaveLength(1); const copy = copies[0];
     expect(copy).toMatchObject({ status: "genehmigt", kind: "verkauf", firstName: "Kai", lastName: "Kombi1", email: yes.email, phone: yes.phone, cost: "0.00" });
     const meta = copy.metadata as Record<string, any>;
-    expect(meta.kombi).toMatchObject({ of: yes.id, ofPublicId: yes.publicId, why: "Wärmepumpe: Ja", waitDays: 7, releasedAt: null, stoppedAt: null });
+    expect(meta.kombi).toMatchObject({ of: yes.id, ofPublicId: yes.publicId, why: "Kombi Lead: ja", waitDays: 7, releasedAt: null, stoppedAt: null });
     expect(new Date(meta.kombi.releaseAt).getTime()).toBe(new Date(yes.createdAt).getTime() + 7 * 86_400_000);
     expect(meta).toMatchObject({ waermepumpe: "Ja", dachart: "Satteldach", street: "Rheinstraße 12a", salutation: "Herr", sameCustomerLeadId: yes.id });
     for (const key of ["callRecordId", "callScore", "dialerNote", "optInNumber", "assignedOrderId"]) expect(meta).not.toHaveProperty(key); // Gespräch, Opt-in, Auslieferung bleiben beim PV-Lead
@@ -12474,7 +12475,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect((await db.select().from(leads).where(eq(leads.id, yes.id)))[0].status).toBe("genehmigt"); // der PV-Lead bleibt, wie er ist
     expect((await kombi.runKombiLeads(db as never, { tenantId, now: later }))[0].released).toBe(0); // nicht noch einmal
     // PV-Lead inzwischen „Fehlerhaft“: sein Kombi-Lead geht nicht raus
-    const broken = await makeLead(pv.id!, { pv_waermepumpe: "ja" });
+    const broken = await makeLead(pv.id!, { pv_kombi_lead: "ja" }); // v567: nur noch das Feld „Kombi Lead“
     expect((await kombi.runKombiLeads(db as never, { tenantId }))[0].created).toBe(1);
     await db.update(leads).set({ status: "fehlerhaft" }).where(eq(leads.id, broken.id));
     const brokenCopy = (await db.select().from(leads).where(and(eq(leads.tenantId, tenantId), eq(leads.categoryId, setup.categoryId)))).find((row) => (row.metadata as Record<string, any>)?.kombi?.of === broken.id)!;
@@ -12482,7 +12483,7 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     expect((await db.select().from(leads).where(eq(leads.id, brokenCopy.id)))[0].status).toBe("deaktiviert");
     // pausiert: keine neuen Kombi-Leads; wieder an: ab jetzt
     await owner.leadops.kombiSave({ enabled: false });
-    await makeLead(pv.id!, { waermepumpe: "Ja" });
+    await makeLead(pv.id!, { kombi_lead: "ja" }); // v567: das gültige Feld – trotzdem kein Kombi-Lead, solange pausiert
     expect((await kombi.runKombiLeads(db as never, { tenantId }))[0].created).toBe(0);
     const counts = (await owner.leadops.kombiOverview())!.counts; expect(counts).toMatchObject({ total: 2, out: 1, stopped: 1, waiting: 0 });
   }, 120000);
@@ -13303,6 +13304,40 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await db.delete(apiTokens).where(and(eq(apiTokens.tenantId, tenantId), or(eq(apiTokens.membershipId, buyer.membershipId), eq(apiTokens.name, `V565 Firma ${stamp}`))));
       if (ownReason) await db.delete(reclamationReasons).where(eq(reclamationReasons.id, reasonId!));
       for (const id of [buyer.id, sales.id]) { await db.delete(memberships).where(and(eq(memberships.tenantId, tenantId), eq(memberships.userId, id))); await db.delete(users).where(eq(users.id, id)); }
+    }
+  }, 120000);
+  it("v567. Neuer Firmenname eines Käufers (Bild vom 28.12., 16:03: „Hab Hyper Energie den Namen geändert, das wurde hier nicht übernommen“): Speichern unter „Kunden“ benennt seine Auslieferungen und Stationen um (nur, wo der alte Name steht), die Dashboard-Auswahl und der Umsatz zeigen den neuen Namen – frühere Lieferungen behalten ihren Namen (Namen erfunden)", async () => {
+    const tenantId = S.tenantId as number; const stamp = Date.now().toString(36).slice(-6); const tag = stamp.toUpperCase();
+    const { orders, orderOperationalConfigs, deliveryChains, deliveryStops } = await import("../drizzle/schema");
+    const oldName = `V567 Sonnenkraft Alt ${stamp}`; const newName = `V567 Sonnenkraft Neu ${stamp}`;
+    const userId = Number((await db.insert(users).values({ openId: `v567-buyer-${stamp}`, name: "V567 Ansprechpartner", company: oldName } as never))[0].insertId);
+    const membershipId = Number((await db.insert(memberships).values({ tenantId, userId, status: "aktiv", partnerType: "käufer" } as never))[0].insertId);
+    const cat = (await owner.leadops.createCategory({ shortcode: `KN7${tag}`, name: `V567 Kundenname ${stamp}`, defaultLeadPrice: "25.00" })).id!;
+    const orderId = Number((await db.insert(orders).values({ tenantId, orderNumber: `V567-${tag}`, buyerName: oldName, categoryId: cat, unitPrice: "25.00" } as never))[0].insertId);
+    const otherOrder = Number((await db.insert(orders).values({ tenantId, orderNumber: `V567-${tag}-X`, buyerName: "V567 Eigener Name", categoryId: cat, unitPrice: "25.00" } as never))[0].insertId);
+    await db.insert(orderOperationalConfigs).values([{ tenantId, orderId, buyerUserId: userId, syncKey: `v567-${stamp}`, active: false }, { tenantId, orderId: otherOrder, buyerUserId: userId, syncKey: `v567x-${stamp}`, active: false }] as never);
+    const chainId = Number((await db.insert(deliveryChains).values({ tenantId, categoryId: cat, name: `V567 Kette ${stamp}` } as never))[0].insertId);
+    const stopId = Number((await db.insert(deliveryStops).values({ chainId, buyerName: oldName, buyerUserId: userId, position: 1, unitPrice: "25.00", active: false } as never))[0].insertId);
+    const leadId = Number((await db.insert(leads).values({ tenantId, publicId: `KN7${tag}A`, categoryId: cat, kind: "verkauf", firstName: "Rita", lastName: "Beispiel", country: "DE", status: "zugewiesen", cost: "0.00" } as never))[0].insertId);
+    await db.insert(leadDeliveries).values({ tenantId, leadId, orderId, buyerName: oldName, unitPrice: "25.00", result: "angenommen", occurredAt: new Date(Date.now() - 3_600_000) } as never);
+    try {
+      await owner.leadops.updateMemberProfile({ membershipId, company: newName });
+      expect((await db.select({ buyerName: orders.buyerName }).from(orders).where(eq(orders.id, orderId)))[0].buyerName).toBe(newName);
+      expect((await db.select({ buyerName: orders.buyerName }).from(orders).where(eq(orders.id, otherOrder)))[0].buyerName).toBe("V567 Eigener Name"); // anderer Name: bleibt
+      expect((await db.select({ buyerName: deliveryStops.buyerName }).from(deliveryStops).where(eq(deliveryStops.id, stopId)))[0].buyerName).toBe(newName);
+      expect((await db.select({ buyerName: leadDeliveries.buyerName }).from(leadDeliveries).where(eq(leadDeliveries.leadId, leadId)))[0].buyerName).toBe(oldName); // Verlauf bleibt
+      const choice = (await owner.leadops.dashboardCustomers()).customers.filter((row) => row.name === newName || row.name === oldName);
+      expect(choice.map((row) => row.name)).toEqual([newName]);
+      const split = await owner.leadops.revenueSplit({ from: new Date(Date.now() - 86_400_000), until: new Date(), categoryIds: [cat] });
+      expect(split.byCompany.map((row) => row.name)).toEqual([newName]); expect(split.companies).toBe(25);
+      // ohne Änderung am Firmennamen passiert nichts
+      await owner.leadops.updateMemberProfile({ membershipId, phone: "+49 171 0000567" });
+      expect((await db.select({ buyerName: orders.buyerName }).from(orders).where(eq(orders.id, orderId)))[0].buyerName).toBe(newName);
+    } finally {
+      await db.delete(leadDeliveries).where(eq(leadDeliveries.leadId, leadId)); await db.delete(leads).where(eq(leads.id, leadId));
+      await db.delete(deliveryStops).where(eq(deliveryStops.id, stopId)); await db.delete(deliveryChains).where(eq(deliveryChains.id, chainId));
+      await db.delete(orderOperationalConfigs).where(inArray(orderOperationalConfigs.orderId, [orderId, otherOrder])); await db.delete(orders).where(inArray(orders.id, [orderId, otherOrder]));
+      await db.delete(memberships).where(eq(memberships.id, membershipId)); await db.delete(users).where(eq(users.id, userId));
     }
   }, 120000);
 });

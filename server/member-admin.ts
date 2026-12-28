@@ -3,6 +3,7 @@
  * Ansicht, Lieferant (Provision, Token, eingehende Mappings), Guthaben und Aktivität je Mitglied.
  */
 import { and, desc, eq, gte, inArray, isNull, lte, or } from "drizzle-orm";
+import { memberLabel } from "../shared/member-label";
 import { avatarUrlOf } from "../shared/avatar";
 import { CHOOSABLE_AREAS } from "../shared/customer-areas";
 import { summarizeBuyer, type BuyerDeliveryRow, type BuyerStats } from "../shared/buyer-stats";
@@ -127,6 +128,12 @@ export async function updateMemberProfile(db: Db, tenantId: number, membershipId
   const { membership, user } = await requireMembership(db, tenantId, membershipId);
   const name = [input.firstName ?? user.firstName ?? "", input.lastName ?? user.lastName ?? ""].join(" ").trim() || user.name;
   await db.update(users).set({ salutation: input.salutation ?? user.salutation, firstName: input.firstName ?? user.firstName, lastName: input.lastName ?? user.lastName, name, company: input.company ?? user.company, phone: input.phone ?? user.phone, billingStreet: input.billingStreet ?? user.billingStreet, billingPostalCode: input.billingPostalCode ?? user.billingPostalCode, billingCity: input.billingCity ?? user.billingCity, billingCountry: input.billingCountry ?? user.billingCountry, billingVatId: input.billingVatId !== undefined ? (input.billingVatId?.replace(/\s+/g, "").toUpperCase() || null) : user.billingVatId }).where(eq(users.id, user.id));
+  // v567 (Bild vom 28.12., 16:03): neuer Firmenname eines Käufers → seine Auslieferungen und Stationen heißen ab jetzt auch so (nur, wo noch der alte Name steht)
+  if (membership.partnerType === "käufer" && input.company !== undefined) {
+    const before = memberLabel({ id: user.id, name: user.name, email: user.email, company: user.company, partnerType: "käufer" });
+    const after = memberLabel({ id: user.id, name, email: user.email, company: input.company ?? user.company, partnerType: "käufer" });
+    if (before !== after) { const { renameBuyer } = await import("./buyer-name"); await renameBuyer(db, tenantId, user.id, before, after); }
+  }
   if (input.kind && membership.role !== "inhaber") {
     await db.update(memberships).set({ role: input.kind === "admin" ? "admin" : input.kind === "vertriebler" ? "vertrieb" : input.kind === "qualitaet" ? "qualitaet" : input.kind === "agent" ? "agent" : membership.partnerType === "intern" ? "manager" : membership.role, partnerType: input.kind === "benutzer" ? (membership.partnerType === "intern" ? "käufer" : membership.partnerType) : "intern" }).where(eq(memberships.id, membershipId));
   }

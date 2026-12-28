@@ -43,3 +43,20 @@ export async function alignBuyerNames(db: Db): Promise<{ orders: number; stops: 
   }
   return { orders: orderCount, stops: stopCount };
 }
+
+/**
+ * v567 (Bild vom 28.12., 16:03: „Hab Hyper Energie den Namen geändert, das wurde hier nicht übernommen“): Bekommt ein Käufer unter „Kunden“ einen
+ * neuen Firmennamen, heißen seine Auslieferungen (Bestellungen) und seine Stationen der Lieferkette ab sofort auch so – nur dort, wo noch genau der
+ * alte Name steht. Frühere Lieferungen behalten ihren Namen (Verlauf); im Dashboard stehen sie über das Konto beim neuen Namen.
+ */
+export async function renameBuyer(db: Db, tenantId: number, userId: number, from: string, to: string): Promise<{ orders: number; stops: number }> {
+  const before = from.trim(); const after = to.trim().slice(0, 160);
+  if (!before || !after || before === after) return { orders: 0, stops: 0 };
+  const affected = (result: unknown) => Number((result as [{ affectedRows?: number }])[0]?.affectedRows ?? 0);
+  let orderCount = 0; let stopCount = 0;
+  const orderIds = (await db.select({ orderId: orderOperationalConfigs.orderId }).from(orderOperationalConfigs).where(and(eq(orderOperationalConfigs.tenantId, tenantId), eq(orderOperationalConfigs.buyerUserId, userId)))).map((row) => row.orderId);
+  if (orderIds.length) orderCount = affected(await db.update(orders).set({ buyerName: after }).where(and(eq(orders.tenantId, tenantId), inArray(orders.id, orderIds), eq(orders.buyerName, before))));
+  const chainIds = (await db.select({ id: deliveryChains.id }).from(deliveryChains).where(eq(deliveryChains.tenantId, tenantId))).map((row) => row.id);
+  if (chainIds.length) stopCount = affected(await db.update(deliveryStops).set({ buyerName: after }).where(and(inArray(deliveryStops.chainId, chainIds), eq(deliveryStops.buyerUserId, userId), eq(deliveryStops.buyerName, before))));
+  return { orders: orderCount, stops: stopCount };
+}
