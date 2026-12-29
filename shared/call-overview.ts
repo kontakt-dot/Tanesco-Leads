@@ -105,15 +105,21 @@ export const hasCallRange = (range: CallRange) => Boolean(range.from || range.to
  * freigegeben, und ein Mensch hat entschieden (nicht die KI). In der Liste steht bei diesen Gesprächen „Freigegeben · von Hand“.
  */
 export const BY_HAND = "von_hand" as const;
-export type DecisionFilter = "" | CallDecision | typeof BY_HAND;
+/**
+ * v577 (Bild vom 29.12., 15:42: „ich will das hier als Liste haben, wo ich alle Leads so sehe wie die bei Freigegeben etc. – die Fehlgeschlagenen genau
+ * so anzeigen“): Der Knopf „Fehlgeschlagene Gespräche“ filtert jetzt auch die Liste – nur fehlgeschlagene Gespräche, die nicht als erledigt markiert sind
+ * (dieselben wie die Zahl in der Übersicht). Bis Version 576 öffnete er nur die Übersicht.
+ */
+export const FAILED_FILTER = "fehlgeschlagen" as const;
+export type DecisionFilter = "" | CallDecision | typeof BY_HAND | typeof FAILED_FILTER;
 export const DECISION_LABEL: Record<CallDecision, string> = { freigegeben: "Freigegeben", pruefen: "Zur Prüfung", zurueckgewiesen: "Zurückgewiesen", offen: "Offen" };
 /** Namen aller Filter der Reihe – die vier Ergebnisse und „Von Hand freigegeben“. */
-export const FILTER_LABEL: Record<Exclude<DecisionFilter, "">, string> = { ...DECISION_LABEL, [BY_HAND]: "Von Hand freigegeben" };
+export const FILTER_LABEL: Record<Exclude<DecisionFilter, "">, string> = { ...DECISION_LABEL, [BY_HAND]: "Von Hand freigegeben", [FAILED_FILTER]: "Fehlgeschlagen" /* v577 */ };
 /** Von Hand freigegeben: Ergebnis „Freigegeben“, entschieden von einem Menschen. */
 export const isReleasedByHand = (row: { decision?: string | null; decidedBy?: string | null }): boolean => row.decision === "freigegeben" && row.decidedBy === "manuell";
 /** Was die Abfrage der Liste für den gewählten Filter bekommt. */
-export const decisionFilterInput = (filter: DecisionFilter): { decision: CallDecision | null; byHand: boolean | null } =>
-  (filter === BY_HAND ? { decision: "freigegeben", byHand: true } : { decision: filter || null, byHand: null });
+export const decisionFilterInput = (filter: DecisionFilter): { decision: CallDecision | null; byHand: boolean | null; /** v577 */ failedOpen: boolean | null } =>
+  (filter === BY_HAND ? { decision: "freigegeben", byHand: true, failedOpen: null } : filter === FAILED_FILTER ? { decision: null, byHand: null, failedOpen: true } : { decision: filter || null, byHand: null, failedOpen: null });
 
 const WEEKDAY = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
 const pad = (value: number) => String(value).padStart(2, "0");

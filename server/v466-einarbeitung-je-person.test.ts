@@ -104,9 +104,9 @@ describe("v466 – „Von Hand freigegeben“ in der Reihe der Smileys", () => {
   });
   it("der Filter schickt „freigegeben“ plus „von Hand“ – die anderen Zähler wie bisher", () => {
     expect(BY_HAND).toBe("von_hand"); expect(FILTER_LABEL[BY_HAND]).toBe("Von Hand freigegeben"); expect(FILTER_LABEL.pruefen).toBe("Zur Prüfung");
-    expect(decisionFilterInput(BY_HAND)).toEqual({ decision: "freigegeben", byHand: true });
-    expect(decisionFilterInput("zurueckgewiesen")).toEqual({ decision: "zurueckgewiesen", byHand: null });
-    expect(decisionFilterInput("")).toEqual({ decision: null, byHand: null });
+    expect(decisionFilterInput(BY_HAND)).toEqual({ decision: "freigegeben", byHand: true, failedOpen: null /* v577 */ });
+    expect(decisionFilterInput("zurueckgewiesen")).toEqual({ decision: "zurueckgewiesen", byHand: null, failedOpen: null /* v577 */ });
+    expect(decisionFilterInput("")).toEqual({ decision: null, byHand: null, failedOpen: null /* v577 */ });
     const server = read("./call-qa.ts");
     expect(server).toContain("if (filter.byHand) conditions.push(eq(callRecords.decision, \"freigegeben\"), eq(callRecords.decidedBy, \"manuell\"));");
     expect(read("./routers.ts")).toContain("byHand: z.boolean().nullable().optional()");

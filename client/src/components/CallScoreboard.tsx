@@ -3,7 +3,7 @@ import { Face, type Mood } from "@/components/CallMood";
 import { Hand } from "lucide-react";
 import type { ReactNode } from "react";
 
-export { BY_HAND, CALL_PERIODS, callRangeInput, dayKey, dayLabel, DECISION_LABEL, decisionFilterInput, FILTER_LABEL, hasCallRange, rangeOfSpan, timeText, type CallRange, type DecisionFilter } from "../../../shared/call-overview";
+export { BY_HAND, CALL_PERIODS, callRangeInput, dayKey, dayLabel, DECISION_LABEL, decisionFilterInput, FAILED_FILTER, FILTER_LABEL, hasCallRange, rangeOfSpan, timeText, type CallRange, type DecisionFilter } from "../../../shared/call-overview";
 
 const MOOD_OF_DECISION: Record<CallDecision, Mood> = { freigegeben: "gruen", pruefen: "gelb", zurueckgewiesen: "rot", offen: "offen" };
 const MOOD_WORD: Record<Mood, string> = { gruen: "passt", gelb: "bitte reinhören", rot: "passt nicht", offen: "noch nicht bewertet" };
@@ -53,7 +53,8 @@ export function CallTally({ overview, decision, onDecision, extra }: { overview:
     {(() => { const on = decision === BY_HAND; return <button type="button" className={`gq-tally-item is-hand ${on ? "is-on" : ""}`} aria-pressed={on} title={on ? "Filter aufheben – wieder alle Gespräche zeigen" : "Von Hand freigegeben: Ein Mensch hat das Gespräch freigegeben, nicht die KI – nur diese Gespräche in der Liste zeigen"} onClick={() => onDecision(on ? "" : BY_HAND)}>
       <span className="gq-tally-hand" aria-hidden="true"><Hand /></span><b>{FILTER_LABEL[BY_HAND]}</b><strong>{(overview?.approvedByHand ?? 0).toLocaleString("de-DE")}</strong>
     </button>; })()}
-    {/* v531 (Wunsch vom 21.12., 17:56: „mach Fehlgeschlagene oben, wo wir die Smileys haben, mit Freigegeben, Prüfung etc.“): in derselben Reihe – öffnet die Übersicht, filtert nicht */}
+    {/* v531 (Wunsch vom 21.12., 17:56: „mach Fehlgeschlagene oben, wo wir die Smileys haben, mit Freigegeben, Prüfung etc.“): in derselben Reihe – öffnet die Übersicht;
+        seit v577 filtert „Fehlgeschlagene Gespräche“ auch die Liste (Bild vom 29.12., 15:42) */}
     {extra ? <><span className="gq-tally-sep" aria-hidden="true" />{extra}</> : null}
   </div>;
 }

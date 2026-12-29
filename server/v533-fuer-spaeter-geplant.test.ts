@@ -41,7 +41,7 @@ describe("Version 533 – „Für später geplant“", () => {
     expect(tally.indexOf("gq-planned-button")).toBeGreaterThan(0); expect(tally.indexOf("gq-planned-button")).toBeLessThan(tally.indexOf("gq-hub-button"));
     expect(tally).toContain('aria-controls="gq-planned"'); expect(tally).toContain("onClick={togglePlanned}"); expect(tally).toContain("<b>{PLANNED_LABEL}</b>");
     expect(page).toContain("const togglePlanned = () => { if (!showPlanned) void utils.leadops.plannedCallsList.invalidate(); setShowPlanned(!showPlanned); setShowHub(false); };");
-    expect(page).toContain("setShowHub(!showHub); setShowPlanned(false);");
+    expect(page).toContain("onDecision(FAILED_FILTER); setShowHub(true); setShowPlanned(false);"); // v577: der Knopf filtert auch die Liste
     expect(page).toContain('{showPlanned && !agentView && <section className="gq-planned-panel" id="gq-planned" aria-label={PLANNED_LABEL}>' /* v544: auch die Qualitätskontrolle */);
     expect(page.split("void plannedUtils.leadops.plannedCallsList.invalidate();").length - 1).toBe(2); // planen und aufheben
   });

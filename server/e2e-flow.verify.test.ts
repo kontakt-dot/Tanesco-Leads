@@ -13517,4 +13517,28 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await db.delete(leadStatusEvents).where(inArray(leadStatusEvents.leadId, ids)); await db.delete(leadDeliveries).where(inArray(leadDeliveries.leadId, ids)); await db.delete(leads).where(inArray(leads.id, ids));
     }
   }, 120000);
+  it("v577. Qualitätskontrolle (Bild vom 29.12., 15:42: „… die Fehlgeschlagenen genau so anzeigen“): der Knopf „Fehlgeschlagene Gespräche“ filtert die Liste – nur fehlgeschlagene, die nicht als erledigt markiert sind; dieselben wie die Zahl der Übersicht (Nummern erfunden)", async () => {
+    const tenantId = S.tenantId as number; const stamp = Date.now().toString(36).slice(-6); const campaign = `V577 Kampagne ${stamp}`; const ids: number[] = [];
+    const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+    const call = async (values: Record<string, unknown>) => { const id = Number((await db.insert(callRecords).values({ tenantId, campaign, phone: "+49 171 5770001", startedAt: ago(10), createdAt: ago(10), ...values } as never))[0].insertId); ids.push(id); return id; };
+    try {
+      const open = await call({ status: "fehlgeschlagen", decision: "offen", error: "Aufnahme beim Dialer nicht abrufbar (HTTP 404)." });
+      const earlier = await call({ status: "fehlgeschlagen", decision: "pruefen", error: "Aufnahme beim Dialer nicht abrufbar (HTTP 404).", startedAt: ago(20), createdAt: ago(20) }); // war schon bewertet – „Neu bewerten“ scheiterte
+      await call({ status: "fehlgeschlagen", decision: "offen", error: "Aufnahme beim Dialer nicht abrufbar (HTTP 404).", failedDoneAt: new Date(), startedAt: ago(30), createdAt: ago(30) }); // als erledigt markiert: nicht in der Liste
+      await call({ status: "bewertet", decision: "freigegeben", startedAt: ago(40), createdAt: ago(40) }); // nicht fehlgeschlagen
+      const list = await owner.leadops.listCalls({ failedOpen: true, campaign, period: "7" }) as Array<{ id: number; status: string; decision: string }>;
+      expect(list.map((row) => row.id)).toEqual([open, earlier]); // die neuesten zuerst – wie sonst
+      expect(list.every((row) => row.status === "fehlgeschlagen")).toBe(true); expect(list.map((row) => row.decision)).toEqual(["offen", "pruefen"]);
+      // dieselben wie die Zahl der Übersicht über der Liste
+      expect((await owner.leadops.failedCallsOverview({ campaign, period: "7" })).total).toBe(list.length);
+      // ohne den Filter: alle vier; mit der Suche: weiter nur die zwei
+      expect((await owner.leadops.listCalls({ campaign, period: "7" })).length).toBe(4);
+      expect((await owner.leadops.listCalls({ failedOpen: true, campaign, period: "7", search: "5770001" })).length).toBe(2);
+      // „Erledigt“: dann nicht mehr in der Liste
+      await db.update(callRecords).set({ failedDoneAt: new Date() } as never).where(eq(callRecords.id, earlier));
+      expect((await owner.leadops.listCalls({ failedOpen: true, campaign, period: "7" })).map((row) => row.id)).toEqual([open]);
+    } finally {
+      await db.delete(callRecords).where(inArray(callRecords.id, ids));
+    }
+  }, 120000);
 });

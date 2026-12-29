@@ -71,8 +71,14 @@ describe("Version 525", () => {
     expect(clean(root.querySelector(".gq-hub .gq-failed-done")?.textContent)).toMatch(/^2 fehlgeschlagene Gespräche sind als erledigt markiert\. zurücknehmen(\s*Welche \(2\):.+)?$/); // v528: dahinter welche (v546: als Liste)
     expect(root.querySelector(".gq-hub .gq-failed-kinds")).toBeNull(); expect(doneButton().disabled).toBe(true);
     expect(table("callRecords").filter((row) => row.failedDoneAt).map((row) => row.id).sort()).toEqual([first.id, second.id].sort());
+    // v577: Der Knopf filtert die Liste auf die offenen fehlgeschlagenen – die erledigten stehen nicht darin, nur das, was von selbst neu versucht wird
+    await until(() => root.querySelectorAll("tr.gq-call").length === 1);
+    expect(Array.from(root.querySelectorAll("tr.gq-call")).some((row) => (row.textContent ?? "").includes("Erledigt ·"))).toBe(false);
+    // ohne den Filter (noch ein Klick) stehen sie in der Liste mit „Erledigt · …“
+    await click(root.querySelector(".gq-hub-button"), 900); expect(root.querySelector(".gq-hub")).toBeNull();
     await until(() => Array.from(root.querySelectorAll("tr.gq-call")).some((row) => (row.textContent ?? "").includes("Erledigt · Aufzeichnung konnte nicht geladen werden")));
     expect(Array.from(root.querySelectorAll("tr.gq-call")).filter((row) => (row.textContent ?? "").includes("Erledigt · Aufzeichnung konnte nicht geladen werden")).length).toBe(2);
+    await click(root.querySelector(".gq-hub-button"), 900); await until(() => Boolean(root.querySelector(".gq-hub .gq-failed-done .gq-outcome-undo")));
     await click(root.querySelector(".gq-hub .gq-failed-done .gq-outcome-undo"), 1200);
     await until(() => !root.querySelector(".gq-hub .gq-failed-done"));
     expect(clean(failedBlock().querySelector("b")?.textContent)).toBe("3 Gespräche sind fehlgeschlagen"); expect(table("callRecords").some((row) => row.failedDoneAt)).toBe(false);

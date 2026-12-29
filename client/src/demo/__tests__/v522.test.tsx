@@ -63,10 +63,13 @@ describe("Version 522 – Erledigt", () => {
     expect(table("leads").find((row) => row.id === lead.id)?.metadata).toMatchObject({ otherCampaignCallsDone: [secondCall.id] });
     expect(table("callRecords").find((row) => row.id === secondCall.id)?.leadId).toBe(lead.id); // nichts geschickt, kein neuer Lead
     expect(await callProcedure("leadops.callOutcomeSummary", { campaign: "Zweite V520" })).toMatchObject({ otherBuyer: 0, done: 1 });
+    // v577: der Knopf filtert die Liste auf die fehlgeschlagenen – für die Zeile des freigegebenen Gesprächs den Filter wieder aus (noch ein Klick)
+    await click(root.querySelector(".gq-hub-button"), 900); expect(root.querySelector(".gq-hub")).toBeNull();
     await until(() => Array.from(root.querySelectorAll(".gq-outcome")).some((node) => clean(node.textContent).startsWith("Bleibt bei Erster Käufer V520 (erledigt)")));
     const row = Array.from(root.querySelectorAll(".gq-outcome")).find((node) => clean(node.textContent).startsWith("Bleibt bei Erster Käufer V520 (erledigt)"));
     expect(row).toBeTruthy();
     await click(row!.querySelector(".gq-outcome-undo"), 1500);
+    await click(root.querySelector(".gq-hub-button"), 900); // die Übersicht wieder auf
     await until(() => Boolean(root.querySelector(".gq-outcome-missing")));
     expect(clean(root.querySelector(".gq-outcome-missing")?.textContent)).toContain("1 Gespräch für Zweiter Käufer V520 ging an Erster Käufer V520.");
     expect((table("leads").find((row) => row.id === lead.id)?.metadata as Record<string, unknown>).otherCampaignCallsDone).toBeUndefined();

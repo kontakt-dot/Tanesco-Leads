@@ -43,11 +43,11 @@ describe("Version 531 – „Fehlgeschlagene Gespräche“ oben bei den Smileys"
     expect(clean(button.textContent)).toMatch(/^Fehlgeschlagene Gespräche\d+$/); expect(Number(clean(button.querySelector(".gq-hub-count")?.textContent))).toBeGreaterThanOrEqual(2);
     expect(button.classList.contains("has-items")).toBe(true);
     expect(root.querySelector(".gq-tools .gq-hub-button")).toBeNull(); expect(root.querySelectorAll(".gq-hub-button").length).toBe(1);
-    // filtert nicht – öffnet die Übersicht darunter; noch ein Klick schließt sie
+    // öffnet die Übersicht darunter – seit v577 filtert er auch die Liste (wie die Smileys); noch ein Klick schließt sie und hebt den Filter auf
     await click(button, 900); await until(() => Boolean(root.querySelector(".gq-hub .gq-failed-kinds")));
-    expect(button.getAttribute("aria-expanded")).toBe("true"); expect(button.getAttribute("aria-pressed")).toBeNull();
+    expect(button.getAttribute("aria-expanded")).toBe("true"); expect(button.getAttribute("aria-pressed")).toBe("true");
     expect(clean(root.querySelector(".gq-hub .gq-failed-line b")?.textContent)).toMatch(/^\d+ Gespräche? (ist|sind) fehlgeschlagen$/);
-    expect(tally.classList.contains("has-filter")).toBe(false);
-    await click(button, 600); expect(root.querySelector(".gq-hub")).toBeNull();
+    expect(tally.classList.contains("has-filter")).toBe(true);
+    await click(button, 600); expect(root.querySelector(".gq-hub")).toBeNull(); expect(tally.classList.contains("has-filter")).toBe(false); expect(button.getAttribute("aria-pressed")).toBe("false");
   }, 60_000);
 });

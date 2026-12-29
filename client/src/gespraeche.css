@@ -1840,3 +1840,13 @@ html.dark .gq-ld-field input:focus,html.dark .gq-ld-field select:focus{outline-c
 .cq-bulk-result ul{display:grid;gap:4px;margin:0;padding:0;list-style:none}
 .cq-bulk-result li{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px}
 .cq-bulk-result li span{color:var(--gl-ink)}
+
+/* Version 577 – „Fehlgeschlagene Gespräche“ filtert auch die Liste (Bild vom 29.12., 15:42: „ich will das hier als Liste haben, wo ich alle Leads so sehe wie
+   die bei Freigegeben etc. – die Fehlgeschlagenen genau so anzeigen“): Der Knopf ist an wie ein Smiley und bei einem anderen Filter blass wie sie; in der Liste
+   steht beim Ergebnis „Fehlgeschlagen“. Nur Farben aus dem Schema. */
+.gq-tally.has-filter .gq-tally-item.is-failed:not(.is-on){opacity:.55}
+.gq-tally.has-filter .gq-tally-item.is-failed:not(.is-on):hover{opacity:.9}
+.gq-tally-item.is-failed.is-on .gq-tally-failed{color:var(--c)}
+.gq-failed-tag{display:inline-flex;align-items:center;gap:4px;padding:1px 8px;border:1px solid color-mix(in srgb,var(--gt-red) 55%,transparent);border-radius:999px;font-size:11px;font-weight:600;color:var(--gt-red);white-space:nowrap}
+.gq-failed-tag svg{flex:none;width:12px;height:12px}
+.gq-failed-below{flex:1 1 100%;margin:0;font-size:12.5px;font-weight:600;color:var(--gl-ink)}

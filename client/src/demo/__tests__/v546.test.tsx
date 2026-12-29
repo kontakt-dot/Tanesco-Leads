@@ -38,17 +38,13 @@ describe("Version 546 – fehlgeschlagene Gespräche als Liste", () => {
     const failed = failToday(12); expect(failed.length).toBe(12);
     window.history.replaceState(null, "", "/?page=Gespr%C3%A4che");
     const root = mount().container; await until(() => Boolean(root.querySelector(".gq-hub-button")));
-    await click(root.querySelector(".gq-hub-button"), 900); await until(() => Boolean(root.querySelector(".gq-hub .gq-failed-kinds .fc-list")));
-    const list = root.querySelector(".gq-hub .gq-failed-kinds .fc-list")!;
-    expect(clean(list.querySelector(".fc-list-head")?.textContent)).toBe("Welche (12):");
-    expect(list.querySelectorAll("li .fc-row").length).toBe(10);
-    expect(clean(list.querySelector(".fc-row")?.textContent)).toMatch(/^\d\d\.\d\d\. \d\d:\d\d/);
-    expect(list.textContent ?? "").not.toContain(" · ");
-    const more = list.querySelector<HTMLButtonElement>(".fc-more")!; expect(clean(more.textContent)).toBe("Alle 12 zeigen (noch 2)"); expect(more.getAttribute("aria-expanded")).toBe("false");
-    await click(more, 300);
-    expect(list.querySelectorAll("li .fc-row").length).toBe(12); expect(clean(list.querySelector(".fc-more")?.textContent)).toBe("Weniger zeigen");
-    await click(list.querySelector(".fc-row"), 1200);
-    expect(new URLSearchParams(window.location.search).get("callId")).toBe(String(failed[0].id)); // die neueste zuerst
+    // v577 (Bild vom 29.12., 15:42): In der Qualitätskontrolle stehen die offenen fehlgeschlagenen unten in der Liste – wie bei den Smileys, ohne „Alle … zeigen“
+    await click(root.querySelector(".gq-hub-button"), 900); await until(() => Boolean(root.querySelector(".gq-hub .gq-failed-kinds")) && root.querySelectorAll("tr.gq-call").length >= 12);
+    expect(root.querySelector(".gq-hub .gq-failed-kinds .fc-list")).toBeNull();
+    const rows = Array.from(root.querySelectorAll<HTMLElement>("tr.gq-call"));
+    expect(rows.length).toBeGreaterThanOrEqual(12); for (const row of rows.slice(0, 12)) expect(clean(row.querySelector(".gq-failed-tag")?.textContent)).toBe("Fehlgeschlagen");
+    await click(rows[0], 1200);
+    expect(failed.map((row) => String(row.id))).toContain(new URLSearchParams(window.location.search).get("callId")); // ein Klick öffnet das Gespräch (Reihenfolge wie in der Liste sonst)
   }, 60_000);
 
   it("API Controlling → „Fehlgeschlagene Gespräche“: dieselbe Liste mit Links", async () => {

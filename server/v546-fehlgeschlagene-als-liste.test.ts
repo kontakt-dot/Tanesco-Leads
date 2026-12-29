@@ -21,9 +21,9 @@ describe("Version 546 – „Welche:“ bei den fehlgeschlagenen Gesprächen als
 
   it("Qualitätskontrolle und API Controlling nutzen sie – in einem div (eine Liste darf nicht in einem Absatz stehen)", () => {
     const qa = read("../client/src/components/CallQaWorkspace.tsx");
-    expect(qa).toContain("const failedCallsLine = (group: FailedCallGroup | undefined) => <FailedCallList group={group} moment={wrongMoment} open={onOpen} />;");
+    expect(qa).toContain("const failedCallsLine = (group: FailedCallGroup | undefined, keep = false) => (failedMode && !keep ? null : <FailedCallList group={group} moment={wrongMoment} open={onOpen} />);"); // v577: die offenen stehen unten in der Liste
     expect(qa).toContain('{failed?.autoRetrying ? <div className="gq-failed-note">'); expect(qa).toContain("{failedCallsLine(failedCalls?.auto)}</div> : null}");
-    expect(qa).toContain('{failed?.done ? <div className="gq-failed-done">'); expect(qa).toContain("{failedCallsLine(failedCalls?.done)}</div> : null}");
+    expect(qa).toContain('{failed?.done ? <div className="gq-failed-done">'); expect(qa).toContain("{failedCallsLine(failedCalls?.done, true)}</div> : null}");
     const ac = read("../client/src/components/ApiControllingWorkspace.tsx");
     expect(ac).toContain("const which = (group: FailedCallGroup | undefined) => <FailedCallList group={group} moment={callMoment} href={callHref} />;");
     expect(ac).toContain('{failed.autoRetrying ? <div className="gq-failed-note ac-note">'); expect(ac).toContain("{which(calls?.auto)}</div> : null}");

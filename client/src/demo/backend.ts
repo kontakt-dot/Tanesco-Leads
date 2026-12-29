@@ -69,6 +69,7 @@ import { agreementPercent, FULL_LISTEN, flaggedPassages, greenGoesAlone, HEARD_P
 import { PLANNED_RELEASE_NOTE, berlinMoment, planWindowError } from "../../../shared/call-release"; // v441: Freigabe planen
 import { CHOICE_TEXT, FEEDBACK_REASONS, NOTE_MIN, againstRuleProblem, aiViewOf, differsFromAi, disagreementProblem, filterFeedback, isAiCheck, isFeedbackReason, reasonForQuestion, reasonFromAiNote, stornoCompare, summarizeFeedback, type CallChoice } from "../../../shared/call-ai-feedback"; // v444: KI-Abweichungen (v484: Grund von selbst, Storno-Quote)
 import { demoLocateMarks, demoSegments } from "./call-timeline-demo";
+import { registerFailedCallFilter } from "./failed-call-filter"; // v577: „Fehlgeschlagene Gespräche“ filtert die Liste
 import { detectTopic } from "../../../shared/call-topic";
 import { shortCategoryCode } from "../../../shared/category-code";
 import { tidyListName } from "../../../shared/list-name";
@@ -4586,6 +4587,7 @@ registerDeliveryReport({ procedures, store: () => store });
   registerReviewCalls({ procedures }); // v572: Massenaktion in der Qualitätskontrolle
   registerEnpal({ procedures, store: () => store }); // v574: Vorlage Enpal – „Vorschau zeigen“ statt Testlead
   registerDeliveryTracking({ procedures, store: () => store }); // v576: API Controlling → „Tracking“
+  registerFailedCallFilter({ procedures, store: () => store }); // v577: Qualitätskontrolle – „Fehlgeschlagene Gespräche“ filtert die Liste
 export async function callProcedure(path: string, input: unknown) {
   if (path === "leadops.listCalls" || path === "leadops.getCall" || path === "leadops.callStatistics") await releaseDuePlans();
   const handler = procedures[path];

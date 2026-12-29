@@ -41,12 +41,13 @@ describe("Version 528 – welche Gespräche fehlgeschlagen sind", () => {
   it("Oberfläche: unter jedem Grund „Welche:“ – ein Klick öffnet das Gespräch; nur bei offener Übersicht geladen", () => {
     const screen = read("../client/src/components/CallQaWorkspace.tsx");
     expect(screen).toContain("trpc.leadops.failedCallsList.useQuery(outcomeFilter, { retry: false, enabled: showHub && !agentView," /* v544: auch die Qualitätskontrolle */);
-    expect(screen).toContain("{failedCallsLine(failedCalls?.kinds[item.kind])}"); expect(screen).toContain("{failedCallsLine(failedCalls?.auto)}"); expect(screen).toContain("{failedCallsLine(failedCalls?.done)}");
+    expect(screen).toContain("{failedCallsLine(failedCalls?.kinds[item.kind])}"); expect(screen).toContain("{failedCallsLine(failedCalls?.auto)}"); expect(screen).toContain("{failedCallsLine(failedCalls?.done, true)}"); // v577: die erledigten bleiben als kleine Liste
     expect(read("./routers.ts")).toContain("failedCallsList: leadopsProcedure.input(");
     expect(read("../client/src/gespraeche.css").split("/* Version 528 – welche Gespräche fehlgeschlagen sind")[1]).not.toMatch(/#[0-9a-f]{3,8}\b/i);
   });
 
   it("Hilfe: „Welche Gespräche sind fehlgeschlagen?“", () => {
-    for (const ask of ["Welche Gespräche sind fehlgeschlagen?", "wo sehe ich welche gespräche fehlgeschlagen sind", "fehlgeschlagene gespräche liste"]) expect(helpAnswer(ask), ask).toContain("Welche Gespräche fehlgeschlagen sind (seit Version 528)");
+    for (const ask of ["Welche Gespräche sind fehlgeschlagen?"]) expect(helpAnswer(ask), ask).toContain("Welche Gespräche fehlgeschlagen sind (seit Version 528)");
+    for (const ask of ["wo sehe ich welche gespräche fehlgeschlagen sind", "fehlgeschlagene gespräche liste"]) expect(helpAnswer(ask), ask).toContain("Fehlgeschlagene Gespräche als Liste (seit Version 577)"); // v577: die Liste wie bei „Freigegeben“
   });
 });

@@ -2231,7 +2231,7 @@ function callSearchCondition(search: string | null | undefined) {
     )!;
   }))!;
 }
-export async function listCalls(db: Db, tenantId: number, filter: { decision?: string | null; status?: string | null; campaign?: string | null; agentName?: string | null; categoryId?: number | null; /** v429: mehrere Sparten (wie im Dashboard) */ categoryIds?: number[] | null; search?: string | null; limit?: number; /** nur Gespräche, deren Entscheidung die Nachprüfung geändert hat */ rechecked?: boolean | null; /** v466: nur von Hand freigegebene (ein Mensch hat entschieden) */ byHand?: boolean | null; /** v468: nur Gespräche dieser Kampagnen (wer eingetragen ist, sieht nur seine) – null = alle */ campaigns?: string[] | null } & CallPeriod = {}) {
+export async function listCalls(db: Db, tenantId: number, filter: { decision?: string | null; status?: string | null; campaign?: string | null; agentName?: string | null; categoryId?: number | null; /** v429: mehrere Sparten (wie im Dashboard) */ categoryIds?: number[] | null; search?: string | null; limit?: number; /** nur Gespräche, deren Entscheidung die Nachprüfung geändert hat */ rechecked?: boolean | null; /** v466: nur von Hand freigegebene (ein Mensch hat entschieden) */ byHand?: boolean | null; /** v577: nur fehlgeschlagene Gespräche, die nicht als erledigt markiert sind – wie die Zahl der Übersicht („Fehlgeschlagene Gespräche“) */ failedOpen?: boolean | null; /** v468: nur Gespräche dieser Kampagnen (wer eingetragen ist, sieht nur seine) – null = alle */ campaigns?: string[] | null } & CallPeriod = {}) {
   const conditions = [eq(callRecords.tenantId, tenantId)]; if (filter.rechecked) conditions.push(isNotNull(callRecords.recheckFrom));
   if (filter.campaigns) conditions.push(filter.campaigns.length ? inArray(callRecords.campaign, filter.campaigns) : sql`1 = 0`); // v468
   const found = callSearchCondition(filter.search); if (found) conditions.push(found);
@@ -2239,6 +2239,7 @@ export async function listCalls(db: Db, tenantId: number, filter: { decision?: s
   if (filter.categoryIds?.length) conditions.push(inArray(callRecords.leadCategoryId, filter.categoryIds)); else if (filter.categoryId) conditions.push(eq(callRecords.leadCategoryId, filter.categoryId));
   if (filter.decision) conditions.push(eq(callRecords.decision, filter.decision as CallRecord["decision"]));
   if (filter.byHand) conditions.push(eq(callRecords.decision, "freigegeben"), eq(callRecords.decidedBy, "manuell")); // v466: „Von Hand freigegeben“
+  if (filter.failedOpen) conditions.push(eq(callRecords.status, "fehlgeschlagen"), isNull(callRecords.failedDoneAt)); // v577: Knopf „Fehlgeschlagene Gespräche“ filtert die Liste
   if (filter.agentName) conditions.push(eq(callRecords.agentName, filter.agentName));
   if (filter.status) conditions.push(eq(callRecords.status, filter.status as CallRecord["status"]));
   if (filter.campaign) conditions.push(eq(callRecords.campaign, filter.campaign));

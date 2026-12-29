@@ -57,10 +57,12 @@ describe("Version 520 – erst der eine Käufer, dann der andere", () => {
     expect((await callProcedure("leadops.listCalls", { campaign: "Erste V520" }) as Row[]).find((row) => row.id === firstCall.id)?.leadOutcome).toMatchObject({ kind: "beim_kaeufer" });
     expect(await callProcedure("leadops.callOutcomeSummary", { campaign: "Zweite V520" })).toMatchObject({ approved: 1, otherBuyer: 1, missingFor: [{ name: "Zweiter Käufer V520", count: 1 }] });
 
-    const root = await open("page=Gespräche", 3000); await until(() => Boolean(root.querySelector(".gq-hub-button"))); await click(root.querySelector(".gq-hub-button"), 900); await until(() => Boolean(root.querySelector(".gq-outcome-line"))); // v523: steht in der Zentrale
+    const root = await open("page=Gespräche", 3000); await until(() => Boolean(root.querySelector(".gq-hub-button")));
+    // v577: der Knopf filtert die Liste auf die fehlgeschlagenen Gespräche – die Zeile des freigegebenen Gesprächs in der Liste deshalb vorher
+    await until(() => Array.from(root.querySelectorAll(".gq-outcome.is-warn")).some((node) => clean(node.textContent) === "Ging an Erster Käufer V520 statt an Zweiter Käufer V520"));
+    await click(root.querySelector(".gq-hub-button"), 900); await until(() => Boolean(root.querySelector(".gq-outcome-line"))); // v523: steht in der Zentrale
     const line = root.querySelector(".gq-outcome-line")!;
     expect(clean(line.textContent)).toMatch(/Falscher Käufer: \d+/); expect(clean(line.textContent)).toContain("1 Gespräch für Zweiter Käufer V520 ging an Erster Käufer V520."); // v521: je Käufer eine Zeile, v522: einfache Wörter
-    expect(Array.from(root.querySelectorAll(".gq-outcome.is-warn")).some((node) => clean(node.textContent) === "Ging an Erster Käufer V520 statt an Zweiter Käufer V520")).toBe(true);
     const button = Array.from(line.querySelectorAll("button")).find((node) => clean(node.textContent) === "An Zweiter Käufer V520 schicken"); // v521: Knopf je Käufer
     await click(button, 900);
     const ok = document.querySelector<HTMLButtonElement>(".app-confirm .app-confirm-ok"); expect(clean(document.querySelector(".app-confirm")?.textContent)).toContain("Der Lead bei Erster Käufer V520 bleibt.");
