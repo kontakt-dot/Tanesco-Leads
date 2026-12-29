@@ -6617,3 +6617,17 @@ html.dark .pr-mark.has-picture,html.dark .pr-card.has-brand .pr-mark.has-picture
 .db-split-part small.db-split-money{overflow:visible;font-size:12.5px;font-weight:600;line-height:1.35;color:var(--lt-muted)}
 .db-split-money em{font-style:normal;font-weight:800;color:var(--lt-ink);font-variant-numeric:tabular-nums}
 .db-split-money.is-good em{color:var(--lt-good)}
+/* Version 579 (Handy-Bild vom 29.12., 21:38: „Ich will, dass auch hier die gelieferten Leads größer sind, damit ich direkt und besser lesen kann, welche Leads
+   ich wohin geliefert habe“): in den Umsatz-Kacheln je Kunde die Zahl der Leads so groß wie sein Umsatz, „Leads“ und die Kategorien („76 WP“, „183 PV · 50 WP“)
+   größer und dunkler. Nur Variablen. */
+.db-cust-row .db-cust-leads{font-size:13.5px;font-weight:650;line-height:1.45;color:var(--lt-ink-2)}
+.db-cust-row .db-cust-leads>b{font-size:16px;font-weight:800;color:var(--lt-ink)}
+.db-cust-row .db-cust-leads .db-whom-chip{font-size:13px;font-weight:750;color:var(--lt-ink-2)}
+.db-cust-row .db-cust-leads .db-whom-chip[data-emoji]::before{font-size:12.5px}
+.db-cust-row .db-cust-leads .db-whom-sep{color:var(--lt-muted)}
+@media (max-width:760px){
+  .db-cust-row .db-cust-leads{font-size:15.5px}
+  .db-cust-row .db-cust-leads>b{font-size:18px}
+  .db-cust-row .db-cust-leads .db-whom-chip{font-size:15px}
+  .db-cust-row .db-cust-leads .db-whom-chip[data-emoji]::before{font-size:14px}
+}
