@@ -6612,3 +6612,8 @@ html.dark .pr-mark.has-picture,html.dark .pr-card.has-brand .pr-mark.has-picture
    Schriftfarbe statt klein und grau am unteren Rand (das Grau kam im hellen Aussehen aus „html:not(.dark) .dash-table th“ mit !important). */
 .db .db-orders tfoot>tr>th[scope="row"]{vertical-align:middle;padding-left:16px;font-size:15px;font-weight:800;color:var(--lt-ink)!important}
 .db .db-orders tfoot>tr>th[scope="row"] small{font-size:12px;font-weight:500}
+/* Version 578 (Handy-Bild vom 29.12., 16:30: „Der Umsatz soll unter Firmen und Plattformen stehen“): in „Ausgelieferte Leads“ unter „an Firmenkunden“ und
+   „an Plattformen“ der Umsatz der Seite – Betrag fett, grün sobald etwas da ist. Nur Variablen. */
+.db-split-part small.db-split-money{overflow:visible;font-size:12.5px;font-weight:600;line-height:1.35;color:var(--lt-muted)}
+.db-split-money em{font-style:normal;font-weight:800;color:var(--lt-ink);font-variant-numeric:tabular-nums}
+.db-split-money.is-good em{color:var(--lt-good)}
