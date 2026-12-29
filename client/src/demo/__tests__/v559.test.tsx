@@ -36,9 +36,9 @@ describe("Version 559 – „validiert“ und „PPL“, Gesamt = Gesamtumsatz, 
     // darunter: „… PPL“ = Kachel „Umsatz aus Firmenkunden“, „… validiert“ = Kachel „Umsatz aus Plattformen“
     const tile = (label: string) => clean(Array.from(root.querySelectorAll<HTMLElement>(".db-stat")).find((node) => clean(node.querySelector(".db-stat-label")?.textContent).startsWith(label))?.querySelector("strong")?.textContent);
     expect(total.querySelector("small")).toBeNull(); expect(clean(total.title)).toBe(`${tile("Umsatz aus Firmenkunden")} PPL + ${tile("Umsatz aus Plattformen")} validiert`); // die Spalte bleibt schmal – der Satz steht darunter
-    const sum = clean(root.querySelector("#dashboard-bestellverteilung tfoot tr.db-cash-sum")?.textContent);
-    expect(sum).toBe(`Umsatz gesamt ${tile("Gesamtumsatz")} = ${tile("Umsatz aus Firmenkunden")} PPL (Firmenkunden: jeder ausgelieferte Lead wird bezahlt) + ${tile("Umsatz aus Plattformen")} validiert (Plattformen: Geld aus Partnerprogramm und Schnittstelle)`);
-    expect(root.querySelector("#dashboard-bestellverteilung tfoot tr.db-cash-sum td")?.getAttribute("colspan")).toBe(String(root.querySelectorAll("#dashboard-bestellverteilung thead tr:first-child th").length ? Array.from(root.querySelectorAll("#dashboard-bestellverteilung tfoot tr:first-child > *")).reduce((sum, cell) => sum + Number(cell.getAttribute("colspan") ?? 1), 0) : 0));
+    // v575 (Bild vom 29.12., 14:19): der Satz „Umsatz gesamt … = … PPL (…) + … validiert (…)“ unter „Gesamt“ ist weg – die Aufteilung steht im Titel des Betrags (oben)
+    expect(root.querySelector("#dashboard-bestellverteilung tfoot tr.db-cash-sum")).toBeNull(); expect(root.querySelectorAll("#dashboard-bestellverteilung tfoot tr").length).toBe(1);
+    expect(clean(root.querySelector("#dashboard-bestellverteilung tfoot")?.textContent)).not.toContain("Umsatz gesamt");
     const split = await callProcedure("leadops.revenueSplit", { from: new Date(0), until: new Date() }) as Split;
     // je Kunde: Plattformen „validiert“ (ihr Geld), Firmenkunden „PPL“
     const platformKeys = new Set([...split.platformByBuyer, ...split.platformMoneyByBuyer].map((row) => buyerGroupKey(row.name)));
