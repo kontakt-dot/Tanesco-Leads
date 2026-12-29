@@ -1,13 +1,15 @@
 import { Button } from "@/components/ui/button";
 import { trpc } from "@/lib/trpc";
 import { confirmAction } from "@/lib/confirm";
-import { Check, ExternalLink, Gauge, PackageX, PhoneOff, Search, Send, Unplug, X } from "lucide-react";
+import { Check, ExternalLink, Gauge, History, PackageX, PhoneOff, Search, Send, Unplug, X } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import ApiErrorsWorkspace from "./ApiErrorsWorkspace";
 import { FailedCallList } from "./FailedCallList"; // v546
 import { QuotaFullPanel } from "./QuotaFullPanel"; // v560
 import { ControllingDownload } from "./ControllingDownload"; // v571
+import { DeliveryTrackingPanel, TRACKING_DEFAULT_PERIOD } from "./DeliveryTrackingPanel"; // v576
+import type { DeliveryTracking } from "../../../shared/delivery-tracking";
 import type { FailedCallLeads } from "../../../shared/controlling-export";
 import { DONE_LABEL } from "../../../shared/call-lead-owner";
 import { FAILED_DONE_HINT, failedDoneLine, failedDoneQuestion, retryProgressLine, type FailedCallGroup, type FailedCallLists, type FailedOverview } from "../../../shared/call-failure";
@@ -21,18 +23,20 @@ import { NOT_DELIVERED_KINDS, notDeliveredLabel, sinceDays, type NotDeliveredKin
  * Drei Reiter oben im Kopf, wie im Dashboard: API-Fehler (die Seite wie bisher) · Nicht ausgeliefert · Fehlgeschlagene Gespräche. Der Reiter steht in der
  * Adresse (?page=API-Fehler&reiter=…); die Adresse der Seite bleibt, damit alte Links weiter gehen.
  */
-export type ControllingTab = "fehler" | "nicht_ausgeliefert" | "kontingent" | "gespraeche";
+export type ControllingTab = "fehler" | "nicht_ausgeliefert" | "kontingent" | "gespraeche" | "tracking";
 const TABS: Array<{ key: ControllingTab; label: string; icon: typeof Unplug; intro: string }> = [
   { key: "fehler", label: "API-Fehler", icon: Unplug, intro: "Was beim Käufer nicht ankam. Du siehst den Grund in einfachen Worten, korrigierst den Lead und schickst ihn noch einmal los." },
   { key: "nicht_ausgeliefert", label: "Nicht ausgeliefert", icon: PackageX, intro: "Freigegebene Leads, die bei keinem Käufer sind – bei jedem steht, warum er nicht rausgeht und was hilft." },
   // v560 (Wunsch vom 26.12., 16:23: „… bei API Controlling eine extra Anzeige für diese volles-Kontingent-Operation, damit ich es von da aus perfekt steuern kann“)
   { key: "kontingent", label: "Kontingent voll", icon: Gauge, intro: "Leads, die warten, weil das Kontingent im Dashboard voll ist – wann sie nachgeliefert werden, und was du jetzt tun kannst." },
   { key: "gespraeche", label: "Fehlgeschlagene Gespräche", icon: PhoneOff, intro: "Gespräche, die nicht bewertet werden konnten – ihr Lead wird nicht freigegeben und geht deshalb nicht raus. Je Grund steht, was hilft." },
+  // v576 (Wunsch vom 29.12., 14:21: „… eine Tracking-Ansicht, die ich sehe, wann die Leads mit Kontingent voll ausgeliefert wurden und wann die Kombi-Leads …“)
+  { key: "tracking", label: "Tracking", icon: History, intro: "Wann die Leads mit „Kontingent voll“ nachgeliefert wurden und wann die Kombi-Leads rausgingen – an wen, wie und nach wie langer Wartezeit. Filtern nach Art, Zeitraum und Kunde." },
 ];
 const readTab = (): ControllingTab => { try { const value = new URLSearchParams(window.location.search).get("reiter"); return TABS.some((tab) => tab.key === value) ? value as ControllingTab : "fehler"; } catch { return "fehler"; } };
 const count = (value: number) => value.toLocaleString("de-DE");
 /** v568: die kleine Zeile unter dem Namen des Bereichs – was die Zahl zählt */
-export const AREA_NOTE: Record<ControllingTab, string> = { fehler: "beim Käufer nicht angekommen", nicht_ausgeliefert: "bei keinem Käufer", kontingent: "warten auf Platz beim Kunden", gespraeche: "nicht bewertet" };
+export const AREA_NOTE: Record<ControllingTab, string> = { fehler: "beim Käufer nicht angekommen", nicht_ausgeliefert: "bei keinem Käufer", kontingent: "warten auf Platz beim Kunden", gespraeche: "nicht bewertet", tracking: "in 7 Tagen nachgeliefert" };
 
 export default function ApiControllingWorkspace() {
   const [tab, setTabState] = useState<ControllingTab>(readTab);
@@ -47,16 +51,17 @@ export default function ApiControllingWorkspace() {
   const notDelivered = trpc.leadops.leadsOverview.useQuery(undefined, { retry: false, staleTime: 30_000 }).data?.ready;
   const failed = (trpc.leadops.failedCallsOverview.useQuery(failedFilter(period), { retry: false, staleTime: 30_000 }).data as FailedOverview | undefined)?.total;
   const quotaFull = trpc.leadops.quotaFullOverview.useQuery(undefined, { retry: false, staleTime: 30_000 }).data?.total; // v560
-  const badge: Record<ControllingTab, number | undefined> = { fehler: apiOpen, nicht_ausgeliefert: notDelivered, kontingent: quotaFull, gespraeche: failed };
+  const tracked = (trpc.leadops.deliveryTracking.useQuery({ period: TRACKING_DEFAULT_PERIOD }, { retry: false, staleTime: 60_000 }).data as DeliveryTracking | undefined)?.total; // v576: wie die Liste beim Öffnen
+  const badge: Record<ControllingTab, number | undefined> = { fehler: apiOpen, nicht_ausgeliefert: notDelivered, kontingent: quotaFull, gespraeche: failed, tracking: tracked };
   const current = TABS.find((item) => item.key === tab)!;
   // v568 (Wunsch vom 28.12., 15:48: „… die Felder API-Fehler, Nicht ausgeliefert, Kontingent voll, Fehlgeschlagene Gespräche … sollen … präsenter erscheinen als Box,
   // so wie bei Offene Probleme … weil das ist ein sehr wichtiger, relevanter Bereich“): die vier Bereiche als große Kästen mit Zahl gleich unter dem Kopf –
   // im Look der Kästen „Offene Probleme“; die kleinen Reiter im Kopf sind dafür weg. Ein Klick öffnet den Bereich.
-  const areas = <nav className="ac-areas" role="tablist" aria-label="Bereiche von API Controlling">{TABS.map(({ key, label, icon: Icon }) => <button key={key} type="button" role="tab" aria-selected={tab === key} className={`ac-area ${tab === key ? "is-active" : ""} ${badge[key] ? "has-open" : ""}`} onClick={() => setTab(key)}><Icon className="ac-area-icon" aria-hidden="true" /><strong className="ac-area-count">{typeof badge[key] === "number" ? count(badge[key]!) : "–"}</strong><span>{label}</span><small>{AREA_NOTE[key]}</small></button>)}</nav>;
+  const areas = <nav className="ac-areas" role="tablist" aria-label="Bereiche von API Controlling">{TABS.map(({ key, label, icon: Icon }) => <button key={key} type="button" role="tab" aria-selected={tab === key} className={`ac-area is-${key} ${tab === key ? "is-active" : ""} ${badge[key] && key !== "tracking" /* v576: das Tracking ist kein offenes Problem */ ? "has-open" : ""}`} onClick={() => setTab(key)}><Icon className="ac-area-icon" aria-hidden="true" /><strong className="ac-area-count">{typeof badge[key] === "number" ? count(badge[key]!) : "–"}</strong><span>{label}</span><small>{AREA_NOTE[key]}</small></button>)}</nav>;
   const head = (actions?: ReactNode) => <><header className="page-intro compact ac-intro"><div><span className="eyebrow">ANALYSE</span><h1>API Controlling</h1><p>{current.intro}</p></div>
     {actions ? <div className="ac-head-side">{actions}</div> : null}</header>{areas}</>;
   if (tab === "fehler") return <ApiErrorsWorkspace head={head} />;
-  return <div className="fx-scope af ac">{head()}{tab === "nicht_ausgeliefert" ? <NotDeliveredPanel onShowErrors={() => setTab("fehler")} onShowQuota={() => setTab("kontingent")} /> : tab === "kontingent" ? <QuotaFullPanel /> : <FailedCallsPanel period={period} onPeriod={setPeriod} />}</div>;
+  return <div className="fx-scope af ac">{head()}{tab === "nicht_ausgeliefert" ? <NotDeliveredPanel onShowErrors={() => setTab("fehler")} onShowQuota={() => setTab("kontingent")} /> : tab === "kontingent" ? <QuotaFullPanel /> : tab === "tracking" ? <DeliveryTrackingPanel onShowQuota={() => setTab("kontingent")} /> : <FailedCallsPanel period={period} onPeriod={setPeriod} />}</div>;
 }
 
 const failedFilter = (period: CallPeriodKey) => ({ campaign: null, agentName: null, period, from: null, to: null, categoryIds: null });

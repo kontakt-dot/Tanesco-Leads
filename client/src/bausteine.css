@@ -6569,3 +6569,46 @@ html.dark .pr-mark.has-picture,html.dark .pr-card.has-brand .pr-mark.has-picture
 /* Version 573 (Bild vom 28.12., 19:34: „… da müsste ja ein Datum dazu stehen“): unter dem Status eines Leads, der auf ein volles Kontingent wartet, steht, an wen
    und wann er rausgeht – lesbar, ohne Abschneiden (bis zu drei Zeilen). */
 .lt-status-why.is-quota{-webkit-line-clamp:3;color:var(--lt-ink-2)}
+
+/* ─────────────────────────── Version 576 ───────────────────────────
+ * API Controlling → „Tracking“ (Wunsch vom 29.12., 14:21: „… eine Tracking-Ansicht, die ich sehe, wann die Leads mit Kontingent voll ausgeliefert wurden und
+ * wann die Kombi-Leads …“): fünf Kästen oben (am Handy steht „Tracking“ allein in einer Zeile); darunter je Tag die nachgelieferten Leads und Kombi-Leads –
+ * Uhrzeit, Lead, an wen, Art, wie, wie lange gewartet. Nur Farben aus dem Schema. */
+.ac-areas{grid-template-columns:repeat(5,minmax(0,1fr))}
+@media (max-width:1180px){.ac-areas{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:900px){.ac-areas{grid-template-columns:repeat(2,minmax(0,1fr))}.ac-area.is-tracking{grid-column:1/-1}}
+.tr-tools{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:0 0 16px}
+.tr-tools .ac-search{flex:1 1 240px;min-width:0}
+.tr-buyer,.tr-more{height:36px;max-width:100%;padding:0 12px;border:1px solid var(--lt-line);border-radius:10px;background:var(--lt-field);font:inherit;font-size:13px;color:var(--lt-ink)}
+.tr-day{margin:0 0 18px}
+.tr-day h3{display:flex;align-items:baseline;gap:8px;margin:0 0 8px;font-size:14px;font-weight:800;color:var(--lt-ink)}
+.tr-day h3 small{font-size:12px;font-weight:600;color:var(--lt-muted)}
+.tr-list{list-style:none;margin:0;padding:0;border:1px solid var(--lt-line);border-radius:14px;overflow:hidden;background:var(--lt-tile)}
+.tr-row{display:grid;grid-template-columns:56px minmax(0,1.2fr) minmax(0,1fr);align-items:center;gap:6px 14px;padding:11px 16px;border-top:1px solid var(--lt-line)}
+.tr-row:first-child{border-top:0}
+.tr-time{font-size:14px;font-weight:800;font-variant-numeric:tabular-nums;color:var(--lt-ink)}
+.tr-main{min-width:0}
+.tr-top{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;min-width:0}
+.tr-top .ac-name{font-weight:750;color:var(--lt-ink);overflow-wrap:anywhere}
+.tr-to{margin:2px 0 0;font-size:12.5px;color:var(--lt-muted)}
+.tr-to b{font-weight:700;color:var(--lt-ink-2)}
+.tr-facts{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:6px 10px;min-width:0;font-size:12.5px;color:var(--lt-ink-2)}
+.tr-row-kinds{display:inline-flex;flex-wrap:wrap;gap:4px}
+.tr-kind{display:inline-flex;align-items:center;gap:4px;padding:2px 9px;border:1px solid var(--fx-calm-line);border-radius:999px;background:var(--fx-calm-bg);font-size:11px;font-weight:700;color:var(--fx-calm);white-space:nowrap}
+.tr-kind svg{width:12px;height:12px;flex:none}
+.tr-kind.is-kombi{border-color:var(--lt-good-line);background:var(--lt-good-bg);color:var(--lt-good)}
+.tr-how{font-weight:700;color:var(--lt-ink)}
+.tr-waited{display:inline-flex;align-items:center;gap:4px;color:var(--lt-muted);white-space:nowrap}
+.tr-waited svg{width:12px;height:12px;flex:none}
+.tr-from{color:var(--lt-muted)}
+@media (max-width:760px){
+  .tr-row{grid-template-columns:46px minmax(0,1fr);grid-template-areas:"time main" ". facts";padding:11px 12px}
+  .tr-time{grid-area:time;align-self:start;padding-top:1px}
+  .tr-main{grid-area:main}
+  .tr-facts{grid-area:facts;justify-content:flex-start}
+  .tr-tools .ac-search{flex-basis:100%}
+}
+/* Version 576 (Bild vom 29.12., 14:42: „schreib das Gesamt mittiger, größer rein“): „Gesamt“ in der Auslieferungsverteilung senkrecht mittig, größer und in
+   Schriftfarbe statt klein und grau am unteren Rand (das Grau kam im hellen Aussehen aus „html:not(.dark) .dash-table th“ mit !important). */
+.db .db-orders tfoot>tr>th[scope="row"]{vertical-align:middle;padding-left:16px;font-size:15px;font-weight:800;color:var(--lt-ink)!important}
+.db .db-orders tfoot>tr>th[scope="row"] small{font-size:12px;font-weight:500}

@@ -12,6 +12,7 @@ export const CONTROLLING_DOWNLOAD_NOTE: Record<ControllingExportArea, string> = 
   nicht_ausgeliefert: "warum er nicht rausgeht und was hilft",
   kontingent: "auf wessen Kontingent er wartet und wann er rausgeht",
   gespraeche: "Zeit, Kampagne und Grund des Gesprächs",
+  tracking: "wann er rausging, an wen, wie und wie lange er gewartet hat", // v576
 };
 
 /**

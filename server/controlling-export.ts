@@ -14,7 +14,8 @@ import type { Db } from "./lead-pipeline";
 import { notDeliveredLeads } from "./not-delivered";
 
 type CallFilter = Parameters<typeof failedCallsForLeads>[2];
-export type ControllingExportOptions = { area: ControllingExportArea; /** nur diese Leads (die angezeigten oder ausgewählten) */ publicIds?: string[] | null; /** nur diese Gespräche */ callIds?: number[] | null; /** Auswahl der Gespräche (Zeitraum, Kampagnen) */ calls?: CallFilter };
+export type ControllingExportOptions = { area: ControllingExportArea; /** nur diese Leads (die angezeigten oder ausgewählten) */ publicIds?: string[] | null; /** nur diese Gespräche */ callIds?: number[] | null; /** Auswahl der Gespräche (Zeitraum, Kampagnen) */ calls?: CallFilter;
+  /** v576: Zeitraum des Trackings (Zeitpunkt der Auslieferung) */ tracking?: { from: Date | null; to: Date | null } };
 
 /** die Leads mit Lieferant und letzter Auslieferung – wie bei „Leads exportieren“ */
 async function exportLeads(db: Db, tenantId: number, leadIds: number[]): Promise<Map<number, ExportLead & { id: number }>> {
@@ -45,6 +46,11 @@ export async function controllingExport(db: Db, tenantId: number, options: Contr
     const overview = await notDeliveredLeads(db, tenantId); const rows = overview.rows.filter((row) => !wanted || wanted.has(row.publicId)).slice(0, CONTROLLING_EXPORT_LIMIT);
     const found = await exportLeads(db, tenantId, rows.map((row) => row.leadId));
     items = rows.map((row) => ({ lead: found.get(row.leadId) ?? null, categoryId: row.categoryId, extra: [notDeliveredLabel(row.reason.kind), row.reason.title, row.reason.todo, exportStamp(row.approvedAt)] }));
+  } else if (options.area === "tracking") { // v576: die Zeilen des Trackings im Zeitraum – wann raus, an wen, Art, wie, seit wann gewartet
+    const { deliveryTracking } = await import("./delivery-tracking"); const { trackKindsText, waitedText } = await import("../shared/delivery-tracking");
+    const tracking = await deliveryTracking(db, tenantId, options.tracking ?? { from: null, to: null }); const rows = tracking.rows.filter((row) => !wanted || wanted.has(row.publicId)).slice(0, CONTROLLING_EXPORT_LIMIT);
+    const found = await exportLeads(db, tenantId, rows.map((row) => row.leadId));
+    items = rows.map((row) => ({ lead: found.get(row.leadId) ?? null, extra: [exportStamp(row.deliveredAt), row.orderName ? `${row.buyerName} (Auslieferung „${row.orderName}“)` : row.buyerName, trackKindsText(row.kinds), row.how, exportStamp(row.waitedSince), waitedText(row.waitedHours)] }));
   } else if (options.area === "kontingent") {
     const { quotaFullOverview } = await import("./quota-gate"); const overview = await quotaFullOverview(db, tenantId);
     const rows = overview.groups.flatMap((group) => group.leads.map((lead) => ({ who: group.who, lead }))).filter((row) => !wanted || wanted.has(row.lead.publicId)).slice(0, CONTROLLING_EXPORT_LIMIT);

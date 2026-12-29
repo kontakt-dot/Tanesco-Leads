@@ -29,10 +29,10 @@ describe("Version 568 – API Controlling als große Kästen, Leads → „Konti
 
   it("API Controlling: vier Kästen mit Zahl, Name und Zeile darunter gleich unter dem Kopf; ein Klick öffnet den Bereich; keine kleinen Reiter mehr im Kopf", async () => {
     window.history.replaceState(null, "", "/?page=API-Fehler");
-    const view = mount(); await until(() => view.container.querySelectorAll(".ac-areas .ac-area").length === 4 && Boolean(view.container.querySelector(".af-tiles .af-tile")));
+    const view = mount(); await until(() => view.container.querySelectorAll(".ac-areas .ac-area").length === 5 /* v576: „Tracking“ */ && Boolean(view.container.querySelector(".af-tiles .af-tile")));
     const areas = () => Array.from(view.container.querySelectorAll<HTMLButtonElement>(".ac-areas .ac-area"));
-    expect(areas().map((area) => clean(area.querySelector("span")?.textContent))).toEqual(["API-Fehler", "Nicht ausgeliefert", "Kontingent voll", "Fehlgeschlagene Gespräche"]);
-    expect(areas().map((area) => clean(area.querySelector("small")?.textContent))).toEqual([AREA_NOTE.fehler, AREA_NOTE.nicht_ausgeliefert, AREA_NOTE.kontingent, AREA_NOTE.gespraeche]);
+    expect(areas().map((area) => clean(area.querySelector("span")?.textContent))).toEqual(["API-Fehler", "Nicht ausgeliefert", "Kontingent voll", "Fehlgeschlagene Gespräche", "Tracking"]);
+    expect(areas().map((area) => clean(area.querySelector("small")?.textContent))).toEqual([AREA_NOTE.fehler, AREA_NOTE.nicht_ausgeliefert, AREA_NOTE.kontingent, AREA_NOTE.gespraeche, AREA_NOTE.tracking]);
     expect(areas()[0].getAttribute("aria-selected")).toBe("true"); expect(areas()[0].className).toContain("is-active");
     expect(view.container.querySelector(".ac-tabs")).toBeNull(); expect(view.container.querySelector(".page-intro [role=tab]")).toBeNull();
     // die Kästen stehen zwischen Kopf und dem Rest der Seite, die Kästen „Offene Probleme“ bleiben darunter

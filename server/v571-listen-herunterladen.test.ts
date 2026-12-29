@@ -30,7 +30,7 @@ describe("Version 571 – Listen unter API Controlling", () => {
   });
 
   it("die Spalten je Bereich", () => {
-    expect(CONTROLLING_EXTRA_COLUMNS).toEqual({ nicht_ausgeliefert: ["Warum nicht raus", "Grund", "Was hilft", "Freigegeben am"], kontingent: ["Wartet auf", "Wartet seit", "Geht raus"], gespraeche: ["Gespräch am", "Kampagne", "Grund"] });
+    expect(CONTROLLING_EXTRA_COLUMNS).toEqual({ nicht_ausgeliefert: ["Warum nicht raus", "Grund", "Was hilft", "Freigegeben am"], kontingent: ["Wartet auf", "Wartet seit", "Geht raus"], gespraeche: ["Gespräch am", "Kampagne", "Grund"], /* v576 */ tracking: ["Ausgeliefert am", "An", "Art", "Wie", "Gewartet seit", "Wartezeit"] });
     const empty = controllingExportTable("kontingent", [], [], []); expect(empty.rows).toEqual([]); expect(empty.columns.slice(-3)).toEqual(["Wartet auf", "Wartet seit", "Geht raus"]);
   });
 

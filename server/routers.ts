@@ -1758,6 +1758,7 @@ export const appRouter = router({
       const tenant = await requireTenant(ctx.user.id); if (partnerScopeOf(tenant)) throw new TRPCError({ code: "FORBIDDEN", message: "Das geht nur intern." });
       const db = await getDb(); if (!db) return { columns: [] as string[], rows: [] as string[][], count: 0 };
       const { controllingExport } = await import("./controlling-export");
+      if (input.area === "tracking") { const { callPeriodRange } = await import("../shared/call-period"); return controllingExport(db, tenant.id, { area: input.area, publicIds: input.publicIds ?? null, tracking: callPeriodRange({ period: input.period ?? "7", from: input.from ?? null, to: input.to ?? null }) }); } // v576
       return controllingExport(db, tenant.id, { area: input.area, publicIds: input.publicIds ?? null, callIds: input.callIds ?? null, calls: { ...(ownCallFilter(tenant, { period: input.period ?? null, from: input.from ?? null, to: input.to ?? null, agentName: null }) ?? {}), campaigns: await visibleCampaignsOf(db, tenant) } });
     }),
     /** v571 (Wunsch vom 28.12., 16:54: „ich will die fehlgeschlagenen als Leads sehen“): die offenen fehlgeschlagenen Gespräche als Leads – nur intern, nur lesen */
@@ -1784,6 +1785,13 @@ export const appRouter = router({
      * v560 (Wunsch vom 26.12., 16:23: „… bei API Controlling eine extra Anzeige für diese volles-Kontingent-Operation, damit ich es von da aus perfekt steuern kann“):
      * Reiter „Kontingent voll“ – je Kunde sein Kontingent und die Leads, die darauf warten oder liegen geblieben sind. Nur intern.
      */
+    // v576 (Wunsch vom 29.12., 14:21: „… eine Tracking-Ansicht, die ich sehe, wann die Leads mit Kontingent voll ausgeliefert wurden und wann die Kombi-Leads …“)
+    deliveryTracking: leadopsProcedure.input(z.object({ period: z.enum(CALL_PERIOD_KEYS).nullable().optional(), from: z.string().max(10).nullable().optional(), to: z.string().max(10).nullable().optional() }).optional()).query(async ({ ctx, input }) => {
+      const tenant = await requireTenant(ctx.user.id); if (partnerScopeOf(tenant)) throw new TRPCError({ code: "FORBIDDEN", message: "Diese Übersicht ist nur intern sichtbar." });
+      const { emptyTracking } = await import("../shared/delivery-tracking"); const db = await getDb(); if (!db) return emptyTracking();
+      const { callPeriodRange } = await import("../shared/call-period"); const { deliveryTracking } = await import("./delivery-tracking");
+      return deliveryTracking(db, tenant.id, callPeriodRange({ period: input?.period ?? "7", from: input?.from ?? null, to: input?.to ?? null }));
+    }),
     quotaFullOverview: leadopsProcedure.query(async ({ ctx }) => {
       const tenant = await requireTenant(ctx.user.id); if (partnerScopeOf(tenant)) throw new TRPCError({ code: "FORBIDDEN", message: "Diese Übersicht ist nur intern sichtbar." });
       const db = await getDb(); if (!db) return { total: 0, waiting: 0, stopped: 0, groups: [] };

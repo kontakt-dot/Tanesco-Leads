@@ -6,6 +6,7 @@
  * Kategorievorlagen) werden direkt aus /server wiederverwendet.
  */
 import { holdReasonOf } from "../../../shared/lead-hold"; // v494
+import { registerDeliveryTracking } from "./delivery-tracking"; // v576
 import { partnerWeekProcedures } from "./partner-week"; // v541
 import { notDeliveredProcedures } from "./not-delivered"; // v542
 import { registerStreetRequired } from "./street-required"; // v545
@@ -4584,6 +4585,7 @@ registerDeliveryReport({ procedures, store: () => store });
   registerControllingExport({ procedures, store: () => store }); // v571: Listen unter API Controlling herunterladen, Fehlgeschlagene als Leads
   registerReviewCalls({ procedures }); // v572: Massenaktion in der Qualitätskontrolle
   registerEnpal({ procedures, store: () => store }); // v574: Vorlage Enpal – „Vorschau zeigen“ statt Testlead
+  registerDeliveryTracking({ procedures, store: () => store }); // v576: API Controlling → „Tracking“
 export async function callProcedure(path: string, input: unknown) {
   if (path === "leadops.listCalls" || path === "leadops.getCall" || path === "leadops.callStatistics") await releaseDuePlans();
   const handler = procedures[path];

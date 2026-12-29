@@ -13481,4 +13481,40 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await owner.leadops.deleteDeliveryEndpoint({ membershipId: buyer.membershipId, id: saved.id });
     }
   }, 120000);
+  it("v576. Tracking unter API Controlling (Wunsch vom 29.12., 14:21): wann Leads nach „Kontingent voll“ nachgeliefert wurden und wann Kombi-Leads rausgingen – an wen, wie, wie lange gewartet; Datei mit denselben Zeilen (Namen erfunden)", async () => {
+    const tenantId = S.tenantId as number; const tag = Date.now().toString(36).slice(-6).toUpperCase(); const buyerName = `V576 Käufer ${tag}`;
+    const cat = (await owner.leadops.listCategories())[0].id;
+    const { QUOTA_WAIT_PREFIX } = await import("../shared/quota-gate"); const { REFILL_NOTE_PREFIX, refillKombiReleaseNote } = await import("../shared/refill"); const { QUOTA_FULL_NOW_NOTE } = await import("../shared/quota-full");
+    const H = 3_600_000; const now = Date.now(); const ids: number[] = [];
+    const lead = async (suffix: string, metadata: Record<string, unknown> = {}) => { const id = Number((await db.insert(leads).values({ tenantId, publicId: `TR${tag}${suffix}`, categoryId: cat, kind: "verkauf", firstName: "Tina", lastName: `Tracking ${suffix}`, phone: `+49 171 5760${ids.length}0`, email: `tina.tracking.${suffix.toLowerCase()}@example.org`, postcode: "55252", city: "Beispielstadt", country: "DE", status: "zugewiesen", cost: "0.00", metadata: { street: "Beispielweg 1", ...metadata } } as never))[0].insertId); ids.push(id); return id; };
+    const note = (leadId: number, text: string, at: number) => db.insert(leadStatusEvents).values({ tenantId, leadId, previousStatus: "zugewiesen", nextStatus: "zugewiesen", note: text, actorUserId: null, occurredAt: new Date(at) } as never);
+    const delivered = (leadId: number, at: number, name = buyerName) => db.insert(leadDeliveries).values({ tenantId, leadId, buyerName: name, unitPrice: "0.00", result: "angenommen", occurredAt: new Date(at) } as never);
+    try {
+      const a = await lead("A"); await note(a, `${QUOTA_WAIT_PREFIX} von ${buyerName} (erfunden).`, now - 74 * H); await delivered(a, now - 2 * H); await note(a, `${REFILL_NOTE_PREFIX} (Dienstag 40)`, now - 2 * H + 1000);
+      const b = await lead("B"); await note(b, `${QUOTA_WAIT_PREFIX} von ${buyerName} (erfunden).`, now - 30 * H); await delivered(b, now - H); await note(b, QUOTA_FULL_NOW_NOTE, now - H + 1000);
+      const of = new Date(now - 7 * 24 * H - 3 * H).toISOString();
+      const c = await lead("C", { kombi: { of: a, ofPublicId: `TR${tag}P`, ofCategory: "Photovoltaik", why: "Kombi Lead: ja", createdAt: of, releaseAt: new Date(now - 3 * H).toISOString(), waitDays: 7, releasedAt: new Date(now - 3 * H).toISOString(), stoppedAt: null, stopReason: null, ofAt: of, plannedAt: null } });
+      await delivered(c, now - 3 * H); await note(c, refillKombiReleaseNote(`TR${tag}P`, { day: 3, amount: 40 }, "PV erfunden"), now - 3 * H + 1000);
+      const d = await lead("D", { quotaWait: { accountId: 1, buyerUserId: 1, categoryId: cat, since: new Date(now - 5 * H).toISOString(), who: buyerName } }); await note(d, `${QUOTA_WAIT_PREFIX} von ${buyerName} (erfunden).`, now - 5 * H);
+      const e = await lead("E"); await note(e, `${QUOTA_WAIT_PREFIX} von ${buyerName} (erfunden).`, now - 12 * 24 * H); await delivered(e, now - 9 * 24 * H); await note(e, `${REFILL_NOTE_PREFIX} (Donnerstag der Rest)`, now - 9 * 24 * H + 1000);
+      const week = await owner.leadops.deliveryTracking({ period: "7" });
+      const mine = (publicId: string) => week.rows.find((row) => row.publicId === publicId);
+      expect(mine(`TR${tag}A`)).toMatchObject({ kinds: ["kontingent"], how: "nach Plan · Dienstag 40", buyerName, fromLead: null, categoryName: expect.any(String) });
+      expect(Math.round(mine(`TR${tag}A`)!.waitedHours ?? 0)).toBe(72);
+      expect(mine(`TR${tag}B`)).toMatchObject({ kinds: ["kontingent"], how: "von Hand", buyerName });
+      expect(mine(`TR${tag}C`)).toMatchObject({ kinds: ["kombi"], how: "mitgeliefert · Mittwoch 40", fromLead: `TR${tag}P`, buyerName });
+      expect(mine(`TR${tag}D`)).toBeUndefined(); expect(week.open.kontingent).toBeGreaterThanOrEqual(1); // wartet noch – steht unter „Kontingent voll“
+      expect(mine(`TR${tag}E`)).toBeUndefined(); expect((await owner.leadops.deliveryTracking({ period: "30" })).rows.find((row) => row.publicId === `TR${tag}E`)).toMatchObject({ how: "nach Plan · Donnerstag der Rest" });
+      expect(week.buyers).toContain(buyerName);
+      // neueste zuerst
+      const order = week.rows.filter((row) => row.publicId.startsWith(`TR${tag}`)).map((row) => row.publicId); expect(order).toEqual([`TR${tag}B`, `TR${tag}A`, `TR${tag}C`]);
+      // die Datei: dieselben Zeilen, vorn der Kunde, hinten die Spalten des Trackings
+      const file = await owner.leadops.exportControllingLeads({ area: "tracking", period: "7", publicIds: [`TR${tag}A`, `TR${tag}C`] });
+      expect(file.columns.slice(-6)).toEqual(["Ausgeliefert am", "An", "Art", "Wie", "Gewartet seit", "Wartezeit"]); expect(file.rows).toHaveLength(2);
+      const rowA = file.rows.find((row) => row[file.columns.indexOf("ID")] === `TR${tag}A`)!; expect(rowA.slice(-4)).toEqual(["Kontingent voll", "nach Plan · Dienstag 40", rowA[file.columns.length - 2], "3 Tage"]); expect(rowA[file.columns.length - 5]).toBe(buyerName);
+      const rowC = file.rows.find((row) => row[file.columns.indexOf("ID")] === `TR${tag}C`)!; expect(rowC[file.columns.length - 4]).toBe("Kombi-Lead"); expect(rowC[file.columns.length - 1]).toBe("7 Tage");
+    } finally {
+      await db.delete(leadStatusEvents).where(inArray(leadStatusEvents.leadId, ids)); await db.delete(leadDeliveries).where(inArray(leadDeliveries.leadId, ids)); await db.delete(leads).where(inArray(leads.id, ids));
+    }
+  }, 120000);
 });

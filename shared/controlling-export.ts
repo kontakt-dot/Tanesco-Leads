@@ -10,15 +10,17 @@
 import { leadExportTable, type ExportField, type ExportLead, type LeadTable } from "./lead-export";
 import { isOptInKey, isOptInValue } from "./lead-fields";
 
-export const CONTROLLING_EXPORT_AREAS = ["nicht_ausgeliefert", "kontingent", "gespraeche"] as const;
+export const CONTROLLING_EXPORT_AREAS = ["nicht_ausgeliefert", "kontingent", "gespraeche", /* v576 */ "tracking"] as const;
 export type ControllingExportArea = (typeof CONTROLLING_EXPORT_AREAS)[number];
 /** Name der Datei und des Blatts */
-export const CONTROLLING_EXPORT_NAME: Record<ControllingExportArea, string> = { nicht_ausgeliefert: "Nicht ausgeliefert", kontingent: "Kontingent voll", gespraeche: "Fehlgeschlagene Gespräche" };
+export const CONTROLLING_EXPORT_NAME: Record<ControllingExportArea, string> = { nicht_ausgeliefert: "Nicht ausgeliefert", kontingent: "Kontingent voll", gespraeche: "Fehlgeschlagene Gespräche", tracking: "Tracking" };
 /** die Spalten des Bereichs – hinter den Angaben des Kunden */
 export const CONTROLLING_EXTRA_COLUMNS: Record<ControllingExportArea, readonly string[]> = {
   nicht_ausgeliefert: ["Warum nicht raus", "Grund", "Was hilft", "Freigegeben am"],
   kontingent: ["Wartet auf", "Wartet seit", "Geht raus"],
   gespraeche: ["Gespräch am", "Kampagne", "Grund"],
+  /** v576: wann raus, an wen, welche Art, wie, seit wann gewartet und wie lange */
+  tracking: ["Ausgeliefert am", "An", "Art", "Wie", "Gewartet seit", "Wartezeit"],
 };
 /** höchstens so viele Zeilen in einer Datei */
 export const CONTROLLING_EXPORT_LIMIT = 5000;

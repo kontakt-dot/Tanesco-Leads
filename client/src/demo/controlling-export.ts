@@ -5,6 +5,7 @@ import type { ExportLead } from "../../../shared/lead-export";
 import { leadDisplayName } from "../../../shared/lead-fields";
 import { notDeliveredLabel, type NotDeliveredOverview } from "../../../shared/not-delivered";
 import type { QuotaFullOverview } from "../../../shared/quota-full";
+import { trackKindsText, waitedText, type DeliveryTracking } from "../../../shared/delivery-tracking";
 import type { Store } from "./store";
 
 /**
@@ -41,6 +42,10 @@ export function registerControllingExport(env: { procedures: Record<string, Hand
       const overview = await env.procedures["leadops.notDeliveredLeads"]?.(undefined) as NotDeliveredOverview | undefined;
       const rows = (overview?.rows ?? []).filter((row) => !wanted || wanted.has(row.publicId)); const found = exportLeads(rows.map((row) => row.leadId));
       items = rows.map((row) => ({ lead: found.get(row.leadId) ?? null, categoryId: row.categoryId, extra: [notDeliveredLabel(row.reason.kind), row.reason.title, row.reason.todo, exportStamp(row.approvedAt)] }));
+    } else if (input.area === "tracking") { // v576: wie am Server – die Zeilen des Trackings im Zeitraum
+      const tracking = await env.procedures["leadops.deliveryTracking"]?.({ period: input.period ?? "7", from: input.from ?? null, to: input.to ?? null }) as DeliveryTracking | undefined;
+      const rows = (tracking?.rows ?? []).filter((row) => !wanted || wanted.has(row.publicId)); const found = exportLeads(rows.map((row) => row.leadId));
+      items = rows.map((row) => ({ lead: found.get(row.leadId) ?? null, extra: [exportStamp(row.deliveredAt), row.orderName ? `${row.buyerName} (Auslieferung „${row.orderName}“)` : row.buyerName, trackKindsText(row.kinds), row.how, exportStamp(row.waitedSince), waitedText(row.waitedHours)] }));
     } else if (input.area === "kontingent") {
       const overview = await env.procedures["leadops.quotaFullOverview"]?.(undefined) as QuotaFullOverview | undefined;
       const rows = (overview?.groups ?? []).flatMap((group) => group.leads.map((lead) => ({ who: group.who, lead }))).filter((row) => !wanted || wanted.has(row.lead.publicId)); const found = exportLeads(rows.map((row) => row.lead.leadId));
