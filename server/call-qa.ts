@@ -51,7 +51,7 @@ import { CALL_QA_PRESETS, carriedFollowUp, dataOriginFollowUpOf, presetByKey, pr
 import { callPeriodRange, type CallPeriod } from "../shared/call-period";
 import { OUTAGE_WAIT_PREFIX, outageServiceOf, outageServiceOfNote, outageWaitNote, serviceOutageOf, type ServiceOutage } from "../shared/call-outage"; // v507
 import { autoRetryPending, failedCallLists, plannedCallLists, summarizeFailed, type FailedCallLists, type FailedOverview, type PlannedCallLists } from "../shared/call-failure"; // v523, v528, v533
-import { detectTopic } from "../shared/call-topic";
+import { clearTopic, detectTopic, isUnclearTopic } from "../shared/call-topic";
 import { summarizeCalls } from "../shared/call-overview";
 import { locateByWords, markItems, normalizeSegments, parseClock, readTimeline, snapToSegment, timedTranscript, timelineStateOf, type CallSegment, type CallTimeline, type MarkItem, type TimelineState } from "../shared/call-timeline";
 export { markItems, timelineStateOf, type MarkItem, type TimelineState };
@@ -1057,7 +1057,7 @@ export async function setCallAgent(db: Db, tenantId: number, callId: number, age
 }
 /** Thema → Lead-Kategorie des Mandanten: vorhandene Kategorie mit passendem Namen, sonst neu anlegen (z. B. KI erkennt „Treppenlift“). */
 export async function resolveCallCategory(db: Db, tenantId: number, topic: string | null | undefined): Promise<number | null> {
-  const wanted = (topic ?? "").trim(); if (!wanted) return null;
+  const wanted = clearTopic(topic) ?? ""; if (!wanted) return null; // v580: aus „unklar“, „unbekannt“ o. Ä. wird nie eine Kategorie
   const norm = (value: string) => value.toLowerCase().replace(/[^a-zäöüß&]+/g, " ").replace(/\s+/g, " ").trim();
   const rows = (await db.select({ id: leadCategories.id, name: leadCategories.name, shortcode: leadCategories.shortcode, status: leadCategories.status }).from(leadCategories).where(and(eq(leadCategories.tenantId, tenantId), eq(leadCategories.isTemplate, false)))).filter((row) => !isKombiCategory(row)); // v538: nie „Kombi-Leads“ aus einem Gespräch
   const target = norm(wanted); const parts = target.split(" & ").map((part) => part.trim()).filter(Boolean);
@@ -1387,10 +1387,13 @@ export async function processCall(db: Db, callId: number, options: { fetchImpl?:
     if (!agentManual && !detectedAgent?.sure) { const fromAi = evaluation.agentName ? canonicalAgentName(evaluation.agentName, knownAgents) : null; await db.update(callRecords).set({ agentName: fromAi || agentName, agentSource: "ki" }).where(eq(callRecords.id, callId)); } // „ki“ = von der KI geprüft (findet sie keinen Namen, bleibt ein vorhandener echter Name stehen)
     // Lead-Kategorie: Thema laut KI (sonst Stichwörter) → vorhandene Kategorie oder neue
     let categoryId: number | null = call.leadCategoryId ?? null;
-    if (!categoryId) { categoryId = await resolveCallCategory(db, call.tenantId, evaluation.topic || detectTopic(transcript)).catch(() => null); if (categoryId) await db.update(callRecords).set({ leadCategoryId: categoryId }).where(eq(callRecords.id, callId)); }
+    // v580 (Bild vom 30.12., 12:38): sagt die KI „unklar“ statt das Thema leer zu lassen, zählen die Stichwörter im Gespräch – es entsteht keine Kategorie „unklar“
+    if (!categoryId) { categoryId = await resolveCallCategory(db, call.tenantId, clearTopic(evaluation.topic) || detectTopic(transcript)).catch(() => null); if (categoryId) await db.update(callRecords).set({ leadCategoryId: categoryId }).where(eq(callRecords.id, callId)); }
     // v496 (Punkt 8 der Auswertung vom 11.12.: „PV-Fragen nur bei PV-Leads“): das Produkt des Leads – seine Kategorie, sonst das Thema laut KI
     let product: string | null = evaluation.topic || null;
-    if (categoryId) { try { product = (await db.select({ name: leadCategories.name }).from(leadCategories).where(eq(leadCategories.id, categoryId)).limit(1))[0]?.name ?? product; } catch { /* dann das Thema laut KI */ } }
+    // v580: Die Bewertung bleibt genau wie bisher – schrieb die KI „unklar“, galt bisher die Kategorie „unklar“ als Produkt; so bleibt es für die Prüffragen
+    const unclearTopicAsBefore = !call.leadCategoryId && Boolean(evaluation.topic) && isUnclearTopic(evaluation.topic);
+    if (categoryId && !unclearTopicAsBefore) { try { product = (await db.select({ name: leadCategories.name }).from(leadCategories).where(eq(leadCategories.id, categoryId)).limit(1))[0]?.name ?? product; } catch { /* dann das Thema laut KI */ } }
     const dialer = extractDialerContact(call.payload, { ...DEFAULT_MAPPING, ...((config.fieldMapping ?? {}) as Record<string, string>) }); // Ergebnis im Dialer – für eigene Regeln
     if (earlier) evaluation.summary = `${earlierPartNote(earlier)} ${evaluation.summary}`.slice(0, 2000);
     const decided = decideCall(config, evaluation, judged, { dialerResult: dialer.result }); let decision = decided.decision; const rule = decided.rule;

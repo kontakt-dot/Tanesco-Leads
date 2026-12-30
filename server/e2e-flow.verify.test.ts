@@ -13541,4 +13541,31 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await db.delete(callRecords).where(inArray(callRecords.id, ids));
     }
   }, 120000);
+  it("v580. Kategorie „unklar“ (Bild vom 30.12., 12:38 und Wunsch 12:40): aus „unklar“ der KI entsteht keine Lead-Kategorie; Massenaktion „Lead-Kategorie ändern“ – Lead-Log vorher → nachher, keine Lieferung (Namen erfunden)", async () => {
+    const tenantId = S.tenantId as number; const tag = Date.now().toString(36).slice(-6).toUpperCase(); const ids: number[] = []; const catIds: number[] = [];
+    const { resolveCallCategory } = await import("./call-qa");
+    const countCategories = async () => (await db.select({ id: leadCategories.id }).from(leadCategories).where(eq(leadCategories.tenantId, tenantId))).length;
+    const before = await countCategories();
+    expect(await resolveCallCategory(db, tenantId, "unklar")).toBeNull(); expect(await resolveCallCategory(db, tenantId, "Unbekannt")).toBeNull(); expect(await resolveCallCategory(db, tenantId, "keine Angabe")).toBeNull();
+    expect(await countCategories()).toBe(before); // nichts angelegt
+    const target = (await owner.leadops.listCategories()).find((row) => row.status !== "inaktiv")!; expect(target).toBeTruthy();
+    // eine Kategorie wie die alte „unklar“ – mit zwei freigegebenen Leads
+    const unclearId = Number((await db.insert(leadCategories).values({ tenantId, shortcode: `U${tag}`.slice(0, 8), name: `unklar ${tag}`, status: "aktiv", geocodingRequired: false, marketplaceEnabled: false } as never))[0].insertId); catIds.push(unclearId);
+    const lead = async (suffix: string) => { const id = Number((await db.insert(leads).values({ tenantId, publicId: `KU${tag}${suffix}`, categoryId: unclearId, kind: "verkauf", firstName: "Ute", lastName: `Unklar ${suffix}`, phone: `+49 171 5800${ids.length}0`, email: `ute.unklar.${suffix.toLowerCase()}@example.org`, postcode: "55252", city: "Beispielstadt", country: "DE", status: "genehmigt", cost: "0.00", metadata: { street: "Beispielweg 1" } } as never))[0].insertId); ids.push(id); return id; };
+    try {
+      await lead("A"); await lead("B");
+      expect(await owner.leadops.assignLeadsToCategory({ publicIds: [`KU${tag}A`, `KU${tag}B`], categoryId: target.id })).toEqual({ updated: 2, unchanged: 0, categoryName: target.name });
+      const rows = await db.select({ categoryId: leads.categoryId, status: leads.status }).from(leads).where(inArray(leads.id, ids));
+      expect(rows.every((row) => row.categoryId === target.id && row.status === "genehmigt")).toBe(true); // Status bleibt – ausgeliefert wird danach mit „Ausliefern“
+      const notes = (await db.select({ note: leadStatusEvents.note }).from(leadStatusEvents).where(inArray(leadStatusEvents.leadId, ids))).map((row) => row.note);
+      expect(notes.filter((note) => note === `Lead-Kategorie geändert: „unklar ${tag}“ → „${target.name}“ (Massenaktion)`)).toHaveLength(2);
+      expect(await owner.leadops.assignLeadsToCategory({ publicIds: [`KU${tag}A`], categoryId: target.id })).toEqual({ updated: 0, unchanged: 1, categoryName: target.name });
+      expect((await db.select({ id: leadDeliveries.id }).from(leadDeliveries).where(inArray(leadDeliveries.leadId, ids))).length).toBe(0); // keine Lieferung dabei
+      // eine inaktive Kategorie steht nicht zur Wahl
+      await db.update(leadCategories).set({ status: "inaktiv" } as never).where(eq(leadCategories.id, unclearId));
+      await expect(owner.leadops.assignLeadsToCategory({ publicIds: [`KU${tag}A`], categoryId: unclearId })).rejects.toThrow("Lead-Kategorie wurde nicht gefunden oder ist nicht aktiv.");
+    } finally {
+      await db.delete(leadStatusEvents).where(inArray(leadStatusEvents.leadId, ids)); await db.delete(leads).where(inArray(leads.id, ids)); await db.delete(leadCategories).where(inArray(leadCategories.id, catIds));
+    }
+  }, 120000);
 });

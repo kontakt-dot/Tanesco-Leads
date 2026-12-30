@@ -22,3 +22,18 @@ export function detectTopic(transcript: string): string | null {
   const main = hits.filter((name) => name !== "Heizung" || !hits.includes("Wärmepumpe")).slice(0, 2); // Heizung nur, wenn keine Wärmepumpe
   return main.length ? main.join(" & ") : null;
 }
+
+/**
+ * v580 (Bild vom 30.12., 12:38: ein Lead mit der Kategorie „unklar“ – „wieso kommt der hier als unklar rein … löse das Problem … ich will keine Leads, die unklar
+ * sind“): Die KI soll das Thema leer lassen, wenn sie es nicht erkennt – manchmal schreibt sie aber „unklar“, „unbekannt“ o. Ä. Daraus wurde eine neue
+ * Lead-Kategorie „unklar“, für die es keine Auslieferung gibt. Solche Angaben gelten jetzt als „kein Thema“: Es entsteht keine Kategorie daraus, die
+ * Software nimmt die Stichwörter im Gespräch (detectTopic).
+ */
+const UNCLEAR_TOPIC = /^(?:unklar\w*|unbekannt\w*|unclear|unknown|ungeklärt|offen|keine?|keins|nichts|null|none|n\s*\/?\s*a|na|k\s*\.?\s*a\.?|-+|\?+|sonstige[sr]?|andere[sr]?|allgemein|diverses?|verschiedenes|kein(?:e)? (?:angabe|angaben|thema|produkt|ahnung)|nicht (?:erkennbar|erkannt|klar|bekannt|ersichtlich|eindeutig|bestimmbar|genannt))$/i;
+export function isUnclearTopic(topic: string | null | undefined): boolean {
+  const text = String(topic ?? "").replace(/[„“"'()[\].:,;!]+/g, " ").replace(/\s+/g, " ").trim();
+  if (!text) return true;
+  return UNCLEAR_TOPIC.test(text) || /^(?:unklar|unbekannt|nicht erkennbar|nicht klar)\b/i.test(text);
+}
+/** Das Thema laut KI – ohne Platzhalter wie „unklar“ (dann null). */
+export const clearTopic = (topic: string | null | undefined): string | null => (isUnclearTopic(topic) ? null : String(topic).trim());

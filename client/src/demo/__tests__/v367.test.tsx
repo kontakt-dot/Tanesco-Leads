@@ -8,6 +8,7 @@ import { localDemoLink } from "../link";
 import { getStore, resetStore } from "../backend";
 import { nameInitials } from "../../../../shared/lead-age";
 import { leadDisplayName } from "../../../../shared/lead-fields";
+import { sinceText } from "../../../../shared/lead-journey";
 import type { AppRouter } from "../../../../server/routers";
 
 /**
@@ -49,7 +50,7 @@ describe("Version 367", () => {
     expect(root.querySelector(".lp-hero h1")!.textContent).toBe(name); expect(root.querySelector(".lp-avatar")!.textContent).toBe(nameInitials(name));
     const category = table("leadCategories").find((row) => row.id === lead.categoryId)!;
     expect(root.querySelector(".lp-cat-code")).toBeNull(); expect(root.querySelector(".lp-cat-name")!.textContent).toBe(category.name); // seit v392 ohne Kürzel
-    expect(root.querySelector(".lp-id code")!.textContent).toBe(lead.publicId); expect(root.querySelector(".lp-facts")!.textContent).toContain("eingegangen vor");
+    expect(root.querySelector(".lp-id code")!.textContent).toBe(lead.publicId); expect(root.querySelector(".lp-facts")!.textContent).toContain(`eingegangen ${sinceText(lead.createdAt)}`); // v580: der Beispiel-Lead ist inzwischen älter als 30 Tage – dann „am …“ statt „vor …“
     expect(root.querySelector<HTMLAnchorElement>('.lp-quick a[href^="tel:"]')!.getAttribute("href")).toBe(`tel:${lead.phone}`); expect(root.querySelector<HTMLAnchorElement>('.lp-quick a[href^="mailto:"]')!.getAttribute("href")).toBe(`mailto:${lead.email}`);
     // Weg des Leads: vier Schritte, eingegangen und ausgeliefert erledigt, danach die Reklamation
     const steps = Array.from(root.querySelectorAll<HTMLElement>(".lp-step"));
