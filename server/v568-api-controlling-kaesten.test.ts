@@ -16,7 +16,7 @@ describe("Version 568 – API Controlling: die vier Bereiche als große Kästen"
     const page = read("../client/src/components/ApiControllingWorkspace.tsx");
     expect(page).toContain('<nav className="ac-areas" role="tablist" aria-label="Bereiche von API Controlling">');
     expect(page).not.toContain("ac-tabs"); expect(page).not.toContain("ac-tab-count");
-    expect(page).toContain('fehler: "beim Käufer nicht angekommen", nicht_ausgeliefert: "bei keinem Käufer", kontingent: "warten auf Platz beim Kunden", gespraeche: "nicht bewertet"');
+    expect(page).toContain('fehler: "beim Käufer nicht angekommen", nicht_ausgeliefert: "bei keinem Käufer", nachlieferung: "warten auf Platz beim Kunden", gespraeche: "nicht bewertet"');
     const css = read("../client/src/bausteine.css"); const block = css.slice(css.indexOf("/* Version 568"));
     expect(block).toContain(".ac-areas{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))"); expect(block).toContain("@media (max-width:900px){.ac-areas{grid-template-columns:repeat(2,minmax(0,1fr))");
     expect(block).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(/i);
@@ -28,7 +28,7 @@ describe("Version 568 – Leads: Reiter „Kontingent voll“", () => {
     const leads = read("../client/src/components/LiveLeads.tsx");
     expect(leads).toContain('const labels = ["Alle", "Neu", "Freigegeben", "Kontingent voll", "Ausgeliefert",');
     expect(leads).toContain('"Kontingent voll": "kontingent"'); expect(leads).toContain('quotaWaitingOnly: status === "Kontingent voll" || undefined');
-    expect(leads).toContain('href="/?page=API-Fehler&reiter=kontingent"');
+    expect(leads).toContain('href="/?page=API-Fehler&reiter=nachlieferung&teil=wartet"'); // v581
     expect(leads).toContain("Diese Leads sind freigegeben, aber das Kontingent ihres Kunden im Dashboard ist voll.");
   });
   it("Server: dieselben Leads wie unter API Controlling → „Kontingent voll“ (wartende Status und Vermerk), nur intern; die Zahl gilt für die Filter", () => {

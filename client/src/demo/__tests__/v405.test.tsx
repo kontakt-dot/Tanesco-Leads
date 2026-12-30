@@ -50,7 +50,8 @@ describe("Version 405 – „Ausgelieferte Leads“ an Firmenkunden und an Platt
     // v570: die Kunden stehen in ihren Umsatz-Kacheln – Firmenkunden nach Umsatz, dann Leads; Plattformen nach Leads, dann Geld
     const firms = (split.byCompany as Array<{ name: string; leads: number; revenue: number; byCategory?: Array<{ categoryId: number | null; leads: number }> }>).filter((row) => row.leads > 0).sort((a, b) => b.revenue - a.revenue || b.leads - a.leads || a.name.localeCompare(b.name, "de"));
     const tiles = Array.from(root.querySelectorAll<HTMLElement>(".db-rail .db-stat"));
-    const custText = (box: Element) => Array.from(box.querySelectorAll(".db-cust-row")).filter((row) => row.querySelector(".db-cust-leads > b")).map((row) => `${clean(row.querySelector(".db-cust-name")?.textContent)}${clean(row.querySelector(".db-cust-leads")?.textContent)}`).join("");
+    // v581: die Kategorien stehen als eigene Zeile unter „n Leads“ (nicht mehr in .db-cust-leads)
+    const custText = (box: Element) => Array.from(box.querySelectorAll(".db-cust-row")).filter((row) => row.querySelector(".db-cust-leads > b")).map((row) => `${clean(row.querySelector(".db-cust-name")?.textContent)}${clean(row.querySelector(".db-cust-leads")?.textContent)}${clean(row.querySelector(".db-split-whom-cats")?.textContent)}`).join("");
     // v558: „… % angekommen“ unter dem Kunden ist eigene Prüfung (v558.test.tsx) – hier Name, Zahl und Sparten
     expect(parts[0].querySelector(".db-split-who")).toBeNull(); expect(custText(tiles[1])).toBe(toWhom(firms, "Firmenkunden"));
     for (const firm of firms) expect(parts[0].title).toContain(`${firm.name}: ${firm.leads} ${firm.leads === 1 ? "Lead" : "Leads"}`);

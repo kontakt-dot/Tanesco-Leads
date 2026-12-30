@@ -30,7 +30,7 @@ describe("Version 573 – Leads unter „Kontingent voll“: an wen und wann sie
   it("„Geht raus: … – an …“, spätestens …; Nachliefern aus; liegt; noch ohne Plan", () => {
     expect(quotaWaitNote(wait, { who: "Beispiel Wärme GmbH", when: "Di, 29.12. ab 8 Uhr", deadline: "Donnerstag, 07.01.", state: "wartet" })).toEqual({
       short: "Geht raus: Di, 29.12. ab 8 Uhr – an Beispiel Wärme GmbH",
-      long: "Freigegeben – wartet auf das Kontingent von Beispiel Wärme GmbH. Geht raus: Di, 29.12. ab 8 Uhr, spätestens Donnerstag, 07.01.. Steuern unter API Controlling → „Kontingent voll“ (jetzt ausliefern, an einen anderen Kunden, stoppen).",
+      long: "Freigegeben – wartet auf das Kontingent von Beispiel Wärme GmbH. Geht raus: Di, 29.12. ab 8 Uhr, spätestens Donnerstag, 07.01.. Steuern unter API Controlling → „Nachlieferung“ (jetzt ausliefern, an einen anderen Kunden, stoppen).", // v581
     });
     expect(quotaWaitNote(wait, { when: "Nachliefern ist in der Auslieferung aus – bitte selbst entscheiden", deadline: "–", state: "wartet" }).short).toBe("Geht nicht von selbst raus – Nachliefern ist aus");
     expect(quotaWaitNote({ ...wait, stopped: "2026-12-20T08:00:00Z" }, { when: "liegt seit 20.12.", deadline: "Sonntag, 20.12.", state: "liegt" }).short).toBe("Liegt seit 20.12. – geht nicht mehr von selbst raus");

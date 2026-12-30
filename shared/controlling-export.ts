@@ -13,7 +13,7 @@ import { isOptInKey, isOptInValue } from "./lead-fields";
 export const CONTROLLING_EXPORT_AREAS = ["nicht_ausgeliefert", "kontingent", "gespraeche", /* v576 */ "tracking"] as const;
 export type ControllingExportArea = (typeof CONTROLLING_EXPORT_AREAS)[number];
 /** Name der Datei und des Blatts */
-export const CONTROLLING_EXPORT_NAME: Record<ControllingExportArea, string> = { nicht_ausgeliefert: "Nicht ausgeliefert", kontingent: "Kontingent voll", gespraeche: "Fehlgeschlagene Gespräche", tracking: "Tracking" };
+export const CONTROLLING_EXPORT_NAME: Record<ControllingExportArea, string> = { nicht_ausgeliefert: "Nicht ausgeliefert", kontingent: "Nachlieferung - wartet noch" /* v581 */, gespraeche: "Fehlgeschlagene Gespräche", tracking: "Nachlieferung - nachgeliefert" /* v581, bis v580 „Tracking“ */ };
 /** die Spalten des Bereichs – hinter den Angaben des Kunden */
 export const CONTROLLING_EXTRA_COLUMNS: Record<ControllingExportArea, readonly string[]> = {
   nicht_ausgeliefert: ["Warum nicht raus", "Grund", "Was hilft", "Freigegeben am"],

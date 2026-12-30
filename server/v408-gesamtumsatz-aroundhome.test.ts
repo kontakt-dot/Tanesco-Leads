@@ -53,8 +53,8 @@ describe("Version 408 – Gesamtumsatz, Zeilen je Kunde, Kategorien je Seite", (
     expect(view).not.toContain("totalFoot"); expect(view).not.toContain("Gesamtumsatz aus Firmenkunden und Plattformen");
     // v570: die Kunden stehen in ihren Umsatz-Kacheln – je Zeile Bild oder Kürzel, Name, Geld, Leads mit Sparten
     expect(view).toContain('<ul className="db-cust-list" aria-label={label}>{shown.map((row) => { const picture = buyerPicture(null, row.name, true); const paid = row.paid;');
-    expect(view).toContain('<span className="db-cust-name">{row.name}</span><b className="db-cust-money">{currency(row.amount)}</b>');
-    expect(view).toContain('<span className="db-cust-leads">{row.leads ? <><b>{row.leads.toLocaleString("de-DE")}</b> {row.leads === 1 ? "Lead" : "Leads"}{whomCategories(row.byCategory)}</> : "Geld für Leads aus früheren Zeiträumen"}</span>');
+    expect(view).toContain('<span className="db-cust-name">{row.name}</span>'); expect(view).toContain('<b className="db-cust-money">{currency(row.amount)}</b>'); // v581: Leads und Umsatz in einer Zeile unter dem Namen
+    expect(view).toContain('<span className="db-cust-figs"><span className="db-cust-leads">{row.leads ? <><b>{row.leads.toLocaleString("de-DE")}</b> <span className="db-cust-word">{row.leads === 1 ? "Lead" : "Leads"}</span></> : <span className="db-cust-earlier">Geld für Leads aus früheren Zeiträumen</span>}</span><b className="db-cust-money">{currency(row.amount)}</b></span>'); expect(view).toContain("{row.leads ? whomCategories(row.byCategory) : null}"); // v581
     expect(view).not.toContain("catPills("); // v481 (Wunsch vom 10.12.: „nicht unten alles zusammen“): die Sparten stehen je Kunde hinter seiner Zahl
     expect(view).toContain('"noch nichts validiert"'); // Plattformen stehen auch mit 0 € da (v559: „validiert“)
     expect(view).not.toContain("const paying ="); // die alten Schilder der zahlenden Plattformen sind durch die Zeilen ersetzt

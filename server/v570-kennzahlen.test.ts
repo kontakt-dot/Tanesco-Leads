@@ -36,7 +36,7 @@ describe("Version 570 – Kennzahlen oben im Dashboard", () => {
     const board = read("../client/src/components/LiveDashboard.tsx");
     for (const part of ['foot={sides.firms ? moneyList(firmLines, "firms", "Umsatz je Firmenkunde") : null}', 'foot={sides.platforms ? moneyList(platformLines, "platforms", "Geld je Plattform") : null}',
       '.sort((a, b) => b.amount - a.amount || b.leads - a.leads || a.name.localeCompare(b.name, "de"));', 'return out.sort((a, b) => b.leads - a.leads || b.amount - a.amount || a.name.localeCompare(b.name, "de"));',
-      '<span className="db-cust-name">{row.name}</span><b className="db-cust-money">{currency(row.amount)}</b>', '"Geld für Leads aus früheren Zeiträumen"',
+      '<span className="db-cust-name">{row.name}</span>', '<b className="db-cust-money">{currency(row.amount)}</b></span>' /* v581 */, '>Geld für Leads aus früheren Zeiträumen</span>' /* v581: eigenes Feld */,
       '{paid.confirmedLeads.toLocaleString("de-DE")} validiert</button> : "noch nichts validiert"}{paid.openLeads ? ` · ${paid.openLeads.toLocaleString("de-DE")} offen` : ""}',
       /* v573 (Wunsch vom 28.12., 19:33): die Zeile „… beim Käufer angekommen · Dubletten · abgelehnt“ für alle ist weg – je Käufer in seiner Zeile */]) expect(board, part).toContain(part);
     expect(board).not.toContain("beim Käufer angekommen{duplicatesOf(arrivedTotals)"); expect(board).not.toContain("{arrival}");

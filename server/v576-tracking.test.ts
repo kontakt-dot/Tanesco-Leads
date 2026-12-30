@@ -104,15 +104,15 @@ describe("Version 576 – Tracking: Server, Oberfläche, Datei, Hilfe", () => {
   });
   it("API Controlling: fünfter Kasten „Tracking“ – zählt die letzten 7 Tage, ohne „offen“-Farbe; der Bereich mit Art, Zeitraum, Kunde, Suche und Liste", () => {
     const workspace = read("../client/src/components/ApiControllingWorkspace.tsx"); const panel = read("../client/src/components/DeliveryTrackingPanel.tsx");
-    expect(workspace).toContain('{ key: "tracking", label: "Tracking", icon: History');
-    expect(workspace).toContain('tracking: "in 7 Tagen nachgeliefert"');
-    expect(workspace).toContain('badge[key] && key !== "tracking"');
-    expect(workspace).toContain('tab === "tracking" ? <DeliveryTrackingPanel onShowQuota={() => setTab("kontingent")} />');
+    // v581: „Tracking“ ist jetzt der Teil „Nachgeliefert“ unter „Nachlieferung“ (die Zahl der 7 Tage steht dort und unter dem Kasten)
+    expect(workspace).toContain('{ key: "nachlieferung", label: "Nachlieferung", icon: History');
+    expect(workspace).toContain('`${AREA_NOTE.nachlieferung} · ${count(tracked)} in 7 Tagen nachgeliefert`');
+    expect(workspace).toContain(': <DeliveryTrackingPanel onShowQuota={() => onPart("wartet")} />}');
     expect(panel).toContain('<ControllingDownload area="tracking" period={period} publicIds={shown.map((row) => row.publicId)} total={shown.length} />');
     expect(panel).toContain('aria-label="Kunde"'); expect(panel).toContain('aria-label="Zeitraum"'); expect(panel).toContain('aria-label="Art"');
   });
   it("Datei: eigener Bereich mit den Spalten des Trackings", () => {
-    expect(CONTROLLING_EXPORT_AREAS).toContain("tracking"); expect(CONTROLLING_EXPORT_NAME.tracking).toBe("Tracking");
+    expect(CONTROLLING_EXPORT_AREAS).toContain("tracking"); expect(CONTROLLING_EXPORT_NAME.tracking).toBe("Nachlieferung - nachgeliefert"); // v581
     expect(CONTROLLING_EXTRA_COLUMNS.tracking).toEqual(["Ausgeliefert am", "An", "Art", "Wie", "Gewartet seit", "Wartezeit"]);
   });
   it("CSS: fünf Kästen (am Handy „Tracking“ allein in einer Zeile), nur Farben aus dem Schema", () => {
@@ -125,7 +125,7 @@ describe("Version 576 – Tracking: Server, Oberfläche, Datei, Hilfe", () => {
     expect(block).toContain('.db .db-orders tfoot>tr>th[scope="row"]{vertical-align:middle;padding-left:16px;font-size:15px;font-weight:800;color:var(--lt-ink)!important}');
   });
   it("Hilfe", () => {
-    expect(helpAnswer("Wo sehe ich, wann die Leads mit Kontingent voll ausgeliefert wurden?")).toContain("Seit Version 576 gibt es unter API Controlling den Bereich „Tracking“");
+    expect(helpAnswer("Wo sehe ich, wann die Leads mit Kontingent voll ausgeliefert wurden?")).toContain("Der Teil „Nachgeliefert“ (seit Version 576, bis Version 580 „Tracking“)"); // v581
     expect(helpAnswer("Wann wurden die Kombi-Leads ausgeliefert?")).toContain("„Tracking“");
     expect(helpAnswer("Tracking-URL für WattFox erzeugen")).not.toContain("Seit Version 576");
   });

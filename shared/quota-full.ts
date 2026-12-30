@@ -63,7 +63,7 @@ export function buildQuotaFull(input: {
  */
 export function quotaWaitNote(wait: { who?: string | null; stopped?: string | null }, planned?: Pick<QuotaFullLead, "when" | "deadline" | "state"> & { who?: string | null } | null): { short: string; long: string } {
   const who = planned?.who?.trim() || wait.who?.trim() || "seines Kunden";
-  const steer = "Steuern unter API Controlling → „Kontingent voll“ (jetzt ausliefern, an einen anderen Kunden, stoppen).";
+  const steer = "Steuern unter API Controlling → „Nachlieferung“ (jetzt ausliefern, an einen anderen Kunden, stoppen)."; // v581: bis v580 „Kontingent voll“
   if (planned?.state === "liegt" || wait.stopped) { const since = planned?.when?.replace(/^liegt\s+/i, "") ?? ""; return { short: `Liegt${since ? ` ${since}` : ""} – geht nicht mehr von selbst raus`, long: `Wartete auf das Kontingent von ${who}; der letzte Tag zum Nachliefern ist vorbei. ${steer}` }; }
   if (!planned) return { short: `Wartet auf das Kontingent von ${who}`, long: `Freigegeben – wartet, bis bei ${who} wieder Platz im Kontingent ist. ${steer}` };
   if (/nachliefern ist in der auslieferung aus/i.test(planned.when)) return { short: "Geht nicht von selbst raus – Nachliefern ist aus", long: `Wartet auf das Kontingent von ${who}. In der Auslieferung ist „Nachliefern“ aus – du entscheidest selbst. ${steer}` };

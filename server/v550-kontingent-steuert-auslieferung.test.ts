@@ -102,7 +102,7 @@ describe("Version 550 – Kontingent im Dashboard steuert die Auslieferung (Rege
     const [card] = withWaiting([{ account: { id: 7 }, quota, quotas: [quota, all] }], [{ accountId: 7, categoryId: 2 }, { accountId: 7, categoryId: 1 }, { accountId: 8, categoryId: 2 }]);
     expect(card.quotas.map((item) => item.waiting)).toEqual([1, 2]); expect(card.quota?.waiting).toBe(1);
     const reason = notDeliveredReason({ problem: null, deliveries: [], autoDeliver: true, fromCall: true, quotaWait: { who: "Aroundhome" } } as never);
-    expect(reason).toMatchObject({ kind: "wartet", title: "Wartet auf das Kontingent von Aroundhome", inApiErrors: false, todo: "Nichts zu tun – oder unter API Controlling → „Kontingent voll“ steuern (jetzt ausliefern, an einen anderen Kunden, Kontingent erhöhen)." }); // v560
+    expect(reason).toMatchObject({ kind: "wartet", title: "Wartet auf das Kontingent von Aroundhome", inApiErrors: false, todo: "Nichts zu tun – oder unter API Controlling → „Nachlieferung“ steuern (jetzt ausliefern, an einen anderen Kunden, Kontingent erhöhen)." }); // v560
   });
 
   it("eingebaut: Auslieferung, Zeitplaner, API Controlling, direkt an einen Käufer, Dashboard, Auslieferungs-Formular, Vorschau, Hilfe", () => {

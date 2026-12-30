@@ -22,7 +22,7 @@ describe("Version 579 – gelieferte Leads je Kunde größer", () => {
 
   it("Inhalt unverändert: „76 Leads“ mit den Kategorien dahinter; Hilfe", () => {
     const page = read("../client/src/components/LiveDashboard.tsx");
-    expect(page).toContain('<span className="db-cust-leads">{row.leads ? <><b>{row.leads.toLocaleString("de-DE")}</b> {row.leads === 1 ? "Lead" : "Leads"}{whomCategories(row.byCategory)}</> : "Geld für Leads aus früheren Zeiträumen"}</span>');
+    expect(page).toContain('<span className="db-cust-figs"><span className="db-cust-leads">{row.leads ? <><b>{row.leads.toLocaleString("de-DE")}</b> <span className="db-cust-word">{row.leads === 1 ? "Lead" : "Leads"}</span></> : <span className="db-cust-earlier">Geld für Leads aus früheren Zeiträumen</span>}</span><b className="db-cust-money">{currency(row.amount)}</b></span>'); // v581: neu gestaltet, die Zahl bleibt <b> in .db-cust-leads
     expect(helpAnswer("Was zeigt der Graph oben rechts, macht das Sinn?")).toContain("Seit Version 579 stehen in diesen beiden Kacheln die gelieferten Leads je Kunde größer");
   });
 });

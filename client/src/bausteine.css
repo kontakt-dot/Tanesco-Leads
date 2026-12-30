@@ -6631,3 +6631,73 @@ html.dark .pr-mark.has-picture,html.dark .pr-card.has-brand .pr-mark.has-picture
   .db-cust-row .db-cust-leads .db-whom-chip{font-size:15px}
   .db-cust-row .db-cust-leads .db-whom-chip[data-emoji]::before{font-size:14px}
 }
+
+/* ─────────────────────────── Version 581 ───────────────────────────
+ * 1) Umsatz-Kacheln, je Kunde (Bild vom 30.12., 12:34: „Die Anzeige der Leads besser, übersichtlicher, epischer, professioneller, besser lesbar vor allem …
+ *    Nicht so viel Kleinkram“): oben Bild und Name, darunter groß die Leads und rechts der Umsatz, die Kategorien als ruhige Schilder (ohne Punkte dazwischen),
+ *    darunter eine Zeile mit validiert/offen und angekommen.
+ * 2) Auslieferungsverteilung, „Gesamt“ (Bild vom 30.12., 12:35: „mach auch unten nochmal diesen Gesamtbalken besser, epischer, übersichtlicher,
+ *    professioneller“): ein Band in der Akzentfarbe (hell: Tanesco-Rot, dunkel: Lila), weiße Schrift, große Zahlen, über jeder Zahl, was sie ist.
+ * Nur Variablen.
+ */
+.db-cust-row{grid-template-columns:36px minmax(0,1fr);grid-template-areas:"mono name" "mono figs" "mono cats" "mono meta";column-gap:12px;row-gap:6px;align-items:start;padding:14px 0}
+.db-cust-row::before,.db-cust-pic{width:36px;height:36px;border-radius:10px}
+.db-cust-row .db-cust-name{grid-area:name;display:flex;align-items:center;min-height:36px;font-size:14px;font-weight:750;line-height:1.25}
+.db-cust-figs{grid-area:figs;display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 14px;min-width:0}
+.db-cust-row .db-cust-leads{display:inline-flex;align-items:baseline;gap:5px;font-size:13px;font-weight:650;line-height:1.1;color:var(--lt-ink-2)}
+.db-cust-row .db-cust-leads>b{font-size:24px;font-weight:850;letter-spacing:-.02em;color:var(--lt-ink);font-variant-numeric:tabular-nums}
+.db-cust-row .db-cust-earlier{font-size:12.5px;font-weight:600;line-height:1.35;color:var(--lt-muted)}
+.db-cust-row .db-cust-money{justify-self:auto;margin-left:auto;font-size:17px;font-weight:800;line-height:1.1;color:var(--lt-ink);white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}
+.db-cust-row .db-split-whom-cats{grid-area:cats;display:flex;flex-wrap:wrap;gap:6px;margin:0}
+.db-cust-row .db-split-whom-cats .db-whom-sep{display:none}
+.db-cust-row .db-split-whom-cats .db-whom-chip{gap:5px;padding:3px 10px 3px 8px;border-radius:999px;background:color-mix(in srgb,var(--c,var(--lt-accent)) 14%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--c,var(--lt-accent)) 32%,transparent);font-size:12.5px;font-weight:750;line-height:1.4;color:var(--lt-ink)}
+.db-cust-row .db-split-whom-cats .db-whom-chip[data-emoji]::before{font-size:12px}
+.db-cust-meta{grid-area:meta;display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px;min-width:0;font-size:12px;font-weight:600;line-height:1.4;color:var(--lt-muted)}
+.db-cust-meta .db-cust-paid{text-align:left;white-space:normal;font-size:inherit;line-height:inherit}
+.db-cust-meta .db-whom-arrived{font-size:inherit}
+@media (max-width:760px){
+  .db-cust-row{grid-template-columns:42px minmax(0,1fr);grid-template-areas:"mono name" "mono figs" "mono cats" "mono meta";column-gap:14px;row-gap:8px;padding:16px 0}
+  .db-cust-row::before,.db-cust-pic{width:42px;height:42px;border-radius:12px}
+  .db-cust-row .db-cust-name{min-height:42px;font-size:16px}
+  .db-cust-row .db-cust-leads{font-size:15px}
+  .db-cust-row .db-cust-leads>b{font-size:28px}
+  .db-cust-row .db-cust-money{font-size:20px}
+  .db-cust-row .db-split-whom-cats .db-whom-chip{padding:4px 12px 4px 10px;font-size:14px}
+  .db-cust-row .db-split-whom-cats .db-whom-chip[data-emoji]::before{font-size:13.5px}
+  .db-cust-meta{font-size:13.5px}
+}
+/* „Gesamt“ als Band */
+.db .db-orders tfoot.db-total-band>tr>th,.db .db-orders tfoot.db-total-band>tr>td{padding-top:16px;padding-bottom:16px;background:var(--lt-accent-strong);color:var(--lt-accent-ink)!important;vertical-align:middle;border-color:var(--lt-accent-strong)!important}
+.db .db-orders tfoot.db-total-band>tr>th[scope="row"]{padding-left:22px;font-size:18px;font-weight:850;letter-spacing:-.01em;color:var(--lt-accent-ink)!important}
+.db .db-orders tfoot.db-total-band>tr>th[scope="row"] small{display:block;margin-top:2px;font-size:12px;font-weight:600;letter-spacing:0;color:color-mix(in srgb,var(--lt-accent-ink) 78%,transparent)}
+.db .db-orders tfoot.db-total-band td[data-label]::before{content:attr(data-label);display:block;margin-bottom:5px;font-size:11px;font-weight:700;line-height:1.2;white-space:nowrap;color:color-mix(in srgb,var(--lt-accent-ink) 72%,transparent)}
+.db .db-orders tfoot.db-total-band td b,.db .db-orders tfoot.db-total-band td .db-quota-num{font-size:20px;font-weight:850;line-height:1.15;color:var(--lt-accent-ink)!important;font-variant-numeric:tabular-nums}
+.db .db-orders tfoot.db-total-band td small,.db .db-orders tfoot.db-total-band td .db-pct,.db .db-orders tfoot.db-total-band td .db-quota-note,.db .db-orders tfoot.db-total-band td .db-muted{color:color-mix(in srgb,var(--lt-accent-ink) 78%,transparent)!important}
+.db .db-orders tfoot.db-total-band .db-pick{color:inherit}
+/* die Zahl „Beim Käufer angekommen“ ist sonst grün (Regel von v500 mit !important) – im Band weiß wie die anderen */
+.db .db-orders tfoot.db-total-band td.num b.db-good,.db .db-orders tfoot.db-total-band td.num b.db-dup,.db .db-orders tfoot.db-total-band td.num b.db-refused,.db .db-orders tfoot.db-total-band td.num b.db-storno{color:var(--lt-accent-ink)!important}
+.db .db-orders tfoot.db-total-band .db-acc-meter{background:color-mix(in srgb,var(--lt-accent-ink) 25%,transparent)}
+.db .db-orders tfoot.db-total-band .db-acc-meter>i{background:var(--lt-accent-ink)}
+.db .db-orders tfoot.db-total-band .db-cash.is-total b{font-size:22px}
+/* 3) API Controlling (Bild vom 30.12., 12:37: „nicht Tracking, sondern Nachlieferung … Lieferung und Kontingent voll überschneidet sich … kombiniere es zu einem
+ *    Menüpunkt … die Seitenabstände stimmen an einigen Stellen nicht“): wieder vier Kästen; unter „Nachlieferung“ zwei Teile – „Wartet noch“ und „Nachgeliefert“ –
+ *    im selben Look (eigene Namen nl-…, denn .ac-parts gibt es schon für die Liste der Käufer unter „Nicht ausgeliefert“); in der Liste „Nachgeliefert“ haben Suche, Tage und Hinweise denselben Abstand zum Rand wie der Kopf (20 px, am Handy 14 px). */
+.ac-areas{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media (max-width:1180px){.ac-areas{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media (max-width:900px){.ac-areas{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.nl-parts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0 0 14px}
+.nl-part{display:grid;grid-template-columns:auto auto minmax(0,1fr);grid-template-areas:"icon count label" "icon note note";align-items:center;justify-items:start;column-gap:10px;row-gap:1px;padding:12px 16px;border:1px solid var(--lt-line);border-radius:14px;background:var(--lt-tile);font-family:inherit;text-align:left;cursor:pointer;transition:border-color .15s,box-shadow .15s}
+.nl-part .nl-part-icon{grid-area:icon;box-sizing:content-box;width:16px;height:16px;padding:8px;border:1px solid var(--lt-line);border-radius:10px;color:var(--lt-muted)}
+.nl-part .nl-part-count{grid-area:count;font-size:22px;line-height:1.1;font-weight:800;letter-spacing:-.02em;color:var(--lt-ink);font-variant-numeric:tabular-nums}
+.nl-part span{grid-area:label;font-size:14px;font-weight:750;color:var(--lt-ink)}
+.nl-part small{grid-area:note;font-size:11.5px;line-height:1.35;color:var(--lt-muted)}
+.nl-part:hover{border-color:var(--lt-line-2)}
+.nl-part.has-open .nl-part-count{color:var(--lt-accent-strong)}
+.nl-part.is-active{border-color:var(--lt-accent-strong);box-shadow:inset 0 -3px 0 var(--lt-accent-strong)}
+.nl-part.is-active .nl-part-icon{border-color:var(--lt-accent-strong);color:var(--lt-accent-strong)}
+.nl-part:focus-visible{outline:2px solid var(--lt-accent-strong);outline-offset:2px}
+@media (max-width:640px){.nl-parts{grid-template-columns:minmax(0,1fr);gap:8px}.nl-part{padding:10px 12px}}
+.tr-panel .tr-tools{margin:0;padding:16px 20px 12px}
+.tr-panel .tr-day{margin:0;padding:0 20px 18px}
+.tr-panel>.af-empty,.tr-panel>.af-clear,.tr-panel .af-more-rows{margin-left:20px;margin-right:20px}
+@media (max-width:640px){.tr-panel .tr-tools{padding:12px 14px 10px}.tr-panel .tr-day{padding:0 14px 14px}.tr-panel>.af-empty,.tr-panel>.af-clear,.tr-panel .af-more-rows{margin-left:14px;margin-right:14px}}

@@ -29,10 +29,12 @@ describe("Version 568 – API Controlling als große Kästen, Leads → „Konti
 
   it("API Controlling: vier Kästen mit Zahl, Name und Zeile darunter gleich unter dem Kopf; ein Klick öffnet den Bereich; keine kleinen Reiter mehr im Kopf", async () => {
     window.history.replaceState(null, "", "/?page=API-Fehler");
-    const view = mount(); await until(() => view.container.querySelectorAll(".ac-areas .ac-area").length === 5 /* v576: „Tracking“ */ && Boolean(view.container.querySelector(".af-tiles .af-tile")));
+    const view = mount(); await until(() => view.container.querySelectorAll(".ac-areas .ac-area").length === 4 /* v576: „Tracking“; v581: wieder vier – „Nachlieferung“ */ && Boolean(view.container.querySelector(".af-tiles .af-tile")));
     const areas = () => Array.from(view.container.querySelectorAll<HTMLButtonElement>(".ac-areas .ac-area"));
-    expect(areas().map((area) => clean(area.querySelector("span")?.textContent))).toEqual(["API-Fehler", "Nicht ausgeliefert", "Kontingent voll", "Fehlgeschlagene Gespräche", "Tracking"]);
-    expect(areas().map((area) => clean(area.querySelector("small")?.textContent))).toEqual([AREA_NOTE.fehler, AREA_NOTE.nicht_ausgeliefert, AREA_NOTE.kontingent, AREA_NOTE.gespraeche, AREA_NOTE.tracking]);
+    expect(areas().map((area) => clean(area.querySelector("span")?.textContent))).toEqual(["API-Fehler", "Nicht ausgeliefert", "Nachlieferung", "Fehlgeschlagene Gespräche"]);
+    const notes = areas().map((area) => clean(area.querySelector("small")?.textContent));
+    expect([notes[0], notes[1], notes[3]]).toEqual([AREA_NOTE.fehler, AREA_NOTE.nicht_ausgeliefert, AREA_NOTE.gespraeche]);
+    expect(notes[2].startsWith(AREA_NOTE.nachlieferung)).toBe(true); // v581: dahinter, wenn es welche gab: „· N in 7 Tagen nachgeliefert“
     expect(areas()[0].getAttribute("aria-selected")).toBe("true"); expect(areas()[0].className).toContain("is-active");
     expect(view.container.querySelector(".ac-tabs")).toBeNull(); expect(view.container.querySelector(".page-intro [role=tab]")).toBeNull();
     // die Kästen stehen zwischen Kopf und dem Rest der Seite, die Kästen „Offene Probleme“ bleiben darunter
@@ -41,7 +43,7 @@ describe("Version 568 – API Controlling als große Kästen, Leads → „Konti
     await until(() => clean(areas()[1].querySelector(".ac-area-count")?.textContent) === overview.ready.toLocaleString("de-DE"));
     expect(clean(areas()[1].querySelector(".ac-area-count")?.textContent)).toBe(overview.ready.toLocaleString("de-DE"));
     await act(async () => { fireEvent.click(areas()[2]); }); await settle(500);
-    expect(window.location.search).toContain("reiter=kontingent"); expect(areas()[2].getAttribute("aria-selected")).toBe("true"); expect(areas()[0].getAttribute("aria-selected")).toBe("false");
+    expect(window.location.search).toContain("reiter=nachlieferung"); expect(areas()[2].getAttribute("aria-selected")).toBe("true"); expect(areas()[0].getAttribute("aria-selected")).toBe("false");
   }, 60_000);
 
   it("Leads: Reiter „Kontingent voll“ gleich nach „Freigegeben“ – mit Zahl, nur die wartenden Leads, darüber die Erklärung und der Weg zu API Controlling", async () => {
@@ -62,7 +64,7 @@ describe("Version 568 – API Controlling als große Kästen, Leads → „Konti
     for (const lead of approved) expect(shown.some((text) => text.includes(String(lead.publicId)) || text.includes(String(lead.lastName ?? "—")))).toBe(true);
     const note = view.container.querySelector(".lt-quota-note")!; expect(note).toBeTruthy();
     expect(clean(note.textContent)).toContain(QUOTA_LIST_EXPLAINED);
-    expect(note.querySelector("a")?.getAttribute("href")).toBe("/?page=API-Fehler&reiter=kontingent");
+    expect(note.querySelector("a")?.getAttribute("href")).toBe("/?page=API-Fehler&reiter=nachlieferung&teil=wartet"); // v581
     // dieselbe Liste über die Abfrage
     const list = await callProcedure("leadops.listLeadsPaged", { quotaWaitingOnly: true, pageSize: 25 }) as { rows: Row[]; total: number; counts: Record<string, number> };
     expect(list.total).toBe(2); expect(list.counts.kontingent).toBe(2); expect(list.rows.map((row) => row.publicId).sort()).toEqual(approved.map((lead) => lead.publicId).sort());

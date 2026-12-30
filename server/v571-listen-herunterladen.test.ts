@@ -74,7 +74,7 @@ describe("Version 571 – Listen unter API Controlling", () => {
     expect(routers).toContain("const ready = Math.max(0, (statusCounts.find((row) => row.status === \"genehmigt\")?.count ?? 0) - heldIds.length - quotaWaiting);");
     expect(read("./not-delivered.ts")).toContain('eq(leads.status, "genehmigt"), notHeld, sql`JSON_EXTRACT(${leads.metadata}, \'$.quotaWait\') IS NULL`)).orderBy(leads.createdAt)');
     const page = read("../client/src/components/ApiControllingWorkspace.tsx");
-    expect(page).toContain('auf ein volles Kontingent – {data.quotaWaiting === 1 ? "er steht" : "sie stehen"} nicht hier, sondern unter <button type="button" className="ac-link" onClick={onShowQuota}>„Kontingent voll“</button>.');
+    expect(page).toContain('auf ein volles Kontingent – {data.quotaWaiting === 1 ? "er steht" : "sie stehen"} nicht hier, sondern unter <button type="button" className="ac-link" onClick={onShowQuota}>„Nachlieferung“</button>.'); // v581
   });
 
   it("die Kästen unter API Controlling schmal und ruhig – Zahl und Name in einer Zeile, keine grauen Flächen", () => {

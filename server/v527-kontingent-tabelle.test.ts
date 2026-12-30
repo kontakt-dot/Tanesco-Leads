@@ -94,7 +94,7 @@ describe("v527 – Abfrage und Tabelle", () => {
     expect(page).toContain('{ key: "quota", group: "kontingent", label: "diese Woche", name: "Kontingent", hint: QUOTA_HEAD_HINT },');
     expect(page.indexOf('{ key: "accepted", group: "angekommen"')).toBeLessThan(page.indexOf('{ key: "quota", group: "kontingent"'));
     expect(page.indexOf('{ key: "quota", group: "kontingent"')).toBeLessThan(page.indexOf('{ key: "duplicates", group: "nicht"'));
-    expect(page).toContain('<td className="num db-center db-g-start db-quota-cell"><QuotaCell view={quota} empty={quotaEmpty} /></td>');
+    expect(page).toContain('<td className="num db-center db-g-start db-quota-cell" data-label={labels ? "Kontingent diese Woche" : undefined}><QuotaCell view={quota} empty={quotaEmpty} /></td>'); // v581
     expect(page).toContain("quota={customerQuota(quotas)} quotaEmpty={noQuota}");
     expect(page).toContain("quota={ownQuota ?? allCategoriesQuota(quotas)} quotaEmpty={noQuota}");
     expect(page).toContain("quota={quotaTotal}");

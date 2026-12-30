@@ -13568,4 +13568,29 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await db.delete(leadStatusEvents).where(inArray(leadStatusEvents.leadId, ids)); await db.delete(leads).where(inArray(leads.id, ids)); await db.delete(leadCategories).where(inArray(leadCategories.id, catIds));
     }
   }, 120000);
+  it("v581. Auslieferungsverteilung (Bild vom 30.12., 12:35: „Enpal wird angezeigt, obwohl die gar keine Leads bekommen haben, und Hyper fehlt“): leere Zeilen fallen weg, Kunden mit Leads in dieser Woche bleiben mit 0; Summe unverändert (Namen erfunden)", async () => {
+    const tenantId = S.tenantId as number; const tag = Date.now().toString(36).slice(-6).toUpperCase(); const active = `V581 Aktiv ${tag}`; const idle = `V581 Ohne ${tag}`; const ids: number[] = [];
+    const { weekStartOf } = await import("../shared/invoices"); const weekStart = weekStartOf(new Date()); const DAY = 86_400_000;
+    const cat = (await owner.leadops.listCategories())[0].id;
+    const lead = async (suffix: string) => { const id = Number((await db.insert(leads).values({ tenantId, publicId: `VD${tag}${suffix}`, categoryId: cat, kind: "verkauf", firstName: "Vera", lastName: `Verteilung ${suffix}`, phone: `+49 171 5810${ids.length}0`, email: `vera.verteilung.${suffix.toLowerCase()}@example.org`, postcode: "55252", city: "Beispielstadt", country: "DE", status: "zugewiesen", cost: "0.00", metadata: { street: "Beispielweg 1" } } as never))[0].insertId); ids.push(id); return id; };
+    try {
+      // „Hyper“: diese Woche (Montag früh) ein Lead angekommen; „Enpal“: nur ein übersprungener Versuch gerade eben
+      await db.insert(leadDeliveries).values({ tenantId, leadId: await lead("A"), buyerName: active, unitPrice: "45.00", result: "angenommen", occurredAt: new Date(weekStart.getTime() + 60_000) } as never);
+      await db.insert(leadDeliveries).values({ tenantId, leadId: await lead("B"), buyerName: idle, unitPrice: "0.00", result: "übersprungen", skipReason: "Für diesen Käufer fehlt die Schnittstelle (erfunden).", occurredAt: new Date(Date.now() - 30_000) } as never);
+      const mine = (rows: Array<{ buyerName: string; accepted: number; revenue: number }>, name: string) => rows.filter((row) => row.buyerName === name);
+      // ein Zeitraum nur um „jetzt“ (wie „Heute“, aber ohne Montag früh)
+      const now = await owner.leadops.orderDeliveryStatistics({ from: new Date(Date.now() - 60_000), until: new Date(Date.now() + 60_000) });
+      expect(mine(now.rows, idle)).toHaveLength(0); // nichts angekommen, nichts abgelehnt – steht nicht da
+      expect(mine(now.rows, active)).toHaveLength(1); expect(mine(now.rows, active)[0]).toMatchObject({ accepted: 0, revenue: 0 }); // diese Woche Leads bekommen – steht mit 0 da
+      expect(now.totals.accepted).toBe(now.rows.reduce((sum, row) => sum + row.accepted, 0));
+      // die ganze Woche: mit seinen Zahlen
+      const week = await owner.leadops.orderDeliveryStatistics({ from: weekStart });
+      expect(mine(week.rows, active)).toHaveLength(1); expect(mine(week.rows, active)[0]).toMatchObject({ accepted: 1, revenue: 45 }); expect(mine(week.rows, idle)).toHaveLength(0);
+      // ein Zeitraum vor dieser Woche: niemand kommt dazu
+      const before = await owner.leadops.orderDeliveryStatistics({ from: new Date(weekStart.getTime() - 8 * DAY), until: new Date(weekStart.getTime() - DAY) });
+      expect(mine(before.rows, active)).toHaveLength(0);
+    } finally {
+      await db.delete(leadDeliveries).where(inArray(leadDeliveries.leadId, ids)); await db.delete(leadStatusEvents).where(inArray(leadStatusEvents.leadId, ids)); await db.delete(leads).where(inArray(leads.id, ids));
+    }
+  }, 120000);
 });

@@ -32,14 +32,17 @@ describe("Version 576 – API Controlling → Tracking", () => {
   it("fünfter Kasten „Tracking“ öffnet je Tag die nachgelieferten Leads und Kombi-Leads – mit Uhrzeit, Kunde, wie und Wartezeit; Art, Kunde und Suche filtern", async () => {
     window.history.replaceState(null, "", "/?page=API-Fehler");
     const view = mount(); const root = view.container;
-    await until(() => root.querySelectorAll(".ac-areas .ac-area").length === 5);
-    const box = root.querySelector<HTMLButtonElement>(".ac-areas .ac-area.is-tracking")!; expect(clean(box.querySelector("span")?.textContent)).toBe("Tracking");
-    expect(box.className).not.toContain("has-open"); // kein offenes Problem
-    await click(box, 1200); expect(new URLSearchParams(window.location.search).get("reiter")).toBe("tracking");
+    // v581: „Tracking“ ist jetzt der Teil „Nachgeliefert“ im Kasten „Nachlieferung“ (zusammen mit „Kontingent voll“ = „Wartet noch“)
+    await until(() => root.querySelectorAll(".ac-areas .ac-area").length === 4);
+    const box = root.querySelector<HTMLButtonElement>(".ac-areas .ac-area.is-nachlieferung")!; expect(clean(box.querySelector("span")?.textContent)).toBe("Nachlieferung");
+    await click(box, 1200); expect(new URLSearchParams(window.location.search).get("reiter")).toBe("nachlieferung");
+    const part = () => root.querySelector<HTMLButtonElement>(".nl-parts .nl-part.is-nachgeliefert")!;
+    await until(() => Boolean(root.querySelector(".nl-parts .nl-part.is-nachgeliefert"))); await click(part(), 1200);
+    expect(new URLSearchParams(window.location.search).get("teil")).toBe("nachgeliefert"); expect(part().getAttribute("aria-selected")).toBe("true");
     await until(() => root.querySelectorAll(".tr-row").length > 0);
     const data = await callProcedure("leadops.deliveryTracking", { period: "7" }) as DeliveryTracking;
-    await until(() => clean(box.querySelector(".ac-area-count")?.textContent) !== "–"); // die Zahl im Kasten kommt aus einer eigenen Abfrage – unter Last etwas später
-    expect(data.total).toBeGreaterThan(0); expect(clean(box.querySelector(".ac-area-count")?.textContent)).toBe(data.total.toLocaleString("de-DE"));
+    await until(() => clean(part().querySelector(".nl-part-count")?.textContent) !== "–"); // die Zahl kommt aus einer eigenen Abfrage – unter Last etwas später
+    expect(data.total).toBeGreaterThan(0); expect(clean(part().querySelector(".nl-part-count")?.textContent)).toBe(data.total.toLocaleString("de-DE"));
     expect(root.querySelectorAll(".tr-row").length).toBe(Math.min(data.total, 300));
     // je Tag eine Überschrift mit Zahl; je Zeile Uhrzeit, Lead (Link), Kunde, Art, wie
     const first = root.querySelector(".tr-day h3"); expect(clean(first?.textContent)).toMatch(/^[A-Za-zÄÖÜäöüß]+, \d{2}\.\d{2}\.\d+ Leads?$/);
@@ -59,7 +62,7 @@ describe("Version 576 – API Controlling → Tracking", () => {
     expect(root.querySelectorAll(".tr-row").length).toBe(Math.min(data.rows.filter((item) => item.buyerName === name).length, 300));
     await act(async () => { fireEvent.change(buyer, { target: { value: "" } }); }); await settle(400);
     // Suche nach einer Nummer
-    const search = root.querySelector<HTMLInputElement>('input[aria-label="Tracking durchsuchen"]')!;
+    const search = root.querySelector<HTMLInputElement>('input[aria-label="Nachgeliefert durchsuchen"]')!;
     await act(async () => { fireEvent.change(search, { target: { value: data.rows[0].publicId } }); }); await settle(400);
     expect(root.querySelectorAll(".tr-row").length).toBe(1);
     // Liste herunterladen ist da

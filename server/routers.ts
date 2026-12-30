@@ -1102,7 +1102,13 @@ export const appRouter = router({
       const [{ deliveryRows, orderRows, cancelledLeadIds, claimsByLead }, customers] = await Promise.all([orderDistributionData(db, tenant.id), customerFilterFor(db, tenant.id, input.customers)]);
       const fromSupplier = supplierMatcher(input.suppliers); // v445: Lieferanten-Filter (Lieferant des Leads)
       const events = byCustomers(fromSupplier ? deliveryRows.filter(fromSupplier) : deliveryRows, customers.match, { orderRows: true }); const options = { from: input.from, until: input.until, categoryId: input.categoryId, categoryIds: input.categoryIds, orderId: input.orderId, cancelledLeadIds, claimsByLead };
-      const { picked: _picked, ...distribution } = computeOrderDistribution(events, options);
+      const { picked: _picked, ...computed } = computeOrderDistribution(events, options);
+      // v581 (Bild vom 30.12., 12:35: „So wird hier Enpal angezeigt, obwohl die gar keine Leads bekommen haben, und Hyper Holding fehlt einfach“): leere Zeilen
+      // fallen weg; Zeilen, über die diese Woche Leads ankamen, bleiben (mit 0) – wenn der Zeitraum in diese Woche reicht. Die Summe bleibt gleich.
+      const { reachesWeek, shownDistributionRows } = await import("../shared/distribution-rows"); const { weekStartOf } = await import("../shared/invoices");
+      const weekStart = weekStartOf(new Date());
+      const weekRows = reachesWeek(input.until, weekStart) ? computeOrderDistribution(events, { ...options, from: weekStart, until: undefined }).rows : null;
+      const distribution = { ...computed, rows: shownDistributionRows(computed.rows, weekRows) };
       // v561 (Bild vom 26.12., 21:09: „Meine das hier ist leer“ – bei den Auslieferungen von Wattfox stand nur „validiert je Kunde“): das validierte Geld je Zeile
       const [entries, accepted] = await Promise.all([
         import("./partner-report").then(async ({ platformMoneyEntriesFor }) => platformMoneyEntriesFor(db, tenant.id, { from: input.from, until: input.until, categoryIds: input.categoryIds?.length ? input.categoryIds : input.categoryId ? [input.categoryId] : null, onlyAccountIds: customers.accountIds, onlyLeadIds: await supplierLeadIds(db, tenant.id, input.suppliers) })),

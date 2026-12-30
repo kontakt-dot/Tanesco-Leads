@@ -38,14 +38,14 @@ export function DeliveryTrackingPanel({ onShowQuota }: { onShowQuota: () => void
       <button type="button" className={`af-tile ${!kind ? "is-active" : ""}`} aria-pressed={!kind} onClick={() => setKind("")}><strong>{count(data.total)}</strong><span>Alle</span><small>beide Arten</small></button>
       {TRACK_KINDS.map((item) => <button key={item} type="button" className={`af-tile tr-kind-tile is-${item} ${kind === item ? "is-active" : ""} ${data.counts[item] ? "has-items" : ""}`} aria-pressed={kind === item} onClick={() => setKind(kind === item ? "" : item)}><strong>{count(data.counts[item])}</strong><span>{item === "kombi" ? "Kombi-Leads" : TRACK_LABEL[item]}</span><small>{TRACK_HINT[item]}</small></button>)}
     </section>}
-    <section className="af-panel tr-panel" aria-label="Tracking">
+    <section className="af-panel tr-panel" aria-label="Nachgeliefert">
       <header className="af-head"><div><h2>Wann gingen sie raus?</h2><p>{summary}{data && (data.open.kontingent || data.open.kombi) ? <> Noch nicht raus: {data.open.kontingent ? <><button type="button" className="ac-link" onClick={onShowQuota}>{count(data.open.kontingent)} {data.open.kontingent === 1 ? "wartet" : "warten"} auf ein Kontingent</button>{data.open.kombi ? " · " : ""}</> : null}{data.open.kombi ? `${count(data.open.kombi)} Kombi-${data.open.kombi === 1 ? "Lead wartet" : "Leads warten"} auf ${data.open.kombi === 1 ? "seinen" : "ihren"} Tag` : ""}.</> : null}</p></div>
         <div className="ac-head-tools">
           <div className="ac-periods" role="group" aria-label="Zeitraum">{CALL_QUICK_PERIODS.map(([key, label]) => <button key={key} type="button" className={period === key ? "is-active" : ""} aria-pressed={period === key} onClick={() => setPeriod(key)}>{label}</button>)}</div>
           <select className="tr-more" aria-label="Weitere Zeiträume" value={more} onChange={(event) => { if (event.target.value) setPeriod(event.target.value as CallPeriodKey); }}><option value="">Weitere …</option>{CALL_MORE_PERIODS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>
         </div></header>
       <div className="tr-tools">
-        <label className="af-search ac-search"><Search aria-hidden="true" /><input aria-label="Tracking durchsuchen" placeholder="Name, Nummer, Kategorie …" value={search} onChange={(event) => setSearch(event.target.value)} />{search && <button type="button" aria-label="Suche leeren" onClick={() => setSearch("")}><X /></button>}</label>
+        <label className="af-search ac-search"><Search aria-hidden="true" /><input aria-label="Nachgeliefert durchsuchen" placeholder="Name, Nummer, Kategorie …" value={search} onChange={(event) => setSearch(event.target.value)} />{search && <button type="button" aria-label="Suche leeren" onClick={() => setSearch("")}><X /></button>}</label>
         <select className="tr-buyer" aria-label="Kunde" value={buyer} onChange={(event) => setBuyer(event.target.value)}><option value="">Alle Kunden</option>{(data?.buyers ?? []).map((name) => <option key={name} value={name}>{name}</option>)}</select>
         <ControllingDownload area="tracking" period={period} publicIds={shown.map((row) => row.publicId)} total={shown.length} />
       </div>

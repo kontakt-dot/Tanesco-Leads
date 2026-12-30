@@ -99,9 +99,9 @@ describe("Version 571 – Listen unter API Controlling", () => {
     // die Seite: über der Liste ein Satz mit dem Weg zu „Kontingent voll“; der Kasten zählt ohne ihn
     const root = await open("page=API-Fehler&reiter=nicht_ausgeliefert", 3200); await until(() => /auf ein volles Kontingent/.test(root.textContent ?? ""));
     const panel = root.querySelector('.af-panel[aria-label="Nicht ausgeliefert"]')!;
-    expect(clean(panel.querySelector(".af-head p")?.textContent)).toMatch(/1 Lead wartet auf ein volles Kontingent – er steht nicht hier, sondern unter „Kontingent voll“\.$/);
+    expect(clean(panel.querySelector(".af-head p")?.textContent)).toMatch(/1 Lead wartet auf ein volles Kontingent – er steht nicht hier, sondern unter „Nachlieferung“\.$/); // v581
     const box = Array.from(root.querySelectorAll(".ac-areas .ac-area")).find((node) => clean(node.querySelector("span")?.textContent) === "Nicht ausgeliefert")!; expect(clean(box.querySelector(".ac-area-count")?.textContent)).toBe(String(overview.ready));
-    await click(panel.querySelector(".af-head p .ac-link"), 600); expect(new URLSearchParams(window.location.search).get("reiter")).toBe("kontingent");
+    await click(panel.querySelector(".af-head p .ac-link"), 600); expect(new URLSearchParams(window.location.search).get("reiter")).toBe("nachlieferung"); expect(new URLSearchParams(window.location.search).get("teil")).toBe("wartet"); // v581
   }, 60_000);
 
   it("„Kontingent voll“: der Knopf steht da – ohne wartende Leads gesperrt", async () => {

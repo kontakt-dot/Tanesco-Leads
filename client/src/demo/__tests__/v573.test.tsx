@@ -84,8 +84,9 @@ describe("Version 573 – Dashboard (Bild 19:33) und „Kontingent voll“ mit D
       expect(clean(document.querySelector(".db-pick-dialog")?.textContent)).toContain("Dublette");
     }
     // Reihenfolge in der Zeile: Name, dann Umsatz
+    // v581: Name oben, darunter Leads und Umsatz in einer Zeile (.db-cust-figs) – der Umsatz steht weiter nach dem Namen
     const first = root.querySelector<HTMLElement>(".db-rail .db-cust-row")!; const children = Array.from(first.children).map((node) => node.className);
-    expect(children.indexOf("db-cust-name")).toBeLessThan(children.indexOf("db-cust-money"));
+    expect(children.indexOf("db-cust-name")).toBeLessThan(children.indexOf("db-cust-figs")); expect(first.querySelector(".db-cust-figs .db-cust-money")).toBeTruthy();
   }, 60_000);
 
   it("Leads → „Kontingent voll“: unter dem Status steht, an wen und wann der Lead rausgeht", async () => {
@@ -99,7 +100,7 @@ describe("Version 573 – Dashboard (Bild 19:33) und „Kontingent voll“ mit D
     const note = view.container.querySelector<HTMLElement>(".lt-status-why.is-quota")!; expect(note).toBeTruthy();
     if (planned && !/Nachliefern ist in der Auslieferung aus/.test(planned.when)) expect(clean(note.textContent)).toBe(`Geht raus: ${planned.when} – an ${planned.who}`);
     else expect(clean(note.textContent)).toMatch(/^(Geht nicht von selbst raus – Nachliefern ist aus|Wartet auf das Kontingent von Beispiel Wärme GmbH)$/);
-    expect(note.title).toContain("Steuern unter API Controlling → „Kontingent voll“");
+    expect(note.title).toContain("Steuern unter API Controlling → „Nachlieferung“"); // v581
   }, 60_000);
 
   it("Leads → „Kontingent voll“ ohne wartende Leads: die Liste ist leer (wie am Server) – nicht alle Leads", async () => {

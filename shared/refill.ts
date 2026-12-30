@@ -11,7 +11,7 @@
  *  - Montag ist nie ein Tag zum Nachliefern: Montags laufen nur die neuen Leads.
  *  - Ein wartender Lead geht an einem Tag des Plans raus, sobald sein Kontingent Platz hat – je Auslieferung und Tag höchstens die Menge („der Rest“ = ohne Grenze).
  *  - Spätestens am letzten Tag des Plans in der Woche, nachdem er zu warten begann (voreingestellt: Donnerstag der nächsten Woche). Wartet er dann noch,
- *    wartet er nicht mehr von selbst: Er bleibt liegen und steht unter API Controlling → „Kontingent voll“ zum Entscheiden.
+ *    wartet er nicht mehr von selbst: Er bleibt liegen und steht unter API Controlling → „Nachlieferung“ (bis v580 „Kontingent voll“) zum Entscheiden.
  *  - Das Kontingent im Dashboard bleibt die Obergrenze; nachgeliefert wird nur, was hineinpasst.
  */
 import { shiftDay } from "./berlin-days";
@@ -115,14 +115,14 @@ export function refillWhenText(plan: RefillPlan, since: Date | string, now: Date
 }
 /** Der Satz unter dem Kasten in der Auslieferung */
 export function refillSummary(plan: RefillPlan): string {
-  if (!plan.on) return "Aus: Wartende Leads gehen nicht von selbst raus – du entscheidest unter API Controlling → „Kontingent voll“.";
+  if (!plan.on) return "Aus: Wartende Leads gehen nicht von selbst raus – du entscheidest unter API Controlling → „Nachlieferung“.";
   const last = REFILL_DAY_NAMES[Math.max(...plan.days.map((entry) => entry.day)) - 1];
-  return `${refillDaysText(plan)}, je ab ${REFILL_HOUR} Uhr – spätestens bis ${last} der Woche danach. Was dann noch wartet, steht unter API Controlling → „Kontingent voll“.`;
+  return `${refillDaysText(plan)}, je ab ${REFILL_HOUR} Uhr – spätestens bis ${last} der Woche danach. Was dann noch wartet, steht unter API Controlling → „Nachlieferung“.`;
 }
 /** Vermerk im Lead-Log beim Nachliefern */
 export const refillNote = (plan: RefillPlan, day: RefillDay): string => `${REFILL_NOTE_PREFIX} (${REFILL_DAY_NAMES[day.day - 1]} ${day.amount === null ? "der Rest" : day.amount.toLocaleString("de-DE")})`;
 /** Vermerk, wenn bis zum letzten Tag kein Platz war */
-export const refillStoppedNote = (who: string, deadline: Date): string => `${REFILL_STOPPED_PREFIX}: bis ${refillDayText(deadline)} kein Platz bei ${who}. Bitte unter API Controlling → „Kontingent voll“ entscheiden – jetzt ausliefern, an einen anderen Kunden, Kontingent erhöhen oder nicht mehr ausliefern.`.slice(0, 900);
+export const refillStoppedNote = (who: string, deadline: Date): string => `${REFILL_STOPPED_PREFIX}: bis ${refillDayText(deadline)} kein Platz bei ${who}. Bitte unter API Controlling → „Nachlieferung“ entscheiden – jetzt ausliefern, an einen anderen Kunden, Kontingent erhöhen oder nicht mehr ausliefern.`.slice(0, 900);
 
 /** Eine laufende Auslieferung mit ihrem Plan (Server: server/quota-gate.ts, Vorschau: client/src/demo/quota-gate.ts) */
 export type RefillOrder = { orderId: number; orderNumber: string; name: string | null; buyerUserId: number | null; categoryIds: number[]; plan: RefillPlan };
@@ -134,7 +134,7 @@ export function refillPlanFor(orders: RefillOrder[], buyerUserId: number, catego
 /** Der Satz im Lead-Log, wenn ein Lead anfängt zu warten */
 export function refillWaitText(plan: RefillPlan, since: Date | string, order: Pick<RefillOrder, "name" | "orderNumber"> | null): string {
   const where = order ? `der Auslieferung „${order.name?.trim() || order.orderNumber}“` : "für alle Auslieferungen";
-  if (!plan.on) return `Nachliefern ist in ${order ? where : "der Auslieferung"} aus – er geht nicht von selbst raus. Entscheiden unter API Controlling → „Kontingent voll“.`;
+  if (!plan.on) return `Nachliefern ist in ${order ? where : "der Auslieferung"} aus – er geht nicht von selbst raus. Entscheiden unter API Controlling → „Nachlieferung“.`;
   return `Die Software liefert ihn nach dem Plan ${where} nach (${refillDaysText(plan)}, je ab ${REFILL_HOUR} Uhr, nie montags) – spätestens ${refillDayText(refillDeadline(plan, since))}`; // das Datum endet schon mit Punkt
 }
 /** Beim Speichern einer Auslieferung ohne Angabe zum Nachliefern (ältere Seite): der bisherige Plan bleibt */

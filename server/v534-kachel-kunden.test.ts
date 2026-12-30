@@ -12,10 +12,10 @@ describe("Version 534 – Kunden in der Kachel „Ausgelieferte Leads“", () =>
   it("Zeile je Kunde: Kürzel-Schild und Anteil kommen aus der Gestaltung, der Text bleibt Name · Zahl · Sparten", () => {
     const page = read("../client/src/components/LiveDashboard.tsx");
     // v570: die Zeilen stehen jetzt in den Umsatz-Kacheln – Kürzel-Schild aus der Gestaltung, Name, Geld, darunter Leads mit Sparten
-    expect(page).toContain('<li key={row.name} className="db-cust-row" data-mono={whomMono(row.name)} title={`${row.name}: ${leadsWord(row.leads)} · ${currency(row.amount)}`}>');
-    expect(page).toContain('<b>{row.leads.toLocaleString("de-DE")}</b> {row.leads === 1 ? "Lead" : "Leads"}{whomCategories(row.byCategory)}');
+    expect(page).toContain('<li key={row.name} className={`db-cust-row is-${side}`} data-mono={whomMono(row.name)} title={`${row.name}: ${leadsWord(row.leads)} · ${currency(row.amount)}`}>'); // v581
+    expect(page).toContain('<span className="db-cust-leads">{row.leads ? <><b>{row.leads.toLocaleString("de-DE")}</b> <span className="db-cust-word">{row.leads === 1 ? "Lead" : "Leads"}</span></> :'); expect(page).toContain("{row.leads ? whomCategories(row.byCategory) : null}"); // v581: Leads groß, die Kategorien in eigener Zeile
     // v558 (Wunsch vom 26.12.: „Ladebalken bei Around und bei Wattfox weg“): statt der Linie „… % angekommen“
-    expect(page).not.toContain('<span className="db-whom-line"'); expect(page).toContain("{whomArrived(row.name)}"); // v570: „angekommen“ in eigener Zeile der Kunden-Zeile
+    expect(page).not.toContain('<span className="db-whom-line"'); expect(page).toContain("const arrived = whomArrived(row.name);"); // v581 (vorher {whomArrived(row.name)}); v570: „angekommen“ in eigener Zeile der Kunden-Zeile
     // Sparten als Schilder in ihrer Farbe, mit Zeichen – der Punkt dazwischen bleibt im Text
     expect(page).toContain('<span className="db-whom-chip" data-emoji={category ? categoryEmoji(category) || undefined : undefined} style={category ? ({ "--c": categoryColor(category) } as CSSProperties) : undefined}>');
     expect(page).toContain('{index ? <span className="db-whom-sep" aria-hidden="true">{"\\u00a0· "}</span> : null}');

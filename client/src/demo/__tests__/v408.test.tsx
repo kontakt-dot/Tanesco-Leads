@@ -69,7 +69,8 @@ describe("Version 408 – Dashboard: Gesamtumsatz, Zeilen je Kunde, Kategorien j
     await click(tiles[3].querySelector(".info-tip-trigger"), 400); expect(clean(document.querySelector('[data-slot="popover-content"].info-tip span')?.textContent)).toBe(REVENUE_HINTS.total);
     // v570: in „Ausgelieferte Leads“ keine Kunden mehr – sie stehen in ihren Umsatz-Kacheln, jeder mit „n Leads“ (seit v464), dahinter seine Sparten (v481)
     expect(tiles[0].querySelectorAll(".db-split-who")).toHaveLength(0);
-    const lines = Array.from(tiles[1].querySelectorAll(".db-cust-leads")).map((node) => clean(node.textContent));
+    // v581: „n Leads“ und darunter die Kategorien als eigene Zeile der Kunden-Zeile
+    const lines = Array.from(tiles[1].querySelectorAll(".db-cust-row")).filter((row) => row.querySelector(".db-cust-leads > b")).map((row) => `${clean(row.querySelector(".db-cust-leads")?.textContent)}${clean(row.querySelector(".db-split-whom-cats")?.textContent)}`);
     expect(lines.length).toBeGreaterThan(1); expect(lines.every((line) => /^[\d.]+ Leads?/.test(line))).toBe(true); expect(lines.some((line) => /^[\d.]+ Leads?\d/.test(line))).toBe(true);
   }, 60_000);
 

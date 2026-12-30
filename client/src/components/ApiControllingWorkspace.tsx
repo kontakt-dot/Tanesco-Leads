@@ -23,28 +23,37 @@ import { NOT_DELIVERED_KINDS, notDeliveredLabel, sinceDays, type NotDeliveredKin
  * Drei Reiter oben im Kopf, wie im Dashboard: API-Fehler (die Seite wie bisher) · Nicht ausgeliefert · Fehlgeschlagene Gespräche. Der Reiter steht in der
  * Adresse (?page=API-Fehler&reiter=…); die Adresse der Seite bleibt, damit alte Links weiter gehen.
  */
-export type ControllingTab = "fehler" | "nicht_ausgeliefert" | "kontingent" | "gespraeche" | "tracking";
+export type ControllingTab = "fehler" | "nicht_ausgeliefert" | "nachlieferung" | "gespraeche";
+/**
+ * v581 (Bild vom 30.12., 12:37: „ich möchte nicht, dass es Tracking heißt, sondern halt Nachlieferung. Lieferung und Kontingent voll ist ja irgendwo das Gleiche,
+ * es überschneidet sich – kombiniere den Punkt sinnhaft und mach daraus einen Menüpunkt“): „Kontingent voll“ (v560) und „Tracking“ (v576) sind jetzt ein Bereich
+ * „Nachlieferung“ mit zwei Teilen: „Wartet noch“ (die wartenden Leads mit „jetzt ausliefern“, „an anderen Kunden“, „stoppen“) und „Nachgeliefert“ (wann sie und
+ * die Kombi-Leads rausgingen). Alte Adressen (reiter=kontingent, reiter=tracking) öffnen den passenden Teil.
+ */
+export type RefillPart = "wartet" | "nachgeliefert";
 const TABS: Array<{ key: ControllingTab; label: string; icon: typeof Unplug; intro: string }> = [
   { key: "fehler", label: "API-Fehler", icon: Unplug, intro: "Was beim Käufer nicht ankam. Du siehst den Grund in einfachen Worten, korrigierst den Lead und schickst ihn noch einmal los." },
   { key: "nicht_ausgeliefert", label: "Nicht ausgeliefert", icon: PackageX, intro: "Freigegebene Leads, die bei keinem Käufer sind – bei jedem steht, warum er nicht rausgeht und was hilft." },
-  // v560 (Wunsch vom 26.12., 16:23: „… bei API Controlling eine extra Anzeige für diese volles-Kontingent-Operation, damit ich es von da aus perfekt steuern kann“)
-  { key: "kontingent", label: "Kontingent voll", icon: Gauge, intro: "Leads, die warten, weil das Kontingent im Dashboard voll ist – wann sie nachgeliefert werden, und was du jetzt tun kannst." },
+  // v560 „Kontingent voll“ + v576 „Tracking“ → v581 „Nachlieferung“
+  { key: "nachlieferung", label: "Nachlieferung", icon: History, intro: "Leads, die warten, weil das Kontingent beim Kunden voll ist – und was schon nachgeliefert wurde, auch die Kombi-Leads: an wen, wie und nach wie langer Wartezeit." },
   { key: "gespraeche", label: "Fehlgeschlagene Gespräche", icon: PhoneOff, intro: "Gespräche, die nicht bewertet werden konnten – ihr Lead wird nicht freigegeben und geht deshalb nicht raus. Je Grund steht, was hilft." },
-  // v576 (Wunsch vom 29.12., 14:21: „… eine Tracking-Ansicht, die ich sehe, wann die Leads mit Kontingent voll ausgeliefert wurden und wann die Kombi-Leads …“)
-  { key: "tracking", label: "Tracking", icon: History, intro: "Wann die Leads mit „Kontingent voll“ nachgeliefert wurden und wann die Kombi-Leads rausgingen – an wen, wie und nach wie langer Wartezeit. Filtern nach Art, Zeitraum und Kunde." },
 ];
-const readTab = (): ControllingTab => { try { const value = new URLSearchParams(window.location.search).get("reiter"); return TABS.some((tab) => tab.key === value) ? value as ControllingTab : "fehler"; } catch { return "fehler"; } };
+/** alte Adressen: reiter=kontingent → Nachlieferung (wartet noch), reiter=tracking → Nachlieferung (nachgeliefert) */
+const readTab = (): ControllingTab => { try { const value = new URLSearchParams(window.location.search).get("reiter"); if (value === "kontingent" || value === "tracking") return "nachlieferung"; return TABS.some((tab) => tab.key === value) ? value as ControllingTab : "fehler"; } catch { return "fehler"; } };
+const readPart = (): RefillPart => { try { const params = new URLSearchParams(window.location.search); const part = params.get("teil"); if (part === "wartet" || part === "nachgeliefert") return part; return params.get("reiter") === "tracking" ? "nachgeliefert" : "wartet"; } catch { return "wartet"; } };
 const count = (value: number) => value.toLocaleString("de-DE");
 /** v568: die kleine Zeile unter dem Namen des Bereichs – was die Zahl zählt */
-export const AREA_NOTE: Record<ControllingTab, string> = { fehler: "beim Käufer nicht angekommen", nicht_ausgeliefert: "bei keinem Käufer", kontingent: "warten auf Platz beim Kunden", gespraeche: "nicht bewertet", tracking: "in 7 Tagen nachgeliefert" };
+export const AREA_NOTE: Record<ControllingTab, string> = { fehler: "beim Käufer nicht angekommen", nicht_ausgeliefert: "bei keinem Käufer", nachlieferung: "warten auf Platz beim Kunden", gespraeche: "nicht bewertet" };
 
 export default function ApiControllingWorkspace() {
   const [tab, setTabState] = useState<ControllingTab>(readTab);
-  useEffect(() => { const onPop = () => setTabState(readTab()); window.addEventListener("popstate", onPop); return () => window.removeEventListener("popstate", onPop); }, []);
-  const setTab = (next: ControllingTab) => {
-    setTabState(next); window.scrollTo({ top: 0 });
-    try { const url = new URL(window.location.href); if (next === "fehler") url.searchParams.delete("reiter"); else url.searchParams.set("reiter", next); window.history.replaceState(window.history.state, "", url.toString()); } catch { /* ohne Adresse bleibt nur der Reiter */ }
+  const [part, setPartState] = useState<RefillPart>(readPart); // v581: Teil der Nachlieferung
+  useEffect(() => { const onPop = () => { setTabState(readTab()); setPartState(readPart()); }; window.addEventListener("popstate", onPop); return () => window.removeEventListener("popstate", onPop); }, []);
+  const setTab = (next: ControllingTab, nextPart?: RefillPart) => {
+    setTabState(next); if (nextPart) setPartState(nextPart); window.scrollTo({ top: 0 });
+    try { const url = new URL(window.location.href); if (next === "fehler") url.searchParams.delete("reiter"); else url.searchParams.set("reiter", next); if (next === "nachlieferung") url.searchParams.set("teil", nextPart ?? part); else url.searchParams.delete("teil"); window.history.replaceState(window.history.state, "", url.toString()); } catch { /* ohne Adresse bleibt nur der Reiter */ }
   };
+  const setPart = (next: RefillPart) => setTab("nachlieferung", next);
   const [period, setPeriod] = useState<CallPeriodKey>("30"); // Reiter „Fehlgeschlagene Gespräche“
   // Zahlen an den Reitern: offene API-Fehler (wie am Menüpunkt), nicht ausgelieferte Leads (wie die Kachel unter „Leads“), fehlgeschlagene Gespräche im gewählten Zeitraum
   const apiOpen = trpc.leadops.apiErrorCount.useQuery(undefined, { retry: false, staleTime: 30_000 }).data?.open;
@@ -52,16 +61,30 @@ export default function ApiControllingWorkspace() {
   const failed = (trpc.leadops.failedCallsOverview.useQuery(failedFilter(period), { retry: false, staleTime: 30_000 }).data as FailedOverview | undefined)?.total;
   const quotaFull = trpc.leadops.quotaFullOverview.useQuery(undefined, { retry: false, staleTime: 30_000 }).data?.total; // v560
   const tracked = (trpc.leadops.deliveryTracking.useQuery({ period: TRACKING_DEFAULT_PERIOD }, { retry: false, staleTime: 60_000 }).data as DeliveryTracking | undefined)?.total; // v576: wie die Liste beim Öffnen
-  const badge: Record<ControllingTab, number | undefined> = { fehler: apiOpen, nicht_ausgeliefert: notDelivered, kontingent: quotaFull, gespraeche: failed, tracking: tracked };
+  const badge: Record<ControllingTab, number | undefined> = { fehler: apiOpen, nicht_ausgeliefert: notDelivered, nachlieferung: quotaFull, gespraeche: failed };
+  /** v581: unter „Nachlieferung“ dazu, wie viele in 7 Tagen nachgeliefert wurden */
+  const areaNote = (key: ControllingTab) => key === "nachlieferung" && tracked ? `${AREA_NOTE.nachlieferung} · ${count(tracked)} in 7 Tagen nachgeliefert` : AREA_NOTE[key];
   const current = TABS.find((item) => item.key === tab)!;
   // v568 (Wunsch vom 28.12., 15:48: „… die Felder API-Fehler, Nicht ausgeliefert, Kontingent voll, Fehlgeschlagene Gespräche … sollen … präsenter erscheinen als Box,
   // so wie bei Offene Probleme … weil das ist ein sehr wichtiger, relevanter Bereich“): die vier Bereiche als große Kästen mit Zahl gleich unter dem Kopf –
   // im Look der Kästen „Offene Probleme“; die kleinen Reiter im Kopf sind dafür weg. Ein Klick öffnet den Bereich.
-  const areas = <nav className="ac-areas" role="tablist" aria-label="Bereiche von API Controlling">{TABS.map(({ key, label, icon: Icon }) => <button key={key} type="button" role="tab" aria-selected={tab === key} className={`ac-area is-${key} ${tab === key ? "is-active" : ""} ${badge[key] && key !== "tracking" /* v576: das Tracking ist kein offenes Problem */ ? "has-open" : ""}`} onClick={() => setTab(key)}><Icon className="ac-area-icon" aria-hidden="true" /><strong className="ac-area-count">{typeof badge[key] === "number" ? count(badge[key]!) : "–"}</strong><span>{label}</span><small>{AREA_NOTE[key]}</small></button>)}</nav>;
+  const areas = <nav className="ac-areas" role="tablist" aria-label="Bereiche von API Controlling">{TABS.map(({ key, label, icon: Icon }) => <button key={key} type="button" role="tab" aria-selected={tab === key} className={`ac-area is-${key} ${tab === key ? "is-active" : ""} ${badge[key] ? "has-open" : ""}`} onClick={() => setTab(key)}><Icon className="ac-area-icon" aria-hidden="true" /><strong className="ac-area-count">{typeof badge[key] === "number" ? count(badge[key]!) : "–"}</strong><span>{label}</span><small>{areaNote(key)}</small></button>)}</nav>;
   const head = (actions?: ReactNode) => <><header className="page-intro compact ac-intro"><div><span className="eyebrow">ANALYSE</span><h1>API Controlling</h1><p>{current.intro}</p></div>
     {actions ? <div className="ac-head-side">{actions}</div> : null}</header>{areas}</>;
   if (tab === "fehler") return <ApiErrorsWorkspace head={head} />;
-  return <div className="fx-scope af ac">{head()}{tab === "nicht_ausgeliefert" ? <NotDeliveredPanel onShowErrors={() => setTab("fehler")} onShowQuota={() => setTab("kontingent")} /> : tab === "kontingent" ? <QuotaFullPanel /> : tab === "tracking" ? <DeliveryTrackingPanel onShowQuota={() => setTab("kontingent")} /> : <FailedCallsPanel period={period} onPeriod={setPeriod} />}</div>;
+  return <div className="fx-scope af ac">{head()}{tab === "nicht_ausgeliefert" ? <NotDeliveredPanel onShowErrors={() => setTab("fehler")} onShowQuota={() => setTab("nachlieferung", "wartet")} /> : tab === "nachlieferung" ? <RefillPanel part={part} onPart={setPart} waiting={quotaFull} delivered={tracked} /> : <FailedCallsPanel period={period} onPeriod={setPeriod} />}</div>;
+}
+
+/** v581: „Nachlieferung“ – oben die zwei Teile (Wartet noch · Nachgeliefert), darunter der gewählte */
+function RefillPanel({ part, onPart, waiting, delivered }: { part: RefillPart; onPart: (part: RefillPart) => void; waiting: number | undefined; delivered: number | undefined }) {
+  const parts: Array<{ key: RefillPart; label: string; note: string; value: number | undefined; icon: typeof Gauge }> = [
+    { key: "wartet", label: "Wartet noch", note: "auf Platz beim Kunden – jetzt ausliefern, an einen anderen Kunden oder stoppen", value: waiting, icon: Gauge },
+    { key: "nachgeliefert", label: "Nachgeliefert", note: "wann sie rausgingen, auch die Kombi-Leads – in 7 Tagen", value: delivered, icon: History },
+  ];
+  return <>
+    <nav className="nl-parts" role="tablist" aria-label="Nachlieferung">{parts.map(({ key, label, note, value, icon: Icon }) => <button key={key} type="button" role="tab" aria-selected={part === key} className={`nl-part is-${key} ${part === key ? "is-active" : ""} ${key === "wartet" && value ? "has-open" : ""}`} onClick={() => onPart(key)}><Icon className="nl-part-icon" aria-hidden="true" /><strong className="nl-part-count">{typeof value === "number" ? count(value) : "–"}</strong><span>{label}</span><small>{note}</small></button>)}</nav>
+    {part === "wartet" ? <QuotaFullPanel /> : <DeliveryTrackingPanel onShowQuota={() => onPart("wartet")} />}
+  </>;
 }
 
 const failedFilter = (period: CallPeriodKey) => ({ campaign: null, agentName: null, period, from: null, to: null, categoryIds: null });
@@ -95,7 +118,7 @@ function NotDeliveredPanel({ onShowErrors, onShowQuota }: { onShowErrors: () => 
       {kinds.map((item) => <button key={item.kind} type="button" className={`af-tile ac-kind-tile is-${item.kind} ${kind === item.kind ? "is-active" : ""} has-items`} aria-pressed={kind === item.kind} onClick={() => setKind(kind === item.kind ? "" : item.kind)}><strong>{count(data?.counts[item.kind] ?? 0)}</strong><span>{item.label}</span><small>{item.hint}</small></button>)}
     </section>}
     <section className="af-panel" aria-label="Nicht ausgeliefert">
-      <header className="af-head"><div><h2>Freigegeben, aber bei keinem Käufer</h2><p>{summary}{data?.kombiWaiting ? ` Kombi-Leads, die geplant ihre Woche warten (${count(data.kombiWaiting)}), stehen nicht hier – sie gehen an ihrem Tag von selbst raus.` : ""}{/* v571 (Wunsch vom 28.12., 18:33) */ data?.quotaWaiting ? <> {data.quotaWaiting === 1 ? "1 Lead wartet" : `${count(data.quotaWaiting)} Leads warten`} auf ein volles Kontingent – {data.quotaWaiting === 1 ? "er steht" : "sie stehen"} nicht hier, sondern unter <button type="button" className="ac-link" onClick={onShowQuota}>„Kontingent voll“</button>.</> : null}</p></div>
+      <header className="af-head"><div><h2>Freigegeben, aber bei keinem Käufer</h2><p>{summary}{data?.kombiWaiting ? ` Kombi-Leads, die geplant ihre Woche warten (${count(data.kombiWaiting)}), stehen nicht hier – sie gehen an ihrem Tag von selbst raus.` : ""}{/* v571 (Wunsch vom 28.12., 18:33) */ data?.quotaWaiting ? <> {data.quotaWaiting === 1 ? "1 Lead wartet" : `${count(data.quotaWaiting)} Leads warten`} auf ein volles Kontingent – {data.quotaWaiting === 1 ? "er steht" : "sie stehen"} nicht hier, sondern unter <button type="button" className="ac-link" onClick={onShowQuota}>„Nachlieferung“</button>.</> : null}</p></div>
         <div className="ac-head-tools"><label className="af-search ac-search"><Search aria-hidden="true" /><input aria-label="Nicht ausgelieferte Leads durchsuchen" placeholder="Name, Nummer, Kategorie …" value={search} onChange={(event) => setSearch(event.target.value)} />{search && <button type="button" aria-label="Suche leeren" onClick={() => setSearch("")}><X /></button>}</label>
           {/* v571: die angezeigten (oder ausgewählten) Leads als Excel oder CSV */}<ControllingDownload area="nicht_ausgeliefert" publicIds={selected.length ? selected : shown.map((row) => row.publicId)} total={shown.length} picked={selected.length} /></div></header>
       {results && <div className="af-results" role="status"><header><strong>Ergebnis des letzten Versuchs</strong><button type="button" aria-label="Ergebnis schließen" onClick={() => setResults(null)}><X /></button></header><ul>{results.map((row) => <li key={row.publicId} className={row.ok ? "is-ok" : "is-bad"}><b>{row.ok ? "Ausgeliefert" : "Nicht ausgeliefert"}</b><span>{row.name}</span><em>{row.message}</em></li>)}</ul></div>}

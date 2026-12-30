@@ -58,7 +58,7 @@ describe("Version 542 – API Controlling", () => {
     const shell = read("../client/src/components/FluxoraWorkspace.tsx");
     expect(shell).toContain('PAGE_LABELS["API-Fehler"] = "API Controlling";'); expect(shell).toContain(': page === "API-Fehler" ? <ApiControllingWorkspace /> :');
     const page = read("../client/src/components/ApiControllingWorkspace.tsx");
-    expect(Array.from(page.matchAll(/\{ key: "(\w+)", label: "([^"]+)"/g)).map((match) => `${match[1]}:${match[2]}`)).toEqual(["fehler:API-Fehler", "nicht_ausgeliefert:Nicht ausgeliefert", "kontingent:Kontingent voll" /* v560 */, "gespraeche:Fehlgeschlagene Gespräche", "tracking:Tracking" /* v576 */]);
+    expect(Array.from(page.slice(page.indexOf("const TABS"), page.indexOf("/** alte Adressen")) /* v581: nur die Kästen, nicht die Teile der Nachlieferung */.matchAll(/\{ key: "(\w+)", label: "([^"]+)"/g)).map((match) => `${match[1]}:${match[2]}`)).toEqual(["fehler:API-Fehler", "nicht_ausgeliefert:Nicht ausgeliefert", "nachlieferung:Nachlieferung" /* v581: „Kontingent voll“ (v560) + „Tracking“ (v576) */, "gespraeche:Fehlgeschlagene Gespräche"]);
     expect(page).toContain('<nav className="ac-areas" role="tablist" aria-label="Bereiche von API Controlling">'); // v568: große Kästen statt Reiter im Kopf expect(page).toContain("<h1>API Controlling</h1>");
     expect(page).toContain('url.searchParams.set("reiter", next)'); expect(page).toContain("const notDelivered = trpc.leadops.leadsOverview.useQuery(");
     expect(read("../client/src/components/ApiErrorsWorkspace.tsx")).toContain("return head ? head(actions) : <header");
@@ -75,7 +75,7 @@ describe("Version 542 – API Controlling", () => {
     const dashboard = read("../client/src/components/LiveDashboard.tsx");
     expect(dashboard).not.toContain("dashboard-gesundheit"); expect(dashboard).toContain('<section id="dashboard-stundenverlauf" className="analytics-grid mt-4">');
     expect(dashboard).toContain('<b className="db-cust-money">{currency(row.amount)}</b>'); expect(dashboard).not.toContain("data-share="); // v570: rechts je Kunde sein Geld, ohne Prozentzahl
-    expect(dashboard).toContain("{whomArrived(row.name)}"); // v558: statt der Linie „… % angekommen“ (Wunsch vom 26.12.)
+    expect(dashboard).toContain("const arrived = whomArrived(row.name);"); // v581: in der Zeile „validiert/offen · angekommen“; v558: statt der Linie „… % angekommen“ (Wunsch vom 26.12.)
     expect(read("../client/src/bausteine.css")).not.toContain("content:attr(data-share)");
   });
 });

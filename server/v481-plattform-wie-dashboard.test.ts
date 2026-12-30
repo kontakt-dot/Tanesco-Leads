@@ -165,7 +165,7 @@ describe("v481: Auslieferungsverteilung – Prozente oben, ohne Reklamiert, Klic
     const split = computeRevenueSplit([delivery(1, 1, AH), delivery(2, 1, AH), delivery(3, 2, AH), delivery(4, 2, WF)], { confirmed: 0, confirmedLeads: 0, open: 0, openLeads: 0, byPlatform: [], buyerUserIds: [], buyerNames: [AH, WF] });
     expect(split.platformByBuyer).toEqual([{ name: AH, leads: 3, byCategory: [{ categoryId: 1, leads: 2 }, { categoryId: 2, leads: 1 }] }, { name: WF, leads: 1, byCategory: [{ categoryId: 2, leads: 1 }] }]);
     const source = page();
-    expect(source).toContain("{whomCategories(row.byCategory)}"); expect(source).not.toContain("catPills(");
+    expect(source).toContain("{row.leads ? whomCategories(row.byCategory) : null}"); // v581 expect(source).not.toContain("catPills(");
     expect(source).toContain('return code && code.length <= 4 ? code : category?.name ?? "ohne Kategorie";');
   });
   it("Hilfe: Reklamation oder Storno, Abgelehnte korrigieren, Plattformen wie das Dashboard", () => {

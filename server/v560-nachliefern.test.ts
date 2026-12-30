@@ -24,7 +24,7 @@ describe("Version 560 – Nachliefern nach Plan", () => {
     expect(refillProblem({ on: true, days: [] })).toContain("mindestens einen Tag");
     expect(refillProblem({ on: true, days: [{ day: 2, amount: 0 }] })).toContain("ganze Zahl ab 1");
     expect(refillProblem(REFILL_DEFAULT)).toBeNull();
-    expect(refillSummary(plan)).toBe("Di 40 · Mi 40 · Do der Rest, je ab 8 Uhr – spätestens bis Donnerstag der Woche danach. Was dann noch wartet, steht unter API Controlling → „Kontingent voll“.");
+    expect(refillSummary(plan)).toBe("Di 40 · Mi 40 · Do der Rest, je ab 8 Uhr – spätestens bis Donnerstag der Woche danach. Was dann noch wartet, steht unter API Controlling → „Nachlieferung“.");
     // ältere Seite ohne Angabe: der bisherige Plan bleibt
     expect(keepRefill({ postcodes: null }, { refill: { on: false, days: [{ day: 4, amount: 5 }] } })).toEqual({ postcodes: null, refill: { on: false, days: [{ day: 4, amount: 5 }] } });
     expect(keepRefill({ refill: { on: true, days: [] } }, { refill: { on: false } })).toEqual({ refill: { on: true, days: [] } });
@@ -107,7 +107,7 @@ describe("Version 560 – Nachliefern nach Plan", () => {
     expect(routers).toContain("advancedFilters: keepRefill(keepAreaLabel(input.advancedFilters, before?.advancedFilters), before?.advancedFilters)");
     expect(read("./direct-delivery.ts")).toContain("const quotaFull = input.overQuota ? null : fullBlock(");
     const controlling = read("../client/src/components/ApiControllingWorkspace.tsx");
-    expect(controlling).toContain('{ key: "kontingent", label: "Kontingent voll", icon: Gauge,'); expect(controlling).toContain('tab === "kontingent" ? <QuotaFullPanel />');
+    expect(controlling).toContain('{ key: "nachlieferung", label: "Nachlieferung", icon: History,'); expect(controlling).toContain('{part === "wartet" ? <QuotaFullPanel />'); // v581
     const demo = read("../client/src/demo/quota-gate.ts");
     expect(demo).toContain('env.procedures["leadops.quotaFullOverview"]'); expect(demo).toContain('env.procedures["leadops.quotaFullAction"]');
     const help = read("../shared/help-knowledge.ts"); expect(help).toContain('{ id: "nachliefern-560"');
