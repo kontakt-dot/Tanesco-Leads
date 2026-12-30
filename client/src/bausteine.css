@@ -6701,3 +6701,7 @@ html.dark .pr-mark.has-picture,html.dark .pr-card.has-brand .pr-mark.has-picture
 .tr-panel .tr-day{margin:0;padding:0 20px 18px}
 .tr-panel>.af-empty,.tr-panel>.af-clear,.tr-panel .af-more-rows{margin-left:20px;margin-right:20px}
 @media (max-width:640px){.tr-panel .tr-tools{padding:12px 14px 10px}.tr-panel .tr-day{padding:0 14px 14px}.tr-panel>.af-empty,.tr-panel>.af-clear,.tr-panel .af-more-rows{margin-left:14px;margin-right:14px}}
+/* ─── Version 582 ─── (Wunsch vom 30.12., 20:27: „Etwas kleiner die Anzahl der Leads“): die Zahl der Leads je Kunde in den Umsatz-Kacheln
+ *    etwas kleiner – am Rechner 20 px statt 24 px, am Handy 22 px statt 28 px; bleibt größer als der Umsatz daneben (17 px / 20 px). */
+.db-cust-row .db-cust-leads>b{font-size:20px}
+@media (max-width:760px){.db-cust-row .db-cust-leads>b{font-size:22px}}
