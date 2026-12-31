@@ -180,7 +180,7 @@ describe("Version 396 – Produkte, Lead-Shop und Filter", () => {
     // Der Bereich „Filter“: keine Wiederholung von Sparte, Käufer, Lieferant und Zeitraum – dafür der Preis
     await click(button(toolbar, /^Filter/), 500);
     const panel = root.querySelector<HTMLElement>('.lt-filters[aria-label="Erweiterte Filter"]')!;
-    expect(texts(panel, ".lt-field > span")).toEqual(["Preis von (€)", "Preis bis (€)", "Zuordnung", "Auslieferung", "Ausgeliefert ab", "Ausgeliefert bis", "Land", "Bundesland", "PLZ-Gebiet", "Sortierung"]); // seit v397 mit Bundesland und PLZ-Gebiet
+    expect(texts(panel, ".lt-field > span")).toEqual(["Ausgeliefert ab", "Ausgeliefert bis" /* v585: vorn */, "Preis von (€)", "Preis bis (€)", "Zuordnung", "Auslieferung", "Land", "Bundesland", "PLZ-Gebiet", "Sortierung"]); // seit v397 mit Bundesland und PLZ-Gebiet
     await type(panel.querySelector('input[aria-label="Preis von"]'), "30", 1200);
     expect(clean(button(toolbar, /^Filter/)?.textContent)).toBe("Filter (1)"); expect(found()).toBeLessThanOrEqual(both.total);
   }, 45_000);

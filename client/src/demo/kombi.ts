@@ -183,9 +183,10 @@ export function kombiProcedures(env: Env) {
     if (!input?.withoutKombiWaiting) return list(input);
     const heldIds = new Set(held().map((lead) => String(lead.publicId))); const rest = { ...input, withoutKombiWaiting: undefined };
     if (!heldIds.size) return list(rest);
-    const pageSize = Number(input.pageSize) || 25; const page = Math.max(1, Number(input.page) || 1);
+    const page = Math.max(1, Number(input.page) || 1);
     const all = await list({ ...rest, page: 1, pageSize: 100000 }) as { rows: Array<{ publicId?: string }>; total: number; page: number; pageCount: number };
     const rows = all.rows.filter((row) => !heldIds.has(String(row.publicId)));
+    const pageSize = Number(input.pageSize) === -1 ? Math.max(1, rows.length) : Number(input.pageSize) || 25; // v585: „Alle“ (-1) zeigt alle – vorher fiel die letzte Zeile weg
     return { ...all, rows: rows.slice((page - 1) * pageSize, page * pageSize), total: rows.length, page, pageCount: Math.max(1, Math.ceil(rows.length / pageSize)) };
   };
   /**

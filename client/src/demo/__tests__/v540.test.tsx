@@ -34,7 +34,7 @@ describe("Version 540 – „Nicht ausgeliefert“ mit Warnzeichen", () => {
   beforeEach(() => { cleanup(); resetStore(); try { window.localStorage.clear(); } catch { /* ohne Speicher */ } window.history.replaceState(null, "", "/"); vi.spyOn(console, "error").mockImplementation(() => {}); });
   afterEach(() => { cleanup(); vi.restoreAllMocks(); resetStore(); window.history.replaceState(null, "", "/"); });
 
-  it("Leads: Kachel „Nicht ausgeliefert“ mit Warnzeichen; ein Klick zeigt genau diese Leads – ohne den Kombi-Lead, der geplant wartet; der Reiter „Freigegeben“ zeigt ihn", async () => {
+  it("Leads: Kachel „Nicht ausgeliefert“ mit Warnzeichen; ein Klick zeigt genau diese Leads – ohne den Kombi-Lead, der geplant wartet; seit v585 steht er im Reiter „Kombi-Leads“, nicht unter „Freigegeben“", async () => {
     const copy = await waitingKombi(); expect(copy).toBeTruthy();
     const overview = await callProcedure("leadops.leadsOverview", undefined) as { ready: number; kombiWaiting: number }; expect(overview.ready).toBeGreaterThan(0); expect(overview.kombiWaiting).toBe(1);
     window.history.replaceState(null, "", "/?page=Leads");
@@ -51,7 +51,9 @@ describe("Version 540 – „Nicht ausgeliefert“ mit Warnzeichen", () => {
     const filtered = await callProcedure("leadops.listLeadsPaged", { status: "genehmigt", withoutKombiWaiting: true, page: 1, pageSize: 25 }) as { total: number; rows: Array<{ publicId: string }> };
     expect(filtered.total).toBe(overview.ready); expect(filtered.rows.map((row) => row.publicId)).not.toContain(copy.publicId);
     const all = await callProcedure("leadops.listLeadsPaged", { status: "genehmigt", page: 1, pageSize: 200 }) as { total: number; rows: Array<{ publicId: string }> };
-    expect(all.total).toBe(overview.ready + 1); expect(all.rows.map((row) => row.publicId)).toContain(copy.publicId);
+    expect(all.total).toBe(overview.ready); expect(all.rows.map((row) => row.publicId)).not.toContain(copy.publicId); // v585: nicht mehr unter „Freigegeben“ …
+    const kombi = await callProcedure("leadops.listLeadsPaged", { kombiWaitingOnly: true, page: 1, pageSize: 200 }) as { total: number; rows: Array<{ publicId: string }> };
+    expect(kombi.total).toBe(1); expect(kombi.rows.map((row) => row.publicId)).toContain(copy.publicId); // … sondern im Reiter „Kombi-Leads“
     expect(clean(view.container.textContent)).toContain(`${overview.ready.toLocaleString("de-DE")} ${overview.ready === 1 ? "Lead" : "Leads"} gefunden`);
   }, 40_000);
 

@@ -172,6 +172,15 @@ export async function heldKombiLeads(db: Db, tenantId: number, now: Date = new D
   return rows.filter((row) => { const mark = kombiWaiting(row.metadata, row.status); return Boolean(mark && new Date(kombiDueAt(mark) /* v552: bei der Verteilung ihr Tag */).getTime() > now.getTime()); }).map((row) => ({ id: row.id, createdAt: row.createdAt }));
 }
 
+/**
+ * v585 (Bild vom 31.12., 15:32: „… dass die Kombi-Leads eine extra Sparte bekommen, die später rausgehen … differenziert zwischen freigegeben und Kombi-Leads“):
+ * die Kombi-Leads, die geplant warten (ihr Tag ist noch nicht da) – genau die, die auch nicht als „bereit zum Ausliefern“ zählen (heldKombiLeads). Ist ihr Tag da
+ * und sie gehen trotzdem nicht raus (z. B. ohne aktive Auslieferung), stehen sie wieder unter „Freigegeben“ und in der Kachel „Nicht ausgeliefert“ – zum Prüfen.
+ */
+export async function waitingKombiLeadIds(db: Db, tenantId: number, now: Date = new Date()): Promise<Set<number>> {
+  return new Set((await heldKombiLeads(db, tenantId, now)).map((row) => row.id));
+}
+
 export type KombiRun = { tenantId: number; created: number; released: number; stopped: number; waitingForOutlet: number; /** v552: auf den nächsten Tag der Verteilung gerückt */ moved?: number };
 
 /** Leadsparte laut Dialer je Lead – nur „beides“ (PV+WP) zählt hier. */

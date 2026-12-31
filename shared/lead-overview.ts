@@ -10,8 +10,8 @@ import { berlinDay } from "./agent-ranking";
 import type { LeadStatus } from "./lead-status";
 
 export type LeadStatusKey = LeadStatus; // v416: dazu „dublette“ und „vorab_abgelehnt“ („PrePing abgelehnt“)
-export type LeadCounts = Record<LeadStatusKey | "alle" | "dubletten" | /** v568: warten auf das Kontingent im Dashboard */ "kontingent", number>;
-export const emptyLeadCounts = (): LeadCounts => ({ alle: 0, neu: 0, genehmigt: 0, zugewiesen: 0, reklamiert: 0, fehlerhaft: 0, deaktiviert: 0, hängend: 0, dublette: 0, vorab_abgelehnt: 0, dubletten: 0, kontingent: 0 });
+export type LeadCounts = Record<LeadStatusKey | "alle" | "dubletten" | /** v568: warten auf das Kontingent im Dashboard */ "kontingent" | /** v585: Kombi-Leads, die später über ihre Auslieferung rausgehen */ "kombi", number>;
+export const emptyLeadCounts = (): LeadCounts => ({ alle: 0, neu: 0, genehmigt: 0, zugewiesen: 0, reklamiert: 0, fehlerhaft: 0, deaktiviert: 0, hängend: 0, dublette: 0, vorab_abgelehnt: 0, dubletten: 0, kontingent: 0, kombi: 0 });
 
 /** Was als Nächstes zu tun ist: Leads, die nicht rausgehen können (keine Lieferkette), hängen geblieben sind oder nicht von selbst rausgehen. */
 export type OverviewHint = { kind: "keine_kette" | "fehler" | "nicht_von_selbst"; leads: number; categories: string[]; categoryIds: number[] };

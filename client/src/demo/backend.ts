@@ -72,6 +72,7 @@ import { demoLocateMarks, demoSegments } from "./call-timeline-demo";
 import { registerFailedCallFilter } from "./failed-call-filter"; // v577: „Fehlgeschlagene Gespräche“ filtert die Liste
 import { registerLeadCategoryChange } from "./lead-category-change"; // v580: Massenaktion „Lead-Kategorie ändern“
 import { registerDistributionRows } from "./distribution-rows"; // v581: Auslieferungsverteilung ohne leere Zeilen
+import { registerKombiLeadsTab } from "./kombi-leads-tab"; // v585: Reiter „Kombi-Leads“ unter Leads
 import { detectTopic } from "../../../shared/call-topic";
 import { shortCategoryCode } from "../../../shared/category-code";
 import { tidyListName } from "../../../shared/list-name";
@@ -4592,6 +4593,7 @@ registerDeliveryReport({ procedures, store: () => store });
   registerFailedCallFilter({ procedures, store: () => store }); // v577: Qualitätskontrolle – „Fehlgeschlagene Gespräche“ filtert die Liste
   registerLeadCategoryChange({ store: () => store, statusEvent: (leadId, previous, next, note) => statusEvent(leadId, previous, next, note), procedures }); // v580: Massenaktion „Lead-Kategorie ändern“
   registerDistributionRows({ procedures }); // v581: Auslieferungsverteilung ohne leere Zeilen, mit den Kunden dieser Woche
+  registerKombiLeadsTab({ procedures, store: () => store }); // v585: Reiter „Kombi-Leads“ – nicht mehr unter „Freigegeben“
 export async function callProcedure(path: string, input: unknown) {
   if (path === "leadops.listCalls" || path === "leadops.getCall" || path === "leadops.callStatistics") await releaseDuePlans();
   const handler = procedures[path];

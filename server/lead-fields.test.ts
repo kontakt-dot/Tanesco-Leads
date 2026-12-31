@@ -107,7 +107,7 @@ describe("Zahlen über der Leads-Tabelle", () => {
     expect(overview).toMatchObject({ total: 160, today: 2, yesterday: 1, week: 4, open: 127, ready: 120, delivered: 30 });
     expect(overview.days).toHaveLength(OVERVIEW_DAYS); expect(overview.days[0]).toEqual({ day: "2026-11-07", count: 1 }); expect(overview.days[OVERVIEW_DAYS - 1]).toEqual({ day: "2026-11-20", count: 2 });
     expect(berlinDayBefore(new Date("2026-03-01T08:00:00Z"), 1)).toBe("2026-02-28");
-    expect(emptyLeadCounts()).toEqual({ alle: 0, neu: 0, genehmigt: 0, zugewiesen: 0, reklamiert: 0, fehlerhaft: 0, deaktiviert: 0, hängend: 0, dublette: 0, vorab_abgelehnt: 0, dubletten: 0, kontingent: 0 }); // v416: zwei neue Status; v568: „Kontingent voll“
+    expect(emptyLeadCounts()).toEqual({ alle: 0, neu: 0, genehmigt: 0, zugewiesen: 0, reklamiert: 0, fehlerhaft: 0, deaktiviert: 0, hängend: 0, dublette: 0, vorab_abgelehnt: 0, dubletten: 0, kontingent: 0, kombi: 0 }); // v416: zwei neue Status; v568: „Kontingent voll“; v585: „Kombi-Leads“
   });
   it("vergleicht fair: heute gegen gestern bis zur selben Uhrzeit, die letzten 7 Tage gegen die 7 davor, derselbe Wochentag vor einer Woche", () => {
     const now = new Date("2026-11-20T14:00:00Z"); // Freitag, 15:00 in Berlin

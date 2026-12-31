@@ -26,7 +26,7 @@ describe("Version 568 – API Controlling: die vier Bereiche als große Kästen"
 describe("Version 568 – Leads: Reiter „Kontingent voll“", () => {
   it("Reiter gleich nach „Freigegeben“, eigene Zahl, Liste nur der wartenden Leads, Erklärung mit Weg zu API Controlling", () => {
     const leads = read("../client/src/components/LiveLeads.tsx");
-    expect(leads).toContain('const labels = ["Alle", "Neu", "Freigegeben", "Kontingent voll", "Ausgeliefert",');
+    expect(leads).toContain('const labels = ["Alle", "Neu", "Freigegeben", "Kontingent voll", "Kombi-Leads", "Ausgeliefert",'); // v585: „Kombi-Leads“ nach „Kontingent voll“
     expect(leads).toContain('"Kontingent voll": "kontingent"'); expect(leads).toContain('quotaWaitingOnly: status === "Kontingent voll" || undefined');
     expect(leads).toContain('href="/?page=API-Fehler&reiter=nachlieferung&teil=wartet"'); // v581
     expect(leads).toContain("Diese Leads sind freigegeben, aber das Kontingent ihres Kunden im Dashboard ist voll.");

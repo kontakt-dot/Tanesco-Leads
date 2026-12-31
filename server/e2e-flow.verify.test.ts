@@ -13636,4 +13636,28 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await db.delete(leadStatusEvents).where(inArray(leadStatusEvents.leadId, ids)); await db.delete(leads).where(inArray(leads.id, ids));
     }
   }, 120000);
+  it("v585. Leads (Bild vom 31.12., 15:32: „die Kombi-Leads eine extra Sparte, die später rausgehen … differenziert zwischen freigegeben und Kombi-Leads“): wartende Kombi-Leads stehen und zählen nur unter „Kombi-Leads“, nicht unter „Freigegeben“ (Namen erfunden)", async () => {
+    const tenantId = S.tenantId as number; const tag = Date.now().toString(36).slice(-6).toUpperCase(); const ids: number[] = [];
+    const cat = (await owner.leadops.listCategories())[0].id;
+    const lead = async (suffix: string, metadata: Record<string, unknown>) => { const id = Number((await db.insert(leads).values({ tenantId, publicId: `KB${tag}${suffix}`, categoryId: cat, kind: "verkauf", firstName: "Karl", lastName: `Kombi ${suffix}`, phone: `+49 171 5850${ids.length}0`, email: `karl.kombi.${suffix.toLowerCase()}@example.org`, postcode: "55252", city: "Beispielstadt", country: "DE", status: "genehmigt", cost: "0.00", metadata } as never))[0].insertId); ids.push(id); return id; };
+    try {
+      const plain = await lead("A", { street: "Beispielweg 1" });
+      const mark = { of: plain, ofPublicId: `KB${tag}A`, ofCategory: "Photovoltaik", why: "PV und Wärmepumpe (erfunden)", releaseAt: new Date(Date.now() + 3 * 86_400_000).toISOString(), waitDays: 7 };
+      const kombi = await lead("K", { street: "Beispielweg 1", kombi: mark });
+      const search = { query: `KB${tag}` }; // nur diese beiden Leads (Filter → der genaue Weg)
+      const ready = await owner.leadops.listLeadsPaged({ ...search, status: "genehmigt" });
+      expect(ready.rows.map((row: { publicId: string }) => row.publicId)).toEqual([`KB${tag}A`]); expect(ready.counts).toMatchObject({ genehmigt: 1, kombi: 1, alle: 2 });
+      const tab = await owner.leadops.listLeadsPaged({ ...search, kombiWaitingOnly: true });
+      expect(tab.rows.map((row: { publicId: string }) => row.publicId)).toEqual([`KB${tag}K`]); expect(tab.total).toBe(1);
+      // ohne Filter (der schnelle Weg): „Freigegeben“ ohne den wartenden Kombi-Lead, die Zahl am Reiter zählt ihn
+      const quick = await owner.leadops.listLeadsPaged({ status: "genehmigt", pageSize: 1000 });
+      expect(quick.rows.some((row: { publicId: string }) => row.publicId === `KB${tag}K`)).toBe(false); expect(quick.rows.some((row: { publicId: string }) => row.publicId === `KB${tag}A`)).toBe(true); expect(quick.counts.kombi).toBeGreaterThanOrEqual(1);
+      // gestoppt oder raus: kein wartender Kombi-Lead mehr – er steht wieder unter „Freigegeben“
+      await db.update(leads).set({ metadata: { street: "Beispielweg 1", kombi: { ...mark, stoppedAt: new Date().toISOString() } } } as never).where(eq(leads.id, kombi));
+      const after = await owner.leadops.listLeadsPaged({ ...search, status: "genehmigt" });
+      expect(after.counts).toMatchObject({ genehmigt: 2, kombi: 0 }); expect(after.rows).toHaveLength(2);
+    } finally {
+      await db.delete(leadStatusEvents).where(inArray(leadStatusEvents.leadId, ids)); await db.delete(leads).where(inArray(leads.id, ids));
+    }
+  }, 120000);
 });

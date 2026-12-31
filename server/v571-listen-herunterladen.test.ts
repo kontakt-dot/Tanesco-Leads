@@ -68,8 +68,9 @@ describe("Version 571 – Listen unter API Controlling", () => {
     expect(overview.ready).toBe(3); expect(overview.quotaWaiting).toBe(3); expect(overview.status.genehmigt).toBe(7);
     expect(notDeliveredOverview([], 0, 4).quotaWaiting).toBe(4);
     const routers = read("./routers.ts");
-    expect(routers).toContain("if (quick) { counts.alle = duplicateRows.length; for (const row of duplicateRows) { if (!quotaIds.has(row.id)) counts[row.status as typeof leads.$inferSelect.status] += 1;");
-    expect(routers).toContain("(!input.status || input.quotaWaitingOnly || !quotaIds.has(lead.id)) /* v571 */");
+    expect(routers).toContain("if (quick) { counts.alle = duplicateRows.length; for (const row of duplicateRows) { if (!apart(row.id)) counts[row.status as typeof leads.$inferSelect.status] += 1;"); // v585: „apart“ = wartet auf das Kontingent oder ist ein wartender Kombi-Lead
+    expect(routers).toContain("const apart = (id: number) => quotaIds.has(id) || kombiIds.has(id);");
+    expect(routers).toContain("(!input.status || input.quotaWaitingOnly || input.kombiWaitingOnly || !apart(lead.id)) /* v571, v585 */"); // v585: auch die wartenden Kombi-Leads
     expect(routers).toContain("input.status && quotaIds.size && (QUOTA_WAITING_STATUSES as readonly string[]).includes(input.status) ? sql`JSON_EXTRACT(${leads.metadata}, '$.quotaWait') IS NULL` : undefined");
     expect(routers).toContain("const ready = Math.max(0, (statusCounts.find((row) => row.status === \"genehmigt\")?.count ?? 0) - heldIds.length - quotaWaiting);");
     expect(read("./not-delivered.ts")).toContain('eq(leads.status, "genehmigt"), notHeld, sql`JSON_EXTRACT(${leads.metadata}, \'$.quotaWait\') IS NULL`)).orderBy(leads.createdAt)');
