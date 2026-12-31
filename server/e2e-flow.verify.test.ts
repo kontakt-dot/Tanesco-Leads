@@ -8223,8 +8223,12 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
     // die Karte im Reiter „Plattformen“: Stand am Konto, Verbindung mit Adresse (nur Inhaber und Admin) und den letzten Rückmeldungen
     const account402 = (await db.select().from(accountsTable).where(eq(accountsTable.id, created.id)))[0]; expect(account402.lastSyncAt).toBeTruthy(); expect(account402.lastSyncSummary).toContain(`Bestell-ID ${ref2}: Offen → offen`);
     const connection = await owner.leadops.wattfoxConnection({ accountId: created.id }); const calls = await db.select().from(callbackTable).where(eq(callbackTable.accountId, created.id));
-    expect(connection).toMatchObject({ accountId: created.id, buyerUserId, hasAddress: true, enabled: true, canManage: true, total: calls.length }); expect(calls).toHaveLength(9); // v502: die zwei Meldungen ohne Lead (e, f) sind nicht gespeichert (bis v501: 11, davon 2 ohne Lead)
-    expect(connection).not.toHaveProperty("unmatched"); expect(connection.calledAt).toBeTruthy(); expect(calls.every((row) => row.leadId !== null)).toBe(true);
+    // v583 („Auszahlung von WattFox“, Antwort vom 31.12., 15:33: „echte Gesamtsumme ab jetzt“): die Meldung ohne Lead mit Bestell-ID (e) wird aufgehoben – ohne Lead;
+    // die Karte zählt weiter nur Meldungen mit Lead (9). Ohne Bestell-ID (f) wird nichts aufgehoben. v502: bis v582 waren es 9 (bis v501: 11, davon 2 ohne Lead).
+    const ours402 = calls.filter((row) => row.leadId !== null);
+    expect(connection).toMatchObject({ accountId: created.id, buyerUserId, hasAddress: true, enabled: true, canManage: true, total: ours402.length }); expect(ours402).toHaveLength(9); expect(calls).toHaveLength(10);
+    expect(calls.filter((row) => row.leadId === null).map((row) => (row.payload as Record<string, unknown>).bestell_id)).toEqual([`WF${tag}X`]);
+    expect(connection).not.toHaveProperty("unmatched"); expect(connection.calledAt).toBeTruthy();
     expect(connection.address).toBe(`${(connection.address ?? "").split("/api/")[0]}/api/partner/wattfox/${token}?bestell_id=&status=&provision=&zeitpunkt=&grund=`);
     expect(connection.recent[0]).toMatchObject({ order: ref2, status: "Offen", kind: "open", leadPublicId: `V42${tag}2`, leadName: "Wilma Webhook 2" }); // seit v406 mit Namen expect(connection.recent.find((row) => row.claimId)).toMatchObject({ order: ref1, kind: "cancelled", reason: "Dublette" });
     expect(connection.recent.find((row) => row.order === `WF${tag}X`)).toBeUndefined(); // v502: nicht von uns – steht nicht in der Liste
@@ -13591,6 +13595,45 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       expect(mine(before.rows, active)).toHaveLength(0);
     } finally {
       await db.delete(leadDeliveries).where(inArray(leadDeliveries.leadId, ids)); await db.delete(leadStatusEvents).where(inArray(leadStatusEvents.leadId, ids)); await db.delete(leads).where(inArray(leads.id, ids));
+    }
+  }, 120000);
+  it("v583. Aroundhome (Frage vom 31.12., 15:28: „Around synchronisiert noch nicht“): Vorgänge der Daten-API über die Sub-ID (= unsere Lead-Nummer) zugeordnet – fester Schlüssel, auch wenn die verschlüsselte Nummer wechselt; Testleads bleiben ohne Lead. WattFox (15:33 „echte Gesamtsumme ab jetzt“): Meldungen ohne Lead werden aufgehoben, zählen sonst nirgends (Nummern erfunden)", async () => {
+    const tenantId = S.tenantId as number; const tag = Date.now().toString(36).slice(-6).toUpperCase(); const ids: number[] = []; const accountIds: number[] = [];
+    const { partnerAccounts, partnerTransactions, partnerCallbacks, d2dDailyStats } = await import("../drizzle/schema");
+    const { saveAroundhomeAccount, syncAroundhomeAccount, handleWattfoxCallback, wattfoxConnection } = await import("./partner-accounts");
+    const cat = (await owner.leadops.listCategories())[0].id;
+    const publicId = `AH${tag}583`.slice(0, 12);
+    try {
+      ids.push(Number((await db.insert(leads).values({ tenantId, publicId, categoryId: cat, kind: "verkauf", firstName: "Anna", lastName: "Abgleich", phone: "+49 171 5830001", email: "anna.abgleich@example.org", postcode: "55252", city: "Beispielstadt", country: "DE", status: "zugewiesen", cost: "0.00", metadata: { street: "Beispielweg 1" } } as never))[0].insertId));
+      const { id } = await saveAroundhomeAccount(db, tenantId, { label: `V583 Aroundhome ${tag}`, publisherId: "583001", accessToken: `beispiel-token-${tag}`, exportUrl: "", reclaimOnCancel: false, reclaimReasonId: null, enabled: true }); accountIds.push(id);
+      const answer = (criterion: string) => async () => new Response(JSON.stringify([
+        { criterion, trackingtime: "2026-12-20 10:15:00", processingdate: "2026-12-22 09:00:00", subid: publicId, status: "1", provision: "50,00", trigger_title: "solaranlagen" },
+        { criterion: `${criterion}-t`, trackingtime: "2026-12-21 11:00:00", subid: `TEST-${tag}`, status: "1", provision: "9,00", trigger_title: "solaranlagen" },
+      ]), { status: 200, headers: { "content-type": "application/json" } });
+      const first = await syncAroundhomeAccount(db, tenantId, id, answer("verschluesselt-a") as unknown as typeof fetch);
+      expect(first.summary).toContain("2 Vorgänge gelesen, 1 zugeordnet (1 über die Sub-ID)");
+      const stored = async () => db.select().from(partnerTransactions).where(eq(partnerTransactions.accountId, id));
+      let rows = await stored(); expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ leadId: ids[0], status: "confirmed" }); expect(Number(rows[0].commission)).toBe(50); expect(String(rows[0].externalId).startsWith(`sub:${publicId}|`)).toBe(true);
+      // die verschlüsselte Nummer wechselt beim nächsten Abruf – es bleibt bei einem Vorgang
+      await syncAroundhomeAccount(db, tenantId, id, answer("verschluesselt-b") as unknown as typeof fetch);
+      rows = await stored(); expect(rows).toHaveLength(1);
+      // WattFox: eine Bestellung, die nicht über uns lief
+      const token = `v583${tag}${Date.now().toString(36)}`.slice(0, 40);
+      const wattfox = Number((await db.insert(partnerAccounts).values({ tenantId, provider: "wattfox", label: `V583 WattFox ${tag}`, trackingToken: token, enabled: true, reclaimOnCancel: false } as never))[0].insertId); accountIds.push(wattfox);
+      const reply = await handleWattfoxCallback(db, token, { bestell_id: `WF583${tag}`, status: "Bestätigt", provision: "33,00" });
+      expect(reply.status).toBe(200); expect(reply.body).toMatchObject({ matched: false, counted: false });
+      const kept = await db.select().from(partnerCallbacks).where(eq(partnerCallbacks.accountId, wattfox));
+      expect(kept).toHaveLength(1); expect(kept[0]).toMatchObject({ leadId: null, status: "Bestätigt" }); expect((kept[0].payload as Record<string, unknown>).bestell_id).toBe(`WF583${tag}`);
+      expect(await db.select().from(partnerTransactions).where(eq(partnerTransactions.accountId, wattfox))).toHaveLength(0); // keine Transaktion
+      expect((await wattfoxConnection(db, tenantId, { accountId: wattfox, appUrl: "https://example.org", canManage: true })).recent).toHaveLength(0); // nicht in „Meldungen von WattFox“
+      // ohne Bestell-ID: nichts aufheben
+      await handleWattfoxCallback(db, token, { status: "Bestätigt", provision: "12,00" });
+      expect(await db.select().from(partnerCallbacks).where(eq(partnerCallbacks.accountId, wattfox))).toHaveLength(1);
+    } finally {
+      for (const accountId of accountIds) { await db.delete(partnerTransactions).where(eq(partnerTransactions.accountId, accountId)); await db.delete(partnerCallbacks).where(eq(partnerCallbacks.accountId, accountId)); await db.delete(d2dDailyStats).where(eq(d2dDailyStats.accountId, accountId)); }
+      if (accountIds.length) await db.delete(partnerAccounts).where(inArray(partnerAccounts.id, accountIds));
+      await db.delete(leadStatusEvents).where(inArray(leadStatusEvents.leadId, ids)); await db.delete(leads).where(inArray(leads.id, ids));
     }
   }, 120000);
 });

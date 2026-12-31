@@ -278,6 +278,7 @@ async function findWattfoxLead(db: Db, tenantId: number, call: WattfoxCallback) 
  *    tatsächlich über unsere Plattform rausgeht“): Passt die Meldung zu keinem Lead von uns (z. B. aus einer anderen Software), legt die Software nichts
  *    an – keine Transaktion, keine Meldung in der Liste; nur der Stand am Konto („zuletzt gemeldet“) zieht nach. Sie antwortet trotzdem mit 200
  *    (`counted: false`), damit WattFox den Aufruf nicht als Fehler führt. Bis v501 zählte das als „Bestellungen ohne Lead bei uns“.
+ *    v583: Mit Bestell-ID wird so eine Meldung ohne Lead aufgehoben (partnerCallbacks, leadId leer) – nur für die „Auszahlung von WattFox“.
  *  - Abgelehnt oder storniert → Storno; mit dem Schalter „Bei Storno automatisch reklamieren“ entsteht eine Reklamation – einmal je Storno.
  */
 export async function handleWattfoxCallback(db: Db, token: string, input: Record<string, unknown>, now = new Date()) {
@@ -290,6 +291,10 @@ export async function handleWattfoxCallback(db: Db, token: string, input: Record
   const hint = call.order || lead ? {} : { hint: "bestell_id fehlt – in der Ziel-Konfiguration bei WattFox den Platzhalter Bestell-ID in das Feld bestell_id ziehen" };
   if (!lead) {
     // v502: nicht über uns – nichts anlegen, nur „zuletzt gemeldet“ am Konto (die Adresse ist also richtig eingetragen)
+    // v583 (Antwort vom 31.12., 15:33 auf die Frage zur „Auszahlung von WattFox“: „Ja: echte Gesamtsumme ab jetzt“): die Meldung wird trotzdem aufgehoben – ohne Lead,
+    // nur für die Auszahlung (Summe aller bestätigten Provisionen nach Moderationsdatum). Sonst zählt sie weiter nirgends: keine Transaktion, nicht in „Meldungen
+    // von WattFox“ (die Liste zeigt nur Meldungen mit Lead), kein Lead-Log.
+    if (call.order) await db.insert(partnerCallbacks).values({ tenantId: account.tenantId, provider: "wattfox", accountId: account.id, leadId: null, status: shown.slice(0, 80), reasonText: call.reason ? call.reason.slice(0, 255) : null, payload: params as never }).catch((error) => { console.error("[WattFox] Meldung ohne Lead aufheben:", error instanceof Error ? error.message : error); });
     await db.update(partnerAccounts).set({ lastSyncAt: now, lastSyncSummary: `${call.order ? `Bestell-ID ${call.order}` : "Ohne Bestell-ID"}: ${shown} – kein Lead von uns, zählt nicht`.slice(0, 500) }).where(eq(partnerAccounts.id, account.id)).catch(() => undefined);
     return { status: 200, body: { ok: true, matched: false, counted: false, lead_id: null, status: call.kind, cancelled: call.kind === "cancelled", ...hint } };
   }
@@ -361,11 +366,18 @@ export async function syncAroundhomeAccount(db: Db, tenantId: number, id: number
   if (/^\s*(<!doctype|<html|<\?xml|<)/i.test(text)) await failed("Aroundhome schickt eine Webseite statt der Liste – Zugangstoken oder Publisher-ID prüfen (Portal → „Daten-API“).");
   const rows = parseTransactions(text);
   let matched = 0; let cancelled = 0; let claimsCreated = 0;
-  let stored = 0;
+  let stored = 0; let bySubId = 0;
   for (const row of rows) {
-    const lead = await findLeadForPartner(db, tenantId, { partnerReference: row.reference, leadPublicId: row.leadPublicId });
+    const direct = await findLeadForPartner(db, tenantId, { partnerReference: row.reference, leadPublicId: row.leadPublicId });
+    // v583 (Frage vom 31.12., 15:28: „Around synchronisiert auch noch nicht – was tun, damit es jetzt funktioniert?“): Die Nummer eines Vorgangs schickt Aroundhome
+    // verschlüsselt (criterion) – sie passt zu keinem Lead. Wir schicken aber bei jedem Lead unsere Lead-Nummer als Sub-ID mit (Vorlage Aroundhome: subid = {{lead_id}}),
+    // also jetzt auch darüber zuordnen. Bis v582 blieb so jeder Vorgang ohne Lead – und wurde seit v502 gar nicht gespeichert („0,00 € · noch nichts validiert“).
+    const viaSubId = direct ? undefined : await findLeadBySubId(db, tenantId, row.subId);
+    const lead = direct ?? viaSubId;
+    if (viaSubId) bySubId += 1;
     // Statistik „Integrationen“: Transaktion speichern oder aktualisieren – v502: nur zu Leads von uns (bis v501 auch ohne Lead: „Direkt bei Aroundhome eingeliefert“)
-    const externalId = row.reference || row.leadPublicId;
+    // v583: über die Sub-ID gefunden → ein fester Schlüssel aus Sub-ID, Zeitpunkt und Sparte (die verschlüsselte Nummer muss nicht bei jedem Abruf gleich sein)
+    const externalId = direct ? row.reference || row.leadPublicId : viaSubId ? aroundhomeSubIdKey(row) : "";
     if (externalId && lead) { const saved = await upsertPartnerTransaction(db, tenantId, account.id, { externalId, reference: row.leadPublicId || row.reference, leadId: lead?.id ?? null, status: transactionStatus(row), transactionAt: toDate(row.date), processedAt: toDate(row.processedAt), paidAt: toDate(row.paidAt), commission: row.commission, campaignId: row.campaignId, campaignName: row.campaignName, partnerCategory: row.category, subId: row.subId, cancelReason: row.reason, raw: row.raw }); if (saved.changed) stored += 1; }
     if (!lead) continue; matched += 1;
     if (!CANCEL_PATTERN.test(row.status)) continue; cancelled += 1;
@@ -378,10 +390,22 @@ export async function syncAroundhomeAccount(db: Db, tenantId: number, id: number
   // v408: der Tag nach deutscher Zeit; „ausgezahlt“ zählt wie „bestätigt“ als qualifiziert
   const daily = rows.filter((row) => row.subId).map((row) => { const day = berlinDay(row.date ? new Date(row.date) : new Date()); const kind = transactionStatus(row); const status = kind === "cancelled" ? "cancelled" as const : kind === "confirmed" ? "qualified" as const : "open" as const; return { subId: row.subId.slice(0, 64), day, status }; });
   const dailyResult = daily.length ? await upsertDailyStats(db, tenantId, account.id, daily) : { days: 0 };
-  const summary = `${rows.length} Vorgänge gelesen, ${matched} zugeordnet, ${stored} neu oder geändert, ${cancelled} storniert, ${claimsCreated} Reklamationen angelegt${dailyResult.days ? `, ${dailyResult.days} Sub-ID-Tage abgeglichen` : ""}`;
+  const summary = `${rows.length} Vorgänge gelesen, ${matched} zugeordnet${bySubId ? ` (${bySubId} über die Sub-ID)` : ""}, ${stored} neu oder geändert, ${cancelled} storniert, ${claimsCreated} Reklamationen angelegt${dailyResult.days ? `, ${dailyResult.days} Sub-ID-Tage abgeglichen` : ""}`;
   await db.update(partnerAccounts).set({ lastSyncAt: new Date(), lastSyncSummary: summary }).where(eq(partnerAccounts.id, account.id));
   return { rows: rows.length, matched, cancelled, claimsCreated, dailyDays: dailyResult.days, summary };
 }
+
+/**
+ * v583: Lead über die Sub-ID eines Vorgangs von Aroundhome – das ist unsere Lead-Nummer, die wir beim Senden mitschicken (Vorlage Aroundhome: subid = {{lead_id}}).
+ * Sub-IDs von Testleads („TEST-…“) und der Haustür-Erfassung passen zu keinem Lead und bleiben, wie sie sind.
+ */
+async function findLeadBySubId(db: Db, tenantId: number, subId: string) {
+  const value = String(subId ?? "").trim();
+  if (!value || value.length > 16 || /^test-/i.test(value)) return undefined;
+  return findLeadForPartner(db, tenantId, { leadPublicId: value });
+}
+/** v583: fester Schlüssel eines über die Sub-ID zugeordneten Vorgangs – Sub-ID, Zeitpunkt und Sparte (höchstens 160 Zeichen). */
+export const aroundhomeSubIdKey = (row: { subId: string; date: string; category: string }) => `sub:${String(row.subId).trim()}|${row.date}|${row.category}`.slice(0, 160);
 
 /** Automatischer Abgleich: alle eingeschalteten Aroundhome-Konten mit Export-Link – ein Fehler bei einem Konto hält die anderen nicht auf. */
 export async function syncAllAroundhomeAccounts(db: Db, fetchImpl: typeof fetch = fetch): Promise<{ accounts: number; failed: number }> {

@@ -6705,3 +6705,7 @@ html.dark .pr-mark.has-picture,html.dark .pr-card.has-brand .pr-mark.has-picture
  *    etwas kleiner – am Rechner 20 px statt 24 px, am Handy 22 px statt 28 px; bleibt größer als der Umsatz daneben (17 px / 20 px). */
 .db-cust-row .db-cust-leads>b{font-size:20px}
 @media (max-width:760px){.db-cust-row .db-cust-leads>b{font-size:22px}}
+/* ─── Version 583 ─── (Bild vom 31.12., 15:26, Auslieferungsverteilung: „Die Zahlen, die 1, 2, 3, 4, unten drunter ist irgendwie so ein weißer Strich. Das muss
+ *    auf jeden Fall weg, weil das sieht komisch aus“): die Nummer des Kunden schlicht – eine Fläche in der Farbe der Oberfläche, ohne Verlauf, ohne hellen Rand
+ *    und ohne Schein darunter (auch auf den Karten am Handy). */
+.db .db-orders.is-grouped .db-customer em,.db .db-customer em{background:var(--lt-accent-strong);border:0;box-shadow:none}
