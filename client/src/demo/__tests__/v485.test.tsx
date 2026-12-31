@@ -106,7 +106,7 @@ describe("Version 485 – Vorlage „Wärmekraft – Wärmepumpe“", () => {
     const root = await open("page=Dashboard&period=all", 3500); await until(() => Boolean(root.querySelector("#dashboard-bestellverteilung tfoot")));
     const section = root.querySelector("#dashboard-bestellverteilung")!;
     const top = Array.from(section.querySelectorAll("thead tr.db-head-groups th"));
-    expect(top.map((th) => [clean(th.textContent), th.className])).toEqual([["Kunde", "db-th-top"], ["Lieferant", "db-th-top"], ["Auslieferung", "db-th-top"], ["Lead-Kategorie", "db-th-top"] /* v492: getrennt */, ["Beim Käufer angekommen", "db-gh is-angekommen"], ["Kontingent", "db-gh is-kontingent db-g-start"] /* v527 */, ["Nicht genommen", "db-gh is-nicht db-g-start"], ["Rückmeldung und Geld", "db-gh is-geld db-g-start"]]);
+    expect(top.map((th) => [clean(th.textContent), th.className])).toEqual([["Kunde", "db-th-top"], ["Lieferant", "db-th-top"], ["Auslieferung", "db-th-top"], ["Lead-Kategorie", "db-th-top"] /* v492: getrennt */, ["Beim Käufer angekommen", "db-gh is-angekommen"], ["Nicht genommen", "db-gh is-nicht db-g-start"], ["Rückmeldung und Geld", "db-gh is-geld db-g-start"], ["Kontingent", "db-gh is-kontingent db-g-start"] /* v527; v584: ganz rechts */]);
     expect(top.slice(0, 4).map((th) => th.getAttribute("rowspan"))).toEqual(["2", "2", "2", "2"]);
     const only = Array.from(section.querySelectorAll("tbody tr.db-group-only")); expect(only.length).toBeGreaterThan(0);
     for (const row of only) {

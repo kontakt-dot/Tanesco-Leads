@@ -49,7 +49,7 @@ describe("Version 581 – Kunden-Zeilen, Zeilen der Auslieferungsverteilung, „
     window.history.replaceState(null, "", "/?page=Dashboard&period=all"); const { container: root } = renderApp();
     await until(() => Boolean(root.querySelector("#dashboard-bestellverteilung tfoot.db-total-band td[data-label]")));
     const labels = Array.from(root.querySelectorAll<HTMLElement>("#dashboard-bestellverteilung tfoot.db-total-band td")).map((cell) => cell.dataset.label);
-    expect(labels).toEqual(["Beim Käufer angekommen", "Kontingent diese Woche", "Dubletten", "Abgelehnt", "Storno", "Umsatz"]);
+    expect(labels).toEqual(["Beim Käufer angekommen", "Dubletten", "Abgelehnt", "Storno", "Umsatz", "Kontingent diese Woche" /* v584: ganz rechts */]);
     expect(clean(root.querySelector("#dashboard-bestellverteilung tfoot.db-total-band th")?.textContent)).toMatch(/^Gesamt/);
     // die Zeilen darüber tragen keine Beschriftung
     expect(root.querySelector("#dashboard-bestellverteilung tbody td[data-label]")).toBeNull();

@@ -31,9 +31,9 @@ describe("Version 480 – Auslieferungsverteilung in drei Blöcken", () => {
     const root = await open("page=Dashboard&period=all"); await until(() => Boolean(root.querySelector("#dashboard-bestellverteilung tfoot")));
     const section = root.querySelector("#dashboard-bestellverteilung")!;
     const groups = Array.from(section.querySelectorAll("thead tr.db-head-groups th.db-gh")).map((th) => [clean(th.textContent), th.getAttribute("colspan")]);
-    expect(groups).toEqual([["Beim Käufer angekommen", "1"], ["Kontingent", "1"] /* v527 */, ["Nicht genommen", "2"], ["Rückmeldung und Geld", "2"]]); // v481: „Beim Käufer angekommen“ nur noch mit „Ausgeliefert“
-    expect(Array.from(section.querySelectorAll("thead tr:last-child th")).map((th) => clean(th.textContent))).toEqual(["Ausgeliefert", "diese Woche" /* v527: Kontingent */, "Dublette", "Abgelehnt", "Storno", "Umsatz"]);
-    expect(Array.from(section.querySelectorAll("thead tr:last-child th.db-g-start")).map((th) => clean(th.textContent))).toEqual(["diese Woche" /* v527 */, "Dublette", "Storno"]); // Trennlinie vor jedem Block
+    expect(groups).toEqual([["Beim Käufer angekommen", "1"], ["Nicht genommen", "2"], ["Rückmeldung und Geld", "2"], ["Kontingent", "1"] /* v527; v584: ganz rechts */]); // v481: „Beim Käufer angekommen“ nur noch mit „Ausgeliefert“
+    expect(Array.from(section.querySelectorAll("thead tr:last-child th")).map((th) => clean(th.textContent))).toEqual(["Ausgeliefert", "Dublette", "Abgelehnt", "Storno", "Umsatz", "diese Woche" /* v527: Kontingent – v584: ganz rechts */]);
+    expect(Array.from(section.querySelectorAll("thead tr:last-child th.db-g-start")).map((th) => clean(th.textContent))).toEqual(["Dublette", "Storno", "diese Woche" /* v527; v584: ganz rechts */]); // Trennlinie vor jedem Block
     expect(clean(section.querySelector(".panel-title p")?.textContent)).toContain("„Ausgeliefert“ ist beim Kunden angekommen; daneben, was er nicht genommen hat (Dublette, Abgelehnt) – das steckt nicht in „Ausgeliefert“.");
     const rows = Array.from(section.querySelectorAll("tbody tr, tfoot tr:not(.db-cash-sum)" /* v559: der Satz „Umsatz gesamt …“ unter „Gesamt“ hat keine Zahlen-Spalten */)); expect(rows.length).toBeGreaterThan(2);
     for (const row of rows) expect(row.querySelectorAll("td.num:not(.db-quota-cell)" /* v527: dazu „Kontingent“ */), clean(row.textContent).slice(0, 60)).toHaveLength(5);

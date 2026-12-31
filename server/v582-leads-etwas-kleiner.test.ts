@@ -18,7 +18,7 @@ describe("Version 582 – die Zahl der Leads je Kunde etwas kleiner", () => {
   });
   it("der Umsatz daneben und das Wort „Leads“ bleiben, wie sie sind", () => {
     const css = read("../client/src/bausteine.css");
-    const block = css.slice(css.indexOf("─── Version 582 ───"));
+    const block = css.slice(css.indexOf("─── Version 582 ───"), css.indexOf("─── Version 583 ───")); // v584: danach kommen weitere Blöcke
     expect(block).not.toContain("db-cust-money"); expect(block).not.toContain("db-cust-word");
     expect(css).toContain(".db-cust-row .db-cust-money{justify-self:auto;margin-left:auto;font-size:17px;");
   });

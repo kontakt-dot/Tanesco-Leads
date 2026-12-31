@@ -24,7 +24,7 @@ const click = async (node: Element | null | undefined, wait = 700) => { expect(n
 const clean = (value: string | null | undefined) => (value ?? "").replace(/[  ]/g, " ").replace(/\s+/g, " ").trim();
 async function until(check: () => boolean, tries = 60) { for (let index = 0; index < tries && !check(); index += 1) await settle(150); }
 const call = (path: string, input?: unknown) => callProcedure(path, input) as Promise<any>;
-/** die Zelle „Kontingent“ einer Zeile – die erste Zelle nach „Ausgeliefert“ */
+/** die Zelle „Kontingent“ einer Zeile – seit v584 die letzte Zelle (bis v583 die erste nach „Ausgeliefert“) */
 const quotaCell = (row: Element | null | undefined) => clean(row?.querySelector(".db-quota-cell")?.textContent);
 const groupOf = (section: Element, name: string) => Array.from(section.querySelectorAll("tbody.db-group")).find((group) => group.getAttribute("aria-label") === `Kunde: ${name}`);
 
@@ -32,15 +32,15 @@ describe("Version 527 – Kontingente in der Auslieferungsverteilung, „Fehlges
   beforeEach(() => { cleanup(); resetStore(); try { window.localStorage.clear(); } catch { /* ohne Speicher */ } vi.spyOn(console, "error").mockImplementation(() => {}); });
   afterEach(() => { cleanup(); vi.restoreAllMocks(); resetStore(); });
 
-  it("Spalte „Kontingent – diese Woche“ hinter „Ausgeliefert“: je Kategorie in ihrer Zeile, beim Kunden oben die Summe, unten „Gesamt“ – ohne Kontingent „eintragen“", async () => {
+  it("Spalte „Kontingent – diese Woche“ (seit v584 ganz rechts): je Kategorie in ihrer Zeile, beim Kunden oben die Summe, unten „Gesamt“ – ohne Kontingent „eintragen“", async () => {
     // Nordlicht Energie (Käufer mit Schnittstelle): 30 je Woche Photovoltaik, 10 je Woche Elektrorollstühle – eingetragen wie unter „Plattformen“
     const report = await call("leadops.partnerReport", {}); const nordlicht = report.cards.find((card: any) => card.title === "Nordlicht Energie");
     await call("leadops.setPartnerQuota", { accountId: nordlicht.account.id, quotas: [{ amount: 30, period: "week", categoryIds: [1] }, { amount: 10, period: "week", categoryIds: [9] }] });
     const root = await open("page=Dashboard&period=all", 3200); await until(() => Boolean(root.querySelector("#dashboard-bestellverteilung tbody.db-group .db-quota-cell")));
     const section = root.querySelector("#dashboard-bestellverteilung")!;
-    // Überschriften: eigener Block „Kontingent“ mit der Spalte „diese Woche“ direkt hinter „Ausgeliefert“
-    expect(Array.from(section.querySelectorAll("thead tr.db-head-groups th.db-gh")).map((th) => clean(th.textContent))).toEqual(["Beim Käufer angekommen", "Kontingent", "Nicht genommen", "Rückmeldung und Geld"]);
-    expect(Array.from(section.querySelectorAll("thead tr:not(.db-head-groups) th")).map((th) => clean(th.textContent))).toEqual(["Ausgeliefert", "diese Woche", "Dublette", "Abgelehnt", "Storno", "Umsatz"]);
+    // Überschriften: eigener Block „Kontingent“ mit der Spalte „diese Woche“ – seit v584 ganz rechts (bis v583 direkt hinter „Ausgeliefert“)
+    expect(Array.from(section.querySelectorAll("thead tr.db-head-groups th.db-gh")).map((th) => clean(th.textContent))).toEqual(["Beim Käufer angekommen", "Nicht genommen", "Rückmeldung und Geld", "Kontingent" /* v584: ganz rechts */]);
+    expect(Array.from(section.querySelectorAll("thead tr:not(.db-head-groups) th")).map((th) => clean(th.textContent))).toEqual(["Ausgeliefert", "Dublette", "Abgelehnt", "Storno", "Umsatz", "diese Woche" /* v584: ganz rechts */]);
     // Aroundhome GmbH – eine Zeile, Kontingent für alle Kategorien (Account 1: 25 je Woche)
     const aroundhome = groupOf(section, "Aroundhome GmbH")!; expect(aroundhome).toBeTruthy();
     expect(quotaCell(aroundhome.querySelector("tr"))).toMatch(/^\d+ von 25(noch \d+|erfüllt|\d+ mehr)$/);

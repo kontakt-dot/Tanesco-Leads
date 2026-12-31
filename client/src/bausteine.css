@@ -6709,3 +6709,76 @@ html.dark .pr-mark.has-picture,html.dark .pr-card.has-brand .pr-mark.has-picture
  *    auf jeden Fall weg, weil das sieht komisch aus“): die Nummer des Kunden schlicht – eine Fläche in der Farbe der Oberfläche, ohne Verlauf, ohne hellen Rand
  *    und ohne Schein darunter (auch auf den Karten am Handy). */
 .db .db-orders.is-grouped .db-customer em,.db .db-customer em{background:var(--lt-accent-strong);border:0;box-shadow:none}
+/* ─── Version 584 ─── Neue Gestaltung (Bilder und Wünsche vom 31.12., 15:22–15:38): „übersichtlich, professionell, modern, sehr übersichtlich und maximal
+ *    benutzerfreundlich“ – „die Größen von den Buchstaben und Zahlen … ein homogenes, schönes Bild“. Eine Größenreihe für alles: Überschriften 14–15 px, Text
+ *    13–13,5 px, kleine Zusätze 12–12,5 px, Zahlen in Zeilen 15–17 px, Zahlen in Kacheln 22 px. */
+
+/* 1) Breite Bildschirme (15:34: 27 Zoll – „links und rechts noch sehr viel Platz … möglichst viel nutzt von den Seiten“): ab 1700 px Fensterbreite wächst die
+ *    Seite mit dem Fenster (bis 2400 px), der Rand wächst mit (42–72 px). Darunter bleibt alles wie bisher. */
+@media (min-width:1700px){.content-area{max-width:min(2400px,100%);padding-left:clamp(42px,2.6vw,72px);padding-right:clamp(42px,2.6vw,72px)}}
+
+/* 2) Umsatz-Kacheln – Kunden (15:23: „besser lesbar, besser strukturiert, besser voneinander getrennt“, „nach dem PV ist ein Punkt, das irritiert“):
+ *    Name · Leads und Umsatz gleich groß · Kategorien als Felder · eine Zeile mit Stücken ohne Punkte dazwischen (sie brechen als Ganzes um). */
+.db-cust-row{padding:14px 0;row-gap:7px}
+.db-cust-row .db-cust-name{font-size:15px;font-weight:750;line-height:1.25}
+.db-cust-row .db-cust-figs{flex-wrap:nowrap;align-items:baseline}
+.db-cust-row .db-cust-figs .db-cust-leads{flex:1 1 auto;min-width:0;font-size:13px}
+.db-cust-row .db-cust-leads>b{font-size:17px;font-weight:800}
+.db-cust-row .db-cust-money{flex:none;font-size:17px;font-weight:800}
+.db-cust-row .db-cust-earlier{white-space:normal;font-size:12.5px;font-weight:600;line-height:1.35}
+/* Ohne Leads im Zeitraum: der Betrag bleibt rechts in der Reihe der Beträge, „Geld für Leads aus früheren Zeiträumen“ steht in einer eigenen Zeile darunter
+ * (bei mittlerer Breite brach der Satz neben dem Betrag dreizeilig um). */
+.db-cust-row .db-cust-figs:has(.db-cust-earlier){flex-wrap:wrap;row-gap:3px}
+.db-cust-row .db-cust-figs:has(.db-cust-earlier) .db-cust-money{order:1;margin-left:auto}
+.db-cust-row .db-cust-figs:has(.db-cust-earlier) .db-cust-leads{order:2;flex:1 0 100%}
+.db-cust-row .db-split-whom-cats{display:flex;flex-wrap:wrap;gap:5px}
+.db-cust-row .db-whom-chip{font-size:12px;padding:2px 8px}
+.db-cust-row .db-cust-meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;font-size:12.5px;line-height:1.35}
+.db-cust-row .db-cust-meta .db-whom-sep{display:none}
+.db-cust-row .db-cust-meta .db-cust-paid,.db-cust-row .db-cust-meta .db-whom-arrived{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 12px;font-size:inherit}
+.db-cust-row .db-cust-meta .db-whom-ok{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.db-cust-row .db-cust-meta .db-whom-ok svg{width:12px;height:12px;flex:none;color:var(--lt-good)}
+.db-cust-row .db-cust-meta .db-cust-open,.db-cust-row .db-cust-meta .db-row-meta-link{white-space:nowrap}
+@media (max-width:760px){
+  .db-cust-row .db-cust-name{font-size:16px}
+  .db-cust-row .db-cust-leads>b,.db-cust-row .db-cust-money{font-size:19px}
+  .db-cust-row .db-whom-chip{font-size:13px}
+  .db-cust-row .db-cust-meta{font-size:13px}
+}
+
+/* 3) Auslieferungsverteilung (15:26: „diesen Bereich neu designen … sehr, sehr übersichtlich“; 15:31: Kontingent ganz rechts): ruhige Zeilen in einer Größe –
+ *    der Kunde 15 px, seine Summen 15 px kräftig, die Zeilen darunter 13,5 px und leiser, Anteile 11,5 px. */
+.db .db-orders.is-grouped .db-customer strong{font-size:15px;font-weight:750}
+.db .db-orders.is-grouped .db-customer small{font-size:12px}
+.db .db-orders tbody td{font-size:13.5px}
+.db .db-orders tr.db-group-head td.num b,.db .db-orders tr.db-group-head .db-cash b,.db .db-orders tr.db-group-head .db-quota-num{font-size:15px;font-weight:800}
+.db .db-orders tr.db-group-row td.num b,.db .db-orders tr.db-group-row .db-cash b,.db .db-orders tr.db-group-row .db-quota-num{font-size:14px;font-weight:650}
+.db .db-orders tr.db-group-row td{color:var(--lt-ink-2)}
+.db .db-orders .db-pct,.db .db-orders .db-quota-note,.db .db-orders .db-cash small{font-size:11.5px}
+.db .db-orders tbody .db-muted{opacity:.55}
+/* Mittlere Breiten (761–1799 px, z. B. Laptop): die Tabelle passt ohne Querscrollen, damit „Kontingent“ ganz rechts sichtbar bleibt – Überschriften über den
+ * Blöcken und die Beschriftungen im Band „Gesamt“ dürfen zweizeilig sein, etwas weniger Innenabstand, lange Lieferanten- und Auslieferungsnamen kürzer. */
+@media (min-width:761px) and (max-width:1799px){
+  .db .db-orders .db-gh>span{display:flex;flex-wrap:wrap;align-items:flex-end;align-content:flex-end;justify-content:center;min-height:2.5em;white-space:normal;line-height:1.25}
+  .db .db-orders thead th.db-th-top>.db-th{align-items:flex-end;min-height:2.5em;line-height:1.25}
+  .db .db-orders tfoot.db-total-band td[data-label]::before{display:flex;flex-direction:column;justify-content:flex-end;min-height:2.4em;white-space:normal}
+  .db .db-orders th,.db .db-orders td{padding-left:9px;padding-right:9px}
+  .db .db-orders td.db-col-cat{padding-right:10px}
+  .db .db-orders .db-supplier{max-width:150px}
+  .db .db-orders td.db-col-order .db-order-name{max-width:150px}
+}
+
+/* 4) Karten unter „Plattformen“ (15:38, Karte von WattFox: „homogen … eine einheitliche Schriftgröße, damit es fresher aussieht und übersichtlicher“):
+ *    Kontingent-Zeile mit Zahlen in Textgröße (16 px statt 17–26 px), Kacheln „Wochenstand“ und „Was wir geschickt haben / was daraus wurde“ gleich (22 px). */
+.pr-card .pr-quota-head h4{font-size:14px}
+.pr-card .pr-quota-head h4 span{font-size:12.5px}
+/*    Wie seit v524 (17.12.: „alle Zahlen gleich groß“) haben alle Zahlen dieser Zeile eine Größe – auch „von 40“, der Anteil und die Zahlen in der Klammer. */
+.pr-card section.pr-quota .pr-quota-delivered{font-size:13.5px}
+.pr-card section.pr-quota .pr-quota-delivered strong,.pr-card section.pr-quota .pr-quota-delivered .pr-quota-of,.pr-card section.pr-quota .pr-quota-rate,.pr-card section.pr-quota .pr-quota-main strong,.pr-card section.pr-quota .pr-quota-waiting strong,.pr-card section.pr-quota .pr-quota-steps dd,.pr-card section.pr-quota .pr-quota-steps small b{font-size:16px}
+.pr-card section.pr-quota .pr-quota-delivered strong,.pr-card section.pr-quota .pr-quota-main strong,.pr-card section.pr-quota .pr-quota-waiting strong,.pr-card section.pr-quota .pr-quota-steps dd{font-weight:800}
+.pr-card section.pr-quota .pr-quota-main span,.pr-card section.pr-quota .pr-quota-steps dt{font-size:13.5px}
+.pr-card section.pr-quota .pr-quota-steps small{font-size:12.5px;font-weight:650}
+.pr-card .pr-stat strong,.pr-card .pr-week-value strong{font-size:22px;font-weight:760}
+.pr-card .pr-stat>span,.pr-card .pr-week-value>span{font-size:13px}
+.pr-card .pr-stat small,.pr-card .pr-week-value small{font-size:12.5px}
+.pr-card .pr-week-actions>button,.pr-card .pr-week-edit{font-size:13px}

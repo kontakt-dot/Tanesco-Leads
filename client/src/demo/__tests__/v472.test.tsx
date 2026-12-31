@@ -63,7 +63,7 @@ describe("Version 472 – Dashboard „Ausgeliefert“ (seit v476 mit Dublette u
   it("Dashboard: „Ausgeliefert“ ist die Zahl der Kachel-Logik – seit v476 mit Dublette und Abgelehnt daneben; der Link öffnet „Absagen auswerten“ als Fenster", async () => {
     const root = await open("page=Dashboard&period=all"); await until(() => root.querySelectorAll("#dashboard-bestellverteilung tbody.db-group").length > 0);
     const section = root.querySelector("#dashboard-bestellverteilung")!;
-    expect(Array.from(section.querySelectorAll("thead th")).map((node) => clean(node.textContent))).toEqual(["Kunde", "Lieferant", "Auslieferung", "Lead-Kategorie" /* v492: getrennt, die Kategorie vor den Zahlen */, "Beim Käufer angekommen", "Kontingent" /* v527 */, "Nicht genommen", "Rückmeldung und Geld", "Ausgeliefert", "diese Woche" /* v527: Kontingent */, "Dublette", "Abgelehnt", "Storno", "Umsatz"]); // v480: drei Blöcke; v481: ohne Reklamiert und Übrig
+    expect(Array.from(section.querySelectorAll("thead th")).map((node) => clean(node.textContent))).toEqual(["Kunde", "Lieferant", "Auslieferung", "Lead-Kategorie" /* v492: getrennt, die Kategorie vor den Zahlen */, "Beim Käufer angekommen", "Nicht genommen", "Rückmeldung und Geld", "Kontingent" /* v527; v584: ganz rechts */, "Ausgeliefert", "Dublette", "Abgelehnt", "Storno", "Umsatz", "diese Woche" /* v527: Kontingent – v584: ganz rechts */]); // v480: drei Blöcke; v481: ohne Reklamiert und Übrig
     expect(clean(section.querySelector("thead")?.textContent)).not.toMatch(/Gepusht|Annahme/);
     const data = await call("leadops.orderDeliveryStatistics", { from: new Date(0), until: new Date() }) as { rows: OrderGroupRow[]; totals: Record<string, number> };
     const groups = groupOrderRows(data.rows).slice(0, 10);

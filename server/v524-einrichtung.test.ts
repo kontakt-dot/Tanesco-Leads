@@ -49,8 +49,14 @@ describe("Version 524 – Kontingent: alle Zahlen gleich groß", () => {
     const rule = css.slice(css.indexOf("/* v524 (Wunsch vom 17.12., 15:25"));
     expect(rule).toContain("section.pr-quota .pr-quota-delivered strong,section.pr-quota .pr-quota-delivered .pr-quota-of,section.pr-quota .pr-quota-rate,section.pr-quota .pr-quota-main strong,section.pr-quota .pr-quota-steps dd,section.pr-quota .pr-quota-steps small b{font-size:18px;");
     // nach der Regel von v524 setzt keine spätere Regel eine andere Größe für diese Zahlen
-    const after = rule.slice(rule.indexOf("}") + 1);
+    // (v584 setzt sie alle zusammen auf eine neue Größe – siehe unten)
+    const after = rule.slice(rule.indexOf("}") + 1, rule.indexOf("─── Version 584 ───"));
     expect(after).not.toMatch(/(pr-quota-delivered strong|pr-quota-of|pr-quota-rate|pr-quota-main strong|pr-quota-steps dd)[^{]*\{[^}]*font-size/);
+    // v584 (31.12., 15:38: „eine einheitliche Schriftgröße“): alle diese Zahlen in einer Regel auf 16 px – weiter gleich groß, keine weitere Größe danach
+    const v584 = css.slice(css.indexOf("─── Version 584 ───"));
+    expect(v584).toContain(".pr-card section.pr-quota .pr-quota-delivered strong,.pr-card section.pr-quota .pr-quota-delivered .pr-quota-of,.pr-card section.pr-quota .pr-quota-rate,.pr-card section.pr-quota .pr-quota-main strong,.pr-card section.pr-quota .pr-quota-waiting strong,.pr-card section.pr-quota .pr-quota-steps dd,.pr-card section.pr-quota .pr-quota-steps small b{font-size:16px}");
+    const sizes = Array.from(v584.matchAll(/([^{}]*(?:pr-quota-delivered strong|pr-quota-of|pr-quota-rate|pr-quota-main strong|pr-quota-steps dd|pr-quota-steps small b)[^{]*)\{([^}]*font-size:[^;}]+)/g)).map((match) => /font-size:([^;}]+)/.exec(match[2])![1]);
+    expect(new Set(sizes)).toEqual(new Set(["16px"]));
     expect(view).toContain('<small>({why.map(([amount, word], index) => <span key={word}>{index ? " · " : ""}<b>{count(amount)}</b> {word}</span>)}{why.length ? " – " : ""}{notCounted})</small>');
   });
 });

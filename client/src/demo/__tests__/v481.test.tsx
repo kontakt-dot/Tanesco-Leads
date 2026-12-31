@@ -31,8 +31,8 @@ describe("Version 481 – Auslieferungsverteilung: Prozente oben, ohne Reklamier
   it("Spalten ohne Reklamiert und Übrig; Prozente nur in der obersten Zeile jedes Kunden und in „Gesamt“; Storno mit Zahl und Anteil", async () => {
     const root = await open("page=Dashboard&period=all"); await until(() => Boolean(root.querySelector("#dashboard-bestellverteilung tfoot")));
     const section = root.querySelector("#dashboard-bestellverteilung")!;
-    expect(Array.from(section.querySelectorAll("thead tr.db-head-groups th.db-gh")).map((th) => [clean(th.textContent), th.getAttribute("colspan")])).toEqual([["Beim Käufer angekommen", "1"], ["Kontingent", "1"] /* v527 */, ["Nicht genommen", "2"], ["Rückmeldung und Geld", "2"]]);
-    expect(Array.from(section.querySelectorAll("thead tr:last-child th")).map((th) => clean(th.textContent))).toEqual(["Ausgeliefert", "diese Woche" /* v527: Kontingent */, "Dublette", "Abgelehnt", "Storno", "Umsatz"]);
+    expect(Array.from(section.querySelectorAll("thead tr.db-head-groups th.db-gh")).map((th) => [clean(th.textContent), th.getAttribute("colspan")])).toEqual([["Beim Käufer angekommen", "1"], ["Nicht genommen", "2"], ["Rückmeldung und Geld", "2"], ["Kontingent", "1"] /* v527; v584: ganz rechts */]);
+    expect(Array.from(section.querySelectorAll("thead tr:last-child th")).map((th) => clean(th.textContent))).toEqual(["Ausgeliefert", "Dublette", "Abgelehnt", "Storno", "Umsatz", "diese Woche" /* v527: Kontingent – v584: ganz rechts */]);
     expect(clean(section.textContent)).not.toMatch(/Reklamiert|Übrig/);
     // oberste Zeile je Kunde (Summe oder einzige Zeile) und „Gesamt“: unter „Ausgeliefert“ der Anteil – Zeilen darunter ohne
     const tops = Array.from(section.querySelectorAll("tbody tr.db-group-head")); expect(tops.length).toBeGreaterThan(0);

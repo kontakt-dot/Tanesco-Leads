@@ -125,7 +125,7 @@ describe("v481: Auslieferungsverteilung – Prozente oben, ohne Reklamiert, Klic
   const page = () => read("../client/src/components/LiveDashboard.tsx");
   it("ohne „Reklamiert“ und „Übrig“ – Ausgeliefert | Dublette, Abgelehnt | Storno, Umsatz", () => {
     const keys = Array.from(page().match(/const ORDER_FIGURES:[^\n]*?\}> = \[([\s\S]*?)\n\];/)![1].matchAll(/key: "(\w+)", group: "\w+"/g)).map((match) => match[1]);
-    expect(keys).toEqual(["accepted", "quota" /* v527: Kontingent aus „Plattformen“ */, "duplicates", "refused", "storno", "revenue"]);
+    expect(keys).toEqual(["accepted", "duplicates", "refused", "storno", "revenue", "quota" /* v527: Kontingent aus „Plattformen“ – v584: ganz rechts */]);
     expect(page()).toContain('{ key: "angekommen", label: "Beim Käufer angekommen", span: 1 },');
     expect(page()).not.toContain('figure="claimed"'); expect(page()).not.toContain('figure="remaining"');
   });
