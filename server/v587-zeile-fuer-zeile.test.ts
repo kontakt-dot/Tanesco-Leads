@@ -33,13 +33,14 @@ describe("Version 587 – Auslieferungsverteilung Zeile für Zeile", () => {
   });
 });
 
-describe("Version 587 – Notizen aus den Meetings einklappbar", () => {
-  it("die Notiz des letzten Meetings und die der früheren stehen in einem Bereich zum Aufklappen – zu, bis man klickt", () => {
+describe("Version 587 – Notizen aus den Meetings einklappbar (seit Version 589: der ganze Wochenstand)", () => {
+  it("seit Version 589 klappt der ganze Wochenstand zu – die Notizen stehen darin wieder direkt, ohne eigenen Bereich zum Aufklappen", () => {
+    // Wunsch vom 31.12., 21:57: „… ich meinte jetzt nicht die Notiz, sondern generell der Wochenstand aus dem Meeting …“ – Version 589 (server/v589-wochenstand-zugeklappt.test.ts)
     const view = read("../client/src/components/PartnerWeekly.tsx");
-    expect(view).toContain('<details className="pr-week-note-fold"><summary>Notiz aus dem Meeting</summary><p className="pr-week-note">{latest.note}</p></details>');
-    expect(view).toContain('<details className="pr-week-row-note-fold"><summary>Notiz</summary><p className="pr-week-row-note">{entry.note}</p></details>');
-    expect(view).not.toContain('<b>Notiz:</b>');
+    expect(view).not.toContain("pr-week-note-fold"); expect(view).not.toContain("pr-week-row-note-fold");
+    expect(view).toContain('{latest.note ? <p className="pr-week-note"><b>Notiz:</b> {latest.note}</p> : null}');
+    expect(view).toContain('{entry.note ? <p className="pr-week-row-note">{entry.note}</p> : null}');
     const css = read("../client/src/bausteine.css"); const block = css.slice(css.indexOf("─── Version 587 ───"));
-    expect(block).toContain(".pr-week-note-fold[open]>summary::before,.pr-week-row-note-fold[open]>summary::before{transform:rotate(45deg)}");
+    expect(block).not.toContain(".pr-week-note-fold"); expect(block).toContain(".pr-week-toggle[aria-expanded=\"true\"]::before{transform:rotate(45deg)}");
   });
 });

@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { trpc } from "@/lib/trpc";
 import { CalendarDays, Pencil, Plus, Sparkles, Trash2 } from "lucide-react";
-import { useState, type ChangeEvent, type FormEvent } from "react";
+import { useId, useState, type ChangeEvent, type FormEvent } from "react";
 import { toast } from "sonner";
 import { isDay } from "../../../shared/partner-report";
 import {
@@ -16,6 +16,9 @@ import {
  * 7 Tage bis zum Meeting). Darunter „Frühere Meetings“ – Woche für Woche. Eintragen, ändern und löschen dürfen Inhaber und Admins.
  * v543 (Wünsche vom 22.12., 15:12/15:16: „… bei WattFox soll man einstellen können, in welchem Zeitraum der Umsatz entstanden ist“ – „bei Aroundhome … genau so
  * übernehmen“): `revenuePeriod` – Zeitraum des Umsatzes von–bis (vorgewählt die 7 Tage bis zum Meeting); auf der Karte von Aroundhome derselbe Wochenstand ohne Zeitraum.
+ * v589 (Wunsch vom 31.12., 21:57: „… nicht die Notiz, sondern generell der Wochenstand aus dem Meeting mit Around Home. Dieser ganze Bereich soll eingeklappt sein“ –
+ * 21:55 „auch mobil“): der ganze Wochenstand ist zu – nur die Überschrift mit dem Tag des Meetings. Ein Klick darauf (`pr-week-toggle`) klappt Werte, Notiz,
+ * frühere Meetings und die Knöpfe auf und wieder zu. Die Notiz steht darin wieder direkt (wie bis Version 586, ohne eigenen Bereich zum Aufklappen).
  */
 type Draft = { id: number | null; meetingDate: string; cplPv: string; cplWp: string; revenue: string; note: string; /** v543 */ revenueFrom: string; revenueTo: string; periodTouched: boolean };
 /** Wert fürs Eingabefeld: ganze Euro ohne Komma („55“, „12.400“), sonst mit zwei Stellen („42,50“) */
@@ -78,30 +81,35 @@ export function PartnerWeekly({ accountId, who, revenuePeriod = false }: { accou
   const utils = trpc.useUtils();
   const weeks = trpc.leadops.partnerWeeks.useQuery({ accountId }, { retry: false });
   const [draft, setDraft] = useState<Draft | null>(null);
-  const done = (message: string) => { toast.success(message); setDraft(null); void utils.leadops.partnerWeeks.invalidate(); };
+  const [open, setOpen] = useState(false); const bodyId = useId(); // v589: zu, bis man auf die Überschrift klickt
+  const done =(message: string) => { toast.success(message); setDraft(null); void utils.leadops.partnerWeeks.invalidate(); };
   const save = trpc.leadops.savePartnerWeek.useMutation({ onSuccess: (result) => done(result.replaced ? WEEK_TEXT.replaced : WEEK_TEXT.saved), onError: (error) => toast.error(error.message) });
   const remove = trpc.leadops.deletePartnerWeek.useMutation({ onSuccess: () => done(WEEK_TEXT.deleted), onError: (error) => toast.error(error.message) });
   if (weeks.error) return null; // z. B. ohne Recht – die Karte bleibt, wie sie ist
   const data = weeks.data; if (!data) return <section className="pr-week is-loading" aria-label={WEEK_TEXT.title(who)}><p className="pr-week-intro">Wochenstand wird geladen …</p></section>;
   const { entries, today, current, canEdit } = data; const latest = entries[0]; const before = entries[1];
-  const startNew = () => { const window = weekWindow(today); setDraft({ id: null, meetingDate: today, cplPv: typed(latest?.cplPv ?? null), cplWp: typed(latest?.cplWp ?? null), revenue: "", note: "", revenueFrom: revenuePeriod ? window.from : "", revenueTo: revenuePeriod ? window.to : "", periodTouched: false }); };
+  const startNew = () => { const window = weekWindow(today); setOpen(true); setDraft({ id: null, meetingDate: today, cplPv: typed(latest?.cplPv ?? null), cplWp: typed(latest?.cplWp ?? null), revenue: "", note: "", revenueFrom: revenuePeriod ? window.from : "", revenueTo: revenuePeriod ? window.to : "", periodTouched: false }); };
   // v543: ein Eintrag ohne Zeitraum (von vorher) bekommt beim Ändern die 7 Tage bis zu seinem Meeting vorgeschlagen
-  const startEdit = (entry: PartnerWeekEntry) => { const window = weekWindow(entry.meetingDate); setDraft({ id: entry.id, meetingDate: entry.meetingDate, cplPv: typed(entry.cplPv), cplWp: typed(entry.cplWp), revenue: typed(entry.revenue), note: entry.note ?? "", revenueFrom: revenuePeriod ? entry.revenueFrom ?? window.from : "", revenueTo: revenuePeriod ? entry.revenueTo ?? window.to : "", periodTouched: Boolean(entry.revenueFrom) }); };
+  const startEdit = (entry: PartnerWeekEntry) => { const window = weekWindow(entry.meetingDate); setOpen(true); setDraft({ id: entry.id, meetingDate: entry.meetingDate, cplPv: typed(entry.cplPv), cplWp: typed(entry.cplWp), revenue: typed(entry.revenue), note: entry.note ?? "", revenueFrom: revenuePeriod ? entry.revenueFrom ?? window.from : "", revenueTo: revenuePeriod ? entry.revenueTo ?? window.to : "", periodTouched: Boolean(entry.revenueFrom) }); };
   const busy = save.isPending || remove.isPending;
   const form = draft ? <WeekForm accountId={accountId} who={who} draft={draft} today={today} entries={entries} current={current} busy={busy} revenuePeriod={revenuePeriod} onChange={setDraft} onCancel={() => setDraft(null)}
     onSave={() => save.mutate({ id: draft.id, accountId, meetingDate: draft.meetingDate, cplPv: parseEuro(draft.cplPv), cplWp: parseEuro(draft.cplWp), revenue: parseEuro(draft.revenue), note: draft.note.trim() || null, ...(revenuePeriod ? { revenueFrom: draft.revenueFrom || null, revenueTo: draft.revenueTo || null } : {}) })}
     onDelete={draft.id ? () => remove.mutate({ id: draft.id! }) : undefined} /> : null;
 
-  if (!latest) return <section className="pr-week is-empty" aria-label={WEEK_TEXT.title(who)}>
-    <header className="pr-week-head"><h4><CalendarDays aria-hidden="true" /> {WEEK_TEXT.title(who)}</h4>{canEdit && !draft && <Button variant="outline" size="sm" onClick={startNew}><Plus aria-hidden="true" /> Wochenstand eintragen</Button>}</header>
-    {form ?? <p className="pr-week-intro"><b>{WEEK_TEXT.none}</b> {WEEK_TEXT.intro(who)} Gerade: <b>{weekRateText(current)}</b> Dubletten ({weekStatsText(current, who, "bis heute")}).</p>}
+  // v589: die Überschrift klappt den ganzen Wochenstand auf und zu – zu, bis man klickt (auch am Handy, auch ohne Wochenstand)
+  const head = (meeting: string | null) => <h4><button type="button" className="pr-week-toggle" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen((value) => !value)}><CalendarDays aria-hidden="true" /> {WEEK_TEXT.title(who)}{meeting ? <> <span>{meeting}</span></> : null}</button></h4>;
+
+  if (!latest) return <section className={`pr-week is-empty${open ? " is-open" : ""}`} aria-label={WEEK_TEXT.title(who)}>
+    <header className="pr-week-head">{head(null)}{canEdit && !draft && <div className="pr-week-actions" hidden={!open}><Button variant="outline" size="sm" onClick={startNew}><Plus aria-hidden="true" /> Wochenstand eintragen</Button></div>}</header>
+    <div className="pr-week-body" id={bodyId} hidden={!open}>{form ?? <p className="pr-week-intro"><b>{WEEK_TEXT.none}</b> {WEEK_TEXT.intro(who)} Gerade: <b>{weekRateText(current)}</b> Dubletten ({weekStatsText(current, who, "bis heute")}).</p>}</div>
   </section>;
 
-  return <section className="pr-week" aria-label={WEEK_TEXT.title(who)}>
+  return <section className={`pr-week${open ? " is-open" : ""}`} aria-label={WEEK_TEXT.title(who)}>
     <header className="pr-week-head">
-      <h4><CalendarDays aria-hidden="true" /> {WEEK_TEXT.title(who)} <span>Meeting am {weekDayLabel(latest.meetingDate)} · KW {isoWeek(latest.meetingDate)} · {sinceText(latest.meetingDate, today)}</span></h4>
-      {canEdit && !draft && <div className="pr-week-actions"><button type="button" className="pr-week-edit" onClick={() => startEdit(latest)}><Pencil aria-hidden="true" /> ändern</button><Button variant="outline" size="sm" onClick={startNew}><Plus aria-hidden="true" /> Neuer Wochenstand</Button></div>}
+      {head(`Meeting am ${weekDayLabel(latest.meetingDate)} · KW ${isoWeek(latest.meetingDate)} · ${sinceText(latest.meetingDate, today)}`)}
+      {canEdit && !draft && <div className="pr-week-actions" hidden={!open}><button type="button" className="pr-week-edit" onClick={() => startEdit(latest)}><Pencil aria-hidden="true" /> ändern</button><Button variant="outline" size="sm" onClick={startNew}><Plus aria-hidden="true" /> Neuer Wochenstand</Button></div>}
     </header>
+    <div className="pr-week-body" id={bodyId} hidden={!open}>
     {form}
     <div className="pr-week-values">
       <WeekValue label="CPL Photovoltaik" value={weekMoney(latest.cplPv)} hint={weekBefore(latest.cplPv, before?.cplPv) ?? "je Lead"} />
@@ -109,8 +117,8 @@ export function PartnerWeekly({ accountId, who, revenuePeriod = false }: { accou
       <WeekValue label="Umsatz" value={weekMoney(latest.revenue)} hint={[revenuePeriod && revenuePeriodText(latest.revenueFrom, latest.revenueTo) ? `entstanden ${revenuePeriodText(latest.revenueFrom, latest.revenueTo)}` : null, weekBefore(latest.revenue, before?.revenue) ?? (revenuePeriod && latest.revenueFrom ? null : "laut Meeting")].filter(Boolean).join(" · ") || null} />
       <WeekValue label="Dublettenquote" auto value={weekRateText(latest.stats)} hint={weekStatsText(latest.stats, who)} />
     </div>
-    {/* v587 (Wunsch vom 31.12., 20:33: „mach die Notizen bei den Plattformen aus den Meetings einklappbar“): die Notiz erst nach einem Klick – zu bis dahin */}
-    {latest.note ? <details className="pr-week-note-fold"><summary>Notiz aus dem Meeting</summary><p className="pr-week-note">{latest.note}</p></details> : null}
+    {/* v587 hatte nur die Notiz zum Aufklappen – gemeint war der ganze Wochenstand (v589), die Notiz steht darin wieder direkt */}
+    {latest.note ? <p className="pr-week-note"><b>Notiz:</b> {latest.note}</p> : null}
     {entries.length > 1 && <details className="pr-week-history"><summary><span>Frühere Meetings</span><em>{(entries.length - 1).toLocaleString("de-DE")}</em></summary>
       <ul>{entries.slice(1).map((entry) => <li key={entry.id} className="pr-week-row">
         <span className="pr-week-day"><b>{weekDayLabel(entry.meetingDate)}</b><small>KW {isoWeek(entry.meetingDate)}</small></span>
@@ -119,9 +127,10 @@ export function PartnerWeekly({ accountId, who, revenuePeriod = false }: { accou
         <span><small>Umsatz</small><b>{weekMoney(entry.revenue)}</b>{revenuePeriod && revenuePeriodText(entry.revenueFrom, entry.revenueTo) ? <em className="pr-week-period">{revenuePeriodText(entry.revenueFrom, entry.revenueTo)}</em> : null}</span>
         <span title={weekStatsText(entry.stats, who)}><small>Dubletten</small><b>{weekRateText(entry.stats)}</b></span>
         {canEdit ? <button type="button" className="pr-week-edit" onClick={() => startEdit(entry)} aria-label={`Wochenstand vom ${weekDayLabel(entry.meetingDate)} ändern`}><Pencil aria-hidden="true" /> ändern</button> : <span aria-hidden="true" />}
-        {entry.note ? <details className="pr-week-row-note-fold"><summary>Notiz</summary><p className="pr-week-row-note">{entry.note}</p></details> : null /* v587: einklappbar */}
+        {entry.note ? <p className="pr-week-row-note">{entry.note}</p> : null}
       </li>)}</ul>
     </details>}
     <p className="pr-week-foot">Die Dublettenquote zählt die Dubletten von den gesendeten Leads in den {WEEK_DAYS} Tagen bis zum Meeting – wie oben bei „Nicht genommen“.</p>
+    </div>
   </section>;
 }

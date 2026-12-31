@@ -6840,13 +6840,18 @@ html.dark .pr-mark.has-picture,html.dark .pr-card.has-brand .pr-mark.has-picture
 .db .db-orders.is-grouped tbody.db-group>tr:first-child>td:nth-last-child(2)::before{left:0;border-bottom-left-radius:0;background:var(--fx-calm-line)}
 .db .db-orders.is-grouped tbody.db-group>tr:first-child>td:nth-last-child(1)::before{right:18px;background:color-mix(in srgb,var(--lt-accent) 45%,transparent)}
 
-/* 4) Notizen aus den Meetings (Karten unter „Plattformen“, Wochenstand) einklappbar (Wunsch vom 31.12., 20:33) – zu, bis man auf „Notiz aus dem Meeting“
- *    bzw. bei früheren Meetings auf „Notiz“ klickt. Der Pfeil wie bei „Frühere Meetings“. */
-.pr-week-note-fold>summary,.pr-week-row-note-fold>summary{display:inline-flex;align-items:center;gap:8px;list-style:none;font-size:12.5px;font-weight:650;color:var(--lt-ink-2);cursor:pointer}
-.pr-week-note-fold>summary::-webkit-details-marker,.pr-week-row-note-fold>summary::-webkit-details-marker{display:none}
-.pr-week-note-fold>summary::before,.pr-week-row-note-fold>summary::before{content:"";width:6px;height:6px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg);transition:transform .15s}
-.pr-week-note-fold[open]>summary::before,.pr-week-row-note-fold[open]>summary::before{transform:rotate(45deg)}
-.pr-week-note-fold>.pr-week-note{margin-top:6px}
-.pr-week-row-note-fold{grid-column:1/-1}
-.pr-week-row-note-fold>summary{font-size:12px;color:var(--lt-muted)}
-.pr-week-row-note-fold>.pr-week-row-note{margin-top:4px}
+/* 4) (bis Version 588 waren hier nur die Notizen aus den Meetings zum Aufklappen – seit Version 589 klappt der ganze Wochenstand zu, siehe unten) */
+
+/* ─── Version 589 ─── Wochenstand aus dem Meeting zugeklappt (Wunsch vom 31.12., 21:57: „… generell der Wochenstand aus dem Meeting mit Around Home.
+ *    Dieser ganze Bereich soll eingeklappt sein“ – 21:55 „auch mobil“). Zu steht nur die Überschrift mit dem Tag des Meetings; ein Klick darauf klappt
+ *    Werte, Notiz, frühere Meetings und die Knöpfe auf und wieder zu. Der Pfeil wie bei „Frühere Meetings“. Nur Farben aus dem Schema. */
+.pr-week-head h4{min-width:0}
+.pr-week-toggle{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;min-width:0;margin:0;padding:3px 0;border:0;border-radius:6px;background:none;font:inherit;color:inherit;text-align:left;cursor:pointer}
+.pr-week-toggle::before{content:"";flex:none;width:6px;height:6px;margin-right:2px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg);transition:transform .15s}
+.pr-week-toggle[aria-expanded="true"]::before{transform:rotate(45deg)}
+.pr-week-toggle:focus-visible{outline:2px solid var(--lt-accent);outline-offset:3px}
+.pr-week-body{display:grid;gap:12px}
+.pr-week.is-empty .pr-week-body{gap:8px}
+.pr-week-body[hidden],.pr-week-actions[hidden]{display:none}
+/* am Handy: Pfeil und Kalender vor der Überschrift (die Überschrift bricht daneben um), der Tag des Meetings darunter über die ganze Breite – nicht mehr das Symbol allein in der ersten Zeile */
+@media (max-width:640px){.pr-week-toggle{display:grid;grid-template-columns:auto auto minmax(0,1fr);align-items:center;column-gap:8px;row-gap:2px;text-wrap:balance}.pr-week-toggle>span{grid-column:1/-1}}
