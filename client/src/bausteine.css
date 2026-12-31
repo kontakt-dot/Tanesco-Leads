@@ -6808,3 +6808,45 @@ html.dark .pr-mark.has-picture,html.dark .pr-card.has-brand .pr-mark.has-picture
 .pr-payout-list tfoot th,.pr-payout-list tfoot td{height:40px;padding:0 12px;border-top:1px solid var(--lt-line-2);background:var(--lt-head);font-size:13px;font-weight:700;color:var(--lt-ink)}
 @media (max-width:900px){.pr-payout-values{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:480px){.pr-payout-values{grid-template-columns:minmax(0,1fr)}.pr-payout-pick{width:100%}.pr-payout-pick label{flex:1 1 140px}.pr-payout-pick select,.pr-payout-pick input{width:100%}}
+
+/* ─── Version 587 ─── Auslieferungsverteilung Zeile für Zeile (Bild vom 31.12., 20:27: „Design das auch hier nochmal um. Ich will, dass man Zeile für Zeile
+ *    besser lesen kann.“ – 20:28: „Oben diese farbigen Striche gefallen mir. Macht das auch nochmal so.“). Nur Farben aus dem Schema. */
+
+/* 1) Eine Linie je Zeile: alle Zellen oben ausgerichtet, die Hauptzahl jeder Zelle in derselben Zeilenhöhe (24 px) – Anteil, „validiert“, „noch …“ klein darunter.
+ *    Bis v586 standen die Zellen mittig: einzeilige Zahlen rutschten zwischen die zweizeiligen, die Zeile war nicht auf einer Höhe zu lesen. */
+.db .db-orders.is-grouped tbody.db-group>tr>td{vertical-align:top}
+.db .db-orders.is-grouped tbody.db-group td.num b,.db .db-orders.is-grouped tbody.db-group td.num>.db-muted,.db .db-orders.is-grouped tbody.db-group .db-cash>b,.db .db-orders.is-grouped tbody.db-group .db-quota-num{display:inline-block;line-height:24px;vertical-align:top}
+.db .db-orders.is-grouped tbody.db-group .db-supplier,.db .db-orders.is-grouped tbody.db-group .db-cat{min-height:24px}
+.db .db-orders.is-grouped tbody.db-group td.db-col-order .db-order-name,.db .db-orders.is-grouped tbody.db-group .db-customer strong{line-height:24px}
+.db .db-orders.is-grouped tbody.db-group td.num{line-height:24px}
+.db .db-orders.is-grouped tbody.db-group td small{line-height:1.25}
+
+/* 2) Zwischen den Zeilen eines Kunden eine feine Linie – erst ab „Lieferant“, so stehen die Zeilen sichtbar unter ihrem Kunden; beim Drüberfahren ein Farbband
+ *    über die ganze Zeile (liegt über dem Hintergrund der Karte). */
+.db .db-orders.is-grouped tbody.db-group>tr.db-group-row>td:not(.db-tree){box-shadow:inset 0 1px 0 var(--lt-line)}
+.db .db-orders.is-grouped tbody.db-group>tr:hover>td{background-image:linear-gradient(color-mix(in srgb,var(--lt-ink) 5%,transparent),color-mix(in srgb,var(--lt-ink) 5%,transparent))}
+
+/* 3) Die farbigen Striche der Überschriften noch einmal oben an jeder Kunden-Karte – über den Zahlen ihres Blocks, mit Lücke zwischen den Blöcken wie oben:
+ *    grün „Beim Käufer angekommen“, gelb „Nicht genommen“, blau „Rückmeldung und Geld“, Markenfarbe „Kontingent“. Die zwei letzten Überschriften haben
+ *    jetzt auch ihre Farbe (bis v586 grau). Gezählt wird von rechts – so passt es für Kunden mit einer und mit mehreren Zeilen. */
+.db .db-orders .db-gh.is-geld>span{border-bottom-color:var(--fx-calm-line)}
+.db .db-orders .db-gh.is-kontingent>span{border-bottom-color:color-mix(in srgb,var(--lt-accent) 45%,transparent)}
+.db .db-orders.is-grouped tbody.db-group>tr:first-child>td:nth-last-child(-n+6){position:relative}
+.db .db-orders.is-grouped tbody.db-group>tr:first-child>td:nth-last-child(-n+6)::before{content:"";position:absolute;top:0;left:8px;right:8px;height:2px;border-radius:0 0 2px 2px;pointer-events:none}
+.db .db-orders.is-grouped tbody.db-group>tr:first-child>td:nth-last-child(6)::before{background:var(--lt-good-line)}
+.db .db-orders.is-grouped tbody.db-group>tr:first-child>td:nth-last-child(5)::before{right:0;border-bottom-right-radius:0;background:var(--fx-warn-line)}
+.db .db-orders.is-grouped tbody.db-group>tr:first-child>td:nth-last-child(4)::before{left:0;border-bottom-left-radius:0;background:var(--fx-warn-line)}
+.db .db-orders.is-grouped tbody.db-group>tr:first-child>td:nth-last-child(3)::before{right:0;border-bottom-right-radius:0;background:var(--fx-calm-line)}
+.db .db-orders.is-grouped tbody.db-group>tr:first-child>td:nth-last-child(2)::before{left:0;border-bottom-left-radius:0;background:var(--fx-calm-line)}
+.db .db-orders.is-grouped tbody.db-group>tr:first-child>td:nth-last-child(1)::before{right:18px;background:color-mix(in srgb,var(--lt-accent) 45%,transparent)}
+
+/* 4) Notizen aus den Meetings (Karten unter „Plattformen“, Wochenstand) einklappbar (Wunsch vom 31.12., 20:33) – zu, bis man auf „Notiz aus dem Meeting“
+ *    bzw. bei früheren Meetings auf „Notiz“ klickt. Der Pfeil wie bei „Frühere Meetings“. */
+.pr-week-note-fold>summary,.pr-week-row-note-fold>summary{display:inline-flex;align-items:center;gap:8px;list-style:none;font-size:12.5px;font-weight:650;color:var(--lt-ink-2);cursor:pointer}
+.pr-week-note-fold>summary::-webkit-details-marker,.pr-week-row-note-fold>summary::-webkit-details-marker{display:none}
+.pr-week-note-fold>summary::before,.pr-week-row-note-fold>summary::before{content:"";width:6px;height:6px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg);transition:transform .15s}
+.pr-week-note-fold[open]>summary::before,.pr-week-row-note-fold[open]>summary::before{transform:rotate(45deg)}
+.pr-week-note-fold>.pr-week-note{margin-top:6px}
+.pr-week-row-note-fold{grid-column:1/-1}
+.pr-week-row-note-fold>summary{font-size:12px;color:var(--lt-muted)}
+.pr-week-row-note-fold>.pr-week-row-note{margin-top:4px}

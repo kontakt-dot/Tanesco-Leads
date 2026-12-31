@@ -109,7 +109,8 @@ export function PartnerWeekly({ accountId, who, revenuePeriod = false }: { accou
       <WeekValue label="Umsatz" value={weekMoney(latest.revenue)} hint={[revenuePeriod && revenuePeriodText(latest.revenueFrom, latest.revenueTo) ? `entstanden ${revenuePeriodText(latest.revenueFrom, latest.revenueTo)}` : null, weekBefore(latest.revenue, before?.revenue) ?? (revenuePeriod && latest.revenueFrom ? null : "laut Meeting")].filter(Boolean).join(" · ") || null} />
       <WeekValue label="Dublettenquote" auto value={weekRateText(latest.stats)} hint={weekStatsText(latest.stats, who)} />
     </div>
-    {latest.note ? <p className="pr-week-note"><b>Notiz:</b> {latest.note}</p> : null}
+    {/* v587 (Wunsch vom 31.12., 20:33: „mach die Notizen bei den Plattformen aus den Meetings einklappbar“): die Notiz erst nach einem Klick – zu bis dahin */}
+    {latest.note ? <details className="pr-week-note-fold"><summary>Notiz aus dem Meeting</summary><p className="pr-week-note">{latest.note}</p></details> : null}
     {entries.length > 1 && <details className="pr-week-history"><summary><span>Frühere Meetings</span><em>{(entries.length - 1).toLocaleString("de-DE")}</em></summary>
       <ul>{entries.slice(1).map((entry) => <li key={entry.id} className="pr-week-row">
         <span className="pr-week-day"><b>{weekDayLabel(entry.meetingDate)}</b><small>KW {isoWeek(entry.meetingDate)}</small></span>
@@ -118,7 +119,7 @@ export function PartnerWeekly({ accountId, who, revenuePeriod = false }: { accou
         <span><small>Umsatz</small><b>{weekMoney(entry.revenue)}</b>{revenuePeriod && revenuePeriodText(entry.revenueFrom, entry.revenueTo) ? <em className="pr-week-period">{revenuePeriodText(entry.revenueFrom, entry.revenueTo)}</em> : null}</span>
         <span title={weekStatsText(entry.stats, who)}><small>Dubletten</small><b>{weekRateText(entry.stats)}</b></span>
         {canEdit ? <button type="button" className="pr-week-edit" onClick={() => startEdit(entry)} aria-label={`Wochenstand vom ${weekDayLabel(entry.meetingDate)} ändern`}><Pencil aria-hidden="true" /> ändern</button> : <span aria-hidden="true" />}
-        {entry.note ? <p className="pr-week-row-note">{entry.note}</p> : null}
+        {entry.note ? <details className="pr-week-row-note-fold"><summary>Notiz</summary><p className="pr-week-row-note">{entry.note}</p></details> : null /* v587: einklappbar */}
       </li>)}</ul>
     </details>}
     <p className="pr-week-foot">Die Dublettenquote zählt die Dubletten von den gesendeten Leads in den {WEEK_DAYS} Tagen bis zum Meeting – wie oben bei „Nicht genommen“.</p>
