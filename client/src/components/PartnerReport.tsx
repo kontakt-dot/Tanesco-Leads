@@ -7,6 +7,7 @@ import CategoryMultiSelect from "./CategoryMultiSelect";
 import type { CustomerScope } from "../../../shared/customer-scope";
 import { byCategoryOrder, categoryNameRanker, categoryRanker } from "../../../shared/category-order"; // v536
 import { WattfoxConnect, WattfoxFold } from "./WattfoxConnect";
+import { WattfoxPayout } from "./WattfoxPayout"; // v586
 import { PartnerWeekly } from "./PartnerWeekly"; // v541
 import { AvatarContent, useBuyerAvatar } from "./AvatarUpload";
 import { PARTNER_BRAND, useImageColor } from "@/lib/image-color";
@@ -226,6 +227,8 @@ function PartnerCard({ card, query, onSync, syncing, categories }: { card: Repor
       <Tile label="Storniert" value={count(c.cancelled)} tone="bad">{share(c.cancelled, c.accepted)} · dafür zahlt {who} nicht</Tile>
       <Tile label="Provision" value={euro(c.commission)}>{c.confirmed ? `Ø ${euro(c.commission / c.confirmed)} je validiertem Lead` : "noch nichts validiert"}</Tile>
     </div></section>}
+    {/* v586 (Wunsch vom 31.12., 15:21): „Auszahlung von WattFox“ – bestätigte Bestellungen nach dem Tag der Bestätigung, mit eigenem Zeitraum */}
+    {wattfox && account.id > 0 && !account.virtual && <WattfoxPayout accountId={account.id} who={partner} />}
     {/* „ohne Rückmeldung“ steht seit v406 in der Überschrift des zweiten Blocks – hier nur noch, was in keinem Zähler steckt */}
     {card.outside?.count > 0 && <ul className="pr-hints">
       {/* v481: über die Schnittstelle gegangen, aber in keiner Auslieferung – zählt nicht, genau wie im Dashboard */}

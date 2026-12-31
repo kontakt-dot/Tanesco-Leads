@@ -13660,4 +13660,41 @@ describe("Tanesco Leads – Kernablauf gegen das Backend (verdrahtete Pipeline)"
       await db.delete(leadStatusEvents).where(inArray(leadStatusEvents.leadId, ids)); await db.delete(leads).where(inArray(leads.id, ids));
     }
   }, 120000);
+  it("v586. Auszahlung von WattFox (Wunsch vom 31.12., 15:21: „den eigentlichen Betrag, den WattFox uns auszahlt … Moderationszeitraum … nur die bestätigten“): bestätigte Bestellungen nach dem Tag der Bestätigung – über uns und nicht über uns; storniert und offen zählen nicht (Nummern erfunden)", async () => {
+    const tenantId = S.tenantId as number; const tag = Date.now().toString(36).slice(-6).toUpperCase(); const ids: number[] = []; const accountIds: number[] = [];
+    const { partnerAccounts, partnerTransactions, partnerCallbacks } = await import("../drizzle/schema");
+    const { handleWattfoxCallback } = await import("./partner-accounts");
+    const { berlinDayKey } = await import("../shared/berlin-time");
+    const cat = (await owner.leadops.listCategories())[0].id; const publicId = `WP${tag}586`.slice(0, 12); const today = berlinDayKey(new Date());
+    try {
+      ids.push(Number((await db.insert(leads).values({ tenantId, publicId, categoryId: cat, kind: "verkauf", firstName: "Wilma", lastName: "Auszahlung", phone: "+49 171 5860001", email: "wilma.auszahlung@example.org", postcode: "55252", city: "Beispielstadt", country: "DE", status: "zugewiesen", cost: "0.00", metadata: { street: "Beispielweg 1" } } as never))[0].insertId));
+      const token = `v586${tag}${Date.now().toString(36)}`.slice(0, 40);
+      const account = Number((await db.insert(partnerAccounts).values({ tenantId, provider: "wattfox", label: `V586 WattFox ${tag}`, trackingToken: token, enabled: true, reclaimOnCancel: false } as never))[0].insertId); accountIds.push(account);
+      const send = (values: Record<string, string>) => handleWattfoxCallback(db, token, values);
+      // über uns: offen, dann bestätigt
+      await send({ bestell_id: `WF586${tag}A`, lead_id: publicId, status: "Offen" }); await send({ bestell_id: `WF586${tag}A`, lead_id: publicId, status: "Bestätigt", provision: "120,00" });
+      // nicht über uns: bestätigt · bestätigt und dann storniert · nur offen
+      await send({ bestell_id: `WF586${tag}B`, status: "Offen" }); await send({ bestell_id: `WF586${tag}B`, status: "Bestätigt", provision: "95,50" });
+      await send({ bestell_id: `WF586${tag}C`, status: "Bestätigt", provision: "80,00" }); await send({ bestell_id: `WF586${tag}C`, status: "Abgelehnt", grund: "Kein Interesse (erfunden)" });
+      await send({ bestell_id: `WF586${tag}D`, status: "Offen" });
+      // eine alte Meldung ohne Lead zur Bestellung A (vor der Zuordnung) – A zählt trotzdem nur einmal, über die Transaktion
+      await db.insert(partnerCallbacks).values({ tenantId, provider: "wattfox", accountId: account, leadId: null, status: "Bestätigt", payload: { bestell_id: `WF586${tag}A`, status: "Bestätigt", provision: "120,00" } } as never);
+      expect(await db.select().from(partnerTransactions).where(eq(partnerTransactions.accountId, account))).toHaveLength(1); // nur A ist eine Transaktion
+      const payout = await owner.leadops.wattfoxPayout({ accountId: account, from: today, to: today });
+      expect(payout).toMatchObject({ from: today, to: today, total: 215.5, count: 2, ours: { total: 120, count: 1 }, foreign: { total: 95.5, count: 1 } });
+      expect(payout.rows.map((row: { order: string }) => row.order).sort()).toEqual([`WF586${tag}A`, `WF586${tag}B`]);
+      expect(payout.rows.find((row: { ours: boolean }) => row.ours)).toMatchObject({ order: `WF586${tag}A`, leadPublicId: publicId, commission: 120 });
+      // ein anderer Zeitraum: nichts
+      expect(await owner.leadops.wattfoxPayout({ accountId: account, from: "2020-01-01", to: "2020-01-31" })).toMatchObject({ total: 0, count: 0, rows: [] });
+      // von und bis vertauscht – dieselbe Rechnung; die Lücke vom 14. bis 31.12.2026 wird gemeldet, später nicht
+      expect((await owner.leadops.wattfoxPayout({ accountId: account, from: "2026-12-31", to: "2026-12-01" }))).toMatchObject({ from: "2026-12-01", to: "2026-12-31", missingForeign: true });
+      expect((await owner.leadops.wattfoxPayout({ accountId: account, from: "2027-02-01", to: "2027-02-28" })).missingForeign).toBe(false);
+      // kein WattFox-Konto
+      await expect(owner.leadops.wattfoxPayout({ accountId: 999_999_999, from: today, to: today })).rejects.toThrow("Das WattFox-Konto wurde nicht gefunden.");
+    } finally {
+      for (const accountId of accountIds) { await db.delete(partnerTransactions).where(eq(partnerTransactions.accountId, accountId)); await db.delete(partnerCallbacks).where(eq(partnerCallbacks.accountId, accountId)); }
+      if (accountIds.length) await db.delete(partnerAccounts).where(inArray(partnerAccounts.id, accountIds));
+      await db.delete(leadStatusEvents).where(inArray(leadStatusEvents.leadId, ids)); await db.delete(leads).where(inArray(leads.id, ids));
+    }
+  }, 120000);
 });

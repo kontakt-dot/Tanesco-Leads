@@ -9,9 +9,9 @@
  *  - hlrlookup: Telefonnummern-Prüfung beim Import (Zugangsdaten, Verbindungstest).
  *  - Storno-Zuordnungsregeln je Partner (Text/Code → Reklamationsgrund, erste passende Regel gewinnt).
  */
-import { and, asc, desc, eq, isNotNull, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
-import { claimEvents, claims, deliveryEndpoints, leadDeliveries, leadStatusEvents, leads, memberships, partnerAccounts, partnerCallbacks, partnerCancelRules, reclamationReasons, users, type PartnerAccount } from "../drizzle/schema";
+import { claimEvents, claims, deliveryEndpoints, leadDeliveries, leadStatusEvents, leads, memberships, partnerAccounts, partnerCallbacks, partnerCancelRules, partnerTransactions, reclamationReasons, users, type PartnerAccount } from "../drizzle/schema";
 import { decryptIntegrationSecret, encryptIntegrationSecret } from "./integration-secrets";
 import type { Db } from "./lead-pipeline";
 import { upsertDailyStats } from "./d2d";
@@ -19,6 +19,8 @@ import { upsertPartnerTransaction } from "./partner-report";
 import { isDuplicateClaim } from "../shared/partner-duplicate";
 import { PARTNER_PROVIDERS, aroundhomeCredentials, aroundhomeExportUrl, berlinDay, guessProvider, maskAroundhomeLink, readAroundhomeLink, readQuotaRules } from "../shared/partner-report";
 import { WATTFOX_KIND, cleanCallbackParams, parseWhen, readWattfoxCallback, wattfoxStatusKind, wattfoxTxStatus, wattfoxWebhookAddress, type WattfoxCallback, type WattfoxKind } from "../shared/wattfox-webhook";
+import { buildWattfoxPayout, payoutRange } from "../shared/wattfox-payout"; // v586: Auszahlung von WattFox
+import { berlinStartOf } from "../shared/berlin-time"; // v586
 
 export const SECRET_MASK = "••••••••";
 type Credentials = { accessToken?: string; exportUrl?: string; apiKey?: string; apiSecret?: string };
@@ -313,6 +315,25 @@ export async function handleWattfoxCallback(db: Db, token: string, input: Record
   const summary = `${call.order ? `Bestell-ID ${call.order}` : "Ohne Bestell-ID"}: ${shown} → ${WATTFOX_KIND[call.kind].label.toLowerCase()} (Lead ${lead.publicId})`;
   await db.update(partnerAccounts).set({ lastSyncAt: now, lastSyncSummary: summary.slice(0, 500) }).where(eq(partnerAccounts.id, account.id)).catch(() => undefined);
   return { status: 200, body: { ok: true, matched: true, counted: true, lead_id: lead.publicId, status: call.kind, cancelled: call.kind === "cancelled", ...(claimId ? { reclamation_id: claimId } : {}) } };
+}
+
+/**
+ * v586 (Wunsch vom 31.12., 15:21: „den eigentlichen Betrag sehen, der WattFox uns auszahlt … Moderationszeitraum … nur die bestätigten“): „Auszahlung von WattFox“
+ * auf der Karte von WattFox – alle Bestellungen, die WattFox im Zeitraum bestätigt hat und die noch bestätigt sind, mit der Summe der Provision
+ * (Rechnung in shared/wattfox-payout.ts). Über Tanesco Leads: die Transaktionen des Kontos; nicht über uns: die seit v583 aufgehobenen Meldungen ohne Lead.
+ */
+export async function wattfoxPayout(db: Db, tenantId: number, input: { accountId: number; from: string; to: string }) {
+  const range = payoutRange(input.from, input.to);
+  const account = (await db.select().from(partnerAccounts).where(and(eq(partnerAccounts.tenantId, tenantId), eq(partnerAccounts.id, input.accountId))).limit(1))[0];
+  if (!account || account.provider !== "wattfox") throw new Error("Das WattFox-Konto wurde nicht gefunden.");
+  const transactions = await db.select({ externalId: partnerTransactions.externalId, reference: partnerTransactions.reference, leadId: partnerTransactions.leadId, status: partnerTransactions.status, processedAt: partnerTransactions.processedAt, paidAt: partnerTransactions.paidAt, commission: partnerTransactions.commission }).from(partnerTransactions).where(and(eq(partnerTransactions.tenantId, tenantId), eq(partnerTransactions.accountId, account.id)));
+  const leadIds = Array.from(new Set(transactions.filter((tx) => tx.status === "confirmed" && tx.leadId !== null).map((tx) => tx.leadId as number)));
+  const publicIds = new Map<number, string>();
+  for (let start = 0; start < leadIds.length; start += 500) { const part = leadIds.slice(start, start + 500); for (const row of await db.select({ id: leads.id, publicId: leads.publicId }).from(leads).where(and(eq(leads.tenantId, tenantId), inArray(leads.id, part)))) publicIds.set(row.id, row.publicId); }
+  // Meldungen ab 180 Tagen vor dem Zeitraum (ältere Meldungen einer Bestellung, die im Zeitraum bestätigt wurde, ändern nichts) – und alle danach (späteres Storno)
+  const since = new Date(berlinStartOf(range.from).getTime() - 180 * 86_400_000);
+  const messages = await db.select({ id: partnerCallbacks.id, receivedAt: partnerCallbacks.receivedAt, payload: partnerCallbacks.payload }).from(partnerCallbacks).where(and(eq(partnerCallbacks.tenantId, tenantId), eq(partnerCallbacks.provider, "wattfox"), eq(partnerCallbacks.accountId, account.id), isNull(partnerCallbacks.leadId), gte(partnerCallbacks.receivedAt, since)));
+  return buildWattfoxPayout({ ...range, transactions: transactions.map((tx) => ({ ...tx, leadPublicId: tx.leadId !== null ? publicIds.get(tx.leadId) ?? null : null })), messages });
 }
 
 /**

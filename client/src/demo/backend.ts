@@ -73,6 +73,7 @@ import { registerFailedCallFilter } from "./failed-call-filter"; // v577: „Feh
 import { registerLeadCategoryChange } from "./lead-category-change"; // v580: Massenaktion „Lead-Kategorie ändern“
 import { registerDistributionRows } from "./distribution-rows"; // v581: Auslieferungsverteilung ohne leere Zeilen
 import { registerKombiLeadsTab } from "./kombi-leads-tab"; // v585: Reiter „Kombi-Leads“ unter Leads
+import { registerWattfoxPayout } from "./wattfox-payout"; // v586: Auszahlung von WattFox
 import { detectTopic } from "../../../shared/call-topic";
 import { shortCategoryCode } from "../../../shared/category-code";
 import { tidyListName } from "../../../shared/list-name";
@@ -4594,6 +4595,7 @@ registerDeliveryReport({ procedures, store: () => store });
   registerLeadCategoryChange({ store: () => store, statusEvent: (leadId, previous, next, note) => statusEvent(leadId, previous, next, note), procedures }); // v580: Massenaktion „Lead-Kategorie ändern“
   registerDistributionRows({ procedures }); // v581: Auslieferungsverteilung ohne leere Zeilen, mit den Kunden dieser Woche
   registerKombiLeadsTab({ procedures, store: () => store }); // v585: Reiter „Kombi-Leads“ – nicht mehr unter „Freigegeben“
+  registerWattfoxPayout({ procedures, store: () => store, transactions: () => partnerData().transactions, leads: () => salesLeads().map((lead) => ({ id: lead.id as number, publicId: String(lead.publicId) })) }); // v586: Auszahlung von WattFox
 export async function callProcedure(path: string, input: unknown) {
   if (path === "leadops.listCalls" || path === "leadops.getCall" || path === "leadops.callStatistics") await releaseDuePlans();
   const handler = procedures[path];

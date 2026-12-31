@@ -6782,3 +6782,29 @@ html.dark .pr-mark.has-picture,html.dark .pr-card.has-brand .pr-mark.has-picture
 .pr-card .pr-stat>span,.pr-card .pr-week-value>span{font-size:13px}
 .pr-card .pr-stat small,.pr-card .pr-week-value small{font-size:12.5px}
 .pr-card .pr-week-actions>button,.pr-card .pr-week-edit{font-size:13px}
+
+/* ─── Version 586 ─── „Auszahlung von WattFox“ auf der Karte von WattFox (Wunsch vom 31.12., 15:21: „den eigentlichen Betrag sehen, der WattFox uns auszahlt …
+ *    Moderationszeitraum, Datum auswählen und nur die bestätigten“). Aufbau wie „Wochenstand aus dem Meeting“: Kopf mit Zeitraum, vier Kacheln, Liste zum Aufklappen. */
+.pr-payout{display:grid;gap:12px;padding:14px 16px 15px;border:1px solid var(--lt-line);border-radius:16px;background:var(--lt-tile);box-shadow:inset 3px 0 0 var(--brand,var(--lt-ink-2))}
+.pr-payout-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 14px}
+.pr-payout-head h4{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;margin:0;font-size:14px;font-weight:700;color:var(--lt-ink)}
+.pr-payout-head h4 svg{width:15px;height:15px;color:var(--brand,var(--lt-ink-2))}
+.pr-payout-head h4 span{flex-basis:100%;font-size:12.5px;font-weight:500;color:var(--lt-muted)}
+.pr-payout-pick{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px}
+.pr-payout-pick label{display:grid;gap:3px;font-size:12px;font-weight:600;color:var(--lt-muted)}
+.pr-payout-pick select,.pr-payout-pick input{height:36px;min-width:150px;padding:0 12px;border:1px solid var(--lt-line-2);border-radius:11px;background-color:var(--lt-field);font:inherit;font-size:13.5px;font-weight:600;color:var(--lt-ink)}
+.pr-payout-values{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.pr-payout-value{display:grid;align-content:start;gap:3px;min-width:0;padding:10px 13px;border:1px solid var(--lt-line);border-radius:12px}
+.pr-payout-value>span{font-size:13px;font-weight:600;color:var(--lt-muted)}
+.pr-payout-value strong{font-size:22px;font-weight:760;letter-spacing:-.02em;line-height:1.15;color:var(--lt-ink);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.pr-payout-value.is-total strong{color:var(--pr-good)}
+.pr-payout-value small{font-size:12.5px;line-height:1.4;color:var(--lt-muted)}
+.pr-payout-gap{display:flex;align-items:flex-start;gap:7px;margin:0;font-size:12.5px;line-height:1.5;color:var(--lt-ink-2)}
+.pr-payout-gap svg{flex:none;width:14px;height:14px;margin-top:2px;color:var(--fx-warn-line)}
+.pr-payout-list>summary{display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13.5px;font-weight:700;color:var(--lt-ink)}
+.pr-payout-list>summary span{padding:1px 8px;border:1px solid var(--lt-line-2);border-radius:999px;font-size:12px;font-weight:700;color:var(--lt-ink-2)}
+.pr-payout-list[open]>summary{margin-bottom:8px}
+.pr-payout-list .pr-payout-paid{color:var(--pr-good)}
+.pr-payout-list tfoot th,.pr-payout-list tfoot td{height:40px;padding:0 12px;border-top:1px solid var(--lt-line-2);background:var(--lt-head);font-size:13px;font-weight:700;color:var(--lt-ink)}
+@media (max-width:900px){.pr-payout-values{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:480px){.pr-payout-values{grid-template-columns:minmax(0,1fr)}.pr-payout-pick{width:100%}.pr-payout-pick label{flex:1 1 140px}.pr-payout-pick select,.pr-payout-pick input{width:100%}}
