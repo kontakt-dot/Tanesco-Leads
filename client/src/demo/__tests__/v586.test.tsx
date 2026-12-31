@@ -51,7 +51,7 @@ describe("Version 586 – Auszahlung von WattFox", () => {
     values = tiles(box); expect(values[0]).toContain(euro(before.total)); expect(values[0]).toContain(months[1].label);
     // eigener Zeitraum: beide Monate zusammen
     await act(async () => { fireEvent.change(box.querySelector("select")!, { target: { value: "custom" } }); }); await settle(200);
-    const from = box.querySelector<HTMLInputElement>('input[aria-label="Bestätigt ab"]')!; const to = box.querySelector<HTMLInputElement>('input[aria-label="Bestätigt bis"]')!;
+    const from = box.querySelector<HTMLInputElement>('input[aria-label="Moderiert ab"]')!; const to = box.querySelector<HTMLInputElement>('input[aria-label="Moderiert bis"]')!;
     expect(from).toBeTruthy(); expect(to).toBeTruthy();
     await act(async () => { fireEvent.change(from, { target: { value: months[1].from } }); }); await act(async () => { fireEvent.change(to, { target: { value: months[0].to } }); });
     const both = await payoutOf(months[1].from, months[0].to); expect(both.total).toBeCloseTo(now.total + before.total, 2);

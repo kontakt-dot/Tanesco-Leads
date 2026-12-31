@@ -8,6 +8,9 @@
  *  - nicht über uns: Bestellungen aus einer anderen Software – Meldungen ohne Lead von uns (seit v583 aufgehoben; bis v501 auch als Transaktion ohne Lead);
  *    je Bestell-ID zählt der letzte Stand, das Datum ist die Meldung, mit der die Bestellung bestätigt wurde
  * Reine Rechnung – Server (server/partner-accounts.ts) und Vorschau (client/src/demo/wattfox-payout.ts) geben ihr die Zeilen.
+ * v588 (31.12., 20:33: „bei WattFox stimmt das nicht ganz mit dem Validierungszeitraum bzw. dem Moderationsdatum“): Das Datum ist jetzt wie im Portal die
+ * LETZTE Änderung der Bestellung (Moderationszeitraum = Zeitpunkt der letzten Änderung bei WattFox) – der Tag der letzten Meldung von WattFox zu dieser
+ * Bestell-ID, bei uns wie bei Bestellungen aus einer anderen Software. Bis v587 zählte der Tag der ersten Meldung „Bestätigt“.
  */
 import { berlinDayKey, shiftDayKey } from "./berlin-time";
 import { readWattfoxCallback, type WattfoxKind } from "./wattfox-webhook";
@@ -15,7 +18,7 @@ import { readWattfoxCallback, type WattfoxKind } from "./wattfox-webhook";
 /** Eine Transaktion des WattFox-Kontos (partnerTransactions) – `leadPublicId` = unsere Lead-Nummer, wenn der Lead von uns ist. */
 export type PayoutTransaction = { externalId: string; reference: string | null; leadId: number | null; leadPublicId: string | null; status: string; processedAt: Date | string | null; paidAt: Date | string | null; commission: number | string | null };
 /** Eine aufgehobene Meldung von WattFox ohne Lead von uns (partnerCallbacks, leadId leer). */
-export type PayoutMessage = { id: number; receivedAt: Date | string; payload: unknown };
+export type PayoutMessage = { id: number; receivedAt: Date | string; payload: unknown; /** v588: Lead von uns (leer = Bestellung aus einer anderen Software) */ leadId?: number | null };
 export type PayoutRow = { order: string; at: string; ours: boolean; leadPublicId: string | null; commission: number; paid: boolean };
 export type PayoutPart = { total: number; count: number };
 export type WattfoxPayout = { from: string; to: string; total: number; count: number; ours: PayoutPart; foreign: PayoutPart; rows: PayoutRow[]; missingForeign: boolean };
@@ -43,32 +46,36 @@ export function buildWattfoxPayout(input: { from: string; to: string; transactio
   const { from, to } = payoutRange(input.from, input.to);
   const inRange = (at: Date) => { const day = berlinDayKey(at); return day >= from && day <= to; };
   const rows: PayoutRow[] = [];
+  // alle Meldungen je Bestell-ID (unsere und fremde) – die letzte ist das Moderationsdatum (v588)
+  const byOrder = new Map<string, Array<{ id: number; at: Date; kind: WattfoxKind; commission: number | null; foreign: boolean }>>();
+  for (const message of input.messages) {
+    const payload = message.payload && typeof message.payload === "object" ? (message.payload as Record<string, unknown>) : {};
+    const call = readWattfoxCallback(payload); const order = call.order; const received = asDate(message.receivedAt);
+    if (!order || !received) continue;
+    const list = byOrder.get(order) ?? []; list.push({ id: message.id, at: call.statusAt ?? received, kind: call.kind, commission: call.commission, foreign: message.leadId === null || message.leadId === undefined }); byOrder.set(order, list);
+  }
+  for (const list of Array.from(byOrder.values())) list.sort((a, b) => a.at.getTime() - b.at.getTime() || a.id - b.id);
+  const lastAt = (order: string | null | undefined) => { const list = order ? byOrder.get(order) : undefined; return list?.length ? list[list.length - 1].at : null; };
   // Bestellungen mit Transaktion zählen nur über die Transaktion – auch wenn es zu ihnen noch Meldungen ohne Lead gibt (z. B. vor der Zuordnung)
   const known = new Set<string>(); for (const tx of input.transactions) { if (tx.externalId) known.add(tx.externalId); if (tx.reference) known.add(tx.reference); }
   for (const tx of input.transactions) {
-    if (tx.status !== "confirmed") continue; const at = asDate(tx.processedAt); if (!at || !inRange(at)) continue;
+    if (tx.status !== "confirmed") continue;
+    const at = lastAt(tx.externalId) ?? lastAt(tx.reference) ?? asDate(tx.processedAt); // ohne Meldung (ältere Daten): das Bearbeitungsdatum
+    if (!at || !inRange(at)) continue;
     const ours = tx.leadId !== null && tx.leadId !== undefined; // bis v501: Bestellungen aus einer anderen Software als Transaktion ohne Lead
     rows.push({ order: tx.reference || tx.externalId, at: at.toISOString(), ours, leadPublicId: ours ? tx.leadPublicId ?? null : null, commission: money(tx.commission), paid: Boolean(asDate(tx.paidAt)) });
   }
-  const byOrder = new Map<string, Array<{ id: number; at: Date; kind: WattfoxKind; statusAt: Date | null; commission: number | null }>>();
-  for (const message of input.messages) {
-    const payload = message.payload && typeof message.payload === "object" ? (message.payload as Record<string, unknown>) : {};
-    const call = readWattfoxCallback(payload); const order = call.order; const at = asDate(message.receivedAt);
-    if (!order || known.has(order) || !at) continue;
-    const list = byOrder.get(order) ?? []; list.push({ id: message.id, at, kind: call.kind, statusAt: call.statusAt, commission: call.commission }); byOrder.set(order, list);
-  }
-  for (const [order, list] of Array.from(byOrder.entries())) {
-    list.sort((a, b) => a.at.getTime() - b.at.getTime() || a.id - b.id);
-    let state: WattfoxKind = "open"; let confirmedAt: Date | null = null; let commission: number | null = null;
+  for (const [order, all] of Array.from(byOrder.entries())) {
+    if (known.has(order)) continue;
+    const list = all.filter((item) => item.foreign); if (!list.length) continue; // nur Meldungen ohne Lead von uns
+    let state: WattfoxKind = "open"; let commission: number | null = null;
     for (const item of list) {
       if (item.commission !== null) commission = item.commission;
-      if (item.kind === "unknown") continue; // ohne erkennbaren Stand – nur die Provision zählt
-      if (good(item.kind) && !good(state)) confirmedAt = item.statusAt ?? item.at; // bestätigt (wieder): ab dieser Meldung
-      if (!good(item.kind)) confirmedAt = null; // storniert oder wieder offen
-      state = item.kind;
+      if (item.kind !== "unknown") state = item.kind; // ohne erkennbaren Stand bleibt der letzte – die Meldung zählt trotzdem als Änderung
     }
-    if (!good(state) || !confirmedAt || !inRange(confirmedAt)) continue;
-    rows.push({ order, at: confirmedAt.toISOString(), ours: false, leadPublicId: null, commission: money(commission), paid: state === "paid" });
+    const at = list[list.length - 1].at;
+    if (!good(state) || !inRange(at)) continue;
+    rows.push({ order, at: at.toISOString(), ours: false, leadPublicId: null, commission: money(commission), paid: state === "paid" });
   }
   rows.sort((a, b) => b.at.localeCompare(a.at) || a.order.localeCompare(b.order));
   const ours = rows.filter((row) => row.ours); const foreign = rows.filter((row) => !row.ours);

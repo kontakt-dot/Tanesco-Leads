@@ -23,10 +23,10 @@ export function WattfoxPayout({ accountId, who = "WattFox" }: { accountId: numbe
   const data = payout.data; const label = choice === "custom" ? (range ? `${shortDay(range.from)} – ${shortDay(range.to)}` : "eigener Zeitraum") : months.find((month) => month.key === choice)?.label ?? "";
   return <section className="pr-payout" aria-label={`Auszahlung von ${who}`}>
     <div className="pr-payout-head">
-      <h4><Wallet aria-hidden="true" />Auszahlung von {who}<span>Nur bestätigte Bestellungen – gezählt nach dem Tag, an dem {who} bestätigt hat (Moderation). Der Zeitraum gilt nur hier.</span></h4>
+      <h4><Wallet aria-hidden="true" />Auszahlung von {who}<span>Nur bestätigte Bestellungen – gezählt nach dem Moderationsdatum wie im Portal: dem Tag der letzten Meldung von {who} zur Bestellung. Der Zeitraum gilt nur hier.</span></h4>
       <div className="pr-payout-pick">
         <label><span>Zeitraum</span><select value={choice} onChange={(event) => setChoice(event.target.value)} aria-label={`Zeitraum der Auszahlung von ${who}`}>{months.map((month) => <option key={month.key} value={month.key}>{month.label}</option>)}<option value="custom">Eigener Zeitraum</option></select></label>
-        {choice === "custom" && <><label><span>von</span><input type="date" value={custom.from} onChange={(event) => setCustom((value) => ({ ...value, from: event.target.value }))} aria-label="Bestätigt ab" /></label><label><span>bis</span><input type="date" value={custom.to} onChange={(event) => setCustom((value) => ({ ...value, to: event.target.value }))} aria-label="Bestätigt bis" /></label></>}
+        {choice === "custom" && <><label><span>von</span><input type="date" value={custom.from} onChange={(event) => setCustom((value) => ({ ...value, from: event.target.value }))} aria-label="Moderiert ab" /></label><label><span>bis</span><input type="date" value={custom.to} onChange={(event) => setCustom((value) => ({ ...value, to: event.target.value }))} aria-label="Moderiert bis" /></label></>}
       </div>
     </div>
     {!range ? <p className="pr-note">Bitte ein Datum von und bis wählen.</p> : payout.error ? <p className="pr-note is-bad">{payout.error.message}</p> : !data ? <p className="pr-note">Wird berechnet …</p> : <>
@@ -38,7 +38,7 @@ export function WattfoxPayout({ accountId, who = "WattFox" }: { accountId: numbe
       </div>
       {data.missingForeign && <p className="pr-payout-gap" role="note"><Info aria-hidden="true" />{FOREIGN_GAP_TEXT}</p>}
       {data.rows.length > 0 && <details className="pr-payout-list"><summary>Bestellungen ansehen <span>{count(data.rows.length)}</span></summary>
-        <div className="pr-table-wrap"><table className="pr-table"><thead><tr><th>Bestätigt am</th><th>Bestell-ID</th><th>Herkunft</th><th className="num">Provision</th></tr></thead>
+        <div className="pr-table-wrap"><table className="pr-table"><thead><tr><th>Moderiert am</th><th>Bestell-ID</th><th>Herkunft</th><th className="num">Provision</th></tr></thead>
           <tbody>{data.rows.map((row) => <tr key={`${row.order}-${row.at}`}><td>{dayText(row.at)}</td><td>{row.order}</td><td>{row.ours ? <>über Tanesco Leads{row.leadPublicId ? <> · <a href={`/?page=Leads&lead=${encodeURIComponent(row.leadPublicId)}`}>{row.leadPublicId}</a></> : null}</> : "nicht über uns"}{row.paid ? <span className="pr-payout-paid"> · ausgezahlt</span> : null}</td><td className="num">{euro(row.commission)}</td></tr>)}</tbody>
           <tfoot><tr><th colSpan={3}>Summe</th><td className="num"><b>{euro(data.total)}</b></td></tr></tfoot></table></div>
       </details>}

@@ -34,19 +34,19 @@ describe("Version 586 – Rechnung der Auszahlung", () => {
     const payout = buildWattfoxPayout({ from: "2026-12-01", to: "2026-12-31", messages: [], transactions: [tx({ externalId: "2001", leadId: null, leadPublicId: null, processedAt: "2026-12-05T10:00:00Z", commission: 70 })] });
     expect(payout).toMatchObject({ ours: { count: 0 }, foreign: { total: 70, count: 1 } }); expect(payout.rows[0]).toMatchObject({ ours: false, leadPublicId: null });
   });
-  it("nicht über uns: je Bestell-ID der letzte Stand, das Datum der Bestätigung, die letzte Provision", () => {
+  it("nicht über uns: je Bestell-ID der letzte Stand und die letzte Provision – das Datum ist seit v588 die letzte Meldung (Moderationsdatum wie im Portal)", () => {
     const payout = buildWattfoxPayout({ from: "2027-01-01", to: "2027-01-31", transactions: [], messages: [
       msg("2027-01-03T09:00:00Z", { bestell_id: "3001", status: "Offen" }), msg("2027-01-08T09:00:00Z", { bestell_id: "3001", status: "Bestätigt", provision: "118,00" }),
       msg("2027-01-04T09:00:00Z", { bestell_id: "3002", status: "Bestätigt", provision: "132,00" }), msg("2027-01-09T09:00:00Z", { bestell_id: "3002", status: "Abgelehnt", grund: "Kein Interesse" }), // storniert
       msg("2027-01-05T09:00:00Z", { bestell_id: "3003", status: "Offen" }), // offen
-      msg("2026-12-28T09:00:00Z", { bestell_id: "3004", status: "Bestätigt", provision: "99,00" }), msg("2027-01-12T09:00:00Z", { bestell_id: "3004", status: "Ausgezahlt" }), // im Dezember bestätigt – nicht im Januar
+      msg("2026-12-28T09:00:00Z", { bestell_id: "3004", status: "Bestätigt", provision: "99,00" }), msg("2027-01-12T09:00:00Z", { bestell_id: "3004", status: "Ausgezahlt" }), // seit v588: letzte Änderung im Januar
       msg("2027-01-06T09:00:00Z", { bestell_id: "3005", status: "Bestätigt", provision: "50,00" }), msg("2027-01-07T09:00:00Z", { bestell_id: "3005", status: "Bestätigt", provision: "55,00" }), // Provision geändert
       msg("2027-01-06T09:00:00Z", { status: "Bestätigt", provision: "40,00" }), // ohne Bestell-ID – zählt nicht
     ] });
-    expect(payout).toMatchObject({ total: 173, count: 2, foreign: { total: 173, count: 2 }, ours: { total: 0, count: 0 } });
-    expect(payout.rows.map((row) => [row.order, row.commission, row.at.slice(0, 10)])).toEqual([["3001", 118, "2027-01-08"], ["3005", 55, "2027-01-06"]]);
+    expect(payout).toMatchObject({ total: 272, count: 3, foreign: { total: 272, count: 3 }, ours: { total: 0, count: 0 } });
+    expect(payout.rows.map((row) => [row.order, row.commission, row.at.slice(0, 10)])).toEqual([["3004", 99, "2027-01-12"], ["3001", 118, "2027-01-08"], ["3005", 55, "2027-01-07"]]);
     const december = buildWattfoxPayout({ from: "2026-12-01", to: "2026-12-31", transactions: [], messages: [msg("2026-12-28T09:00:00Z", { bestell_id: "3004", status: "Bestätigt", provision: "99,00" }), msg("2027-01-12T09:00:00Z", { bestell_id: "3004", status: "Ausgezahlt" })] });
-    expect(december.rows).toEqual([{ order: "3004", at: "2026-12-28T09:00:00.000Z", ours: false, leadPublicId: null, commission: 99, paid: true }]);
+    expect(december.rows).toEqual([]); // seit v588: die letzte Änderung war im Januar
   });
   it("storniert und wieder bestätigt: das Datum der neuen Bestätigung", () => {
     const payout = buildWattfoxPayout({ from: "2027-01-15", to: "2027-01-31", transactions: [], messages: [msg("2027-01-02T09:00:00Z", { bestell_id: "4001", status: "Bestätigt", provision: "90,00" }), msg("2027-01-05T09:00:00Z", { bestell_id: "4001", status: "Storniert" }), msg("2027-01-20T09:00:00Z", { bestell_id: "4001", status: "Genehmigt" })] });
@@ -73,12 +73,12 @@ describe("Version 586 – Rechnung der Auszahlung", () => {
 });
 
 describe("Version 586 – Abfrage, Karte und Hilfe", () => {
-  it("die Abfrage ist nur intern und rechnet mit den Meldungen ohne Lead des Kontos", () => {
+  it("die Abfrage ist nur intern und rechnet mit den Meldungen des Kontos", () => {
     const routers = read("routers.ts"); const accounts = read("partner-accounts.ts");
     expect(routers).toContain("wattfoxPayout: leadopsProcedure.input(z.object({ accountId: z.number().int().positive(), from: z.string().regex(");
     expect(routers).toContain('"wattfoxPayout", /* v586: Auszahlung von WattFox */');
     expect(accounts).toContain("export async function wattfoxPayout(db: Db, tenantId: number, input: { accountId: number; from: string; to: string })");
-    expect(accounts).toContain("eq(partnerCallbacks.accountId, account.id), isNull(partnerCallbacks.leadId)");
+    expect(accounts).toContain("eq(partnerCallbacks.accountId, account.id), gte(partnerCallbacks.receivedAt, since)"); // seit v588 alle Meldungen des Kontos (die letzte je Bestellung zählt)
     expect(accounts).toContain('if (!account || account.provider !== "wattfox") throw new Error("Das WattFox-Konto wurde nicht gefunden.");');
   });
   it("auf der Karte nur bei WattFox – mit eigenem Zeitraum, vier Kacheln und der Liste zum Aufklappen", () => {

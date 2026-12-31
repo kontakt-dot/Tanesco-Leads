@@ -9,7 +9,7 @@
  *  - hlrlookup: Telefonnummern-Prüfung beim Import (Zugangsdaten, Verbindungstest).
  *  - Storno-Zuordnungsregeln je Partner (Text/Code → Reklamationsgrund, erste passende Regel gewinnt).
  */
-import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { claimEvents, claims, deliveryEndpoints, leadDeliveries, leadStatusEvents, leads, memberships, partnerAccounts, partnerCallbacks, partnerCancelRules, partnerTransactions, reclamationReasons, users, type PartnerAccount } from "../drizzle/schema";
 import { decryptIntegrationSecret, encryptIntegrationSecret } from "./integration-secrets";
@@ -321,6 +321,7 @@ export async function handleWattfoxCallback(db: Db, token: string, input: Record
  * v586 (Wunsch vom 31.12., 15:21: „den eigentlichen Betrag sehen, der WattFox uns auszahlt … Moderationszeitraum … nur die bestätigten“): „Auszahlung von WattFox“
  * auf der Karte von WattFox – alle Bestellungen, die WattFox im Zeitraum bestätigt hat und die noch bestätigt sind, mit der Summe der Provision
  * (Rechnung in shared/wattfox-payout.ts). Über Tanesco Leads: die Transaktionen des Kontos; nicht über uns: die seit v583 aufgehobenen Meldungen ohne Lead.
+ * v588: Das Datum ist die letzte Meldung je Bestell-ID (wie der Moderationszeitraum im Portal) – dafür kommen alle Meldungen des Kontos mit.
  */
 export async function wattfoxPayout(db: Db, tenantId: number, input: { accountId: number; from: string; to: string }) {
   const range = payoutRange(input.from, input.to);
@@ -332,7 +333,8 @@ export async function wattfoxPayout(db: Db, tenantId: number, input: { accountId
   for (let start = 0; start < leadIds.length; start += 500) { const part = leadIds.slice(start, start + 500); for (const row of await db.select({ id: leads.id, publicId: leads.publicId }).from(leads).where(and(eq(leads.tenantId, tenantId), inArray(leads.id, part)))) publicIds.set(row.id, row.publicId); }
   // Meldungen ab 180 Tagen vor dem Zeitraum (ältere Meldungen einer Bestellung, die im Zeitraum bestätigt wurde, ändern nichts) – und alle danach (späteres Storno)
   const since = new Date(berlinStartOf(range.from).getTime() - 180 * 86_400_000);
-  const messages = await db.select({ id: partnerCallbacks.id, receivedAt: partnerCallbacks.receivedAt, payload: partnerCallbacks.payload }).from(partnerCallbacks).where(and(eq(partnerCallbacks.tenantId, tenantId), eq(partnerCallbacks.provider, "wattfox"), eq(partnerCallbacks.accountId, account.id), isNull(partnerCallbacks.leadId), gte(partnerCallbacks.receivedAt, since)));
+  // v588: alle Meldungen des Kontos (auch zu Leads von uns) – die letzte je Bestell-ID ist das Moderationsdatum wie im Portal
+  const messages = await db.select({ id: partnerCallbacks.id, receivedAt: partnerCallbacks.receivedAt, payload: partnerCallbacks.payload, leadId: partnerCallbacks.leadId }).from(partnerCallbacks).where(and(eq(partnerCallbacks.tenantId, tenantId), eq(partnerCallbacks.provider, "wattfox"), eq(partnerCallbacks.accountId, account.id), gte(partnerCallbacks.receivedAt, since)));
   return buildWattfoxPayout({ ...range, transactions: transactions.map((tx) => ({ ...tx, leadPublicId: tx.leadId !== null ? publicIds.get(tx.leadId) ?? null : null })), messages });
 }
 
